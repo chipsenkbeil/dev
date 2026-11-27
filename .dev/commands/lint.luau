@@ -2,6 +2,7 @@ local checks = require("@lib/devrepo/checks")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local lintset = require("@dev/lintset")
+local luautypes = require("@dev/luautypes")
 local standalone = require("@dev/standalone")
 local dev_command = require("@dev/command")
 
@@ -89,7 +90,21 @@ return dev_command({
             run_checked({ "cargo", "clippy", "--all-targets", "--", "-D", "warnings" })
         end
 
-        local function lint_lua(files, ci_files)
+        local function outside(folder, list)
+            local inside = `{(folder:gsub("^%./", ""))}/`
+            local kept = {}
+            for _, file in ipairs(list) do
+                if file:sub(1, #inside) ~= inside then
+                    kept[#kept + 1] = file
+                end
+            end
+            return kept
+        end
+
+        local function lint_lua(all_files, all_ci_files)
+            local folder = luautypes.folder(root)
+            local files = outside(folder, all_files)
+            local ci_files = outside(folder, all_ci_files)
             local style = fs.join(root, checks.lint_dir)
             if #files > 0 then
                 if dev_os.which("stylua") then
@@ -102,7 +117,21 @@ return dev_command({
                 end
                 if dev_os.which("luau-analyze") then
                     dev_command.say("> Type-checking luau with luau-analyze")
-                    run_checked(checks.with_files({ "luau-analyze" }, files))
+                    local written, reason = luautypes.write(`{root}/{folder}`)
+                    if not written then
+                        dev_command.note(`The dev declarations were not written: {reason}.`)
+                        failed = true
+                    end
+                    local argv = checks.with_files({ "luau-analyze" }, files)
+                    local out, code = dev_os.capture(argv, { cwd = root, stderr = "stdout" })
+                    if code ~= 0 and not out:find("%(%d+,%d+%): ") then
+                        dev_command.note(out)
+                        failed = true
+                    end
+                    for _, finding in ipairs(lintset.analyze_findings(out, root, folder)) do
+                        dev_command.say(finding)
+                        failed = true
+                    end
                 else
                     missing("luau-analyze", "luau")
                 end

@@ -26,7 +26,7 @@ M.MAX_SECONDS = 86400
 ---@return integer seconds the configured wait, `DEFAULT_SECONDS` when none is set
 function M.row_seconds(root)
     local key = "board.check.seconds"
-    local value = config.get(root, key)
+    local value: unknown = config.get(root, key)
     if value == nil then
         return M.DEFAULT_SECONDS
     end

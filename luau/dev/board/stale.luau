@@ -70,7 +70,7 @@ local function whole_limit(flag, value, opts)
 end
 
 local function icebox_latest(backend, card, stamp, limit, now)
-    local latest = stamp and box.parse_time(stamp)
+    local latest: number? = if stamp then box.parse_time(stamp) else nil
     if not latest then
         return nil, warning("could not date " .. card.id .. " " .. card.name)
     end
@@ -82,7 +82,7 @@ local function icebox_latest(backend, card, stamp, limit, now)
         return nil, warning("could not read the comments of " .. card.id .. " " .. card.name)
     end
     for _, comment in ipairs(list) do
-        local at = box.parse_time(comment.at)
+        local at: number? = box.parse_time(comment.at)
         if not at then
             return nil, warning("could not read the comments of " .. card.id .. " " .. card.name)
         end

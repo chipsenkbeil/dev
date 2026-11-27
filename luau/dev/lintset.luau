@@ -1,18 +1,34 @@
+--!strict
+local dev_command = require("@dev/command")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local standalone = require("@dev/standalone")
-local dev_command = require("@dev/command")
 
----@class lintset.Lint
----@field root string absolute project root
----@field verbose integer 0, 1 or 2, as `ctx.verbose` has it
----@field skip_hidden boolean leave hidden paths out of `files`
----@field failed string[] the name of each failed check, in order
+type LintFields = {
+    ---absolute project root
+    root: string,
+    ---0 to 4, as `ctx.verbose` has it
+    verbose: number,
+    ---leave hidden paths out of `files`
+    skip_hidden: boolean,
+    ---the name of each failed check, in order
+    failed: { string },
+}
+
 local Lint = {}
 Lint.__index = Lint
 
----@class lintset
+-- The empty table stands in for the fields that new fills in
+export type Lint = typeof(setmetatable({} :: LintFields, Lint))
+
+export type Ctx = {
+    ---the project root, an absolute path
+    root: string,
+    ---0 to 4, after the `-v` flags
+    verbose: number,
+}
+
 local M = {}
 
 local PROSE_RUN = 3
@@ -21,7 +37,6 @@ local STANZA_MIN = 3
 local CHECK_SPACING = "comment spacing"
 local CHECK_RUNS = "comment runs"
 local CHECK_STANZAS = "stanza headers"
----@enum lintset.Kind
 local Kind = {
     NONE = "none",
     BLANK = "blank",
@@ -30,15 +45,15 @@ local Kind = {
     CODE = "code",
     OPEN = "open",
 }
----@enum lintset.Marker
+export type Marker = "//" | "--" | "#"
 local Marker = { SLASH = "//", DASH = "--", HASH = "#" }
 ---The terminators that end a shell `case` arm.
 local CASE_ARM_ENDS = { [";;"] = true, [";&"] = true, [";;&"] = true }
 ---The last characters of a line that opens a literal in a `//` file.
 local LITERAL_ENDS = { [","] = true, ["("] = true, ["["] = true }
 
-local function lines_of(text)
-    local lines = {}
+local function lines_of(text: string): { string }
+    local lines: { string } = {}
     for line in text:gmatch("([^\n]*)\n") do
         lines[#lines + 1] = line
     end
@@ -49,56 +64,65 @@ local function lines_of(text)
     return lines
 end
 
-local function starts(text, prefix)
+local function starts(text: string, prefix: string): boolean
     return text:sub(1, #prefix) == prefix
 end
 
-local function classify(body, marker)
+local function trim_left(text: string): string
+    return (text:gsub("^%s+", ""))
+end
+
+local function classify(body: string, marker: Marker): (string, boolean?)
     if marker == Marker.SLASH then
         if starts(body, "///") or starts(body, "//!") then
-            return Kind.DOC
+            return Kind.DOC, nil
         end
         if starts(body, Marker.SLASH) then
-            return Kind.COMMENT
+            return Kind.COMMENT, nil
         end
     elseif marker == Marker.DASH then
         if starts(body, "---") then
-            return Kind.DOC
+            return Kind.DOC, nil
         end
         if starts(body, "--[[") then
             return Kind.COMMENT, not body:find("]]", 1, true)
         end
         if starts(body, Marker.DASH) then
-            return Kind.COMMENT
+            return Kind.COMMENT, nil
         end
     elseif marker == Marker.HASH then
         if starts(body, "#!") then
-            return Kind.DOC
+            return Kind.DOC, nil
         end
         if starts(body, Marker.HASH) then
-            return Kind.COMMENT
+            return Kind.COMMENT, nil
         end
     end
-    return Kind.CODE
+    return Kind.CODE, nil
 end
 
----@class lintset.SpacingHit
----@field marker lintset.Marker the comment marker of the file
----@field prev_text string the text of the code line above the comment
----@field same_indent boolean whether the comment sits at the code line's indent
----@field number integer the comment's line number
+type SpacingHit = {
+    ---the comment marker of the file
+    marker: Marker,
+    ---the text of the code line above the comment
+    prev_text: string,
+    ---whether the comment sits at the code line's indent
+    same_indent: boolean,
+    ---the comment's line number
+    number: number,
+}
 
-local function spacing_hit(hit)
+local function spacing_hit(hit: SpacingHit): (number?, number?)
     if hit.marker == Marker.SLASH and LITERAL_ENDS[hit.prev_text:sub(-1)] then
         return nil, hit.number
     end
     if hit.marker == Marker.HASH and CASE_ARM_ENDS[hit.prev_text] then
-        return hit.same_indent and hit.number or nil
+        return (if hit.same_indent then hit.number else nil), nil
     end
-    return hit.number
+    return hit.number, nil
 end
 
-local function after_code_exempt(marker, body)
+local function after_code_exempt(marker: Marker, body: string): boolean
     local first = body:sub(1, 1)
     if marker == Marker.SLASH then
         return first == "."
@@ -106,15 +130,22 @@ local function after_code_exempt(marker, body)
     return marker == Marker.DASH and (first == ":" or first == ".")
 end
 
-local function opens_in_code(before)
+local function opens_in_code(before: string): boolean
     local plain = before:gsub("%${#[^}]*}", ""):gsub("%$#", ""):gsub("\\.", "")
     local quotes = select(2, plain:gsub("[\"']", ""))
     return quotes % 2 == 0 and not plain:find("^#") and not plain:find("%s#")
 end
 
-local function heredoc_openers(body)
+type Heredoc = {
+    ---the word that ends the heredoc
+    word: string,
+    ---whether leading tabs are stripped before the word is compared
+    strip: boolean,
+}
+
+local function heredoc_openers(body: string): { Heredoc }
     local code = body:gsub("<<<", "")
-    local found = {}
+    local found: { Heredoc } = {}
     if code:find("((", 1, true) or code:find("$[", 1, true) then
         return found
     end
@@ -126,7 +157,8 @@ local function heredoc_openers(body)
         end
         from = at + 2
         if opens_in_code(code:sub(1, at - 1)) then
-            local dash, tail = code:match("^(%-?)%s*(.*)$", from)
+            local dash, matched = code:match("^(%-?)%s*(.*)$", from)
+            local tail: string = matched or ""
             local word = tail:match('^"([^"]+)"')
                 or tail:match("^'([^']+)'")
                 or tail:match("^\\?([%a_][%w_]*)")
@@ -137,16 +169,16 @@ local function heredoc_openers(body)
     end
 end
 
-local function heredoc_closes(heredoc, line)
-    return (heredoc.strip and line:gsub("^\t+", "") or line) == heredoc.word
+local function heredoc_closes(heredoc: Heredoc, line: string): boolean
+    return (if heredoc.strip then line:gsub("^\t+", "") else line) == heredoc.word
 end
 
 ---Find the line where the heredocs opened on `number` end, or `number` when no opener has a
 ---terminator later in the text.
-local function heredoc_end(lines, number, body)
+local function heredoc_end(lines: { string }, number: number, body: string): number
     local last = number
     for _, heredoc in ipairs(heredoc_openers(body)) do
-        local closed
+        local closed: number? = nil
         for at = last + 1, #lines do
             if heredoc_closes(heredoc, lines[at]) then
                 closed = at
@@ -165,16 +197,18 @@ end
 ---
 ---A blank line, another comment line, an opening brace line or the top of the text before a
 ---comment passes, and so do the places where a formatter removes the blank line.
----@param text string the file's text
----@param marker lintset.Marker the comment marker
----@return integer[] numbers line numbers of the findings
-function M.spacing(text, marker)
-    local found = {}
+---@param text the file's text
+---@param marker the comment marker
+---@return the line numbers of the findings
+function M.spacing(text: string, marker: Marker): { number }
+    local found: { number } = {}
     local kind, prev_indent, prev_text = Kind.NONE, "", ""
-    local in_block, pending, literal, body_end = false, nil, nil, 0
+    local in_block, body_end = false, 0
+    local pending: number? = nil
+    local literal: number? = nil
     local lines = lines_of(text)
     for number, line in ipairs(lines) do
-        local body = line:gsub("^%s+", "")
+        local body = trim_left(line)
         local indent = line:sub(1, #line - #body)
         if number <= body_end then
             kind = Kind.CODE
@@ -213,7 +247,7 @@ function M.spacing(text, marker)
                     end
                     literal = nil
                 end
-                kind = body:sub(-1) == "{" and Kind.OPEN or Kind.CODE
+                kind = if body:sub(-1) == "{" then Kind.OPEN else Kind.CODE
                 prev_indent, prev_text = indent, body
                 if marker == Marker.HASH then
                     body_end = heredoc_end(lines, number, body)
@@ -229,13 +263,13 @@ function M.spacing(text, marker)
 end
 
 ---The prefixes of the doc and block comments, which are never prose, per marker.
-local NOT_PROSE = {
+local NOT_PROSE: { [string]: { string } } = {
     [Marker.SLASH] = { "///", "//!" },
     [Marker.DASH] = { "---", "--[[" },
     [Marker.HASH] = {},
 }
 
-local function is_prose(body, marker)
+local function is_prose(body: string, marker: Marker): boolean
     if not starts(body, marker) or body:gsub("%s+$", "") == marker then
         return false
     end
@@ -247,20 +281,23 @@ local function is_prose(body, marker)
     return true
 end
 
----@class lintset.Run
----@field line integer the line the run starts on
----@field count integer how many comment lines it holds
+export type Run = {
+    ---the line the run starts on
+    line: number,
+    ---number of comment lines it holds
+    count: number,
+}
 
 ---Find the runs of three or more consecutive full-line comments.
 ---
 ---Doc comments and block comments are not counted, a bare marker line ends a run, and a
 ---`//` run holding a numbered list item passes. A list enumerates distinct cases. A shell
 ---heredoc body is data, so its lines never make a run.
----@param text string the file's text
----@param marker lintset.Marker the comment marker
----@return lintset.Run[] runs the runs, in line order
-function M.runs(text, marker)
-    local found = {}
+---@param text the file's text
+---@param marker the comment marker
+---@return the runs, in line order
+function M.runs(text: string, marker: Marker): { Run }
+    local found: { Run } = {}
     local run, start, listed, body_end = 0, 0, false, 0
     local function flush()
         if run >= PROSE_RUN and not listed then
@@ -270,7 +307,7 @@ function M.runs(text, marker)
     end
     local lines = lines_of(text)
     for number, line in ipairs(lines) do
-        local body = line:gsub("^%s+", "")
+        local body = trim_left(line)
         if number <= body_end then
             flush()
         elseif is_prose(body, marker) then
@@ -278,7 +315,7 @@ function M.runs(text, marker)
                 start = number
                 listed = false
             end
-            run = run + 1
+            run += 1
             if marker == Marker.SLASH and body:find("^// %d") then
                 listed = true
             end
@@ -294,7 +331,7 @@ function M.runs(text, marker)
 end
 
 local function indent_of(line: string): number
-    return #line:match("^[ \t]*")
+    return #(line:match("^[ \t]*") or "")
 end
 
 local function opens_function(body: string): boolean
@@ -321,10 +358,10 @@ end
 ---@param lines the file's lines
 ---@param first the first body line
 ---@param last the last body line
----@return starts the first line of each stanza
+---@return the first line of each stanza
 local function stanza_starts(lines: { string }, first: number, last: number): { number }
     -- Take the indent of the first code line as the body's indent
-    local base
+    local base = 0
     for number = first, last do
         if lines[number]:find("%S") then
             base = indent_of(lines[number])
@@ -333,14 +370,14 @@ local function stanza_starts(lines: { string }, first: number, last: number): { 
     end
 
     -- Record each line that opens a run after a blank line at that indent
-    local starts_at = {}
+    local starts_at: { number } = {}
     local after_blank = true
     for number = first, last do
         local line = lines[number]
         if not line:find("%S") then
             after_blank = true
         else
-            local body = line:gsub("^%s+", "")
+            local body = trim_left(line)
             if after_blank and indent_of(line) == base and not continues_block(body) then
                 starts_at[#starts_at + 1] = number
             end
@@ -350,6 +387,31 @@ local function stanza_starts(lines: { string }, first: number, last: number): { 
     return starts_at
 end
 
+local function closing_line(lines: { string }, opener: number, indent: number): number?
+    for after = opener + 1, #lines do
+        local candidate = lines[after]
+        if
+            candidate:find("%S")
+            and indent_of(candidate) == indent
+            and closes_block(trim_left(candidate))
+        then
+            return after - 1
+        end
+    end
+    return nil
+end
+
+local function body_first(lines: { string }, opener: number, last: number, indent: number): number
+    if trim_left(lines[opener]):sub(-1) == "(" then
+        for after = opener + 1, last do
+            if indent_of(lines[after]) == indent and trim_left(lines[after]):find("^%)") then
+                return after + 1
+            end
+        end
+    end
+    return opener + 1
+end
+
 ---Find the stanzas that open with no comment inside functions of three or more stanzas.
 ---
 ---A stanza is a run of lines with no blank line, taken at the indent of the function body. A
@@ -357,44 +419,23 @@ end
 ---its opening line to the `end` at the same indent. A stanza passes when its first line is a
 ---`--` comment.
 ---@param text the file's text
----@return numbers the first line of each unheaded stanza, in line order
+---@return the first line of each unheaded stanza, in line order
 function M.unheaded(text: string): { number }
     local lines = lines_of(text)
-    local found = {}
+    local found: { number } = {}
     for number, line in ipairs(lines) do
-        local body = line:gsub("^%s+", "")
-        if opens_function(body) then
+        if opens_function(trim_left(line)) then
             -- Find the closing line at the opening line's indent
             local indent = indent_of(line)
-            local last
-            for after = number + 1, #lines do
-                local candidate = lines[after]
-                if
-                    candidate:find("%S")
-                    and indent_of(candidate) == indent
-                    and closes_block(candidate:gsub("^%s+", ""))
-                then
-                    last = after - 1
-                    break
-                end
-            end
+            local last = closing_line(lines, number, indent)
 
             -- Flag each stanza that has no comment first, in a function with enough stanzas
             if last then
-                local first = number + 1
-                if body:sub(-1) == "(" then
-                    for after = number + 1, last do
-                        local closing = lines[after]:gsub("^%s+", "")
-                        if indent_of(lines[after]) == indent and closing:find("^%)") then
-                            first = after + 1
-                            break
-                        end
-                    end
-                end
-                local starts_at = stanza_starts(lines, first, last)
+                local starts_at =
+                    stanza_starts(lines, body_first(lines, number, last, indent), last)
                 if #starts_at >= STANZA_MIN then
                     for _, start in ipairs(starts_at) do
-                        if not starts(lines[start]:gsub("^%s+", ""), Marker.DASH) then
+                        if not starts(trim_left(lines[start]), Marker.DASH) then
                             found[#found + 1] = start
                         end
                     end
@@ -405,7 +446,7 @@ function M.unheaded(text: string): { number }
 
     -- Sort the hits and drop the repeats from nested functions
     table.sort(found)
-    local unique = {}
+    local unique: { number } = {}
     for _, start in ipairs(found) do
         if unique[#unique] ~= start then
             unique[#unique + 1] = start
@@ -414,7 +455,7 @@ function M.unheaded(text: string): { number }
     return unique
 end
 
-local function one_liner(body)
+local function one_liner(body: string): boolean
     if not starts(body, Marker.SLASH) then
         return false
     end
@@ -422,12 +463,12 @@ local function one_liner(body)
     return third ~= "/" and third ~= "!"
 end
 
-local function scan_periods(text, fix)
+local function scan_periods(text: string, fix: boolean): ({ number }, string)
     local lines = lines_of(text)
-    local found = {}
+    local found: { number } = {}
     local start, count = 0, 0
     local function flush()
-        if count == 1 and lines[start]:match("^[ \t]*(.-)[ \t]*$"):find("[^.]%.$") then
+        if count == 1 and (lines[start]:match("^[ \t]*(.-)[ \t]*$") or ""):find("[^.]%.$") then
             found[#found + 1] = start
             if fix then
                 lines[start] = lines[start]:gsub("%.([ \t]*)$", "%1")
@@ -436,43 +477,43 @@ local function scan_periods(text, fix)
         count = 0
     end
     for number, line in ipairs(lines) do
-        local body = line:gsub("^%s+", "")
+        local body = trim_left(line)
         if one_liner(body) then
             if count == 0 then
                 start = number
             end
-            count = count + 1
+            count += 1
         else
             flush()
         end
     end
     flush()
-    return found, table.concat(lines, "\n") .. (text:sub(-1) == "\n" and "\n" or "")
+    return found, table.concat(lines, "\n") .. (if text:sub(-1) == "\n" then "\n" else "")
 end
 
 ---Find the `//` one-liners that end in a single period.
 ---
 ---A run of one `//` line counts. A longer run, a `///` or `//!` doc comment and an ellipsis do not.
----@param text string the file's text
----@return integer[] numbers line numbers of the findings
-function M.periods(text)
+---@param text the file's text
+---@return the line numbers of the findings
+function M.periods(text: string): { number }
     return (scan_periods(text, false))
 end
 
 ---Drop the period from each `//` one-liner that `periods` finds.
----@param text string the file's text
----@return string text the text with every other line as it was
-function M.fix_periods(text)
+---@param text the file's text
+---@return the text with every other line as it was
+function M.fix_periods(text: string): string
     local _, fixed = scan_periods(text, true)
     return fixed
 end
 
 ---Append every file to a command prefix.
----@param prefix string[] the command and its leading arguments
----@param files string[] the files to add
----@return string[] argv a new list
-function M.with_files(prefix, files)
-    local argv = {}
+---@param prefix the command and its leading arguments
+---@param files the files to add
+---@return a new list
+function M.with_files(prefix: { string }, files: { string }): { string }
+    local argv: { string } = {}
     for _, word in ipairs(prefix) do
         argv[#argv + 1] = word
     end
@@ -483,9 +524,9 @@ function M.with_files(prefix, files)
 end
 
 ---Start a lint run for a command.
----@param ctx dev.Ctx the command's context
----@return lintset.Lint lint the run, whose `finish` gives the exit code
-function M.new(ctx)
+---@param ctx the command's context
+---@return the run, whose `finish` gives the exit code
+function M.new(ctx: Ctx): Lint
     return setmetatable({
         root = ctx.root,
         verbose = ctx.verbose,
@@ -495,11 +536,10 @@ function M.new(ctx)
 end
 
 ---Rewrite a file with its `//` one-liner periods dropped.
----@param root string the project root
----@param file string the path relative to the root
----@return true? ok true on success
----@return string? message why it failed
-function M.fix_comment_periods(root, file)
+---@param root the project root
+---@param file the path relative to the root
+---@return nil with the reason when the file cannot be read or written
+function M.fix_comment_periods(root: string, file: string): (boolean?, string?)
     local path = fs.join(root, file)
     local text, err = fs.read(path)
     if not text then
@@ -507,21 +547,21 @@ function M.fix_comment_periods(root, file)
     end
     local fixed = M.fix_periods(text)
     if fixed == text then
-        return true
+        return true, nil
     end
     return fs.write(path, fixed)
 end
 
 ---Print the name of the check that starts.
----@param name string the check's name
-function Lint:step(name)
-    dev_command.say("> " .. name)
+---@param name the check's name
+function Lint:step(name: string)
+    dev_command.say(`> {name}`)
 end
 
 ---Add a failed check's name to the list unless it is already there.
----@param failed string[] the failed checks, in the order each first failed
----@param name string the check's name
-local function record(failed, name)
+---@param failed the failed checks, in the order each first failed
+---@param name the check's name
+local function record(failed: { string }, name: string)
     for _, seen in ipairs(failed) do
         if seen == name then
             return
@@ -531,19 +571,19 @@ local function record(failed, name)
 end
 
 ---Record a failure found by an inline check.
----@param name string the check's name
----@param message string what is wrong, written to standard error
-function Lint:fail(name, message)
+---@param name the check's name
+---@param message what is wrong, written to standard error
+function Lint:fail(name: string, message: string)
     dev_command.note(message)
     record(self.failed, name)
 end
 
 ---Run a command in the project root and record a failure without stopping.
----@param name string the check's name
----@param argv string[] the command and its arguments
-function Lint:check(name, argv)
+---@param name the check's name
+---@param argv the command and its arguments
+function Lint:check(name: string, argv: { string })
     if self.verbose >= 1 then
-        dev_command.say("> " .. name .. ": " .. table.concat(argv, " "))
+        dev_command.say(`> {name}: {table.concat(argv, " ")}`)
     else
         self:step(name)
     end
@@ -553,18 +593,14 @@ function Lint:check(name, argv)
 end
 
 ---Skip the check with a note that its tool is missing, or fail it under CI, which never skips one.
----@param binary string the missing tool
----@param install string how to install it
----@param name string the check it would have run
-function Lint:missing(binary, install, name)
+---@param binary the missing tool
+---@param install how to install it
+---@param name the check it would have run
+function Lint:missing(binary: string, install: string, name: string)
     local ci = dev_os.getenv("CI")
-    local strict = ci and ci ~= ""
-    local text = ("Tool %s not found. The %s check %s Install it with %s."):format(
-        binary,
-        name,
-        strict and "cannot run. CI never skips a check." or "is skipped.",
-        install
-    )
+    local strict = ci ~= nil and ci ~= ""
+    local outcome = if strict then "cannot run. CI never skips a check." else "is skipped."
+    local text = `Tool {binary} not found. The {name} check {outcome} Install it with {install}.`
     if strict then
         self:fail(name, text)
         return
@@ -573,11 +609,10 @@ function Lint:missing(binary, install, name)
 end
 
 ---Say whether a tool exists, and report it as missing when it does not.
----@param binary string the tool
----@param install string how to install it
----@param name string? the check it serves, the binary when nil
----@return boolean found whether the tool is on PATH
-function Lint:have(binary, install, name)
+---@param binary the tool
+---@param install how to install it
+---@param name the check it serves, the binary when nil
+function Lint:have(binary: string, install: string, name: string?): boolean
     if dev_os.which(binary) then
         return true
     end
@@ -585,10 +620,19 @@ function Lint:have(binary, install, name)
     return false
 end
 
-local function ignore_globs(root)
-    local text = fs.read(root .. "/.dev/lint-ignore")
-    local out = {}
-    for _, line in ipairs(text and lines_of(text) or {}) do
+type Query = {
+    ---file name globs such as `*.rs`
+    globs: { string },
+    ---globs relative to the root that are left out
+    ignored: { string },
+    ---list hidden paths even when `skip_hidden` is set
+    hidden: boolean?,
+}
+
+local function ignore_globs(root: string): { string }
+    local text = fs.read(`{root}/.dev/lint-ignore`)
+    local out: { string } = {}
+    for _, line in ipairs(if text then lines_of(text) else {}) do
         if line ~= "" and line:sub(1, 1) ~= "#" then
             out[#out + 1] = line
         end
@@ -596,43 +640,40 @@ local function ignore_globs(root)
     return out
 end
 
-local function is_hidden(file)
+local function is_hidden(file: string): boolean
     return file:sub(1, 1) == "." or file:find("/.", 1, true) ~= nil
 end
 
-local function visible(lint, file, query)
-    return query.hidden or not (lint.skip_hidden and is_hidden(file))
+local function visible(lint: LintFields, file: string, query: Query): boolean
+    return query.hidden == true or not (lint.skip_hidden and is_hidden(file))
 end
 
-local function files_jj(lint, query)
+local function files_jj(lint: LintFields, query: Query): { string }?
     local globs, ignored = query.globs, query.ignored
     local root = lint.root
-    if not (fs.exists(root .. "/.jj") and dev_os.which("jj")) then
+    if not (fs.exists(`{root}/.jj`) and dev_os.which("jj")) then
         return nil
     end
-    local include = {}
+    local include: { string } = {}
     for _, glob in ipairs(globs) do
-        include[#include + 1] = 'glob:"**/' .. glob .. '"'
+        include[#include + 1] = `glob:"**/{glob}"`
     end
-    local fileset = "(" .. table.concat(include, " | ") .. ")"
+    local fileset = `({table.concat(include, " | ")})`
     for _, glob in ipairs(ignored) do
-        fileset = fileset .. ' ~ glob:"' .. glob .. '"'
+        fileset ..= ` ~ glob:"{glob}"`
     end
-    fileset = fileset .. ' ~ glob:"**/target/**"'
+    fileset ..= ' ~ glob:"**/target/**"'
     local out, code = dev_os.capture(
         { "jj", "file", "list", fileset },
         { cwd = root, stderr = "null" }
     )
     if code ~= 0 then
         dev_command.note(
-            "The jj file list command failed with exit "
-                .. code
-                .. ". A bad glob in .dev/lint-ignore is the usual cause."
-                .. " Lint falls back to git or rg."
+            `The jj file list command failed with exit {code}. A bad glob in .dev/lint-ignore is the usual cause. Lint falls back to git or rg.`
         )
         return nil
     end
-    local files = {}
+    local files: { string } = {}
     for file in out:gmatch("[^\n]+") do
         if visible(lint, file, query) then
             files[#files + 1] = file
@@ -641,7 +682,7 @@ local function files_jj(lint, query)
     return files
 end
 
-local function files_git(lint, query)
+local function files_git(lint: LintFields, query: Query): { string }?
     local globs, ignored = query.globs, query.ignored
     local root = lint.root
     local _, inside = dev_os.capture(
@@ -653,14 +694,14 @@ local function files_git(lint, query)
     end
     local argv = { "git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--" }
     for _, glob in ipairs(globs) do
-        argv[#argv + 1] = ":(glob)**/" .. glob
+        argv[#argv + 1] = `:(glob)**/{glob}`
     end
     for _, glob in ipairs(ignored) do
-        argv[#argv + 1] = ":(exclude,glob)" .. glob
+        argv[#argv + 1] = `:(exclude,glob){glob}`
     end
     argv[#argv + 1] = ":(exclude,glob)**/target/**"
     local out = dev_os.capture(argv, { cwd = root })
-    local files = {}
+    local files: { string } = {}
     for file in out:gmatch("([^\0]+)") do
         if
             file:sub(-1) ~= "/"
@@ -673,7 +714,7 @@ local function files_git(lint, query)
     return files
 end
 
-local function files_rg(lint, query)
+local function files_rg(lint: LintFields, query: Query): { string }
     local globs, ignored = query.globs, query.ignored
     local argv = { "rg", "--files", "--no-require-git" }
     if lint.skip_hidden and not query.hidden then
@@ -685,21 +726,21 @@ local function files_rg(lint, query)
     end
     for _, glob in ipairs(ignored) do
         argv[#argv + 1] = "-g"
-        argv[#argv + 1] = "!" .. glob
+        argv[#argv + 1] = `!{glob}`
     end
     for _, word in ipairs({ "-g", "!target", "." }) do
         argv[#argv + 1] = word
     end
-    local patterns = {}
+    local patterns: { string } = {}
     for _, glob in ipairs(globs) do
         local lua_pattern = glob:gsub("[%^%$%(%)%%%.%[%]%+%-]", "%%%0")
         lua_pattern = lua_pattern:gsub("%*", "[^/]*"):gsub("%?", "[^/]")
-        patterns[#patterns + 1] = "^" .. lua_pattern .. "$"
+        patterns[#patterns + 1] = `^{lua_pattern}$`
     end
     local out = dev_os.capture(argv, { cwd = lint.root })
-    local files = {}
+    local files: { string } = {}
     for file in out:gmatch("[^\n]+") do
-        local name = file:match("[^/]*$")
+        local name: string = file:match("[^/]*$") or ""
         for _, pattern in ipairs(patterns) do
             if name:find(pattern) then
                 files[#files + 1] = file:gsub("^%./", "")
@@ -716,11 +757,11 @@ end
 ---or would track, so a nested checkout is never walked. Elsewhere it is a ripgrep walk. A project
 ---lists globs relative to its root in `.dev/lint-ignore`, one per line, to leave those out, and
 ---`skip_hidden` drops hidden paths.
----@param globs string[] file name globs such as `*.rs`
----@param opts? { hidden?: boolean } `hidden` lists hidden paths even when `skip_hidden` is set
----@return string[] files paths relative to the root
-function Lint:files(globs, opts)
-    local query = {
+---@param globs file name globs such as `*.rs`
+---@param opts `hidden` lists hidden paths even when `skip_hidden` is set
+---@return paths relative to the root
+function Lint:files(globs: { string }, opts: { hidden: boolean? }?): { string }
+    local query: Query = {
         globs = globs,
         ignored = ignore_globs(self.root),
         hidden = opts and opts.hidden,
@@ -729,11 +770,12 @@ function Lint:files(globs, opts)
 end
 
 ---Split Lua files by extension, so selene and the Lua rules get `.lua` and luau-analyze gets `.luau`.
----@param files string[] paths of `.lua` and `.luau` files
----@return string[] lua the `.lua` files, in order
----@return string[] luau the `.luau` files, in order
-function M.split_lua(files)
-    local lua, luau = {}, {}
+---@param files paths of `.lua` and `.luau` files
+---@return the `.lua` files, in order
+---@return the `.luau` files, in order
+function M.split_lua(files: { string }): ({ string }, { string })
+    local lua: { string } = {}
+    local luau: { string } = {}
     for _, file in ipairs(files) do
         if file:find("%.luau$") then
             luau[#luau + 1] = file
@@ -768,7 +810,7 @@ function M.analyze_findings(text: string, root: string, generated: string?): { s
     for _, line in ipairs(lines_of(text)) do
         local file = line:match("^(%S+)%(%d+,%d+%): ")
         if file then
-            local path = if file:sub(1, 1) == "/"
+            local path: string = if file:sub(1, 1) == "/"
                 then file
                 else fs.join(root, (file:gsub("^%./", "")))
             local prefix = line:match("Unknown type '([%w_]+)%.[%w_]+'")
@@ -839,10 +881,11 @@ end
 ---
 ---The list holds them whether or not hidden paths are skipped, and `.dev/lint-ignore` still leaves
 ---paths out.
----@return string[] files paths relative to the root
-function Lint:dev_lua()
-    local files = {}
-    for _, file in ipairs(self:files({ "*.lua", "*.luau" }, { hidden = true })) do
+---@return paths relative to the root
+function Lint:dev_lua(): { string }
+    local files: { string } = {}
+    local listed: { string } = self:files({ "*.lua", "*.luau" }, { hidden = true })
+    for _, file in ipairs(listed) do
         if file:find("^%.dev/") or file:find("^%.ci/") then
             files[#files + 1] = file
         end
@@ -852,25 +895,30 @@ end
 
 ---List every Lua file the lint and fmt commands check: the visible Lua, then the `.dev`
 ---and `.ci` Lua.
----@return string[] files paths relative to the root
-function Lint:all_lua()
-    local files = self:files({ "*.lua", "*.luau" })
-    for _, file in ipairs(self:dev_lua()) do
+---@return paths relative to the root
+function Lint:all_lua(): { string }
+    local files: { string } = self:files({ "*.lua", "*.luau" })
+    local dev_files: { string } = self:dev_lua()
+    for _, file in ipairs(dev_files) do
         files[#files + 1] = file
     end
     return files
 end
 
----@class lintset.Hit
----@field file string the path as ripgrep printed it
----@field line integer the line number
----@field text string the matching line
+export type Hit = {
+    ---the path as ripgrep printed it
+    file: string,
+    ---the line number
+    line: number,
+    ---the matching line
+    text: string,
+}
 
 ---Search files with ripgrep.
----@param pattern string the regular expression
----@param files string[] paths relative to the root
----@return lintset.Hit[] hits the matches, in ripgrep's order
-function Lint:grep(pattern, files)
+---@param pattern the regular expression
+---@param files paths relative to the root
+---@return the matches, in ripgrep's order
+function Lint:grep(pattern: string, files: { string }): { Hit }
     if #files == 0 then
         return {}
     end
@@ -884,33 +932,34 @@ function Lint:grep(pattern, files)
         pattern,
     }, files)
     local out = dev_os.capture(argv, { cwd = self.root })
-    local hits = {}
+    local hits: { Hit } = {}
     for row in out:gmatch("[^\n]+") do
         local file, number, text = row:match("^(.-)::(%d+)::(.*)$")
-        if file then
-            hits[#hits + 1] = { file = file, line = tonumber(number), text = text }
+        if file and text then
+            -- The pattern matched digits, so the conversion succeeds
+            hits[#hits + 1] = { file = file, line = tonumber(number) :: number, text = text }
         end
     end
     return hits
 end
 
 ---Read a project file, or fail the check naming the file when it cannot be read.
----@param lint lintset.Lint the lint run
----@param name string the check that needs the file
----@param file string the path relative to the root
----@return string? text the file's text, nil after the failure
-local function read_or_fail(lint, name, file)
+---@param lint the lint run
+---@param name the check that needs the file
+---@param file the path relative to the root
+---@return nil after the failure
+local function read_or_fail(lint: Lint, name: string, file: string): string?
     local text, err = fs.read(fs.join(lint.root, file))
     if not text then
-        lint:fail(name, file .. ": cannot read the file: " .. tostring(err))
+        lint:fail(name, `{file}: cannot read the file: {err}`)
     end
     return text
 end
 
 ---Fail on each full-line comment that directly follows code.
----@param file string the path relative to the root
----@param marker lintset.Marker the comment marker
-function Lint:comment_spacing(file, marker)
+---@param file the path relative to the root
+---@param marker the comment marker
+function Lint:comment_spacing(file: string, marker: Marker)
     local text = read_or_fail(self, CHECK_SPACING, file)
     if not text then
         return
@@ -918,29 +967,22 @@ function Lint:comment_spacing(file, marker)
     for _, number in ipairs(M.spacing(text, marker)) do
         self:fail(
             CHECK_SPACING,
-            file
-                .. ":"
-                .. number
-                .. ": full-line comment directly after code, add a blank line before it"
+            `{file}:{number}: full-line comment directly after code, add a blank line before it`
         )
     end
 end
 
 ---Fail on each run of seven or more consecutive full-line comments and warn from three.
----@param file string the path relative to the root
----@param marker lintset.Marker the comment marker
-function Lint:comment_runs(file, marker)
+---@param file the path relative to the root
+---@param marker the comment marker
+function Lint:comment_runs(file: string, marker: Marker)
     local text = read_or_fail(self, CHECK_RUNS, file)
     if not text then
         return
     end
     for _, run in ipairs(M.runs(text, marker)) do
-        local message = file
-            .. ":"
-            .. run.line
-            .. ": "
-            .. run.count
-            .. " consecutive comment lines, restructure the code or shrink the comment"
+        local message =
+            `{file}:{run.line}: {run.count} consecutive comment lines, restructure the code or shrink the comment`
         if run.count >= FAIL_RUN then
             self:fail(CHECK_RUNS, message)
         else
@@ -957,10 +999,7 @@ function Lint:stanza_headers(file: string)
         return
     end
     for _, number in ipairs(M.unheaded(text)) do
-        self:fail(
-            CHECK_STANZAS,
-            file .. ":" .. number .. ": stanza with no intent comment above it, add one"
-        )
+        self:fail(CHECK_STANZAS, `{file}:{number}: stanza with no intent comment above it, add one`)
     end
 end
 
@@ -973,12 +1012,11 @@ function Lint:standalone()
 end
 
 ---Give the exit code: 0 when every check passed, else 1 after naming the failed checks.
----@return integer code the exit code
-function Lint:finish()
+function Lint:finish(): number
     if #self.failed == 0 then
         return 0
     end
-    dev_command.note("These checks failed: " .. table.concat(self.failed, ", ") .. ".")
+    dev_command.note(`These checks failed: {table.concat(self.failed, ", ")}.`)
     return 1
 end
 
