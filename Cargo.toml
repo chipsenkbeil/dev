@@ -20,6 +20,7 @@ webpki-roots = "1"
 syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
 
 [target.'cfg(unix)'.dependencies]
+crossterm = { version = "0.29", features = ["use-dev-tty"] }
 rustix = { version = "1", features = ["fs", "net", "process", "stdio", "termios"] }
 signal-hook = { version = "0.3", features = ["extended-siginfo"] }
 

@@ -1358,7 +1358,16 @@ end)
 
 testing.test("check labels the ci run of a row as repo/check/card", function()
     local root, home = git_root()
-    local id = card_with(root, home, { "! printenv DEV_CI_COMMAND DEV_CI_CARD" })
+    local script = home .. "/print_labels.sh"
+    local body = table.concat({
+        "#!/bin/sh",
+        "printenv DEV_CI_COMMAND",
+        "printenv DEV_CI_CARD",
+        "",
+    }, "\n")
+    assert(fs.write(script, body))
+    assert(dev_os.run({ "chmod", "755", script }) == 0, "chmod failed")
+    local id = card_with(root, home, { "! " .. script })
     local out = dev(root, home, { "board", "check", id })
     testing.ok(out:find("    check\n    " .. id, 1, true), out)
 end)

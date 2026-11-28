@@ -529,7 +529,8 @@ card's bookmark.
 ### Test support
 
 - `@dev/testing`: `test(name, fn)` registers a case, and `eq`, `ok` and
-  `raises` assert.
+  `raises` assert. `skip(reason)` ends the running case as skipped, which
+  `testrun` prints as `ok - NAME # skip REASON`.
 - `@dev/testrun`: `run(root)` runs every `root/.dev/tests/*_test.luau` sorted,
   and each file finds the project's `.dev/lib` through its `.luaurc`. It
   prints `ok - NAME` and `not ok - NAME` with the error, and returns 1 when a

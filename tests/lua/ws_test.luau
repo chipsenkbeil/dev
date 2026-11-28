@@ -2744,6 +2744,10 @@ testing.test("rm prints the pid and command of a process inside the workspace", 
 end)
 
 testing.test("rm prints no process line for an ssh inside the workspace", function()
+    if dev_os.name() == "Darwin" then
+        testing.skip("macOS names a process after the binary a link resolves to, never the link")
+    end
+
     -- Start a process named ssh in the workspace folder
     local root, path, env = rm_setup("jj")
     env.split = true

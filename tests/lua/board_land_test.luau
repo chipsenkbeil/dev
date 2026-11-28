@@ -4162,7 +4162,7 @@ if has_jj then
     end)
 
     local function child_workspace(project, name, files)
-        local dir = support.tempdir() .. "/" .. name
+        local dir = assert(fs.realpath(support.tempdir())) .. "/" .. name
         jj(project.root, "workspace", "add", dir, "--name", name, "-r", "@")
         for path, body in pairs(files or {}) do
             assert(fs.write(dir .. "/" .. path, body), "write failed")

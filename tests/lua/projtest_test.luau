@@ -59,6 +59,20 @@ testing.test("a failing case prints not ok with its message and dev test exits 1
     testing.ok(out:find("ok - fine", 1, true), out)
 end)
 
+testing.test("a skipped case prints ok with its reason and a table error still fails", function()
+    local root = project({
+        ["a_test.luau"] = table.concat({
+            't.test("waits", function() t.skip("no such tool here") end)',
+            't.test("breaks", function() error({ code = 1 }) end)',
+            "",
+        }, "\n"),
+    })
+    local out, code = run(root)
+    testing.eq(code, 1)
+    testing.ok(out:find("ok - waits # skip no such tool here", 1, true), out)
+    testing.ok(out:find("not ok - breaks", 1, true), out)
+end)
+
 testing.test("a test file that fails to load fails the run", function()
     local root = project({ ["a_test.luau"] = "this is not lua (\n" })
     local out, code = run(root)

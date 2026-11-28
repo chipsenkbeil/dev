@@ -949,7 +949,7 @@ end)
 testing.test("--remote ci run label is unset when run from a real terminal", function()
     local root, base = setup()
     if dev_os.name() ~= "Linux" then
-        error("the terminal run needs util-linux script, so it runs on Linux only")
+        testing.skip("the terminal run needs util-linux script, so it runs on Linux only")
     end
     local argv = { support.DEV, "--remote", "test" }
     local _, code = dev_os.capture(

@@ -12,10 +12,10 @@ unset DOTFILES VERBOSE CI LOGNAME DEV_AGENT
 export DEV_REMOTE=0
 export USER=tester
 
-TMP="$(mktemp -d)"
+TMP="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "${TMP:?}"' EXIT
 DEV="$TMP/dev"
-printf '#!/bin/sh\nexec "%s" 60 "%s" -l "%s" "$@"\n' "$(command -v timeout)" "$DEV_BIN" "$REPO/tests/dev/fixtures/fake_root.luau" >"$DEV"
+printf '#!/bin/sh\nexec "%s" 60 "%s" -l "%s" "$@"\n' "$(command -v timeout || command -v gtimeout)" "$DEV_BIN" "$REPO/tests/dev/fixtures/fake_root.luau" >"$DEV"
 chmod +x "$DEV"
 STUBS="$TMP/stubs"
 FX="$TMP/fx"

@@ -15,6 +15,10 @@ local function run_case(case)
         print("ok - " .. case.name)
         return 0
     end
+    if type(err) == "table" and getmetatable(err) == testing.Skip then
+        print("ok - " .. case.name .. " # skip " .. err.reason)
+        return 0
+    end
     print("not ok - " .. case.name)
     print("    " .. tostring(err))
     return 1

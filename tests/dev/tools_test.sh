@@ -10,7 +10,7 @@ DEV="${DEV_BIN:-$REPO/target/debug/dev}"
 unset DOTFILES VERBOSE CI
 export DEV_REMOTE=0
 
-TMP="$(mktemp -d)"
+TMP="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
 STUBS="$TMP/stubs"
 export FAKE_UID=1000 FAKE_OS=Linux

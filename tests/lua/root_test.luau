@@ -11,18 +11,22 @@ local dev_command = require("@dev/command")
 
 local MAIN = runtime.exe
 local MAX = 262144
+local MACOS_LINK_MODE = 493
 
 local function line_of(length)
     return "#" .. string.rep("x", length - 1) .. "\n"
 end
 
-local function trusting(fn)
-    -- Make root own every path the body stats
+local function trusting(fn, link_mode)
+    -- Make root own every path the body stats, and give a link the mode macOS reports
     local stat, fstat = fs.stat, fs.fstat
     fs.stat = function(path)
         local real = stat(path)
         if real then
             real.uid = 0
+            if link_mode and real.kind == fs.Kind.LINK then
+                real.mode = link_mode
+            end
         end
         return real
     end
@@ -764,6 +768,43 @@ testing.test("the __pkg gate refuses a link or a writable folder above the manif
     end)
 
     -- Remove the sandbox
+    fs.remove(base, { recursive = true })
+end)
+
+testing.test("the __pkg gate accepts a root-owned link above the manifest folder", function()
+    -- Make a private project and a link to the folder that holds it
+    local base = assert(fs.realpath(support.tempdir()))
+    local dir, manifest = project(base, "p", "x\n")
+    assert(dev_os.run({ "chmod", "700", dir .. "/.dev" }) == 0, "chmod failed")
+    assert(dev_os.run({ "ln", "-s", base, base .. "-link" }) == 0, "ln failed")
+
+    -- Expect the manifest to pass by way of the link
+    trusting(function()
+        local via_link = base .. "-link" .. manifest:sub(#base + 1)
+        testing.ok(root.allowed({ "__pkg", "check", "--manifest", via_link }))
+    end, MACOS_LINK_MODE)
+
+    -- Remove the sandbox and the link
+    fs.remove(base .. "-link")
+    fs.remove(base, { recursive = true })
+end)
+
+testing.test("the __pkg gate refuses a link whose target sits under a writable folder", function()
+    -- Make a private project under a folder anyone can write, with a link to that folder
+    local base = assert(fs.realpath(support.tempdir()))
+    local dir, manifest = project(base, "p", "x\n")
+    assert(dev_os.run({ "chmod", "700", dir .. "/.dev" }) == 0, "chmod failed")
+    assert(dev_os.run({ "chmod", "777", base }) == 0, "chmod failed")
+    assert(dev_os.run({ "ln", "-s", base, base .. "-link" }) == 0, "ln failed")
+
+    -- Expect the resolved chain to refuse what the link walk accepts
+    trusting(function()
+        local via_link = base .. "-link" .. manifest:sub(#base + 1)
+        testing.ok(not root.allowed({ "__pkg", "check", "--manifest", via_link }))
+    end, MACOS_LINK_MODE)
+
+    -- Remove the sandbox and the link
+    fs.remove(base .. "-link")
     fs.remove(base, { recursive = true })
 end)
 

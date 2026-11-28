@@ -63,8 +63,8 @@ function M.usage(words)
     return USAGE[table.concat(words, " ")]
 end
 
-local function root_owned(stat)
-    return stat ~= nil and stat.kind ~= fs.Kind.LINK and stat.uid == 0
+local function root_owned(stat, linked)
+    return stat ~= nil and (linked or stat.kind ~= fs.Kind.LINK) and stat.uid == 0
 end
 
 local function check_strict(path)
@@ -74,10 +74,13 @@ local function check_strict(path)
     end
 end
 
-local function check_ancestor(path)
+local function check_ancestor(path, linked)
     local stat = fs.stat(path)
     local sticky = stat ~= nil and bit32.band(stat.mode, STICKY) ~= 0
-    if not root_owned(stat) or (bit32.band(stat.mode, WRITABLE_BY_OTHERS) ~= 0 and not sticky) then
+    if
+        not root_owned(stat, linked)
+        or (bit32.band(stat.mode, WRITABLE_BY_OTHERS) ~= 0 and not sticky)
+    then
         return Reason.OWNERSHIP, path
     end
 end
@@ -99,6 +102,17 @@ local function check_chain(root, manifest)
         dir = fs.dirname(dir)
     end
     return check_ancestor("/")
+end
+
+local function ancestors_ok(path, linked)
+    local ancestor = fs.dirname(path)
+    while ancestor ~= "/" and ancestor ~= "." do
+        if check_ancestor(ancestor, linked) then
+            return false
+        end
+        ancestor = fs.dirname(ancestor)
+    end
+    return check_ancestor("/", linked) == nil
 end
 
 ---Say whether a file is root's, not a link and not writable by group or others.
@@ -144,14 +158,8 @@ function M.driver_manifest_ok(words)
     then
         return false
     end
-    local ancestor = fs.dirname(folder)
-    while ancestor ~= "/" and ancestor ~= "." do
-        if check_ancestor(ancestor) then
-            return false
-        end
-        ancestor = fs.dirname(ancestor)
-    end
-    return check_ancestor("/") == nil
+    local real = fs.realpath(folder)
+    return ancestors_ok(folder, true) and (real == nil or ancestors_ok(real, false))
 end
 
 local function line_too_long(text)

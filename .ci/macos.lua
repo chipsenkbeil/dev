@@ -2,22 +2,9 @@
 local CARGO = "export PATH=$HOME/.cargo/bin:$PATH; "
 local NIGHTLY_RUSTFMT =
     "cargo +nightly fmt --version || rustup toolchain install nightly --profile minimal -c rustfmt"
-local BREW_PACKAGES = "jj bats-core jq yq stow sd"
-
-local BATS_SUITES = {
-    "tests/dev/confirm.bats",
-    "tests/dev/picker.bats",
-    "tests/dev/term.bats",
-}
-
-local SCRIPT_SUITES = {
-    "tests/dev/launcher_test.sh",
-}
-
-local LUA_SUITES = {
-    "tests/lua/os_test.luau",
-    "tests/lua/term_test.luau",
-}
+local BREW_FIRST = "export PATH=/opt/homebrew/bin:$PATH; "
+local BREW_PACKAGES = "jj bats-core jq yq stow sd shellcheck shfmt stylua selene luau"
+    .. " ast-grep dash-shell ripgrep fd bash coreutils flock fish"
 
 return {
     jobs = {
@@ -70,25 +57,11 @@ return {
                     "HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet " .. BREW_PACKAGES,
                     { name = "install packages" }
                 )
-                ci.sh(CARGO .. "cargo build --locked", { name = "build dev" })
-                for _, file in ipairs(BATS_SUITES) do
-                    ci.sh(
-                        "DEV_BIN=$PWD/target/debug/dev bats --tap " .. file .. " </dev/null",
-                        { name = "test " .. file }
-                    )
-                end
-                for _, file in ipairs(SCRIPT_SUITES) do
-                    ci.sh(
-                        "DEV_BIN=$PWD/target/debug/dev bash " .. file .. " </dev/null",
-                        { name = "test " .. file }
-                    )
-                end
-                for _, file in ipairs(LUA_SUITES) do
-                    ci.sh(
-                        "./target/debug/dev -l tests/lua/run.luau " .. file .. " </dev/null",
-                        { name = "test " .. file }
-                    )
-                end
+                ci.sh(CARGO .. "cargo build --locked --bins --examples", { name = "build dev" })
+                ci.sh(
+                    BREW_FIRST .. CARGO .. "./target/debug/dev test </dev/null",
+                    { name = "test" }
+                )
             end,
         },
     },

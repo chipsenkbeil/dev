@@ -12,6 +12,9 @@ local M = {}
 
 local registered: { Case } = {}
 
+---The metatable of the error that `skip` raises
+M.Skip = {}
+
 local function render(value, seen)
     if type(value) == "string" then
         return string.format("%q", value :: string)
@@ -81,6 +84,12 @@ function M.eq(got: any, want: any, message: string?)
         end
         error(text, 2)
     end
+end
+
+---Skip the running case and print the reason beside its name.
+---@param reason the behavior of this machine that the case cannot run under
+function M.skip(reason: string)
+    error(setmetatable({ reason = reason }, M.Skip))
 end
 
 ---Fail unless `value` is truthy.
