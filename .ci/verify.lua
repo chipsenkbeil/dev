@@ -1,20 +1,19 @@
 -- Run a released binary on the target the run names
-local CARGO = "export PATH=$HOME/.cargo/bin:$PATH; "
 local UPGRADE_FROM = "v0.1.13"
 
 local function posix(tag)
-    ci.sh(CARGO .. "cargo build --locked", { title = "Build dev" })
-    local verify = "./target/debug/dev release verify " .. tag .. " --upgrade-from " .. UPGRADE_FROM
+    local verify = "dev release verify " .. tag .. " --upgrade-from " .. UPGRADE_FROM
     if ci.target:find("^freebsd") then
         verify = "su freebsd -c '" .. verify .. "'"
+    elseif ci.target:find("linux") then
+        verify = "useradd -m verifier && su verifier -c '" .. verify .. "'"
     end
-    ci.sh(CARGO .. verify, { title = "Verify the release" })
+    ci.sh(verify, { title = "Verify the release" })
 end
 
 local function windows(tag)
-    ci.sh("set RUSTC_WRAPPER=&& cargo build --locked", { title = "Build dev" })
     ci.sh(
-        "target\\debug\\dev.exe release verify " .. tag .. " --upgrade-from " .. UPGRADE_FROM,
+        "dev.exe release verify " .. tag .. " --upgrade-from " .. UPGRADE_FROM,
         { title = "Verify the release" }
     )
 end
@@ -23,7 +22,13 @@ return {
     jobs = {
         verify = {
             title = "Verify the release on ${target} ${arch}",
-            matrix = { { arch = "x86_64" }, { arch = "aarch64" } },
+            matrix = {
+                { target = "linux", arch = "x86_64" },
+                { target = "freebsd", arch = "x86_64" },
+                { target = "windows", arch = "x86_64" },
+                { target = "macos", arch = "x86_64" },
+                { target = "macos", arch = "aarch64" },
+            },
             run = function()
                 if #ci.args ~= 1 then
                     error(

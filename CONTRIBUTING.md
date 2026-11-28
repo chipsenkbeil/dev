@@ -223,14 +223,14 @@ run counts from it.
    `SHA256SUMS` and creates the GitHub release, as a pre-release when the tag
    holds `-pre.`.
 
-4. Before the release is announced, check the binary on each fleet platform
-   with the command below, once for each of Linux x86_64, FreeBSD x86_64,
-   Windows x86_64, macOS x86_64 and macOS aarch64. TARGET is the fleet target
-   of that platform. The job builds dev from the tree on that target, then
-   runs `dev release verify` there.
+4. Before the release is announced, check the binary on every fleet platform
+   with the command below. Its matrix in `.ci/verify.lua` holds Linux x86_64,
+   FreeBSD x86_64, Windows x86_64, macOS x86_64 and macOS aarch64, each on a
+   neutral target alias. Each job runs `dev release verify` with the dev that
+   ci puts first on `PATH` for a tree that holds `.dev/commands`.
 
    ```
-   CI_DEFAULT_TARGET=TARGET ci run .ci/verify.lua --local --arch ARCH -- vX.Y.Z
+   ci run .ci/verify.lua --local -- vX.Y.Z
    ```
 
    The command downloads `SHA256SUMS` and the asset for its machine. It exits 1
