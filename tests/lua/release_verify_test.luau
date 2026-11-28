@@ -12,6 +12,8 @@ local TRIPLES = {
     freebsd = "x86_64-unknown-freebsd",
 }
 local NAME = "dev-" .. TAG .. "-" .. TRIPLES[dev_os.name()]
+local OLD = "v0.1.1"
+local NEW = "v0.1.2"
 
 local function project()
     local files = {}
@@ -91,4 +93,93 @@ testing.test("verify fails when the release holds no asset", function()
     local out, code = verify(root, server)
     testing.eq(code, 1)
     testing.ok(out:find("Could not download", 1, true), out)
+end)
+
+local function asset(tag)
+    return NAME:gsub(TAG:gsub("%p", "%%%0"), tag)
+end
+
+local function upgradable(root, after)
+    local old = table.concat({
+        "#!/bin/sh",
+        'echo "$*" >> ' .. root .. "/run.log",
+        'case "$1" in',
+        "    upgrade) touch " .. root .. "/upgraded ;;",
+        "    --version) if [ -f "
+            .. root
+            .. "/upgraded ]; then echo 'dev "
+            .. after
+            .. "'; else echo 'dev "
+            .. OLD
+            .. "'; fi ;;",
+        "esac",
+        "",
+    }, "\n")
+    local new = binary(root, NEW)
+    return support.fake_http({
+        {
+            path = "/dl/SHA256SUMS",
+            body = hash.sha256(old)
+                .. "  "
+                .. asset(OLD)
+                .. "\n"
+                .. hash.sha256(new)
+                .. "  "
+                .. asset(NEW)
+                .. "\n",
+        },
+        { path = "/dl/" .. asset(OLD), body = old },
+        { path = "/dl/" .. asset(NEW), body = new },
+    })
+end
+
+local function upgrade(root, server, tag, from)
+    return support.dev(
+        root,
+        { "release", "verify", tag, "--upgrade-from", from },
+        { env = { DEV_RELEASE_URL = server.url .. "/dl" } }
+    )
+end
+
+testing.test(
+    "verify runs the older release's upgrade and checks --version prints the tag",
+    function()
+        local root = project()
+        local out, code = upgrade(root, upgradable(root, NEW), NEW, OLD)
+        testing.eq(code, 0, out)
+        testing.ok(out:find("upgraded " .. OLD .. " to dev " .. NEW, 1, true), out)
+        testing.ok(fs.exists(root .. "/upgraded"))
+    end
+)
+
+testing.test("verify refuses an upgrade that leaves a binary that is not the tag", function()
+    local root = project()
+    local out, code = upgrade(root, upgradable(root, OLD), NEW, OLD)
+    testing.eq(code, 1)
+    testing.ok(
+        out:find(
+            "After upgrade from " .. OLD .. " the binary prints dev " .. OLD .. ", not dev " .. NEW,
+            1,
+            true
+        ),
+        out
+    )
+end)
+
+testing.test("verify skips the upgrade when no release before the tag has it", function()
+    local root = project()
+    local out, code = upgrade(root, upgradable(root, NEW), NEW, NEW)
+    testing.eq(code, 0, out)
+    testing.ok(
+        out:find("upgrade skipped: no release before " .. NEW .. " has `dev upgrade`", 1, true),
+        out
+    )
+    testing.ok(not fs.exists(root .. "/upgraded"))
+end)
+
+testing.test("verify skips the upgrade for a pre-release tag", function()
+    local root = project()
+    local out, code = upgrade(root, serve(root, {}), TAG, OLD)
+    testing.eq(code, 0, out)
+    testing.ok(out:find("upgrade skipped: " .. TAG .. " is a pre-release", 1, true), out)
 end)

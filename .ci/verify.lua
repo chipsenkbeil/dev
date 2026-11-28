@@ -1,9 +1,10 @@
 -- Run a released binary on the target the run names
 local CARGO = "export PATH=$HOME/.cargo/bin:$PATH; "
+local UPGRADE_FROM = "v0.1.13"
 
 local function posix(tag)
     ci.sh(CARGO .. "cargo build --locked", { title = "Build dev" })
-    local verify = "./target/debug/dev release verify " .. tag
+    local verify = "./target/debug/dev release verify " .. tag .. " --upgrade-from " .. UPGRADE_FROM
     if ci.target:find("^freebsd") then
         verify = "su freebsd -c '" .. verify .. "'"
     end
@@ -12,7 +13,10 @@ end
 
 local function windows(tag)
     ci.sh("set RUSTC_WRAPPER=&& cargo build --locked", { title = "Build dev" })
-    ci.sh("target\\debug\\dev.exe release verify " .. tag, { title = "Verify the release" })
+    ci.sh(
+        "target\\debug\\dev.exe release verify " .. tag .. " --upgrade-from " .. UPGRADE_FROM,
+        { title = "Verify the release" }
+    )
 end
 
 return {

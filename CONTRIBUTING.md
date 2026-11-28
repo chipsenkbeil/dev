@@ -198,6 +198,13 @@ run counts from it.
    `--version`, which must print `dev vX.Y.Z`, and with `help`.
    `DEV_RELEASE_URL` replaces the folder it downloads from.
 
+   The job also passes `--upgrade-from v0.1.13`, the first release with
+   `dev upgrade`. The verb downloads that release into a temp folder, runs its
+   `upgrade`, and checks that `--version` then prints `dev vX.Y.Z`.
+   `upgrade` installs the latest release, so run the job for the latest tag.
+   The verb skips the step, and says so, when the tag is v0.1.13 or older or
+   a pre-release.
+
 `dev release build`, `test`, `publish` and `verify` hold the logic, so the
 workflow only sets up the toolchain, the one bootstrap `cargo build` and the
 calls. A published release is never deleted or overwritten. A failed run is
