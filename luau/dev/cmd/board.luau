@@ -4343,16 +4343,16 @@ function commands.turn(backend, opts, args)
         return failure("Card " .. short .. " is done. There is nothing to land.")
     end
     if hold then
-        local renewed, capped, kept
-        renewed, message, capped, kept = turn.extend(backend, hold, seconds)
-        if capped then
+        local extension = turn.extend(backend, hold, seconds)
+        message = extension.message
+        if extension.capped then
             turn.release(backend, hold)
             return failure(message)
         end
-        if kept then
+        if extension.renewed then
             return failure(message)
         end
-        if renewed then
+        if extension.ok then
             return {
                 output = string.format(
                     "Renewed the landing turn held for %s for %d more seconds.",

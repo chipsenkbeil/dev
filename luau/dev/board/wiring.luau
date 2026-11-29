@@ -1235,10 +1235,9 @@ local function land_prepare(opts)
         others[#others + 1] = other
     end
     if carried and hold then
-        local stretched
-        stretched, message = turn.stretch(backend, hold, turn.RECHECK_LEASE_SECONDS)
-        if not stretched then
-            local lost = failure("Card " .. short .. " cannot land. " .. message)
+        local stretched = turn.stretch(backend, hold, turn.RECHECK_LEASE_SECONDS)
+        if not stretched.ok then
+            local lost = failure("Card " .. short .. " cannot land. " .. stretched.message)
             lost.lost = true
             return lost
         end
@@ -1335,10 +1334,9 @@ local function land_held(opts)
         end
         companions[#companions + 1] = other
     end
-    local renewed
-    renewed, message = turn.renew(backend, hold)
-    if not renewed then
-        local lost = failure("Card " .. short .. " cannot land. " .. message)
+    local renewal = turn.renew(backend, hold)
+    if not renewal.ok then
+        local lost = failure("Card " .. short .. " cannot land. " .. renewal.message)
         lost.lost = true
         return lost
     end

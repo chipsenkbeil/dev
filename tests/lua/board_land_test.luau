@@ -3373,7 +3373,7 @@ if has_jj then
         -- Make the recheck stretch report the turn lost
         local stretch = turn.stretch
         turn.stretch = function()
-            return nil, "The turn was lost."
+            return { ok = false, message = "The turn was lost.", capped = false }
         end
 
         -- Land as the lander, then undo every override

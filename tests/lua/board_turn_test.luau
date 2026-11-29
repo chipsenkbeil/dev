@@ -129,9 +129,10 @@ testing.test("a holder that returns after another took the turn is refused", fun
     assert(turn.take(backend, "beta", "bbbb2222"))
 
     -- Refuse the first holder's renewal with a message that ends cleanly
-    local renewed, message = turn.renew(backend, first)
+    local renewal = turn.renew(backend, first)
+    local message = renewal.message
     restore()
-    testing.eq(renewed, nil)
+    testing.eq(renewal.ok, false)
     testing.ok(message:find("The landing turn was lost. ", 1, true), message)
     testing.ok(message:find("[.!?]$") and not message:find("%.%.$"), message)
 
@@ -147,10 +148,10 @@ testing.test("a holder that returns after its lease ran out must ask again", fun
     advance(PAST_LEASE_SECONDS)
 
     -- Refuse the late renewal and say the lease ran out
-    local renewed, message = turn.renew(backend, first)
+    local renewal = turn.renew(backend, first)
     restore()
-    testing.eq(renewed, nil)
-    testing.ok(message:find("ran out", 1, true), message)
+    testing.eq(renewal.ok, false)
+    testing.ok(renewal.message:find("ran out", 1, true), renewal.message)
 
     -- Leave the turn free for the next asker
     testing.eq(turn.holder(backend), nil)
@@ -165,7 +166,7 @@ testing.test("a stretched turn outlasts its first lease", function()
 
     -- Stretch the turn and run past the first lease
     advance(PAST_HOLD_SECONDS)
-    testing.eq(turn.stretch(backend, first, STRETCH_SECONDS), true)
+    testing.eq(turn.stretch(backend, first, STRETCH_SECONDS).ok, true)
     advance(PAST_LEASE_SECONDS)
     restore()
 
@@ -178,7 +179,7 @@ testing.test("a stretch restores the holder's own lease", function()
     local backend = backend_at(board_home())
     local restore = lease(LEASE_SECONDS)
     local first = assert(turn.take(backend, "alpha", "aaaa1111"))
-    testing.eq(turn.stretch(backend, first, TURN_HOLD_SECONDS), true)
+    testing.eq(turn.stretch(backend, first, TURN_HOLD_SECONDS).ok, true)
     restore()
     testing.eq(first.lease, LEASE_SECONDS)
 end)
@@ -198,7 +199,7 @@ testing.test("a stretch keeps a hold's longer lease", function()
 
     -- Stretch it by less than the lease it already has
     advance(PAST_HOLD_SECONDS)
-    testing.eq(turn.stretch(backend, held, SHORT_STRETCH_SECONDS), true)
+    testing.eq(turn.stretch(backend, held, SHORT_STRETCH_SECONDS).ok, true)
     advance(PAST_SHORT_SECONDS)
     testing.eq(held.lease, LONG_HOLD_SECONDS)
 
@@ -217,7 +218,7 @@ testing.test("a holder that renews in time keeps the turn past its first lease",
     local restore = lease(LONG_LEASE_SECONDS)
     local first = assert(turn.take(backend, "alpha", "aaaa1111"))
     advance(HALF_LEASE_SECONDS)
-    testing.eq(turn.renew(backend, first), true)
+    testing.eq(turn.renew(backend, first).ok, true)
 
     -- Run past the first lease and keep every other asker out
     advance(HALF_LEASE_SECONDS)
@@ -373,7 +374,7 @@ testing.test(
         testing.eq(found.lease, 600)
 
         -- Renew it, and see no hold for another card
-        testing.eq(turn.renew(backend, found), true)
+        testing.eq(turn.renew(backend, found).ok, true)
         testing.eq(turn.held(backend, "alpha", "bbbb2222"), nil)
 
         -- Give it back and leave the turn free
@@ -433,7 +434,7 @@ testing.test("a hold survives the command that took it and a later process finds
     local found = assert(turn.held(later, "alpha", "aaaa1111"))
     testing.eq(found.fence, first.fence)
     testing.eq(found.hold, true)
-    testing.eq(turn.renew(later, found), true)
+    testing.eq(turn.renew(later, found).ok, true)
     testing.eq(turn.release(later, found), true)
     testing.eq(turn.held(backend_at(home), "alpha", "aaaa1111"), nil)
 end)
@@ -470,11 +471,14 @@ testing.test(
         end
 
         -- Renew the claim, fail the note and expect a stop
-        local ok, message, capped, kept = turn.extend(backend, first, 1200)
-        testing.eq(ok, nil)
-        testing.eq(capped, nil)
-        testing.eq(kept, true)
-        testing.ok(message:find("renewed but its lease could not be noted", 1, true), message)
+        local extension = turn.extend(backend, first, 1200)
+        testing.eq(extension.ok, false)
+        testing.eq(extension.capped, false)
+        testing.eq(extension.renewed, true)
+        testing.ok(
+            extension.message:find("renewed but its lease could not be noted", 1, true),
+            extension.message
+        )
         testing.eq(assert(turn.holder(backend)).name, "alpha")
     end
 )
@@ -490,7 +494,7 @@ testing.test("renewing a hold keeps the lease it was taken with", function()
 
     -- Renew it partway through and run on to just before the renewed lease ends
     advance(HOLD_LEASE_SECONDS - 2)
-    testing.eq(turn.renew(backend, first), true)
+    testing.eq(turn.renew(backend, first).ok, true)
     advance(HOLD_LEASE_SECONDS - 2)
 
     -- Keep another asker out
@@ -509,17 +513,17 @@ testing.test("a hold cannot be extended past the most it may be kept", function(
     advance(PAST_HOLD_SECONDS)
 
     -- Try to extend and to renew the capped hold
-    local renewed, message, capped = turn.extend(backend, first, 600)
-    local landing, landing_message, landing_capped = turn.renew(backend, first)
+    local extension = turn.extend(backend, first, 600)
+    local landing = turn.renew(backend, first)
     turn.MAX_HOLD_SECONDS = previous
 
     -- Refuse both and say the cap is the reason
-    testing.eq(renewed, nil)
-    testing.eq(capped, true)
-    testing.ok(message:find("the most it may be kept", 1, true), message)
-    testing.eq(landing, nil)
-    testing.eq(landing_capped, true)
-    testing.ok(landing_message:find("the most it may be kept", 1, true), landing_message)
+    testing.eq(extension.ok, false)
+    testing.eq(extension.capped, true)
+    testing.ok(extension.message:find("the most it may be kept", 1, true), extension.message)
+    testing.eq(landing.ok, false)
+    testing.eq(landing.capped, true)
+    testing.ok(landing.message:find("the most it may be kept", 1, true), landing.message)
 end)
 
 testing.test("extending a hold records the new lease for the next command", function()
@@ -527,7 +531,7 @@ testing.test("extending a hold records the new lease for the next command", func
     local backend = backend_at(board_home())
     local first = assert(turn.take(backend, "alpha", "aaaa1111", { hold = true, seconds = 600 }))
     advance(PAST_LEASE_SECONDS)
-    testing.eq(turn.extend(backend, first, 1800), true)
+    testing.eq(turn.extend(backend, first, 1800).ok, true)
 
     -- Find the new lease from the board and keep the time the hold began
     local found = assert(turn.held(backend, "alpha", "aaaa1111"))
@@ -1406,7 +1410,7 @@ testing.test("turn take grabs the owner with the turn lease", function()
         assert(turn.take(backend, "beta", "bbbb2222", { hold = true, seconds = TURN_HOLD_SECONDS }))
     testing.eq(held.lease, TURN_HOLD_SECONDS)
     advance(RENEWED_AT_SECONDS)
-    testing.eq(turn.renew(backend, held), true)
+    testing.eq(turn.renew(backend, held).ok, true)
 
     -- Keep every other asker out until the renewed lease ends
     advance(TURN_HOLD_SECONDS - RENEWED_AT_SECONDS)
@@ -1421,7 +1425,7 @@ testing.test("turn release ends the owner lease", function()
         turn.take(backend, "alpha", "aaaa1111", { hold = true, seconds = TURN_HOLD_SECONDS })
     )
     testing.eq(first.lease, TURN_HOLD_SECONDS)
-    testing.eq(turn.renew(backend, first), true)
+    testing.eq(turn.renew(backend, first).ok, true)
 
     -- Release it and free the turn
     testing.eq(turn.release(backend, first), true)
@@ -1741,7 +1745,7 @@ testing.test("renewing the Pomb turn sends its fence as If-Owner-Fence", functio
     -- Take the turn and renew it
     on_pomb(root, function(backend)
         local held = assert(turn.take(backend, "alpha", "aaaa1111"))
-        testing.eq(turn.renew(backend, held), true)
+        testing.eq(turn.renew(backend, held).ok, true)
     end)
 
     -- Find the fence in the renew call
