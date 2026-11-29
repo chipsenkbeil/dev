@@ -5065,17 +5065,16 @@ local function set_limit(backend, value, board_name)
         return usage("The --set flag changes only this project's board.")
     end
     local stages = backend.stages
-    local columns = { stages.progress, stages.review, stages.verify }
+    local columns = { stages.progress, stages.review }
     local done, message = backend:set_limit_group(columns, limit)
     if not done then
         return board_edit_failure(backend, message)
     end
     return {
         output = string.format(
-            "Set the limit of %s, %s and %s to %d.",
+            "Set the limit of %s and %s to %d.",
             stages.progress,
             stages.review,
-            stages.verify,
             limit
         ),
     }

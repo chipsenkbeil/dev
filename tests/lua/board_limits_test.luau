@@ -36,11 +36,9 @@ local EPIC = "epic"
 local COUNT = "count"
 local HOURS = "hours"
 local IN_FLIGHT = string.format(
-    "3 cards are in flight in %s, %s and %s"
-        .. " (aaaaaaaa, bbbbbbbb, cccccccc), at the limit of 3. Land one first.\n",
+    "2 cards are in flight in %s and %s (aaaaaaaa, bbbbbbbb), at the limit of 2. Land one first.\n",
     NAME.PROGRESS,
-    NAME.REVIEW,
-    NAME.VERIFY
+    NAME.REVIEW
 )
 local FLIGHT = {
     { "a", ID.PROGRESS, TASK },
@@ -48,13 +46,7 @@ local FLIGHT = {
     { "c", ID.VERIFY, TASK },
     { "d", ID.READY, TASK },
 }
-local GROUP = '[{"id":"g1","column_ids":["'
-    .. ID.PROGRESS
-    .. '","'
-    .. ID.REVIEW
-    .. '","'
-    .. ID.VERIFY
-    .. '"],'
+local GROUP = `[\{"id":"g1","column_ids":["{ID.PROGRESS}","{ID.REVIEW}"],`
 local PLANNED = support.READY_DESCRIPTION_JSON
 local SUBTASKS = support.subtasks(support.READY_OUTCOMES)
 local BOARDS =
@@ -294,7 +286,7 @@ testing.test("take refuses at the group limit and names the cards", function()
     -- Open a board whose limit group is full
     local box = sandbox({
         project = POMB,
-        detail = detail({}, { groups = GROUP .. '"limit":3,"count":3}]' }),
+        detail = detail({}, { groups = GROUP .. '"limit":2,"count":2}]' }),
         export = export(FLIGHT),
     })
 
@@ -311,7 +303,7 @@ testing.test("take refuses at a column limit with room in its group", function()
     -- Open a board whose Progress column is full but whose group has room
     local box = sandbox({
         project = POMB,
-        detail = detail({ [NAME.PROGRESS] = 1 }, { groups = GROUP .. '"limit":4,"count":3}]' }),
+        detail = detail({ [NAME.PROGRESS] = 1 }, { groups = GROUP .. '"limit":3,"count":2}]' }),
         export = export(FLIGHT),
     })
 
@@ -380,14 +372,14 @@ testing.test("a board with no limits is uncapped", function()
 end)
 
 testing.test("an epic in the group is not counted", function()
-    -- Open a board whose group holds two tasks and an epic
+    -- Open a board whose group holds one task and an epic
     local box = sandbox({
         project = POMB,
-        detail = detail({}, { groups = GROUP .. '"limit":3,"count":2}]' }),
+        detail = detail({}, { groups = GROUP .. '"limit":2,"count":1}]' }),
         export = export({
             { "a", ID.PROGRESS, TASK },
-            { "b", ID.REVIEW, TASK },
-            { "c", ID.VERIFY, EPIC },
+            { "b", ID.REVIEW, EPIC },
+            { "c", ID.VERIFY, TASK },
             { "d", ID.READY, TASK },
         }),
     })
@@ -401,14 +393,14 @@ testing.test("an epic in the group is not counted", function()
 end)
 
 testing.test("a run card in the group is not counted", function()
-    -- Open a board whose group holds two tasks and a run card
+    -- Open a board whose group holds one task and a run card
     local box = sandbox({
         project = POMB,
-        detail = detail({}, { groups = GROUP .. '"limit":3,"count":2}]' }),
+        detail = detail({}, { groups = GROUP .. '"limit":2,"count":1}]' }),
         export = export({
             { "a", ID.PROGRESS, TASK },
-            { "b", ID.REVIEW, TASK },
-            { "c", ID.VERIFY, TASK, { board.RUN } },
+            { "b", ID.REVIEW, TASK, { board.RUN } },
+            { "c", ID.VERIFY, TASK },
             { "d", ID.READY, TASK },
         }),
     })
@@ -425,7 +417,7 @@ testing.test("move refuses a card entering a full group and names the cards", fu
     -- Open a board whose limit group is full
     local box = sandbox({
         project = POMB,
-        detail = detail({}, { groups = GROUP .. '"limit":3,"count":3}]' }),
+        detail = detail({}, { groups = GROUP .. '"limit":2,"count":2}]' }),
         export = export(FLIGHT),
     })
 
@@ -451,7 +443,7 @@ testing.test("take and move accept a trunk-blocker card at the group limit", fun
     -- Open a full group whose Ready card is a trunk blocker
     local box = sandbox({
         project = POMB,
-        detail = detail({}, { groups = GROUP .. '"limit":3,"count":3}]' }),
+        detail = detail({}, { groups = GROUP .. '"limit":2,"count":2}]' }),
         export = export(flight_with({ board.TRUNK_BLOCKER })),
     })
 
@@ -474,7 +466,7 @@ testing.test("a second trunk-blocker card at the group limit is refused", functi
     -- Open a full group whose In Progress and Ready cards are both trunk blockers
     local box = sandbox({
         project = POMB,
-        detail = detail({}, { groups = GROUP .. '"limit":3,"count":3}]' }),
+        detail = detail({}, { groups = GROUP .. '"limit":2,"count":2}]' }),
         export = export({
             { "a", ID.PROGRESS, TASK, { board.TRUNK_BLOCKER } },
             { "b", ID.REVIEW, TASK },
@@ -498,7 +490,7 @@ testing.test("a card with another label is still refused at the group limit", fu
     -- Open a full group whose Ready card carries an ordinary label
     local box = sandbox({
         project = POMB,
-        detail = detail({}, { groups = GROUP .. '"limit":3,"count":3}]' }),
+        detail = detail({}, { groups = GROUP .. '"limit":2,"count":2}]' }),
         export = export(flight_with({ "docs" })),
     })
 
@@ -531,7 +523,7 @@ testing.test("move refuses a card entering a full column", function()
     -- Open a board whose Review column is full but whose group has room
     local box = sandbox({
         project = POMB,
-        detail = detail({ [NAME.REVIEW] = 1 }, { groups = GROUP .. '"limit":4,"count":3}]' }),
+        detail = detail({ [NAME.REVIEW] = 1 }, { groups = GROUP .. '"limit":3,"count":2}]' }),
         export = export(FLIGHT),
     })
 
@@ -548,17 +540,38 @@ testing.test("a move inside the group is not counted", function()
     -- Open a board whose group limit is below its count
     local box = sandbox({
         project = POMB,
-        detail = detail({}, { groups = GROUP .. '"limit":2,"count":3}]' }),
+        detail = detail({}, { groups = GROUP .. '"limit":1,"count":2}]' }),
         export = export(FLIGHT),
     })
 
-    -- Move a card from Verify into Review
-    local out, code = dev(box, { "board", "move", "cccccccc", Column.REVIEW }, "")
+    -- Move a card from Review back into Progress
+    local out, code = dev(box, { "board", "move", "bbbbbbbb", Column.PROGRESS }, NEW)
 
     -- Expect the move to go through
     testing.eq(code, 0, out)
-    testing.eq(out, "moved cccccccc to Review\n")
+    testing.eq(out:sub(1, 31), "moved bbbbbbbb to In Progress\n\n")
     testing.ok(requests(box):find("/move", 1, true), requests(box))
+end)
+
+testing.test("a card in Verify holds no slot in the group", function()
+    -- Open a board whose group holds one task beside two cards in Verify
+    local box = sandbox({
+        project = POMB,
+        detail = detail({}, { groups = GROUP .. '"limit":2,"count":1}]' }),
+        export = export({
+            { "a", ID.PROGRESS, TASK },
+            { "b", ID.VERIFY, TASK },
+            { "c", ID.VERIFY, TASK },
+            { "d", ID.READY, TASK },
+        }),
+    })
+
+    -- Take a Ready card and expect the take to go through
+    local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
+    testing.eq(code, 0, out)
+
+    -- Release the card
+    dev(box, { "board", "release", "dddddddd" }, "")
 end)
 
 testing.test("a 409 wip_limit_reached becomes the refusal and move releases the claim", function()
@@ -661,7 +674,7 @@ testing.test("limits prints each column limit with its unit and each group", fun
         out,
         table.concat({
             NAME.PROGRESS .. ": 2 hours",
-            NAME.PROGRESS .. ", " .. NAME.REVIEW .. ", " .. NAME.VERIFY .. ": 4 (2 in flight)",
+            `{NAME.PROGRESS}, {NAME.REVIEW}: 4 (2 in flight)`,
             "",
         }, "\n")
     )
@@ -680,24 +693,11 @@ testing.test("limits --set patches the group with its columns and the new limit"
 
     -- Expect a confirmation that names the columns
     testing.eq(code, 0, out)
-    testing.eq(
-        out,
-        string.format(
-            "Set the limit of %s, %s and %s to 6.\n",
-            NAME.PROGRESS,
-            NAME.REVIEW,
-            NAME.VERIFY
-        )
-    )
+    testing.eq(out, string.format("Set the limit of %s and %s to 6.\n", NAME.PROGRESS, NAME.REVIEW))
 
     -- Expect a patch that carries the columns and the new limit
     local want = "PATCH /api/boards/board-1/limit-groups/g1 body="
-        .. string.format(
-            '{"column_ids":["%s","%s","%s"],"limit":6}',
-            ID.PROGRESS,
-            ID.REVIEW,
-            ID.VERIFY
-        )
+        .. string.format('{"column_ids":["%s","%s"],"limit":6}', ID.PROGRESS, ID.REVIEW)
     testing.ok(requests(box):find("PATCH /", 1, true), requests(box))
     testing.ok(requests(box):find(want, 1, true), requests(box))
 end)
@@ -886,8 +886,5 @@ testing.test("limits names another board and reads its limits", function()
 
     -- Expect its group line
     testing.eq(code, 0, out)
-    testing.eq(
-        out,
-        NAME.PROGRESS .. ", " .. NAME.REVIEW .. ", " .. NAME.VERIFY .. ": 4 (2 in flight)\n"
-    )
+    testing.eq(out, `{NAME.PROGRESS}, {NAME.REVIEW}: 4 (2 in flight)\n`)
 end)

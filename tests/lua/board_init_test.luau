@@ -801,7 +801,7 @@ local PERMISSIONS = '[{"name":"cards.read","presets":["read","work","lead","admi
 local BOARDS = '[{"id":"board-1","name":"demo","archived":false}]'
 local DETAIL = '{"id":"board-1","name":"demo","swimlanes":[],"columns":['
 local GROUPS = '"limit_groups":[{"id":"g1",'
-    .. '"column_ids":["col-InProgress","col-Review","col-Verify"],'
+    .. '"column_ids":["col-InProgress","col-Review"],'
     .. '"limit":4,"limit_unit":"count","count":0}]'
 local STAGE_OF = {
     [support.COLUMN_NAME.READY] = "ready",
@@ -2653,7 +2653,7 @@ testing.test("init creates the limit group of 4 on a board that has none", funct
     testing.eq(limit_posts(root), 1)
     testing.ok(
         calls_of(root):find(
-            '--data-raw {"column_ids":["col-InProgress","col-Review","col-Verify"],"limit":4} '
+            '--data-raw {"column_ids":["col-InProgress","col-Review"],"limit":4} '
                 .. "https://pomb.example/api/boards/board-1/limit-groups",
             1,
             true
@@ -2662,7 +2662,7 @@ testing.test("init creates the limit group of 4 on a board that has none", funct
     )
 
     -- Check the report names the group and counts one change
-    testing.ok(out:find("created limit group In Progress, Review and Verify at 4\n", 1, true), out)
+    testing.ok(out:find("created limit group In Progress and Review at 4\n", 1, true), out)
     testing.ok(out:find("board demo: 1 change\n", 1, true), out)
 end)
 
@@ -2786,15 +2786,15 @@ testing.test("a missing board gets one limit group once", function()
     -- Check the report names the group once
     local said = 0
     for _, line in ipairs(lines) do
-        said = said + (line == "created limit group In Progress, Review and Verify at 4" and 1 or 0)
+        said = said + (line == "created limit group In Progress and Review at 4" and 1 or 0)
     end
     testing.eq(said, 1)
 
-    -- Check the group holds the three working columns at four
+    -- Check the group holds In Progress and Review at four
     testing.eq(layout.state.groups[1].limit, 4)
     testing.eq(
         layout.state.groups[1].column_names,
-        { support.COLUMN_NAME.PROGRESS, support.COLUMN_NAME.REVIEW, support.COLUMN_NAME.VERIFY }
+        { support.COLUMN_NAME.PROGRESS, support.COLUMN_NAME.REVIEW }
     )
 
     -- Run again and check it changes and says nothing

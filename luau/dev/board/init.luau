@@ -365,21 +365,11 @@ local function limits_step(layout, state, say)
     end
     local stages = state.stages
     local ok
-    ok, message =
-        layout:add_limit_group({ stages.progress, stages.review, stages.verify }, LIMIT_GROUP_CARDS)
+    ok, message = layout:add_limit_group({ stages.progress, stages.review }, LIMIT_GROUP_CARDS)
     if not ok then
         return nil, message
     end
-    say(
-        "created limit group "
-            .. stages.progress
-            .. ", "
-            .. stages.review
-            .. " and "
-            .. stages.verify
-            .. " at "
-            .. LIMIT_GROUP_CARDS
-    )
+    say(`created limit group {stages.progress} and {stages.review} at {LIMIT_GROUP_CARDS}`)
     state.changes = state.changes + 1
     return true
 end

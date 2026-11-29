@@ -507,9 +507,9 @@ What it lays out:
     coloured), the card takes the colour the word names.
   - A card with any other colour keeps it.
 - limit group: when `GET /api/boards/{id}` lists no `limit_groups`, `init`
-  posts `{"column_ids":[In Progress, Review, Verify ids],"limit":4}` to
+  posts `{"column_ids":[In Progress, Review ids],"limit":4}` to
   `/api/boards/{id}/limit-groups`.
-  - It prints `created limit group In Progress, Review and Verify at 4`.
+  - It prints `created limit group In Progress and Review at 4`.
   - A board that has any group is left alone and says nothing.
   - A local board gets none and stays uncapped.
   - A 403 is shown with the `--admin` hint like the other changes.
@@ -673,7 +673,8 @@ Every card in every column is fair game for an agent unless it is labelled
   - dev board land merges a card once Verify passes.
     A card's change stays unmerged until land merges it.
     `jj land --no-card` is a second merge path, and a forge merge bypasses both.
-    The WIP limit group counts only In Progress, Review and Verify.
+    The WIP limit group counts only In Progress and Review, so a card ticked in
+    Verify holds no slot while it waits for its landing turn.
 - Release: where `[board.land] deploys` is true, land sends a card to Release
   and it waits there on main, not yet deployed or installed.
   - `move` refuses a move into Release or Done of a card that lacks a passing
@@ -1631,14 +1632,14 @@ mac_only = ["tests/lua/mac_only_test.luau"]
 ### landing before starting
 
 A runner lands what passed before it takes a new card. `take` and `move CARD
-progress` are refused while In Progress, Review and Verify together hold the
-group limit, whoever claimed them.
+progress` are refused while In Progress and Review together hold the group
+limit, whoever claimed them.
 
 - A board with no limit group is uncapped.
-- Cards in Release do not count.
+- Cards in Verify and Release do not count.
 - A card labelled `trunk-blocker` skips the limit.
-- The refusal names the cards in the group, so land the first one in Verify
-  whose outcomes are all ticked, or help its runner land it, then take again.
+- The refusal names the cards in the group, so wait for one to reach Verify or
+  land a card that is already there, then take again.
 - The landing turn covers only the rebase and the push, so run `dev board
   check` and `dev land` without `dev board turn`. A check gives a hold back.
 
@@ -2203,7 +2204,7 @@ card in the group's columns carries the label, a second one is checked against
 the limits like any card, so a full group refuses it.
 
 `dev board limits --set N` sets the limit of the group that holds the In
-Progress, Review and Verify columns on this project's board.
+Progress and Review columns on this project's board.
 
 - N is a whole number of at least 1, else exit 2. A board name beside `--set`
   is exit 2.
@@ -2214,9 +2215,9 @@ Progress, Review and Verify columns on this project's board.
   `lead_token` setting of `[board.pomb]`. Any other name is refused as exit 1
   before a request goes out. A 403 still prints a sentence that names the lead
   token and is exit 1.
-- A board with no group that holds the three columns is exit 1.
+- A board with no group that holds the two columns is exit 1.
 - A local board has no limit group and is exit 1 with a sentence.
-- On success it prints `Set the limit of In Progress, Review and Verify to N.`
+- On success it prints `Set the limit of In Progress and Review to N.`
   with the board's own column names.
 
 ### add
@@ -4721,7 +4722,7 @@ The limits Pomb holds:
   limit Pomb holds forbids it, to land what passed before a new card starts.
 - dev reads both kinds of limit from Pomb with a fresh `GET /api/boards/ID`.
   They are a column's own `wip_limit` and the `limit_groups` that span adjacent
-  columns, such as In Progress, Review and Verify.
+  columns, such as In Progress and Review.
 - A board with no limits set in Pomb is uncapped, and so is a local board.
 - A move to Done is not checked here.
 - A card already in In Progress, or whose claim this machine holds, is not
@@ -4743,7 +4744,7 @@ A group limit:
 
 - It refuses when the target is in the group, the card's column is outside it
   and the group's columns hold that many other cards, whoever claimed them.
-- The refusal reads `N cards are in flight in In Progress, Review and Verify
+- The refusal reads `N cards are in flight in In Progress and Review
   (ID, ID, ID), at the limit of L. Land one first.` (exit 1 for `take`, 3 for
   `move`).
 - Cards in other columns do not count, and neither do epics, run cards or the
@@ -5241,7 +5242,7 @@ Details by step:
   every standard role is granted to the board. Otherwise
   `POST /api/v1/agent-roles/standard` with `{"boards":[board id]}`. A local
   board has no roles and says nothing.
-- limit group: posts the In Progress, Review and Verify column ids with a limit
+- limit group: posts the In Progress and Review column ids with a limit
   of 4 to `/api/boards/{id}/limit-groups`, only when the board has no group. A
   local board gets none.
 - checks field: `GET /api/boards/{id}/fields` lists the keys, and
@@ -5293,7 +5294,7 @@ Each change prints one line:
 - `renamed card <id prefix> to "..." and coloured it blue`
 - `created agent roles` with the names the reply lists, or
   `agent roles unchanged` (not counted as a change)
-- `created limit group In Progress, Review and Verify at 4`
+- `created limit group In Progress and Review at 4`
 
 The last line is `Board X already follows the standard. Nothing changed.`
 or `board X: N changes`. A failure prints `<message>` with exit 1 after the
