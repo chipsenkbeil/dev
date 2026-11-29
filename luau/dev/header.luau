@@ -8,7 +8,6 @@ local GONE = {
     ["local"] = "Write `# runs_local` instead.",
 }
 
----@class dev.header
 local M = {}
 
 local function skipped(line)
@@ -223,7 +222,7 @@ end
 ---comments are `long`, the text `dev help` prints. Lines that name `shellcheck` are skipped.
 ---@param text string contents of the script
 ---@param path string script path, named in the reasons
----@return dev.Spec? spec the checked spec, with no `run`
+---@return table? spec the checked spec, with no `run`
 ---@return string? reason what is wrong with the header
 function M.parse(text, path)
     local lines = split_lines(text)

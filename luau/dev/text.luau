@@ -2,8 +2,6 @@
 -- Strict typing is adopted folder by folder.
 local ESCAPE = "\27%[[%d;]*m"
 
----@class dev.text
----@field GAP string space between table columns
 local M = {
     GAP = "  ",
 }

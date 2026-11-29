@@ -3,10 +3,9 @@
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 
----@class dev.project
 local M = {}
 
----@enum dev.project.Kind
+export type Kind = "rust" | "love2d" | "godot" | "node" | "lua" | "make" | "none"
 local Kind = {
     RUST = "rust",
     LOVE2D = "love2d",
@@ -143,7 +142,7 @@ end
 
 ---Name the project's language by the files in its root.
 ---@param root string project root
----@return dev.project.Kind? type nil when no file points to a type
+---@return Kind? type nil when no file points to a type
 function M.detect_type(root)
     if fs.is_file(root .. "/Cargo.toml") then
         return Kind.RUST

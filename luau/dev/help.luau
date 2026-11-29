@@ -51,14 +51,18 @@ local GLOBAL_FLAG_HELP = {
     { "--agent NAME", "export DEV_AGENT=NAME to the command" },
 }
 
----@class dev.help.command.Opts
----@field words string[] one word for a command, two for a subcommand
----@field short boolean? true for the usage and flags `dev <command> -h` shows
+type CommandOpts = {
+    ---One word for a command, two for a subcommand.
+    words: { string },
+    ---True for the usage and flags `dev <command> -h` shows.
+    short: boolean?,
+}
 
----@class dev.help.parent.Opts
----@field stderr boolean? print on standard error, for a usage error
+type ParentOpts = {
+    ---Print on standard error, for a usage error.
+    stderr: boolean?,
+}
 
----@class dev.help
 local M = {}
 
 local function fail(message)
@@ -96,17 +100,27 @@ local function row_text(c, lead, desc)
     return lead .. table.concat(lines, "\n" .. indent)
 end
 
----@class dev.help.Row
----@field name string the command, subcommand or topic
----@field mark string? the text of the mark column, `(override)` or the source
----@field desc string the description
+type Row = {
+    ---The command, subcommand or topic.
+    name: string,
+    ---The text of the mark column, `(override)` or the source.
+    mark: string?,
+    ---The description.
+    desc: string,
+}
 
----@class dev.help.Section
----@field title string the heading
----@field rows dev.help.Row[] the rows under it
----@field width integer? the name column width to keep at least
----@field markw integer? the mark column width to keep at least
----@field compact boolean? true for the terminal layout of the curated view
+type Section = {
+    ---The heading.
+    title: string,
+    ---The rows under it.
+    rows: { Row },
+    ---The name column width to keep at least.
+    width: number?,
+    ---The mark column width to keep at least.
+    markw: number?,
+    ---True for the terminal layout of the curated view.
+    compact: boolean?,
+}
 
 local function pointer(c, line)
     local styled = line:gsub("`([^`]+)`", function(span)
@@ -209,8 +223,10 @@ local function source_label(row)
     return row.replaces and row.source .. " over " .. row.replaces or row.source
 end
 
----@class dev.help.command_rows.Opts
----@field all boolean? whether the hidden commands are listed too
+type CommandRowsOpts = {
+    ---Whether the hidden commands are listed too.
+    all: boolean?,
+}
 
 local function hidden_subs(reg, name, mark, rows)
     for _, sub in ipairs(reg:subs(name, { all = true })) do
@@ -310,8 +326,8 @@ local function overview(ctx, reg, c, opts)
 end
 
 ---Return a command's description and subcommands as `dev help <command>` prints them.
----@param reg dev.Registry the project's registry
----@param c dev.ui.Context the drawing settings
+---@param reg registry.Registry the project's registry
+---@param c ui.Context the drawing settings
 ---@param words string[] the command's words
 ---@return string text the command's help
 function M.parent_text(reg, c, words)
@@ -517,9 +533,9 @@ end
 ---Print the details of one command or subcommand.
 ---
 ---An unknown name is a usage error of `dev help`, exit 2.
----@param ctx dev.Ctx the context of the command
----@param reg dev.Registry the project's registry
----@param opts dev.help.command.Opts which command, and whether to print the short form
+---@param ctx dev_command.Ctx the context of the command
+---@param reg registry.Registry the project's registry
+---@param opts CommandOpts which command, and whether to print the short form
 ---@return integer code 0
 function M.command(ctx, reg, opts)
     dev_os.stdout:write(command_text(ctx, reg, screen(), opts))
@@ -530,8 +546,8 @@ end
 ---
 ---On a terminal it always goes through the pager, with a hint line on filtering at its end when
 ---the pager is less.
----@param ctx dev.Ctx the context of the command
----@param reg dev.Registry the project's registry
+---@param ctx dev_command.Ctx the context of the command
+---@param reg registry.Registry the project's registry
 ---@param opts { no_pager: boolean? }? whether paging is off
 ---@return integer code 0
 function M.overview(ctx, reg, opts)
@@ -547,9 +563,12 @@ function M.uses_less(pager)
     return first ~= nil and first:match("[^/]*$") == "less"
 end
 
----@class dev.help.PagePlan
----@field page dev.ui.page.Opts the options for `dev.ui.page`
----@field hint boolean whether a paged text ends in the filter hint
+type PagePlan = {
+    ---The options for `dev.ui.page`.
+    page: ui.PageOpts,
+    ---Whether a paged text ends in the filter hint.
+    hint: boolean,
+}
 
 ---Decide how a text is paged.
 ---
@@ -558,7 +577,7 @@ end
 ---@param opts { curated: boolean?, no_pager: boolean? }? whether it is the curated view, and whether paging is off
 ---@param pager string? the value of `PAGER`
 ---@param dev_pager string? the value of `DEV_PAGER`
----@return dev.help.PagePlan plan the pager options, a curated view paging at any height
+---@return PagePlan plan the pager options, a curated view paging at any height
 function M.page_plan(opts, pager, dev_pager)
     opts = opts or {}
     local plan = { page = { allowed = not opts.no_pager and dev_pager ~= "0" }, hint = false }
@@ -574,7 +593,7 @@ end
 
 ---Append the line that tells a pager's reader how to filter and search.
 ---@param content string the text a pager will show
----@param c dev.ui.Context the drawing settings, which decide the dim style
+---@param c ui.Context the drawing settings, which decide the dim style
 ---@return string hinted `content` and a blank line and the hint
 function M.hinted(content, c)
     return content .. "\n" .. ui.paint(c, FILTER_HINT, Style.DIM) .. "\n"
@@ -583,8 +602,8 @@ end
 ---Refuse a flag or argument a command does not take.
 ---
 ---It prints the message and the curated view on standard error, then exits 2.
----@param ctx dev.Ctx the context of the command
----@param reg dev.Registry the project's registry
+---@param ctx dev_command.Ctx the context of the command
+---@param reg registry.Registry the project's registry
 ---@param arg string the argument that is not taken
 function M.bad_argument(ctx, reg, arg)
     local message = "Unknown flag " .. arg .. "."
@@ -599,8 +618,8 @@ end
 ---Refuse a combination of arguments a command does not take.
 ---
 ---It prints `dev: <message>` and the curated view on standard error, then exits 2.
----@param ctx dev.Ctx the context of the command
----@param reg dev.Registry the project's registry
+---@param ctx dev_command.Ctx the context of the command
+---@param reg registry.Registry the project's registry
 ---@param message string what is wrong
 function M.usage_error(ctx, reg, message)
     dev_os.stderr:write("dev: ", message, "\n\n")
@@ -609,7 +628,7 @@ function M.usage_error(ctx, reg, message)
 end
 
 ---Return the topic called `name`, rendered as `dev help <topic>` prints it.
----@param ctx dev.Ctx the context of the command
+---@param ctx dev_command.Ctx the context of the command
 ---@param name string the topic name
 ---@return string? text the topic, or nil when the project and dev have none
 function M.topic_text(ctx, name)
@@ -618,9 +637,9 @@ function M.topic_text(ctx, name)
 end
 
 ---Return the curated view as `dev help` prints it.
----@param ctx dev.Ctx the context of the command
----@param reg dev.Registry the project's registry
----@param c dev.ui.Context? the drawing settings, read from the terminal when nil
+---@param ctx dev_command.Ctx the context of the command
+---@param reg registry.Registry the project's registry
+---@param c ui.Context? the drawing settings, read from the terminal when nil
 ---@return string text the curated view
 function M.overview_text(ctx, reg, c)
     return overview(ctx, reg, c or screen(), {})
@@ -638,9 +657,9 @@ function M.page(content, opts)
 end
 
 ---Print a command's description and its subcommands.
----@param reg dev.Registry the project's registry
+---@param reg registry.Registry the project's registry
 ---@param name string|string[] the command's words, or its name when it is one word
----@param opts dev.help.parent.Opts? where to print
+---@param opts ParentOpts? where to print
 ---@return integer code 0
 function M.parent(reg, name, opts)
     local c = screen()
@@ -658,14 +677,14 @@ end
 ---It loads its own registry with the header warnings silenced, and checks the project and builtin
 ---layers alone so the problems match on a machine with global commands and on ci.
 ---@param root string project root
----@return dev.topics.Problem[] problems the problems in the order they were found
+---@return topics.Problem[] problems the problems in the order they were found
 function M.topic_problems(root)
     local reg = registry.load(root, { warn = function() end }):without_global()
     return topics.check(reg)
 end
 
 ---Print each problem the topic check finds as `file:line: message` on standard error.
----@param ctx dev.Ctx the context of the command
+---@param ctx dev_command.Ctx the context of the command
 ---@return integer code 1 when there is a problem, else 0
 function M.check_topics(ctx)
     local problems = M.topic_problems(ctx.root)
@@ -681,8 +700,8 @@ end
 ---the topics, `-k TOPIC` prints one, `--check-topics` checks them, and a command or topic name
 ---prints its details. A topic goes through the pager when it is taller than the screen, unless
 ---`--no-pager` is given or `DEV_PAGER` is `0`.
----@param ctx dev.Ctx the context, whose `args` are the arguments after `help`
----@param reg dev.Registry? the project's registry, loaded when nil
+---@param ctx dev_command.Ctx the context, whose `args` are the arguments after `help`
+---@param reg registry.Registry? the project's registry, loaded when nil
 ---@return integer code 0, or the process exits 2 on a usage error
 function M.run(ctx, reg)
     reg = reg or registry.load(ctx.root)

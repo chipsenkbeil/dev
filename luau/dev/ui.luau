@@ -5,25 +5,36 @@ local fs = require("@dev/fs")
 local term = require("@dev/term")
 local text = require("@dev/text")
 
----@class dev.ui.Style
----@field BOLD string bold weight
----@field DIM string faint intensity
----@field RED string red foreground
----@field GREEN string green foreground
----@field YELLOW string yellow foreground
----@field BLUE string blue foreground
----@field MAGENTA string magenta foreground
----@field CYAN string cyan foreground
+type Style = {
+    ---bold weight
+    BOLD: string,
+    ---faint intensity
+    DIM: string,
+    ---red foreground
+    RED: string,
+    ---green foreground
+    GREEN: string,
+    ---yellow foreground
+    YELLOW: string,
+    ---blue foreground
+    BLUE: string,
+    ---magenta foreground
+    MAGENTA: string,
+    ---cyan foreground
+    CYAN: string,
+}
 
----@class dev.ui.MarkKind
----@field RUNNING string a running thing, a green dot
----@field STOPPED string a stopped thing, a dim hollow dot
----@field OK string a success, a green check
----@field FAIL string a failure, a red cross
+type MarkKind = {
+    ---a running thing, a green dot
+    RUNNING: string,
+    ---a stopped thing, a dim hollow dot
+    STOPPED: string,
+    ---a success, a green check
+    OK: string,
+    ---a failure, a red cross
+    FAIL: string,
+}
 
----@class dev.ui
----@field Style dev.ui.Style style names `paint` takes
----@field Mark dev.ui.MarkKind kinds of mark `mark` draws
 local M = {
     Style = {
         BOLD = "bold",
@@ -70,29 +81,45 @@ local SIGINT = 2
 local INTERRUPTED = dev_os.SIGNAL_EXIT_BASE + SIGINT
 local stderr = dev_os.stderr
 
----@class dev.ui.Context
----@field color boolean whether standard output takes color
----@field stderr_color boolean whether standard error takes color
----@field interactive boolean whether standard input and output are terminals
----@field width integer columns a line may fill
----@field height integer? rows the screen has, or nil to draw every row outside the picker
----@field size fun(): integer, integer terminal rows and columns
----@field getenv fun(name: string): string? environment lookup
+export type Context = {
+    ---whether standard output takes color
+    color: boolean,
+    ---whether standard error takes color
+    stderr_color: boolean,
+    ---whether standard input and output are terminals
+    interactive: boolean,
+    ---columns a line may fill
+    width: number,
+    ---rows the screen has, or nil to draw every row outside the picker
+    height: number?,
+    ---terminal rows and columns
+    size: () -> (number, number),
+    ---environment lookup
+    getenv: (name: string) -> string?,
+}
 local Context = {}
 Context.__index = Context
 
----@class dev.ui.context.Opts
----@field color boolean? color for both streams, instead of asking the environment
----@field interactive boolean? whether a user is at the terminal, instead of asking the terminal
----@field width integer? columns a line may fill, instead of asking the terminal
----@field height integer? rows the screen has, left nil to draw every row outside the picker
----@field getenv (fun(name: string): string?)? environment lookup, defaulting to `dev.os.getenv`
----@field isatty (fun(fd: integer): boolean)? terminal check, defaulting to `dev.os.isatty`
----@field size (fun(): integer, integer)? terminal size, defaulting to `dev.term.size`
+type ContextOpts = {
+    ---color for both streams, instead of asking the environment
+    color: boolean?,
+    ---whether a user is at the terminal, instead of asking the terminal
+    interactive: boolean?,
+    ---columns a line may fill, instead of asking the terminal
+    width: number?,
+    ---rows the screen has, left nil to draw every row outside the picker
+    height: number?,
+    ---environment lookup, defaulting to `dev.os.getenv`
+    getenv: ((name: string) -> string?)?,
+    ---terminal check, defaulting to `dev.os.isatty`
+    isatty: ((fd: number) -> boolean)?,
+    ---terminal size, defaulting to `dev.term.size`
+    size: (() -> (number, number))?,
+}
 
 ---Read the terminal and the environment once into a context.
----@param opts dev.ui.context.Opts? overrides for what would be read
----@return dev.ui.Context ctx the settings every drawing function takes
+---@param opts ContextOpts? overrides for what would be read
+---@return Context ctx the settings every drawing function takes
 function M.context(opts)
     opts = opts or {}
     local getenv = opts.getenv or dev_os.getenv
@@ -131,7 +158,7 @@ end
 
 ---Derive a context that has `rows` rows.
 ---@param rows integer rows the screen has
----@return dev.ui.Context ctx a copy whose `height` is `rows`
+---@return Context ctx a copy whose `height` is `rows`
 function Context:with_height(rows)
     local copy = setmetatable({}, Context)
     for key, value in pairs(self) do
@@ -142,7 +169,7 @@ function Context:with_height(rows)
 end
 
 ---Derive the context for drawing on standard error.
----@return dev.ui.Context ctx a copy whose `color` is `stderr_color`
+---@return Context ctx a copy whose `color` is `stderr_color`
 function Context:stderr()
     local copy = setmetatable({}, Context)
     for key, value in pairs(self) do
@@ -153,7 +180,7 @@ function Context:stderr()
 end
 
 ---Wrap `s` in the escapes for `...`, or return it as it is when color is off.
----@param ctx dev.ui.Context drawing settings
+---@param ctx Context drawing settings
 ---@param s string text to color
 ---@param ... string style names from `Style`
 ---@return string painted text ending in a reset when it was colored
@@ -170,7 +197,7 @@ function M.paint(ctx, s, ...)
 end
 
 ---Draw the glyph for a kind of mark in its color.
----@param ctx dev.ui.Context drawing settings
+---@param ctx Context drawing settings
 ---@param kind string kind from `Mark`
 ---@return string glyph the painted glyph
 function M.mark(ctx, kind)
@@ -182,20 +209,25 @@ local function cell_text(cell)
     return type(cell) == "table" and cell.text or cell
 end
 
----@class dev.ui.StyledCell
----@field text string text shown in the cell
----@field style string[]? style names from `Style` to paint the text with
+type StyledCell = {
+    ---text shown in the cell
+    text: string,
+    ---style names from `Style` to paint the text with
+    style: { string }?,
+}
 
----@class dev.ui.table.Opts
----@field bold_column integer? index of the column to draw bold
+type TableOpts = {
+    ---index of the column to draw bold
+    bold_column: number?,
+}
 
 ---Lay out `rows` under `headers` with every column padded to its widest cell.
 ---
 ---Each line is cut to the context's width. The header is dim and bold.
----@param ctx dev.ui.Context drawing settings
+---@param ctx Context drawing settings
 ---@param headers string[] column titles
----@param rows (string|dev.ui.StyledCell)[][] one list of cells per row
----@param opts dev.ui.table.Opts? how to draw the table
+---@param rows (string|StyledCell)[][] one list of cells per row
+---@param opts TableOpts? how to draw the table
 ---@return string[] lines the header line, then one line per row
 function M.table(ctx, headers, rows, opts)
     local bold_column = opts and opts.bold_column
@@ -233,14 +265,18 @@ function M.table(ctx, headers, rows, opts)
     return lines
 end
 
----@class dev.ui.bar.Opts
----@field used number amount filled
----@field total number amount that fills the bar
----@field width integer cells the bar spans
+type BarOpts = {
+    ---amount filled
+    used: number,
+    ---amount that fills the bar
+    total: number,
+    ---cells the bar spans
+    width: number,
+}
 
 ---Draw a bar of `opts.width` cells that is `opts.used` of `opts.total` full.
----@param ctx dev.ui.Context drawing settings
----@param opts dev.ui.bar.Opts how full the bar is and how wide
+---@param ctx Context drawing settings
+---@param opts BarOpts how full the bar is and how wide
 ---@return string bar the painted bar, or an empty string when the context is not interactive
 function M.bar(ctx, opts)
     if not ctx.interactive then
@@ -253,14 +289,18 @@ function M.bar(ctx, opts)
         .. M.paint(ctx, string.rep("░", width - filled), Style.DIM)
 end
 
----@class dev.ui.require_terminal.Opts
----@field command string name of the command that needs the terminal
----@field missing string what the user did not give
----@field hint string how to give it without a terminal
+type RequireTerminalOpts = {
+    ---name of the command that needs the terminal
+    command: string,
+    ---what the user did not give
+    missing: string,
+    ---how to give it without a terminal
+    hint: string,
+}
 
 ---Exit with status 2 and a message on standard error unless a user is at the terminal.
----@param ctx dev.ui.Context drawing settings
----@param opts dev.ui.require_terminal.Opts what to say when there is no terminal
+---@param ctx Context drawing settings
+---@param opts RequireTerminalOpts what to say when there is no terminal
 function M.require_terminal(ctx, opts)
     if ctx.interactive then
         return
@@ -284,7 +324,7 @@ end
 ---comes last, on the line that takes the answer. Exits with status 2 and a message on standard
 ---error when no user is at the terminal. Ctrl-C ends the line, closes the terminal and exits
 ---with status 130.
----@param ctx dev.ui.Context drawing settings
+---@param ctx Context drawing settings
 ---@param question string the question, drawn in yellow
 ---@param consequence string what saying yes does
 ---@return boolean yes true for y or yes in any case, false for anything else
@@ -321,15 +361,20 @@ function M.confirm(ctx, question, consequence)
     return answer == "y" or answer == "yes"
 end
 
----@class dev.ui.spinner_line.Opts
----@field frame integer which frame of the spinner to draw, counting from 1
----@field label string what is running
----@field detail string extra dim text after the label, or an empty string
----@field seconds integer time elapsed
+type SpinnerLineOpts = {
+    ---which frame of the spinner to draw, counting from 1
+    frame: number,
+    ---what is running
+    label: string,
+    ---extra dim text after the label, or an empty string
+    detail: string,
+    ---time elapsed
+    seconds: number,
+}
 
 ---Draw one line of the spinner: glyph, label, detail and elapsed time.
----@param ctx dev.ui.Context drawing settings
----@param opts dev.ui.spinner_line.Opts what the line shows
+---@param ctx Context drawing settings
+---@param opts SpinnerLineOpts what the line shows
 ---@return string line the painted line
 function M.spinner_line(ctx, opts)
     local glyph = FRAMES[(opts.frame - 1) % #FRAMES + 1]
@@ -387,10 +432,18 @@ local function stop(proc)
     end)
 end
 
----@class dev.ui.Job
----@field err dev.ui.Context settings for drawing on standard error
----@field label string what is running
----@field proc { pid: number, wait: (self: any, secs: number?) -> number?, kill: (self: any, signal: (number | string)?) -> boolean } the running command, from `dev.os.spawn`
+type Job = {
+    ---settings for drawing on standard error
+    err: Context,
+    ---what is running
+    label: string,
+    ---the running command, from `dev.os.spawn`
+    proc: {
+        pid: number,
+        wait: (self: any, secs: number?) -> number?,
+        kill: (self: any, signal: (number | string)?) -> boolean,
+    },
+}
 
 ---Draw the spinner until the command ends, returning its exit status.
 local function watch(job)
@@ -418,18 +471,24 @@ local function discard(path)
     end
 end
 
----@class dev.ui.SpinRun
----@field ctx dev.ui.Context drawing settings
----@field label string what is running
----@field argv string[] command and its arguments
----@field capture boolean whether standard output is kept apart
----@field files { out: string?, err: string? } filled in with the paths of the temp files
+type SpinRun = {
+    ---drawing settings
+    ctx: Context,
+    ---what is running
+    label: string,
+    ---command and its arguments
+    argv: { string },
+    ---whether standard output is kept apart
+    capture: boolean,
+    ---filled in with the paths of the temp files
+    files: { out: string?, err: string? },
+}
 
 ---Run the job under the spinner and return its code and standard output.
 ---
 ---Each temp file goes into `run.files` as soon as it exists, so the caller can remove them
 ---whatever happens here.
----@param run dev.ui.SpinRun the job and where its temp files are recorded
+---@param run SpinRun the job and where its temp files are recorded
 ---@return integer code exit status of the command
 ---@return string output standard output of the command, only with `run.capture`
 local function run_job(run)
@@ -462,8 +521,10 @@ local function run_job(run)
     return code, run.capture and read_all(files.out) or ""
 end
 
----@class dev.ui.spin.Opts
----@field capture boolean? keep standard output apart and return it, showing only standard error on failure
+type SpinOpts = {
+    ---keep standard output apart and return it, showing only standard error on failure
+    capture: boolean?,
+}
 
 ---Run `argv` with a spinner on standard error, then show a check or a cross and its output.
 ---
@@ -471,10 +532,10 @@ end
 ---terminal's streams. Otherwise its output is held back and shown only when it fails. Ctrl-C
 ---stops the command and every process it started. With `opts.capture`, standard output is
 ---returned as a second value and never shown, and standard error is what a failure shows.
----@param ctx dev.ui.Context drawing settings
+---@param ctx Context drawing settings
 ---@param label string what is running
 ---@param argv string[] command and its arguments, with at least one word
----@param opts dev.ui.spin.Opts? `capture`
+---@param opts SpinOpts? `capture`
 ---@return integer code exit status of the command, or 130 when the user interrupted it
 ---@return string? output standard output of the command, only with `opts.capture`
 function M.spin(ctx, label, argv, opts)
@@ -508,19 +569,25 @@ function M.spin(ctx, label, argv, opts)
     return code
 end
 
----@class dev.ui.page.Opts
----@field pager string? command to run instead of `$PAGER`
----@field allowed boolean? false to print directly, true by default
----@field interactive boolean? whether standard output is a terminal, instead of asking the terminal
----@field rows integer? rows the screen has, instead of asking the terminal
----@field fallback string? the text to print when the pager fails, instead of `content`
+export type PageOpts = {
+    ---command to run instead of `$PAGER`
+    pager: string?,
+    ---false to print directly, true by default
+    allowed: boolean?,
+    ---whether standard output is a terminal, instead of asking the terminal
+    interactive: boolean?,
+    ---rows the screen has, instead of asking the terminal
+    rows: number?,
+    ---the text to print when the pager fails, instead of `content`
+    fallback: string?,
+}
 
 ---Decide whether `content` goes through a pager.
 ---
 ---It does when paging is allowed, standard output is a terminal and the text
 ---has more lines than the screen has rows.
 ---@param content string the text to show
----@param opts dev.ui.page.Opts? `allowed`, `interactive` and `rows`, each read from the terminal when nil
+---@param opts PageOpts? `allowed`, `interactive` and `rows`, each read from the terminal when nil
 ---@return boolean page true when the pager should show the text
 function M.should_page(content, opts)
     opts = opts or {}
@@ -545,7 +612,7 @@ end
 ---A pager that quits early is not an error.
 ---A pager that is missing or exits non-zero gets one warning line and the text printed directly.
 ---@param content string the text to show
----@param opts dev.ui.page.Opts? the pager command, and the settings `should_page` reads
+---@param opts PageOpts? the pager command, and the settings `should_page` reads
 ---@return boolean paged true when the pager showed the text
 function M.page(content, opts)
     opts = opts or {}

@@ -6,14 +6,15 @@ local json = require("@dev/json")
 local remote = require("@dev/remote")
 local dev_command = require("@dev/command")
 
----@class dev.fetch
 local M = {}
 
 ---The environment variable that holds the path of the file a command's `fetch` header pulled.
 M.ENV = "DEV_FETCHED"
 
----@class dev.fetch.Opts
----@field patch boolean? whether the job is a patch job
+type Opts = {
+    ---whether the job is a patch job
+    patch: boolean?,
+}
 
 local ARCHES = { arm64 = "aarch64", aarch64 = "aarch64", x86_64 = "x86_64", amd64 = "x86_64" }
 local KERNELS = { macos = "Darwin", freebsd = "FreeBSD", windows = "Windows" }
@@ -92,7 +93,7 @@ end
 ---patch job runs on its first listed target with no architecture.
 ---@param root string the project root
 ---@param spec dev.header.Fetch the job and file the command's header names
----@param opts dev.fetch.Opts which kind of job it is
+---@param opts Opts which kind of job it is
 ---@return string run the ci run id
 ---@return string target the target the job runs on
 local function start(root, spec, opts)
@@ -185,7 +186,7 @@ end
 
 ---@param root string the project root
 ---@param spec dev.header.Fetch the job and file the command's header names
----@param opts dev.fetch.Opts which kind of job it is
+---@param opts Opts which kind of job it is
 ---@return string path the pulled file, in a new temporary directory
 ---@return string run the ci run id
 local function download(root, spec, opts)

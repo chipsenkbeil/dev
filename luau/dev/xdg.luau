@@ -2,7 +2,6 @@
 -- Strict typing is adopted folder by folder.
 local dev_os = require("@dev/os")
 
----@class dev.xdg
 local M = {}
 
 ---Find the directory that holds a user's state files.

@@ -5,19 +5,21 @@ local fs = require("@dev/fs")
 local land = require("@dev/board/land")
 local vcs = require("@dev/vcs")
 
+---One checkout of a project, a jj workspace or a git worktree.
+export type Workspace = {
+    ---The checkout's absolute path.
+    root: string,
+}
+
 ---The source control API of dev: a workspace and what a command does to it.
----@class dev.scm
 local M = {}
 
----One checkout of a project, a jj workspace or a git worktree.
----@class dev.scm.Workspace
----@field root string the checkout's absolute path
 local Workspace = {}
 Workspace.__index = Workspace
 
 ---Open the checkout a command works in.
 ---@param root string the checkout's absolute path
----@return dev.scm.Workspace workspace the checkout
+---@return Workspace workspace the checkout
 function M.workspace(root)
     return setmetatable({ root = root }, Workspace)
 end

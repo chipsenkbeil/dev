@@ -4,17 +4,20 @@ local dev_os = require("@dev/os")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
 
----@enum dev.forge.Kind
+export type Kind = "gerrit" | "github" | "plain"
 local Kind = { GERRIT = "gerrit", GITHUB = "github", PLAIN = "plain" }
 
----@class dev.forge.Forge
----@field kind dev.forge.Kind the forge
----@field remote string the remote of record
----@field why string where the choice came from
----@field remotes string[] every remote the project has
+export type Forge = {
+    ---the forge
+    kind: Kind,
+    ---the remote of record
+    remote: string,
+    ---where the choice came from
+    why: string,
+    ---every remote the project has
+    remotes: { string },
+}
 
----@class dev.forge
----@field Kind table<string, dev.forge.Kind> the forges dev knows
 local M = { Kind = Kind }
 
 local KINDS = {}
@@ -28,7 +31,7 @@ end
 ---and detection. The remote is `git config forge.remote`, else `gerrit` for a gerrit
 ---forge, else `origin`, and it must be a remote of the project.
 ---@param root string absolute path of the project root
----@return dev.forge.Forge? forge nil on failure
+---@return Forge? forge nil on failure
 ---@return string? err a `vcs.Reason`, or why there is no forge
 ---@return string[]? remotes the project's remotes, when they were read before the failure
 function M.resolve(root)

@@ -19,7 +19,6 @@ local version = require("@dev/version")
 local stderr = dev_os.stderr
 local ROOT_REFUSAL = "As root, dev runs only `dev tools install` and `dev tools check`.\n"
 
----@class dev.cli
 local M = {}
 
 local function default_is_remote(project_root)
@@ -228,7 +227,7 @@ end
 
 ---Give the stripped verbosity words back to a command that opted out of the globals or declares
 ---its own `-v`, `-q` or `--quiet`, and return the level that is left.
----@param spec dev.Spec? the spec of the resolved command
+---@param spec command.Spec? the spec of the resolved command
 ---@param parsed dev.globals the global flags, whose `args` get the words back
 ---@return integer level the verbosity after the retake
 local function retake_verbosity(spec, parsed)

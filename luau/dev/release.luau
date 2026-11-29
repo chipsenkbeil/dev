@@ -12,16 +12,22 @@ local OS_NAMES = { Linux = "linux", Darwin = "darwin" }
 local LATEST_SECS = 30
 local STOPPED = "install stopped"
 
----@class dev.release.Session
----@field tool string the installer's name, as its messages show it
----@field dry_run boolean whether steps are printed instead of run
----@field version string the version asked for, empty for the latest
----@field private __tmp string? the scratch directory, made on first use
----@field private __message string? why the installer stopped
+type Session = {
+    ---the installer's name, as its messages show it
+    tool: string,
+    ---whether steps are printed instead of run
+    dry_run: boolean,
+    ---the version asked for, empty for the latest
+    version: string,
+    ---the scratch directory, made on first use
+    __tmp: string?,
+    ---why the installer stopped
+    __message: string?,
+}
+
 local Session = {}
 Session.__index = Session
 
----@class dev.release
 local M = {}
 
 ---Stop the installer with `  ! install-<tool>: <message>` and exit 1.
@@ -150,7 +156,7 @@ end
 ---A `Session:die` or a failed step prints `  ! install-<tool>: <message>` and returns 1.
 ---@param tool string the installer's name
 ---@param args string[] the command line
----@param body fun(session: dev.release.Session): integer? the installer, returning an exit code or nothing for 0
+---@param body fun(session: Session): integer? the installer, returning an exit code or nothing for 0
 ---@return integer code the exit code
 function M.main(tool, args, body)
     local first = 1

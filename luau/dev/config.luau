@@ -7,7 +7,6 @@ local dev_command = require("@dev/command")
 
 ---Read dev's config files: `~/.config/dev/config.toml`, overridden key by key
 ---by `<project>/.dev/config.toml`.
----@class dev.config
 local M = {}
 
 ---Parse one config file.

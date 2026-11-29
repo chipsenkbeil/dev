@@ -17,22 +17,34 @@ local JOB_NAME = "^[A-Za-z0-9-]+$"
 local LOCAL_HINT = "Rerun it, or pass `--local` to run it here."
 local AGENT_HINT = "An agent runs it on ci, so fix ci and rerun."
 
----@class dev.remote.Run
----@field words string[] the command words, a parent command and its subcommand as two
----@field args string[] the arguments for the job, untouched
----@field detach boolean whether `--detach` was given
----@field priority boolean whether `--priority` was given
----@field job_timeout string|nil the `--job-timeout` duration for `ci run --timeout`
----@field root string absolute path of the project root
----@field verbose integer 0, or 1 to 4 for `-v` to `-vvvv`
+type Run = {
+    ---the command words, a parent command and its subcommand as two
+    words: { string },
+    ---the arguments for the job, untouched
+    args: { string },
+    ---whether `--detach` was given
+    detach: boolean,
+    ---whether `--priority` was given
+    priority: boolean,
+    ---the `--job-timeout` duration for `ci run --timeout`
+    job_timeout: string?,
+    ---absolute path of the project root
+    root: string,
+    ---0, or 1 to 4 for `-v` to `-vvvv`
+    verbose: number,
+}
 
----@class dev.remote.Flags
----@field detach boolean whether to start the job and return
----@field priority boolean whether to start its ci jobs ahead of normal ones
----@field job_timeout string? the run's time limit
----@field never_remote boolean? whether the command declares `remote: false`
+type Flags = {
+    ---whether to start the job and return
+    detach: boolean,
+    ---whether to start its ci jobs ahead of normal ones
+    priority: boolean,
+    ---the run's time limit
+    job_timeout: string?,
+    ---whether the command declares `remote: false`
+    never_remote: boolean?,
+}
 
----@class dev.remote
 local M = {}
 
 ---Path of the file ci writes into a dev box, which `DEV_BOX_MARKER` overrides.
@@ -159,7 +171,6 @@ M.CARD_ENV = "DEV_CI_CARD"
 M.PRIORITY_ENV = "DEV_CI_PRIORITY"
 
 ---The commands dev puts in a ci run label when the caller names none.
----@enum dev.remote.Command
 M.Command = { CHECK = "check", REMOTE = "remote", RELEASE = "release" }
 
 ---Name the ci run dev starts, as `repo/command` or `repo/command/card`.
@@ -175,8 +186,10 @@ local function label(root, command_name, card)
     return name
 end
 
----@class dev.remote.run_label.Opts
----@field tty boolean whether stdin is a terminal
+type RunLabelOpts = {
+    ---whether stdin is a terminal
+    tty: boolean,
+}
 
 ---Choose the `DEV_AGENT` label for a run dev starts on ci.
 ---
@@ -185,7 +198,7 @@ end
 ---labelled by its command and card.
 ---@param root string the project root
 ---@param env table<string, string?> `DEV_AGENT`, `DEV_CI_COMMAND` and `DEV_CI_CARD`
----@param opts dev.remote.run_label.Opts
+---@param opts RunLabelOpts
 ---@return string? name the label to set, or nil to set none
 function M.run_label(root, env, opts)
     local command_name = env.DEV_CI_COMMAND
@@ -204,9 +217,12 @@ function M.run_label(root, env, opts)
     return label(root, command_name, env.DEV_CI_CARD)
 end
 
----@class dev.remote.ci_runner.Opts
----@field verbosity integer 1 or more prints the ci command first
----@field pipeline? string a pipeline under `.ci/` to run the job from, else the default one
+type CiRunnerOpts = {
+    ---1 or more prints the ci command first
+    verbosity: number,
+    ---a pipeline under `.ci/` to run the job from, else the default one
+    pipeline: string?,
+}
 
 ---Read the target ci starts a job on when the pipeline names none.
 ---
@@ -221,8 +237,8 @@ local function default_target(root)
 end
 
 ---Run a job on ci and return its exit code.
----@param run dev.remote.Run
----@param opts dev.remote.ci_runner.Opts
+---@param run Run
+---@param opts CiRunnerOpts
 ---@return integer code
 function M.ci_runner(run, opts)
     local pipeline = opts.pipeline
@@ -320,10 +336,10 @@ end
 ---The runner is `.dev/helpers/remote.luau` when the project has one, else `ci`. A
 ---command that declares `remote: false` is refused whatever the runner. Without a `--` every
 ---argument reaches the job. Arguments on both sides of a `--` are a usage error.
----@param ctx dev.Ctx the command's context, whose `args` are every argument after the command words
+---@param ctx dev_command.Ctx the command's context, whose `args` are every argument after the command words
 ---@param words string[] the command words
 ---@param args string[] the arguments after `--`
----@param flags dev.remote.Flags how to start the job
+---@param flags Flags how to start the job
 ---@return integer code the runner's exit code
 function M.run(ctx, words, args, flags)
     if flags.never_remote then

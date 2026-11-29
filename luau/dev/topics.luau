@@ -19,17 +19,24 @@ local RESERVED_FLAGS_MESSAGE = "the spec declares -h or --help, which dev reserv
 local DOCS = "docs"
 local OVERVIEW = "overview"
 
----@class dev.topics.File
----@field name string the topic's name
----@field path string the asset path of a built-in topic, the absolute path of a project one
----@field builtin boolean whether it ships with dev rather than with the project
+type File = {
+    ---The topic's name.
+    name: string,
+    ---The asset path of a built-in topic, the absolute path of a project one.
+    path: string,
+    ---Whether it ships with dev rather than with the project.
+    builtin: boolean,
+}
 
----@class dev.topics.Problem
----@field file string path shown for the problem, relative to the project when inside it
----@field line integer the line of the problem
----@field message string what is wrong
+export type Problem = {
+    ---Path shown for the problem, relative to the project when inside it.
+    file: string,
+    ---The line of the problem.
+    line: number,
+    ---What is wrong.
+    message: string,
+}
 
----@class dev.topics
 local M = {}
 
 M.OVERVIEW = OVERVIEW
@@ -51,7 +58,7 @@ end
 
 ---List the topic files, the built-in ones first.
 ---@param root string project root
----@return dev.topics.File[] files the topics, each folder in name order
+---@return File[] files the topics, each folder in name order
 function M.files(root)
     local files = builtin_files(runtime.assets(DOCS))
     local dir = root .. "/.dev/help"
@@ -65,7 +72,7 @@ function M.files(root)
 end
 
 ---Read a topic's text.
----@param file dev.topics.File a topic from `files`
+---@param file File a topic from `files`
 ---@return string text the file's text, empty when it cannot be read
 function M.text(file)
     if file.builtin then
@@ -75,7 +82,7 @@ function M.text(file)
 end
 
 ---Return a topic's one-line summary, the part of its first line after the colon.
----@param file dev.topics.File a topic from `files`
+---@param file File a topic from `files`
 ---@return string summary the summary
 function M.summary(file)
     local first = M.text(file):match("^[^\n]*")
@@ -229,8 +236,8 @@ end
 ---fenced `dev ...` line must name a real command or subcommand and only flags
 ---`Registry:flags` or `Registry:shadowed_flags` lists. A project command whose spec declares
 ---`-h` or `--help` is a problem too.
----@param reg dev.Registry the project's registry, whose warnings are ignored
----@return dev.topics.Problem[] problems the problems in the order they were found
+---@param reg registry.Registry the project's registry, whose warnings are ignored
+---@return Problem[] problems the problems in the order they were found
 function M.check(reg)
     local out = {}
     local own = is_own(reg.root)

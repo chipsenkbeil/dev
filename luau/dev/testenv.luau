@@ -5,16 +5,21 @@ local fs = require("@dev/fs")
 local project = require("@dev/project")
 local runtime = require("@dev/runtime")
 
----@class dev.testenv
 local M = {}
 
----@class dev.testenv.Fake
----@field code integer? exit status
----@field out string? text written to standard output
----@field err string? text written to standard error
+type Fake = {
+    ---exit status
+    code: number?,
+    ---text written to standard output
+    out: string?,
+    ---text written to standard error
+    err: string?,
+}
 
----@class dev.testenv.command.Opts
----@field env table<string, string> more environment variables
+type CommandOpts = {
+    ---more environment variables
+    env: { [string]: string },
+}
 
 ---Make a temporary directory for one test.
 ---@return string dir the new directory
@@ -40,7 +45,7 @@ end
 ---`root/bin/<name>.log` and exits with `code`.
 ---@param root string project directory
 ---@param name string command name
----@param spec dev.testenv.Fake? what the command prints and returns, `code` 0 and empty text when nil
+---@param spec Fake? what the command prints and returns, `code` 0 and empty text when nil
 function M.fake(root, name, spec)
     local fields = { code = 0, out = "", err = "" }
     for key, value in pairs(spec or {}) do
@@ -77,7 +82,7 @@ end
 ---Run dev in `root` with `root/bin` first on PATH.
 ---@param root string project directory
 ---@param words string[] command line after `dev`
----@param opts dev.testenv.command.Opts? more environment, none when nil
+---@param opts CommandOpts? more environment, none when nil
 ---@return string out standard output
 ---@return integer? code dev's exit code
 ---@return string err standard error alone

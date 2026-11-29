@@ -8,7 +8,6 @@ export type Case = {
     fn: () -> (),
 }
 
----@class testing
 local M = {}
 
 local registered: { Case } = {}

@@ -2,11 +2,11 @@
 -- Strict typing is adopted folder by folder.
 local runtime = require("@dev/runtime")
 
----@enum dev.version.Reason
+---Why a version could not be had
+export type Reason = "unreadable" | "malformed"
+
 local Reason = { UNREADABLE = "unreadable", MALFORMED = "malformed" }
 
----@class dev.version
----@field Reason table<string, dev.version.Reason> why a version could not be had
 local M = { Reason = Reason }
 
 local function parts(text)
@@ -27,7 +27,7 @@ end
 ---@param a string first version
 ---@param b string second version
 ---@return integer? order -1 when `a` is older than `b`, 0 when they match, 1 when newer
----@return dev.version.Reason? reason MALFORMED when `order` is nil
+---@return Reason? reason MALFORMED when `order` is nil
 ---@return string? detail the malformed argument
 function M.compare(a, b)
     local left, right = parts(a), parts(b)

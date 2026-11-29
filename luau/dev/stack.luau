@@ -5,7 +5,6 @@ local fs = require("@dev/fs")
 local vcs = require("@dev/vcs")
 
 ---A workspace that sits on the change of another workspace, and what keeps it current.
----@class dev.stack
 local M = {}
 
 local MARKER = "dev-on"
@@ -49,13 +48,16 @@ local function marker_file(path)
     return dir .. "/" .. MARKER
 end
 
----@class dev.stack.Marker
----@field on string the name of the workspace this one sits on
----@field tip string? the commit of that workspace's branch this one was last rebased onto, git only
+type Marker = {
+    ---the name of the workspace this one sits on
+    on: string,
+    ---the commit of that workspace's branch this one was last rebased onto, git only
+    tip: string?,
+}
 
 ---Read the marker of a workspace.
 ---@param path string the workspace folder
----@return dev.stack.Marker? marker nil when the workspace is not stacked
+---@return Marker? marker nil when the workspace is not stacked
 function M.read(path)
     local file = marker_file(path)
     local text = file and fs.exists(file) and fs.read(file)
@@ -68,7 +70,7 @@ end
 
 ---Mark a workspace as stacked on another one.
 ---@param path string the workspace folder
----@param marker dev.stack.Marker what it sits on
+---@param marker Marker what it sits on
 function M.write(path, marker)
     local file = marker_file(path)
     if file == nil then

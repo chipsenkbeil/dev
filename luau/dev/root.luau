@@ -4,7 +4,15 @@ local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 
 ---The reasons `manifest_copy` refuses a manifest
----@enum dev.root.Reason
+export type Reason =
+    "open"
+    | "not_regular"
+    | "ownership"
+    | "too_large"
+    | "long_line"
+    | "temp"
+    | "write"
+
 local Reason = {
     OPEN = "open",
     NOT_REGULAR = "not_regular",
@@ -24,11 +32,6 @@ local MANIFEST_NAME = "tools.tsv"
 local PINS_NAME = "releases.tsv"
 local TEMP_TEMPLATE = "/tmp/dev-tools.XXXXXX"
 
----@class dev.root
----@field Reason table<string, dev.root.Reason> the reasons `manifest_copy` names
----@field DRIVER string the name of the hidden package driver command
----@field MAX_BYTES integer the largest manifest `manifest_copy` reads, in bytes
----@field MAX_LINE_BYTES integer the longest line `manifest_copy` accepts, in bytes
 local M = {
     DRIVER = "__pkg",
     Reason = Reason,
@@ -207,7 +210,7 @@ end
 ---@param manifest string absolute path of `.dev/tools.tsv`
 ---@return string? copy path of the manifest copy inside the private folder
 ---@return nil message always nil, which keeps the slot a lower layer's message would take
----@return dev.root.Reason? reason why the manifest was refused
+---@return Reason? reason why the manifest was refused
 ---@return string? detail the manifest, the path that fails the ownership check, or the copy
 function M.manifest_copy(root, manifest)
     local chain_reason, chain_detail = check_chain(root, manifest)

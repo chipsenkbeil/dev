@@ -16,58 +16,106 @@ local REFUSAL = {
     end,
 }
 
----@class dev.Ctx
----@field name string the command as typed, a parent command and its subcommand joined by a space
----@field words string[] the command words
----@field root string absolute path of the project root
----@field argv string[] the words after the command words, unparsed, with `--` kept when words follow it
----@field vars table<string, string> the `KEY=value` words, whose key starts with an uppercase letter, for a global or project command that is not `positional`
----@field passthrough string[] the words after `--` when the spec sets `passthrough`, else empty
----@field usage string? the line a usage error prints under its message
----@field source string? `builtin`, `global` or `project`
----@field after integer? how many words of `argv` follow a `--`, 0 when none was typed
----@field dashed boolean? whether a `--` was typed, even with nothing after it
----@field verbose 0|1|2|3|4 the verbosity after the flags and `VERBOSE`
+export type Ctx = {
+    ---the command as typed, a parent command and its subcommand joined by a space
+    name: string,
+    ---the command words
+    words: { string },
+    ---absolute path of the project root
+    root: string,
+    ---the words after the command words, unparsed, with `--` kept when words follow it
+    argv: { string },
+    ---the `KEY=value` words, whose key starts with an uppercase letter, for a global or project
+    ---command that is not `positional`
+    vars: { [string]: string },
+    ---the words after `--` when the spec sets `passthrough`, else empty
+    passthrough: { string },
+    ---the line a usage error prints under its message
+    usage: string?,
+    ---`builtin`, `global` or `project`
+    source: string?,
+    ---how many words of `argv` follow a `--`, 0 when none was typed
+    after: number?,
+    ---whether a `--` was typed, even with nothing after it
+    dashed: boolean?,
+    ---the verbosity after the flags and `VERBOSE`
+    verbose: number,
+}
 
----@class dev.spec.Flag
----@field name string the name after `--`
----@field short string? the one letter after `-`
----@field kind "string"|"number"|"boolean"? what the flag takes, `string` when nil
----@field help string? the line `dev help` shows
----@field default any? the value when the flag is absent
----@field repeatable boolean? whether the flag may repeat and gathers a list
----@field required boolean? whether the flag must be given
----@field choices string[]? the words a string flag may take
----@field complete (string|string[]|fun(): string[])? where completion gets values
+export type Flag = {
+    ---the name after `--`
+    name: string,
+    ---the one letter after `-`
+    short: string?,
+    ---what the flag takes, `string` when nil
+    kind: ("string" | "number" | "boolean")?,
+    ---the line `dev help` shows
+    help: string?,
+    ---the value when the flag is absent
+    default: any?,
+    ---whether the flag may repeat and gathers a list
+    repeatable: boolean?,
+    ---whether the flag must be given
+    required: boolean?,
+    ---the words a string flag may take
+    choices: { string }?,
+    ---where completion gets values
+    complete: (string | { string } | () -> { string })?,
+}
 
----@class dev.spec.Arg
----@field name string the key in `args`
----@field help string? the line `dev help` shows
----@field required boolean? whether the arg must be given
----@field list boolean? whether the arg takes the rest, for the last arg only
----@field complete (string|string[]|fun(): string[])? where completion gets values
+export type Arg = {
+    ---the key in `args`
+    name: string,
+    ---the line `dev help` shows
+    help: string?,
+    ---whether the arg must be given
+    required: boolean?,
+    ---whether the arg takes the rest, for the last arg only
+    list: boolean?,
+    ---where completion gets values
+    complete: (string | { string } | () -> { string })?,
+}
 
----@class dev.Spec
----@field summary string? the one line `dev help` shows
----@field group string? the heading in `dev help`
----@field hidden boolean? whether `dev help` shows it only for `-a`
----@field remote boolean? false when the command never runs on a remote runner
----@field runs_local boolean? whether the command runs here even when remote is the default
----@field requires string[]? the preconditions, `workspace` and `lead`
----@field positional boolean? whether `KEY=value` words stay arguments
----@field inherit boolean? whether a script that replaces a built-in also takes its guards
----@field fetch {job: string, file: string}? the ci job whose file the command fetches first
----@field patch {job: string, file: string}? the ci job whose patch the command applies
----@field flags dev.spec.Flag[]? the flags in help order
----@field args dev.spec.Arg[]? the positional arguments in order
----@field globals boolean? false when the command takes no global flag after its name
----@field pass_unknown boolean? whether flags and words the spec does not declare go, in typed order, to the trailing list arg
----@field passthrough boolean? whether words after `--` reach `ctx.passthrough`
----@field long string? the markdown `dev help` prints for a shell command
----@field see_also string[]? the help pages `dev help` points at
----@field run fun(opts: table<string, any>, args: table<string, any>, ctx: dev.Ctx): integer? runs the command
+export type Spec = {
+    ---the one line `dev help` shows
+    summary: string?,
+    ---the heading in `dev help`
+    group: string?,
+    ---whether `dev help` shows it only for `-a`
+    hidden: boolean?,
+    ---false when the command never runs on a remote runner
+    remote: boolean?,
+    ---whether the command runs here even when remote is the default
+    runs_local: boolean?,
+    ---the preconditions, `workspace` and `lead`
+    requires: { string }?,
+    ---whether `KEY=value` words stay arguments
+    positional: boolean?,
+    ---whether a script that replaces a built-in also takes its guards
+    inherit: boolean?,
+    ---the ci job whose file the command fetches first
+    fetch: { job: string, file: string }?,
+    ---the ci job whose patch the command applies
+    patch: { job: string, file: string }?,
+    ---the flags in help order
+    flags: { Flag }?,
+    ---the positional arguments in order
+    args: { Arg }?,
+    ---false when the command takes no global flag after its name
+    globals: boolean?,
+    ---whether flags and words the spec does not declare go, in typed order, to the trailing list
+    ---arg
+    pass_unknown: boolean?,
+    ---whether words after `--` reach `ctx.passthrough`
+    passthrough: boolean?,
+    ---the markdown `dev help` prints for a shell command
+    long: string?,
+    ---the help pages `dev help` points at
+    see_also: { string }?,
+    ---runs the command
+    run: (opts: { [string]: any }, args: { [string]: any }, ctx: Ctx) -> number?,
+}
 
----@class dev.command
 local M = {
     ---Agent roles that work in a workspace, never the primary checkout
     WORKSPACE_ROLES = {
@@ -89,7 +137,7 @@ local PLACEHOLDERS = { string = "NAME", integer = "N", number = "N" }
 
 ---Return the usage line of a command, drawn from its spec.
 ---@param name string the command words joined by spaces
----@param spec dev.Spec the command's spec
+---@param spec Spec the command's spec
 ---@return string line `usage: dev NAME [--flag] [--flag VALUE] <arg> [arg...]`
 function M.usage_line(name, spec)
     local parts = { "usage: dev " .. name }
@@ -108,7 +156,7 @@ function M.usage_line(name, spec)
 end
 
 ---Print `dev <name>: <msg>` and exit 2, with the context's `usage` line under it when it has one.
----@param ctx dev.Ctx the command's context
+---@param ctx Ctx the command's context
 ---@param msg string what is wrong with the arguments
 function M.usage_error(ctx, msg)
     stderr:write("dev ", ctx.name, ": ", msg, "\n")
@@ -119,7 +167,7 @@ function M.usage_error(ctx, msg)
 end
 
 ---Refuse any positional argument, for a command that takes no positional arguments.
----@param ctx dev.Ctx the command's context
+---@param ctx Ctx the command's context
 function M.no_args(ctx)
     local arg = (ctx.argv or ctx.args or {})[1]
     if arg == nil then
@@ -186,7 +234,7 @@ function M.die(msg)
 end
 
 ---Print the command on standard error as `+ command` when `ctx.verbose` is 1 or more.
----@param ctx dev.Ctx the command's context
+---@param ctx Ctx the command's context
 ---@param argv string[] the command and its arguments, joined with spaces
 function M.show(ctx, argv)
     if ctx.verbose >= 1 then
@@ -257,7 +305,7 @@ end
 ---to itself. The file must return a spec table with a `run` function.
 ---@param path string the file, or the embedded asset path for a builtin command
 ---@param embedded boolean? whether `path` is an embedded asset
----@return dev.Spec? spec the checked spec
+---@return Spec? spec the checked spec
 ---@return string? reason what is wrong, with no position of the chunk
 function M.load(path, embedded)
     local source, why = read_source(path, embedded)
@@ -295,8 +343,8 @@ end
 ---an integer all end the run with a message and no traceback. Words that do not fit the spec end
 ---it with a usage message and exit 2.
 ---@param path string the `.luau` file, or its embedded asset path when `ctx.source` is `builtin`
----@param ctx dev.Ctx the context the command gets
----@param loaded dev.Spec? the spec the registry loaded already
+---@param ctx Ctx the context the command gets
+---@param loaded Spec? the spec the registry loaded already
 ---@return integer code the command's exit code modulo 256 as a shell takes it, 0 when it returns nothing
 function M.run(path, ctx, loaded)
     local spec, reason = loaded, nil

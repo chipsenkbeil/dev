@@ -12,7 +12,6 @@ type Signature = {
     value: boolean,
 }
 
----@class dev.luautypes
 local M = {}
 
 ---The folder of a project, relative to its root, that holds the generated declarations

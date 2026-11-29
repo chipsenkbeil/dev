@@ -3,23 +3,23 @@
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 
----@alias dev.vcs.Backend "jj"|"git"
+export type Backend = "jj" | "git"
 
----@class dev.vcs.base.Opts
----@field quiet boolean? add `--color never` for jj
+type BaseOpts = {
+    ---add `--color never` for jj
+    quiet: boolean?,
+}
 
----@class dev.vcs.git_push.Opts
----@field git_dir string? the git folder to push from, the working folder's when unset
+type GitPushOpts = {
+    ---the git folder to push from, the working folder's when unset
+    git_dir: string?,
+}
+
+export type Reason = "no_checkout" | "no_jj"
 
 ---The reasons a project has no usable backend
----@enum dev.vcs.Reason
 local Reason = { NO_CHECKOUT = "no_checkout", NO_JJ = "no_jj" }
 
----@class dev.vcs
----@field JJ "jj" the jj backend
----@field GIT "git" the git backend
----@field LABEL table<dev.vcs.Backend, string> mapping of backend -> name at the start of a message
----@field Reason table<string, dev.vcs.Reason> the reasons `backend` names
 local M = { JJ = "jj", GIT = "git", LABEL = { jj = "jj", git = "Git" }, Reason = Reason }
 
 local IGNORE_WORKING_COPY = "--ignore-working-copy"
@@ -37,8 +37,8 @@ end
 ---A project with `.jj` uses jj when jj is installed or `.git` is missing. Otherwise a project with
 ---`.git` uses git.
 ---@param root string absolute path of the project root
----@return dev.vcs.Backend? backend nil when the project has neither
----@return dev.vcs.Reason? err `Reason.NO_CHECKOUT` when there is no backend
+---@return Backend? backend nil when the project has neither
+---@return Reason? err `Reason.NO_CHECKOUT` when there is no backend
 function M.backend(root)
     local git = fs.exists(root .. "/.git")
     if fs.is_dir(root .. "/.jj") and (dev_os.which("jj") or not git) then
@@ -52,8 +52,8 @@ end
 
 ---Pick the backend and check its tool is installed.
 ---@param root string absolute path of the project root
----@return dev.vcs.Backend? backend nil on failure
----@return dev.vcs.Reason? err a reason when no usable backend exists
+---@return Backend? backend nil on failure
+---@return Reason? err a reason when no usable backend exists
 function M.require(root)
     local backend, err = M.backend(root)
     if backend == M.JJ and not dev_os.which("jj") then
@@ -77,7 +77,7 @@ end
 ---Build a plain `git push` of refspecs to a remote.
 ---@param remote string the remote to push to
 ---@param refspecs string[] the refspecs to send
----@param opts dev.vcs.git_push.Opts? where to push from
+---@param opts GitPushOpts? where to push from
 ---@return string[] argv the command line
 function M.git_push(remote, refspecs, opts)
     local argv = { "git" }
@@ -93,8 +93,8 @@ end
 
 ---The argv prefix that runs jj or git on a project.
 ---@param root string absolute path of the project root
----@param backend dev.vcs.Backend the project's backend
----@param opts dev.vcs.base.Opts? how to run it
+---@param backend Backend the project's backend
+---@param opts BaseOpts? how to run it
 ---@return string[] argv the command words before the subcommand
 function M.base(root, backend, opts)
     if backend == M.JJ then
@@ -108,7 +108,7 @@ end
 
 ---List the project's remotes by name.
 ---@param root string absolute path of the project root
----@param backend dev.vcs.Backend the project's backend
+---@param backend Backend the project's backend
 ---@return string[] names the remotes, empty when the listing fails
 function M.remotes(root, backend)
     local base = M.base(root, backend, { quiet = true })
@@ -127,7 +127,7 @@ end
 
 ---List the project's branches or bookmarks by name.
 ---@param root string absolute path of the project root
----@param backend dev.vcs.Backend the project's backend
+---@param backend Backend the project's backend
 ---@return string[] names the branches, empty when the listing fails
 function M.branches(root, backend)
     local base = M.base(root, backend, { quiet = true })
@@ -146,7 +146,7 @@ end
 
 ---Delete the branch or bookmark `name`, when the project lists it.
 ---@param root string absolute path of the project root
----@param backend dev.vcs.Backend the project's backend
+---@param backend Backend the project's backend
 ---@param name string the branch or bookmark
 ---@return boolean? deleted true when deleted, false when no branch has the name, nil when the delete failed
 ---@return string? why what the tool printed when the delete failed
@@ -174,7 +174,7 @@ end
 
 ---List the project's tracked files.
 ---@param root string absolute path of the project root
----@param backend dev.vcs.Backend the project's backend
+---@param backend Backend the project's backend
 ---@return string? names the paths, each ended by NUL, nil on failure
 ---@return string? err why the listing failed
 function M.files(root, backend)
@@ -234,7 +234,7 @@ end
 ---
 ---For a jj project that is the git store under `.jj`.
 ---@param root string absolute path of the project root
----@param backend dev.vcs.Backend the project's backend
+---@param backend Backend the project's backend
 ---@param key string the config key
 ---@return string value the value, empty when unset
 function M.config(root, backend, key)
@@ -255,7 +255,7 @@ end
 
 ---Find the main folder of a project, whichever workspace or worktree root is in.
 ---@param root string absolute path of a workspace or worktree of the project
----@param backend dev.vcs.Backend the project's backend
+---@param backend Backend the project's backend
 ---@return string main absolute path of the main folder, root itself when it cannot be told
 function M.main_root(root, backend)
     if backend == M.JJ then

@@ -7,20 +7,30 @@ local topics = require("@dev/topics")
 local VALUE_FLAGS = registry.VALUE_FLAGS
 local HELP_FLAGS = { "-h", "--help" }
 
----@class dev.complete.Item
----@field value string the word a shell inserts
----@field desc string? the text shown beside it
+export type Item = {
+    ---the word a shell inserts
+    value: string,
+    ---the text shown beside it
+    desc: string?,
+}
 
----@class dev.complete.Context
----@field root string the project root
----@field reg dev.Registry the project's registry
----@field words string[] the words before the one being typed, command words first
----@field positional string[] the words of `words` after the command that are arguments
----@field cur string the word being typed
----@field flag string? the flag whose value is being typed
----@field home string? the home folder, for `~` in a file word
+export type Context = {
+    ---the project root
+    root: string,
+    ---the project's registry
+    reg: registry.Registry,
+    ---the words before the one being typed, command words first
+    words: { string },
+    ---the words of `words` after the command that are arguments
+    positional: { string },
+    ---the word being typed
+    cur: string,
+    ---the flag whose value is being typed
+    flag: string?,
+    ---the home folder, for `~` in a file word
+    home: string?,
+}
 
----@class dev.complete
 local M = {}
 
 local function item(entry)
@@ -45,8 +55,8 @@ end
 
 ---List the values a flag or an argument's `complete` field names.
 ---@param def { choices: string[]?, complete: any }? the flag or arg of a spec
----@param ctx dev.complete.Context the completion context
----@return dev.complete.Item[] items nothing when the provider errors
+---@param ctx Context the completion context
+---@return { Item } items nothing when the provider errors
 function M.values(def, ctx)
     if not def then
         return {}
@@ -70,8 +80,8 @@ function M.values(def, ctx)
 end
 
 ---List the commands as completion items, hidden ones left out.
----@param reg dev.Registry the project's registry
----@return dev.complete.Item[] items one per command
+---@param reg registry.Registry the project's registry
+---@return { Item } items one per command
 function M.commands(reg)
     local out = {}
     for _, row in ipairs(reg:commands()) do
@@ -83,9 +93,9 @@ function M.commands(reg)
 end
 
 ---List the subcommands of a parent command as completion items.
----@param reg dev.Registry the project's registry
+---@param reg registry.Registry the project's registry
 ---@param words string[] the parent's words
----@return dev.complete.Item[] items one per subcommand
+---@return { Item } items one per subcommand
 function M.subs(reg, words)
     local out = {}
     if reg:is_parent(words) then
@@ -98,7 +108,7 @@ end
 
 ---List the help pages as completion items.
 ---@param root string the project root
----@return dev.complete.Item[] items one per help page
+---@return { Item } items one per help page
 function M.topics(root)
     local out, seen = {}, {}
     for _, file in ipairs(topics.files(root)) do
@@ -200,9 +210,9 @@ end
 ---`words` holds every word typed after `dev`, the last being the one under the cursor. The list
 ---is not filtered by that word.
 ---@param root string the project root
----@param reg dev.Registry the project's registry
+---@param reg registry.Registry the project's registry
 ---@param words string[] the words, the last one possibly empty
----@return dev.complete.Item[] items the candidates
+---@return { Item } items the candidates
 ---@return string cur the word being typed
 function M.candidates(root, reg, words)
     local typed = { table.unpack(words) }
@@ -298,7 +308,7 @@ end
 
 ---Print `value<TAB>description` for each candidate that starts with the word being typed.
 ---@param root string the project root
----@param reg dev.Registry the project's registry
+---@param reg registry.Registry the project's registry
 ---@param words string[] the words typed after `dev`, the last one being completed
 ---@return integer code 0, also when a provider fails or has nothing
 function M.run(root, reg, words)

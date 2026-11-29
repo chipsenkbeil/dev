@@ -3,7 +3,6 @@
 local config = require("@dev/config")
 local runtime = require("@dev/runtime")
 
----@class dev.pipelines
 local M = {}
 
 local DIR = "init/"

@@ -19,22 +19,34 @@ local USAGE = "usage: dev __pkg check [--manifest FILE] [--group NAME]\n"
     .. " [--scope system|user] [--log-file FILE] [name...]\n"
 local SHELL_SPECIAL = "[ \t\n!\"$&'()*;<>?%[\\%]^`{|}]"
 
----@class dev.pkg.Opts
----@field manifest string path of the manifest
----@field group string? keep only the rows listing this group, an unknown group when empty
----@field scope dev.pkg.Scope? install only the rows of this scope
----@field dry_run boolean whether to print the commands without running them
----@field force boolean whether to reinstall what is already present
----@field log_file string the file the drivers append their commands' output to, empty for the terminal
----@field names string[] install only these tools, every tool when empty
+type Opts = {
+    ---path of the manifest
+    manifest: string,
+    ---keep only the rows listing this group, an unknown group when empty
+    group: string?,
+    ---install only the rows of this scope
+    scope: string?,
+    ---whether to print the commands without running them
+    dry_run: boolean,
+    ---whether to reinstall what is already present
+    force: boolean,
+    ---the file the drivers append their commands' output to, empty for the terminal
+    log_file: string,
+    ---install only these tools, every tool when empty
+    names: { string },
+}
 
----@class dev.pkg.InstallState
----@field opts dev.pkg.Opts the run's options
----@field manager dev.pkg.Manager the primary manager of this OS
----@field failed string[] the names of the rows that failed
----@field third_party string[] the rows skipped for a system run
+type InstallState = {
+    ---the run's options
+    opts: Opts,
+    ---the primary manager of this OS
+    manager: string,
+    ---the names of the rows that failed
+    failed: { string },
+    ---the rows skipped for a system run
+    third_party: { string },
+}
 
----@class dev.pkg
 local M = {}
 
 local function shell_quote(text)
@@ -193,7 +205,7 @@ local function check_row(ctx, row)
 end
 
 ---Report which of the manifest's tools are present.
----@param opts dev.pkg.Opts the manifest, the drivers' directory and the group
+---@param opts Opts the manifest, the drivers' directory and the group
 ---@return integer code 0 with every tool present, 1 with one missing or the manifest unusable, 2 for an unknown group
 function M.check(opts)
     local manager = detect_manager()
@@ -298,7 +310,7 @@ local function install_row(state, row)
 end
 
 ---Install the manifest's tools.
----@param opts dev.pkg.Opts the manifest, the drivers' directory, the group, the scope and the flags
+---@param opts Opts the manifest, the drivers' directory, the group, the scope and the flags
 ---@return integer code 0 on success, 1 with a failed tool or an unusable manifest, 2 for an unknown group or tool
 function M.install(opts)
     local manager = detect_manager()

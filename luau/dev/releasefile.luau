@@ -20,8 +20,6 @@ local TRIPLES = {
     Windows = { x86_64 = "x86_64-pc-windows-msvc" },
 }
 
----@class dev.releasefile
----@field EXECUTABLE_MODE integer the mode of a runnable file
 local M = { EXECUTABLE_MODE = EXECUTABLE_MODE }
 
 local function set(name)

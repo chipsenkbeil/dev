@@ -4,7 +4,6 @@ local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
 local testing = require("@dev/testing")
 
----@class dev.testrun
 local M = {}
 
 local ran = {}

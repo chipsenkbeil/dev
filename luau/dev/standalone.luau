@@ -3,7 +3,6 @@
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 
----@class dev.standalone
 local M = {}
 
 local FOLDER = ".dev/standalone"

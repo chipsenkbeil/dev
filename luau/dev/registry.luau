@@ -26,10 +26,10 @@ local VALUE_FLAGS = { "-C", "--agent", "--job-timeout" }
 local GLOBAL_FLAGS = {}
 local EXTENSIONS = { luau = 1, sh = 2, ps1 = 3 }
 
----@enum dev.Source
+export type Source = "builtin" | "global" | "project"
 local Source = { BUILTIN = "builtin", GLOBAL = "global", PROJECT = "project" }
 
----@enum dev.Kind
+export type Kind = "builtin" | "override" | "local"
 local Kind = { BUILTIN = "builtin", OVERRIDE = "override", LOCAL = "local" }
 ---The layers from the one that wins to the one that loses
 local LAYERS = { Source.PROJECT, Source.GLOBAL, Source.BUILTIN }
@@ -48,50 +48,87 @@ for _, flag in ipairs(VALUE_FLAGS) do
     VALUE_SET[flag] = true
 end
 
----@class dev.Script
----@field path string path of the script, or the embedded asset path of a builtin command
----@field lang "luau"|"sh"|"ps1" language of the script
----@field source dev.Source the layer the script sits in
----@field replaces dev.Source? the nearest lower layer with a script of the same words
+type Script = {
+    ---Path of the script, or the embedded asset path of a builtin command.
+    path: string,
+    ---Language of the script.
+    lang: "luau" | "sh" | "ps1",
+    ---The layer the script sits in.
+    source: Source,
+    ---The nearest lower layer with a script of the same words.
+    replaces: Source?,
+}
 
----@class dev.Row
----@field words string[] the command words, with the parent command first in a subcommand's
----@field name string the words joined by a space
----@field kind dev.Kind `override` for a script that replaces a builtin command, `builtin` for a builtin one
----@field source dev.Source which layer answers
----@field replaces dev.Source? the nearest lower layer with a script of the same words
----@field parent boolean whether the row is a command with subcommands
----@field desc string description shown in `dev help`, the spec's summary
----@field group string? heading in `dev help`
----@field hidden boolean? whether `dev help` keeps the row to `-a`
----@field remote false? false when the command never runs on a remote runner
----@field requires string[]? the preconditions the command declares, `workspace` and `lead`
----@field script string? path of the file behind the row, or its embedded asset path
----@field lang "luau"|"sh"|"ps1"? language of that file
----@field broken string? why the file's spec could not be loaded
+export type Row = {
+    ---The command words, with the parent command first in a subcommand's.
+    words: { string },
+    ---The words joined by a space.
+    name: string,
+    ---`override` for a script that replaces a builtin command, `builtin` for a builtin one.
+    kind: Kind,
+    ---Which layer answers.
+    source: Source,
+    ---The nearest lower layer with a script of the same words.
+    replaces: Source?,
+    ---Whether the row is a command with subcommands.
+    parent: boolean,
+    ---Description shown in `dev help`, the spec's summary.
+    desc: string,
+    ---Heading in `dev help`.
+    group: string?,
+    ---Whether `dev help` keeps the row to `-a`.
+    hidden: boolean?,
+    ---False when the command never runs on a remote runner.
+    remote: false?,
+    ---The preconditions the command declares, `workspace` and `lead`.
+    requires: { string }?,
+    ---Path of the file behind the row, or its embedded asset path.
+    script: string?,
+    ---Language of that file.
+    lang: ("luau" | "sh" | "ps1")?,
+    ---Why the file's spec could not be loaded.
+    broken: string?,
+}
 
----@class dev.Dir
----@field scripts table<string, dev.Script> the scripts in the folder by name
----@field order string[] names in `scripts` in listing order
----@field subs string[] names of the folders inside it in listing order
----@field source dev.Source the layer the folder sits in
----@field path string the folder's path
+type Dir = {
+    ---The scripts in the folder by name.
+    scripts: { [string]: Script },
+    ---Names in `scripts` in listing order.
+    order: { string },
+    ---Names of the folders inside it in listing order.
+    subs: { string },
+    ---The layer the folder sits in.
+    source: Source,
+    ---The folder's path.
+    path: string,
+}
 
----@class dev.Registry
----@field root string project root
----@field global string the global commands folder
----@field warn fun(message: string) receives each warning about a command file
----@field private dirs table<string, dev.Dir|false> the folders read so far by layer and path
----@field private rows table<string, dev.Row|false> resolved command rows by name
----@field private specs table<string, dev.Spec|false> loaded specs by file path
----@field private reasons table<string, string> why a spec failed to load, by file path
----@field private codes table<string, string> the `dev.spec` `Reason` of a failed load, by file path
----@field private __layers dev.Source[]? the layers a view answers from, nil for the whole registry
----@field private __views table<string, dev.Registry> the views made so far by source
+export type Registry = {
+    ---Project root.
+    root: string,
+    ---The global commands folder.
+    global: string,
+    ---Receives each warning about a command file.
+    warn: (message: string) -> (),
+    ---The folders read so far by layer and path.
+    dirs: { [string]: Dir | false },
+    ---Resolved command rows by name.
+    rows: { [string]: Row | false },
+    ---Loaded specs by file path.
+    specs: { [string]: command.Spec | false },
+    ---Why a spec failed to load, by file path.
+    reasons: { [string]: string },
+    ---The `dev.spec` `Reason` of a failed load, by file path.
+    codes: { [string]: string },
+    ---The layers a view answers from, nil for the whole registry.
+    __layers: { Source }?,
+    ---The views made so far by source.
+    __views: { [string]: Registry },
+}
+
 local Registry = {}
 Registry.__index = Registry
 
----@class dev.registry
 local M = {}
 
 M.Source = Source
@@ -130,7 +167,7 @@ function M.global_dir()
 end
 
 ---Show a script's path the way `-v` prints it.
----@param row dev.Row a row with a script
+---@param row Row a row with a script
 ---@param root string project root
 ---@return string path relative to the project root, or to the global folder for a global script, or the embedded path of a builtin one
 function M.relative(row, root)
@@ -287,8 +324,8 @@ function Registry:__resolve(rel)
 end
 
 ---The spec behind a row, loaded on first use.
----@param row dev.Row a row from `find`, `commands` or `subs`
----@return dev.Spec? spec nil when the row has no file or the file does not load
+---@param row Row a row from `find`, `commands` or `subs`
+---@return command.Spec? spec nil when the row has no file or the file does not load
 ---@return string? reason why the file does not load
 ---@return string? code a `dev.spec` `Reason` when the reason has one
 function Registry:spec(row)
@@ -593,7 +630,7 @@ end
 ---warning.
 ---@param root string project root
 ---@param opts {warn: fun(message: string)?}? `warn` receives the warnings and writes to standard error by default
----@return dev.Registry registry the registry of the project
+---@return Registry registry the registry of the project
 function M.load(root, opts)
     return setmetatable({
         root = root,
@@ -632,14 +669,14 @@ end
 
 ---The builtin view holds the builtin rows and no other. The global view holds the commands of the
 ---global folder and no builtin row, so a global command of a builtin's name is a local row there.
----@param source dev.Source `builtin` or `global`
----@return dev.Registry view the registry of that layer
+---@param source Source `builtin` or `global`
+---@return Registry view the registry of that layer
 function Registry:view(source)
     return make_view(self, source, { source })
 end
 
 ---Make the registry that answers from the project and the builtin layers and never the global one.
----@return dev.Registry view the registry a machine without global commands would load
+---@return Registry view the registry a machine without global commands would load
 function Registry:without_global()
     return make_view(self, "without_global", { Source.PROJECT, Source.BUILTIN })
 end
@@ -655,9 +692,9 @@ function M.split(word)
 end
 
 ---Split a first word such as `builtin:board` and pick the view it names.
----@param self dev.Registry the registry
+---@param self Registry the registry
 ---@param words string[] the command words
----@return dev.Registry? view the registry to ask, `self` for an unprefixed word, nil on a reason
+---@return Registry? view the registry to ask, `self` for an unprefixed word, nil on a reason
 ---@return string[]|string? bare the words without the prefix, or the reason when the view is nil
 ---@return string? source the prefix, nil for an unprefixed word
 local function scope(self, words)
@@ -697,7 +734,7 @@ end
 ---beats a script of a lower layer. A first word `builtin:WORD` or `global:WORD` answers from that
 ---layer alone, and the row's words are the bare ones.
 ---@param words string[] one word for a command, then one for each level of subcommand
----@return dev.Row? row nil when nothing answers to the words
+---@return Row? row nil when nothing answers to the words
 ---@return string? reason `unknown source NAME`, `no builtin command WORDS` or `no global command WORDS` for a prefixed word the registry cannot answer
 function Registry:find(words)
     local view, bare, source = scope(self, words)
@@ -772,7 +809,7 @@ end
 ---List the commands.
 ---
 ---The builtin ones come first, then the project's and the global ones.
----@return dev.Row[] rows the rows, with a builtin one overridden by a script in a higher layer
+---@return Row[] rows the rows, with a builtin one overridden by a script in a higher layer
 function Registry:commands()
     local rows = {}
     for _, name in ipairs(top_names(self)) do
@@ -781,13 +818,15 @@ function Registry:commands()
     return rows
 end
 
----@class dev.registry.subs.Opts
----@field all boolean? whether the hidden subcommands are listed too
+type SubsOpts = {
+    ---Whether the hidden subcommands are listed too.
+    all: boolean?,
+}
 
 ---List the subcommands of a command, leaving out the hidden ones unless `opts.all` is set.
 ---@param path string|string[] the parent command's words, or its name when it is one word
----@param opts dev.registry.subs.Opts? the options
----@return dev.Row[] rows the subcommands, none for words that are not a parent command
+---@param opts SubsOpts? the options
+---@return Row[] rows the subcommands, none for words that are not a parent command
 function Registry:subs(path, opts)
     local words = type(path) == "string" and { path } or path
     local view, bare = scope(self, words)
@@ -830,7 +869,7 @@ end
 
 ---List every command file of the project and the global folder, each folder's own before the ones
 ---inside it.
----@return dev.Script[] scripts the files
+---@return Script[] scripts the files
 function Registry:scripts()
     local out = {}
     for _, source in ipairs({ Source.PROJECT, Source.GLOBAL }) do
