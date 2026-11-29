@@ -2546,8 +2546,10 @@ testing.test("prune leaves the empty heads when the abandon fails", function()
     )
 end)
 
----@class ws_test.start_sleep.Opts
----@field name string? sleep when nil, the command name the process runs under
+type StartSleepOpts = {
+    ---sleep when nil, the command name the process runs under
+    name: string?,
+}
 
 local function start_sleep(dir, opts)
     -- Default to the system sleep under its own name

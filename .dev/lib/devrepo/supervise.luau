@@ -60,14 +60,18 @@ done
 exit 0
 ]=]
 
----@class devrepo.supervise.Supervisor
----@field root string the project root the suites run in
----@field scratch string the directory that holds the suites' output and status files
----@field stop_marker string the file whose presence stops new suites from starting
+export type Supervisor = {
+    ---the project root the suites run in
+    root: string,
+    ---the directory that holds the suites' output and status files
+    scratch: string,
+    ---the file whose presence stops new suites from starting
+    stop_marker: string,
+}
+
 local Supervisor = {}
 Supervisor.__index = Supervisor
 
----@class devrepo.supervise
 local M = {}
 
 local function scratch_dir()
@@ -82,7 +86,7 @@ end
 
 ---Make the scratch directory and start the guard that cleans it up when dev dies.
 ---@param root string the project root the suites run in
----@return devrepo.supervise.Supervisor supervisor the supervisor
+---@return Supervisor supervisor the supervisor
 function M.new(root)
     local scratch = scratch_dir()
     local self = setmetatable(

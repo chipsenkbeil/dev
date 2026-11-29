@@ -1,6 +1,5 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
----@class dev.complete.scripts
 local M = {}
 
 ---The shells a completion script exists for.

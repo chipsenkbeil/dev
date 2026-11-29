@@ -25,7 +25,7 @@ type Opts = {
     ---keep only the rows listing this group, an unknown group when empty
     group: string?,
     ---install only the rows of this scope
-    scope: string?,
+    scope: kinds.Scope?,
     ---whether to print the commands without running them
     dry_run: boolean,
     ---whether to reinstall what is already present
@@ -34,17 +34,6 @@ type Opts = {
     log_file: string,
     ---install only these tools, every tool when empty
     names: { string },
-}
-
-type InstallState = {
-    ---the run's options
-    opts: Opts,
-    ---the primary manager of this OS
-    manager: string,
-    ---the names of the rows that failed
-    failed: { string },
-    ---the rows skipped for a system run
-    third_party: { string },
 }
 
 local M = {}

@@ -8,11 +8,10 @@ local note = require("@dev/command").note
 local stdout = dev_os.stdout
 local Channel, Verb = kinds.Channel, kinds.Verb
 
----@class dev.pkg.dnf
 local M = {}
 
 ---Print whether a tool is present, as a line starting `[x]`, `[~]` or `[ ]`.
----@param row dev.pkg.Row the tool
+---@param row lib.Row the tool
 ---@return integer code 0 when present
 function M.check(row)
     return lib.report(row, {
@@ -39,8 +38,8 @@ local function plan(row, step)
 end
 
 ---Install a tool with dnf, enabling its COPR first for a `copr:` cell.
----@param row dev.pkg.Row the tool
----@param opts dev.pkg.driver.install.Opts the flags
+---@param row lib.Row the tool
+---@param opts lib.InstallOpts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     local verb = Verb.INSTALL

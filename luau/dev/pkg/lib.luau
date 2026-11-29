@@ -12,31 +12,46 @@ local PACKAGE_WORD = "^[A-Za-z0-9@._+][A-Za-z0-9@._+%-]*$"
 local REPO_WORD = "^[A-Za-z0-9._][A-Za-z0-9._%-]*/[A-Za-z0-9._%-]+$"
 local UNAVAILABLE_CELL = "-"
 
----@class dev.pkg.Cell
----@field channel string the part before the first colon of the head
----@field package string the package name, or a script's source and arguments
----@field repo string the `repo:` part
----@field bin string the `bin:` part
+export type Cell = {
+    ---the part before the first colon of the head
+    channel: string,
+    ---the package name, or a script's source and arguments
+    package: string,
+    ---the `repo:` part
+    repo: string,
+    ---the `bin:` part
+    bin: string,
+}
 
----@class dev.pkg.Row
----@field name string the tool's name
----@field binary string the command to probe, `-` for none
----@field package string the cell's package
----@field channel string the cell's channel
----@field repo string the cell's repo
+export type Row = {
+    ---the tool's name
+    name: string,
+    ---the command to probe, `-` for none
+    binary: string,
+    ---the cell's package
+    package: string,
+    ---the cell's channel
+    channel: string,
+    ---the cell's repo
+    repo: string,
+}
 
----@class dev.pkg.driver.install.Opts
----@field dry_run boolean whether to print the commands without running them
----@field force boolean whether to reinstall what is present
----@field log_file string the file the commands' output is appended to, empty for the terminal
----@field releases string path of the pins file `release:` rows read
+export type InstallOpts = {
+    ---whether to print the commands without running them
+    dry_run: boolean,
+    ---whether to reinstall what is present
+    force: boolean,
+    ---the file the commands' output is appended to, empty for the terminal
+    log_file: string,
+    ---path of the pins file `release:` rows read
+    releases: string,
+}
 
----@class dev.pkg.lib
 local M = {}
 
 ---Split a manager cell into its channel, package, repo and binary.
 ---@param cell string `[channel:]package[,repo:owner/project][,bin:override]`
----@return dev.pkg.Cell? parsed the parts, nil for the `-` cell that means not available here
+---@return Cell? parsed the parts, nil for the `-` cell that means not available here
 function M.parse_cell(cell)
     if cell == UNAVAILABLE_CELL then
         return nil
@@ -59,7 +74,7 @@ function M.parse_cell(cell)
 end
 
 ---Say whether a cell's package and repo are plain words that cannot become an option.
----@param parsed dev.pkg.Cell the parsed cell
+---@param parsed Cell the parsed cell
 ---@return boolean valid true for a script cell, which is a path or URL, and for plain words
 function M.valid_package(parsed)
     if parsed.channel == Channel.SCRIPT then
@@ -73,8 +88,7 @@ end
 
 local FAILURE_TAIL_LINES = 20
 
----@type { path: string, from: integer }?
-local pending_failure
+local pending_failure: { path: string, from: number }?
 
 local function log_size(path)
     return #(fs.read(path) or "")
@@ -171,13 +185,16 @@ function M.privileged_line(argv)
     return M.line(M.privileged(argv))
 end
 
----@class dev.pkg.Probes
----@field registered fun(): boolean whether the manager's registry has the package
----@field elsewhere (fun(): string?)? where else the tool is, tried last
+export type Probes = {
+    ---whether the manager's registry has the package
+    registered: () -> boolean,
+    ---where else the tool is, tried last
+    elsewhere: (() -> string?)?,
+}
 
 ---Print a status line for a tool found on PATH or in the manager's registry.
----@param row dev.pkg.Row the tool
----@param probes dev.pkg.Probes how to find it beyond PATH
+---@param row Row the tool
+---@param probes Probes how to find it beyond PATH
 ---@return integer code 0 when the tool is present
 function M.report(row, probes)
     local path = M.on_path(row.binary)
@@ -203,7 +220,7 @@ function M.report(row, probes)
 end
 
 ---Print that a tool is skipped, and return the success code.
----@param row dev.pkg.Row the tool
+---@param row Row the tool
 ---@param reason string why, such as `already on PATH`
 ---@return integer code 0
 function M.skip(row, reason)
@@ -212,7 +229,7 @@ function M.skip(row, reason)
 end
 
 ---Skip a tool whose binary is on PATH.
----@param row dev.pkg.Row the tool
+---@param row Row the tool
 ---@return boolean skipped whether it was on PATH and the skip line was printed
 function M.skip_on_path(row)
     if M.on_path(row.binary) then
@@ -223,7 +240,7 @@ function M.skip_on_path(row)
 end
 
 ---Print a dry run's plan for a tool, and return the success code.
----@param row dev.pkg.Row the tool
+---@param row Row the tool
 ---@param lines string[] the commands the run would make
 ---@return integer code 0
 function M.dry_run(row, lines)
@@ -235,7 +252,7 @@ function M.dry_run(row, lines)
 end
 
 ---Print that a command failed, and return the failure code.
----@param row dev.pkg.Row the tool
+---@param row Row the tool
 ---@param line string the command as `line` printed it
 ---@return integer code 1
 function M.failed(row, line)

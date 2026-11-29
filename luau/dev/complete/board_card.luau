@@ -10,7 +10,6 @@ local FRESH_SECONDS = 60
 local LOCK_SECONDS = 20
 local STALE_TEMP_SECONDS = 600
 
----@class dev.complete.board_card
 local M = {}
 
 local function cache_dir()
@@ -89,8 +88,8 @@ local function start_refresh(root, file)
 end
 
 ---List the card ids the cache holds, and refresh the cache in the background when it is stale.
----@param ctx dev.complete.Context the completion context
----@return dev.complete.Item[] items an id and the rest of its line
+---@param ctx complete.Context the completion context
+---@return { complete.Item } items an id and the rest of its line
 function M.candidates(ctx)
     local file = M.cache_file(ctx.root)
     local text = fs.read(file)

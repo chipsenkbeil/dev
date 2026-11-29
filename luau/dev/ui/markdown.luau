@@ -9,9 +9,12 @@ local MIN_CELL = 8
 local BULLET = "•"
 local DEFAULT_WIDTH = 80
 
----@class dev.ui.markdown.Opts
----@field width integer? columns a line may fill, DEFAULT_WIDTH when absent
----@field color boolean? whether to paint the text, false when absent
+export type Opts = {
+    ---columns a line may fill, DEFAULT_WIDTH when absent
+    width: number?,
+    ---whether to paint the text, false when absent
+    color: boolean?,
+}
 
 local function inline_words(ctx, source, base)
     local segments, i, plain = {}, 1, {}
@@ -230,7 +233,7 @@ end
 ---cell when the terminal is narrower, prose wraps at the width and fenced code
 ---never does. With `color` off the markers still go and nothing is painted.
 ---@param source string the Markdown text
----@param opts dev.ui.markdown.Opts? the width and whether to paint
+---@param opts Opts? the width and whether to paint
 ---@return string rendered the styled text, ending in a newline unless empty
 local function render(source, opts)
     opts = opts or {}

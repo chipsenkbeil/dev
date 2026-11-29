@@ -5,7 +5,6 @@ local lib = require("@dev/pkg/lib")
 
 local stdout = dev_os.stdout
 
----@class dev.pkg.luarocks
 local M = {}
 
 local function installed_rock(package)
@@ -22,8 +21,8 @@ local function installed_rock(package)
 end
 
 ---Install a rock with luarocks.
----@param row dev.pkg.Row the tool
----@param opts dev.pkg.driver.install.Opts the flags
+---@param row lib.Row the tool
+---@param opts lib.InstallOpts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     local force = {}

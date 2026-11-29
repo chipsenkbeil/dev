@@ -304,10 +304,12 @@ local function is_wrapper(argv)
     return argv[1] == "sh" and argv[2] == "-c" and argv[3]:find("trap", 1, true) ~= nil
 end
 
----@class root_test.Opts
----@field verbose 0|1|2? the verbosity, 0 by default
----@field hook (fun(argv: string[], opts: table, run: function): integer)? replaces running the
----   wrapper
+type Opts = {
+    ---the verbosity, 0 by default
+    verbose: number?,
+    ---replaces running the wrapper
+    hook: ((argv: { string }, opts: { [any]: any }, run: (...any) -> ...any) -> number)?,
+}
 
 local function run_as_root(dir, handler, opts)
     -- Pretend to be root and capture the wrapper call

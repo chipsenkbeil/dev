@@ -7,37 +7,55 @@ local ui = require("@dev/ui")
 local Key = term.Key
 local Style = ui.Style
 
----@class dev.ui.picker.Item
----@field value string handed back when the row is picked
----@field cells string[] column texts, lined up with the other rows
----@field disabled string? why the row cannot be picked
----@field checked boolean? whether the row starts checked in multi mode
+export type Item = {
+    ---handed back when the row is picked
+    value: string,
+    ---column texts, lined up with the other rows
+    cells: { string },
+    ---why the row cannot be picked
+    disabled: string?,
+    ---whether the row starts checked in multi mode
+    checked: boolean?,
+}
 
----@class dev.ui.picker.Toggle
----@field key string key that flips it
----@field value string handed back in `toggles` while it is on
----@field label string text after the box
----@field on boolean? whether it starts on
+export type Toggle = {
+    ---key that flips it
+    key: string,
+    ---handed back in `toggles` while it is on
+    value: string,
+    ---text after the box
+    label: string,
+    ---whether it starts on
+    on: boolean?,
+}
 
----@class dev.ui.picker.Opts
----@field title string line above the rows
----@field note string? dim text after the title
----@field initial string? value of the row that starts under the cursor
----@field multi boolean? whether several rows can be checked
----@field required boolean? whether enter waits until a row is checked in multi mode
----@field auto boolean? skip the screen when exactly one row is enabled
----@field toggles dev.ui.picker.Toggle[]? on and off choices below the rows
+export type Opts = {
+    ---line above the rows
+    title: string,
+    ---dim text after the title
+    note: string?,
+    ---value of the row that starts under the cursor
+    initial: string?,
+    ---whether several rows can be checked
+    multi: boolean?,
+    ---whether enter waits until a row is checked in multi mode
+    required: boolean?,
+    ---skip the screen when exactly one row is enabled
+    auto: boolean?,
+    ---on and off choices below the rows
+    toggles: { Toggle }?,
+}
 
----@class dev.ui.picker.Result
----@field values string|string[] the picked value, or the checked values in multi mode
----@field toggles string[] values of the toggles that are on
+export type Result = {
+    ---the picked value, or the checked values in multi mode
+    values: string | { string },
+    ---values of the toggles that are on
+    toggles: { string },
+}
 
----@class dev.ui.picker.Outcome
----@field PICK string the user chose
----@field CANCEL string the user backed out
+---What `Model:key` returns once the user is done
+export type Outcome = "pick" | "cancel"
 
----@class dev.ui.picker
----@field Outcome dev.ui.picker.Outcome what `Model:key` returns once the user is done
 local M = {
     Outcome = {
         PICK = "pick",
@@ -47,17 +65,29 @@ local M = {
 
 local Outcome = M.Outcome
 
----@class dev.ui.picker.Model
----@field private __items dev.ui.picker.Item[] rows in display order
----@field private __opts dev.ui.picker.Opts options the picker was made with
----@field private __multi boolean whether several rows can be checked
----@field private __checked table<integer, boolean> mapping of row index -> checked
----@field private __has_toggles boolean whether the options list toggles
----@field private __toggles dev.ui.picker.Toggle[] toggles with their current `on`
----@field private __cursor integer index of the row under the cursor
----@field private __top integer index of the first row in the window
----@field private __page integer rows `pgup` and `pgdn` move by
----@field private __outcome string? `Outcome` value once the user is done
+export type Model = {
+    ---rows in display order
+    __items: { Item },
+    ---options the picker was made with
+    __opts: Opts,
+    ---whether several rows can be checked
+    __multi: boolean,
+    ---mapping of row index -> checked
+    __checked: { [number]: boolean },
+    ---whether the options list toggles
+    __has_toggles: boolean,
+    ---toggles with their current `on`
+    __toggles: { Toggle },
+    ---index of the row under the cursor
+    __cursor: number,
+    ---index of the first row in the window
+    __top: number,
+    ---rows `pgup` and `pgdn` move by
+    __page: number,
+    ---`Outcome` value once the user is done
+    __outcome: Outcome?,
+}
+
 local Model = {}
 Model.__index = Model
 
@@ -81,9 +111,9 @@ local function first_enabled(items)
 end
 
 ---Make a picker over `items`.
----@param items dev.ui.picker.Item[] rows in display order
----@param opts dev.ui.picker.Opts how to show and what to allow
----@return dev.ui.picker.Model model a picker with the cursor on the first enabled row
+---@param items { Item } rows in display order
+---@param opts Opts how to show and what to allow
+---@return Model model a picker with the cursor on the first enabled row
 function M.new(items, opts)
     local model = setmetatable({
         __items = items,
@@ -241,7 +271,7 @@ function Model:key(name)
 end
 
 ---Collect what the user picked.
----@return (string|string[]|dev.ui.picker.Result)? result nil unless the user picked; the picked value or checked values, or a result table when the options list toggles
+---@return (string|{ string }|Result)? result nil unless the user picked; the picked value or checked values, or a result table when the options list toggles
 function Model:result()
     if self.__outcome ~= Outcome.PICK then
         return nil
@@ -284,7 +314,7 @@ end
 
 ---Draw one row.
 ---@private
----@param ctx dev.ui.Context drawing settings
+---@param ctx ui.Context drawing settings
 ---@param i integer index of the row to draw
 ---@param widths integer[] width of each column
 ---@return string row the row as shown, before it is cut to the width
@@ -347,7 +377,7 @@ end
 ---cursor, with a dim `↑ n more` and `↓ n more` line standing in for the rows cut off. The window
 ---is never under 3 lines, so below 5 rows (6 with toggles) the picker draws more than the height.
 ---With no `ctx.height` every row is drawn.
----@param ctx dev.ui.Context drawing settings
+---@param ctx ui.Context drawing settings
 ---@return string[] lines the title, the rows, the toggles when there are any, then the hint
 function Model:lines(ctx)
     local out = {}
@@ -417,10 +447,10 @@ end
 ---
 ---The terminal is restored on every way out, including an error while drawing. With `auto` set
 ---and exactly one enabled row, we return that row at once and draw nothing.
----@param ctx dev.ui.Context drawing settings
----@param items dev.ui.picker.Item[] rows in display order
----@param opts dev.ui.picker.Opts how to show and what to allow
----@return (string|string[]|dev.ui.picker.Result)? result what `Model:result` gives, nil when the user cancelled
+---@param ctx ui.Context drawing settings
+---@param items { Item } rows in display order
+---@param opts Opts how to show and what to allow
+---@return (string|{ string }|Result)? result what `Model:result` gives, nil when the user cancelled
 function M.run(ctx, items, opts)
     local model = M.new(items, opts)
     local only = opts.auto and only_enabled(items)

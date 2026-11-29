@@ -4,7 +4,6 @@ local dev_os = require("@dev/os")
 
 local CI_SECONDS = 3
 
----@class dev.complete.box
 local M = {}
 
 local function kinds_of(ctx)
@@ -18,8 +17,8 @@ local function kinds_of(ctx)
 end
 
 ---List the ids the ci tool offers, or nothing when it is missing, slow or fails.
----@param ctx dev.complete.Context the completion context
----@return dev.complete.Item[] items a value and its label
+---@param ctx complete.Context the completion context
+---@return { complete.Item } items a value and its label
 function M.candidates(ctx)
     local items = {}
     if not dev_os.which("ci") then

@@ -2,12 +2,11 @@
 -- Strict typing is adopted folder by folder.
 local fs = require("@dev/fs")
 
----@class dev.complete.file
 local M = {}
 
 ---List the files and folders the word being typed can name, a folder ending in a slash.
----@param ctx dev.complete.Context the completion context
----@return dev.complete.Item[] items the paths, spelled as the word spells its folder
+---@param ctx complete.Context the completion context
+---@return { complete.Item } items the paths, spelled as the word spells its folder
 function M.candidates(ctx)
     local cur = ctx.cur
     local folder = cur:match("^(.*/)") or ""

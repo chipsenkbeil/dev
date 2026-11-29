@@ -14,12 +14,14 @@ local URL = "^https?://"
 local FILE_URL = "^file:///"
 local DOWNLOAD_SECONDS = 300
 
----@class dev.pkg.script
 local M = {}
 
----@class dev.pkg.script.Cell
----@field source string the script's path or URL
----@field args string[] the arguments after it
+export type Cell = {
+    ---the script's path or URL
+    source: string,
+    ---the arguments after it
+    args: { string },
+}
 
 local function split(package)
     local source = package:match("^[^ ]*")
@@ -33,7 +35,7 @@ end
 ---Pick the words that run a script, ahead of its path.
 ---
 ---A `.lua` or `.luau` source runs under dev's own `-l`, and any other source under bash.
----@param cell dev.pkg.script.Cell the script's source and arguments
+---@param cell Cell the script's source and arguments
 ---@return string[] exec the words ahead of the script's path
 ---@return string shown the same words as a dry run prints them
 local function runner(cell)
@@ -44,7 +46,7 @@ local function runner(cell)
 end
 
 ---Build the environment a script runs in.
----@param opts dev.pkg.driver.install.Opts the flags, whose `releases` the script reads
+---@param opts lib.InstallOpts the flags, whose `releases` the script reads
 ---@param run { force: boolean } whether the script is told to reinstall
 ---@return table<string, string> env the variables the script gets
 local function script_env(opts, run)
@@ -71,7 +73,7 @@ end
 ---
 ---It runs with no input and no output.
 ---@param package string the cell's script path and arguments
----@param opts dev.pkg.driver.install.Opts the flags
+---@param opts lib.InstallOpts the flags
 ---@return boolean present whether the script exited 0
 function M.probe(package, opts)
     local cell = split(package)
@@ -125,8 +127,8 @@ end
 ---
 ---A URL is downloaded to a temp file first, never piped to a shell. The arguments split on blanks
 ---and are never glob-expanded.
----@param row dev.pkg.Row the tool, with the source and arguments as its package
----@param opts dev.pkg.driver.install.Opts the flags
+---@param row lib.Row the tool, with the source and arguments as its package
+---@param opts lib.InstallOpts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     if not opts.force and lib.skip_on_path(row) then

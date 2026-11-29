@@ -6,7 +6,6 @@ local lib = require("@dev/pkg/lib")
 
 local stdout = dev_os.stdout
 
----@class dev.pkg.cargo
 local M = {}
 
 local function installed_crate(package)
@@ -56,8 +55,8 @@ local function ensure_toolchain(opts)
 end
 
 ---Install a crate with cargo-binstall when there is one, else `cargo install --locked`.
----@param row dev.pkg.Row the tool
----@param opts dev.pkg.driver.install.Opts the flags
+---@param row lib.Row the tool
+---@param opts lib.InstallOpts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     if not opts.force then

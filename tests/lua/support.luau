@@ -7,7 +7,6 @@ local runtime = require("@dev/runtime")
 local board = require("@dev/board")
 local clock = require("@dev/board/clock")
 
----@class support
 local M = {}
 
 ---The dev binary the suites run.
@@ -18,22 +17,37 @@ M.FAKE_DEV = assert(
     fs.realpath((arg[0]:match("^(.*)/tests/lua/") or ".") .. "/tests/lua/fixtures/fake_dev.luau")
 )
 
----@class support.Route
----@field method string? the request method, any when unset
----@field path string the request path, a prefix when it ends in `*`
----@field status integer? the status, 200 when unset, 0 to close the connection unanswered, -1 to
----   stop listening and then reset the connection, so later connects are refused
----@field headers string[]? the response headers as `Name: value`
----@field body string? the response body
----@field contains string? a text the request target, headers or body must hold
----@field copy string? `SRC>DEST`, files to copy when the route answers
+export type Route = {
+    ---the request method, any when unset
+    method: string?,
+    ---the request path, a prefix when it ends in `*`
+    path: string,
+    ---the status, 200 when unset, 0 to close the connection unanswered, -1 to stop listening and
+    ---then reset the connection, so later connects are refused
+    status: number?,
+    ---the response headers as `Name: value`
+    headers: { string }?,
+    ---the response body
+    body: string?,
+    ---a text the request target, headers or body must hold
+    contains: string?,
+    ---`SRC>DEST`, files to copy when the route answers
+    copy: string?,
+}
 
----@class support.FakeHttp
----@field port integer the loopback port the server listens on
----@field url string the base url, `http://127.0.0.1:PORT`
----@field log string the file the server records requests in
----@field dir string the directory of the routes and bodies
----@field pid string the process id of the server
+export type FakeHttp = {
+    ---the loopback port the server listens on
+    port: number,
+    ---the base url, `http://127.0.0.1:PORT`
+    url: string,
+    ---the file the server records requests in
+    log: string,
+    ---the directory of the routes and bodies
+    dir: string,
+    ---the process id of the server
+    pid: string,
+}
+
 local FakeHttp = {}
 FakeHttp.__index = FakeHttp
 
@@ -61,7 +75,7 @@ local function route_line(server, route)
 end
 
 ---Replace the routes the server answers, which it reads again on every request.
----@param routes support.Route[] the routes, the first match wins
+---@param routes { Route } the routes, the first match wins
 ---@param file string? the routes file to write, `routes.tsv` by default
 function FakeHttp:set(routes, file)
     local lines = {}
@@ -74,7 +88,7 @@ end
 
 ---Write a routes file the server does not read yet, for a route to switch to with `copy`.
 ---@param name string the file name without `.tsv`
----@param routes support.Route[] the routes, the first match wins
+---@param routes { Route } the routes, the first match wins
 ---@return string path the file, to put in a route's `copy` as `PATH>` plus `self:path()`
 function FakeHttp:stage(name, routes)
     self:set(routes, name .. ".tsv")
@@ -110,8 +124,8 @@ function FakeHttp:stop()
 end
 
 ---Start the fake HTTP server of examples/fake_http.rs on a free loopback port.
----@param routes support.Route[] the routes, the first match wins
----@return support.FakeHttp server the running server, to stop with `server:stop()`
+---@param routes { Route } the routes, the first match wins
+---@return FakeHttp server the running server, to stop with `server:stop()`
 function M.fake_http(routes)
     -- Find the built server binary
     local exe = fs.dirname(runtime.exe) .. "/examples/fake_http"
@@ -165,7 +179,7 @@ end
 ---to it. A route that carries the result answers once and then every later request meets the
 ---staged routes, which is how a suite makes the fake remember a claim or a call count.
 ---@param name string the name of the stage
----@param routes support.Route[] the routes of the stage
+---@param routes { Route } the routes of the stage
 ---@return string copy the `copy` field to put on the route that triggers the switch
 function FakeHttp:stage_copy(name, routes)
     return self:stage(name, routes) .. ">" .. self:path()
@@ -199,20 +213,28 @@ function M.owned_task(line, name)
     )
 end
 
----@class support.PombRoutes
----@field board string? the board id the task list and export hang from, `board-1` by default
----@field owner string? the agent name that holds every task a single read answers
----@field export string the raw export document
----@field move_status integer? the status of a move, 200 by default
----@field move_body string? the body of a move
----@field owner_stage string? the `copy` field to put on a claim, to switch to the owned routes
----@field owner_body string? the body of a claim and a renew, `{"live":true,"fence":7}` by default
+export type PombRoutes = {
+    ---the board id the task list and export hang from, `board-1` by default
+    board: string?,
+    ---the agent name that holds every task a single read answers
+    owner: string?,
+    ---the raw export document
+    export: string,
+    ---the status of a move, 200 by default
+    move_status: number?,
+    ---the body of a move
+    move_body: string?,
+    ---the `copy` field to put on a claim, to switch to the owned routes
+    owner_stage: string?,
+    ---the body of a claim and a renew, `{"live":true,"fence":7}` by default
+    owner_body: string?,
+}
 
 ---The routes of the task endpoints a fake Pomb answers from an export document: the task list
 ---and export of the board, one task by id and by its first eight characters, and the claim,
 ---move, comment and link calls of each task.
----@param opts support.PombRoutes what to answer
----@return support.Route[] routes the routes
+---@param opts PombRoutes what to answer
+---@return { Route } routes the routes
 function M.pomb_task_routes(opts)
     -- Answer each task by id and by its short prefix
     local board = opts.board or "board-1"
@@ -504,11 +526,16 @@ function M.fake_ci(root)
     assert(dev_os.run({ "chmod", "755", root .. "/bin/ci" }) == 0, "chmod failed")
 end
 
----@class support.dev.Opts
----@field cwd string? where to run, the project root when nil
----@field code string? the exit code the stubs return
----@field env table<string, string>? more environment variables, and FAKE_DEV to run under fake_env.luau
----@field split boolean? keep standard error apart and return it as a third value
+export type DevOpts = {
+    ---where to run, the project root when nil
+    cwd: string?,
+    ---the exit code the stubs return
+    code: string?,
+    ---more environment variables, and FAKE_DEV to run under fake_env.luau
+    env: { [string]: string }?,
+    ---keep standard error apart and return it as a third value
+    split: boolean?,
+}
 
 local function invocation(root, args, opts)
     local fake = opts.env and opts.env.FAKE_DEV
@@ -533,7 +560,7 @@ end
 ---Run `dev` on a project with its `bin` first on PATH.
 ---@param root string the project root from `sandbox`
 ---@param args string[] the command line after `dev`
----@param opts support.dev.Opts? where to run and what to set
+---@param opts DevOpts? where to run and what to set
 ---@return string output standard output, with standard error merged in unless `opts.split` is set
 ---@return integer? code dev's exit code
 ---@return string? errors standard error alone, only when `opts.split` is set
@@ -564,15 +591,18 @@ function M.dev(root, args, opts)
     return out, code
 end
 
----@class support.Running
----@field finished fun(): boolean whether the command has exited
----@field wait fun(): string, integer? the output and exit code once it has exited
+export type Running = {
+    ---whether the command has exited
+    finished: () -> boolean,
+    ---the output and exit code once it has exited
+    wait: () -> (string, number?),
+}
 
 ---Start `dev` on a project in the background.
 ---@param root string the project root from `sandbox`
 ---@param args string[] the command line after `dev`
----@param opts support.dev.Opts? where to run and what to set
----@return support.Running running the handle of the started command
+---@param opts DevOpts? where to run and what to set
+---@return Running running the handle of the started command
 function M.dev_async(root, args, opts)
     -- Wrap the command so it records its output and then its exit status
     local argv, run = invocation(root, args, opts or {})
@@ -611,28 +641,43 @@ function M.dev_async(root, args, opts)
     }
 end
 
----@class support.PombExportTask
----@field id string task id
----@field name string task name
----@field column_id string id of the column the task sits in
----@field swimlane_id? string id of the swimlane the task sits in, left out by default
----@field holder? string name of the agent that owns the task
----@field lease_expires_at? string end of the owner's lease as a timestamp, null by default
----@field claim_fence? integer counter of the latest claim, 0 by default
----@field position? integer place in the column, 1 by default
----@field color_id? string|false id of the card's color, false for a null one, left out by default
----@field labels? string[] label names, none by default
----@field kind? string card kind such as "epic", left out by default
----@field description? string description as JSON string content, left out by default
----@field subtasks? string raw JSON of the subtasks value, left out by default
----@field fields? string raw JSON object of the card's field values, left out by default
+export type PombExportTask = {
+    ---task id
+    id: string,
+    ---task name
+    name: string,
+    ---id of the column the task sits in
+    column_id: string,
+    ---id of the swimlane the task sits in, left out by default
+    swimlane_id: string?,
+    ---name of the agent that owns the task
+    holder: string?,
+    ---end of the owner's lease as a timestamp, null by default
+    lease_expires_at: string?,
+    ---counter of the latest claim, 0 by default
+    claim_fence: number?,
+    ---place in the column, 1 by default
+    position: number?,
+    ---id of the card's color, false for a null one, left out by default
+    color_id: (string | false)?,
+    ---label names, none by default
+    labels: { string }?,
+    ---card kind such as "epic", left out by default
+    kind: string?,
+    ---description as JSON string content, left out by default
+    description: string?,
+    ---raw JSON of the subtasks value, left out by default
+    subtasks: string?,
+    ---raw JSON object of the card's field values, left out by default
+    fields: string?,
+}
 
 ---Build one task of Pomb's export-data endpoint as the endpoint sends it.
 ---
 ---The owner carries only its holder and its lease, the time limit on the hold. The fence of the
 ---latest claim, the counter a write must present to prove it still holds the task, rides on the
 ---task as `claim_fence`, which is 0 for a task never claimed.
----@param task support.PombExportTask the task to build
+---@param task PombExportTask the task to build
 ---@return string json the task object
 function M.pomb_export_task(task)
     -- Fill the defaults and the owner
@@ -705,7 +750,6 @@ function M.pomb_export_task(task)
 end
 
 ---Three outcomes that each name a deciding check, the shape a card needs to be taken.
----@type { id: string, name: string, done: boolean }[]
 M.READY_OUTCOMES = {
     { id = "r1", name = "a works (check: dev --remote lint)", done = false },
     { id = "r2", name = "b works (check: dev --remote lint)", done = false },
@@ -713,7 +757,6 @@ M.READY_OUTCOMES = {
 }
 
 ---The checks rows that decide `M.READY_OUTCOMES`.
----@type string[]
 M.READY_CHECKS = { "dev --remote lint" }
 
 ---A v4 description with its Problem, Change and Out of scope.
@@ -768,8 +811,18 @@ M.FIELDS = '[{"id":"f1","key":"runner.checks","label":"Checks","kind":"table",'
     .. '{"id":"f4","key":"runner.files","label":"Files","kind":"multiline",'
     .. '"options":[],"columns":[],"required":false}]'
 
+export type Column =
+    "backlog"
+    | "blocked"
+    | "done"
+    | "icebox"
+    | "progress"
+    | "ready"
+    | "release"
+    | "review"
+    | "verify"
+
 ---The board column names, by constant.
----@enum support.Column
 M.Column = {
     BACKLOG = "backlog",
     BLOCKED = "blocked",
@@ -783,7 +836,6 @@ M.Column = {
 }
 
 ---The Pomb display name of a column, by constant.
----@type table<string, string>
 M.COLUMN_NAME = {
     BACKLOG = "Backlog",
     BLOCKED = "Blocked",
@@ -902,7 +954,7 @@ end
 ---@param first_id string id of the card the task routes answer for
 ---@param second_id string id of the card the second page of the card list holds
 ---@param links_id string id of the card the link routes answer for
----@return support.Route[] routes the routes, the first match wins
+---@return { Route } routes the routes, the first match wins
 function M.pomb_routes(root, first_id, second_id, links_id)
     local routes = {}
     local function file(name)
@@ -1060,7 +1112,7 @@ end
 ---@param first_id string id of the card the task routes answer for
 ---@param second_id string id of the card the second page of the card list holds
 ---@param links_id string id of the card the link routes answer for
----@return support.FakeHttp server the running server
+---@return FakeHttp server the running server
 function M.pomb_server(root, first_id, second_id, links_id)
     local server = M.fake_http({})
     POMB[root] = { server = server, ids = { first_id, second_id, links_id } }
@@ -1076,7 +1128,7 @@ function M.pomb_sync(root)
 end
 
 ---Read the requests a server logged as entries.
----@param server support.FakeHttp the server
+---@param server FakeHttp the server
 ---@return { method: string, target: string, text: string }[] entries one per request, in order
 function M.pomb_requests(server)
     local entries = {}
@@ -1126,7 +1178,7 @@ end
 ---@param ids { first: string, second: string, links: string } the ids the routes answer for
 ---@param att_step integer which POST to /attachments the routes answer
 ---@param sub_step integer which POST to /subtasks the routes answer
----@return support.Route[] routes the routes
+---@return { Route } routes the routes
 local function pomb_routes_at(root, ids, att_step, sub_step)
     local function control(name)
         local text = fs.read(root .. "/" .. name)
@@ -1369,11 +1421,16 @@ local function pomb_routes_at(root, ids, att_step, sub_step)
     return routes
 end
 
----@class support.PombPlan
----@field prepend support.Route[]? routes that come before the standard ones
----@field transform (fun(route: support.Route): support.Route)? changes each standard route
----@field advance (fun(route: support.Route): boolean)? picks the routes whose request moves on to the next step
----@field steps support.PombPlan[]? one plan per request that advances, the last one for every request after
+export type PombPlan = {
+    ---routes that come before the standard ones
+    prepend: { Route }?,
+    ---changes each standard route
+    transform: ((route: Route) -> Route)?,
+    ---picks the routes whose request moves on to the next step
+    advance: ((route: Route) -> boolean)?,
+    ---one plan per request that advances, the last one for every request after
+    steps: { PombPlan }?,
+}
 
 ---Make a fake server answer Pomb's routes from the control files in `root`, as the old fake curl
 ---did.
@@ -1381,10 +1438,10 @@ end
 ---Run it before each command, since the files change between commands. A call that answers
 ---differently the second time (an upload, a subtask creation, a plan with `steps`) is answered by
 ---a chain of routes files that each advancing request moves on by one.
----@param server support.FakeHttp the running server
+---@param server FakeHttp the running server
 ---@param root string the sandbox directory holding the control files
 ---@param ids { first: string, second: string, links: string } the ids the routes answer for
----@param plan (support.PombPlan | support.Route[])? extra routes or a plan
+---@param plan (PombPlan | { Route })? extra routes or a plan
 function M.pomb_plan_sync(server, root, ids, plan)
     -- Read a control file of the sandbox
     local function control(name)

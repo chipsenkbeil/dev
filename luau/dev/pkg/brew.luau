@@ -13,7 +13,6 @@ local Channel, Verb = kinds.Channel, kinds.Verb
 local APPLICATIONS = "/Applications"
 local QUARANTINE = "com.apple.quarantine"
 
----@class dev.pkg.brew
 local M = {}
 
 local function cask_app(cask)
@@ -69,7 +68,7 @@ local function listed(package)
 end
 
 ---Print whether a tool is present, as a line starting `[x]`, `[~]` or `[ ]`.
----@param row dev.pkg.Row the tool
+---@param row lib.Row the tool
 ---@return integer code 0 when present
 function M.check(row)
     return lib.report(row, {
@@ -110,8 +109,8 @@ local function skip_if_present(row)
 end
 
 ---Install a tool with Homebrew unless it is present.
----@param row dev.pkg.Row the tool
----@param opts dev.pkg.driver.install.Opts the flags
+---@param row lib.Row the tool
+---@param opts lib.InstallOpts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     local verb = Verb.INSTALL

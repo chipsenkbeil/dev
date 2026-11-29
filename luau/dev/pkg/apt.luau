@@ -12,7 +12,6 @@ local INSTALLED_STATUS = "^install ok installed"
 
 local refreshed = false
 
----@class dev.pkg.apt
 local M = {}
 
 local function installed(package)
@@ -24,7 +23,7 @@ local function installed(package)
 end
 
 ---Print whether a tool is present, as a line starting `[x]`, `[~]` or `[ ]`.
----@param row dev.pkg.Row the tool
+---@param row lib.Row the tool
 ---@return integer code 0 when present
 function M.check(row)
     return lib.report(row, {
@@ -58,8 +57,8 @@ local function plan(row, verb)
 end
 
 ---Install a tool with apt-get, refreshing the package lists once before the first install of a run.
----@param row dev.pkg.Row the tool
----@param opts dev.pkg.driver.install.Opts the flags
+---@param row lib.Row the tool
+---@param opts lib.InstallOpts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     local verb = kinds.Verb.INSTALL

@@ -15,15 +15,22 @@ local NO_PATH = "-"
 local RECEIPTS_DIR = "dev/tools"
 local SHA256_LENGTH = 64
 
----@class dev.pkg.release.Pin
----@field name string the tool's name
----@field version string the pinned version
----@field sha256 string the lowercase checksum of the download
----@field url string the download address with `${version}` replaced
----@field path string the binary's path inside the archive, `-` for a bare binary
+export type Pin = {
+    ---the tool's name
+    name: string,
+    ---the pinned version
+    version: string,
+    ---the lowercase checksum of the download
+    sha256: string,
+    ---the download address with `${version}` replaced
+    url: string,
+    ---the binary's path inside the archive, `-` for a bare binary
+    path: string,
+}
 
 ---The reasons a fetch refuses a pin
----@enum dev.pkg.release.Reason
+export type Reason = "hash_failed" | "mismatch" | "no_file" | "download" | "extract"
+
 local Reason = {
     HASH_FAILED = "hash_failed",
     MISMATCH = "mismatch",
@@ -32,8 +39,6 @@ local Reason = {
     EXTRACT = "extract",
 }
 
----@class dev.pkg.release
----@field Reason table<string, dev.pkg.release.Reason> the reasons `fetch` names
 local M = { Reason = Reason }
 
 local ARCHIVES = {
@@ -113,7 +118,7 @@ end
 ---Columns split like the manifest's: the first row that is not a comment is the header, then
 ---one row per pin with name, version, sha256, url and the binary's path in the archive.
 ---@param path string the pins file
----@return table<string, dev.pkg.release.Pin>? pins the pins by name, nil when the file is unusable
+---@return { [string]: Pin }? pins the pins by name, nil when the file is unusable
 ---@return string? err what is wrong, naming the file
 function M.read(path)
     local text, why = fs.read(path)
@@ -319,8 +324,8 @@ local REFUSALS = {
 }
 
 ---Write the sentence for a reason that `fetch` returned.
----@param pin dev.pkg.release.Pin the pin that was fetched
----@param reason dev.pkg.release.Reason why the fetch refused
+---@param pin Pin the pin that was fetched
+---@param reason Reason why the fetch refused
 ---@param detail string? the url, file or path the reason names, or the actual sum on a mismatch
 ---@return string sentence what to print for a person
 function M.refusal(pin, reason, detail)
@@ -364,12 +369,12 @@ end
 ---Download a pin, check its sha256 and unpack it, without installing anything.
 ---
 ---The checksum is verified before anything is extracted, and a mismatch removes the download.
----@param pin dev.pkg.release.Pin the pinned asset
+---@param pin Pin the pinned asset
 ---@param dir string an existing directory to work in
 ---@param opts { log_file: string? }? where the commands' output goes
 ---@return string? path the real path of the pin's file inside the unpacked archive, or of the bare download
 ---@return nil message always nil, which keeps the slot a lower layer's message would take
----@return dev.pkg.release.Reason? reason why it failed, for `refusal`
+---@return Reason? reason why it failed, for `refusal`
 ---@return string? detail the url, file or path the reason names, or the actual sum on a mismatch
 function M.fetch(pin, dir, opts)
     return unpack_pin(
@@ -380,7 +385,7 @@ function M.fetch(pin, dir, opts)
 end
 
 ---List the commands `fetch` would run, as the text a dry run prints.
----@param pin dev.pkg.release.Pin the pinned asset
+---@param pin Pin the pinned asset
 ---@return string[] lines the download, checksum and unpack commands
 ---@return string path where the pin's file would be, under `<extract>`
 M.plan = plan
@@ -404,7 +409,7 @@ end
 ---A tool on PATH counts, and so does one in the bin directory when that is not on PATH. A tool in
 ---the bin directory whose receipt names another version or sum than the pin prints `[!]`, with
 ---the installed and pinned versions, and the code is 1.
----@param row dev.pkg.Row the tool, with the pin's name as its package
+---@param row lib.Row the tool, with the pin's name as its package
 ---@param opts the pins file
 ---@return code 0 when present and current
 function M.check(row, opts)
@@ -437,8 +442,8 @@ end
 ---pin's sha256 before anything is extracted, a mismatch removes it and the bin directory is
 ---untouched, and an archive is chosen by the url's suffix. Every word reaches a command as one
 ---argument.
----@param row dev.pkg.Row the tool, with the pin's name as its package
----@param opts dev.pkg.driver.install.Opts the flags and the pins file
+---@param row lib.Row the tool, with the pin's name as its package
+---@param opts lib.InstallOpts the flags and the pins file
 ---@return integer code 0 on success
 function M.install(row, opts)
     local dir = bin_dir()

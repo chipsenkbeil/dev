@@ -1631,21 +1631,37 @@ local function group_ci(opts, head)
     )
 end
 
----@class board_check_test.group_check.Opts
----@field jobs string? the jobs `ci ps` reports
----@field unreadable boolean? whether `ci ps` fails
----@field run string? the shell the fake `ci run` runs
----@field rows string[]? the card's checks, a lint row and a test row when nil
----@field timeout string? the `--timeout` seconds
----@field attach string? the run id passed to `--run`
----@field row string? the place passed to `--row`
----@field expect_fail boolean? whether the check passes `--expect-fail`
----@field source string? the commit the fake run reports, the working copy's commit when nil
----@field watch string? the shell the fake `ci ps --watch` runs
----@field logs string? the shell the fake `ci logs` runs, which also notes its call in the ci log
----@field touch string? a suite the working copy's commit adds alone, which narrows a plain test row
----@field own string? the shell a fake `dev` runs for a row that runs on its own, which notes its call in the ci log
----@field again board_check_test.group_check.Opts? a second check at the same commit, whose result is returned
+type GroupCheckOpts = {
+    ---the jobs `ci ps` reports
+    jobs: string?,
+    ---whether `ci ps` fails
+    unreadable: boolean?,
+    ---the shell the fake `ci run` runs
+    run: string?,
+    ---the card's checks, a lint row and a test row when nil
+    rows: { string }?,
+    ---the `--timeout` seconds
+    timeout: string?,
+    ---the run id passed to `--run`
+    attach: string?,
+    ---the place passed to `--row`
+    row: string?,
+    ---whether the check passes `--expect-fail`
+    expect_fail: boolean?,
+    ---the commit the fake run reports, the working copy's commit when nil
+    source: string?,
+    ---the shell the fake `ci ps --watch` runs
+    watch: string?,
+    ---the shell the fake `ci logs` runs, which also notes its call in the ci log
+    logs: string?,
+    ---a suite the working copy's commit adds alone, which narrows a plain test row
+    touch: string?,
+    ---the shell a fake `dev` runs for a row that runs on its own, which notes its call in the
+    ---ci log
+    own: string?,
+    ---a second check at the same commit, whose result is returned
+    again: GroupCheckOpts?,
+}
 
 local function group_check(opts)
     -- Make a repo holding three suites
@@ -2833,14 +2849,22 @@ end
 
 local DETACH_ROWS = { "dev --remote lint", "true", "dev --remote test" }
 
----@class board_check_test.detach_check.Opts
----@field rows string[]? the card's checks, DETACH_ROWS when nil
----@field test_state string? how the test job ended, passed when nil
----@field watch string? the shell the fake `ci ps RUN --watch` runs, given the run id as $4
----@field timeout string? the `--timeout` seconds
----@field expect_fail boolean? whether the check passes `--expect-fail`
----@field lint_start string? the shell the fake `dev --remote --detach lint` runs, printing the id when nil
----@field test_start string? the shell the fake `dev --remote --detach test` runs, printing the id when nil
+type DetachCheckOpts = {
+    ---the card's checks, DETACH_ROWS when nil
+    rows: { string }?,
+    ---how the test job ended, passed when nil
+    test_state: string?,
+    ---the shell the fake `ci ps RUN --watch` runs, given the run id as $4
+    watch: string?,
+    ---the `--timeout` seconds
+    timeout: string?,
+    ---whether the check passes `--expect-fail`
+    expect_fail: boolean?,
+    ---the shell the fake `dev --remote --detach lint` runs, printing the id when nil
+    lint_start: string?,
+    ---the shell the fake `dev --remote --detach test` runs, printing the id when nil
+    test_start: string?,
+}
 
 local function detach_check(opts)
     -- Give a card the rows

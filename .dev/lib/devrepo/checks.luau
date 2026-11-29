@@ -4,8 +4,6 @@ local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local lintset = require("@dev/lintset")
 
----@class devrepo.checks
----@field lint_dir string directory of the Lua lint configs, relative to the project root
 local M = {}
 
 ---The directories whose Luau files the lint and format commands cover.
@@ -24,6 +22,7 @@ local SHELL_ROOTS = {
     ".dev",
 }
 
+---The directory of the Lua lint configs, relative to the project root.
 M.lint_dir = "."
 
 local function lines_of(text)

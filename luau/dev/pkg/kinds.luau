@@ -1,12 +1,24 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
----@class dev.pkg.kinds
 local M = {}
 
----@enum dev.pkg.Scope
+export type Scope = "system" | "user" | "third_party"
+
 M.Scope = { SYSTEM = "system", USER = "user", THIRD_PARTY = "third_party" }
 
----@enum dev.pkg.Channel
+export type Channel =
+    ""
+    | "cask"
+    | "tap"
+    | "aur"
+    | "copr"
+    | "cargo"
+    | "flatpak"
+    | "luarocks"
+    | "release"
+    | "script"
+    | "system"
+
 M.Channel = {
     BARE = "",
     CASK = "cask",
@@ -21,7 +33,8 @@ M.Channel = {
     SYSTEM = "system",
 }
 
----@enum dev.pkg.Manager
+export type Manager = "brew" | "pacman" | "dnf" | "apt" | "darwin-x86_64"
+
 M.Manager = {
     BREW = "brew",
     PACMAN = "pacman",
@@ -31,21 +44,20 @@ M.Manager = {
 }
 
 ---The package manager each binary on PATH stands for, in the order they are tried on Linux.
----@type { binary: string, manager: dev.pkg.Manager }[]
 M.LINUX_MANAGERS = {
     { binary = "pacman", manager = M.Manager.PACMAN },
     { binary = "dnf", manager = M.Manager.DNF },
     { binary = "apt-get", manager = M.Manager.APT },
 }
 
----@enum dev.pkg.Verb
+export type Verb = "install" | "reinstall"
+
 M.Verb = { INSTALL = "install", REINSTALL = "reinstall" }
 
 ---The binary column value that means there is no command to probe.
 M.NO_PROBE_BINARY = "-"
 
 ---The drivers that have a module, by name.
----@type table<string, boolean>
 M.DRIVERS = {
     [M.Manager.BREW] = true,
     [M.Manager.PACMAN] = true,
@@ -74,8 +86,8 @@ local ROUTES = {
 ---
 ---A channel with no driver of its own, and every unknown one, goes to the primary manager.
 ---@param channel string the cell's channel
----@param manager dev.pkg.Manager the primary manager of this OS
----@return dev.pkg.Scope scope the party that installs it
+---@param manager Manager the primary manager of this OS
+---@return Scope scope the party that installs it
 ---@return string driver the driver's name, `brew` for `dev.pkg.brew`
 function M.route(channel, manager)
     local route = ROUTES[channel]

@@ -9,13 +9,17 @@ local stdout = dev_os.stdout
 
 local DEFAULT_PINS = ".dev/releases.tsv"
 
----@class dev.pkg.source.Spec
----@field tool string the pin's name, also what the installer is called in messages
----@field binary string the command the build puts in the prefix's `bin`
----@field needs string[] the commands that must be on PATH
----@field build fun(prefix: string): string[][] the commands that build and install, run in the source directory
+export type Spec = {
+    ---the pin's name, also what the installer is called in messages
+    tool: string,
+    ---the command the build puts in the prefix's `bin`
+    binary: string,
+    ---the commands that must be on PATH
+    needs: { string },
+    ---the commands that build and install, run in the source directory
+    build: (prefix: string) -> { { string } },
+}
 
----@class dev.pkg.source
 local M = {}
 
 local function prefix()
@@ -87,7 +91,7 @@ end
 ---`.dev/releases.tsv`. `--check` exits 0 when the binary is in the prefix or on PATH. An install
 ---does nothing when it is there, unless `PKG_FORCE` is 1, downloads and verifies the pin's
 ---archive before extracting it, then runs the spec's build commands in the source directory.
----@param spec dev.pkg.source.Spec the tool
+---@param spec Spec the tool
 ---@param args string[] the command line
 ---@return integer code the exit code
 function M.main(spec, args)

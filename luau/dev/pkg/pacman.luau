@@ -20,12 +20,14 @@ shift 2
 "$@" & pid=$!
 wait "$pid"]]
 
----@class dev.pkg.pacman
 local M = {}
 
----@class dev.pkg.pacman.Build
----@field opts dev.pkg.driver.install.Opts the flags
----@field tmp string the directory the AUR repo is cloned into
+export type Build = {
+    ---the flags
+    opts: lib.InstallOpts,
+    ---the directory the AUR repo is cloned into
+    tmp: string,
+}
 
 local function build_user()
     local user = dev_os.getenv("AUR_BUILD_USER")
@@ -37,7 +39,7 @@ local function aur_url(row)
 end
 
 ---Print whether a tool is present, as a line starting `[x]`, `[~]` or `[ ]`.
----@param row dev.pkg.Row the tool
+---@param row lib.Row the tool
 ---@return integer code 0 when present
 function M.check(row)
     return lib.report(row, {
@@ -157,8 +159,8 @@ local function install_bare(row, opts, needed)
 end
 
 ---Install a tool with pacman, or from the AUR with makepkg for an `aur:` cell.
----@param row dev.pkg.Row the tool
----@param opts dev.pkg.driver.install.Opts the flags
+---@param row lib.Row the tool
+---@param opts lib.InstallOpts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     local needed = { "--needed" }
