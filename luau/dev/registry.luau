@@ -327,6 +327,25 @@ local function declare(row, spec)
     end
 end
 
+local function inherit(row, spec, base)
+    if not base then
+        return
+    end
+    if spec.remote == nil and base.remote == false then
+        row.remote = false
+    end
+    local words, seen = {}, {}
+    for _, list in ipairs({ base.requires or {}, spec.requires or {} }) do
+        for _, word in ipairs(list) do
+            if not seen[word] then
+                seen[word] = true
+                words[#words + 1] = word
+            end
+        end
+    end
+    row.requires = #words > 0 and words or nil
+end
+
 function Registry:__place(row, spec)
     local group = spec and spec.group or ""
     local hidden = spec and spec.hidden or false
@@ -497,9 +516,25 @@ function Registry:__row(rel)
             shadowed = builtin and builtin.path or nil,
         }
         local spec, reason = self:spec(row)
+        if spec and spec.inherit and not builtin then
+            reason = "The command "
+                .. rel:gsub("/", " ")
+                .. " declares `inherit`, but it replaces no built-in command."
+            self.specs[script.path] = false
+            self.reasons[script.path] = reason
+            spec = nil
+        end
         if spec then
             row.desc = spec.summary or ""
             declare(row, spec)
+            if spec.inherit then
+                local base = self:spec({
+                    script = builtin.path,
+                    lang = builtin.lang,
+                    source = builtin.source,
+                })
+                inherit(row, spec, base)
+            end
         else
             row.broken = reason
         end

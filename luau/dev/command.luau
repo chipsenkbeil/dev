@@ -53,6 +53,7 @@ local REFUSAL = {
 ---@field runs_local boolean? whether the command runs here even when remote is the default
 ---@field requires string[]? the preconditions, `workspace` and `lead`
 ---@field positional boolean? whether `KEY=value` words stay arguments
+---@field inherit boolean? whether a script that replaces a built-in also takes its guards
 ---@field fetch {job: string, file: string}? the ci job whose file the command fetches first
 ---@field patch {job: string, file: string}? the ci job whose patch the command applies
 ---@field flags dev.spec.Flag[]? the flags in help order

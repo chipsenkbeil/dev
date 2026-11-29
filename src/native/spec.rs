@@ -23,6 +23,7 @@ const SPEC_FIELDS: &[&str] = &[
     "runs_local",
     "requires",
     "positional",
+    "inherit",
     "fetch",
     "patch",
     "flags",
@@ -432,7 +433,14 @@ fn read(spec: &Table) -> Result<Def> {
     for key in ["summary", "group"] {
         string_field(spec, key, "spec")?;
     }
-    for key in ["hidden", "remote", "runs_local", "positional", "globals"] {
+    for key in [
+        "hidden",
+        "remote",
+        "runs_local",
+        "positional",
+        "inherit",
+        "globals",
+    ] {
         bool_field(spec, key, "spec")?;
     }
     let passthrough = bool_field(spec, "passthrough", "spec")?.unwrap_or(false);
@@ -954,6 +962,14 @@ mod tests {
     fn validate_should_accept_the_workspace_and_lead_requires_words() {
         let lua = Lua::new();
         read(&spec(&lua, "{ requires = { 'workspace', 'lead' } }")).expect("requires");
+    }
+
+    #[test]
+    fn validate_should_accept_a_boolean_inherit_and_refuse_any_other_value() {
+        let lua = Lua::new();
+        read(&spec(&lua, "{ inherit = true }")).expect("inherit");
+        let message = read(&spec(&lua, "{ inherit = 'yes' }")).expect_err("inherit");
+        assert!(message.to_string().contains("`inherit`"), "{message}");
     }
 
     #[test]

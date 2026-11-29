@@ -822,6 +822,79 @@ testing.test(
     end
 )
 
+testing.test("an override declaring inherit takes the built-in's requires and remote", function()
+    -- Replace fmt and land with a spec and a header script that declare inherit
+    local root = project({
+        ["fmt.luau"] = luau(
+            table.concat({
+                '    summary = "Mine.",',
+                "    inherit = true,",
+                '    requires = { "workspace" },',
+            }, "\n"),
+            "        print('fmt ran')"
+        ),
+        ["land.sh"] = "#!/usr/bin/env bash\n# Mine.\n# inherit\necho land ran\n",
+        ["pull.sh"] = "#!/usr/bin/env bash\n# Mine.\necho pull ran\n",
+    })
+    assert(dev_os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
+    local reg = registry.load(root, { warn = function() end })
+
+    -- Expect the union of the words and the built-in's remote setting
+    local remote, requires = reg:declared({ "fmt" })
+    testing.eq(remote, false)
+    testing.eq(requires, { "workspace", "lead" })
+    remote, requires = reg:declared({ "land" })
+    testing.eq(remote, false)
+    testing.eq(requires, { "workspace", "lead" })
+
+    -- Expect an override without the opt-in to keep only its own facts
+    remote, requires = reg:declared({ "pull" })
+    testing.eq(remote, nil)
+    testing.eq(requires, {})
+
+    -- Refuse both inheriting overrides to the lead role in the primary checkout
+    local lead = { DEV_AGENT = "repo/lead/c" }
+    for _, name in ipairs({ "fmt", "land" }) do
+        local out, code = dev(root, { name }, lead)
+        testing.eq(code, 2)
+        testing.ok(out:find("DEV_AGENT is the lead role", 1, true), out)
+        testing.ok(not out:find(name .. " ran", 1, true), out)
+    end
+
+    -- Run the override with no opt-in as the lead role
+    local out, code = dev(root, { "pull" }, lead)
+    testing.eq(code, 0)
+    testing.ok(out:find("pull ran", 1, true), out)
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("a script that replaces no built-in and declares inherit fails to load", function()
+    -- Write one spec and one header script that name a command no layer has
+    local root = project({
+        ["mine.luau"] = luau(
+            '    summary = "Mine.",\n    inherit = true,',
+            "        print('mine ran')"
+        ),
+        ["other.sh"] = "#!/usr/bin/env bash\n# Other.\n# inherit\necho other ran\n",
+    })
+
+    -- Expect a sentence naming the opt-in for each
+    for _, name in ipairs({ "mine", "other" }) do
+        local out, code = dev(root, { name })
+        testing.ok(code ~= 0, out)
+        testing.ok(
+            out:find("declares `inherit`, but it replaces no built-in command", 1, true),
+            out
+        )
+        testing.ok(not out:find(name .. " ran", 1, true), out)
+    end
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
 local function words_of(entry)
     return type(entry) == "table" and entry or { entry }
 end

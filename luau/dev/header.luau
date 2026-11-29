@@ -182,6 +182,7 @@ local function apply(spec, line, path)
         or word == "passthrough"
         or word == "runs_local"
         or word == "positional"
+        or word == "inherit"
     then
         spec[word] = true
         return true
@@ -210,6 +211,7 @@ end
 ---    # passthrough
 ---    # runs_local
 ---    # positional
+---    # inherit
 ---    # globals: false
 ---    # fetch JOB FILE
 ---    # patch JOB FILE

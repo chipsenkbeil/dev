@@ -193,6 +193,11 @@ The fields:
   `DEV_AGENT` names the lead role, under the same checkout test. A command
   lists both words to refuse every agent role there.
 - `runs_local`: the command runs here under the remote default.
+- `inherit = true`: a script that replaces a built-in also takes the built-in's
+  guards. Its `requires` becomes the built-in's words plus its own, and it
+  takes the built-in's `remote = false` when it sets no `remote`. Without it a
+  replacement keeps only the facts it declares. The flags stay per-script. A
+  script that replaces no built-in and sets `inherit` fails to load.
 - `positional`: keep `KEY=value` words in the arguments. Without it, every word
   shaped `KEY=value` whose key starts with an uppercase letter goes to
   `ctx.vars` and is dropped from the words, before the spec parses them. A
@@ -272,7 +277,9 @@ end the block, and shellcheck lines are skipped.
 - `# remote: false`
 - `# requires: WORD...`
   A script that overrides a built-in declares only its own header facts, so it
-  must repeat any `remote` or `requires` line of the built-in it replaces.
+  must repeat any `remote` or `requires` line of the built-in it replaces, or
+  write `# inherit` to take them.
+- `# inherit`
 - `# passthrough`
 - `# runs_local`
 - `# positional`
