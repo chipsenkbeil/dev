@@ -702,6 +702,21 @@ local function stamp_ago(days)
     return os.date("!%Y%m%dT%H%M%SZ", os.time() - days * 24 * 60 * 60)
 end
 
+local function seed_trash(root, env)
+    -- Fill the trash with an old, a recent and an unstamped entry
+    local dir = trash_dir(env, root)
+    local entries = {
+        old = dir .. "/old-" .. stamp_ago(8),
+        recent = dir .. "/recent-" .. stamp_ago(6),
+        unstamped = dir .. "/notes",
+    }
+    for _, entry in pairs(entries) do
+        assert(fs.mkdir(entry, { parents = true }))
+        assert(fs.write(entry .. "/file", "x"))
+    end
+    return entries
+end
+
 testing.test("rm moves a jj folder to the trash with its ignored files", function()
     -- Add an ignored file to the workspace
     local root, path, env, log = rm_setup("jj")
@@ -851,19 +866,13 @@ testing.test("rm moves a git folder to the trash with its ignored files", functi
     testing.eq(fs.read(target .. "/.env"), "secret")
 end)
 
-testing.test("rm purges trash entries older than 14 days and keeps newer ones", function()
+testing.test("rm purges trash entries older than seven days and keeps newer ones", function()
     -- Fill the trash with an old, a recent and an unstamped entry
     local root, path, env = rm_setup("jj")
-    local dir = trash_dir(env, root)
-    local old = dir .. "/old-" .. stamp_ago(15)
-    local recent = dir .. "/recent-" .. stamp_ago(13)
-    local unstamped = dir .. "/notes"
-    for _, entry in ipairs({ old, recent, unstamped }) do
-        assert(fs.mkdir(entry, { parents = true }))
-        assert(fs.write(entry .. "/file", "x"))
-    end
+    local entries = seed_trash(root, env)
+    local old, recent, unstamped = entries.old, entries.recent, entries.unstamped
 
-    -- Remove the folder so the trash entry past 14 days is purged
+    -- Remove the folder so the trash entry past seven days is purged
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the move and the purge of the old entry reported
@@ -2057,6 +2066,129 @@ testing.test("prune keeps a linked folder in a dry run and a real run", function
     -- Expect the target intact and no jj run
     testing.eq(fs.exists(target .. "/file"), true)
     testing.eq(fs.exists(log), false)
+end)
+
+testing.test("prune purges the old trash entries when it prunes no workspace", function()
+    -- Seed the trash and a project with nothing to prune
+    local root, _, env = prune_setup("jj")
+    local entries = seed_trash(root, env)
+
+    -- Prune so only the old entry is purged
+    local out, code = support.dev(root, { "ws", "prune" }, env)
+
+    -- Expect the Purged line for the old entry and nothing else gone
+    testing.eq(code, 0, out)
+    testing.eq(
+        out,
+        lines(
+            "Skipped the card test. This project has no board.",
+            "Purged " .. entries.old .. " from the trash.",
+            "Pruned 0 workspaces and 0 heads. Left 0 items alone."
+        )
+    )
+    testing.eq(fs.exists(entries.old), false)
+    testing.eq(fs.exists(entries.recent .. "/file"), true)
+    testing.eq(fs.exists(entries.unstamped .. "/file"), true)
+end)
+
+testing.test("prune purges the trash after the workspace lines and before the count", function()
+    -- Seed the trash and a workspace whose folder is gone
+    local root, dir, env = prune_setup("jj")
+    local entries = seed_trash(root, env)
+    env.env.WORKSPACES = table.concat({ "default", "gone1" }, "\n")
+    env.env.ROOTS = "gone1 " .. dir .. "gone1"
+
+    -- Prune so the workspace is forgotten and the old entry purged
+    local out, code = support.dev(root, { "ws", "prune" }, env)
+
+    -- Expect the workspace line, then the Purged line, then the count
+    testing.eq(code, 0, out)
+    testing.eq(
+        out,
+        lines(
+            "Skipped the card test. This project has no board.",
+            "Forgot workspace gone1. Its folder " .. dir .. "gone1 is gone.",
+            "Purged " .. entries.old .. " from the trash.",
+            "Pruned 1 workspace and 0 heads. Left 0 items alone."
+        )
+    )
+    testing.eq(fs.exists(entries.old), false)
+end)
+
+testing.test("prune purges the old trash entries of a git project", function()
+    -- Seed the trash and a worktree that stays
+    local root, dir, env = prune_setup("git")
+    seed_board(root, env, { { id = OPEN_ID } })
+    local entries = seed_trash(root, env)
+    local open = dir .. OPEN_ID
+    assert(fs.mkdir(open, { parents = true }))
+    assert(fs.write(open .. "/.git", "gitdir: elsewhere\n"))
+    env.env.WORKTREES = worktrees(root, open)
+
+    -- Prune so the old entry is purged
+    local out, code = support.dev(root, { "ws", "prune" }, env)
+
+    -- Expect the Purged line after the worktree line and before the head lines
+    testing.eq(code, 0, out)
+    testing.eq(
+        out,
+        lines(
+            "Left worktree " .. OPEN_ID .. " alone. Its name is not the id of a done card.",
+            "Purged " .. entries.old .. " from the trash.",
+            "Git keeps no empty heads.",
+            "Pruned 0 worktrees and 0 heads. Left 1 item alone."
+        )
+    )
+    testing.eq(fs.exists(entries.old), false)
+    testing.eq(fs.exists(entries.recent .. "/file"), true)
+end)
+
+testing.test("prune reports an old trash entry it could not purge", function()
+    -- A root can write into a read-only folder, so the failure cannot happen
+    if dev_os.getuid() == 0 then
+        return
+    end
+
+    -- Make the trash folder read-only so the entry cannot be deleted
+    local root, _, env = prune_setup("jj")
+    local entries = seed_trash(root, env)
+    local dir = trash_dir(env, root)
+    assert(dev_os.run({ "chmod", "555", dir }) == 0, "chmod failed")
+
+    -- Prune with the purge failing
+    local out, code = support.dev(root, { "ws", "prune" }, env)
+    assert(dev_os.run({ "chmod", "755", dir }) == 0, "chmod failed")
+
+    -- Expect the failure named and the entry kept
+    testing.eq(code, 0, out)
+    testing.ok(
+        out:find("Could not purge " .. entries.old .. ". The rm command said:", 1, true),
+        out
+    )
+    testing.eq(fs.exists(entries.old), true)
+end)
+
+testing.test("prune dry-run lists the old trash entries and deletes nothing", function()
+    -- Seed the trash and a project with nothing to prune
+    local root, _, env = prune_setup("jj")
+    local entries = seed_trash(root, env)
+
+    -- Dry run so the old entry is listed
+    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+
+    -- Expect a Would purge line and every entry still on disk
+    testing.eq(code, 0, out)
+    testing.eq(
+        out,
+        lines(
+            "Skipped the card test. This project has no board.",
+            "Would purge " .. entries.old .. " from the trash.",
+            "Would prune 0 workspaces and 0 heads. Left 0 items alone."
+        )
+    )
+    for _, entry in pairs(entries) do
+        testing.eq(fs.exists(entry .. "/file"), true)
+    end
 end)
 
 testing.test("prune dry-run changes nothing", function()

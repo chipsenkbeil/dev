@@ -376,12 +376,13 @@ rename. A folder that is a mount of its own is copied and then deleted, and
 fails with the error of `mv`.
 
 Each call then purges the trash of the repo. An entry whose name ends in a
-stamp more than 14 days old is deleted and gets one line, `Purged PATH from
+stamp more than seven days old is deleted and gets one line, `Purged PATH from
 the trash.` The stamp is compared as text with the stamp of the cutoff, never
 the entry's mtime, and an entry with no stamp is left alone.
 
-The purge runs only when a later removal runs, so an old entry can stay on
-disk until then. Nothing restores an entry. The folder is moved back by hand.
+The purge runs on a removal and on `ws prune`, which purges even when it prunes
+no workspace, so an old entry can stay on disk until one of them runs. Nothing
+restores an entry. The folder is moved back by hand.
 
 A jj folder whose name `jj workspace list` no longer shows is refused by
 default. jj has no working-copy commit to read there, and the message says jj
@@ -412,8 +413,10 @@ empty working copy is forgotten with its commit.
 jj or a git project. Each action is one sentence on standard output and the
 last line counts them, for example `Pruned 2 workspaces and 1 head. Left 3
 items alone.` A dry run says `Would forget` and `Would prune` and removes
-nothing. As with any jj command, reading a workspace snapshots its working
-copy.
+nothing. The command also purges the repo's trash as `ws rm` does, before the
+last line, and a dry run lists each entry it would purge as `Would purge PATH
+from the trash.` and deletes none. As with any jj command, reading a workspace
+snapshots its working copy.
 
 A jj workspace or git worktree is pruned when its recorded folder is gone,
 through `ws.remove` with `opts.missing`. It is also pruned when its name is the

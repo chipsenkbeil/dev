@@ -1019,16 +1019,22 @@ local function remove_missing(root, name, opts)
     return { ok = true, message = "forgot " .. name, purged = {} }
 end
 
-local function purge(dir)
-    local TRASH_SECS = 14 * 24 * 60 * 60
+local function purge(dir, opts)
+    local dry = opts and opts.dry
+    local TRASH_SECS = 7 * 24 * 60 * 60
     local cutoff = os.date(STAMP_FORMAT, os.time() - TRASH_SECS)
     local purged = {}
     for _, entry in ipairs(fs.list(dir) or {}) do
         local stamp = entry:match("^.+%-(%d%d%d%d%d%d%d%dT%d%d%d%d%d%dZ)$")
         if stamp and stamp < cutoff then
             local path = fs.join(dir, entry)
-            local removed, err = fs.remove(path, { recursive = true })
-            if removed then
+            local removed, err = true, nil
+            if not dry then
+                removed, err = fs.remove(path, { recursive = true })
+            end
+            if removed and dry then
+                purged[#purged + 1] = `Would purge {path} from the trash.`
+            elseif removed then
                 purged[#purged + 1] = "Purged " .. path .. " from the trash."
             else
                 purged[#purged + 1] = string.format(
@@ -1131,7 +1137,7 @@ end
 ---A locked git worktree, or one whose project has another worktree with a gone
 ---folder, is refused before the move. The prune would skip the locked one or
 ---drop the other record.
----Trash entries whose stamp is over 14 days old are then purged. A `reason`
+---Trash entries whose stamp is over seven days old are then purged. A `reason`
 ---names what stopped the removal, and `code` is set when jj or git itself failed.
 ---With `opts.missing` the folder is already gone, so the jj workspace is
 ---forgotten or the git worktree record is removed and nothing is moved.
@@ -1745,8 +1751,11 @@ end
 ---folder with changes not in a commit are never pruned. A jj project also
 ---abandons the empty heads that nothing holds and lists the rest.
 ---
----`--dry-run` prints the plan and removes nothing. Each action is one line and
----the last line counts them.
+---The trash of the repo is purged of entries over seven days old, even when no
+---workspace is pruned.
+---
+---`--dry-run` prints the plan and removes nothing, and lists the trash entries
+---it would purge. Each action is one line and the last line counts them.
 ---@param opts PruneOpts the parsed flags
 ---@param args {} the parsed arguments
 ---@param ctx dev_command.Ctx the command's context
@@ -1765,6 +1774,12 @@ function M.prune(opts, args, ctx)
     local pruned, left, failure, freed =
         prune_workspaces(ctx, steps, { backend = backend, dry = dry })
     left = left + leave_workspaces(backend == vcs.JJ and "workspace" or "worktree", leftover)
+
+    local base = workspace_root()
+    local trash = fs.join(base, TRASH_DIR, repo_name(base, ctx.root))
+    for _, line in ipairs(purge(trash, { dry = dry })) do
+        dev_command.say(line)
+    end
 
     local abandoned = 0
     if backend == vcs.JJ then

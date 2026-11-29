@@ -4,7 +4,7 @@ local dev_command = require("@dev/command")
 local ws = require("@dev/cmd/ws")
 
 return dev_command({
-    summary = "Forget finished workspaces and abandon empty heads",
+    summary = "Forget finished workspaces, abandon empty heads and purge trash over seven days old",
     group = "Set up a machine or project",
     remote = false,
     flags = {
