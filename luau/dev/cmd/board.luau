@@ -179,18 +179,15 @@ local MULTI_TEXT_USAGE = "The outcome text is more than one argument. "
 ---@field code integer? 2 for a usage error, 1 for a failure or a lint finding, nil on success
 ---@field warnings string[]? lines for standard error when the change still went through
 ---@field page boolean? whether the output goes through the pager when it is taller than the screen
----@field unqueued boolean? true when the refusal must not be queued for a later sync, as a move to
----   Done is not
+---@field unqueued boolean? true when the refusal must not be queued for a later sync, as a move to Done is not
 ---@field lost boolean? true when the landing turn was lost before the landing
 ---@field moved boolean? true when trunk moved under the turn and nothing was pushed
 ---@field landed boolean? true when the change is on trunk although the result is a failure
----@field unresolved boolean? true when a card word named no one card, as opposed to a board that
----   failed to answer
+---@field unresolved boolean? true when a card word named no one card, as opposed to a board that failed to answer
 ---@field refused boolean? true when the board refused the time entry of a clock stop
 
 ---@class dev.cmd.board
----@field open fun(settings: dev.cmd.board.Settings): dev.board.Backend?, string? builds the backend
----   a board uses
+---@field open fun(settings: dev.cmd.board.Settings): dev.board.Backend?, string? builds the backend a board uses
 local M = {}
 
 ---The folder of the spec files, one per subcommand.
@@ -1086,8 +1083,7 @@ end
 
 ---Format the comments as aligned table rows, one per comment.
 ---@param list dev.board.Comment[]
----@param opts? { whole?: boolean, checks?: string[] } `whole` prints every line of each body, not
----   only the first, and `checks` names each row of a matching `dev-check:` record
+---@param opts? { whole?: boolean, checks?: string[] } `whole` prints every line of each body, not only the first, and `checks` names each row of a matching `dev-check:` record
 ---@return string
 local function comment_lines(list, opts)
     if #list == 0 then
@@ -1488,8 +1484,7 @@ end
 ---@param backend dev.board.Backend the board
 ---@param card dev.board.Card the card, whose claimant this sets when it takes the claim
 ---@param column string the column the card moves to
----@return dev.cmd.board.Result? refused the failure, nil when nothing applied or the claim was
----   taken
+---@return dev.cmd.board.Result? refused the failure, nil when nothing applied or the claim was taken
 ---@return boolean? retaken true when the claim was taken again, after the note rule passed
 local function retake_lapsed(backend, card, column)
     local stages = backend.stages
@@ -2286,19 +2281,12 @@ end
 ---@class dev.cmd.board.move.Opts
 ---@field drop boolean? skips the outcome check, and the planning check from Icebox
 ---@field landed boolean? skips the proof of a move into Release or Done that land already checked
----@field state (fun(root: string): dev.board.check.State?, string?)? reads the commit the proof
----   of a move into Release or Done covers, `land.state` when nil
----@field holds (fun(root: string, commit: string, rev: string): boolean)? says whether
----   trunk holds a card's landed commit, `land.holds` when nil
----@field workspace_problem (fun(root: string, short: string): string?)? says why the working copy
----   is not the card's own workspace, `land.workspace_problem` when nil
----@field clean_up (fun(root: string, short: string): string)? removes the card's workspace after a
----   no-change move into Done, or a move out of In Progress, Review and Verify, `M.clean_up` when
----   nil
----@field workspace_work (fun(root: string, short: string): string?, string[]?, string?)? reads the
----   card's workspace folder and what it holds that has not landed, `M.workspace_work` when nil
----@field new_workspace (fun(root: string, short: string): string?, string?)? makes the card's
----   workspace for a take, `M.new_workspace` when nil
+---@field state (fun(root: string): dev.board.check.State?, string?)? reads the commit the proof of a move into Release or Done covers, `land.state` when nil
+---@field holds (fun(root: string, commit: string, rev: string): boolean)? says whether trunk holds a card's landed commit, `land.holds` when nil
+---@field workspace_problem (fun(root: string, short: string): string?)? says why the working copy is not the card's own workspace, `land.workspace_problem` when nil
+---@field clean_up (fun(root: string, short: string): string)? removes the card's workspace after a no-change move into Done, or a move out of In Progress, Review and Verify, `M.clean_up` when nil
+---@field workspace_work (fun(root: string, short: string): string?, string[]?, string?)? reads the card's workspace folder and what it holds that has not landed, `M.workspace_work` when nil
+---@field new_workspace (fun(root: string, short: string): string?, string?)? makes the card's workspace for a take, `M.new_workspace` when nil
 ---@field nap (fun(seconds: number))? sleeps between tries, `dev.os.nap` when nil
 ---@field random dev.board.turn.Random? jitters the sleeps, `turn.entropy` when nil
 ---@field now (fun(): integer)? the clock in seconds since the epoch, `store.now` when nil
@@ -5583,8 +5571,7 @@ end
 ---@param sub string the subcommand, such as `ls`, `move` or `outcome`
 ---@param argv string[] the words after the subcommand
 ---@param backend dev.board.Backend the board
----@param now integer? the time in seconds since the epoch that `stale` counts from, the clock when
----   nil
+---@param now integer? the time in seconds since the epoch that `stale` counts from, the clock when nil
 ---@param screen dev.ui.Context? the terminal `ls` draws for, left nil for the plain lines
 ---@return dev.cmd.board.Result result the output, or a message and the exit code
 function M.run(sub, argv, backend, now, screen)

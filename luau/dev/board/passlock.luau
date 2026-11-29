@@ -66,10 +66,8 @@ end
 ---`DEV_PASS_LOCK_SECS` seconds, else 120.
 ---@param entry string the `pass` entry
 ---@return string? token the first line `pass` printed or the cached token, nil on failure
----@return integer code 0 on success, 124 when the lock wait or `pass` ran out of time, 1 when the
----   lock could not be taken, else the code of `pass`
----@return dev.board.passlock.Source|string|nil source where the token came from, or the lower
----   layer's message when the lock could not be taken
+---@return integer code 0 on success, 124 when the lock wait or `pass` ran out of time, 1 when the lock could not be taken, else the code of `pass`
+---@return dev.board.passlock.Source|string|nil source where the token came from, or the lower layer's message when the lock could not be taken
 function M.read(entry)
     local token = cached(entry)
     if token then

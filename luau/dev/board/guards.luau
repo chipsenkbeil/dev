@@ -66,8 +66,7 @@ end
 
 ---Refuse a board that still has the In Review column and lacks a stage column.
 ---@param backend dev.board.Backend the board
----@return dev.cmd.board.Result? refusal naming `dev board init`, nil when the board needs no
----   migration
+---@return dev.cmd.board.Result? refusal naming `dev board init`, nil when the board needs no migration
 local function stage_refusal(backend)
     local rows = backend:columns()
     if type(rows) ~= "table" then
@@ -110,8 +109,7 @@ end
 ---Refuse a command run outside the jj workspace `dev ws new` names for the card.
 ---@param backend dev.board.Backend the board the command runs on
 ---@param short string the card's short id
----@return dev.cmd.board.Result? refusal a failure naming the workspace found, nil when the command may
----   go on
+---@return dev.cmd.board.Result? refusal a failure naming the workspace found, nil when the command may go on
 local function workspace_refusal(backend, short)
     if not backend.root then
         return nil
@@ -356,16 +354,14 @@ local function skipped_refusal(stages, card, column)
 end
 
 ---@class dev.board.guards.proof_refusal.Opts
----@field state (fun(root: string): dev.board.check.State?, string?)? reads the commit to prove,
----   `land.state` when nil
+---@field state (fun(root: string): dev.board.check.State?, string?)? reads the commit to prove, `land.state` when nil
 
 ---Refuse a move into Release or Done that the check, the reviews and the outcomes do not back.
 ---@param backend dev.board.Backend the board
 ---@param card dev.board.Card the card being moved
 ---@param column string the column it moves to
 ---@param opts dev.board.guards.proof_refusal.Opts? how to read the commit
----@return dev.cmd.board.Result? err the refusal, nil when the card is proven or the project has no
----   version control to prove it against
+---@return dev.cmd.board.Result? err the refusal, nil when the card is proven or the project has no version control to prove it against
 local function proof_refusal(backend, card, column, opts)
     local root = backend.root
     local read = opts and opts.state or root and vcs.backend(root) and land.state
@@ -574,8 +570,7 @@ M.row_refusal = row_refusal
 ---Say whether the commit a card's land note names is already on trunk.
 ---@param backend dev.board.Backend the board
 ---@param card dev.board.Card the card
----@param opts {holds: (fun(root: string, commit: string, rev: string): boolean)?}? `holds` reads
----   the ancestry, `land.holds` when nil
+---@param opts {holds: (fun(root: string, commit: string, rev: string): boolean)?}? `holds` reads the ancestry, `land.holds` when nil
 ---@return boolean landed true when trunk holds the landed commit
 local function landed_on_trunk(backend, card, opts)
     local root = backend.root

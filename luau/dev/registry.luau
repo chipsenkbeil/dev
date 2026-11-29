@@ -55,8 +55,7 @@ end
 ---@class dev.Row
 ---@field words string[] the command words, with the parent command first in a subcommand's
 ---@field name string the words joined by a space
----@field kind dev.Kind `override` for a script that replaces a builtin
----   command, `builtin` for a builtin one
+---@field kind dev.Kind `override` for a script that replaces a builtin command, `builtin` for a builtin one
 ---@field source dev.Source which layer answers
 ---@field replaces dev.Source? the nearest lower layer with a script of the same words
 ---@field parent boolean whether the row is a command with subcommands
@@ -131,8 +130,7 @@ end
 ---Show a script's path the way `-v` prints it.
 ---@param row dev.Row a row with a script
 ---@param root string project root
----@return string path relative to the project root, or to the global folder for a global script,
----   or the embedded path of a builtin one
+---@return string path relative to the project root, or to the global folder for a global script, or the embedded path of a builtin one
 function M.relative(row, root)
     if row.source == Source.BUILTIN then
         return row.script
@@ -555,8 +553,7 @@ end
 ---bit. For one name `.luau` beats `.sh`, which beats `.ps1`. A `.lua` file is refused with a
 ---warning.
 ---@param root string project root
----@param opts {warn: fun(message: string)?}? `warn` receives the warnings and writes to standard
----   error by default
+---@param opts {warn: fun(message: string)?}? `warn` receives the warnings and writes to standard error by default
 ---@return dev.Registry registry the registry of the project
 function M.load(root, opts)
     return setmetatable({
@@ -640,8 +637,7 @@ local function scope(self, words)
 end
 
 ---Turn a reason from `find` into the sentence `dev` prints.
----@param reason string the reason, `unknown source NAME`, `no builtin command WORD` or
----   `no global command WORD`
+---@param reason string the reason, `unknown source NAME`, `no builtin command WORD` or `no global command WORD`
 ---@return string sentence the sentence for standard error
 function M.sentence(reason)
     local name = reason:match("^unknown source (.+)$")
@@ -663,8 +659,7 @@ end
 ---layer alone, and the row's words are the bare ones.
 ---@param words string[] one word for a command, then one for each level of subcommand
 ---@return dev.Row? row nil when nothing answers to the words
----@return string? reason `unknown source NAME`, `no builtin command WORDS` or `no global command
----   WORDS` for a prefixed word the registry cannot answer
+---@return string? reason `unknown source NAME`, `no builtin command WORDS` or `no global command WORDS` for a prefixed word the registry cannot answer
 function Registry:find(words)
     local view, bare, source = scope(self, words)
     if not view then
@@ -692,8 +687,7 @@ end
 ---
 ---A `remote: false` or a `requires` word on a parent command covers its subcommands.
 ---@param words string[] the command words
----@return false? remote false when the command or a parent command above it never runs on a remote
----   runner
+---@return false? remote false when the command or a parent command above it never runs on a remote runner
 ---@return string[] requires the preconditions the command and the parent commands above it declare
 function Registry:declared(words)
     local remote, requires, seen = nil, {}, {}
@@ -808,8 +802,7 @@ end
 
 ---Check whether a word is a parent command, one that has subcommands.
 ---@param word string|string[] the words to check, or the name when it is one word
----@return boolean parent true for a folder of commands no script of its own layer or a higher one
----   shadows
+---@return boolean parent true for a folder of commands no script of its own layer or a higher one shadows
 function Registry:is_parent(word)
     local row = self:find(type(word) == "string" and { word } or word)
     return row ~= nil and row.parent
@@ -846,8 +839,7 @@ end
 
 ---List the flags of the builtin command a project or global command replaces.
 ---@param words string[] the command words
----@return string[] flags the builtin command's flags, empty unless a command of kind `override`
----   answers to the words
+---@return string[] flags the builtin command's flags, empty unless a command of kind `override` answers to the words
 function Registry:shadowed_flags(words)
     local row = self:find(words)
     if not (row and row.kind == Kind.OVERRIDE) then

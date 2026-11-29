@@ -123,8 +123,7 @@ end
 ---@param backend dev.board.Backend the board
 ---@param card dev.board.Card the card the caller is about to move
 ---@param target string the column it moves to
----@return dev.cmd.board.Result? err the refusal naming the cards at the limit, nil when the move
----   fits
+---@return dev.cmd.board.Result? err the refusal naming the cards at the limit, nil when the move fits
 local function limited(backend, card, target)
     local message = limits.refusal(backend, card, target)
     return message and failure(message)

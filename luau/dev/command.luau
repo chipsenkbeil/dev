@@ -18,10 +18,8 @@ local REFUSAL = {
 ---@field name string the command as typed, a parent command and its subcommand joined by a space
 ---@field words string[] the command words
 ---@field root string absolute path of the project root
----@field argv string[] the words after the command words, unparsed, with `--` kept when words
----   follow it
----@field vars table<string, string> the `KEY=value` words, whose key starts with an uppercase
----   letter, for a global or project command that is not `positional`
+---@field argv string[] the words after the command words, unparsed, with `--` kept when words follow it
+---@field vars table<string, string> the `KEY=value` words, whose key starts with an uppercase letter, for a global or project command that is not `positional`
 ---@field passthrough string[] the words after `--` when the spec sets `passthrough`, else empty
 ---@field usage string? the line a usage error prints under its message
 ---@field source string? `builtin`, `global` or `project`
@@ -60,8 +58,7 @@ local REFUSAL = {
 ---@field flags dev.spec.Flag[]? the flags in help order
 ---@field args dev.spec.Arg[]? the positional arguments in order
 ---@field globals boolean? false when the command takes no global flag after its name
----@field pass_unknown boolean? whether flags and words the spec does not declare go, in typed
----   order, to the trailing list arg
+---@field pass_unknown boolean? whether flags and words the spec does not declare go, in typed order, to the trailing list arg
 ---@field passthrough boolean? whether words after `--` reach `ctx.passthrough`
 ---@field long string? the markdown `dev help` prints for a shell command
 ---@field see_also string[]? the help pages `dev help` points at
@@ -297,8 +294,7 @@ end
 ---@param path string the `.luau` file, or its embedded asset path when `ctx.source` is `builtin`
 ---@param ctx dev.Ctx the context the command gets
 ---@param loaded dev.Spec? the spec the registry loaded already
----@return integer code the command's exit code modulo 256 as a shell takes it, 0 when it returns
----   nothing
+---@return integer code the command's exit code modulo 256 as a shell takes it, 0 when it returns nothing
 function M.run(path, ctx, loaded)
     local spec, reason = loaded, nil
     if not spec then

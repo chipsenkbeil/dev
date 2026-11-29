@@ -1341,8 +1341,7 @@ end
 ---A reason line is left out when it would push the comment past its 4800-byte budget.
 ---@param state dev.board.check.State the commit the rows ran on
 ---@param rows dev.board.check.Row[] the finished rows
----@param mode (string|boolean)? one of `Mode`, or a boolean where true means
----   `Mode.EXPECT_FAIL`, and nil or false means `Mode.RUN`
+---@param mode (string|boolean)? one of `Mode`, or a boolean where true means `Mode.EXPECT_FAIL`, and nil or false means `Mode.RUN`
 ---@return string text the comment body, which begins with the reserved prefix
 function M.record(state, rows, mode)
     if not mode or mode == true then
@@ -1465,8 +1464,7 @@ end
 ---@param commit string the full commit id the rows would run on
 ---@param commands string[] the card's checks rows in order
 ---@param shared integer[] the places of the rows that share one ci run, empty when none do
----@return table<integer, dev.board.check.RecordRow> rows the passed rows by place, empty when none
----   are kept
+---@return table<integer, dev.board.check.RecordRow> rows the passed rows by place, empty when none are kept
 function M.resume(comments, commit, commands, shared)
     for i = #comments, 1, -1 do
         local record = M.parse(comments[i].body)
@@ -1499,8 +1497,7 @@ end
 
 ---Read the commit of a comment that carries a record's head but does not parse.
 ---@param body string the comment body
----@return string? commit the full commit id, nil when the body has no record head or parses as a
----   record
+---@return string? commit the full commit id, nil when the body has no record head or parses as a record
 ---@return string? mode the mode the head names, nil when it names none
 function M.unreadable(body)
     local prefix, commit = body:match("^(%S+) commit=(%x+)")

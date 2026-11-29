@@ -53,25 +53,21 @@ end
 ---@field lane string? the name of the swimlane it sits in, nil on a board with one lane
 ---@field done boolean? whether that column is one of finished cards
 ---@field size string the colour's palette label, or `unsized`
----@field color string? the colour's standard value (`yellow`, `green`, `blue`, `red`, `white`), nil
----   when the card has none
+---@field color string? the colour's standard value (`yellow`, `green`, `blue`, `red`, `white`), nil when the card has none
 ---@field labels string[] the card's labels
 ---@field description string? the card's description, nil when it has none
 ---@field claimant string? who holds the card while its owner lease is live
 ---@field claim_fence integer? the fence of that claim, nil when no claim is live
----@field responsible string? the session that is responsible, or `member ID` for a member account,
----   nil when none is set
+---@field responsible string? the session that is responsible, or `member ID` for a member account, nil when none is set
 ---@field due string? the card's due date as `YYYY-MM-DD`, nil when none is set
 ---@field kind string? `epic` for an epic, `task` otherwise
----@field epic {done: integer, total: integer}? the children of an epic, nil when the card is not
----   one
+---@field epic {done: integer, total: integer}? the children of an epic, nil when the card is not one
 ---@field checks string[] the run commands in its checks rows, empty when it has none
 ---@field allow string[] the guard rails its allow field lifts, empty when it has none
 ---@field tests string[] the tests its tests field names, empty when it has none
 ---@field files string[] the files its files field names, empty when it has none
 ---@field outcomes dev.board.Outcome[] its Done when outcomes, empty when it has none
----@field outcomes_unreadable boolean? true when the board sent outcomes dev cannot read, so
----   `outcomes` may be short
+---@field outcomes_unreadable boolean? true when the board sent outcomes dev cannot read, so `outcomes` may be short
 
 ---@class dev.board.Outcome
 ---@field id string the outcome's id
@@ -81,8 +77,7 @@ end
 ---@class dev.board.Event
 ---@field kind string `task_added`, `task_moved`, `task_updated` or `comment_added`
 ---@field task_id string the card it happened to
----@field column string? the name of the column the card sits in after the event, nil when it left
----   for another board
+---@field column string? the name of the column the card sits in after the event, nil when it left for another board
 ---@field from_column string? the name of the column a moved card left
 ---@field actor string? `human` for the owner and `agent` for a token, nil when Pomb did not say
 ---@field at integer? when it happened, in seconds since the epoch, nil when Pomb did not say
@@ -94,10 +89,8 @@ end
 ---@class dev.board.ColumnRow
 ---@field name string the column's name
 ---@field is_done boolean whether a card in it counts as finished
----@field wip_limit integer? how many cards it holds at most, nil when it has no limit, and always
----   nil on a local board
----@field outcomes_locked boolean? whether the board refuses outcome changes on a card in it, nil
----   when the backend sends no such key and always nil on a local board
+---@field wip_limit integer? how many cards it holds at most, nil when it has no limit, and always nil on a local board
+---@field outcomes_locked boolean? whether the board refuses outcome changes on a card in it, nil when the backend sends no such key and always nil on a local board
 
 ---@class dev.board.OutcomeFields
 ---@field name string? the new wording of the outcome
@@ -106,178 +99,70 @@ end
 ---@alias dev.board.FieldValue string|string[]|table<string, any>[]|dev.json.Null
 
 ---@class dev.board.card.Opts
----@field listed boolean? whether the card was resolved from a card word, so a closed epic carries no
----   child counts
+---@field listed boolean? whether the card was resolved from a card word, so a closed epic carries no child counts
 
 ---@class dev.board.cards.Opts
----@field summary boolean? read the paged task list, which leaves out the description, the outcomes
----   and the colour
+---@field summary boolean? read the paged task list, which leaves out the description, the outcomes and the colour
 
 ---@class dev.board.Backend
----@field describe fun(self: dev.board.Backend): string the backend and board, as `status` prints
----   them
----@field card_url (fun(self: dev.board.Backend, id: string): string)? the link that opens the
----   card, nil on a board with no host
----@field done_columns fun(self: dev.board.Backend): string[]?, string? the names of the columns
----   marked finished, in board order, or nil and a message
----@field column_map table<string, string>? the `[board.columns]` map the runner resolves into
----   `stages`
----@field stages dev.board.Stages? the column set of this run, which the runner sets before a
----   command
+---@field describe fun(self: dev.board.Backend): string the backend and board, as `status` prints them
+---@field card_url (fun(self: dev.board.Backend, id: string): string)? the link that opens the card, nil on a board with no host
+---@field done_columns fun(self: dev.board.Backend): string[]?, string? the names of the columns marked finished, in board order, or nil and a message
+---@field column_map table<string, string>? the `[board.columns]` map the runner resolves into `stages`
+---@field stages dev.board.Stages? the column set of this run, which the runner sets before a command
 ---@field timed boolean? whether the board keeps time entries, false on a local board
----@field card fun(self: dev.board.Backend, id: string, opts: dev.board.card.Opts?): dev.board.Card?,
----   string? the card with that id, or nil and a message
----@field cards fun(self: dev.board.Backend, opts: dev.board.cards.Opts?): dev.board.Card[]?,
----   string? every card in column order, or nil and a message, from the paged task list when
----   `summary` is set
----@field lanes fun(self: dev.board.Backend): string[]?, string? the names of the lanes in board
----   order, empty on a board with fewer than two lanes, or nil and a message
----@field has_field fun(self: dev.board.Backend, key: string): boolean?, string? whether the board
----   defines the custom field with that key, or nil and a message
----@field next fun(self: dev.board.Backend, column: string, opts: dev.board.next.Opts?):
----   dev.board.Card?, string? the top unclaimed, unblocked card of that column without needs:human,
----   or nil and a message when it failed, narrowed by opts.label, opts.max_size and opts.lane
----@field add fun(self: dev.board.Backend, name: string, column: string, opts: dev.board.add.Opts?):
----   dev.board.Card?, string?, boolean? the new card, or with `once` the open card of that name and
----   true when one existed
----@field entered fun(self: dev.board.Backend): table<string, string>?, string? the time each card
----   entered its column, as an RFC 3339 stamp by card id, or nil and a message
----@field set_size fun(self: dev.board.Backend, id: string, color: string, fence: integer?):
----   boolean?, string? the card given the palette colour of that value, checked against the claim's
----   fence when one is given
----@field set_due fun(self: dev.board.Backend, id: string, date: string?, fence: integer?):
----   boolean?, string? the card's due date set to that `YYYY-MM-DD` date, or cleared when the date
----   is nil, checked against the claim's fence when one is given
----@field set_labels fun(self: dev.board.Backend, id: string, labels: string[], fence: integer?):
----   boolean?, string? the card's whole label list replaced, checked against the claim's fence when
----   one is given
----@field add_outcome fun(self: dev.board.Backend, id: string, text: string, fence: integer?):
----   boolean?, string? an outcome appended to the card, checked against the claim's fence when one
----   is given
----@field set_outcome fun(self: dev.board.Backend, id: string, outcome: string,
----   fields: dev.board.OutcomeFields, fence: integer?): boolean?, string? the wording or the tick
----   of the outcome with that id changed, checked against the claim's fence when one is given
----@field delete_outcome fun(self: dev.board.Backend, id: string, outcome: string, fence: integer?):
----   boolean?, string? the outcome with that id removed from the card, checked against the claim's
----   fence when one is given
----@field set_description fun(self: dev.board.Backend, id: string, text: string, fence: integer?):
----   boolean?, string? the card's description replaced, checked against the claim's fence when one
----   is given
----@field set_name fun(self: dev.board.Backend, id: string, name: string, fence: integer?):
----   boolean?, string? the card's title replaced, checked against the claim's fence when one is
----   given
----@field set_checks fun(self: dev.board.Backend, id: string, runs: string[], fence: integer?):
----   boolean?, string? the card's checks rows replaced by one row per command, checked against the
----   claim's fence when one is given
----@field set_field fun(self: dev.board.Backend, id: string, key: string,
----   value: dev.board.FieldValue, fence: integer?): boolean?, string? the custom field with that
----   key replaced whole by the value, where json.null clears it, checked against the claim's
----   fence when one is given
----@field note fun(self: dev.board.Backend, id: string, body: string, fence: integer?,
----   opts: dev.board.note.Opts?): boolean?, string? a comment added to the card, of kind agent
----   unless opts names one, checked against the claim's fence when one is given
----@field log_time fun(self: dev.board.Backend, id: string, minutes: integer, role: string,
----   note: string?): boolean?, string? time logged on the card in the role, or nil and why not
----@field seat_verdict (fun(self: dev.board.Backend, id: string, seat: string, name: string,
----   verdict: string, revision: string): boolean?, string?, dev.board.SeatReason?)? the seat named
----   SEAT taken by NAME and answered with `approved` or `changes_needed` at the revision, or nil,
----   Pomb's refusal and `no_seat` when the card has no such seat and the token cannot add it, nil
----   on a board with no seats
----@field seats fun(self: dev.board.Backend, id: string): dev.board.Seat[]?, string? the seats the
----   card holds, each with its name, holder, role, verdict and revision, a nil verdict
----   and revision before an answer, an empty list for a card with no seats, or nil and why the read
----   failed. The field is optional: it is nil on a board with no seats
----@field reset_seat (fun(self: dev.board.Backend, id: string, seat: string): boolean?, string?,
----   string?, dev.board.Seat?)? the seat SEAT dropped and added back open, with the seat it held
----   before as the fourth value (nil when the card had none), or nil, Pomb's refusal and
----   `seats.manage` when Pomb refused the drop or the add for that permission. The field is
----   optional: it is nil on a board with no seats
----@field ask fun(self: dev.board.Backend, id: string, question: dev.board.Ask, fence: integer?):
----   boolean?, string? a structured question posted on the card, which Pomb moves to Blocked with
----   needs:human, or nil and Pomb's refusal
----@field answer fun(self: dev.board.Backend, id: string, choice: integer, quote: string,
----   fence: integer?, question: string?): boolean?, string? the card's open question answered with
----   the choice and the owner's quote, so Pomb moves the card to that choice's column, or nil and a
----   message. With `question`, a prefix of one open question's id, only that question is answered
----@field comments fun(self: dev.board.Backend, id: string): dev.board.Comment[]?, string? the
----   card's comments, oldest first
----@field history fun(self: dev.board.Backend, id: string): dev.board.HistoryEvent[]?, string? the
----   card's history events, newest first
----@field dwell fun(self: dev.board.Backend): dev.board.Dwell[]?, string? the last move into Verify
----   and into Done of each Done card, read from one export, or nil and a message
----@field edit_note fun(self: dev.board.Backend, id: string, comment: string, body: string):
----   boolean?, string? the body of one of the caller's own comments replaced, or nil and a message
----@field delete_note fun(self: dev.board.Backend, id: string, comment: string): boolean?, string?
----   one of the caller's own comments deleted, or nil and a message
----@field bin? fun(self: dev.board.Backend, id: string): boolean?, string? the card moved to the
----   recycle bin, or nil and a message when the backend refuses
----@field binned? fun(self: dev.board.Backend): {id: string, name: string, restores_to: string}[]?,
----   string? the cards waiting in the recycle bin, or nil and a message
----@field restore? fun(self: dev.board.Backend, id: string): string?, string? the name of the column
----   the binned card came back to, or nil and a message
----@field link fun(self: dev.board.Backend, id: string, kind: string, other: string): boolean?,
----   string? a link of that kind
----   (`blocked_by`, `blocks`, `related` or `parent`, which names the other card as the epic) from
----   the card to the card with that full id, which may sit on another board; linking twice changes
----   nothing
----@field links fun(self: dev.board.Backend, id: string): dev.board.Link[]?, string? the links the
----   card holds plus a `blocks`, `related` or `child` entry for each link another card holds on it,
----   in the order the backend gives them
----@field unlink fun(self: dev.board.Backend, id: string, kind: string, other: string): boolean?,
----   string? the link of that kind from the card to the card with that full id removed, or nil and
----   a message when the card holds no such link or the backend refuses the change
----@field attachments fun(self: dev.board.Backend, id: string): dev.board.Attachment[]?, string? the
----   files the card holds, oldest first, or nil and a message
----@field attach fun(self: dev.board.Backend, id: string, path: string): dev.board.Attachment?,
----   string? the file at that path uploaded to the card, or nil and the backend's refusal as it
----   words it
----@field detach fun(self: dev.board.Backend, id: string, attachment: string): boolean?, string? the
----   attachment with that full id removed, or nil and a message
----@field set_responsible fun(self: dev.board.Backend, id: string, name: string?, fence: integer?): boolean?, string?
----   the card's responsible session set to that name, or cleared when the name is nil, checked
----   against the claim's fence when one is given, or nil and the backend's refusal
----@field make_epic fun(self: dev.board.Backend, id: string, fence: integer?): boolean?, string? the
----   card turned into an epic, checked against the claim's fence when one is given, or nil and the
----   backend's refusal, as for a card that is already an epic
----@field family fun(self: dev.board.Backend, id: string): dev.board.Family?, string? the card's
----   epic and the count of its children
----@field needs_human fun(self: dev.board.Backend): dev.board.HumanCard[]?, string[]|string? every
----   card labelled needs:human on the boards the token sees, newest column entry first, with the
----   names of the boards whose cards the token could not read, or nil and a message
----@field other_board fun(self: dev.board.Backend, name: string): dev.board.Backend?, string? the
----   backend of another board on the same server, or nil and a message
----@field boards fun(self: dev.board.Backend): string[]?, string? the names of the boards the token
----   sees, in the server's order, or nil and a message
----@field columns fun(self: dev.board.Backend, name: string?): dev.board.ColumnRow[]?, string? the
----   columns of the named board, or of this one when nil, in board order, or nil and a message
----@field wait fun(self: dev.board.Backend, after: string?, kinds: string[]?, timeout: integer?):
----   dev.board.Events?, string?, string?, boolean? the events after the cursor, oldest first, held
----   up to `timeout` seconds (50 when nil) until there is one; with no cursor it answers at once
----   with none and the board's current cursor. On an expired cursor it returns nil, a message and
----   the oldest cursor that still resumes, when Pomb holds too many open waits for the token it
----   returns nil, a message, nil and true, and on any other failure nil and a message
----@field move fun(self: dev.board.Backend, id: string, column: string, opts: dev.board.move.Opts?):
----   boolean?, string?, dev.board.MoveReason? the card moved to a column, or nil, a message and
----   `full` when Pomb refuses it at a limit, or nil, no message and `no_column` or `no_lane` when
----   the board lacks it, which `move_refusal` writes
----@field move_to_board fun(self: dev.board.Backend, id: string, name: string, column: string,
----   opts: dev.board.move.Opts?): boolean?, string?, dev.board.CrossMoveReason?, string? the card
----   moved to a column of the Pomb board `name` after both boards' palettes and field keys were
----   read, or nil and a message, or nil, no message, a reason and its detail, which
----   `cross_move_refusal` writes
----@field limits fun(self: dev.board.Backend, name: string?): dev.board.limits.Limits?, string? the
----   column and group limits the board holds, or those of the Pomb board named `name`, empty on a
----   board with none, or nil and a message
----@field claim fun(self: dev.board.Backend, id: string, claimant: string,
----   opts: dev.board.claim.Opts): integer?, string? the fence of the owner grab, renewed when the
----   caller's live fence is given
----@field release fun(self: dev.board.Backend, id: string, fence: integer): boolean?, string?,
----   dev.board.ReleaseReason?, string? the owner lease ended, or nil, a message, or for a fixed
----   refusal nil, no message, its reason and the detail the sentence names (the holder, or the
----   card id), which `release_refusal` writes
----@field keepalive fun(self: dev.board.Backend, id: string, fence: integer, ticks: integer,
----   state: string, name: string): integer?, string? the pid of a detached loop that renews the
----   owner lease every tick until the state file loses the fence or the ticks run out
+---@field card fun(self: dev.board.Backend, id: string, opts: dev.board.card.Opts?): dev.board.Card?, string? the card with that id, or nil and a message
+---@field cards fun(self: dev.board.Backend, opts: dev.board.cards.Opts?): dev.board.Card[]?, string? every card in column order, or nil and a message, from the paged task list when `summary` is set
+---@field lanes fun(self: dev.board.Backend): string[]?, string? the names of the lanes in board order, empty on a board with fewer than two lanes, or nil and a message
+---@field has_field fun(self: dev.board.Backend, key: string): boolean?, string? whether the board defines the custom field with that key, or nil and a message
+---@field next fun(self: dev.board.Backend, column: string, opts: dev.board.next.Opts?): dev.board.Card?, string? the top unclaimed, unblocked card of that column without needs:human, or nil and a message when it failed, narrowed by opts.label, opts.max_size and opts.lane
+---@field add fun(self: dev.board.Backend, name: string, column: string, opts: dev.board.add.Opts?): dev.board.Card?, string?, boolean? the new card, or with `once` the open card of that name and true when one existed
+---@field entered fun(self: dev.board.Backend): table<string, string>?, string? the time each card entered its column, as an RFC 3339 stamp by card id, or nil and a message
+---@field set_size fun(self: dev.board.Backend, id: string, color: string, fence: integer?): boolean?, string? the card given the palette colour of that value, checked against the claim's fence when one is given
+---@field set_due fun(self: dev.board.Backend, id: string, date: string?, fence: integer?): boolean?, string? the card's due date set to that `YYYY-MM-DD` date, or cleared when the date is nil, checked against the claim's fence when one is given
+---@field set_labels fun(self: dev.board.Backend, id: string, labels: string[], fence: integer?): boolean?, string? the card's whole label list replaced, checked against the claim's fence when one is given
+---@field add_outcome fun(self: dev.board.Backend, id: string, text: string, fence: integer?): boolean?, string? an outcome appended to the card, checked against the claim's fence when one is given
+---@field set_outcome fun(self: dev.board.Backend, id: string, outcome: string, fields: dev.board.OutcomeFields, fence: integer?): boolean?, string? the wording or the tick of the outcome with that id changed, checked against the claim's fence when one is given
+---@field delete_outcome fun(self: dev.board.Backend, id: string, outcome: string, fence: integer?): boolean?, string? the outcome with that id removed from the card, checked against the claim's fence when one is given
+---@field set_description fun(self: dev.board.Backend, id: string, text: string, fence: integer?): boolean?, string? the card's description replaced, checked against the claim's fence when one is given
+---@field set_name fun(self: dev.board.Backend, id: string, name: string, fence: integer?): boolean?, string? the card's title replaced, checked against the claim's fence when one is given
+---@field set_checks fun(self: dev.board.Backend, id: string, runs: string[], fence: integer?): boolean?, string? the card's checks rows replaced by one row per command, checked against the claim's fence when one is given
+---@field set_field fun(self: dev.board.Backend, id: string, key: string, value: dev.board.FieldValue, fence: integer?): boolean?, string? the custom field with that key replaced whole by the value, where json.null clears it, checked against the claim's fence when one is given
+---@field note fun(self: dev.board.Backend, id: string, body: string, fence: integer?, opts: dev.board.note.Opts?): boolean?, string? a comment added to the card, of kind agent unless opts names one, checked against the claim's fence when one is given
+---@field log_time fun(self: dev.board.Backend, id: string, minutes: integer, role: string, note: string?): boolean?, string? time logged on the card in the role, or nil and why not
+---@field seat_verdict (fun(self: dev.board.Backend, id: string, seat: string, name: string, verdict: string, revision: string): boolean?, string?, dev.board.SeatReason?)? the seat named SEAT taken by NAME and answered with `approved` or `changes_needed` at the revision, or nil, Pomb's refusal and `no_seat` when the card has no such seat and the token cannot add it, nil on a board with no seats
+---@field seats fun(self: dev.board.Backend, id: string): dev.board.Seat[]?, string? the seats the card holds, each with its name, holder, role, verdict and revision, a nil verdict and revision before an answer, an empty list for a card with no seats, or nil and why the read failed. The field is optional: it is nil on a board with no seats
+---@field reset_seat (fun(self: dev.board.Backend, id: string, seat: string): boolean?, string?, string?, dev.board.Seat?)? the seat SEAT dropped and added back open, with the seat it held before as the fourth value (nil when the card had none), or nil, Pomb's refusal and `seats.manage` when Pomb refused the drop or the add for that permission. The field is optional: it is nil on a board with no seats
+---@field ask fun(self: dev.board.Backend, id: string, question: dev.board.Ask, fence: integer?): boolean?, string? a structured question posted on the card, which Pomb moves to Blocked with needs:human, or nil and Pomb's refusal
+---@field answer fun(self: dev.board.Backend, id: string, choice: integer, quote: string, fence: integer?, question: string?): boolean?, string? the card's open question answered with the choice and the owner's quote, so Pomb moves the card to that choice's column, or nil and a message. With `question`, a prefix of one open question's id, only that question is answered
+---@field comments fun(self: dev.board.Backend, id: string): dev.board.Comment[]?, string? the card's comments, oldest first
+---@field history fun(self: dev.board.Backend, id: string): dev.board.HistoryEvent[]?, string? the card's history events, newest first
+---@field dwell fun(self: dev.board.Backend): dev.board.Dwell[]?, string? the last move into Verify and into Done of each Done card, read from one export, or nil and a message
+---@field edit_note fun(self: dev.board.Backend, id: string, comment: string, body: string): boolean?, string? the body of one of the caller's own comments replaced, or nil and a message
+---@field delete_note fun(self: dev.board.Backend, id: string, comment: string): boolean?, string? one of the caller's own comments deleted, or nil and a message
+---@field bin? fun(self: dev.board.Backend, id: string): boolean?, string? the card moved to the recycle bin, or nil and a message when the backend refuses
+---@field binned? fun(self: dev.board.Backend): {id: string, name: string, restores_to: string}[]?, string? the cards waiting in the recycle bin, or nil and a message
+---@field restore? fun(self: dev.board.Backend, id: string): string?, string? the name of the column the binned card came back to, or nil and a message
+---@field link fun(self: dev.board.Backend, id: string, kind: string, other: string): boolean?, string? a link of that kind (`blocked_by`, `blocks`, `related` or `parent`, which names the other card as the epic) from the card to the card with that full id, which may sit on another board; linking twice changes nothing
+---@field links fun(self: dev.board.Backend, id: string): dev.board.Link[]?, string? the links the card holds plus a `blocks`, `related` or `child` entry for each link another card holds on it, in the order the backend gives them
+---@field unlink fun(self: dev.board.Backend, id: string, kind: string, other: string): boolean?, string? the link of that kind from the card to the card with that full id removed, or nil and a message when the card holds no such link or the backend refuses the change
+---@field attachments fun(self: dev.board.Backend, id: string): dev.board.Attachment[]?, string? the files the card holds, oldest first, or nil and a message
+---@field attach fun(self: dev.board.Backend, id: string, path: string): dev.board.Attachment?, string? the file at that path uploaded to the card, or nil and the backend's refusal as it words it
+---@field detach fun(self: dev.board.Backend, id: string, attachment: string): boolean?, string? the attachment with that full id removed, or nil and a message
+---@field set_responsible fun(self: dev.board.Backend, id: string, name: string?, fence: integer?): boolean?, string? the card's responsible session set to that name, or cleared when the name is nil, checked against the claim's fence when one is given, or nil and the backend's refusal
+---@field make_epic fun(self: dev.board.Backend, id: string, fence: integer?): boolean?, string? the card turned into an epic, checked against the claim's fence when one is given, or nil and the backend's refusal, as for a card that is already an epic
+---@field family fun(self: dev.board.Backend, id: string): dev.board.Family?, string? the card's epic and the count of its children
+---@field needs_human fun(self: dev.board.Backend): dev.board.HumanCard[]?, string[]|string? every card labelled needs:human on the boards the token sees, newest column entry first, with the names of the boards whose cards the token could not read, or nil and a message
+---@field other_board fun(self: dev.board.Backend, name: string): dev.board.Backend?, string? the backend of another board on the same server, or nil and a message
+---@field boards fun(self: dev.board.Backend): string[]?, string? the names of the boards the token sees, in the server's order, or nil and a message
+---@field columns fun(self: dev.board.Backend, name: string?): dev.board.ColumnRow[]?, string? the columns of the named board, or of this one when nil, in board order, or nil and a message
+---@field wait fun(self: dev.board.Backend, after: string?, kinds: string[]?, timeout: integer?): dev.board.Events?, string?, string?, boolean? the events after the cursor, oldest first, held up to `timeout` seconds (50 when nil) until there is one; with no cursor it answers at once with none and the board's current cursor. On an expired cursor it returns nil, a message and the oldest cursor that still resumes, when Pomb holds too many open waits for the token it returns nil, a message, nil and true, and on any other failure nil and a message
+---@field move fun(self: dev.board.Backend, id: string, column: string, opts: dev.board.move.Opts?): boolean?, string?, dev.board.MoveReason? the card moved to a column, or nil, a message and `full` when Pomb refuses it at a limit, or nil, no message and `no_column` or `no_lane` when the board lacks it, which `move_refusal` writes
+---@field move_to_board fun(self: dev.board.Backend, id: string, name: string, column: string, opts: dev.board.move.Opts?): boolean?, string?, dev.board.CrossMoveReason?, string? the card moved to a column of the Pomb board `name` after both boards' palettes and field keys were read, or nil and a message, or nil, no message, a reason and its detail, which `cross_move_refusal` writes
+---@field limits fun(self: dev.board.Backend, name: string?): dev.board.limits.Limits?, string? the column and group limits the board holds, or those of the Pomb board named `name`, empty on a board with none, or nil and a message
+---@field claim fun(self: dev.board.Backend, id: string, claimant: string, opts: dev.board.claim.Opts): integer?, string? the fence of the owner grab, renewed when the caller's live fence is given
+---@field release fun(self: dev.board.Backend, id: string, fence: integer): boolean?, string?, dev.board.ReleaseReason?, string? the owner lease ended, or nil, a message, or for a fixed refusal nil, no message, its reason and the detail the sentence names (the holder, or the card id), which `release_refusal` writes
+---@field keepalive fun(self: dev.board.Backend, id: string, fence: integer, ticks: integer, state: string, name: string): integer?, string? the pid of a detached loop that renews the owner lease every tick until the state file loses the fence or the ticks run out
 
 ---@class dev.board.Link
 ---@field kind string `blocked_by`, `blocks`, `related`, `parent` or `child`, as seen from the card
@@ -292,8 +177,7 @@ end
 ---@class dev.board.Family
 ---@field parent {id: string, name: string}? the epic the card is part of
 ---@field epic boolean whether the card is an epic, Pomb's kind epic or a card with children
----@field children dev.board.Children? how many of the card's children are done, nil when it has
----   none
+---@field children dev.board.Children? how many of the card's children are done, nil when it has none
 
 ---@class dev.board.Children
 ---@field done integer how many children are done
@@ -323,8 +207,7 @@ end
 ---@field position integer? the zero-based place in the column and lane, the top when nil
 ---@field lane string? the name of the lane to move the card to, its own lane when nil
 ---@field force boolean? whether Pomb skips the column and group limits, true for a trunk-blocker
----@field closed boolean? whether the card already sits in its own board's Done column, which lets a
----   move to another board end in that board's Done column
+---@field closed boolean? whether the card already sits in its own board's Done column, which lets a move to another board end in that board's Done column
 
 ---@class dev.board.Dwell
 ---@field id string the card's full id
@@ -347,8 +230,7 @@ end
 ---@field kind string? its kind tag, when it has one
 ---@field author string? the role label it was written under, when it has one
 ---@field actor string? the kind of actor that wrote it, `human` or `agent`, when known
----@field question dev.board.Question? the structured question the comment holds, with its answer
----   once given
+---@field question dev.board.Question? the structured question the comment holds, with its answer once given
 
 ---@class dev.board.Question
 ---@field text string the question
@@ -363,8 +245,7 @@ end
 
 ---@class dev.board.Ask
 ---@field text string? the question
----@field choices {label: string, column: string}[] the choices in order, each with the column the
----   card moves to
+---@field choices {label: string, column: string}[] the choices in order, each with the column the card moves to
 ---@field recommended integer? the number of the recommended choice
 ---@field why string? why the agent cannot decide alone
 
@@ -388,67 +269,36 @@ end
 ---@field color string the colour as `#rrggbb`
 
 ---@class dev.board.Layout
----@field add fun(self: dev.board.Layout, name: string, column: string, opts: dev.board.add.Opts?):
----   dev.board.Card?, string?, boolean? a card added, or with `once` the open card of that name and
----   true when one existed
----@field find fun(self: dev.board.Layout): boolean?, string? whether the board exists, or nil and a
----   message
----@field failure fun(self: dev.board.Layout, message: string?):
----   dev.board.pomb.Failure? why the call that wrote the message failed, nil when the backend
----   recorded no reason
----@field create fun(self: dev.board.Layout): boolean?, string? the board made, with the name of the
----   template it came from
----@field read fun(self: dev.board.Layout): dev.board.LayoutState?, string? the board's columns,
----   colours and cards
----@field add_column fun(self: dev.board.Layout, name: string, is_done: boolean): boolean?, string?
----   a column at the end
----@field rename_column fun(self: dev.board.Layout, id: string, name: string): boolean?, string? a
----   column given a new name, its cards kept
----@field move_column fun(self: dev.board.Layout, id: string, position: integer): boolean?, string?
----   a column moved, 0 first
----@field mark_done fun(self: dev.board.Layout, id: string): boolean?, string? a column made the one
----   of finished cards
----@field mark_blocked fun(self: dev.board.Layout, id: string): boolean?, string?, boolean? a column
----   made the one of cards waiting on an answer, third value true when it changed one
----@field set_stage fun(self: dev.board.Layout, id: string, stage: string): boolean?, string?,
----   boolean? a column given a stage, third value true when it wrote one
----@field lock_outcomes fun(self: dev.board.Layout, id: string): boolean?, string?, boolean? a column
----   that refuses outcome changes, third value true when it wrote the lock
----@field set_color fun(self: dev.board.Layout, id: string, fields: table<string, any>): boolean?,
----   string? a colour's label, description, default flag or enabled flag
----@field add_highlights fun(self: dev.board.Layout, wanted: dev.board.Highlight[]): string[]|false|
----   nil, string? the labels highlighted by this call, empty when all were, false when the board
----   has no label settings, or nil and a message
----@field set_card fun(self: dev.board.Layout, id: string, fields: table<string, any>): boolean?,
----   string? a card's name or colour
----@field add_checks_field fun(self: dev.board.Layout): boolean?, string? the checks field defined
----   on the board
----@field add_card_field fun(self: dev.board.Layout, name: string): boolean?, string? the allow,
----   tests or files field defined on the board
----@field add_roles fun(self: dev.board.Layout): (string[]|false)?, string?, string? the standard
----   agent roles granted to the board, the names this call created, or false when the board has no
----   roles. A refusal for a missing permission names it in the third value, as `roles.grant`, or
----   `roles.unreadable` when the roles list could not be read
----@field add_seats fun(self: dev.board.Layout, names: string[]): string[]|false|nil, string?,
----   string? the reviewer seats this call added to the board's default seats, empty when all were
----   held, false when the board has no seats. A refusal for a missing permission names it in the
----   third value, as `seats.manage`
----@field limit_groups fun(self: dev.board.Layout): table<string, any>[]|false|nil, string? the
----   limit groups the board holds, false when the board has no limits to set, or nil and a message
----@field add_limit_group fun(self: dev.board.Layout, names: string[], limit: integer): boolean?,
----   string? the columns named made one limit group of cards
----@field add_lane fun(self: dev.board.Layout, name: string): boolean?, string? a lane made last in
----   the board's lane order
+---@field add fun(self: dev.board.Layout, name: string, column: string, opts: dev.board.add.Opts?): dev.board.Card?, string?, boolean? a card added, or with `once` the open card of that name and true when one existed
+---@field find fun(self: dev.board.Layout): boolean?, string? whether the board exists, or nil and a message
+---@field failure fun(self: dev.board.Layout, message: string?): dev.board.pomb.Failure? why the call that wrote the message failed, nil when the backend recorded no reason
+---@field create fun(self: dev.board.Layout): boolean?, string? the board made, with the name of the template it came from
+---@field read fun(self: dev.board.Layout): dev.board.LayoutState?, string? the board's columns, colours and cards
+---@field add_column fun(self: dev.board.Layout, name: string, is_done: boolean): boolean?, string? a column at the end
+---@field rename_column fun(self: dev.board.Layout, id: string, name: string): boolean?, string? a column given a new name, its cards kept
+---@field move_column fun(self: dev.board.Layout, id: string, position: integer): boolean?, string? a column moved, 0 first
+---@field mark_done fun(self: dev.board.Layout, id: string): boolean?, string? a column made the one of finished cards
+---@field mark_blocked fun(self: dev.board.Layout, id: string): boolean?, string?, boolean? a column made the one of cards waiting on an answer, third value true when it changed one
+---@field set_stage fun(self: dev.board.Layout, id: string, stage: string): boolean?, string?, boolean? a column given a stage, third value true when it wrote one
+---@field lock_outcomes fun(self: dev.board.Layout, id: string): boolean?, string?, boolean? a column that refuses outcome changes, third value true when it wrote the lock
+---@field set_color fun(self: dev.board.Layout, id: string, fields: table<string, any>): boolean?, string? a colour's label, description, default flag or enabled flag
+---@field add_highlights fun(self: dev.board.Layout, wanted: dev.board.Highlight[]): string[]|false| nil, string? the labels highlighted by this call, empty when all were, false when the board has no label settings, or nil and a message
+---@field set_card fun(self: dev.board.Layout, id: string, fields: table<string, any>): boolean?, string? a card's name or colour
+---@field add_checks_field fun(self: dev.board.Layout): boolean?, string? the checks field defined on the board
+---@field add_card_field fun(self: dev.board.Layout, name: string): boolean?, string? the allow, tests or files field defined on the board
+---@field add_roles fun(self: dev.board.Layout): (string[]|false)?, string?, string? the standard agent roles granted to the board, the names this call created, or false when the board has no roles. A refusal for a missing permission names it in the third value, as `roles.grant`, or `roles.unreadable` when the roles list could not be read
+---@field add_seats fun(self: dev.board.Layout, names: string[]): string[]|false|nil, string?, string? the reviewer seats this call added to the board's default seats, empty when all were held, false when the board has no seats. A refusal for a missing permission names it in the third value, as `seats.manage`
+---@field limit_groups fun(self: dev.board.Layout): table<string, any>[]|false|nil, string? the limit groups the board holds, false when the board has no limits to set, or nil and a message
+---@field add_limit_group fun(self: dev.board.Layout, names: string[], limit: integer): boolean?, string? the columns named made one limit group of cards
+---@field add_lane fun(self: dev.board.Layout, name: string): boolean?, string? a lane made last in the board's lane order
 
 ---@class dev.board.LayoutColumn
 ---@field id string the column's id
 ---@field name string the column's name
 ---@field is_done boolean whether a card in it counts as finished
----@field is_blocked boolean? whether it holds the cards waiting on an answer, nil when the backend
----   sends no such key
+---@field is_blocked boolean? whether it holds the cards waiting on an answer, nil when the backend sends no such key
 ---@field stage string? the stage the column holds, nil when it holds none
----@field outcomes_locked boolean? whether the board refuses outcome changes on a card in it, nil
----   when the backend sends no such key
+---@field outcomes_locked boolean? whether the board refuses outcome changes on a card in it, nil when the backend sends no such key
 
 ---@class dev.board.LayoutColor
 ---@field id string the colour's id
@@ -463,8 +313,7 @@ end
 ---@field colors dev.board.LayoutColor[] the palette
 ---@field cards {id: string, name: string, color_id: string?}[] every card
 ---@field has_checks boolean whether the board has the checks field
----@field card_fields table<string, boolean> the allow, tests and files fields the board has,
----   by name
+---@field card_fields table<string, boolean> the allow, tests and files fields the board has, by name
 ---@field lanes string[]? the names of the board's lanes in board order
 
 ---The name of the custom field that holds a card's checks.
@@ -687,8 +536,7 @@ end
 
 ---Write why Pomb or its token could not be used, from the reason.
 ---@param reason dev.board.TransportReason the fixed reason
----@param detail table<string, any>? what the reason names: url and code, status and message,
----   permission, board_id, role, action, entry, name, names, id or message
+---@param detail table<string, any>? what the reason names: url and code, status and message, permission, board_id, role, action, entry, name, names, id or message
 ---@return string message the text
 function M.transport_refusal(reason, detail)
     local Reason = M.TransportReason
@@ -1530,8 +1378,7 @@ end
 ---Split a v1 `## Done when` checklist off a description: the `- [ ]` and `- [x]` items under that
 ---heading, and the description without the heading and those items.
 ---@param description string? the card's description
----@return {name: string, done: boolean}[]? items the checklist items in order, nil when there are
----   none
+---@return {name: string, done: boolean}[]? items the checklist items in order, nil when there are none
 ---@return string? rest the description without the heading and the items
 function M.split_checklist(description)
     local items, kept, current, cut = {}, {}, nil, false
@@ -1675,8 +1522,7 @@ end
 ---@field children integer how many children it has, 0 for a card that is no epic
 ---@field epic boolean? whether it is an epic even with no children
 ---@field sections boolean? whether the v4 sections are checked, true when nil
----@field shapes boolean? whether an empty section and a misplaced line are checked with the
----   sections, true when nil
+---@field shapes boolean? whether an empty section and a misplaced line are checked with the sections, true when nil
 
 ---The refusal for an epic whose outcome count is out of range.
 ---@param outcomes integer? how many outcomes the epic has, left off the text when nil
@@ -1898,11 +1744,8 @@ end
 
 ---Say a card in one line.
 ---@param card dev.board.Card the card
----@param opts {holders: boolean?, progress: boolean?, lanes: boolean?}? `holders` adds the claim
----   holder before the name, `progress` the ticked outcomes before the holder, `lanes` the lane
----   after the column
----@return string[] cells id prefix, column, the lane when asked for, size, labels, the ticks and
----   the holder when asked for, and name
+---@param opts {holders: boolean?, progress: boolean?, lanes: boolean?}? `holders` adds the claim holder before the name, `progress` the ticked outcomes before the holder, `lanes` the lane after the column
+---@return string[] cells id prefix, column, the lane when asked for, size, labels, the ticks and the holder when asked for, and name
 function M.cells(card, opts)
     opts = opts or {}
     local labels = #card.labels > 0 and table.concat(card.labels, ",") or "-"

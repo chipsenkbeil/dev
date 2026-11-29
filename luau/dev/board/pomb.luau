@@ -145,15 +145,13 @@ M.Reason = { BAD_URL = "bad_url" }
 ---@field private __filed boolean? true when the token came from the role token file
 ---@field private __limited {tries: integer, waited: number}? retries used and seconds waited
 ---@field private __reread boolean? true once an expired file token has been looked up again
----@field private __held dev.board.pomb.Failure[]? why the latest requests failed, newest first, and
----   shared with the backends made for other boards
+---@field private __held dev.board.pomb.Failure[]? why the latest requests failed, newest first, and shared with the backends made for other boards
 ---@field private __detail dev.board.pomb.Detail? the board with its columns
 ---@field private __colors table<string, string>? palette labels by colour id
 ---@field private __values table<string, string>? palette colour values by colour id
 ---@field private __ids table<string, string>? palette colour ids by colour value
 ---@field private __id string? the board's id, once found or created
----@field private __field_keys table<string, boolean>? the keys of the board's custom fields, once
----   asked
+---@field private __field_keys table<string, boolean>? the keys of the board's custom fields, once asked
 ---@field private __keys table<string, string>? the wire key of each card field, read once
 local Backend = {}
 Backend.__index = Backend
@@ -355,8 +353,7 @@ end
 ---@param body table<string, any>? the JSON body
 ---@param fence integer? the owner fence to send as `If-Owner-Fence`
 ---@param seconds integer? the whole request's time limit, 30 when nil
----@param file string? a file to send as the `file` part of a multipart body, in place of a JSON
----   body
+---@param file string? a file to send as the `file` part of a multipart body, in place of a JSON body
 ---@param save string? a file to write a successful answer's body to, in place of decoding it
 ---@return any? doc the decoded answer
 ---@return string? message why the call failed
@@ -524,8 +521,7 @@ end
 
 ---Say why a call failed, when the message starts with the text a failed request wrote.
 ---@param message string? the refusal text a call returned
----@return dev.board.pomb.Failure? failure the reason and its detail, nil when the message came
----   from somewhere else
+---@return dev.board.pomb.Failure? failure the reason and its detail, nil when the message came from somewhere else
 function Backend:failure(message)
     if type(message) ~= "string" then
         return nil
@@ -923,8 +919,7 @@ end
 ---A missing or null `subtasks` is a card with none.
 ---@param task table<string, any> the task row of the export
 ---@return dev.board.Outcome[] outcomes the outcomes dev could read
----@return boolean readable false when `subtasks` is not a list or one of its entries is not an
----   outcome
+---@return boolean readable false when `subtasks` is not a list or one of its entries is not an outcome
 local function outcomes_of(task)
     local outcomes = {}
     local subtasks = present(task.subtasks)
@@ -1191,8 +1186,7 @@ end
 ---Find the first card a runner may take in one column, within one lane filter.
 ---@private
 ---@param id string the column's id
----@param scope {filter: string, ready: boolean} the query filters to add, and whether the column is
----   Ready, where an unanswered question skips a card
+---@param scope {filter: string, ready: boolean} the query filters to add, and whether the column is Ready, where an unanswered question skips a card
 ---@param opts dev.board.next.Opts? the options `next` was given
 ---@return dev.board.Card? card the first card that may be taken
 ---@return dev.cmd.board.Result|string? message why the board could not be read
@@ -2257,8 +2251,7 @@ function Backend:links(id)
 end
 
 ---Remove the link of one kind from `source` to `target`, as the source's own tasks list it.
----@return boolean? removed true when a link was deleted, false when the source has none, nil and a
----   message when Pomb refused
+---@return boolean? removed true when a link was deleted, false when the source has none, nil and a message when Pomb refused
 function Backend:__drop_link(source, kind, target)
     local fetched, message = self:__request("GET", "/api/tasks/" .. source .. "/links")
     if not fetched then
@@ -2798,8 +2791,7 @@ end
 
 ---@class dev.board.pomb.mint.Opts
 ---@field hours integer? the token's lifetime in hours, `M.MAX_TOKEN_HOURS` when nil
----@field renew boolean? whether to delete the live token of the name on Pomb first, keeping its
----   file until the new token replaces it
+---@field renew boolean? whether to delete the live token of the name on Pomb first, keeping its file until the new token replaces it
 
 ---Issue a role token as a child of the token in use and keep it in the file of
 ---`name`, deleting the expired token files on the way.
@@ -2808,8 +2800,7 @@ end
 ---@param role string the agent role's name
 ---@param name string the agent name to issue as, the `DEV_AGENT` of the runner
 ---@param opts dev.board.pomb.mint.Opts? the lifetime and whether to renew a live token
----@return {role: string, label: string, expires: integer}? issued what was issued, without the
----   token
+---@return {role: string, label: string, expires: integer}? issued what was issued, without the token
 ---@return string? message why nothing was issued
 function Backend:mint(role, name, opts)
     opts = opts or {}

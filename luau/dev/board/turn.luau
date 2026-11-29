@@ -442,8 +442,7 @@ end
 ---@param opts dev.board.turn.take.Opts? a hold and how long its lease lasts
 ---@return dev.board.turn.Turn? turn the turn, nil when it is not free
 ---@return string? message who holds it, or why the board failed
----@return string? place a key for `Poll:pace` that changes with the line or the holder, nil when
----   this card takes the turn or the board could not be read
+---@return string? place a key for `Poll:pace` that changes with the line or the holder, nil when this card takes the turn or the board could not be read
 function M.take(backend, name, card, opts)
     local seconds = opts and opts.seconds
     local lease = seconds or M.LEASE_SECONDS

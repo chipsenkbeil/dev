@@ -99,8 +99,7 @@ end
 ---@param opts dev.board.device.Opts the server, the client's name, the scope and where to print
 ---@return string? token the token, to hold in memory
 ---@return dev.board.device.Reason? reason why no token came
----@return dev.board.device.Detail? detail the url and curl exit, or the status and Pomb's message,
----   when the reason has one
+---@return dev.board.device.Detail? detail the url and curl exit, or the status and Pomb's message, when the reason has one
 function M.pair(opts)
     local start, status, detail = post(
         opts.url .. "/api/v1/auth/device",

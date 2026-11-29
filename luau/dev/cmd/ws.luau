@@ -697,16 +697,12 @@ local function processes_inside(dir)
 end
 
 ---@class dev.cmd.ws.remove.Opts
----@field inside boolean? false when unset, skips only the refusal of the workspace dev runs in and
----   moves a jj workspace's `@` off a change already on trunk
----@field forgotten boolean? false when unset, removes a jj folder that jj does not list and refuses
----   any other
+---@field inside boolean? false when unset, skips only the refusal of the workspace dev runs in and moves a jj workspace's `@` off a change already on trunk
+---@field forgotten boolean? false when unset, removes a jj folder that jj does not list and refuses any other
 ---@field show fun(argv: string[])? nil when unset, called with the command before it runs
----@field warn fun(line: string)? nil when unset, called with a line for each process inside the
----   folder before it moves
+---@field warn fun(line: string)? nil when unset, called with a line for each process inside the folder before it moves
 ---@field missing string? nil when unset, the recorded folder that is already gone
----@field stray boolean? false when unset, refuses a plain file as not a workspace and otherwise
----   moves it to the trash
+---@field stray boolean? false when unset, refuses a plain file as not a workspace and otherwise moves it to the trash
 
 ---@class dev.cmd.ws.detach.Opts
 ---@field backend dev.vcs.Backend? the backend that forgets or removes, nil to do nothing

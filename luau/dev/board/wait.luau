@@ -65,8 +65,7 @@ local WAIT_LIMITED_NOTICE = "Pomb holds too many open waits for this token. Wait
 ---@param backend dev.board.Backend the board
 ---@param card dev.board.Card the card
 ---@param since integer? the time in seconds since the epoch, only a comment newer than it counts
----@return boolean? answered whether the newest comment is the owner's, nil when they could not be
----   read
+---@return boolean? answered whether the newest comment is the owner's, nil when they could not be read
 ---@return string? why the reason the comments could not be read
 function M.commented(backend, card, since)
     if card.done then
@@ -283,8 +282,7 @@ end
 ---Collect the unclaimed cards of a column.
 ---@param backend dev.board.Backend the board
 ---@param column string the column's name
----@return table<string, boolean>? waiting the ids of the unclaimed cards, nil when the board could
----   not be read
+---@return table<string, boolean>? waiting the ids of the unclaimed cards, nil when the board could not be read
 ---@return string? why the reason the board could not be read
 local function stage_cards(backend, column)
     local cards, message = backend:cards({ summary = true })
@@ -358,8 +356,7 @@ end
 ---@field stem string the path the cursor files start with, one per `--for` mode
 ---@field nap fun(seconds: number)? sleeps between retries, `dev.os.nap` when nil
 ---@field random dev.cmd.board.wait.Random? spreads the pause, entropy from the system when nil
----@field notice fun(line: string)? prints the one line about too many open waits, standard error
----   when nil
+---@field notice fun(line: string)? prints the one line about too many open waits, standard error when nil
 ---@field now (fun(): integer)? the clock in seconds since the epoch, `store.now` when nil
 
 ---@class dev.board.wait.Flags
@@ -489,8 +486,7 @@ end
 ---@param backend dev.board.Backend the Pomb board
 ---@param flags dev.board.wait.Flags the flags the spec parsed
 ---@param opts dev.cmd.board.wait.Opts where the cursor lives and how to sleep
----@return dev.cmd.board.Result result the lines for the matching events, or a message and the exit
----   code
+---@return dev.cmd.board.Result result the lines for the matching events, or a message and the exit code
 function M.wait(backend, flags, opts)
     if flags.card then
         if flags["for"] then

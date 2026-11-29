@@ -14,11 +14,9 @@ local claim_card = runner.claim_card
 local M = { END_FLAG = "--end", ORDERS_FLAG = "--orders" }
 
 ---@class dev.board.runcard.Deps
----@field dispatch fun(sub: string, args: string[], backend: dev.board.Backend): dev.cmd.board.Result
----   runs a board subcommand
+---@field dispatch fun(sub: string, args: string[], backend: dev.board.Backend): dev.cmd.board.Result runs a board subcommand
 ---@field add fun(backend: dev.board.Backend, args: string[]): dev.cmd.board.Result adds a card
----@field find_card fun(backend: dev.board.Backend, word: string): dev.board.Card?, dev.cmd.board.Result?
----   finds a card
+---@field find_card fun(backend: dev.board.Backend, word: string): dev.board.Card?, dev.cmd.board.Result? finds a card
 ---@field card_line fun(card: dev.board.Card): string names a card on one line
 ---@field name_chars integer the longest card name
 

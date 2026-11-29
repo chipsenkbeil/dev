@@ -45,8 +45,7 @@ end
 ---Read the cached token of an entry.
 ---@param entry string the `pass` entry
 ---@return string out what `security` wrote, the token and a newline when found
----@return integer code 0 when found, 1 when `security` is missing or the entry is not usable, else
----   the code of `security`
+---@return integer code 0 when found, 1 when `security` is missing or the entry is not usable, else the code of `security`
 function M.get(entry)
     if not usable(entry) then
         return "", FAILED
@@ -64,8 +63,7 @@ end
 ---Cache the token of an entry, replacing any cached one.
 ---@param entry string the `pass` entry
 ---@param token string the token
----@return integer code 0 when stored, 1 when `security` is missing or the entry or token is not
----   usable, else the code of `security`
+---@return integer code 0 when stored, 1 when `security` is missing or the entry or token is not usable, else the code of `security`
 function M.put(entry, token)
     if not usable(entry) or not token:find(TOKEN_PATTERN) then
         return FAILED

@@ -24,8 +24,7 @@ local Command = {
 ---@field argv string[] the command and its arguments
 ---@field cwd string? the directory to run in, the current one when nil
 ---@field needs dev.cmd.types.Need[]? binaries that must be on PATH before the step runs
----@field probe { argv: string[], warning: string }? a command that must succeed, else the warning
----   is printed
+---@field probe { argv: string[], warning: string }? a command that must succeed, else the warning is printed
 
 ---@class dev.cmd.types
 ---@field Command table<string, dev.cmd.types.Command> the commands the project type decides

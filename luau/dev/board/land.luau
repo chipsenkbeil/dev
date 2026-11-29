@@ -170,8 +170,7 @@ end
 ---Say whether the working copy sits in the workspace `dev ws new` names for a card.
 ---@param root string the project root
 ---@param short string the card's short id, which names its workspace
----@return string? problem why this is the wrong workspace, nil in the right one or a git checkout
----   that is not a linked worktree
+---@return string? problem why this is the wrong workspace, nil in the right one or a git checkout that is not a linked worktree
 function M.workspace_problem(root, short)
     local backend = vcs.backend(root)
     if backend == vcs.GIT then
@@ -1775,10 +1774,8 @@ end
 ---ids, except the blob ids of a binary file, so a rebase that moves the lines or lets trunk touch
 ---other files leaves it equal and runs no row. A row fails the landing when it does not pass, and
 ---the first failure stops the run.
----@param opts dev.board.land.recheck_problem.Opts the project, the carried commit and the
----   configured rows
----@return string? problem the refusal naming the failing row and its run id, nil when none ran or
----   every row passed
+---@param opts dev.board.land.recheck_problem.Opts the project, the carried commit and the configured rows
+---@return string? problem the refusal naming the failing row and its run id, nil when none ran or every row passed
 function M.recheck_problem(opts)
     local rows = opts.rows
     if rows == nil or (type(rows) == "table" and #rows == 0) then
@@ -1881,8 +1878,7 @@ end
 ---Read the commit that holds a change on trunk, which `jj land` may have rewritten.
 ---@param root string the project root
 ---@param change string the change id, which survives the rewrite, ignored in git
----@return string? commit the full commit id, nil when trunk does not hold exactly one commit of the
----   change, or in git when the remote trunk does not hold HEAD
+---@return string? commit the full commit id, nil when trunk does not hold exactly one commit of the change, or in git when the remote trunk does not hold HEAD
 function M.trunk_commit(root, change)
     if vcs.backend(root) == vcs.GIT then
         local found = forge.resolve(root)
@@ -1924,10 +1920,8 @@ end
 
 ---Read the one commit a revision names once the remote of record is fetched.
 ---@param root string the project root
----@param revset string the jj revset, or in git a revision where the default trunk revset names
----   the remote trunk
----@return string? commit the full commit id, nil when the fetch or the read failed or the revset
----   holds more than one commit
+---@param revset string the jj revset, or in git a revision where the default trunk revset names the remote trunk
+---@return string? commit the full commit id, nil when the fetch or the read failed or the revset holds more than one commit
 function M.fetched_commit(root, revset)
     local found = forge.resolve(root)
     if not found then
@@ -1958,8 +1952,7 @@ end
 ---Say whether the working copy holds the tree of a commit and nothing else.
 ---@param root string the project root
 ---@param commit string the commit id
----@return boolean same true when the working-copy tree equals the commit's tree, false when it
----   differs or a read failed
+---@return boolean same true when the working-copy tree equals the commit's tree, false when it differs or a read failed
 function M.same_tree(root, commit)
     if vcs.backend(root) == vcs.GIT then
         local status = git_out(root, "status", "--porcelain")
@@ -2017,8 +2010,7 @@ end
 ---Read the commit on the remote trunk that a check record's change landed as.
 ---@param root string the project root
 ---@param record dev.board.check.Record the card's newest run record
----@return string? commit the full commit id, nil when trunk does not hold the change or a read
----   failed
+---@return string? commit the full commit id, nil when trunk does not hold the change or a read failed
 function M.settled_commit(root, record)
     if vcs.backend(root) ~= vcs.GIT then
         return M.trunk_commit(root, record.change)

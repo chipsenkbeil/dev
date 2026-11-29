@@ -82,8 +82,7 @@ end
 ---@param opts dev.board.store.Opts? whether the files are private
 ---@param fn fun(): A?, B? what to run
 ---@return A? first what `fn` returned, nil when the lock could not be taken
----@return B|string? second the second value of `fn`, or the lower layer's message when the lock
----   could not be taken
+---@return B|string? second the second value of `fn`, or the lower layer's message when the lock could not be taken
 ---@return dev.board.FileReason? reason the fixed reason the lock could not be taken
 ---@return string? detail the path or directory the reason names
 function M.locked(path, opts, fn)
@@ -115,8 +114,7 @@ end
 ---Read a JSON file.
 ---@param path string the file
 ---@return any? doc the decoded document, nil when the file is missing or unreadable
----@return string? message the lower layer's message, nil when the file is missing or the reason
----   names the refusal
+---@return string? message the lower layer's message, nil when the file is missing or the reason names the refusal
 ---@return dev.board.FileReason? reason the fixed reason it could not be used
 ---@return string? detail the path the reason names
 function M.read(path)

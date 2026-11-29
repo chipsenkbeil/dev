@@ -1489,9 +1489,7 @@ end
 ---@field comments {body: string}[] the card's comments, oldest first
 ---@field name string the caller's agent name
 ---@field empty string? why the working copy holds nothing to land
----@field pushed {change: string, commit: string, local_commit: string}? the working copy's change,
----   the trunk commit that holds it with the same patch and the working-copy commit, as after a
----   land that stopped following its push
+---@field pushed {change: string, commit: string, local_commit: string}? the working copy's change, the trunk commit that holds it with the same patch and the working-copy commit, as after a land that stopped following its push
 ---@field move dev.board.wiring.MoveFn moves the card to its column
 ---@field clean_up fun(root: string, short: string): string removes its bookmark and workspace
 

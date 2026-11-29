@@ -365,8 +365,7 @@ end
 ---@param pin dev.pkg.release.Pin the pinned asset
 ---@param dir string an existing directory to work in
 ---@param opts { log_file: string? }? where the commands' output goes
----@return string? path the real path of the pin's file inside the unpacked archive, or of the bare
----   download
+---@return string? path the real path of the pin's file inside the unpacked archive, or of the bare download
 ---@return nil message always nil, which keeps the slot a lower layer's message would take
 ---@return dev.pkg.release.Reason? reason why it failed, for `refusal`
 ---@return string? detail the url, file or path the reason names, or the actual sum on a mismatch
