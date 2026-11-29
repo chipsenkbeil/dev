@@ -16,6 +16,7 @@ local M = { REFUSED = "Pomb refused the move: ", COUNT = "count", HOURS = "hours
 ---@field columns table<string, integer> column name -> its own limit
 ---@field units table<string, string> column name -> what its limit counts, `count` or `hours`
 ---@field groups dev.board.limits.Group[] the limit groups
+---@field mode string? the board's limit mode, `refuse` or `warn`, nil on a local board
 
 local function short(cards)
     local ids = {}

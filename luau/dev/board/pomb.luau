@@ -2443,6 +2443,13 @@ function Backend:columns(name)
     return rows
 end
 
+local function limit_mode_of(detail)
+    if detail.limit_mode == board.LimitMode.REFUSE then
+        return board.LimitMode.REFUSE
+    end
+    return board.LimitMode.WARN
+end
+
 function Backend:limits(name)
     -- Limits change on Pomb at any time, so each call reads the board fresh
     local home = self
@@ -2495,6 +2502,7 @@ function Backend:limits(name)
             }
         end
     end
+    limits.mode = limit_mode_of(detail)
     return limits
 end
 
@@ -2510,6 +2518,33 @@ function Backend:limit_groups()
     end
     local groups = detail.limit_groups
     return type(groups) == "table" and groups or {}
+end
+
+function Backend:limit_mode()
+    local id, message = self:__board_id()
+    if not id then
+        return nil, message
+    end
+    local detail
+    detail, message = self:__request("GET", "/api/boards/" .. id)
+    if not detail then
+        return nil, message
+    end
+    return limit_mode_of(detail)
+end
+
+function Backend:set_limit_mode(mode)
+    local id, message = self:__board_id()
+    if not id then
+        return nil, message
+    end
+    local done
+    done, message =
+        self:__request("PUT", "/api/boards/" .. id .. "/limit-mode", { limit_mode = mode })
+    if not done then
+        return nil, message
+    end
+    return true
 end
 
 function Backend:add_limit_group(names, limit)

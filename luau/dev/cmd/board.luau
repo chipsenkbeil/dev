@@ -5086,15 +5086,44 @@ local function set_limit(backend, value, board_name)
     }
 end
 
+local function set_limit_mode(backend, value, board_name)
+    if value ~= board.LimitMode.REFUSE and value ~= board.LimitMode.WARN then
+        return usage("The --mode flag takes refuse or warn.")
+    end
+    if board_name ~= nil then
+        return usage("The --mode flag changes only this project's board.")
+    end
+    local done, message = backend:set_limit_mode(value)
+    if not done then
+        if value == board.LimitMode.WARN and board.forbidden(backend:failure(message)) then
+            return failure(
+                "Pomb refused the change. Setting the mode to warn needs an admin token "
+                    .. "that holds boards.configure."
+            )
+        end
+        return board_edit_failure(backend, message)
+    end
+    return { output = "Set the limit mode to " .. value .. "." }
+end
+
 function commands.limits(backend, opts, args)
+    if opts.set and opts.mode then
+        return usage("The --set and --mode flags do not combine.")
+    end
     if opts.set then
         return set_limit(backend, opts.set, args.board)
+    end
+    if opts.mode then
+        return set_limit_mode(backend, opts.mode, args.board)
     end
     local limits, message = backend:limits(args.board)
     if not limits then
         return failure(message)
     end
     local lines = {}
+    if limits.mode then
+        lines[1] = "mode: " .. limits.mode
+    end
     local names = {}
     for name in pairs(limits.columns) do
         names[#names + 1] = name
@@ -6312,6 +6341,8 @@ local function backend_for(sub, ctx, opts, argv)
         return open_lead(ctx, "deletes an outcome", "subtasks.delete")
     elseif sub == "limits" and opts.set ~= nil and pomb_board() then
         return open_lead(ctx, "sets a limit", "columns.edit")
+    elseif sub == "limits" and opts.mode ~= nil and pomb_board() then
+        return open_lead(ctx, "sets a limit mode", "columns.edit")
     elseif sub == "column" and pomb_board() then
         return open_lead(ctx, "sets a column flag", "columns.edit")
     end

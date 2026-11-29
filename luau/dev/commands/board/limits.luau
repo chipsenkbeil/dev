@@ -6,6 +6,7 @@ return dev_command({
     summary = "Show the limits of a board and the cards in flight, or set the group limit",
     flags = {
         { name = "set", kind = "string", help = "Set the group limit to N" },
+        { name = "mode", kind = "string", help = "Set the limit mode to refuse or warn" },
     },
     args = {
         { name = "board", help = "The board name" },

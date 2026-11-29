@@ -355,21 +355,46 @@ local function default_step(layout, state, say)
     return true
 end
 
+local LIMIT_MODE = board.LimitMode.REFUSE
+local LEFT_LIMIT_MODE =
+    "Left the limit mode as it is. This token may not set it. A lead sets it with `dev board limits --mode refuse`."
+
 local function limits_step(layout, state, say)
     local groups, message = layout:limit_groups()
     if groups == nil then
         return nil, message
     end
-    if groups == false or #groups > 0 then
+    if groups == false then
         return true
     end
-    local stages = state.stages
-    local ok
-    ok, message = layout:add_limit_group({ stages.progress, stages.review }, LIMIT_GROUP_CARDS)
-    if not ok then
+    if #groups == 0 then
+        local stages = state.stages
+        local ok
+        ok, message = layout:add_limit_group({ stages.progress, stages.review }, LIMIT_GROUP_CARDS)
+        if not ok then
+            return nil, message
+        end
+        say(`created limit group {stages.progress} and {stages.review} at {LIMIT_GROUP_CARDS}`)
+        state.changes = state.changes + 1
+    end
+    local mode
+    mode, message = layout:limit_mode()
+    if mode == nil then
         return nil, message
     end
-    say(`created limit group {stages.progress} and {stages.review} at {LIMIT_GROUP_CARDS}`)
+    if mode == LIMIT_MODE then
+        return true
+    end
+    local set
+    set, message = layout:set_limit_mode(LIMIT_MODE)
+    if not set then
+        if needs_admin(layout, message) then
+            state.warn(LEFT_LIMIT_MODE, nil, M.Reason.NEEDS_ADMIN)
+            return true
+        end
+        return nil, message
+    end
+    say(`set limit mode to {LIMIT_MODE}`)
     state.changes = state.changes + 1
     return true
 end

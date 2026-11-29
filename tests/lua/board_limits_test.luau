@@ -97,6 +97,13 @@ local function sync(box)
                 body = control("limit_refusal") and '{"message":"columns.edit is required"}'
                     or '{"ok":true}',
             },
+            {
+                method = "PUT",
+                path = "/api/boards/board-1/limit-mode",
+                status = control("mode_refusal") and 403 or 200,
+                body = control("mode_refusal") and '{"message":"permission_denied"}'
+                    or '{"limit_mode":"refuse"}',
+            },
             { path = "/api/boards", body = control("boards.json") },
             { path = "/api/boards/board-1", body = control("detail.json") },
             { path = "/api/boards/board-2", body = control("detail2.json") },
@@ -181,6 +188,7 @@ local function detail(limits, opts)
         .. table.concat(parts, ",")
         .. "]"
         .. (groups and (',"limit_groups":' .. groups) or "")
+        .. (opts and opts.mode and (',"limit_mode":"' .. opts.mode .. '"') or "")
         .. "}"
 end
 
@@ -660,7 +668,7 @@ testing.test("limits prints each column limit with its unit and each group", fun
         project = POMB,
         detail = detail(
             { [NAME.PROGRESS] = 2 },
-            { groups = GROUP .. UNITS, units = { [NAME.PROGRESS] = HOURS } }
+            { groups = GROUP .. UNITS, units = { [NAME.PROGRESS] = HOURS }, mode = "refuse" }
         ),
         export = export({}),
     })
@@ -673,6 +681,7 @@ testing.test("limits prints each column limit with its unit and each group", fun
     testing.eq(
         out,
         table.concat({
+            "mode: refuse",
             NAME.PROGRESS .. ": 2 hours",
             `{NAME.PROGRESS}, {NAME.REVIEW}: 4 (2 in flight)`,
             "",
@@ -833,6 +842,108 @@ testing.test("limits --set refuses a local board with a sentence", function()
     testing.ok(out:find("A local board has no limit group to set.", 1, true), out)
 end)
 
+testing.test("limits reads a missing limit_mode as warn and a refuse as refuse", function()
+    for _, case in ipairs({ { nil, "mode: warn\n" }, { "refuse", "mode: refuse\n" } }) do
+        -- Open a board with a group and the mode
+        local box = sandbox({
+            project = POMB,
+            detail = detail({}, { groups = GROUP .. UNITS, mode = case[1] }),
+            export = export({}),
+        })
+
+        -- Expect the mode line first
+        local out, code = dev(box, { "board", "limits" }, "")
+        testing.eq(code, 0, out)
+        testing.eq(out:sub(1, #case[2]), case[2])
+    end
+end)
+
+testing.test("limits --mode puts the mode with the lead token", function()
+    for _, mode in ipairs({ "refuse", "warn" }) do
+        -- Set the mode as the lead
+        local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
+        local out, code = dev(box, { "board", "limits", "--mode", mode }, LEAD)
+
+        -- Expect a confirmation and one put with the body and the lead token
+        testing.eq(code, 0, out)
+        testing.eq(out, "Set the limit mode to " .. mode .. ".\n")
+        local put = entry_of(box, "PUT")
+        testing.ok(put.text:find("/api/boards/board-1/limit-mode", 1, true), requests(box))
+        testing.ok(put.text:find('{"limit_mode":"' .. mode .. '"}', 1, true), requests(box))
+        testing.ok(put.text:find(LEAD_SECRET, 1, true), requests(box))
+    end
+end)
+
+testing.test("limits --mode names the lead token when refuse answers 403", function()
+    -- Open a board whose server refuses the mode
+    local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
+    assert(fs.write(box.root .. "/mode_refusal", "x"))
+
+    -- Set refuse as the lead
+    local out, code = dev(box, { "board", "limits", "--mode", "refuse" }, LEAD)
+
+    -- Expect a failure that names columns.edit
+    testing.eq(code, 1, out)
+    testing.ok(out:find("which holds columns.edit.", 1, true), out)
+end)
+
+testing.test("limits --mode warn says it needs boards.configure on a 403", function()
+    -- Open a board whose server refuses the mode
+    local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
+    assert(fs.write(box.root .. "/mode_refusal", "x"))
+
+    -- Set warn as the lead
+    local out, code = dev(box, { "board", "limits", "--mode", "warn" }, LEAD)
+
+    -- Expect a failure that names the admin permission
+    testing.eq(code, 1, out)
+    testing.ok(out:find("Setting the mode to warn needs an admin token", 1, true), out)
+    testing.ok(out:find("boards.configure", 1, true), out)
+end)
+
+testing.test("limits --mode refuses a bad value, a board name and --set beside it", function()
+    local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
+
+    -- Expect a usage error for a value other than refuse or warn
+    local out, code = dev(box, { "board", "limits", "--mode", "strict" }, LEAD)
+    testing.eq(code, 2, out)
+    testing.ok(out:find("The --mode flag takes refuse or warn.", 1, true), out)
+
+    -- Expect a usage error for a board name beside it
+    out, code = dev(box, { "board", "limits", "other", "--mode", "refuse" }, LEAD)
+    testing.eq(code, 2, out)
+    testing.ok(out:find("The --mode flag changes only this project's board.", 1, true), out)
+
+    -- Expect a usage error for --set beside it
+    out, code = dev(box, { "board", "limits", "--set", "6", "--mode", "refuse" }, LEAD)
+    testing.eq(code, 2, out)
+    testing.ok(out:find("do not combine", 1, true), out)
+    testing.eq(requests(box):find("PUT /", 1, true), nil)
+end)
+
+testing.test("limits --mode under a non-lead name is refused before any request", function()
+    -- Set the mode as an implementer
+    local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
+    local out, code = dev(box, { "board", "limits", "--mode", "refuse" }, NEW)
+
+    -- Expect a refusal and no request
+    testing.eq(code, 1, out)
+    testing.ok(out:find("Only the lead sets a limit mode.", 1, true), out)
+    testing.eq(requests(box), "")
+end)
+
+testing.test("limits --mode refuses a local board with a sentence", function()
+    -- Open a local board
+    local box = sandbox({ project = LOCAL, detail = detail({}), export = export({}) })
+
+    -- Set the mode as the lead
+    local out, code = dev(box, { "board", "limits", "--mode", "refuse" }, LEAD)
+
+    -- Expect a refusal that says a local board has no mode
+    testing.eq(code, 1, out)
+    testing.ok(out:find("A local board has no limit mode to set.", 1, true), out)
+end)
+
 testing.test("limits exits 1 with no limit group when the board has none", function()
     -- Open a board with an empty group list
     local box = sandbox({
@@ -846,7 +957,7 @@ testing.test("limits exits 1 with no limit group when the board has none", funct
 
     -- Expect a failure that says the board has no group
     testing.eq(code, 1, out)
-    testing.eq(out, "The board has no limit group.\n")
+    testing.eq(out, "mode: warn\nThe board has no limit group.\n")
 end)
 
 testing.test("limits names a column limit with no group and still exits 1", function()
@@ -865,6 +976,7 @@ testing.test("limits names a column limit with no group and still exits 1", func
     testing.eq(
         out,
         table.concat({
+            "mode: warn",
             NAME.READY .. ": 5 count",
             "The board has no limit group.",
             "",
@@ -886,5 +998,5 @@ testing.test("limits names another board and reads its limits", function()
 
     -- Expect its group line
     testing.eq(code, 0, out)
-    testing.eq(out, `{NAME.PROGRESS}, {NAME.REVIEW}: 4 (2 in flight)\n`)
+    testing.eq(out, `mode: warn\n{NAME.PROGRESS}, {NAME.REVIEW}: 4 (2 in flight)\n`)
 end)

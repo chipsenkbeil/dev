@@ -626,6 +626,14 @@ function Backend:limit_groups()
     return false
 end
 
+function Backend:limit_mode()
+    return board.LimitMode.REFUSE
+end
+
+function Backend:set_limit_mode()
+    return nil, "A local board has no limit mode to set."
+end
+
 function Backend:set_limit_group()
     return nil, "A local board has no limit group to set."
 end

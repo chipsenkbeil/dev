@@ -510,10 +510,19 @@ What it lays out:
   posts `{"column_ids":[In Progress, Review ids],"limit":4}` to
   `/api/boards/{id}/limit-groups`.
   - It prints `created limit group In Progress and Review at 4`.
-  - A board that has any group is left alone and says nothing.
+  - A board that has any group keeps it and says nothing about the group.
   - A local board gets none and stays uncapped.
   - A 403 is shown with the `--admin` hint like the other changes.
   - `dev board limits` shows the result.
+- limit mode: whenever the board has limit groups (found or just made) and its
+  `GET /api/boards/{id}` `limit_mode` is `warn` or missing, `init` sends
+  `PUT /api/boards/{id}/limit-mode` with `{"limit_mode":"refuse"}`, to make
+  Pomb refuse a move over a limit for every client, not only for dev.
+  - It prints `set limit mode to refuse`.
+  - A board already on `refuse` gets no request and no line.
+  - A 403 is only a notice, `Left the limit mode as it is`, and `init` keeps
+    its exit code. A lead sets the mode later with `dev board limits --mode`.
+  - A local board has no mode.
 - labels: `needs:planner`, `needs:lead` and `needs:human` are plain strings on
   a card, and Pomb makes them when a card first carries one. `init` also
   highlights them in the board's label settings, `needs:human` in `#b8461f`,
@@ -2183,6 +2192,9 @@ booleans.
 `dev board limits [BOARD]` lists the limits of the board named BOARD, else of
 this project's board, from a fresh `GET /api/boards/{id}`.
 
+- On a Pomb board the first line is `mode: refuse` or `mode: warn`, from the
+  `limit_mode` of the board GET. A board with no `limit_mode` reads as `warn`.
+  A local board prints no mode line.
 - It prints one line per column limit as `COLUMN: N UNIT`, where UNIT is
   `count` or `hours` from the column's `limit_unit`.
 - It then prints one line per limit group as `COLUMN, COLUMN: N (C in flight)`,
@@ -2219,6 +2231,23 @@ Progress and Review columns on this project's board.
 - A local board has no limit group and is exit 1 with a sentence.
 - On success it prints `Set the limit of In Progress and Review to N.`
   with the board's own column names.
+
+`dev board limits --mode refuse|warn` sets the limit mode of this project's
+board. With `refuse` Pomb refuses a move over a limit, and with `warn` it lets
+the move through and reports a warning.
+
+- Any other value is exit 2, and so is a board name beside `--mode` or the
+  `--set` flag beside it.
+- It sends `PUT /api/boards/{id}/limit-mode` with `{"limit_mode":MODE}`.
+- Pomb needs `columns.edit` to set `refuse`, which a lead token holds, so
+  `--mode` needs a lead name for `DEV_AGENT` and the `lead_token` setting of
+  `[board.pomb]`. Any other name is refused as exit 1 before a request goes
+  out. A 403 for `refuse` prints the sentence that names the lead token and is
+  exit 1.
+- Setting `warn` also needs `boards.configure`, which only an admin token holds.
+  A 403 for `warn` prints a sentence that says so and is exit 1.
+- A local board has no limit mode and is exit 1 with a sentence.
+- On success it prints `Set the limit mode to MODE.`
 
 ### add
 
@@ -5233,7 +5262,7 @@ The name and the config:
 7. Enable and disable colours.
 8. Make white the default, so a run that stops early can be repeated and
    still know the old default.
-9. Create the limit group.
+9. Create the limit group and set the limit mode to refuse.
 10. Report each card that wears a disabled colour.
 
 Details by step:
@@ -5249,6 +5278,8 @@ Details by step:
 - limit group: posts the In Progress and Review column ids with a limit
   of 4 to `/api/boards/{id}/limit-groups`, only when the board has no group. A
   local board gets none.
+- limit mode: `PUT /api/boards/{id}/limit-mode` with `refuse`, unless the board
+  GET already says `refuse`. A 403 prints a notice and keeps the exit code.
 - checks field: `GET /api/boards/{id}/fields` lists the keys, and
   `POST /api/boards/{id}/fields` sends `runner.checks` with the label
   `Checks`, the kind `table` and `required` true. Its columns are `run` (text,
@@ -5299,6 +5330,7 @@ Each change prints one line:
 - `created agent roles` with the names the reply lists, or
   `agent roles unchanged` (not counted as a change)
 - `created limit group In Progress and Review at 4`
+- `set limit mode to refuse`
 
 The last line is `Board X already follows the standard. Nothing changed.`
 or `board X: N changes`. A failure prints `<message>` with exit 1 after the

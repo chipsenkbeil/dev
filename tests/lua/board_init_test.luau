@@ -103,6 +103,7 @@ local function fake_layout(opts)
         card_fields = opts.card_fields or every_card_field(),
         roles = opts.roles == nil and {} or opts.roles,
         groups = opts.groups or {},
+        mode = opts.mode or "refuse",
         seats = opts.seats or {},
         highlights = copy(opts.highlights or init.HIGHLIGHTS),
         writes = {},
@@ -269,6 +270,14 @@ local function fake_layout(opts)
     end
     function layout:limit_groups()
         return copy(state.groups)
+    end
+    function layout:limit_mode()
+        return state.mode
+    end
+    function layout:set_limit_mode(mode)
+        write("set_limit_mode", mode)
+        state.mode = mode
+        return true
     end
     function layout:add_limit_group(names, limit)
         write("add_limit_group", table.concat(names, ","), limit)
@@ -824,12 +833,17 @@ local function column_json(name)
         stage and "true" or "false"
     )
 end
-local function detail()
+local function detail(mode)
     local parts = {}
     for _, name in ipairs(STANDARD) do
         parts[#parts + 1] = column_json(name)
     end
-    return DETAIL .. table.concat(parts, ",") .. "]," .. GROUPS .. "}"
+    return DETAIL
+        .. table.concat(parts, ",")
+        .. "],"
+        .. GROUPS
+        .. (mode == "unset" and "" or ',"limit_mode":"' .. (mode or "refuse") .. '"')
+        .. "}"
 end
 
 local function colors_json()
@@ -2721,6 +2735,78 @@ testing.test("agent-roles-granted-reaches-limits: a refused post is never sent",
     -- Check no roles post went out and the limit group still did
     testing.eq(roles_posts(root), nil, calls_of(root))
     testing.eq(limit_posts(root), 1)
+end)
+
+local function mode_puts(root)
+    local count = 0
+    for line in calls_of(root):gmatch("[^\n]+") do
+        count = count
+            + (line:find("/limit-mode", 1, true) and line:find("-X PUT", 1, true) and 1 or 0)
+    end
+    return count
+end
+
+testing.test("init sets the limit mode to refuse on a board whose mode is unset or warn", function()
+    for _, mode in ipairs({ "unset", "warn" }) do
+        -- Serve a board in the mode and run init
+        local root, home, tmp = sandbox()
+        assert(fs.write(root .. "/detail.json", detail(mode)))
+        local out, code = dev(root, home, tmp, { "board", "init" })
+        testing.eq(code, 0, out)
+
+        -- Check one put carries refuse and the report says so
+        testing.eq(mode_puts(root), 1, calls_of(root))
+        testing.ok(
+            calls_of(root):find(
+                '--data-raw {"limit_mode":"refuse"} '
+                    .. "https://pomb.example/api/boards/board-1/limit-mode",
+                1,
+                true
+            ),
+            calls_of(root)
+        )
+        testing.ok(out:find("set limit mode to refuse\n", 1, true), out)
+        testing.ok(out:find("board demo: 1 change\n", 1, true), out)
+    end
+end)
+
+testing.test("init sends no limit mode put to a board already on refuse", function()
+    -- Run init on a board that holds refuse
+    local root, home, tmp = sandbox()
+    local out, code = dev(root, home, tmp, { "board", "init" })
+
+    -- Check no put went out and the report says nothing about the mode
+    testing.eq(code, 0, out)
+    testing.eq(mode_puts(root), 0, calls_of(root))
+    testing.eq(out:find("limit mode", 1, true), nil)
+end)
+
+testing.test("init prints a notice and keeps its exit code when the mode put is refused", function()
+    -- Refuse the mode put with 403 on a board in warn
+    local layout = fake_layout({ columns = template_columns(), mode = "warn" })
+    function layout:set_limit_mode()
+        return nil, "Board refused: Pomb answered 403: permission_denied."
+    end
+
+    -- Run init and check it ends without a failure and warns once
+    local changes, message, _, warnings, reason, warned = run(layout)
+    testing.eq(message, nil)
+    testing.eq(reason, nil)
+    testing.ok(changes > 0)
+    local text = table.concat(warnings, "\n")
+    testing.ok(text:find("Left the limit mode as it is", 1, true), text)
+    testing.eq(warned, { init.Reason.NEEDS_ADMIN })
+end)
+
+testing.test("init sets the limit mode of a layout after it made the group", function()
+    -- Run init on a layout with no group and a mode of warn
+    local layout = fake_layout({ columns = template_columns(), mode = "warn" })
+    local _, message, lines = run(layout)
+
+    -- Check the mode was set once and the report names it
+    testing.eq(message, nil)
+    testing.eq(layout.state.mode, "refuse")
+    testing.ok(table.concat(lines, "\n"):find("set limit mode to refuse", 1, true))
 end)
 
 testing.test("init leaves a board that has a limit group alone and says nothing", function()
