@@ -243,6 +243,8 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   before they act, and the usage and failure results they return.
 - `@dev/board/runner`: a runner's size limit and refusals, the full-column
   result and the claim a `take` makes.
+- `@dev/board/audit`: the `board audit` subcommand, which lists the cards
+  labelled `decided-by-agent`.
 - `@dev/board/wait`, `@dev/board/ship`, `@dev/board/stale`,
   `@dev/board/runcard`, `@dev/board/setup`: the `board wait`, `ship`, `stale`
   and `run` subcommands and the board setup helpers, split out of

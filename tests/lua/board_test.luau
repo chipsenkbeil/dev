@@ -7612,6 +7612,33 @@ local function aged(columns, days, labels)
     return cards, times
 end
 
+testing.test("audit lists the cards labelled decided-by-agent and no other", function()
+    -- Label two of three cards
+    local cards, times = aged(
+        { support.COLUMN_NAME.READY, support.COLUMN_NAME.DONE, support.COLUMN_NAME.READY },
+        { 1, 2, 3 },
+        { { "decided-by-agent" }, {}, { "decided-by-agent", "other" } }
+    )
+    cards[3].size = "2 Pomodori"
+
+    -- List the agent-decided cards
+    local result = cmd_board.run("audit", {}, fake(cards, times), NOW)
+
+    -- Expect only the labelled cards, in board order
+    testing.eq(
+        result.output,
+        "00000001  Ready  unsized     Card 1\n00000003  Ready  2 Pomodori  Card 3"
+    )
+end)
+
+testing.test("audit says so when no card is labelled decided-by-agent", function()
+    local cards, times = aged({ support.COLUMN_NAME.READY }, { 1 })
+    testing.eq(
+        cmd_board.run("audit", {}, fake(cards, times), NOW).output,
+        "No agent-decided cards."
+    )
+end)
+
 testing.test("stale counts whole days, so 6 days is fresh and 7 is stale", function()
     -- Age three Ready cards to 6, 7 and 30 days
     local cards, times = aged(

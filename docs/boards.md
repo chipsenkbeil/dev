@@ -2677,6 +2677,13 @@ ordinary token (Pomb asks only `tasks.edit` of it).
 - A card whose old column is gone comes back to the board's first column.
 - Listing the bin and emptying it are not commands.
 
+### audit
+
+`dev board audit` takes no flags and lists every card carrying the
+`decided-by-agent` label, in any column, in board order. Each line holds the id
+prefix, column, size and name, aligned. It prints `No agent-decided cards.` when
+no card carries the label. It only reads the board.
+
 ### stale
 
 `dev board stale` takes `--days N`, `--icebox-days N`, `--lead-hours N` and

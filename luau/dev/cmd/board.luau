@@ -5167,6 +5167,10 @@ function commands.stale(backend, opts, _, now)
     return stale.stale(backend, opts, now)
 end
 
+function commands.audit(backend)
+    return require("@dev/board/audit").audit(backend)
+end
+
 function commands.lint(backend, opts, args)
     local strict = opts.strict == true
     local open_only = opts.open == true and not args.card

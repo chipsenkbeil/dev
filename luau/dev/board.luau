@@ -678,6 +678,9 @@ M.NEEDS_LEAD = "needs:lead"
 ---The label of a card whose plan a planner must check, which escalates to `needs:lead`.
 M.NEEDS_PLANNER = "needs:planner"
 
+---The label of a card an agent decided in place of a `needs:human` question, which `audit` lists.
+M.DECIDED_BY_AGENT = "decided-by-agent"
+
 ---The Blocked escalation label that each `--for` word of `next` and `wait` matches.
 M.BLOCKED_LABELS = { planner = M.NEEDS_PLANNER, lead = M.NEEDS_LEAD }
 
