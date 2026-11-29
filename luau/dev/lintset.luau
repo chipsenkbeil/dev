@@ -30,6 +30,8 @@ export type Ctx = {
 }
 
 local M = {}
+local COMMENT_COLUMNS = 100
+M.COMMENT_COLUMNS = COMMENT_COLUMNS
 
 local PROSE_RUN = 3
 local FAIL_RUN = 7
@@ -37,7 +39,6 @@ local STANZA_MIN = 3
 local CHECK_SPACING = "comment spacing"
 local CHECK_RUNS = "comment runs"
 local CHECK_WIDTH = "comment width"
-local COMMENT_COLUMNS = 100
 local CHECK_STANZAS = "stanza headers"
 local Kind = {
     NONE = "none",

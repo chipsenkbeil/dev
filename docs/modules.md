@@ -616,9 +616,9 @@ fails when a listed module or function goes away.
 - `@dev/help`: `bad_argument`, `overview_text`, `page`, `topic_text`,
   `usage_error`.
 - `@dev/json`: `decode`, `encode`.
-- `@dev/lintset`: `analyze_findings`, `dev_alias`, `fix_comment_periods`,
-  `fix_periods`, `new`, `periods`, `runs`, `spacing`, `split_lua`, `unheaded`,
-  `width`, `with_files`.
+- `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `dev_alias`,
+  `fix_comment_periods`, `fix_periods`, `new`, `periods`, `runs`, `spacing`,
+  `split_lua`, `unheaded`, `width`, `with_files`.
 - `@dev/os`: `capture`, `capture_input`, `capture_timed`, `command`, `exec`,
   `getenv`, `getpid`, `getuid`, `isatty`, `name`, `nap`, `on_exit`, `quote`,
   `run`, `which`.

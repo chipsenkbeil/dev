@@ -39,7 +39,11 @@ return dev_command({
         end
 
         local function comment_width(file, text)
-            report(file, lintset.width(text), "comment wider than 100 columns, wrap it")
+            report(
+                file,
+                lintset.width(text),
+                `comment wider than {lintset.COMMENT_COLUMNS} columns, wrap it`
+            )
         end
 
         local function missing(tool, package)

@@ -19,9 +19,14 @@ local PROBE = table.concat({
     '                missing[#missing + 1] = entry.module .. " does not load"',
     "            else",
     "                for _, name in ipairs(entry.functions) do",
-    '                    local want = if name:match("^%%u") then "table" else "function"',
-    "                    if type(module[name]) ~= want then",
-    '                        missing[#missing + 1] = entry.module .. "." .. name .. " is not a " .. want',
+    '                    local constant = name:match("^%%u") ~= nil',
+    "                    local value = module[name]",
+    '                    local isfn = type(value) == "function"',
+    "                    local good = if constant then value ~= nil and not isfn else isfn",
+    "                    if not good then",
+    '                        local expect = if constant then "a value" else "a function"',
+    '                        local where = entry.module .. "." .. name',
+    '                        missing[#missing + 1] = where .. " is " .. type(value) .. ", not " .. expect',
     "                    end",
     "                end",
     "            end",
@@ -112,6 +117,50 @@ testing.test("every module the modules topic lists loads from a project command"
     testing.eq(code, 0)
     testing.eq(out, "checked " .. #items .. " modules\n")
 end)
+
+testing.test("the modules probe names a missing constant and a missing function", function()
+    local items = {
+        {
+            module = "@dev/lintset",
+            functions = { "COMMENT_COLUMNS", "width", "MISSING_CONSTANT", "absent_function" },
+        },
+    }
+    local root = support.sandbox({
+        [".dev/commands/contract.luau"] = string.format(PROBE, literal(items)),
+    }, {})
+    local out, code = support.dev(root, { "contract" })
+    fs.remove(root, { recursive = true })
+    testing.eq(code, 0)
+    testing.eq(
+        out,
+        "@dev/lintset.MISSING_CONSTANT is nil, not a value\n"
+            .. "@dev/lintset.absent_function is nil, not a function\n"
+            .. "checked 1 modules\n"
+    )
+end)
+
+testing.test(
+    "the modules probe names a function under a constant and a number under a function",
+    function()
+        local items = {
+            { module = "@lib/fixture", functions = { "UPPER", "lower" } },
+        }
+        local root = support.sandbox({
+            [".dev/commands/contract.luau"] = string.format(PROBE, literal(items)),
+            [".dev/lib/fixture.luau"] = "return { UPPER = function() end, lower = 3 }\n",
+            [".luaurc"] = '{"aliases":{"lib":"./.dev/lib"}}\n',
+        }, {})
+        local out, code = support.dev(root, { "contract" })
+        fs.remove(root, { recursive = true })
+        testing.eq(code, 0)
+        testing.eq(
+            out,
+            "@lib/fixture.UPPER is function, not a value\n"
+                .. "@lib/fixture.lower is number, not a function\n"
+                .. "checked 1 modules\n"
+        )
+    end
+)
 
 testing.test("the modules topic names every other module as internal", function()
     local text = section()
