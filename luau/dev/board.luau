@@ -1372,7 +1372,8 @@ function M.outcome_warning(outcome)
     return nil
 end
 
----Collect every warning that applies to one outcome text: the prose warnings, then the after-the-land one.
+---Collect every warning that applies to one outcome text: the prose warnings, then the
+---after-the-land one.
 ---@param outcome string? the outcome text
 ---@return string[] warnings one line each, empty when the text is clean
 function M.text_warnings(outcome)

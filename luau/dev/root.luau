@@ -191,7 +191,8 @@ local function read_manifest(fd, manifest)
     return text
 end
 
----Copy a manifest and the pins file beside it into one private root-owned folder after checking them.
+---Copy a manifest and the pins file beside it into one private root-owned folder after checking
+---them.
 ---
 ---The folder is made with mode 0700, so no one else can write beside the copy. The caller removes
 ---the folder, which is the parent of the returned path.

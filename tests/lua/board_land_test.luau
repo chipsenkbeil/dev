@@ -5384,7 +5384,8 @@ if has_jj then
     testing.test(
         "a rerun of land finishes a card whose pushed copy sits on a newer trunk",
         function()
-            -- Verify a card and push a rebased copy of its change, leaving the old copy in the workspace
+            -- Verify a card and push a rebased copy of its change, leaving the old copy in the
+            -- workspace
             local project = jj_project()
             local id = verified_card(project)
             local old = head(project.root)

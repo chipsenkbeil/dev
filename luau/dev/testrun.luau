@@ -35,7 +35,8 @@ function M.execute(from, only)
     return failed
 end
 
----Run the cases a file run with `dev -l` registered and did not already run, after the file has finished.
+---Run the cases a file run with `dev -l` registered and did not already run, after the file has
+---finished.
 ---@return integer? code 1 when a case failed, 0 when all passed, nil when no case was left to run
 function M.finish()
     local pending = false

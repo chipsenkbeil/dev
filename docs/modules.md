@@ -618,7 +618,7 @@ fails when a listed module or function goes away.
 - `@dev/json`: `decode`, `encode`.
 - `@dev/lintset`: `analyze_findings`, `dev_alias`, `fix_comment_periods`,
   `fix_periods`, `new`, `periods`, `runs`, `spacing`, `split_lua`, `unheaded`,
-  `with_files`.
+  `width`, `with_files`.
 - `@dev/os`: `capture`, `capture_input`, `capture_timed`, `command`, `exec`,
   `getenv`, `getpid`, `getuid`, `isatty`, `name`, `nap`, `on_exit`, `quote`,
   `run`, `which`.

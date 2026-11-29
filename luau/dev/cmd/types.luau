@@ -197,6 +197,7 @@ local function dev_comment_checks(ctx, files)
     for _, file in ipairs(files) do
         lint:comment_spacing(file, "--")
         lint:comment_runs(file, "--")
+        lint:comment_width(file)
     end
     return lint:finish()
 end
@@ -506,7 +507,8 @@ end
 
 ---Make the run function of a project-type command's spec.
 ---
----Every word the command does not declare, flags included, and the words after `--` reach the last step in the order typed.
+---Every word the command does not declare, flags included, and the words after `--` reach the
+---last step in the order typed.
 ---@param command_name dev.cmd.types.Command the command
 ---@return fun(opts: table, args: { rest: string[]? }, ctx: dev.Ctx): integer run the spec's run
 function M.runner(command_name)

@@ -427,7 +427,8 @@ local function rechecked_kinds(comments: { { body: string } }, same: (commit: st
     return met, refused
 end
 
----List the review kinds that lack a clean or minor recheck at the commit or an identical earlier one.
+---List the review kinds that lack a clean or minor recheck at the commit or an identical earlier
+---one.
 ---
 ---A kind whose recheck command an earlier problem line already names adds no line.
 ---@param comments the card's comments, oldest first
@@ -1984,7 +1985,8 @@ function M.holds(root, commit, rev)
     return out ~= nil and out:match("^%x+\n") ~= nil
 end
 
----Say whether a revision holds a revert of a landed commit, found by the line `This reverts commit`.
+---Say whether a revision holds a revert of a landed commit, found by the line `This reverts
+---commit`.
 ---@param root string the project root
 ---@param landed string the landed commit, full or shortened
 ---@param rev string the jj revset naming one revision, or in git a revision

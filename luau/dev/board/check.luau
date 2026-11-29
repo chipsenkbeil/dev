@@ -1184,8 +1184,8 @@ end
 
 ---Run the rows of a plan as one ci run and read each row's result from its job.
 ---
----With `attach` the run is the named one, and the wait is `ci ps RUN --watch`, which returns at once
----for a run that has ended.
+---With `attach` the run is the named one, and the wait is `ci ps RUN --watch`, which returns at
+---once for a run that has ended.
 ---@param opts dev.board.check.run_group.Opts the plan and where it runs
 ---@return dev.board.check.Row[] rows one per plan row, in the plan's order, all with the one run id
 function M.run_group(opts)

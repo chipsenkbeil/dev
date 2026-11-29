@@ -1373,7 +1373,8 @@ end
 ---@field advance (fun(route: support.Route): boolean)? picks the routes whose request moves on to the next step
 ---@field steps support.PombPlan[]? one plan per request that advances, the last one for every request after
 
----Make a fake server answer Pomb's routes from the control files in `root`, as the old fake curl did.
+---Make a fake server answer Pomb's routes from the control files in `root`, as the old fake curl
+---did.
 ---
 ---Run it before each command, since the files change between commands. A call that answers
 ---differently the second time (an upload, a subtask creation, a plan with `steps`) is answered by

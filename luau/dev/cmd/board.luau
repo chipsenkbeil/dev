@@ -5257,7 +5257,8 @@ function commands.lint(backend, opts, args)
     }
 end
 
----Read the card that a take with `--on` starts on, refusing one that is not in flight or has no workspace.
+---Read the card that a take with `--on` starts on, refusing one that is not in flight or has no
+---workspace.
 ---@param backend dev.board.Backend the board
 ---@param card dev.board.Card the card being taken
 ---@param word string the card word that `--on` names

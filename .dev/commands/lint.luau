@@ -36,6 +36,10 @@ return dev_command({
             end
         end
 
+        local function comment_width(file, text)
+            report(file, lintset.width(text), "comment wider than 100 columns, wrap it")
+        end
+
         local function missing(tool, package)
             dev_command.note(
                 "Tool "
@@ -166,6 +170,7 @@ return dev_command({
                             .. " consecutive comment lines, restructure the code or shrink the comment"
                     )
                 end
+                comment_width(file, text)
             end
         end
 

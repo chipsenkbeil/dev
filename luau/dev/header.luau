@@ -204,7 +204,8 @@ end
 ---    # group: TEXT
 ---    # see_also: NAME [NAME...]
 ---    # hidden
----    # flag: NAME [short=S] [kind=K] [choices=a,b] [repeatable] [required] [hidden] [default=V] -- HELP
+---    # flag: NAME [short=S] [kind=K] [choices=a,b] [repeatable] [required] [hidden]
+---        [default=V] -- HELP
 ---    # arg: NAME [required] [list] -- HELP
 ---    # remote: false
 ---    # requires: WORD...

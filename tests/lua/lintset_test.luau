@@ -262,6 +262,38 @@ testing.test("runs flags three comment lines and passes lists and doc comments",
     )
 end)
 
+testing.test("width passes a 100 column comment and flags a 101 column one", function()
+    local at = "---" .. ("a"):rep(97)
+    local over = "---" .. ("a"):rep(98)
+    testing.eq(
+        lintset.width(table.concat({ at, over, "-- " .. ("a"):rep(98), "" }, "\n")),
+        { 2, 3 }
+    )
+end)
+
+testing.test("width counts the indent of a comment", function()
+    local line = "    -- " .. ("a"):rep(93)
+    testing.eq(lintset.width(line .. "\n"), {})
+    testing.eq(lintset.width(line .. "a\n"), { 1 })
+end)
+
+testing.test("width skips a long annotation and code", function()
+    local long = ("a"):rep(120)
+    local lines = {
+        "---@param x " .. long,
+        "local x = '" .. long .. "'",
+        "local y = 1 -- " .. long,
+        "",
+    }
+    testing.eq(lintset.width(table.concat(lines, "\n")), {})
+end)
+
+testing.test("width counts characters, so a multibyte comment at 100 columns passes", function()
+    local line = "-- " .. ("↑"):rep(97)
+    testing.eq(lintset.width(line .. "\n"), {})
+    testing.eq(lintset.width(line .. "↑\n"), { 1 })
+end)
+
 testing.test("runs skips a heredoc body and counts real hash comments around it", function()
     testing.eq(
         lintset.runs(table.concat({ "cat <<EOF", "# a", "# b", "# c", "EOF", "" }, "\n"), "#"),
@@ -530,7 +562,17 @@ testing.test("an unreadable file fails the comment checks instead of reading as 
     local lint = lint_for(root)
     lint:comment_spacing("gone.lua", "--")
     lint:comment_runs("gone.lua", "--")
-    testing.eq(lint.failed, { "comment spacing", "comment runs" })
+    lint:comment_width("gone.lua")
+    testing.eq(lint.failed, { "comment spacing", "comment runs", "comment width" })
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("comment_width fails a file that holds a comment wider than 100 columns", function()
+    local root = support.tempdir()
+    fs.write(fs.join(root, "wide.lua"), "-- " .. ("a"):rep(98) .. "\n")
+    local lint = lint_for(root)
+    lint:comment_width("wide.lua")
+    testing.eq(lint.failed, { "comment width" })
     fs.remove(root, { recursive = true })
 end)
 

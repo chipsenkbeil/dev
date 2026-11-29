@@ -36,6 +36,8 @@ local FAIL_RUN = 7
 local STANZA_MIN = 3
 local CHECK_SPACING = "comment spacing"
 local CHECK_RUNS = "comment runs"
+local CHECK_WIDTH = "comment width"
+local COMMENT_COLUMNS = 100
 local CHECK_STANZAS = "stanza headers"
 local Kind = {
     NONE = "none",
@@ -327,6 +329,24 @@ function M.runs(text: string, marker: Marker): { Run }
         end
     end
     flush()
+    return found
+end
+
+---Find the full-line `--` and `---` comments wider than 100 columns, indent included.
+---
+---A `---@` annotation never takes a continuation line, so it may run past the limit.
+---@param text the file's text
+---@return the line numbers, in order
+function M.width(text: string): { number }
+    local found: { number } = {}
+    for number, line in ipairs(lines_of(text)) do
+        local body = trim_left(line)
+        if starts(body, "--") and not starts(body, "---@") then
+            if (utf8.len(line) or #line) > COMMENT_COLUMNS then
+                found[#found + 1] = number
+            end
+        end
+    end
     return found
 end
 
@@ -769,7 +789,8 @@ function Lint:files(globs: { string }, opts: { hidden: boolean? }?): { string }
     return files_jj(self, query) or files_git(self, query) or files_rg(self, query)
 end
 
----Split Lua files by extension, so selene and the Lua rules get `.lua` and luau-analyze gets `.luau`.
+---Split Lua files by extension, so selene and the Lua rules get `.lua` and luau-analyze gets
+---`.luau`.
 ---@param files paths of `.lua` and `.luau` files
 ---@return the `.lua` files, in order
 ---@return the `.luau` files, in order
@@ -988,6 +1009,21 @@ function Lint:comment_runs(file: string, marker: Marker)
         else
             dev_command.note(message)
         end
+    end
+end
+
+---Fail on each full-line comment wider than 100 columns, except a `---@` annotation.
+---@param file the path relative to the root
+function Lint:comment_width(file: string)
+    local text = read_or_fail(self, CHECK_WIDTH, file)
+    if not text then
+        return
+    end
+    for _, number in ipairs(M.width(text)) do
+        self:fail(
+            CHECK_WIDTH,
+            `{file}:{number}: comment wider than {COMMENT_COLUMNS} columns, wrap it`
+        )
     end
 end
 
