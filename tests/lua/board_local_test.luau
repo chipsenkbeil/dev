@@ -585,6 +585,10 @@ testing.test("answer posts the quote and frees a local needs:human card", functi
     )
     testing.ok(not out:find("needs:human", 1, true), out)
 
+    -- Expect notes to show the recorded choice and quote on a local board too
+    out = dev(root, home, { "board", "notes", a })
+    testing.ok(out:find("choice 2, quote: go ahead", 1, true), out)
+
     -- Refuse a second answer
     out, code = dev(root, home, { "board", "answer", a, "--choice", "2", "--quote", "again" })
     testing.eq(code, 1, out)

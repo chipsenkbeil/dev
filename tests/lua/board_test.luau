@@ -3386,6 +3386,56 @@ testing.test("show lists an open ask's choices and marks the recommended one", f
     testing.ok(not result.output:find("1. yes", 1, true), result.output)
 end)
 
+testing.test(
+    "notes prints an answered question's choice and quote and an open one's not",
+    function()
+        -- Give a card an answered question and an open one
+        local backend = fake(sample())
+        local choices = {
+            { label = "left", column = support.COLUMN_NAME.READY },
+            { label = "right", column = support.COLUMN_NAME.BACKLOG },
+        }
+        backend.listed = {
+            {
+                id = COMMENT_1,
+                who = "worker",
+                at = "2026-10-27T09:30:12Z",
+                body = "Which way?",
+                kind = "question",
+                question = {
+                    text = "Which way?",
+                    choices = choices,
+                    answer = { choice = 2, quote = "go right" },
+                },
+            },
+            {
+                id = COMMENT_2,
+                who = "worker",
+                at = "2026-10-27T10:00:00Z",
+                body = "And now?",
+                kind = "question",
+                question = { text = "And now?", choices = choices },
+            },
+        }
+
+        -- Expect notes to show the answer under the first question and nothing under the open one
+        local lines = {}
+        for line in cmd_board.run("notes", { "cccccccc" }, backend).output:gmatch("[^\n]+") do
+            lines[#lines + 1] = line:match("^%s*(.-)$")
+        end
+        testing.eq(#lines, 4)
+        testing.ok(lines[1]:find("Which way?", 1, true), lines[1])
+        testing.eq(lines[2], "answered: 2. right (" .. support.COLUMN_NAME.BACKLOG .. ")")
+        testing.eq(lines[3], "quote: go right")
+        testing.ok(lines[4]:find("And now?", 1, true), lines[4])
+
+        -- Expect show to keep the open question's menu and show the answer too
+        local shown = cmd_board.run("show", { "cccccccc" }, backend).output
+        testing.ok(shown:find("quote: go right", 1, true), shown)
+        testing.ok(shown:find("1. left (" .. support.COLUMN_NAME.READY .. ")", 1, true), shown)
+    end
+)
+
 testing.test("note --edit and --delete resolve the comment by prefix", function()
     local backend = with_comments()
     local result =
@@ -12526,7 +12576,33 @@ testing.test("show on Pomb names each open choice's column and marks the recomme
         )
     )
     out = dev(root, home, { "board", "show", "11111111-a" })
-    testing.ok(not out:find("Ship it", 1, true), out)
+    testing.ok(not out:find("[recommended]", 1, true), out)
+    testing.ok(not out:find("2. Park it", 1, true), out)
+end)
+
+testing.test("notes on Pomb prints the answered choice and the owner's quote", function()
+    -- Seed a question the owner answered with choice 1 and a quote
+    local root, home = owner_card_sandbox()
+    assert(
+        fs.write(
+            root .. "/comments.json",
+            QUESTION_COMMENT:format(
+                '{"choice":1,"quote":"ship it now","answered_by":"o","answered_at":"x"}'
+            )
+        )
+    )
+
+    -- Expect notes to name the choice with its column and print the quote
+    local out, code = dev(root, home, { "board", "notes", "11111111-a" })
+    testing.eq(code, 0, out)
+    testing.ok(out:find("answered: 1. Ship it (" .. support.COLUMN_NAME.READY .. ")", 1, true), out)
+    testing.ok(out:find("quote: ship it now", 1, true), out)
+
+    -- Expect an open question to print no answer lines
+    assert(fs.write(root .. "/comments.json", QUESTION_COMMENT:format("null")))
+    out = dev(root, home, { "board", "notes", "11111111-a" })
+    testing.ok(not out:find("answered:", 1, true), out)
+    testing.ok(not out:find("quote:", 1, true), out)
 end)
 
 testing.test(

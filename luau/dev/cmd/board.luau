@@ -1083,6 +1083,31 @@ local function named_rows(lines, body, checks)
     return named
 end
 
+---List what the owner chose and quoted under an answered question.
+---Each line is returned only when the answer names it.
+local function answer_lines(question: {
+    answer: any,
+    choices: { { label: string, column: string? } }?,
+}): { string }
+    local answer = question.answer
+    if type(answer) ~= "table" then
+        return {}
+    end
+    local lines = {}
+    local index = tonumber(answer.choice)
+    local choice = index and question.choices and question.choices[index]
+    if choice then
+        local suffix = if choice.column then ` ({choice.column})` else ""
+        lines[1] = `answered: {index}. {choice.label}{suffix}`
+    elseif index then
+        lines[1] = `answered: {index}`
+    end
+    if type(answer.quote) == "string" and answer.quote ~= "" then
+        lines[#lines + 1] = "quote: " .. answer.quote
+    end
+    return lines
+end
+
 ---Format the comments as aligned table rows, one per comment.
 ---@param list dev.board.Comment[]
 ---@param opts? { whole?: boolean, checks?: string[] } `whole` prints every line of each body, not only the first, and `checks` names each row of a matching `dev-check:` record
@@ -1119,6 +1144,11 @@ local function comment_lines(list, opts)
                         .. (choice.column and " (" .. choice.column .. ")" or "")
                         .. (question.recommended == index and " [recommended]" or "")
                 end
+            end
+        end
+        if comment.question and comment.question.answer then
+            for _, line in ipairs(answer_lines(comment.question)) do
+                rests[i][#rests[i] + 1] = line
             end
         end
     end
