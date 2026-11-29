@@ -293,6 +293,9 @@ function Registry:spec(row)
     if not row.script then
         return nil, "the row has no file"
     end
+    if row.broken then
+        return nil, row.broken
+    end
     local path = row.script
     local cached = self.specs[path]
     if cached ~= nil then
@@ -463,12 +466,12 @@ function Registry:__first_group(rel, folders)
     return group, all_hidden
 end
 
-local function lower_script(self, source, rel)
+local function lower_script(self, source, rel, layers)
     local up = rel:match("^(.*)/[^/]*$") or ""
     local word = rel:match("([^/]*)$")
     local below = false
     local found, builtin
-    for _, layer in ipairs(self:__layer_list()) do
+    for _, layer in ipairs(layers or self:__layer_list()) do
         if layer == source then
             below = true
         elseif below then
@@ -515,13 +518,12 @@ function Registry:__row(rel)
             desc = "",
             shadowed = builtin and builtin.path or nil,
         }
+        local _, base_script = lower_script(self, script.source, rel, LAYERS)
         local spec, reason = self:spec(row)
-        if spec and spec.inherit and not builtin then
+        if spec and spec.inherit and not base_script then
             reason = "The command "
                 .. rel:gsub("/", " ")
                 .. " declares `inherit`, but it replaces no built-in command."
-            self.specs[script.path] = false
-            self.reasons[script.path] = reason
             spec = nil
         end
         if spec then
@@ -529,9 +531,9 @@ function Registry:__row(rel)
             declare(row, spec)
             if spec.inherit then
                 local base = self:spec({
-                    script = builtin.path,
-                    lang = builtin.lang,
-                    source = builtin.source,
+                    script = base_script.path,
+                    lang = base_script.lang,
+                    source = base_script.source,
                 })
                 inherit(row, spec, base)
             end

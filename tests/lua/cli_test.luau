@@ -822,6 +822,9 @@ testing.test(
     end
 )
 
+local LEAD_AGENT = "repo/lead/c"
+local LEAD_REFUSAL = "DEV_AGENT is the lead role"
+
 testing.test("an override declaring inherit takes the built-in's requires and remote", function()
     -- Replace fmt and land with a spec and a header script that declare inherit
     local root = project({
@@ -853,11 +856,11 @@ testing.test("an override declaring inherit takes the built-in's requires and re
     testing.eq(requires, {})
 
     -- Refuse both inheriting overrides to the lead role in the primary checkout
-    local lead = { DEV_AGENT = "repo/lead/c" }
+    local lead = { DEV_AGENT = LEAD_AGENT }
     for _, name in ipairs({ "fmt", "land" }) do
         local out, code = dev(root, { name }, lead)
         testing.eq(code, 2)
-        testing.ok(out:find("DEV_AGENT is the lead role", 1, true), out)
+        testing.ok(out:find(LEAD_REFUSAL, 1, true), out)
         testing.ok(not out:find(name .. " ran", 1, true), out)
     end
 
@@ -890,6 +893,32 @@ testing.test("a script that replaces no built-in and declares inherit fails to l
         )
         testing.ok(not out:find(name .. " ran", 1, true), out)
     end
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("global:NAME runs a global inherit override with the built-in's requires", function()
+    -- Write a global fmt override that declares inherit
+    local config = support.tempdir()
+    local path = config .. "/dev/commands/fmt.sh"
+    assert(fs.mkdir(fs.dirname(path), { parents = true }))
+    assert(fs.write(path, "#!/usr/bin/env bash\n# Mine.\n# inherit\necho global fmt ran\n"))
+    assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+    local root = project({})
+    assert(dev_os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
+    local env = { XDG_CONFIG_HOME = config, DEV_AGENT = LEAD_AGENT }
+
+    -- Expect the prefixed call to keep the inherited lead refusal
+    local out, code = dev(root, { "global:fmt" }, env)
+    testing.eq(code, 2)
+    testing.ok(out:find(LEAD_REFUSAL, 1, true), out)
+    testing.ok(not out:find("global fmt ran", 1, true), out)
+
+    -- Expect the bare call to match
+    out, code = dev(root, { "fmt" }, env)
+    testing.eq(code, 2)
+    testing.ok(out:find(LEAD_REFUSAL, 1, true), out)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
