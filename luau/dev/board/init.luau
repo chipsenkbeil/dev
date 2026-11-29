@@ -8,42 +8,45 @@ local dev_text = require("@dev/text")
 ---size words, laid out one step at a time. Each step adds or fixes what is
 ---missing, renames only In Review and never deletes. The default colour changes before the
 ---limit group, so a run that stops early can be repeated and still tell the old default.
----@class dev.board.init
 local M = {}
 
----@class dev.board.init.Swatch
----@field value string the colour's standard value
----@field label string the name a card's size goes by
----@field description string the legend text
+export type Swatch = {
+    ---the colour's standard value
+    value: string,
+    ---the name a card's size goes by
+    label: string,
+    ---the legend text
+    description: string,
+}
 
 ---The five colours that carry a size, in size order, then White for no size.
----@type dev.board.init.Swatch[]
-M.PALETTE = {
+local PALETTE: { Swatch } = {
     { value = "yellow", label = "1 Pomodoro", description = "One pomodoro or less" },
     { value = "green", label = "2 Pomodori", description = "Two pomodori" },
     { value = "blue", label = "3 Pomodori", description = "Three pomodori" },
     { value = "red", label = ">3 Pomodori", description = "More than three, split it first" },
     { value = "white", label = "Unsized", description = "Never sized" },
 }
+M.PALETTE = PALETTE
 
 ---The reviewer seats a board holds by default, which a new card copies.
----@type string[]
-M.SEATS = { "code", "style", "recheck" }
+local SEATS: { string } = { "code", "style", "recheck" }
+M.SEATS = SEATS
 
 ---The labels a board highlights, with their colours.
----@type dev.board.Highlight[]
-M.HIGHLIGHTS = {
+local HIGHLIGHTS: { { label: string, color: string } } = {
     { label = board.NEEDS_HUMAN, color = "#b8461f" },
     { label = board.NEEDS_LEAD, color = "#2f6fab" },
     { label = board.NEEDS_PLANNER, color = "#7a5ab0" },
 }
+M.HIGHLIGHTS = HIGHLIGHTS
 
 ---Why `run` stopped, when the message alone does not say.
----@enum dev.board.init.Reason
+export type Reason = "needs_admin"
 M.Reason = { NEEDS_ADMIN = "needs_admin" }
 
 ---What a warning is about, when its first argument is not already a sentence.
----@enum dev.board.init.Warning
+export type Warning = "roles_unreadable"
 M.Warning = { ROLES_UNREADABLE = "roles_unreadable" }
 
 local DEFAULT_VALUE = "white"
@@ -627,22 +630,28 @@ local function lanes_step(layout, state, say)
     return true
 end
 
----@class dev.board.Opts
----@field stages? dev.board.Stages the column set to lay out, the standard names when nil
----@field lanes? string[] the lanes the board config lists, an empty list when nil
----@field warn_first_lane? boolean whether to warn when the first lane is unlisted, false when nil
----@field warn? fun(line: string, detail: string?, reason: dev.board.init.Reason?) prints one warning, where `line` is a `Warning` with its `detail`, or a sentence, and `reason` is set when the token may not change the board; standard error when nil
+export type RunOpts = {
+    ---the column set to lay out, the standard names when nil
+    stages: any,
+    ---the lanes the board config lists, an empty list when nil
+    lanes: { string }?,
+    ---whether to warn when the first lane is unlisted, false when nil
+    warn_first_lane: boolean?,
+    ---prints one warning, where `line` is a `Warning` with its `detail`, or a sentence, and
+    ---`reason` is set when the token may not change the board; standard error when nil
+    warn: ((line: string, detail: string?, reason: Reason?) -> ())?,
+}
 
 ---Bring a board to the standard, saying each change as it is made.
 ---
 ---Missing lanes are made in list order, at the end of the lane order.
----@param layout dev.board.Layout the board to lay out
+---@param layout board.Layout the board to lay out
 ---@param name string the board's name
 ---@param say fun(line: string) prints one line
----@param opts dev.board.Opts? what to lay out and how, the defaults when nil
+---@param opts RunOpts? what to lay out and how, the defaults when nil
 ---@return integer? changes how many changes were made, also when a step was left for `--admin`
 ---@return string? message why it stopped, with the changes made so far already said
----@return dev.board.init.Reason? reason `NEEDS_ADMIN` when the token may not change the board, with the changes of the steps that ran when a step was left
+---@return Reason? reason `NEEDS_ADMIN` when the token may not change the board, with the changes of the steps that ran when a step was left
 function M.run(layout, name, say, opts)
     opts = opts or {}
     local state = {

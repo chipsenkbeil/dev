@@ -13,13 +13,16 @@ local CAP_DEFAULT_MINUTES = 150
 ---The claims `dev board take` holds: one state file per card, with the pid of
 ---the keep-alive loop and the fence of the claim. A state file never holds the
 ---token.
----@class dev.board.claims
 local M = {}
 
----@class dev.board.claims.State
----@field card string the card's full id
----@field fence integer the fence of the claim
----@field pid integer? the keep-alive loop's process id
+export type State = {
+    ---the card's full id
+    card: string,
+    ---the fence of the claim
+    fence: number,
+    ---the keep-alive loop's process id
+    pid: number?,
+}
 
 ---The minutes between two renewals.
 M.TICK_MINUTES = 5
@@ -62,7 +65,7 @@ end
 
 ---Read a card's state.
 ---@param card string the card's full id
----@return dev.board.claims.State? state the state, nil when the card has none
+---@return State? state the state, nil when the card has none
 function M.read(card)
     local text = fs.read(M.path(card))
     local fence = text and tonumber(text:match("fence=(%d+)"))
@@ -73,10 +76,10 @@ function M.read(card)
 end
 
 ---Write a card's state with mode 600.
----@param state dev.board.claims.State the state to keep
+---@param state State the state to keep
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return dev.board.FileReason? reason the fixed reason it failed
+---@return board.FileReason? reason the fixed reason it failed
 ---@return string? detail the path or directory the reason names
 function M.write(state)
     local dir = M.dir()
@@ -111,12 +114,12 @@ local function alive(pid)
 end
 
 ---End a landed card's claim, sending a release only when the claim file held a fence.
----@param backend dev.board.Backend the board backend
+---@param backend board.Backend the board backend
 ---@param card string the card's full id
----@param held dev.board.claims.State? the claim state read before the landing
+---@param held State? the claim state read before the landing
 ---@return boolean? sent true when the release went, false when it failed, nil when no fence exists
 ---@return string? stuck why the release failed, nil when the backend named a reason
----@return dev.board.ReleaseReason? reason the reason the backend named
+---@return board.ReleaseReason? reason the reason the backend named
 ---@return string? detail the holder or the card id the backend named
 function M.finish(backend, card, held)
     M.stop(card)
@@ -129,7 +132,7 @@ end
 
 ---Stop a card's loop and forget its claim state.
 ---@param card string the card's full id
----@return dev.board.claims.State? state what was kept, nil when the card had no state
+---@return State? state what was kept, nil when the card had no state
 function M.stop(card)
     local state = M.read(card)
     if not state then
@@ -143,11 +146,11 @@ function M.stop(card)
 end
 
 ---Keep a card's state with a new loop and stop the loop it had.
----@param state dev.board.claims.State the state with the new loop's pid
+---@param state State the state with the new loop's pid
 ---@param old_pid integer? the pid of the loop to stop
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return dev.board.FileReason? reason the fixed reason the state could not be written
+---@return board.FileReason? reason the fixed reason the state could not be written
 ---@return string? detail the path or directory the reason names
 function M.replace(state, old_pid)
     local ok, message, reason, detail = M.write(state)

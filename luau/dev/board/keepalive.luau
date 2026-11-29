@@ -15,20 +15,30 @@ local TOKEN_PATTERN = "^[%w%._~%+/=-]+$"
 
 ---The loop that renews a claim on Pomb every tick while its state file still
 ---holds the claim's fence, started by `dev board take` as its own process.
----@class dev.board.keepalive
 local M = {}
 
----@class dev.board.keepalive.Args
----@field state string the claim's state file
----@field card string the card's full id
----@field fence string the fence of the claim
----@field ticks integer the most renewals to send
----@field url string the server's base URL
----@field entry string the `pass` entry of the token
----@field tick number the seconds between two renewals
----@field name string the holder's name
----@field lease string the lease in seconds each renewal asks for
----@field tokenfile string? the role token file of the holder
+export type Args = {
+    ---the claim's state file
+    state: string,
+    ---the card's full id
+    card: string,
+    ---the fence of the claim
+    fence: string,
+    ---the most renewals to send
+    ticks: number,
+    ---the server's base URL
+    url: string,
+    ---the `pass` entry of the token
+    entry: string,
+    ---the seconds between two renewals
+    tick: number,
+    ---the holder's name
+    name: string,
+    ---the lease in seconds each renewal asks for
+    lease: string,
+    ---the role token file of the holder
+    tokenfile: string?,
+}
 
 local function holds(state, fence)
     local text = fs.read(state)
@@ -89,7 +99,7 @@ end
 
 ---Renew a claim until its state file loses the fence, Pomb refuses a renewal
 ---or the ticks run out, then delete the state file if it still holds the fence.
----@param args dev.board.keepalive.Args what the loop renews and how often
+---@param args Args what the loop renews and how often
 ---@return integer code 0, while TERM, INT or HUP raise the interrupt out of it
 function M.run(args)
     local healed = false

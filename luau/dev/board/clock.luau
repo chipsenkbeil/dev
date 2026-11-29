@@ -22,11 +22,10 @@ local COLUMN_ROLES = {
 
 ---The role clock `dev board time start` runs: one state file per card beside
 ---the claim state, holding the role and the start time on this machine.
----@class dev.board.clock
 local M = {}
 
 ---Why a clock could not follow a card.
----@enum dev.board.clock.Reason
+export type Reason = "dropped" | "not_started"
 M.Reason = { DROPPED = "dropped", NOT_STARTED = "not_started" }
 
 ---The most minutes one entry logs.
@@ -46,16 +45,25 @@ function M.role(flag: string?)
     return role
 end
 
----@class dev.board.clock.State
----@field card string the card's full id
----@field role string the role the stretch counts for
----@field start integer the epoch seconds the clock started
+export type State = {
+    ---the card's full id
+    card: string,
+    ---the role the stretch counts for
+    role: string,
+    ---the epoch seconds the clock started
+    start: number,
+}
 
----@class dev.board.clock.Running
----@field id string the card's full id
----@field role string the role the clock counts for
----@field minutes integer the whole minutes it has run
----@field name string the card's name
+export type Running = {
+    ---the card's full id
+    id: string,
+    ---the role the clock counts for
+    role: string,
+    ---the whole minutes it has run
+    minutes: number,
+    ---the card's name
+    name: string,
+}
 
 ---Read the seconds since the epoch. Tests replace it.
 ---@return integer seconds the current time
@@ -79,7 +87,7 @@ end
 
 ---Read a card's running clock.
 ---@param card string the card's full id
----@return dev.board.clock.State? state the clock, nil when none runs
+---@return State? state the clock, nil when none runs
 function M.read(card)
     local text = fs.read(M.path(card))
     local start = text and tonumber(text:match("start=(%d+)"))
@@ -102,7 +110,7 @@ function M.minutes(seconds: number)
 end
 
 ---Start a card's clock.
----@param card dev.board.Card the card
+---@param card board.Card the card
 ---@param role string the role the stretch counts for
 ---@return dev.cmd.board.Result result the refusal, or the start line
 function M.start(card, role)
@@ -146,8 +154,8 @@ end
 ---A live claim keeps the clock counting up to now. A claim that went quiet for longer than its
 ---lease stops it at the last renewal, or at its start when none came. A clock with no claim
 ---stops at twice the card's size.
----@param card dev.board.Card the card, whose size sets the cap
----@param running dev.board.clock.State the clock
+---@param card board.Card the card, whose size sets the cap
+---@param running State the clock
 ---@param now integer the epoch seconds the caller counts to
 ---@return integer ended the epoch seconds the clock stopped counting
 function M.ended(card, running, now: number)
@@ -168,8 +176,8 @@ function M.ended(card, running, now: number)
 end
 
 ---Stop a card's clock and log its stretch on the card.
----@param backend dev.board.Backend the board
----@param card dev.board.Card the card
+---@param backend board.Backend the board
+---@param card board.Card the card
 ---@param note string? the note stored with the entry
 ---@param at integer? the epoch seconds to count to, now when nil
 ---@return dev.cmd.board.Result result the refusal, or the line naming the logged minutes
@@ -211,10 +219,10 @@ function M.stop(backend, card, note, at: number?)
 end
 
 ---Stop every clock whose claim lapsed or whose cap passed, and name the ones still running.
----@param backend dev.board.Backend the board
----@param cards dev.board.Card[] the board's cards
+---@param backend board.Backend the board
+---@param cards board.Card[] the board's cards
 ---@param now integer the epoch seconds to count to
----@return dev.board.clock.Running[] running the clocks still counting
+---@return Running[] running the clocks still counting
 ---@return string[] warnings why a clock could not be stopped
 function M.sweep(backend, cards, now: number)
     local running, warnings = {}, {}
@@ -257,7 +265,7 @@ end
 ---Icebox is the scoper's, Backlog the planner's, In Progress the implementer's, Review the
 ---reviewer's and Blocked the lead's. Ready and Verify take the role from the claimant's name,
 ---`repo/role/card`, and any other column counts no time.
----@param stages dev.board.Stages the board's stages
+---@param stages board.Stages the board's stages
 ---@param column string the column the card sits in
 ---@param claimant string the name the claim is held under
 ---@return string? role the role, nil when the column counts no time
@@ -277,11 +285,11 @@ end
 ---
 ---A stop the board refuses drops the clock with a warning and a status note on the card naming
 ---the lost minutes, so a card never keeps a stale clock.
----@param backend dev.board.Backend the board
----@param card dev.board.Card the card
+---@param backend board.Backend the board
+---@param card board.Card the card
 ---@param column string? the column the card is in now, nil to only stop
 ---@param claimant string the name the claim is held under
----@return dev.board.clock.Reason? reason why the clock could not follow, nil when it did
+---@return Reason? reason why the clock could not follow, nil when it did
 ---@return string? detail the clock's own message for the reason
 function M.follow(backend, card, column, claimant)
     if backend.timed == false then
@@ -320,11 +328,11 @@ function M.follow(backend, card, column, claimant)
 end
 
 ---Run `time start` or `time stop` from its parsed words and flags.
----@param backend dev.board.Backend the board
+---@param backend board.Backend the board
 ---@param positional string[] the words, the clock word then the card
 ---@param as_flag string? the `--as` value
 ---@param note string? the `--note` value
----@param find fun(word: string): dev.board.Card?, dev.cmd.board.Result? the card lookup
+---@param find fun(word: string): board.Card?, dev.cmd.board.Result? the card lookup
 ---@return dev.cmd.board.Result result the outcome of the command
 function M.run(backend, positional, as_flag, note, find)
     local word = positional[1]

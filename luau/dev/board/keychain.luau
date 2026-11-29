@@ -14,7 +14,6 @@ local CHILD_UNSET = { "BASH_ENV", "ENV", "PS4", "VERBOSE" }
 ---The macOS Keychain cache of Pomb tokens read from the password store, one generic
 ---password per password store entry, each call limited to 3 seconds.
 ---A token reaches the Keychain on standard input, never in an argument list.
----@class dev.board.keychain
 local M = {}
 
 local function account()

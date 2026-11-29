@@ -14,7 +14,6 @@ local review = require("@dev/board/review")
 local board_select = require("@dev/board/select")
 local vcs = require("@dev/vcs")
 
----@class dev.board.land
 local M = {}
 
 local SHAPE_TEMPLATE = 'if(empty, "empty", "full") ++ " " ++ if(description == "", "bare", "named")'
@@ -206,7 +205,7 @@ end
 ---
 ---The working-copy commit must hold work, carry a description and have no conflicts.
 ---@param root string the project root
----@return dev.board.check.State? state the commit and change
+---@return check.State? state the commit and change
 ---@return string? message a `vcs.Reason`, or why the working copy cannot land
 function M.state(root)
     local state, message = check.state(root)
@@ -259,7 +258,7 @@ end
 ---change whose patch is the same (an empty `jj interdiff`, read only when `root` is given), or
 ---by one of that kind on the change at another commit plus a recheck at this commit.
 ---@param comments {body: string}[] the card's comments, oldest first
----@param state dev.board.check.State the commit that would land
+---@param state check.State the commit that would land
 ---@param root string? the project root, which lets an identical earlier patch count
 ---@return string[] missing one line per review that is absent
 function M.missing_reviews(comments, state, root)
@@ -322,7 +321,7 @@ end
 
 ---List the reviews at a commit whose latest verdict of their kind is needs-work.
 ---@param comments {body: string}[] the card's comments, oldest first
----@param state dev.board.check.State the commit that would land
+---@param state check.State the commit that would land
 ---@param root string? the project root, which lets a review of an identical earlier patch count
 ---@return string[] refused one line per kind, naming the reviewer
 function M.refused_reviews(comments, state, root)
@@ -353,15 +352,19 @@ function M.refused_reviews(comments, state, root)
     return refused
 end
 
----@class dev.board.land.SharedReview
----@field kind string the review's kind
----@field by string the reviewer's name
----@field claimant string the name in the claim comment that shares the credential
+export type SharedReview = {
+    ---the review's kind
+    kind: string,
+    ---the reviewer's name
+    by: string,
+    ---the name in the claim comment that shares the credential
+    claimant: string,
+}
 
 ---List the newest review of each kind, whoever recorded it, that sits on a claimant's credential.
 ---@param comments {body: string, who: string?}[] the card's comments, oldest first
----@param state dev.board.check.State the commit that would land
----@return dev.board.land.SharedReview[] shared one per newest review, in comment order
+---@param state check.State the commit that would land
+---@return SharedReview[] shared one per newest review, in comment order
 function M.shared_credentials(comments, state)
     local claimed = {}
     for _, comment in ipairs(comments) do
@@ -392,12 +395,18 @@ function M.shared_credentials(comments, state)
     return shared
 end
 
----@class dev.board.land.Seat
----@field name string? the seat's name
----@field role string? the seat's role
----@field verdict string? the answer, nil before one
----@field revision string? the commit the answer is about
----@field holder string? the credential that took the seat, nil when nobody did
+export type Seat = {
+    ---the seat's name
+    name: string?,
+    ---the seat's role
+    role: string?,
+    ---the answer, nil before one
+    verdict: string?,
+    ---the commit the answer is about
+    revision: string?,
+    ---the credential that took the seat, nil when nobody did
+    holder: string?,
+}
 
 ---List the kinds whose newest recheck at a commit, or an identical earlier one, is clean or minor.
 ---@param comments the card's comments, oldest first
@@ -462,10 +471,14 @@ function M.required_rechecks(
     return missing
 end
 
----@class dev.board.land.seats_problem.Opts
----@field carried string? an earlier commit whose reviews carry over to the commit
----@field comments {body: string}[] the card's comments, oldest first
----@field root string? the project root, which lets an identical earlier patch count
+export type SeatsProblemOpts = {
+    ---an earlier commit whose reviews carry over to the commit
+    carried: string?,
+    ---the card's comments, oldest first
+    comments: { { body: string } },
+    ---the project root, which lets an identical earlier patch count
+    root: string?,
+}
 
 ---List the seats that do not approve the commit that would land.
 ---
@@ -476,9 +489,9 @@ end
 ---same patch. A seat that asks for changes at the commit or at the carried one still refuses.
 ---The recheck seat counts as met when any clean or minor recheck is recorded there, whoever
 ---recorded it, and no recheck there says needs-work.
----@param seats dev.board.land.Seat[] the card's seats
+---@param seats Seat[] the card's seats
 ---@param commit string the full commit id that would land
----@param opts dev.board.land.seats_problem.Opts the carried commit, the card's comments and the project root
+---@param opts SeatsProblemOpts the carried commit, the card's comments and the project root
 ---@return string[] problems one reason per seat, empty when every seat approved
 function M.seats_problem(seats, commit, opts)
     local same = same_patch(opts.root, { commit = commit, change = "-" })
@@ -518,7 +531,7 @@ end
 ---
 ---A record made with `--expect-fail` never counts.
 ---@param comments {body: string}[] the card's comments, oldest first
----@param state dev.board.check.State the commit that would land
+---@param state check.State the commit that would land
 ---@param rows string[] the card's checks rows
 ---@return string? problem what is missing, nil when every row passed
 function M.checks_problem(comments, state, rows)
@@ -754,8 +767,10 @@ local function failed_jobs(root, run)
     return names
 end
 
----@class dev.board.land.change_run_problem.Opts
----@field require_run boolean? true to refuse a run still going
+export type ChangeRunProblemOpts = {
+    ---true to refuse a run still going
+    require_run: boolean?,
+}
 
 ---Say whether the gerrit change run of the commit failed, or is still going when the project
 ---requires finished runs.
@@ -765,7 +780,7 @@ end
 ---none, and nil when nothing was looked up.
 ---@param root string the project root
 ---@param commit string the commit to land
----@param opts dev.board.land.change_run_problem.Opts? the optional refusals
+---@param opts ChangeRunProblemOpts? the optional refusals
 ---@return string? problem the refusal, nil when the run passed or none was found
 ---@return string? seen the line that says what was found instead, nil outside gerrit
 ---@return boolean? found whether a run of the commit exists, nil when nothing was looked up
@@ -1046,13 +1061,18 @@ local function file_set(out)
     return set
 end
 
----@class dev.board.land.uncarried_problem.Opts
----@field root string the project root
----@field comments {body: string}[] the card's comments, oldest first
----@field at {commit: string, change: string} the checked commit and the change id
----@field rows string[] the card's checks rows
+export type UncarriedProblemOpts = {
+    ---the project root
+    root: string,
+    ---the card's comments, oldest first
+    comments: { { body: string } },
+    ---the checked commit and the change id
+    at: { commit: string, change: string },
+    ---the card's checks rows
+    rows: { string },
+}
 
----@param opts dev.board.land.uncarried_problem.Opts the checked commit and the card's records
+---@param opts UncarriedProblemOpts the checked commit and the card's records
 ---@return string? problem what the checked commit lacks, nil when it lacks nothing
 local function uncarried_problem(opts)
     local problem = M.checks_problem(opts.comments, opts.at, opts.rows)
@@ -1533,11 +1553,16 @@ function M.template_problem(root, touched)
         .. ", then land the template change."
 end
 
----@class dev.board.land.Opts
----@field root string the project root, a jj project
----@field comments {body: string}[] the card's comments, oldest first
----@field state dev.board.check.State the commit that would land
----@field rows string[] the card's checks rows
+export type LandOpts = {
+    ---the project root, a jj project
+    root: string,
+    ---the card's comments, oldest first
+    comments: { { body: string } },
+    ---the commit that would land
+    state: check.State,
+    ---the card's checks rows
+    rows: { string },
+}
 
 local function rebase_carry(opts)
     local root, comments, state, rows = opts.root, opts.comments, opts.state, opts.rows
@@ -1647,7 +1672,7 @@ end
 ---when its tree equals the landing commit's tree and the change id is the same, as after a squash
 ---of an unlanded parent into the change. The reviews do not carry then. The third value is true
 ---for either carry.
----@param opts dev.board.land.Opts the project, the card's records and the landing commit
+---@param opts LandOpts the project, the card's records and the landing commit
 ---@return string? commit the checked commit the records carry over from
 ---@return string? problem why it is refused, nil when it carries or no commit was checked
 ---@return boolean? check_only true when only the check carries and the reviews stay stale
@@ -1764,12 +1789,18 @@ local function patch_text(root, commit)
     return table.concat(lines)
 end
 
----@class dev.board.land.recheck_problem.Opts
----@field root string the project root, a jj project
----@field commit string the checked commit the landing commit carries from
----@field card string the short id of the card that lands
----@field rows any the `[board.land] recheck` value
----@field note fun(text: string) says which row is about to run
+export type RecheckProblemOpts = {
+    ---the project root, a jj project
+    root: string,
+    ---the checked commit the landing commit carries from
+    commit: string,
+    ---the short id of the card that lands
+    card: string,
+    ---the `[board.land] recheck` value
+    rows: any,
+    ---says which row is about to run
+    note: (text: string) -> (),
+}
 
 ---Rerun the configured recheck rows on the landing commit when its patch is not the checked one.
 ---
@@ -1777,7 +1808,7 @@ end
 ---ids, except the blob ids of a binary file, so a rebase that moves the lines or lets trunk touch
 ---other files leaves it equal and runs no row. A row fails the landing when it does not pass, and
 ---the first failure stops the run.
----@param opts dev.board.land.recheck_problem.Opts the project, the carried commit and the configured rows
+---@param opts RecheckProblemOpts the project, the carried commit and the configured rows
 ---@return string? problem the refusal naming the failing row and its run id, nil when none ran or every row passed
 function M.recheck_problem(opts)
     local rows = opts.rows
@@ -1906,7 +1937,7 @@ end
 ---trunk with another patch finds none.
 ---Git has no change id, so a git project finds none.
 ---@param root string the project root
----@param state dev.board.check.State the working-copy commit and its change
+---@param state check.State the working-copy commit and its change
 ---@return string? commit the full commit id on trunk, nil when trunk holds no such copy
 function M.pushed_commit(root, state)
     if vcs.backend(root) == vcs.GIT then
@@ -2013,7 +2044,7 @@ end
 
 ---Read the commit on the remote trunk that a check record's change landed as.
 ---@param root string the project root
----@param record dev.board.check.Record the card's newest run record
+---@param record check.Record the card's newest run record
 ---@return string? commit the full commit id, nil when trunk does not hold the change or a read failed
 function M.settled_commit(root, record)
     if vcs.backend(root) ~= vcs.GIT then
@@ -2081,10 +2112,14 @@ function M.template_drift(output, touched)
     )
 end
 
----@class dev.board.land.Candidate
----@field commit string the local commit id
----@field change string the jj change id
----@field trailer string? the Gerrit Change-Id trailer of the description
+export type Candidate = {
+    ---the local commit id
+    commit: string,
+    ---the jj change id
+    change: string,
+    ---the Gerrit Change-Id trailer of the description
+    trailer: string?,
+}
 
 local function jj_candidates(root)
     local out = jj_out(
@@ -2141,11 +2176,16 @@ local function jj_ids(root, revset)
     return ids
 end
 
----@class dev.board.land.Drop
----@field candidate dev.board.land.Candidate the landed change to abandon
----@field copy string the trunk commit that holds the change
----@field excluded string the revset suffix that leaves the other landed changes out of its children
----@field lines string[] the lines to print, which the drop appends to
+export type Drop = {
+    ---the landed change to abandon
+    candidate: Candidate,
+    ---the trunk commit that holds the change
+    copy: string,
+    ---the revset suffix that leaves the other landed changes out of its children
+    excluded: string,
+    ---the lines to print, which the drop appends to
+    lines: { string },
+}
 
 local function rebase_children(root, drop, children)
     local name, copy, lines = candidate_name(drop.candidate), drop.copy, drop.lines

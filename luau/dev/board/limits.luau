@@ -3,22 +3,34 @@
 local board = require("@dev/board")
 
 ---The in-flight limits Pomb holds, and the refusal an agent gets at one.
----@class dev.board.limits
----@field REFUSED string the prefix of a refusal Pomb makes at a limit
----@field COUNT string the unit of a column limit that counts cards
----@field HOURS string the unit of a column limit that counts estimated hours, not cards
-local M = { REFUSED = "Pomb refused the move: ", COUNT = "count", HOURS = "hours" }
+local M = {
+    ---the prefix of a refusal Pomb makes at a limit
+    REFUSED = "Pomb refused the move: ",
+    ---the unit of a column limit that counts cards
+    COUNT = "count",
+    ---the unit of a column limit that counts estimated hours, not cards
+    HOURS = "hours",
+}
 
----@class dev.board.limits.Group
----@field columns string[] the column names the group spans, in board order
----@field limit integer how many cards the columns hold together at most
----@field count integer? how many cards the columns hold now, nil when Pomb does not say
+export type Group = {
+    ---the column names the group spans, in board order
+    columns: { string },
+    ---how many cards the columns hold together at most
+    limit: number,
+    ---how many cards the columns hold now, nil when Pomb does not say
+    count: number?,
+}
 
----@class dev.board.limits.Limits
----@field columns table<string, integer> column name -> its own limit
----@field units table<string, string> column name -> what its limit counts, `count` or `hours`
----@field groups dev.board.limits.Group[] the limit groups
----@field mode string? the board's limit mode, `refuse` or `warn`, nil on a local board
+export type Limits = {
+    ---column name -> its own limit
+    columns: { [string]: number },
+    ---column name -> what its limit counts, `count` or `hours`
+    units: { [string]: string },
+    ---the limit groups
+    groups: { Group },
+    ---the board's limit mode, `refuse` or `warn`, nil on a local board
+    mode: string?,
+}
 
 local function short(cards)
     local ids = {}
@@ -72,8 +84,8 @@ end
 ---Say why `card` may not enter `target`, when a Pomb limit forbids it. A card that carries the
 ---trunk-blocker label skips every limit while no other card in a limit group carries it.
 ---
----@param backend dev.board.Backend the board
----@param card dev.board.Card the card the caller is about to move
+---@param backend board.Backend the board
+---@param card board.Card the card the caller is about to move
 ---@param target string the column it moves to
 ---@return string? message the refusal naming the cards, or the read failure, nil when the move fits
 function M.refusal(backend, card, target)

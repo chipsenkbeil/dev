@@ -5,7 +5,16 @@ local dev_os = require("@dev/os")
 local http = require("@dev/http")
 local json = require("@dev/json")
 
----@enum dev.board.device.Reason
+export type Reason =
+    "unreachable"
+    | "unreadable"
+    | "refused"
+    | "no_code"
+    | "bad_token"
+    | "denied"
+    | "expired"
+    | "unknown"
+    | "quota"
 local Reason = {
     UNREACHABLE = "unreachable",
     UNREADABLE = "unreadable",
@@ -43,21 +52,32 @@ local FINAL = {
 ---The token lives in the returned string alone. It is in no argument list, no
 ---environment variable, no file and no output, and the code that redeems it
 ---goes only in the request body.
----@class dev.board.device
----@field Reason table<string, dev.board.device.Reason> the reasons `pair` names when no token comes
-local M = { Reason = Reason }
+local M = {
+    ---the reasons `pair` names when no token comes
+    Reason = Reason,
+}
 
----@class dev.board.device.Opts
----@field url string the server's base URL
----@field client_name string what the approver sees, 1 to 80 characters
----@field scope string the scope asked for
----@field say fun(line: string) prints one line
+export type Opts = {
+    ---the server's base URL
+    url: string,
+    ---what the approver sees, 1 to 80 characters
+    client_name: string,
+    ---the scope asked for
+    scope: string,
+    ---prints one line
+    say: (line: string) -> (),
+}
 
----@class dev.board.device.Detail
----@field url string? the server that did not answer
----@field curl_exit integer? the curl exit code the transport failure stands for
----@field status integer? the HTTP status of the reply
----@field message string? Pomb's message, ended with a period
+export type Detail = {
+    ---the server that did not answer
+    url: string?,
+    ---the curl exit code the transport failure stands for
+    curl_exit: number?,
+    ---the HTTP status of the reply
+    status: number?,
+    ---Pomb's message, ended with a period
+    message: string?,
+}
 
 local function post(url, body)
     local answer, _, kind = http.request({
@@ -98,10 +118,10 @@ local function answered(status, doc)
 end
 
 ---Pair with the server and wait for the person to approve.
----@param opts dev.board.device.Opts the server, the client's name, the scope and where to print
+---@param opts Opts the server, the client's name, the scope and where to print
 ---@return string? token the token, to hold in memory
----@return dev.board.device.Reason? reason why no token came
----@return dev.board.device.Detail? detail the url and curl exit, or the status and Pomb's message, when the reason has one
+---@return Reason? reason why no token came
+---@return Detail? detail the url and curl exit, or the status and Pomb's message, when the reason has one
 function M.pair(opts)
     local start, status, detail = post(
         opts.url .. "/api/v1/auth/device",

@@ -10,7 +10,6 @@ local review = require("@dev/board/review")
 local vcs = require("@dev/vcs")
 local dev_command = require("@dev/command")
 
----@class dev.board.check
 local M = {}
 
 ---The seconds a checks row may take, from its start to its end, when `--timeout` is not given.
@@ -129,7 +128,7 @@ local PASSED_STATE = "passed"
 local ENDED_STATES = { failed = true, interrupted = true }
 
 ---How a checks row ended.
----@enum dev.board.check.Result
+export type Result = "pass" | "fail" | "timeout" | "error" | "not-run"
 M.Result = {
     PASS = "pass",
     FAIL = "fail",
@@ -139,11 +138,11 @@ M.Result = {
 }
 
 ---What a run was meant to show, as the record names it.
----@enum dev.board.check.Mode
+export type Mode = "run" | "expect-fail" | "partial"
 M.Mode = { RUN = "run", EXPECT_FAIL = "expect-fail", PARTIAL = "partial" }
 
 ---Why a row cannot be recorded from a later ci run.
----@enum dev.board.check.Refusal
+export type Refusal = "no-row" | "negated" | "not-job" | "no-record" | "other-rows" | "not-timeout"
 M.Refusal = {
     NO_ROW = "no-row",
     NEGATED = "negated",
@@ -153,23 +152,43 @@ M.Refusal = {
     NOT_TIMEOUT = "not-timeout",
 }
 
----@class dev.board.check.State
----@field commit string the full commit id the result belongs to
----@field change string the change id in a jj project, `-` in a git one
----@field proof string? the trunk proof an expect-fail run relied on, which `record` writes
+export type State = {
+    ---the full commit id the result belongs to
+    commit: string,
+    ---the change id in a jj project, `-` in a git one
+    change: string,
+    ---the trunk proof an expect-fail run relied on, which `record` writes
+    proof: string?,
+}
 
----@class dev.board.check.Row
----@field run string the row's command as the card holds it
----@field run_id string the ci run id the row printed, `-` when it printed none
----@field result string one of `Result`, where a timeout also covers a row killed from outside, an error is a row that never started under `--expect-fail` and not-run is a row for a macOS-only test that was never started
----@field code integer the exit status
----@field tail string the last lines the run printed
----@field failed string[]? the paths on the `FAIL PATH` lines the run printed, which the test runner prints
----@field cases string[]? the `not ok - NAME` names printed under each failing file, or the file's path when it printed none
----@field reason string? the last line a failed row printed when it printed no run id
----@field refused string? ci's refusal line when the hub refused the run, which no row records
----@field ran string[]? the suites narrowing added to a test row, which `record` writes as `ran=`
----@field unread boolean? whether a folded row's words named no line of the test log, so the row still needs its own run
+export type Row = {
+    ---the row's command as the card holds it
+    run: string,
+    ---the ci run id the row printed, `-` when it printed none
+    run_id: string,
+    ---one of `Result`, where a timeout also covers a row killed from outside, an error is a row
+    ---that never started under `--expect-fail` and not-run is a row for a macOS-only test that was
+    ---never started
+    result: string,
+    ---the exit status
+    code: number,
+    ---the last lines the run printed
+    tail: string,
+    ---the paths on the `FAIL PATH` lines the run printed, which the test runner prints
+    failed: { string }?,
+    ---the `not ok - NAME` names printed under each failing file, or the file's path when it
+    ---printed none
+    cases: { string }?,
+    ---the last line a failed row printed when it printed no run id
+    reason: string?,
+    ---ci's refusal line when the hub refused the run, which no row records
+    refused: string?,
+    ---the suites narrowing added to a test row, which `record` writes as `ran=`
+    ran: { string }?,
+    ---whether a folded row's words named no line of the test log, so the row still needs its own
+    ---run
+    unread: boolean?,
+}
 
 ---Split a row into its words.
 ---@param row string the row without its leading `! `
@@ -450,7 +469,7 @@ end
 ---
 ---Refuses a jj working copy that has conflicts and a git tree that is dirty.
 ---@param root string the project root
----@return dev.board.check.State? state the commit and change
+---@return State? state the commit and change
 ---@return string? message a `vcs.Reason`, or why no commit holds the working copy
 function M.state(root)
     local backend, message = vcs.require(root)
@@ -670,14 +689,22 @@ function M.named_result(log, words, expect_fail)
     return M.Result.PASS
 end
 
----@class dev.board.check.run.Opts
----@field root string the project root the row runs in
----@field run string the row
----@field argv string[] the row's words from `argv`, without a leading `! `
----@field seconds integer how long the row may run
----@field env table<string, string>? variables set for the row
----@field on_run_id fun(run_id: string)? called with the row's ci run id once its line is complete
----@field expect_fail boolean? whether the run is meant to show the row failing
+export type RunOpts = {
+    ---the project root the row runs in
+    root: string,
+    ---the row
+    run: string,
+    ---the row's words from `argv`, without a leading `! `
+    argv: { string },
+    ---how long the row may run
+    seconds: number,
+    ---variables set for the row
+    env: { [string]: string }?,
+    ---called with the row's ci run id once its line is complete
+    on_run_id: ((run_id: string) -> ())?,
+    ---whether the run is meant to show the row failing
+    expect_fail: boolean?,
+}
 
 ---Say whether a row is sent to ci.
 ---@param argv string[] the row's words
@@ -765,8 +792,8 @@ local function run_id_watcher(on_run_id)
 end
 
 ---Run one checks row to its end or its time limit.
----@param opts dev.board.check.run.Opts the row and where it runs
----@return dev.board.check.Row row how it ended
+---@param opts RunOpts the row and where it runs
+---@return Row row how it ended
 function M.run(opts)
     local output, code = dev_os.capture_timed(opts.argv, opts.seconds, {
         cwd = opts.root,
@@ -854,20 +881,26 @@ function M.detachable(command, argv)
     return not command:match(NEGATED) and M.job_row(argv) ~= nil
 end
 
----@class dev.board.check.start.Opts
----@field root string the project root the row starts in
----@field run string the row as the card holds it
----@field argv string[] the row's words, a plain `dev --remote JOB` row
----@field seconds integer how long the start may take
----@field env table<string, string>? variables set for the start
+export type StartOpts = {
+    ---the project root the row starts in
+    root: string,
+    ---the row as the card holds it
+    run: string,
+    ---the row's words, a plain `dev --remote JOB` row
+    argv: { string },
+    ---how long the start may take
+    seconds: number,
+    ---variables set for the start
+    env: { [string]: string }?,
+}
 
 ---Start a ci row with `--detach` and read the id of its ci run, without waiting for the run.
 ---
 ---`dev --remote --detach` prints the bare run id, where a followed run prints a `run <id>` line. On
 ---a ci box dev runs the row itself and prints none, so an exit 0 with no id is a passed row.
----@param opts dev.board.check.start.Opts the row and where it starts
+---@param opts StartOpts the row and where it starts
 ---@return string? run_id the ci run id, nil when the run did not start
----@return dev.board.check.Row? row how the row ended, set when the run did not start
+---@return Row? row how the row ended, set when the run did not start
 function M.start(opts)
     local argv = {}
     for i, word in ipairs(opts.argv) do
@@ -903,14 +936,21 @@ function M.start(opts)
         }
 end
 
----@class dev.board.check.GroupRow
----@field index integer the row's place in the card's checks, counted from 1
----@field job string the ci job the row runs
----@field run string the row as the card holds it
+export type GroupRow = {
+    ---the row's place in the card's checks, counted from 1
+    index: number,
+    ---the ci job the row runs
+    job: string,
+    ---the row as the card holds it
+    run: string,
+}
 
----@class dev.board.check.Plan
----@field rows dev.board.check.GroupRow[] the rows that share one ci run, in the card's order
----@field args string[] the words after the double dash of the one row that has any
+export type Plan = {
+    ---the rows that share one ci run, in the card's order
+    rows: { GroupRow },
+    ---the words after the double dash of the one row that has any
+    args: { string },
+}
 
 ---Read the job and the words after the double dash of a `dev --remote JOB [-- WORDS]` row.
 ---@param argv string[] the row's words
@@ -933,10 +973,14 @@ function M.job_row(argv)
     return job, words
 end
 
----@class dev.board.check.Baseline
----@field commands string[] the rows the baseline runs, as the card holds them
----@field argvs string[][] the rows' words, without a leading `! `
----@field skipped integer how many standard rows the baseline leaves out
+export type Baseline = {
+    ---the rows the baseline runs, as the card holds them
+    commands: { string },
+    ---the rows' words, without a leading `! `
+    argvs: { { string } },
+    ---how many standard rows the baseline leaves out
+    skipped: number,
+}
 
 ---Choose the rows an `--expect-fail` baseline runs.
 ---
@@ -946,7 +990,7 @@ end
 ---the double dash. A card whose rows are all standard keeps every row.
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words, without a leading `! `
----@return dev.board.check.Baseline baseline the rows to run
+---@return Baseline baseline the rows to run
 function M.baseline(commands, argvs)
     local standard, new_test = {}, false
     for i, argv in ipairs(argvs) do
@@ -983,7 +1027,7 @@ end
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words, without a leading `! `
 ---@param list_jobs fun(): string[]? the default pipeline's job names, called for a candidate only
----@return dev.board.check.Plan? plan nil when every row runs on its own
+---@return Plan? plan nil when every row runs on its own
 function M.plan(commands, argvs, list_jobs)
     local rows, seen, args = {}, {}, nil
     for i, argv in ipairs(argvs) do
@@ -1015,10 +1059,14 @@ function M.plan(commands, argvs, list_jobs)
     return { rows = rows, args = args or {} }
 end
 
----@class dev.board.check.Fold
----@field host integer the place of the plain `dev --remote test` row whose run holds every guest
----@field guests integer[] the places of the named test rows that start no run of their own
----@field argv string[] the host's words with the guests' words joined in
+export type Fold = {
+    ---the place of the plain `dev --remote test` row whose run holds every guest
+    host: number,
+    ---the places of the named test rows that start no run of their own
+    guests: { number },
+    ---the host's words with the guests' words joined in
+    argv: { string },
+}
 
 ---Choose the named test rows that ride on the plain test row's ci run.
 ---
@@ -1028,7 +1076,7 @@ end
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words after narrowing, without a leading `! `
 ---@param apart table<integer, boolean>? the places that run another way and never join
----@return dev.board.check.Fold? fold nil with no host, more than one, or no guest
+---@return Fold? fold nil with no host, more than one, or no guest
 function M.fold(commands, argvs, apart)
     local host, guests = nil, {}
     for i, argv in ipairs(argvs) do
@@ -1075,10 +1123,10 @@ function M.fold(commands, argvs, apart)
 end
 
 ---Record the named test rows that rode on a plain test row's ci run, from that run's test log.
----@param host dev.board.check.Row the plain test row, which holds the ci run id
+---@param host Row the plain test row, which holds the ci run id
 ---@param guests {run: string, words: string[]}[] the rows to record, each with a non-empty word list
 ---@param expect_fail boolean? whether the run is meant to show the guests failing
----@return dev.board.check.Row[] rows one row for each guest, in the order given, with `unread` set on a guest no log line names
+---@return Row[] rows one row for each guest, in the order given, with `unread` set on a guest no log line names
 function M.folded(host, guests, expect_fail)
     local timed_out = host.result == M.Result.TIMEOUT
     local log = ""
@@ -1125,7 +1173,7 @@ end
 ---Choose the one row of a one-row card as a plan, to record a run that already started.
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words, without a leading `! `
----@return dev.board.check.Plan? plan nil unless the card has one plain `dev --remote JOB` row
+---@return Plan? plan nil unless the card has one plain `dev --remote JOB` row
 function M.single_plan(commands, argvs)
     if #argvs ~= 1 then
         return nil
@@ -1241,13 +1289,20 @@ local function job_tail(run_id, job)
     return tail_of(out)
 end
 
----@class dev.board.check.run_group.Opts
----@field root string the project root the run starts in
----@field plan dev.board.check.Plan the rows that share the run
----@field seconds integer how long the run may take
----@field env table<string, string>? variables set for the run
----@field on_run_id fun(run_id: string)? called with the run's ci run id once its line is complete
----@field attach string? the id of a ci run that already started, which is waited on, not started
+export type RunGroupOpts = {
+    ---the project root the run starts in
+    root: string,
+    ---the rows that share the run
+    plan: Plan,
+    ---how long the run may take
+    seconds: number,
+    ---variables set for the run
+    env: { [string]: string }?,
+    ---called with the run's ci run id once its line is complete
+    on_run_id: ((run_id: string) -> ())?,
+    ---the id of a ci run that already started, which is waited on, not started
+    attach: string?,
+}
 
 ---Find the commit a ci run holds.
 ---@param run_id string the ci run id
@@ -1263,8 +1318,8 @@ end
 ---
 ---With `attach` the run is the named one, and the wait is `ci ps RUN --watch`, which returns at
 ---once for a run that has ended.
----@param opts dev.board.check.run_group.Opts the plan and where it runs
----@return dev.board.check.Row[] rows one per plan row, in the plan's order, all with the one run id
+---@param opts RunGroupOpts the plan and where it runs
+---@return Row[] rows one per plan row, in the plan's order, all with the one run id
 function M.run_group(opts)
     local argv
     if opts.attach then
@@ -1329,23 +1384,30 @@ end
 
 ---Write one row's line of a run.
 ---@param index integer the row's place, counted from 1
----@param row dev.board.check.Row the finished row
+---@param row Row the finished row
 ---@return string line the line
 function M.line(index, row)
     return string.format("%d %s %s %s", index, row.result, row.run_id, row.run)
 end
 
----@class dev.board.check.Summary
----@field passed integer how many rows passed
----@field not_run integer how many rows were recorded as not run
----@field good boolean true when every row passed or was not run, or with `expect_fail` when no row but a plain lint or test row passed, none never started and one failed
----@field errors integer how many rows never started under `expect_fail`
----@field proves_nothing integer how many passing rows other than the plain lint and test rows
+export type Summary = {
+    ---how many rows passed
+    passed: number,
+    ---how many rows were recorded as not run
+    not_run: number,
+    ---true when every row passed or was not run, or with `expect_fail` when no row but a plain
+    ---lint or test row passed, none never started and one failed
+    good: boolean,
+    ---how many rows never started under `expect_fail`
+    errors: number,
+    ---how many passing rows other than the plain lint and test rows
+    proves_nothing: number,
+}
 
 ---Count the rows that passed and say whether the run showed what it was meant to.
----@param rows dev.board.check.Row[] the finished rows
+---@param rows Row[] the finished rows
 ---@param expect_fail boolean whether every row was meant to fail
----@return dev.board.check.Summary summary the counts and the verdict
+---@return Summary summary the counts and the verdict
 function M.summarize(rows, expect_fail)
     local passed, errors, proves_nothing, not_run = 0, 0, 0, 0
     for _, row in ipairs(rows) do
@@ -1393,7 +1455,7 @@ end
 
 ---Make the row for a command that was never started.
 ---@param command string the row as the card holds it
----@return dev.board.check.Row row the row, with no run id
+---@return Row row the row, with no run id
 function M.not_run(command)
     return { run = command, run_id = NO_RUN, result = M.Result.NOT_RUN, code = 0, tail = "" }
 end
@@ -1416,8 +1478,8 @@ end
 ---Write the comment that records a run.
 ---
 ---A reason line is left out when it would push the comment past its 4800-byte budget.
----@param state dev.board.check.State the commit the rows ran on
----@param rows dev.board.check.Row[] the finished rows
+---@param state State the commit the rows ran on
+---@param rows Row[] the finished rows
 ---@param mode (string|boolean)? one of `Mode`, or a boolean where true means `Mode.EXPECT_FAIL`, and nil or false means `Mode.RUN`
 ---@return string text the comment body, which begins with the reserved prefix
 function M.record(state, rows, mode)
@@ -1466,23 +1528,35 @@ function M.record(state, rows, mode)
     return table.concat(out, "\n")
 end
 
----@class dev.board.check.RecordRow
----@field result string how the row ended
----@field run_id string the ci run id, `-` when the row printed none
----@field reason string? the last line a failed row printed when it printed no run id
----@field ran string[]? the suites a narrowed test row ran
+export type RecordRow = {
+    ---how the row ended
+    result: string,
+    ---the ci run id, `-` when the row printed none
+    run_id: string,
+    ---the last line a failed row printed when it printed no run id
+    reason: string?,
+    ---the suites a narrowed test row ran
+    ran: { string }?,
+}
 
----@class dev.board.check.Record
----@field commit string the full commit id the rows ran on
----@field change string the change id, `-` in a git project
----@field mode string one of `Mode`
----@field sum string the fingerprint of the checks rows the run used
----@field proof string? the trunk proof an expect-fail run relied on, as `CARD@COMMIT`
----@field rows dev.board.check.RecordRow[] the rows in the order they ran
+export type Record = {
+    ---the full commit id the rows ran on
+    commit: string,
+    ---the change id, `-` in a git project
+    change: string,
+    ---one of `Mode`
+    mode: string,
+    ---the fingerprint of the checks rows the run used
+    sum: string,
+    ---the trunk proof an expect-fail run relied on, as `CARD@COMMIT`
+    proof: string?,
+    ---the rows in the order they ran
+    rows: { RecordRow },
+}
 
 ---Read a comment that `record` wrote.
 ---@param body string the comment body
----@return dev.board.check.Record? record nil when the body is not a record
+---@return Record? record nil when the body is not a record
 function M.parse(body)
     -- Split the head from the row lines and read the head fields
     local head, rest = body:match("^([^\n]*)\n?(.*)$")
@@ -1541,7 +1615,7 @@ end
 ---@param commit string the full commit id the rows would run on
 ---@param commands string[] the card's checks rows in order
 ---@param shared integer[] the places of the rows that share one ci run, empty when none do
----@return table<integer, dev.board.check.RecordRow> rows the passed rows by place, empty when none are kept
+---@return table<integer, RecordRow> rows the passed rows by place, empty when none are kept
 function M.resume(comments, commit, commands, shared)
     for i = #comments, 1, -1 do
         local record = M.parse(comments[i].body)

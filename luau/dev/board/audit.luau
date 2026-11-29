@@ -5,13 +5,12 @@ local guards = require("@dev/board/guards")
 local index_of = require("@dev/text").index_of
 
 ---The audit command, which lists the cards an agent decided.
----@class dev.board.audit
 local M = {}
 
 local NONE = "No agent-decided cards."
 
 ---List every card that carries the decided-by-agent label.
----@param backend dev.board.Backend the board
+---@param backend board.Backend the board
 ---@return dev.cmd.board.Result result the report
 function M.audit(backend)
     local cards, message = backend:cards()

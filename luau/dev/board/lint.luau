@@ -4,23 +4,32 @@ local board = require("@dev/board")
 local review = require("@dev/board/review")
 
 ---The rules `dev board lint` holds every card to, with no read of the board of its own.
----@class dev.board.lint
 local M = {}
 
 ---The most words an open card's description holds.
 M.MAX_WORDS = 400
 
----@class dev.board.lint.Opts
----@field stages dev.board.Stages the board's columns
----@field facts dev.board.lint.Facts lazy readers of the card's comments, links and children
----@field strict boolean? whether a Done card is held to the v4 sections and its outcomes too
----@field required string[]? the checks rows every open card must hold, none when nil
----@field bare string[]? the rows an open card's checks must hold exactly, none when nil
+export type Opts = {
+    ---the board's columns
+    stages: board.Stages,
+    ---lazy readers of the card's comments, links and children
+    facts: Facts,
+    ---whether a Done card is held to the v4 sections and its outcomes too
+    strict: boolean?,
+    ---the checks rows every open card must hold, none when nil
+    required: { string }?,
+    ---the rows an open card's checks must hold exactly, none when nil
+    bare: { string }?,
+}
 
----@class dev.board.lint.Facts
----@field comments fun(): dev.board.Comment[]?, string? the card's comments, read only when a rule needs them
----@field links fun(): dev.board.Link[]?, string? the card's links, read only when a rule needs them
----@field children fun(): {done: integer, total: integer, epic: boolean?}?, string? the card's children, total 0 when it has none, and whether it is an epic
+export type Facts = {
+    ---the card's comments, read only when a rule needs them
+    comments: () -> ({ board.Comment }?, string?),
+    ---the card's links, read only when a rule needs them
+    links: () -> ({ board.Link }?, string?),
+    ---the card's children, total 0 when it has none, and whether it is an epic
+    children: () -> ({ done: number, total: number, epic: boolean? }?, string?),
+}
 
 ---The actor kind a comment from a token carries.
 local AGENT = board.ACTOR.AGENT
@@ -53,7 +62,7 @@ local function asks(comments)
 end
 
 ---Tell whether an agent left a question that nobody has answered.
----@param comments dev.board.Comment[] the card's comments
+---@param comments board.Comment[] the card's comments
 ---@return boolean asked
 local function agent_asked(comments)
     for _, comment in ipairs(comments) do
@@ -87,7 +96,7 @@ local function blocked_rule(facts)
 end
 
 ---Describe the outcomes of a card that are still open.
----@param card dev.board.Card the card
+---@param card board.Card the card
 ---@return string? rule how many outcomes are open, nil when all are ticked
 local function unticked(card)
     local open = 0
@@ -102,7 +111,7 @@ local function unticked(card)
 end
 
 ---Name who both claimed a card and recorded a review on it.
----@param comments dev.board.Comment[] the card's comments
+---@param comments board.Comment[] the card's comments
 ---@return string? rule the overlapping names, nil when no name played both roles
 local function overlap(comments)
     local builders = board.claimants(comments)
@@ -121,7 +130,7 @@ local function overlap(comments)
 end
 
 ---Name who both claimed a card and ticked an outcome on it.
----@param comments dev.board.Comment[] the card's comments
+---@param comments board.Comment[] the card's comments
 ---@return string? rule the overlapping names, nil when no name played both roles
 local function verified_overlap(comments)
     local builders = board.claimants(comments)
@@ -138,8 +147,8 @@ local function verified_overlap(comments)
 end
 
 ---List the rules a card breaks.
----@param card dev.board.Card the card
----@param opts dev.board.lint.Opts the board's columns, the lazy reads and whether Done cards are held to the v4 sections too
+---@param card board.Card the card
+---@param opts Opts the board's columns, the lazy reads and whether Done cards are held to the v4 sections too
 ---@return string[]? rules what is wrong with the card, empty when it follows every rule
 ---@return string? message why a read failed
 ---@return table<integer, true>? owned the indexes of the rules only the owner can fix
