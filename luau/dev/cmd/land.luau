@@ -8,7 +8,6 @@ local scm = require("@dev/scm")
 local text = require("@dev/text")
 local dev_command = require("@dev/command")
 
----@class dev.cmd.land
 local M = {}
 
 local function land_plain(ctx, workspace, flags)
@@ -44,7 +43,7 @@ end
 ---project with no board gets a rebase onto trunk and a land of the change. A `.dev/land.lua`
 ---replaces all of it.
 ---@param flags { card: string?, wait: number?, ignore_change_run: string? } the flags
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.run(flags, ctx)
     local workspace = scm.workspace(ctx.root)

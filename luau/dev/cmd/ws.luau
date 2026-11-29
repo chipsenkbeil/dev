@@ -9,16 +9,19 @@ local dev_text = require("@dev/text")
 local vcs = require("@dev/vcs")
 local dev_command = require("@dev/command")
 
----@class dev.cmd.ws
----@field Refusal table<string, dev.cmd.ws.Refusal> the reasons a removal stops
 local M = {}
 
----@class dev.cmd.ws.rm.Opts
----@field forgotten boolean? whether a folder jj no longer lists may go to the trash
+type RmOpts = {
+    ---whether a folder jj no longer lists may go to the trash
+    forgotten: boolean?,
+}
 
----@class dev.cmd.ws.prune.Opts
----@field dry_run boolean? whether to print the plan and remove nothing
----@field idle boolean? whether to also remove an idle workspace that no done card names
+type PruneOpts = {
+    ---whether to print the plan and remove nothing
+    dry_run: boolean?,
+    ---whether to also remove an idle workspace that no done card names
+    idle: boolean?,
+}
 
 local EMPTY_HEADS = "heads(mutable()) & empty()"
 local IGNORE_WORKING_COPY = "--ignore-working-copy"
@@ -37,10 +40,10 @@ local IDLE_REVSET = "@ | (@- ~ ::trunk())"
 local IDLE_TEMPLATE =
     'if(current_working_copy, if(empty && description == "", "", "changes"), "changes")'
 
----@enum dev.cmd.ws.Step
+type Step = "gone" | "done" | "idle" | "keep"
 local Step = { GONE = "gone", DONE = "done", IDLE = "idle", KEEP = "keep" }
 
----@enum dev.cmd.ws.Leave
+type Leave = "elsewhere"
 local Leave = { ELSEWHERE = "elsewhere" }
 
 local function sentence(text)
@@ -51,7 +54,27 @@ local function sentence(text)
     return text
 end
 
----@enum dev.cmd.ws.Refusal
+export type Refusal =
+    "no_vcs"
+    | "still_there"
+    | "not_forgettable"
+    | "command_failed"
+    | "outside"
+    | "not_workspace"
+    | "link"
+    | "running_here"
+    | "untracked"
+    | "not_forgotten"
+    | "dirty"
+    | "unreadable"
+    | "locked"
+    | "prune_drops"
+    | "list_failed"
+    | "filesystem"
+    | "kept"
+    | "adopted"
+    | "exists"
+
 local Refusal = {
     NO_VCS = "no_vcs",
     STILL_THERE = "still_there",
@@ -75,16 +98,26 @@ local Refusal = {
 }
 M.Refusal = Refusal
 
----@class dev.cmd.ws.Reason
----@field reason dev.cmd.ws.Refusal why the workspace stayed
----@field path string? the folder the reason is about
----@field name string? the workspace's name
----@field base string? the central workspaces root, for an outside folder
----@field command string? the vcs command that failed
----@field output string? the first line the failed command printed
----@field code integer? the exit code of a failed jj or git, which dev passes on as its own
----@field detail string? the line, error or exit status the reason carries
----@field stayed string? the folder a failed command left behind, with `detail` what to know of it
+type Reason = {
+    ---why the workspace stayed
+    reason: Refusal,
+    ---the folder the reason is about
+    path: string?,
+    ---the workspace's name
+    name: string?,
+    ---the central workspaces root, for an outside folder
+    base: string?,
+    ---the vcs command that failed
+    command: string?,
+    ---the first line the failed command printed
+    output: string?,
+    ---the exit code of a failed jj or git, which dev passes on as its own
+    code: number?,
+    ---the line, error or exit status the reason carries
+    detail: string?,
+    ---the folder a failed command left behind, with `detail` what to know of it
+    stayed: string?,
+}
 
 ---The sentence writer of each refusal.
 local DESCRIPTIONS = {
@@ -164,7 +197,7 @@ local DESCRIPTIONS = {
 }
 
 ---Write what stopped a workspace removal as sentences.
----@param why dev.cmd.ws.Reason the refusal, a `RemoveResult` included
+---@param why Reason the refusal, a `RemoveResult` included
 ---@return string text the full sentences a person reads
 function M.describe(why)
     return sentence(DESCRIPTIONS[why.reason](why))
@@ -241,14 +274,18 @@ local function fetch_trunk(root, show)
     return nil
 end
 
----@class dev.cmd.ws.Record
----@field path string the worktree folder
----@field locked boolean whether git marks the worktree locked
----@field prunable boolean whether git marks the worktree prunable
+type Record = {
+    ---the worktree folder
+    path: string,
+    ---whether git marks the worktree locked
+    locked: boolean,
+    ---whether git marks the worktree prunable
+    prunable: boolean,
+}
 
 ---Read the records of `git worktree list --porcelain` output.
 ---@param out string the porcelain output
----@return dev.cmd.ws.Record[] records one per worktree block that names a folder
+---@return Record[] records one per worktree block that names a folder
 local function worktree_records(out)
     local records = {}
     for block in (out .. "\n"):gmatch("(.-)\n\n") do
@@ -320,10 +357,14 @@ local function drop_own_record(root, path, show)
     return nil
 end
 
----@class dev.cmd.ws.plan.Opts
----@field start string? nil when unset, the git start point of the worktree
----@field rev string? nil when unset, the jj revision the workspace starts on, else trunk
----@field detach boolean? whether a git worktree is detached with no branch
+type PlanOpts = {
+    ---nil when unset, the git start point of the worktree
+    start: string?,
+    ---nil when unset, the jj revision the workspace starts on, else trunk
+    rev: string?,
+    ---whether a git worktree is detached with no branch
+    detach: boolean?,
+}
 
 local function plan(root, name, path, opts)
     local backend = vcs.backend(root)
@@ -388,7 +429,7 @@ end
 ---path is printed on standard output.
 ---@param opts {} the parsed flags
 ---@param args { name: string } the parsed arguments
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.new(opts, args, ctx)
     local name = folder_name(ctx, args.name)
@@ -414,10 +455,12 @@ local function first_line(text)
     return nil
 end
 
----@class dev.cmd.ws.make.Opts
----@field on string? nil when unset, the name of the workspace whose change the new one starts on
----@field at string? nil when unset, the commit the workspace is pinned at, which a git worktree
----holds detached
+type MakeOpts = {
+    ---nil when unset, the name of the workspace whose change the new one starts on
+    on: string?,
+    ---nil when unset, the commit the workspace is pinned at, which a git worktree holds detached
+    at: string?,
+}
 
 ---Make the workspace NAME of the project at `root`, as `dev ws new` does, and print nothing.
 ---
@@ -427,7 +470,7 @@ end
 ---@param root string absolute path of the project root
 ---@param name string the workspace folder's name
 ---@param show fun(argv: string[]) called with each command before it runs
----@param opts dev.cmd.ws.make.Opts? where the workspace starts
+---@param opts MakeOpts? where the workspace starts
 ---@return string? path the workspace folder, nil when it was not made
 ---@return string? message the sentence that says why it was not made
 ---@return integer? code the exit code of the jj or git command that failed, with no message
@@ -531,21 +574,25 @@ function M.make(root, name, show, opts)
     return path
 end
 
----@class dev.cmd.ws.clean.Opts
----@field refresh boolean? false when unset, true to update a stale jj workspace before the check
----@field stale_ok boolean? false when unset, true to read a stale jj workspace without updating it
----@field described_ok boolean? false when unset, true to count a described working-copy commit as committed
+type CleanOpts = {
+    ---false when unset, true to update a stale jj workspace before the check
+    refresh: boolean?,
+    ---false when unset, true to read a stale jj workspace without updating it
+    stale_ok: boolean?,
+    ---false when unset, true to count a described working-copy commit as committed
+    described_ok: boolean?,
+}
 
 ---Check that a workspace folder holds nothing outside a commit.
 ---
 ---A jj workspace whose working-copy commit is already on trunk holds nothing outside a commit.
 ---With `described_ok`, a working-copy commit that carries a description counts as committed too.
 ---@private
----@param backend dev.vcs.Backend? the backend of the workspace folder
+---@param backend vcs.Backend? the backend of the workspace folder
 ---@param path string the workspace folder
----@param opts dev.cmd.ws.clean.Opts? whether to refresh a stale workspace first or read it as it is
+---@param opts CleanOpts? whether to refresh a stale workspace first or read it as it is
 ---@return boolean clean whether the folder holds nothing outside a commit
----@return dev.cmd.ws.Reason? why what was found or why it could not be read
+---@return Reason? why what was found or why it could not be read
 function M.__clean(backend, path, opts)
     if backend == nil then
         return true
@@ -592,7 +639,7 @@ end
 ---workspaces prints nothing.
 ---@param opts {} the parsed flags
 ---@param args {} the parsed arguments
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.ls(opts, args, ctx)
     local base = workspace_root()
@@ -630,14 +677,17 @@ local function forgotten(root, name)
     return true
 end
 
----@class dev.cmd.ws.Process
----@field pid string the process id
----@field command string the process's command name
+type Process = {
+    ---the process id
+    pid: string,
+    ---the process's command name
+    command: string,
+}
 
 ---Find the processes on Linux whose working directory is `dir` or under it.
 ---@private
 ---@param dir string the real path of the folder
----@return dev.cmd.ws.Process[] found the processes, in the order `find` lists them
+---@return Process[] found the processes, in the order `find` lists them
 function M.__processes_proc(dir)
     local argv = {
         "find",
@@ -665,7 +715,7 @@ end
 ---Find the processes on macOS whose working directory is `dir` or under it.
 ---@private
 ---@param dir string the real path of the folder
----@return dev.cmd.ws.Process[] found the processes, in the order `lsof` lists them
+---@return Process[] found the processes, in the order `lsof` lists them
 function M.__processes_lsof(dir)
     local out = dev_os.capture({ "lsof", "-a", "-d", "cwd", "-F", "pcn" }, { stderr = "null" })
     local found = {}
@@ -698,19 +748,32 @@ local function processes_inside(dir)
     return kept
 end
 
----@class dev.cmd.ws.remove.Opts
----@field inside boolean? false when unset, skips only the refusal of the workspace dev runs in and moves a jj workspace's `@` off a change already on trunk
----@field forgotten boolean? false when unset, removes a jj folder that jj does not list and refuses any other
----@field show fun(argv: string[])? nil when unset, called with the command before it runs
----@field warn fun(line: string)? nil when unset, called with a line for each process inside the folder before it moves
----@field missing string? nil when unset, the recorded folder that is already gone
----@field stray boolean? false when unset, refuses a plain file as not a workspace and otherwise moves it to the trash
+type RemoveOpts = {
+    ---false when unset, skips only the refusal of the workspace dev runs in and moves a jj
+    ---workspace's `@` off a change already on trunk
+    inside: boolean?,
+    ---false when unset, removes a jj folder that jj does not list and refuses any other
+    forgotten: boolean?,
+    ---nil when unset, called with the command before it runs
+    show: ((argv: { string }) -> ())?,
+    ---nil when unset, called with a line for each process inside the folder before it moves
+    warn: ((line: string) -> ())?,
+    ---nil when unset, the recorded folder that is already gone
+    missing: string?,
+    ---false when unset, refuses a plain file as not a workspace and otherwise moves it to the trash
+    stray: boolean?,
+}
 
----@class dev.cmd.ws.detach.Opts
----@field backend dev.vcs.Backend? the backend that forgets or removes, nil to do nothing
----@field path string the folder the workspace had
----@field show fun(argv: string[])? nil when unset, called with the command before it runs
----@field moved boolean? false when unset, true when the folder is already in the trash
+type DetachOpts = {
+    ---the backend that forgets or removes, nil to do nothing
+    backend: vcs.Backend?,
+    ---the folder the workspace had
+    path: string,
+    ---nil when unset, called with the command before it runs
+    show: ((argv: { string }) -> ())?,
+    ---false when unset, true when the folder is already in the trash
+    moved: boolean?,
+}
 
 ---Prune the git worktree record a jj workspace leaves in a colocated repo.
 ---
@@ -734,9 +797,9 @@ end
 ---Forget the workspace or prune the worktree record.
 ---@param root string the folder the vcs runs in
 ---@param name string the workspace's name
----@param opts dev.cmd.ws.detach.Opts what to detach and show
+---@param opts DetachOpts what to detach and show
 ---@return boolean ok whether the record is gone
----@return dev.cmd.ws.Reason? why what stopped it, nil when it is gone
+---@return Reason? why what stopped it, nil when it is gone
 local function detach(root, name, opts)
     local argv
     if opts.backend == vcs.JJ then
@@ -769,14 +832,18 @@ local function detach(root, name, opts)
     return true
 end
 
----@class dev.cmd.ws.RemoveResult: dev.cmd.ws.Reason
----@field ok boolean whether the workspace is gone
----@field message string? the move, set when the workspace is gone
----@field purged string[] one sentence for each trash entry purged
+type RemoveResult = Reason & {
+    ---whether the workspace is gone
+    ok: boolean,
+    ---the move, set when the workspace is gone
+    message: string?,
+    ---one sentence for each trash entry purged
+    purged: { string },
+}
 
 ---Build the result of a removal that stopped.
----@param why dev.cmd.ws.Reason
----@return dev.cmd.ws.RemoveResult
+---@param why Reason
+---@return RemoveResult
 local function refused(why)
     why.ok = false
     why.purged = {}
@@ -905,7 +972,7 @@ end
 ---@param name string the workspace's name
 ---@param path string the missing folder
 ---@return boolean held whether the working copy holds changes, or could not be read
----@return dev.cmd.ws.Reason? why the refusal, set when held
+---@return Reason? why the refusal, set when held
 local function unsaved_missing(root, name, path)
     local escaped = name:gsub('[\\"]', "\\%0")
     local argv = vcs.with(
@@ -975,14 +1042,16 @@ local function purge(dir)
     return purged
 end
 
----@class dev.cmd.ws.prune_blocker.Opts
----@field gone table<string, boolean>? paths of other worktrees whose prunable records may drop
+type PruneBlockerOpts = {
+    ---paths of other worktrees whose prunable records may drop
+    gone: { [string]: boolean }?,
+}
 
 ---Name what would stop `git worktree prune` from dropping only the given worktrees.
 ---@param anchor string the project's main folder, where git runs
 ---@param paths string[] the worktree paths the prune is meant to drop
----@param opts dev.cmd.ws.prune_blocker.Opts the records that may drop with them
----@return dev.cmd.ws.Reason? why the reason, nil when nothing blocks
+---@param opts PruneBlockerOpts the records that may drop with them
+---@return Reason? why the reason, nil when nothing blocks
 local function prune_blocker(anchor, paths, opts)
     local argv = vcs.with(vcs.base(anchor, vcs.GIT), "worktree", "list", "--porcelain")
     local out, code = dev_os.capture(argv, { stderr = "null" })
@@ -1001,17 +1070,22 @@ local function prune_blocker(anchor, paths, opts)
     end
 end
 
----@class dev.cmd.ws.move_to_trash.Opts
----@field trash string the trash folder of the project
----@field backend dev.vcs.Backend? the backend that forgets or prunes, nil to do nothing
----@field path string the folder the workspace has
----@field show fun(argv: string[])? nil when unset, called with the command before it runs
+type MoveToTrashOpts = {
+    ---the trash folder of the project
+    trash: string,
+    ---the backend that forgets or prunes, nil to do nothing
+    backend: vcs.Backend?,
+    ---the folder the workspace has
+    path: string,
+    ---nil when unset, called with the command before it runs
+    show: ((argv: { string }) -> ())?,
+}
 
 ---Move a workspace folder to the trash and detach its record.
 ---@param anchor string
 ---@param name string
----@param opts dev.cmd.ws.move_to_trash.Opts
----@return dev.cmd.ws.RemoveResult
+---@param opts MoveToTrashOpts
+---@return RemoveResult
 local function move_to_trash(anchor, name, opts)
     local target = fs.join(opts.trash, name .. "-" .. os.date(STAMP_FORMAT))
     local made, why = fs.mkdir(opts.trash, { parents = true })
@@ -1063,8 +1137,8 @@ end
 ---forgotten or the git worktree record is removed and nothing is moved.
 ---@param root string absolute path of the project root dev runs in
 ---@param name string the workspace folder's name
----@param opts dev.cmd.ws.remove.Opts? what to skip and show
----@return dev.cmd.ws.RemoveResult result
+---@param opts RemoveOpts? what to skip and show
+---@return RemoveResult result
 function M.remove(root, name, opts)
     opts = opts or {}
     if opts.missing then
@@ -1141,9 +1215,9 @@ end
 ---changes not in a commit is refused and left in place. A jj folder whose
 ---workspace jj no longer lists is refused unless `--forgotten` is given (it
 ---then moves to the trash). A plain file directly under ROOT/<repo> is moved.
----@param opts dev.cmd.ws.rm.Opts the parsed flags
+---@param opts RmOpts the parsed flags
 ---@param args { name: string } the parsed arguments
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.rm(opts, args, ctx)
     local name = folder_name(ctx, args.name)
@@ -1673,9 +1747,9 @@ end
 ---
 ---`--dry-run` prints the plan and removes nothing. Each action is one line and
 ---the last line counts them.
----@param opts dev.cmd.ws.prune.Opts the parsed flags
+---@param opts PruneOpts the parsed flags
 ---@param args {} the parsed arguments
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.prune(opts, args, ctx)
     local dry = opts.dry_run == true
@@ -1722,8 +1796,10 @@ function M.prune(opts, args, ctx)
     return failure or 0
 end
 
----@class dev.cmd.ws.adopt.Opts
----@field show fun(argv: string[])? nil when unset, called with the command before it runs
+type AdoptOpts = {
+    ---nil when unset, called with the command before it runs
+    show: ((argv: { string }) -> ())?,
+}
 
 local function run_shown(argv, opts)
     if opts.show then
@@ -1794,8 +1870,8 @@ end
 ---runs in, would land on a path that exists, or holds a jj change outside a commit.
 ---@param root string absolute path of the project root dev runs in
 ---@param path string the workspace folder to adopt
----@param opts dev.cmd.ws.adopt.Opts? what to show
----@return dev.cmd.ws.RemoveResult result
+---@param opts AdoptOpts? what to show
+---@return RemoveResult result
 function M.adopt(root, path, opts)
     opts = opts or {}
     local backend = vcs.backend(root)
@@ -1871,7 +1947,7 @@ end
 ---a target that exists are refused and left in place.
 ---@param opts {} the parsed flags
 ---@param args { path: string } the parsed arguments
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.adopt_path(opts, args, ctx)
     local result = M.adopt(ctx.root, args.path, {

@@ -8,20 +8,26 @@ local dev_command = require("@dev/command")
 
 local REMOTE_NAMES = { "origin", "gerrit" }
 
----@class dev.cmd.push.Plan
----@field backend dev.vcs.Backend the project's backend
----@field ref string the trunk bookmark (jj) or the current branch (git)
----@field sha string? the commit a git push sends
----@field remotes string[] the default target, the remote of record
----@field named string[] every remote `dev push` accepts by name
----@field forge dev.forge.Forge the forge and remote of record
+type Plan = {
+    ---the project's backend
+    backend: vcs.Backend,
+    ---the trunk bookmark (jj) or the current branch (git)
+    ref: string,
+    ---the commit a git push sends
+    sha: string?,
+    ---the default target, the remote of record
+    remotes: { string },
+    ---every remote `dev push` accepts by name
+    named: { string },
+    ---the forge and remote of record
+    forge: forge.Forge,
+}
 
 export type Reason = "no_trunk" | "detached" | "no_remote"
 
 ---The reasons a push finds nothing to send
 local Reason = { NO_TRUNK = "no_trunk", DETACHED = "detached", NO_REMOTE = "no_remote" }
 
----@class dev.cmd.push
 local M = { Reason = Reason }
 
 local function resolve(root, tags_only)
@@ -219,7 +225,7 @@ end
 ---command's output indented under it.
 ---@param opts { tag: string[]? } the flags
 ---@param args string[] the remote names to push to, empty for the remote of record
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code 0, or 1 when a push fails
 function M.run(opts, args, ctx)
     local tags, names = {}, args

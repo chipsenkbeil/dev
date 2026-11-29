@@ -5,7 +5,6 @@ local text = require("@dev/text")
 local vcs = require("@dev/vcs")
 local dev_command = require("@dev/command")
 
----@class dev.cmd.pull
 local M = {}
 
 local function resolve(root)
@@ -57,7 +56,7 @@ end
 ---
 ---The first command that fails ends the run with its exit code. An argument
 ---is refused before this runs.
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.run(ctx)
     local steps, err = resolve(ctx.root)

@@ -16,18 +16,26 @@ local BOARD_SECONDS = 5
 local BOARD_REFUSED = 401
 local LIB_FOLDER = "./.dev/lib"
 
----@class dev.cmd.init
 local M = {}
 
----@class dev.cmd.init.Run
----@field ctx dev.Ctx the command's context
----@field root string the project root
----@field dry boolean whether nothing may be written
----@field name string the project's name
----@field hint string the command that adds a remote, `jj git remote add` or `git remote add`
----@field created string[] what was created, or would be
----@field skipped string[] what was already there
----@field human string[] what is left for the owner
+type Run = {
+    ---the command's context
+    ctx: dev_command.Ctx,
+    ---the project root
+    root: string,
+    ---whether nothing may be written
+    dry: boolean,
+    ---the project's name
+    name: string,
+    ---the command that adds a remote, `jj git remote add` or `git remote add`
+    hint: string,
+    ---what was created, or would be
+    created: { string },
+    ---what was already there
+    skipped: { string },
+    ---what is left for the owner
+    human: { string },
+}
 
 local function created(run, item)
     run.created[#run.created + 1] = item
@@ -283,7 +291,7 @@ end
 ---It takes `--name` and `--dry-run`. Anything already in the project is
 ---skipped, and a dry run prints `would create:` lines and writes nothing.
 ---@param opts { name: string?, dry_run: boolean? } the flags
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code 0
 function M.run(opts, ctx)
     local root = ctx.root

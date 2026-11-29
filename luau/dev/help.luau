@@ -109,19 +109,6 @@ type Row = {
     desc: string,
 }
 
-type Section = {
-    ---The heading.
-    title: string,
-    ---The rows under it.
-    rows: { Row },
-    ---The name column width to keep at least.
-    width: number?,
-    ---The mark column width to keep at least.
-    markw: number?,
-    ---True for the terminal layout of the curated view.
-    compact: boolean?,
-}
-
 local function pointer(c, line)
     local styled = line:gsub("`([^`]+)`", function(span)
         return c.color and ui.paint(c, span, Style.CYAN) or "`" .. span .. "`"
@@ -222,11 +209,6 @@ end
 local function source_label(row)
     return row.replaces and row.source .. " over " .. row.replaces or row.source
 end
-
-type CommandRowsOpts = {
-    ---Whether the hidden commands are listed too.
-    all: boolean?,
-}
 
 local function hidden_subs(reg, name, mark, rows)
     for _, sub in ipairs(reg:subs(name, { all = true })) do

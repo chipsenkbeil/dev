@@ -6,7 +6,6 @@ local json = require("@dev/json")
 local vcs = require("@dev/vcs")
 local dev_command = require("@dev/command")
 
----@class dev.cmd.abandon
 local M = {}
 
 ---Parse `ssh://[user@]host[:port]/project` into the ssh arguments and the project.
@@ -61,7 +60,7 @@ end
 ---sends `gerrit review --abandon`, with `--reason TEXT` as the message.
 ---@param change string the change number or Change-Id
 ---@param reason string? the message to abandon with
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code 0 when the change was abandoned, 1 otherwise
 function M.run(change, reason, ctx)
     if not change:match("^[%w]+$") then

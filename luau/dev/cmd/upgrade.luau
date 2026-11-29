@@ -12,7 +12,6 @@ local version = require("@dev/version")
 
 local LATEST_SECONDS = 30
 
----@class dev.cmd.upgrade
 local M = {}
 
 ---Tell whether `path` is a binary that cargo built, which lives under a `target` folder beside a

@@ -9,7 +9,7 @@ local dev_command = require("@dev/command")
 
 local Kind = project.Kind
 
----@enum dev.cmd.types.Command
+type Command = "lint" | "fmt" | "test" | "build" | "run" | "fetch"
 local Command = {
     LINT = "lint",
     FMT = "fmt",
@@ -19,35 +19,37 @@ local Command = {
     FETCH = "fetch",
 }
 
----@enum dev.cmd.types.Scope
+type Scope = "dev" | "project"
 local Scope = { DEV = "dev", PROJECT = "project" }
 
----@class dev.cmd.types.Need
----@field [1] string the binary the step runs
----@field [2] string how to install it
+---The binary a step runs, then how to install it.
+type Need = { string }
 
----@class dev.cmd.types.Step
----@field argv string[]? the command and its arguments, nil for an in-process step
----@field label string? what an in-process step does, as `dev help` shows it
----@field run (fun(ctx: dev.Ctx): integer)? the in-process step, which returns its exit code
----@field cwd string? the directory to run in, the current one when nil
----@field needs dev.cmd.types.Need[]? binaries that must be on PATH before the step runs
----@field probe { argv: string[], warning: string }? a command that must succeed, else the warning is printed
+type Step = {
+    ---the command and its arguments, nil for an in-process step
+    argv: { string }?,
+    ---what an in-process step does, as `dev help` shows it
+    label: string?,
+    ---the in-process step, which returns its exit code
+    run: ((ctx: dev_command.Ctx) -> number)?,
+    ---the directory to run in, the current one when nil
+    cwd: string?,
+    ---binaries that must be on PATH before the step runs
+    needs: { Need }?,
+    ---a command that must succeed, else the warning is printed
+    probe: { argv: { string }, warning: string }?,
+}
 
----@class dev.cmd.types
----@field Command table<string, dev.cmd.types.Command> the commands the project type decides
----@field Scope table<string, dev.cmd.types.Scope> the values of the `--only` flag of fmt and lint
----@field COMMANDS table<string, boolean> the same commands as a set of names
 local M = { Command = Command, Scope = Scope, COMMANDS = {} }
 
 ---The `--only` flag that fmt and lint declare.
----@type dev.spec.Flag
-M.only_flag = {
+local only_flag: dev_command.Flag = {
     name = "only",
     kind = "string",
     choices = { Scope.DEV, Scope.PROJECT },
     help = "Run one scope, the .dev Luau or the project type",
 }
+M.only_flag = only_flag
 
 local CARGO = { "cargo", "brew install rustup" }
 local MAKE = { "make", "xcode-select --install" }
@@ -386,7 +388,7 @@ end
 ---List the command lines a built-in runs, as `dev help <command>` prints them.
 ---@param root string the project root
 ---@param kind string the project type, `project.Kind.NONE` for an undetected one
----@param command_name dev.cmd.types.Command the command
+---@param command_name Command the command
 ---@return string[] lines one command per line, or a single sentence that says why there is none
 function M.commands(root, kind, command_name)
     local steps, none_line = plan(root, kind, command_name, {})
@@ -465,9 +467,9 @@ end
 ---3. A fmt with no .lua file to format prints why and returns 0.
 ---4. A fmt or lint also covers the Luau and Lua under .dev, before the project's own steps.
 ---5. Scope `dev` runs only the .dev steps and scope `project` only the project's.
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@param args string[] the words that reach the last step verbatim
----@param command_name dev.cmd.types.Command the command
+---@param command_name Command the command
 ---@param scope string? `dev` or `project` to run one scope, nil for both
 ---@return integer code 0 when every command passed
 function M.run(ctx, command_name, args, scope)
@@ -511,8 +513,8 @@ end
 ---
 ---Every word the command does not declare, flags included, and the words after `--` reach the
 ---last step in the order typed.
----@param command_name dev.cmd.types.Command the command
----@return fun(opts: table, args: { rest: string[]? }, ctx: dev.Ctx): integer run the spec's run
+---@param command_name Command the command
+---@return fun(opts: table, args: { rest: string[]? }, ctx: dev_command.Ctx): integer run the run
 function M.runner(command_name)
     return function(opts, args, ctx)
         local words = concat(args.rest or {}, ctx.passthrough or {})

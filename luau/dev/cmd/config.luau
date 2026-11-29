@@ -13,18 +13,21 @@ local MAX_PORT = 65535
 local MAX_PORT_DIGITS = 5
 
 ---How an answer for a key becomes a value
----@enum dev.cmd.config.Kind
+type Kind = "string" | "integer" | "list" | "pass"
 local Kind = { STRING = "string", INTEGER = "integer", LIST = "list", PASS = "pass" }
 
----@class dev.cmd.config
----@field KEYS dev.cmd.config.Key[] the user keys the wizard asks for, the required ones first
-local M = {}
+type Key = {
+    ---the dotted key
+    name: string,
+    ---how an answer becomes a value
+    kind: Kind,
+    ---whether dev cannot work without it
+    required: boolean,
+    ---what the prompt calls it
+    ask: string,
+}
 
----@class dev.cmd.config.Key
----@field name string the dotted key
----@field kind dev.cmd.config.Kind how an answer becomes a value
----@field required boolean whether dev cannot work without it
----@field ask string what the prompt calls it
+local M = {}
 
 M.KEYS = {
     { name = "board.pomb.url", kind = Kind.STRING, required = true, ask = "Pomb URL" },

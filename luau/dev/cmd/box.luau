@@ -17,18 +17,6 @@ local SECONDS_PER_HOUR = 3600
 local SECONDS_PER_DAY = 86400
 local MISSING_CI = "The ci client is not found. Install it and put it on PATH."
 
----@class dev.cmd.box.State
----@field RUNNING string a box that is up
----@field STOPPED string a box that is stopped and waits to be deleted
-
----@class dev.cmd.box.Exit
----@field FAILED integer a refusal or a failure of dev's own
----@field NOT_FOUND integer the box does not exist
----@field NOT_READY integer the box is in a state, or lacks a field, that connecting needs
-
----@class dev.cmd.box
----@field State dev.cmd.box.State the box states dev acts on
----@field Exit dev.cmd.box.Exit the exit codes dev picks itself, ci's own are passed through
 local M = {
     SECONDS_PER_HOUR = SECONDS_PER_HOUR,
     SECONDS_PER_DAY = SECONDS_PER_DAY,
@@ -38,107 +26,197 @@ local M = {
 
 local State, Exit = M.State, M.Exit
 
----@class dev.cmd.box.Project
----@field name string|dev.json.Null the project's name
----@field path string|dev.json.Null where the project is on the box
+type Project = {
+    ---the project's name, or `json.null`
+    name: any,
+    ---where the project is on the box, or `json.null`
+    path: any,
+}
 
----@class dev.cmd.box.Session
----@field name string the tmux session's name
----@field attached boolean whether a client is attached
----@field idle_seconds integer|dev.json.Null seconds since the last use
+type Session = {
+    ---the tmux session's name
+    name: string,
+    ---whether a client is attached
+    attached: boolean,
+    ---seconds since the last use, or `json.null`
+    idle_seconds: any,
+}
 
----@class dev.cmd.box.Archive
----@field path string where ci wrote the archive
+type Archive = {
+    ---where ci wrote the archive
+    path: string,
+}
 
----@class dev.cmd.box.Box
----@field name string the box's name
----@field state string `running`, `stopped`, `creating` and so on
----@field target string where the box runs
----@field shape string the size ci gave it
----@field cpu integer processor count
----@field memory_gib number memory in GiB
----@field projects dev.cmd.box.Project[] the projects on the box
----@field tailnet_name string|dev.json.Null the host name on the tailnet
----@field ssh_user string|dev.json.Null the user to log in as, shown for a single box
----@field machine string|dev.json.Null the machine the box runs on
----@field created_by string who made the box
----@field ttl_hours integer|dev.json.Null the lifetime in hours, null when kept
----@field expires_at string|dev.json.Null RFC 3339 time a running box ends
----@field stopped_at string|dev.json.Null RFC 3339 time the box was stopped
----@field delete_after string|dev.json.Null RFC 3339 time a stopped box is deleted
----@field tmux_sessions dev.cmd.box.Session[]|dev.json.Null the sessions, null when unknown
----@field archive dev.cmd.box.Archive|dev.json.Null the archive of a deleted box
----@field error string|dev.json.Null what went wrong with the box
+export type Box = {
+    ---the box's name
+    name: string,
+    ---`running`, `stopped`, `creating` and so on
+    state: string,
+    ---where the box runs
+    target: string,
+    ---the size ci gave it
+    shape: string,
+    ---processor count
+    cpu: number,
+    ---memory in GiB
+    memory_gib: number,
+    ---the projects on the box
+    projects: { Project },
+    ---the host name on the tailnet, or `json.null`
+    tailnet_name: any,
+    ---the user to log in as, shown for a single box, or `json.null`
+    ssh_user: any,
+    ---the machine the box runs on, or `json.null`
+    machine: any,
+    ---who made the box
+    created_by: string,
+    ---the lifetime in hours, `json.null` when kept
+    ttl_hours: any,
+    ---RFC 3339 time a running box ends, or `json.null`
+    expires_at: any,
+    ---RFC 3339 time the box was stopped, or `json.null`
+    stopped_at: any,
+    ---RFC 3339 time a stopped box is deleted, or `json.null`
+    delete_after: any,
+    ---the sessions, `json.null` when unknown
+    tmux_sessions: any,
+    ---the archive of a deleted box, or `json.null`
+    archive: any,
+    ---what went wrong with the box, or `json.null`
+    error: any,
+}
 
----@class dev.cmd.box.Cap
----@field running integer boxes running
----@field running_max integer most boxes that may run
----@field memory_limits_gib integer memory promised to running boxes
----@field memory_max_gib integer memory the machines have
+type Cap = {
+    ---boxes running
+    running: number,
+    ---most boxes that may run
+    running_max: number,
+    ---memory promised to running boxes
+    memory_limits_gib: number,
+    ---memory the machines have
+    memory_max_gib: number,
+}
 
----@class dev.cmd.box.Machine
----@field name string the machine's name
----@field running integer boxes running on it
----@field memory_limits_gib number memory promised to its running boxes
----@field new_box_room_gib number memory a new box could still get, negative when overcommitted
----@field host_total_gib number|dev.json.Null memory the machine has, null where it reads no meminfo
----@field reachable boolean whether ci could ask the machine
+type Machine = {
+    ---the machine's name
+    name: string,
+    ---boxes running on it
+    running: number,
+    ---memory promised to its running boxes
+    memory_limits_gib: number,
+    ---memory a new box could still get, negative when overcommitted
+    new_box_room_gib: number,
+    ---memory the machine has, `json.null` where it reads no meminfo
+    host_total_gib: any,
+    ---whether ci could ask the machine
+    reachable: boolean,
+}
 
----@class dev.cmd.box.Installed
----@field project string the project's name
----@field manifest boolean whether it has a `.dev/tools.tsv`
+type Installed = {
+    ---the project's name
+    project: string,
+    ---whether it has a `.dev/tools.tsv`
+    manifest: boolean,
+}
 
----@class dev.cmd.box.Doc
----@field ok boolean true for a document ci succeeded with
----@field box dev.cmd.box.Box? the box a one-box subcommand answers about
----@field boxes dev.cmd.box.Box[]? the boxes `ls` lists
----@field cap dev.cmd.box.Cap? the cap `ls` reports
----@field machines dev.cmd.box.Machine[]? the machines `ls` reports
----@field installed dev.cmd.box.Installed[]? the projects `ci box install-tools` handled
+type Doc = {
+    ---true for a document ci succeeded with
+    ok: boolean,
+    ---the box a one-box subcommand answers about
+    box: Box?,
+    ---the boxes `ls` lists
+    boxes: { Box }?,
+    ---the cap `ls` reports
+    cap: Cap?,
+    ---the machines `ls` reports
+    machines: { Machine }?,
+    ---the projects `ci box install-tools` handled
+    installed: { Installed }?,
+}
 
----@class dev.cmd.box.Flags
----@field all boolean? whether to include every box
----@field json boolean? whether to print the ci document
----@field target string? the target to run or move to
----@field shape string? the shape of the box
----@field arch string? the architecture
----@field by string? who made the box
----@field ttl string? the hours to live
----@field keep boolean? whether the box has no expiry
----@field wait string? how long ci waits for room
----@field yes boolean? whether to skip the delete question
----@field no_archive boolean? whether a delete skips the archive
----@field ssh boolean? whether to connect through `ci ssh`
+export type Flags = {
+    ---whether to include every box
+    all: boolean?,
+    ---whether to print the ci document
+    json: boolean?,
+    ---the target to run or move to
+    target: string?,
+    ---the shape of the box
+    shape: string?,
+    ---the architecture
+    arch: string?,
+    ---who made the box
+    by: string?,
+    ---the hours to live
+    ttl: string?,
+    ---whether the box has no expiry
+    keep: boolean?,
+    ---how long ci waits for room
+    wait: string?,
+    ---whether to skip the delete question
+    yes: boolean?,
+    ---whether a delete skips the archive
+    no_archive: boolean?,
+    ---whether to connect through `ci ssh`
+    ssh: boolean?,
+}
 
----@class dev.cmd.box.Words
----@field box string? the box name
----@field rest string[]? the words after the box name
----@field projects string[]? the projects a create names
+export type Words = {
+    ---the box name
+    box: string?,
+    ---the words after the box name
+    rest: { string }?,
+    ---the projects a create names
+    projects: { string }?,
+}
 
----@class dev.cmd.box.Args
----@field target string? the `--target` value
----@field shape string? the `--shape` value
----@field arch string? the `--arch` value
----@field by string? the `--by` value
----@field ttl string? the `--ttl` hours
----@field keep boolean whether `--keep` was given
----@field wait string? the `--wait` duration
----@field yes boolean whether `-y` or `--yes` was given
----@field all boolean whether `--all` was given
----@field json boolean whether `--json` was given
----@field ssh boolean whether `--ssh` was given
----@field no_archive boolean whether `--no-archive` was given
----@field pos string[] the positional arguments
+type Args = {
+    ---the `--target` value
+    target: string?,
+    ---the `--shape` value
+    shape: string?,
+    ---the `--arch` value
+    arch: string?,
+    ---the `--by` value
+    by: string?,
+    ---the `--ttl` hours
+    ttl: string?,
+    ---whether `--keep` was given
+    keep: boolean,
+    ---the `--wait` duration
+    wait: string?,
+    ---whether `-y` or `--yes` was given
+    yes: boolean,
+    ---whether `--all` was given
+    all: boolean,
+    ---whether `--json` was given
+    json: boolean,
+    ---whether `--ssh` was given
+    ssh: boolean,
+    ---whether `--no-archive` was given
+    no_archive: boolean,
+    ---the positional arguments
+    pos: { string },
+}
 
----@class dev.cmd.box.create.Opts
----@field target string? the target to create on, ci's default when nil
----@field shape string? the shape to create, ci's default when nil
----@field arch string? the architecture to create on, ci's default (x86_64) when nil
----@field by string? who asks, `human:` and the user when nil
----@field ttl string? the lifetime in hours
----@field keep boolean whether the box is kept
----@field wait string? how long ci waits for room, ci's default when nil
----@field projects string[] the projects to put on the box
+type CreateOpts = {
+    ---the target to create on, ci's default when nil
+    target: string?,
+    ---the shape to create, ci's default when nil
+    shape: string?,
+    ---the architecture to create on, ci's default (x86_64) when nil
+    arch: string?,
+    ---who asks, `human:` and the user when nil
+    by: string?,
+    ---the lifetime in hours
+    ttl: string?,
+    ---whether the box is kept
+    keep: boolean,
+    ---how long ci waits for room, ci's default when nil
+    wait: string?,
+    ---the projects to put on the box
+    projects: { string },
+}
 
 ---Render a decoded value for a message, null as `null`.
 ---@param value any a decoded value
@@ -224,7 +302,7 @@ local function span(seconds)
 end
 
 ---Say how long a box has left.
----@param box dev.cmd.box.Box the box as ci gives it
+---@param box Box the box as ci gives it
 ---@param now integer the current time in seconds since the epoch
 ---@return string left `3h12m left`, `kept`, `deleted in 6d`, `expired`, `deleted soon`, or an empty string
 function M.left(box, now)
@@ -265,7 +343,7 @@ function M.left(box, now)
 end
 
 ---Name a box's projects.
----@param box dev.cmd.box.Box the box as ci gives it
+---@param box Box the box as ci gives it
 ---@return string names the names joined by commas, or `-` for none
 local function project_list(box)
     local names = {}
@@ -279,7 +357,7 @@ local function project_list(box)
 end
 
 ---The cells of a box's row in `ls` and in the picker.
----@param box dev.cmd.box.Box the box as ci gives it
+---@param box Box the box as ci gives it
 ---@param now integer the current time in seconds since the epoch
 ---@return string[] cells name, state, target, projects and time left
 function M.row(box, now)
@@ -294,7 +372,7 @@ end
 
 ---Say a box in one line.
 ---@param label string the leading word, such as `created`
----@param box dev.cmd.box.Box the box as ci gives it
+---@param box Box the box as ci gives it
 ---@return string line the summary line
 function M.summary(label, box)
     local left = M.left(box, os.time())
@@ -318,10 +396,10 @@ function M.need_ci()
 end
 
 ---Gather the parsed flags and arguments of a box subcommand into one table.
----@param ctx dev.Ctx the subcommand's context, whose `name` heads the messages
----@param opts dev.cmd.box.Flags the flags the spec parsed
----@param args dev.cmd.box.Words the arguments the spec parsed
----@return dev.cmd.box.Args parsed the flags and the positional arguments
+---@param ctx dev_command.Ctx the subcommand's context, whose `name` heads the messages
+---@param opts Flags the flags the spec parsed
+---@param args Words the arguments the spec parsed
+---@return Args parsed the flags and the positional arguments
 function M.gather(ctx, opts, args)
     local parsed = {
         keep = opts.keep == true,
@@ -363,7 +441,7 @@ local function valid_name(name)
 end
 
 ---Refuse a box name that breaks the rule.
----@param ctx dev.Ctx the subcommand's context
+---@param ctx dev_command.Ctx the subcommand's context
 ---@param name string the name as typed
 local function check_name(ctx, name)
     if not valid_name(name) then
@@ -375,8 +453,8 @@ local function check_name(ctx, name)
 end
 
 ---Take the one positional argument as a checked box name.
----@param ctx dev.Ctx the subcommand's context
----@param parsed dev.cmd.box.Args the parsed arguments
+---@param ctx dev_command.Ctx the subcommand's context
+---@param parsed Args the parsed arguments
 ---@return string name the box name
 function M.one_name(ctx, parsed)
     if #parsed.pos == 0 then
@@ -389,8 +467,10 @@ function M.one_name(ctx, parsed)
     return parsed.pos[1]
 end
 
----@class dev.cmd.box.call.Opts
----@field label string? what a spinner says on a terminal while ci runs, none by default
+type CallOpts = {
+    ---what a spinner says on a terminal while ci runs, none by default
+    label: string?,
+}
 
 ---Read the box that a `ci box` document reports as retagged.
 ---@param doc any the decoded document, which may be no table
@@ -430,8 +510,8 @@ end
 ---standard error, or its output when it is no error document.
 ---@param sub string the subcommand's name, for the messages
 ---@param args string[] the arguments after `ci box`
----@param opts dev.cmd.box.call.Opts? `label`
----@return dev.cmd.box.Doc doc the decoded `ok` document
+---@param opts CallOpts? `label`
+---@return Doc doc the decoded `ok` document
 ---@return string raw ci's output exactly as it printed it
 function M.call(sub, args, opts)
     local argv = { "ci", "box" }
@@ -463,8 +543,8 @@ end
 ---message goes to standard error.
 ---@param sub string the subcommand's name, for the messages
 ---@param opts { target: string? }? the target the shapes document is limited to
----@return dev.cmd.box.Doc targets the decoded targets document
----@return dev.cmd.box.Doc shapes the decoded shapes document
+---@return Doc targets the decoded targets document
+---@return Doc shapes the decoded shapes document
 ---@return string raw ci's output exactly as it printed it
 function M.fleet(sub, opts)
     local FLEET_DOCS = 2
@@ -503,8 +583,8 @@ end
 ---Run `ci box` for a subcommand that answers with one box.
 ---@param sub string the subcommand's name, for the messages
 ---@param args string[] the arguments after `ci box`
----@param opts dev.cmd.box.call.Opts? `label`
----@return dev.cmd.box.Box box the box in ci's document
+---@param opts CallOpts? `label`
+---@return Box box the box in ci's document
 function M.one(sub, args, opts)
     local found = M.call(sub, args, opts).box
     if type(found) ~= "table" then
@@ -575,7 +655,7 @@ local function requester(by)
 end
 
 ---Say a created box in one line.
----@param box dev.cmd.box.Box the box as ci gives it
+---@param box Box the box as ci gives it
 ---@return string line `Created <name> · <target> @ <machine> · <shape> · <time left> · dev connect <name>`
 function M.created_line(box)
     local machine = present(box.machine)
@@ -592,8 +672,8 @@ function M.created_line(box)
 end
 
 ---Create a box and print its summary.
----@param opts dev.cmd.box.create.Opts what to create
----@return dev.cmd.box.Box box the created box
+---@param opts CreateOpts what to create
+---@return Box box the created box
 function M.create(opts)
     local args = { "create" }
     append_flag(args, "--target", opts.target)
@@ -618,7 +698,7 @@ end
 ---Build the arguments of a one-box subcommand.
 ---@param sub string the ci subcommand
 ---@param name string the box name
----@param parsed dev.cmd.box.Args? the parsed arguments, for the lifetime flags
+---@param parsed Args? the parsed arguments, for the lifetime flags
 ---@return string[] args the arguments after `ci box`
 local function box_args(sub, name, parsed)
     local args = { sub, name }
@@ -643,7 +723,7 @@ local function current_user()
 end
 
 ---Say what is happening in a box's tmux sessions.
----@param box dev.cmd.box.Box the box as ci gives it
+---@param box Box the box as ci gives it
 ---@return string activity `attached`, `idle 40m`, `?` when unread, `-` when none or not running
 function M.activity(box)
     if present(box.state) ~= State.RUNNING then
@@ -669,7 +749,7 @@ function M.activity(box)
 end
 
 ---Say who made a box.
----@param box dev.cmd.box.Box the box as ci gives it
+---@param box Box the box as ci gives it
 ---@param user string? the user who runs dev
 ---@return string who `you`, `agent`, another human's name, or ci's label as it is
 function M.who(box, user)
@@ -685,14 +765,18 @@ end
 
 local BAR_WIDTH = 20
 
----@class dev.cmd.box.BarLine
----@field used number amount filled
----@field total number amount that fills the bar
----@field words string what the numbers say
+type BarLine = {
+    ---amount filled
+    used: number,
+    ---amount that fills the bar
+    total: number,
+    ---what the numbers say
+    words: string,
+}
 
 ---Draw a bar and the words beside it, or the words alone off a terminal.
----@param screen dev.ui.Context drawing settings
----@param opts dev.cmd.box.BarLine the fill and the words
+---@param screen ui.Context drawing settings
+---@param opts BarLine the fill and the words
 ---@return string drawn the bar, a space and the words
 local function bar_line(screen, opts)
     local bar = ui.bar(screen, { used = opts.used, total = opts.total, width = BAR_WIDTH })
@@ -700,8 +784,8 @@ local function bar_line(screen, opts)
 end
 
 ---Draw the room lines: the hub's Boxes line, then each machine's.
----@param screen dev.ui.Context drawing settings
----@param doc dev.cmd.box.Doc ci's document
+---@param screen ui.Context drawing settings
+---@param doc Doc ci's document
 ---@return string[] lines the room lines
 local function room_lines(screen, doc)
     local machines = {}
@@ -761,14 +845,18 @@ end
 local LS_HEADERS =
     { "NAME", "TARGET", "STATE", "ACTIVITY", "WHO", "SHAPE", "PROJECTS", "TIME LEFT" }
 
----@class dev.cmd.box.ls_row.Opts
----@field screen dev.ui.Context drawing settings
----@field now integer the current time in seconds since the epoch
----@field user string? the user who runs dev
+type LsRowOpts = {
+    ---drawing settings
+    screen: ui.Context,
+    ---the current time in seconds since the epoch
+    now: number,
+    ---the user who runs dev
+    user: string?,
+}
 
 ---The cells of a box's row in `ls`.
----@param box dev.cmd.box.Box the box as ci gives it
----@param opts dev.cmd.box.ls_row.Opts how to draw the row
+---@param box Box the box as ci gives it
+---@param opts LsRowOpts how to draw the row
 ---@return string[] cells name, target, state, activity, who, shape, projects and time left
 local function ls_row(box, opts)
     local screen, now, user = opts.screen, opts.now, opts.user
@@ -793,9 +881,9 @@ local function ls_row(box, opts)
 end
 
 ---Show the room on each machine and the boxes.
----@param opts dev.cmd.box.Flags the flags the spec parsed
----@param args dev.cmd.box.Words the arguments the spec parsed
----@param ctx dev.Ctx the command's context
+---@param opts Flags the flags the spec parsed
+---@param args Words the arguments the spec parsed
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.ls(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -833,40 +921,66 @@ function M.ls(opts, args, ctx)
     return 0
 end
 
----@class dev.cmd.box.nothing_fits.Opts
----@field what string what found no room, such as `no target`
----@field machines string[] the machines whose running boxes could be stopped
+type NothingFitsOpts = {
+    ---what found no room, such as `no target`
+    what: string,
+    ---the machines whose running boxes could be stopped
+    machines: { string },
+}
 
 local Fit = { START = "start", WAIT = "wait", NEVER = "never" }
 local WAITS_FOR_ROOM = "waits for room"
 local OS_NAMES = { linux = "Linux", windows = "Windows", macos = "macOS" }
 
----@class dev.cmd.box.Target
----@field target string the target's name
----@field os string|dev.json.Null `linux`, `windows` or `macos`
----@field machines string[] the machines that host it
----@field image string|dev.json.Null the image its boxes start from
----@field min_shape string|dev.json.Null the smallest shape it takes, null for any
----@field can_take_box_now boolean whether a box could start now
----@field reason string|dev.json.Null why not, when it could not
+type Target = {
+    ---the target's name
+    target: string,
+    ---`linux`, `windows` or `macos`, or `json.null`
+    os: any,
+    ---the machines that host it
+    machines: { string },
+    ---the image its boxes start from, or `json.null`
+    image: any,
+    ---the smallest shape it takes, `json.null` for any
+    min_shape: any,
+    ---whether a box could start now
+    can_take_box_now: boolean,
+    ---why not, when it could not, or `json.null`
+    reason: any,
+}
 
----@class dev.cmd.box.Fit
----@field machine string the machine
----@field fits string `start`, `wait` or `never`, null when ci could not ask the machine
----@field reason string|dev.json.Null why it waits or never fits
----@field warning string|dev.json.Null what to watch for
+type Fit = {
+    ---the machine
+    machine: string,
+    ---`start`, `wait` or `never`, null when ci could not ask the machine
+    fits: string,
+    ---why it waits or never fits, or `json.null`
+    reason: any,
+    ---what to watch for, or `json.null`
+    warning: any,
+}
 
----@class dev.cmd.box.ShapeTarget
----@field target string the target's name
----@field below_min boolean whether the shape is under the target's minimum
----@field machines dev.cmd.box.Fit[] how the shape fits each machine
+type ShapeTarget = {
+    ---the target's name
+    target: string,
+    ---whether the shape is under the target's minimum
+    below_min: boolean,
+    ---how the shape fits each machine
+    machines: { Fit },
+}
 
----@class dev.cmd.box.Shape
----@field name string the shape's name
----@field cpu integer processor count
----@field memory_gib number memory in GiB
----@field default boolean whether ci picks it when none is named
----@field targets dev.cmd.box.ShapeTarget[] how it fits each target
+type Shape = {
+    ---the shape's name
+    name: string,
+    ---processor count
+    cpu: number,
+    ---memory in GiB
+    memory_gib: number,
+    ---whether ci picks it when none is named
+    default: boolean,
+    ---how it fits each target
+    targets: { ShapeTarget },
+}
 
 ---Tell whether the user can answer a picker.
 ---@return boolean ok whether standard input and output are a terminal
@@ -875,7 +989,7 @@ function M.interactive()
 end
 
 ---Name an operating system for a table.
----@param target dev.cmd.box.Target the target as ci gives it
+---@param target Target the target as ci gives it
 ---@return string name `Linux`, `Windows`, `macOS`, or ci's word
 local function os_name(target)
     local name = cell(target.os)
@@ -883,7 +997,7 @@ local function os_name(target)
 end
 
 ---Find the smallest shape.
----@param shapes dev.cmd.box.Shape[] the shapes ci lists
+---@param shapes Shape[] the shapes ci lists
 ---@return string name the name of the shape with the least memory, then the fewest CPUs, `-` for none
 local function smallest_shape(shapes)
     local best
@@ -900,15 +1014,15 @@ local function smallest_shape(shapes)
 end
 
 ---Name the least shape a target takes.
----@param target dev.cmd.box.Target the target as ci gives it
----@param shapes dev.cmd.box.Shape[] the shapes ci lists
+---@param target Target the target as ci gives it
+---@param shapes Shape[] the shapes ci lists
 ---@return string name `min_shape`, else the smallest shape
 local function min_shape(target, shapes)
     return present(target.min_shape) or smallest_shape(shapes)
 end
 
 ---Say why a target cannot take a box now.
----@param target dev.cmd.box.Target the target as ci gives it
+---@param target Target the target as ci gives it
 ---@return string reason ci's reason, else a plain one
 local function why_not(target)
     local reason = cell(target.reason)
@@ -916,7 +1030,7 @@ local function why_not(target)
 end
 
 ---Say how much room a machine has.
----@param machine dev.cmd.box.Machine the machine as ci gives it
+---@param machine Machine the machine as ci gives it
 ---@return string room `53 GiB free`, or `unreachable`
 local function room_words(machine)
     if machine.reachable == false then
@@ -930,7 +1044,7 @@ local function room_words(machine)
 end
 
 ---Name a count of boxes that can still start.
----@param cap dev.cmd.box.Cap? the cap ci reports
+---@param cap Cap? the cap ci reports
 ---@return string words `1 more box`, `2 more boxes`, or an empty string without a cap
 local function more_boxes(cap)
     if not cap or present(cap.running) == nil or present(cap.running_max) == nil then
@@ -941,7 +1055,7 @@ local function more_boxes(cap)
 end
 
 ---List the machines the targets run on, in the order they first appear.
----@param targets dev.cmd.box.Target[] the targets ci lists
+---@param targets Target[] the targets ci lists
 ---@return string[] names the machine names
 local function machines_of(targets)
     local seen, names = {}, {}
@@ -970,9 +1084,9 @@ local function has(list, name)
 end
 
 ---Find a machine by name.
----@param machines dev.cmd.box.Machine[]? the machines ci reports
+---@param machines Machine[]? the machines ci reports
 ---@param name string the machine's name
----@return dev.cmd.box.Machine? machine the machine, nil when ci did not report it
+---@return Machine? machine the machine, nil when ci did not report it
 local function find_machine(machines, name)
     for _, machine in ipairs(machines or {}) do
         if machine.name == name then
@@ -983,9 +1097,9 @@ local function find_machine(machines, name)
 end
 
 ---Show the targets a box can run, grouped by machine.
----@param opts dev.cmd.box.Flags the flags the spec parsed
----@param args dev.cmd.box.Words the arguments the spec parsed
----@param ctx dev.Ctx the command's context
+---@param opts Flags the flags the spec parsed
+---@param args Words the arguments the spec parsed
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.targets(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1045,7 +1159,7 @@ function M.targets(opts, args, ctx)
 end
 
 ---Stop with a message that names the boxes whose machines are full.
----@param opts dev.cmd.box.nothing_fits.Opts what found no room, and the machines to look at
+---@param opts NothingFitsOpts what found no room, and the machines to look at
 local function nothing_fits(opts)
     local running = {}
     for _, listed in ipairs(M.call("create", { "ls", "--json" }).boxes or {}) do
@@ -1072,8 +1186,8 @@ local function nothing_fits(opts)
 end
 
 ---Run a picker, ending the run when the user backs out.
----@param items dev.ui.picker.Item[] the rows
----@param opts dev.ui.picker.Opts how to show them
+---@param items picker.Item[] the rows
+---@param opts picker.Opts how to show them
 ---@return string value the picked row's value
 local function choose(items, opts)
     local ok, picked = pcall(picker.run, ui.context(), items, opts)
@@ -1088,7 +1202,7 @@ local function choose(items, opts)
 end
 
 ---Collect each machine's room into a picker note.
----@param machines dev.cmd.box.Machine[]? the machines ci reports
+---@param machines Machine[]? the machines ci reports
 ---@param names string[] the machines to name
 ---@return string note such as `example-box 53 GiB free`
 local function room_note(machines, names)
@@ -1103,7 +1217,7 @@ local function room_note(machines, names)
 end
 
 ---Sum up how a shape fits the machines that could host a target.
----@param entry dev.cmd.box.ShapeTarget? the shape's entry for the target
+---@param entry ShapeTarget? the shape's entry for the target
 ---@return string fits `start`, `wait` or `never`, null when ci could not ask the machine
 ---@return string? note the reason it never fits, or what to watch for
 local function fit_of(entry)
@@ -1127,9 +1241,9 @@ local function fit_of(entry)
 end
 
 ---Find how a shape fits a target.
----@param shape dev.cmd.box.Shape the shape
+---@param shape Shape the shape
 ---@param name string the target's name
----@return dev.cmd.box.ShapeTarget? entry the shape's entry for the target
+---@return ShapeTarget? entry the shape's entry for the target
 local function shape_entry(shape, name)
     for _, candidate in ipairs(shape.targets or {}) do
         if candidate.target == name then
@@ -1139,8 +1253,8 @@ local function shape_entry(shape, name)
 end
 
 ---Sum up whether a target can take a box now, later or never.
----@param target dev.cmd.box.Target the target as ci gives it
----@param shapes dev.cmd.box.Shape[] the shapes ci lists
+---@param target Target the target as ci gives it
+---@param shapes Shape[] the shapes ci lists
 ---@return string fits `start`, `wait` or `never`
 local function target_fit(target, shapes)
     if target.can_take_box_now == true then
@@ -1262,9 +1376,9 @@ function M.pick_create(project)
 end
 
 ---Create a box for 4 hours by default and wait until it runs.
----@param opts dev.cmd.box.Flags the flags the spec parsed
----@param args dev.cmd.box.Words the arguments the spec parsed
----@param ctx dev.Ctx the command's context
+---@param opts Flags the flags the spec parsed
+---@param args Words the arguments the spec parsed
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.create_from_flags(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1297,7 +1411,7 @@ function M.create_from_flags(opts, args, ctx)
 end
 
 ---Render a box's tmux sessions.
----@param found dev.cmd.box.Box the box as ci gives it
+---@param found Box the box as ci gives it
 ---@return string sessions `unknown`, `none` or the sessions with their state
 local function tmux_text(found)
     local sessions = present(found.tmux_sessions)
@@ -1315,21 +1429,29 @@ local function tmux_text(found)
     return table.concat(items, ", ")
 end
 
----@class dev.cmd.box.pick_name.Opts
----@field sub string the subcommand's name, for ci's messages
----@field title string the picker's title
----@field keep fun(box: dev.cmd.box.Box): boolean whether the command can act on a box
----@field none string what to say when no box qualifies
----@field example string? words that follow the example name in the usage error
----@field auto boolean? whether a single row skips the screen
----@field rest boolean? whether more positional arguments may follow the name
+type PickNameOpts = {
+    ---the subcommand's name, for ci's messages
+    sub: string,
+    ---the picker's title
+    title: string,
+    ---whether the command can act on a box
+    keep: (box: Box) -> boolean,
+    ---what to say when no box qualifies
+    none: string,
+    ---words that follow the example name in the usage error
+    example: string?,
+    ---whether a single row skips the screen
+    auto: boolean?,
+    ---whether more positional arguments may follow the name
+    rest: boolean?,
+}
 
 ---Take the box from the arguments, or pick one on a terminal.
----@param ctx dev.Ctx the subcommand's context
----@param parsed dev.cmd.box.Args the parsed arguments
----@param opts dev.cmd.box.pick_name.Opts how to pick
+---@param ctx dev_command.Ctx the subcommand's context
+---@param parsed Args the parsed arguments
+---@param opts PickNameOpts how to pick
 ---@return string name the box name
----@return dev.cmd.box.Box[]? boxes the list ci gave when dev asked for it
+---@return Box[]? boxes the list ci gave when dev asked for it
 local function pick_name(ctx, parsed, opts)
     if #parsed.pos > 0 then
         if not opts.rest and #parsed.pos > 1 then
@@ -1375,7 +1497,7 @@ end
 
 ---Make a filter for boxes in one state.
 ---@param state string the state a box must be in
----@return fun(box: dev.cmd.box.Box): boolean keep whether a box is in that state
+---@return fun(box: Box): boolean keep whether a box is in that state
 local function in_state(state)
     return function(candidate)
         return present(candidate.state) == state
@@ -1389,9 +1511,9 @@ local function any_box()
 end
 
 ---Show one box as key: value lines.
----@param opts dev.cmd.box.Flags the flags the spec parsed
----@param args dev.cmd.box.Words the arguments the spec parsed
----@param ctx dev.Ctx the command's context
+---@param opts Flags the flags the spec parsed
+---@param args Words the arguments the spec parsed
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.show(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1444,9 +1566,9 @@ function M.show(opts, args, ctx)
 end
 
 ---Stop a box, which ci deletes later unless it is resumed.
----@param opts dev.cmd.box.Flags the flags the spec parsed
----@param args dev.cmd.box.Words the arguments the spec parsed
----@param ctx dev.Ctx the command's context
+---@param opts Flags the flags the spec parsed
+---@param args Words the arguments the spec parsed
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.stop(opts, args, ctx)
     local name = pick_name(ctx, M.gather(ctx, opts, args), {
@@ -1469,9 +1591,9 @@ function M.stop(opts, args, ctx)
 end
 
 ---Start a stopped box again.
----@param opts dev.cmd.box.Flags the flags the spec parsed
----@param args dev.cmd.box.Words the arguments the spec parsed
----@param ctx dev.Ctx the command's context
+---@param opts Flags the flags the spec parsed
+---@param args Words the arguments the spec parsed
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.resume(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1488,9 +1610,9 @@ function M.resume(opts, args, ctx)
 end
 
 ---Replace a running box's lifetime, counted from now.
----@param opts dev.cmd.box.Flags the flags the spec parsed
----@param args dev.cmd.box.Words the arguments the spec parsed
----@param ctx dev.Ctx the command's context
+---@param opts Flags the flags the spec parsed
+---@param args Words the arguments the spec parsed
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.extend(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1511,9 +1633,9 @@ function M.extend(opts, args, ctx)
 end
 
 ---Move a box to another target its machine offers.
----@param opts dev.cmd.box.Flags the flags the spec parsed
----@param args dev.cmd.box.Words the arguments the spec parsed
----@param ctx dev.Ctx the command's context
+---@param opts Flags the flags the spec parsed
+---@param args Words the arguments the spec parsed
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.retag(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1532,9 +1654,9 @@ function M.retag(opts, args, ctx)
 end
 
 ---Reinstall a running box's tools.
----@param opts dev.cmd.box.Flags the flags the spec parsed
----@param args dev.cmd.box.Words the arguments the spec parsed
----@param ctx dev.Ctx the command's context
+---@param opts Flags the flags the spec parsed
+---@param args Words the arguments the spec parsed
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.tools_install(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1580,7 +1702,7 @@ local function can_ask()
 end
 
 ---Tell whether a tmux session is attached to a box.
----@param boxes dev.cmd.box.Box[] the boxes ci lists
+---@param boxes Box[] the boxes ci lists
 ---@param name string the box's name
 ---@return boolean attached whether any session of that box has a client
 local function is_attached(boxes, name)
@@ -1615,9 +1737,9 @@ function M.delete_prompt(name, no_archive, attached)
 end
 
 ---Archive a box's projects and delete it, asking first on a terminal unless `-y` is given.
----@param opts dev.cmd.box.Flags the flags the spec parsed
----@param args dev.cmd.box.Words the arguments the spec parsed
----@param ctx dev.Ctx the command's context
+---@param opts Flags the flags the spec parsed
+---@param args Words the arguments the spec parsed
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.delete(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)

@@ -21,11 +21,12 @@ local MAX_NAME = 40
 local NO_CONNECT = 2
 local OLD_CI_MESSAGE = "no box config"
 
----@class dev.cmd.connect
 local M = {}
 
----@class dev.cmd.connect.attach.Opts
----@field ssh boolean whether to go through `ci ssh` instead of `et`
+type AttachOpts = {
+    ---whether to go through `ci ssh` instead of `et`
+    ssh: boolean,
+}
 
 ---Say why connecting stops.
 ---@param message string what is wrong, as a sentence
@@ -104,7 +105,7 @@ end
 ---Refuse a field of the box that is missing or not a plain value.
 ---@param name string the box's name
 ---@param field string the field, `tailnet_name` or `ssh_user`
----@param value string|dev.json.Null|nil what ci sent
+---@param value any what ci sent, a string or `json.null`
 ---@param valid fun(value: string): boolean the rule the value must meet
 ---@return string value the valid value
 local function checked(name, field, value, valid)
@@ -119,8 +120,8 @@ local function checked(name, field, value, valid)
 end
 
 ---Attach to a running box, over `et` or over `ci ssh`.
----@param found dev.cmd.box.Box the box to attach to
----@param opts dev.cmd.connect.attach.Opts how to attach
+---@param found box.Box the box to attach to
+---@param opts AttachOpts how to attach
 ---@return integer code the exit code of a hand-off that could not start
 local function attach(found, opts)
     local name = found.name
@@ -195,15 +196,23 @@ local function attach(found, opts)
     })
 end
 
----@class dev.cmd.connect.Connectable
----@field name string what `ssh <alias>` reaches, the alias being the name or `ci-<name>`
----@field machine string? the machine it runs on
----@field kind string? what it is, always `host` for the rows dev keeps
----@field user string? the login name
----@field state string? what ci says it is doing
+type Connectable = {
+    ---what `ssh <alias>` reaches, the alias being the name or `ci-<name>`
+    name: string,
+    ---the machine it runs on
+    machine: string?,
+    ---what it is, always `host` for the rows dev keeps
+    kind: string?,
+    ---the login name
+    user: string?,
+    ---what ci says it is doing
+    state: string?,
+}
 
----@class dev.cmd.connect.connectables.Opts
----@field strict boolean whether a failure must end the run
+type ConnectablesOpts = {
+    ---whether a failure must end the run
+    strict: boolean,
+}
 
 ---Print what ci said when `ci ssh config` or `ci ssh ls` failed, as one line.
 ---@param raw string ci's output
@@ -277,8 +286,8 @@ end
 ---which counts the same.
 ---Any other failure prints ci's message as one line, then ends the run with
 ---ci's code when `strict` is set and lists boxes only otherwise.
----@param opts dev.cmd.connect.connectables.Opts how to treat a failure
----@return dev.cmd.connect.Connectable[] found the connectables, in ci's order
+---@param opts ConnectablesOpts how to treat a failure
+---@return Connectable[] found the connectables, in ci's order
 local function connectables(opts)
     local raw, code = capture_ci({ "ci", "ssh", "config" })
     local old_ci = code == 1 and raw:find(OLD_CI_MESSAGE, 1, true) ~= nil
@@ -338,7 +347,7 @@ local function connectables(opts)
 end
 
 ---The cells of a connectable's row in the picker.
----@param entry dev.cmd.connect.Connectable the connectable
+---@param entry Connectable the connectable
 ---@return string[] cells name, state, kind, machine and user
 local function connectable_row(entry)
     local function cell(value)
@@ -358,7 +367,7 @@ local function connectable_row(entry)
 end
 
 ---Tell whether a box carries a project.
----@param candidate dev.cmd.box.Box the box
+---@param candidate box.Box the box
 ---@param project string the project's name
 ---@return boolean found whether one of its projects has that name
 local function in_project(candidate, project)
@@ -371,10 +380,10 @@ local function in_project(candidate, project)
 end
 
 ---Make the picker's rows: the project's boxes, the others, the connectables, then a new-box row.
----@param boxes dev.cmd.box.Box[] the boxes ci lists
----@param others dev.cmd.connect.Connectable[] the connectables ci lists
+---@param boxes box.Box[] the boxes ci lists
+---@param others Connectable[] the connectables ci lists
 ---@param project string the current project, empty outside one
----@return dev.ui.picker.Item[] items the rows
+---@return picker.Item[] items the rows
 local function items_for(boxes, others, project)
     local now = os.time()
     local ordered = {}
@@ -399,8 +408,8 @@ local function items_for(boxes, others, project)
 end
 
 ---Ask which box or connectable to connect to.
----@param boxes dev.cmd.box.Box[] the boxes ci lists
----@param others dev.cmd.connect.Connectable[] the connectables ci lists
+---@param boxes box.Box[] the boxes ci lists
+---@param others Connectable[] the connectables ci lists
 ---@param project string the current project, empty outside one
 ---@return string value the picked name, or `__new__`
 local function choose(boxes, others, project)
@@ -431,7 +440,7 @@ local function choose(boxes, others, project)
 end
 
 ---Tell whether ci lists a box with a name.
----@param boxes dev.cmd.box.Box[] the boxes ci lists
+---@param boxes box.Box[] the boxes ci lists
 ---@param name string the name
 ---@return boolean found whether one of the boxes has it
 local function has_box(boxes, name)
@@ -444,9 +453,9 @@ local function has_box(boxes, name)
 end
 
 ---Connect to a box or a connectable, picking, resuming or creating one first.
----@param opts dev.cmd.box.Flags the parsed flags
----@param args dev.cmd.box.Words the parsed arguments
----@param ctx dev.Ctx the context of `connect` or `box connect`
+---@param opts box.Flags the parsed flags
+---@param args box.Words the parsed arguments
+---@param ctx dev_command.Ctx the context of `connect` or `box connect`
 ---@return integer code the exit code of a hand-off that could not start
 local function run(opts, args, ctx)
     ctx.name = "box connect"

@@ -16,7 +16,6 @@ local REMOVE_COPY =
 
 local Scope = require("@dev/pkg/kinds").Scope
 
----@class dev.cmd.tools
 local M = {}
 
 local function fail(message)
@@ -39,7 +38,7 @@ local function root_env(ctx)
 end
 
 ---Write why a manifest was refused as root.
----@param reason dev.root.Reason the reason `root.manifest_copy` named
+---@param reason root.Reason the reason `root.manifest_copy` named
 ---@param manifest string absolute path of the manifest
 ---@param detail string? the path that fails the ownership check, or the copy
 ---@return string message the sentence
@@ -140,17 +139,23 @@ local function manifest_path(ctx)
     print("no .dev/tools.tsv")
 end
 
----@class dev.cmd.tools.install.Opts
----@field dry_run boolean? whether to print the commands without running them
----@field force boolean? whether to reinstall what is already present
----@field group string? keep only the rows listing this group
----@field system boolean? whether to install the system packages, as root
----@field user boolean? whether to install into the user's home
+type InstallOpts = {
+    ---whether to print the commands without running them
+    dry_run: boolean?,
+    ---whether to reinstall what is already present
+    force: boolean?,
+    ---keep only the rows listing this group
+    group: string?,
+    ---whether to install the system packages, as root
+    system: boolean?,
+    ---whether to install into the user's home
+    user: boolean?,
+}
 
 ---Install the manifest's tools, through the package driver.
----@param opts dev.cmd.tools.install.Opts the flags
+---@param opts InstallOpts the flags
 ---@param tools string[] the tools to install, empty for every tool of the manifest
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the driver's exit code, or 0 with no manifest
 function M.install(opts, tools, ctx)
     if opts.system and opts.user then
@@ -194,7 +199,7 @@ end
 
 ---Report which of the manifest's tools are on PATH.
 ---@param opts { group: string? } the flags
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code the driver's exit code, or 0 with no manifest
 function M.check(opts, ctx)
     local args = {}

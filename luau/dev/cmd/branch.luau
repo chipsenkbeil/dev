@@ -15,22 +15,34 @@ local HEAD_TEMPLATE =
 local ID_TEMPLATE = 'commit_id ++ "\\t" ++ change_id.short(12) ++ "\\n"'
 local SHORT_SHA = 12
 
----@class dev.cmd.branch.Repo
----@field root string absolute path of the project root
----@field backend dev.vcs.Backend the project's backend
----@field git string[] the git command prefix that runs on the project's store
----@field dir string? the git store under `.jj`, nil on a git project
----@field remotes string[] every remote the project has
----@field record string? the remote of record
----@field verdicts table<string, boolean> whether a tip is landed, by commit
----@field trunk_ids table<string, table<string, boolean>> the patch-ids of the trunk, by merge base
+type Repo = {
+    ---absolute path of the project root
+    root: string,
+    ---the project's backend
+    backend: vcs.Backend,
+    ---the git command prefix that runs on the project's store
+    git: { string },
+    ---the git store under `.jj`, nil on a git project
+    dir: string?,
+    ---every remote the project has
+    remotes: { string },
+    ---the remote of record
+    record: string?,
+    ---whether a tip is landed, by commit
+    verdicts: { [string]: boolean },
+    ---the patch-ids of the trunk, by merge base
+    trunk_ids: { [string]: { [string]: boolean } },
+}
 
----@class dev.cmd.branch.Trunk
----@field ref string the full ref of the trunk branch
----@field sha string the commit the trunk points at
----@field name string `master` or `main`
+type Trunk = {
+    ---the full ref of the trunk branch
+    ref: string,
+    ---the commit the trunk points at
+    sha: string,
+    ---`master` or `main`
+    name: string,
+}
 
----@class dev.cmd.branch
 local M = {}
 
 local function lines_of(out)
@@ -108,8 +120,8 @@ local function find_ref(list, name)
 end
 
 ---Find the trunk the branches are compared with, the remote of record's before the local one.
----@param repo dev.cmd.branch.Repo the project
----@return dev.cmd.branch.Trunk trunk exits the command when the project has none
+---@param repo Repo the project
+---@return Trunk trunk exits the command when the project has none
 local function trunk_of(repo)
     local remote = repo.record
     for _, want in ipairs(remote and TRUNK_NAMES or {}) do
@@ -150,8 +162,8 @@ end
 ---
 ---A squash or a rebase gives a landed commit a new hash and the same patch-id, so the
 ---comparison needs no shared history beyond the merge base.
----@param repo dev.cmd.branch.Repo the project
----@param trunk dev.cmd.branch.Trunk the trunk from `trunk_of`
+---@param repo Repo the project
+---@param trunk Trunk the trunk from `trunk_of`
 ---@param tip string the commit a branch points at
 ---@return boolean landed whether nothing on the branch is missing from the trunk
 local function landed(repo, trunk, tip)
@@ -234,7 +246,7 @@ local function archived(repo, name, sha)
 end
 
 ---List local branches, remote branches and anonymous jj heads, each marked landed or unlanded.
----@param ctx dev.Ctx the command's context, with no arguments
+---@param ctx dev_command.Ctx the command's context, with no arguments
 ---@return integer code 0
 function M.ls(ctx)
     local repo = open(ctx)
@@ -305,7 +317,7 @@ end
 ---and confirm each remote it pushed to holds it.
 ---@param rev string the revision to archive
 ---@param only string? the one remote `--to` names, nil for every remote
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code 0, or 1 when a push failed or a remote lacks the ref afterwards
 function M.archive(rev, only, ctx)
     local repo = open(ctx)
@@ -347,7 +359,7 @@ end
 
 ---Delete a branch locally and on every remote when it is landed by content or archived.
 ---@param name string the branch to delete
----@param ctx dev.Ctx the command's context
+---@param ctx dev_command.Ctx the command's context
 ---@return integer code 0, or 1 when a delete failed
 function M.prune(name, ctx)
     local repo = open(ctx)
