@@ -598,7 +598,7 @@ local function check_rows(opts)
     local kept = {}
     if not flags.expect_fail and not flags.run then
         local past = backend:comments(card.id)
-        kept = check.resume(past or {}, before.commit, commands, places)
+        kept = check.resume(past or {}, before.commit, commands, places, check.run_passed)
         for i = 1, #commands do
             local row = kept[i]
             if row then

@@ -1122,6 +1122,60 @@ function M.fold(commands, argvs, apart)
     return { host = host, guests = guests, argv = merged }
 end
 
+---Read how each job of a ci run ended, and the state ci reports for the whole run.
+---
+---The jobs come back by job name, or nil when ci cannot say. The state is nil when ci names none.
+local function job_results(run_id: string): (
+    { [string]: { passed: boolean, code: number, state: string? } }?,
+    string?
+)
+    local out, code = dev_os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
+    local doc = code == 0 and json.decode(out) or nil
+    if type(doc) ~= "table" or type(doc.jobs) ~= "table" then
+        return nil
+    end
+    local results = {}
+    for _, entry in ipairs(doc.jobs) do
+        if type(entry) == "table" and type(entry.name) == "string" then
+            local seen = results[entry.name] or { passed = true, code = 0 }
+            local failed = entry.state ~= PASSED_STATE
+            seen.passed = seen.passed and not failed
+            if failed and not seen.state then
+                seen.state = tostring(entry.state)
+            end
+            if failed and seen.code == 0 then
+                seen.code = type(entry.exit_code) == "number"
+                        and entry.exit_code ~= 0
+                        and entry.exit_code
+                    or 1
+            end
+            results[entry.name] = seen
+        end
+    end
+    local status = if type(doc.status) == "string" then doc.status else nil
+    return results, status
+end
+
+---Name the jobs of a run that failed and that no row claims, sorted.
+local function unclaimed_failures(
+    results: { [string]: { passed: boolean } },
+    claimed: { [string]: boolean }
+): { string }
+    local names = {}
+    for name, found in pairs(results) do
+        if not found.passed and not claimed[name] then
+            names[#names + 1] = name
+        end
+    end
+    table.sort(names)
+    return names
+end
+
+---Say whether ci reports a run as passed.
+function M.run_passed(run_id: string): boolean
+    return run_status(run_id) == PASSED_STATE
+end
+
 ---Record the named test rows that rode on a plain test row's ci run, from that run's test log.
 ---@param host Row the plain test row, which holds the ci run id
 ---@param guests {run: string, words: string[]}[] the rows to record, each with a non-empty word list
@@ -1130,14 +1184,33 @@ end
 function M.folded(host, guests, expect_fail)
     local timed_out = host.result == M.Result.TIMEOUT
     local log = ""
-    if not timed_out then
+    local broken
+    if not timed_out and host.run_id ~= NO_RUN then
+        local results, status = job_results(host.run_id)
+        local stray = results and unclaimed_failures(results, { [STANDARD_TEST] = true }) or {}
+        if #stray > 0 then
+            broken = `The ci run {host.run_id} failed on job {table.concat(stray, ", ")}.`
+        elseif status == PASSED_STATE and host.result == M.Result.ERROR then
+            broken =
+                `The ci run {host.run_id} passed, but its test job could not be read as passed.`
+        elseif
+            host.result == M.Result.ERROR
+            or (results and status ~= PASSED_STATE and #unclaimed_failures(results, {}) == 0)
+        then
+            broken =
+                string.format("The ci run %s was %s, not passed.", host.run_id, status or "unread")
+        end
+    end
+    if not timed_out and not broken then
         local argv = { CI_COMMAND, "logs", host.run_id, "--job", STANDARD_TEST }
         log = dev_os.capture_timed(argv, LOGS_SECONDS, { merge = true })
     end
     local rows = {}
     for k, guest in ipairs(guests) do
         local result, reason, unread = M.Result.TIMEOUT, nil, nil
-        if not timed_out then
+        if broken then
+            result, reason = expect_fail and M.Result.ERROR or M.Result.FAIL, broken
+        elseif not timed_out then
             local words = {}
             for i, word in ipairs(guest.words) do
                 local plain = word:gsub("^%./+", ""):gsub("/+$", "")
@@ -1249,36 +1322,6 @@ function M.timed_out_rows(
     return nil, M.Refusal.NO_RECORD
 end
 
----Read how each job of a ci run ended.
----@param run_id string the ci run id
----@return table<string, {passed: boolean, code: integer, state: string?}>? jobs by job name, nil when ci cannot say
-local function job_results(run_id)
-    local out, code = dev_os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
-    local doc = code == 0 and json.decode(out) or nil
-    if type(doc) ~= "table" or type(doc.jobs) ~= "table" then
-        return nil
-    end
-    local results = {}
-    for _, entry in ipairs(doc.jobs) do
-        if type(entry) == "table" and type(entry.name) == "string" then
-            local seen = results[entry.name] or { passed = true, code = 0 }
-            local failed = entry.state ~= PASSED_STATE
-            seen.passed = seen.passed and not failed
-            if failed and not seen.state then
-                seen.state = tostring(entry.state)
-            end
-            if failed and seen.code == 0 then
-                seen.code = type(entry.exit_code) == "number"
-                        and entry.exit_code ~= 0
-                        and entry.exit_code
-                    or 1
-            end
-            results[entry.name] = seen
-        end
-    end
-    return results
-end
-
 ---Read the last lines one job of a ci run printed.
 ---@param run_id string the ci run id
 ---@param job string the job name
@@ -1340,7 +1383,18 @@ function M.run_group(opts)
     local refused = not run_id and code ~= 0 and hub_refusal(output, code) or nil
     local timed_out = code == TIMEOUT_EXIT
     local reason = timed_out and run_id and timeout_reason(run_id) or nil
-    local results = run_id and not timed_out and job_results(run_id) or nil
+    local results, status
+    if run_id and not timed_out then
+        results, status = job_results(run_id)
+    end
+    local claimed, own_failed = {}, false
+    for _, entry in ipairs(opts.plan.rows) do
+        claimed[entry.job] = true
+        local own = results and results[entry.job]
+        own_failed = own_failed or (own ~= nil and not own.passed)
+    end
+    local stray = results and unclaimed_failures(results, claimed) or {}
+    local tainted = results ~= nil and (#stray > 0 or (status ~= PASSED_STATE and not own_failed))
     local rows = {}
     for k, entry in ipairs(opts.plan.rows) do
         local found = results and results[entry.job]
@@ -1369,6 +1423,15 @@ function M.run_group(opts)
             end
             row.tail =
                 string.format("The ci run %s: %s\n%s", run_id or NO_RUN, what, tail_of(output))
+        elseif tainted and found and found.passed then
+            row.result, row.code = M.Result.FAIL, 1
+            local what
+            if #stray > 0 then
+                what = `job {table.concat(stray, ", ")} failed and no row names it.`
+            else
+                what = string.format("the run was %s, not passed.", status or "in no known state")
+            end
+            row.tail = string.format("The ci run %s failed: %s\n%s", run_id, what, tail_of(output))
         elseif not (found and found.passed) then
             row.result = M.Result.FAIL
             row.code = found and found.code or (code ~= 0 and code or 1)
@@ -1611,12 +1674,15 @@ end
 ---The newest partial or run record at the commit whose rows are a prefix of the card's rows
 ---decides. Every row of it that passed is kept at its own place, except that the rows of one
 ---shared ci run are all kept or all dropped.
+---
+---With `passed`, a row of a run that did not end passed is redone even when its own job passed.
+---Without it the record is trusted.
 ---@param comments {body: string}[] the card's comments, oldest first
 ---@param commit string the full commit id the rows would run on
 ---@param commands string[] the card's checks rows in order
 ---@param shared integer[] the places of the rows that share one ci run, empty when none do
 ---@return table<integer, RecordRow> rows the passed rows by place, empty when none are kept
-function M.resume(comments, commit, commands, shared)
+function M.resume(comments, commit, commands, shared, passed: ((string) -> boolean)?)
     for i = #comments, 1, -1 do
         local record = M.parse(comments[i].body)
         if
@@ -1626,10 +1692,17 @@ function M.resume(comments, commit, commands, shared)
             and #record.rows <= #commands
             and record.sum == M.fingerprint({ table.unpack(commands, 1, #record.rows) })
         then
-            local kept = {}
+            local kept, ended = {}, {}
             for place, row in ipairs(record.rows) do
                 if row.result == M.Result.PASS then
-                    kept[place] = row
+                    if passed and row.run_id ~= NO_RUN then
+                        if ended[row.run_id] == nil then
+                            ended[row.run_id] = passed(row.run_id)
+                        end
+                    end
+                    if ended[row.run_id] ~= false then
+                        kept[place] = row
+                    end
                 end
             end
             for _, place in ipairs(shared) do

@@ -718,6 +718,63 @@ testing.test("resume keeps a passed row after a failed one", function()
     testing.eq(kept[3].run_id, "8cb600")
 end)
 
+testing.test("resume drops every passed row of a run that did not end passed", function()
+    -- Record two rows on a run and one row on another
+    local state = { commit = string.rep("a", 40), change = "-" }
+    local commands = { "echo run 8cb600", "echo run 8cb600 again", "echo run 9dd700" }
+    local run = {
+        body = check.record(state, {
+            { run = commands[1], run_id = "8cb600", result = "pass" },
+            { run = commands[2], run_id = "8cb600", result = "pass" },
+            { run = commands[3], run_id = "9dd700", result = "pass" },
+        }, check.Mode.RUN),
+    }
+
+    -- Resume asking whether each run passed
+    local asked = {}
+    local kept = check.resume({ run }, state.commit, commands, {}, function(run_id)
+        asked[#asked + 1] = run_id
+        return run_id == "9dd700"
+    end)
+
+    -- Check the failed run's rows are dropped and each run was asked once
+    testing.eq(kept[1], nil)
+    testing.eq(kept[2], nil)
+    testing.eq(kept[3].run_id, "9dd700")
+    testing.eq(asked, { "8cb600", "9dd700" })
+end)
+
+testing.test("resume trusts a passed row that holds a ci run when no check is given", function()
+    local state = { commit = string.rep("a", 40), change = "-" }
+    local commands = { "echo run 8cb600" }
+    local run = {
+        body = check.record(
+            state,
+            { { run = commands[1], run_id = "8cb600", result = "pass" } },
+            check.Mode.RUN
+        ),
+    }
+    local kept = check.resume({ run }, state.commit, commands, {})
+    testing.eq(kept[1].run_id, "8cb600")
+    testing.eq(kept[1].result, "pass")
+end)
+
+testing.test("resume keeps a passed row that holds no ci run without asking", function()
+    local state = { commit = string.rep("a", 40), change = "-" }
+    local commands = { "true" }
+    local run = {
+        body = check.record(
+            state,
+            { { run = commands[1], run_id = "-", result = "pass" } },
+            check.Mode.RUN
+        ),
+    }
+    local kept = check.resume({ run }, state.commit, commands, {}, function()
+        error("asked about a row with no run")
+    end)
+    testing.eq(kept[1].result, "pass")
+end)
+
 testing.test("resume keeps a row past an unrun row", function()
     -- Record a partial run with an unrun row between two passed rows
     local state = { commit = string.rep("a", 40), change = "-" }
@@ -1601,9 +1658,11 @@ local function group_run(code)
 end
 
 local function group_ci(opts, head)
+    local status = opts.status or "passed"
     local ps = opts.unreadable and "exit 1"
         or string.format(
-            [[echo '{"status":"running","source":"local@%s","jobs":[%s]}']],
+            [[echo '{"status":"%s","source":"local@%s","jobs":[%s]}']],
+            status,
             opts.source or head:sub(1, 12),
             opts.jobs
         )
@@ -1634,6 +1693,8 @@ end
 type GroupCheckOpts = {
     ---the jobs `ci ps` reports
     jobs: string?,
+    ---the run state `ci ps` reports, failed when a job failed and passed otherwise
+    status: string?,
     ---whether `ci ps` fails
     unreadable: boolean?,
     ---the shell the fake `ci run` runs
@@ -1760,13 +1821,33 @@ testing.test("a card with a lint row and a test row makes one ci run", function(
 end)
 
 testing.test("a failed job records its own row and shows its own tail", function()
-    local out, code, body = group_check({ jobs = TEST_FAILED, run = group_run(1) })
+    local out, code, body =
+        group_check({ jobs = TEST_FAILED, status = "failed", run = group_run(1) })
     testing.eq(code, 1, out)
     testing.ok(out:find("1 pass 8cb600", 1, true), out)
     testing.ok(out:find("2 fail 8cb600", 1, true), out)
     testing.ok(out:find("    output of test", 1, true), out)
     testing.ok(not out:find("output of lint", 1, true), out)
     testing.ok(body:find("2 fail 8cb600", 1, true), body)
+end)
+
+local STRAY_FAILED = PASSED .. ',{"name":"test-release","state":"failed","exit_code":1}'
+
+testing.test("a failed run marks every row fail and names the job no row claims", function()
+    local out, code, body =
+        group_check({ jobs = STRAY_FAILED, status = "failed", run = group_run(0) })
+    testing.eq(code, 1, out)
+    testing.ok(body:find("1 fail 8cb600", 1, true), body)
+    testing.ok(body:find("2 fail 8cb600", 1, true), body)
+    testing.ok(out:find("job test-release failed and no row names it.", 1, true), out)
+end)
+
+testing.test("a run that reads failed with every job passed marks every row fail", function()
+    local out, code, body = group_check({ jobs = PASSED, status = "failed", run = group_run(0) })
+    testing.eq(code, 1, out)
+    testing.ok(body:find("1 fail 8cb600", 1, true), body)
+    testing.ok(body:find("2 fail 8cb600", 1, true), body)
+    testing.ok(out:find("the run was failed, not passed.", 1, true), out)
 end)
 
 testing.test("the words after the double dash of a test row reach the one ci run", function()
@@ -1903,6 +1984,80 @@ testing.test("a guest beside a kept host runs alone", function()
     testing.eq(check.parse(body).rows[5].result, "pass")
 end)
 
+testing.test("a folded host and its guests read fail when a job outside test failed", function()
+    local out, code, body, log = group_check({
+        jobs = STRAY_FAILED,
+        status = "failed",
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = FOLD_PASSED,
+    })
+    testing.eq(code, 1, out)
+    local rows = check.parse(body).rows
+    for place = 1, 4 do
+        testing.eq(rows[place].result, "fail", body)
+    end
+    testing.ok(rows[3].reason:find("test-release", 1, true), body)
+    testing.ok(rows[4].reason:find("test-release", 1, true), body)
+    testing.ok(not log:find("logs 8cb600", 1, true), log)
+end)
+
+testing.test("a folded host and its guests read fail when the run reads failed", function()
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        status = "failed",
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = FOLD_PASSED,
+    })
+    testing.eq(code, 1, out)
+    local rows = check.parse(body).rows
+    for place = 1, 4 do
+        testing.eq(rows[place].result, "fail", body)
+    end
+    testing.ok(rows[3].reason:find("was failed, not passed.", 1, true), body)
+    testing.ok(not log:find("logs 8cb600", 1, true), log)
+end)
+
+testing.test("a folded guest reads fail when ci cannot read the host run", function()
+    local out, code, body, log = group_check({
+        unreadable = true,
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = FOLD_PASSED,
+    })
+    testing.eq(code, 1, out)
+    local rows = check.parse(body).rows
+    testing.eq(rows[3].result, "fail", body)
+    testing.ok(rows[3].reason:find("unread, not passed.", 1, true), body)
+    testing.ok(not log:find("logs 8cb600", 1, true), log)
+end)
+
+testing.test("an expect-fail guest of a broken run is an error, not the wanted failure", function()
+    local out, _, body = group_check({
+        jobs = STRAY_FAILED,
+        status = "failed",
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = FOLD_PASSED,
+        expect_fail = true,
+    })
+    local rows = check.parse(body).rows
+    testing.ok(rows[3] and rows[3].result ~= "fail", out)
+    testing.ok(rows[4] and rows[4].result ~= "fail", out)
+end)
+
+testing.test("a rerun does not keep a passed row whose run no longer reads passed", function()
+    local out, code = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        again = { jobs = PASSED, status = "failed", run = group_run(0) },
+    })
+    testing.eq(code, 1, out)
+    testing.ok(not out:find("so it is skipped", 1, true), out)
+    testing.ok(out:find("1 fail 8cb600", 1, true), out)
+end)
+
 testing.test("a folded row of a host that timed out records timeout without a log read", function()
     local out, code, body, log = group_check({
         jobs = PASSED,
@@ -2031,6 +2186,7 @@ end)
 testing.test("a shared run that outlasts the limit records every row as a timeout", function()
     local out, code, body = group_check({
         jobs = PASSED,
+        status = "running",
         run = 'echo "run 8cb600"; sleep 30',
         timeout = "2",
     })
@@ -2065,6 +2221,7 @@ end)
 testing.test("check --run records a failed job of the named run", function()
     local out, code, body = group_check({
         jobs = TEST_FAILED,
+        status = "failed",
         attach = "8cb600",
         watch = "exit 1",
     })
@@ -2109,6 +2266,7 @@ end)
 testing.test("check --run --expect-fail records the run rows as expect-fail", function()
     local out, code, body = group_check({
         jobs = TEST_FAILED,
+        status = "failed",
         attach = "8cb600",
         expect_fail = true,
         rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
@@ -2888,8 +3046,10 @@ local function detach_check(opts)
         "    esac ;;",
         "ps)",
         '    case "$2" in',
-        [[    8cb600) echo '{"jobs":[{"name":"lint","state":"passed","exit_code":0}]}' ;;]],
-        [[    1f2e3d) echo '{"jobs":[{"name":"test","state":"]]
+        [[    8cb600) echo '{"status":"passed","jobs":[{"name":"lint","state":"passed","exit_code":0}]}' ;;]],
+        [[    1f2e3d) echo '{"status":"]]
+            .. state
+            .. [[","jobs":[{"name":"test","state":"]]
             .. state
             .. [[","exit_code":]]
             .. code
