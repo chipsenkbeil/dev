@@ -2144,12 +2144,24 @@ line.
 
 ### whoami
 
-`dev board whoami` shows the credential dev board uses, from
+`dev board whoami [--credential NAME]` shows the credential dev board uses, from
 `GET /api/v1/auth/whoami`.
 
 - It prints one `key: value` line each for `name`, `kind`, `scope`, `role`,
   `preset`, `label`, `issuer`, `expires` (UTC, `never` when the credential does
-  not expire), `boards` (`all`, or the board names) and `permissions`.
+  not expire), `boards` (`all`, or the board names), `permissions` and
+  `setting`.
+- The `setting` line names where the credential came from: `token`,
+  `reviewer_token`, `verifier_token` or `lead_token` (the `[board.pomb]`
+  settings), `DEV_BOARD_TOKEN` for an issued token, or `role token file` for
+  the token file of `DEV_AGENT`.
+- With no flag it shows the credential this agent's ordinary calls send.
+- `--credential NAME` shows one credential from its setting, whatever the
+  agent's name: `worker` (`token`), `lead` (`lead_token`), `reviewer`
+  (`reviewer_token`) or `verifier` (`verifier_token`). `lead` opens the board
+  as the lead does, so a name that is not a lead is refused.
+- A named setting that is not set prints a sentence naming it and is exit 1.
+  An unknown NAME is exit 2 with a sentence that lists the four names.
 - The `preset` line is the preset the token was minted from, and a token with
   no preset prints no `preset` line.
 - A token issued as no role shows `none` for `role`, `label` and `issuer`.

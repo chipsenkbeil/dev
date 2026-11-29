@@ -136,6 +136,8 @@ export type Opts = {
     lead: boolean?,
     ---true when `token` is the standing reviewer token, sent in place of the issued or filed one
     standing: boolean?,
+    ---the `[board.pomb]` setting `token` was read from, `token` when nil
+    setting: string?,
 }
 
 type Detail = {
@@ -370,6 +372,7 @@ function M.new(opts)
         return nil, M.Reason.BAD_URL
     end
     opts.url = opts.url:gsub("/+$", "")
+    opts.setting = opts.setting or "token"
     return setmetatable({ __opts = opts }, Backend)
 end
 
@@ -663,6 +666,8 @@ export type Who = {
     boards: { string } | string,
     ---the permissions the credential holds
     permissions: { string },
+    ---where the credential came from, a `[board.pomb]` setting or an issued token
+    setting: string,
     ---how far the permissions moved from the role's template
     drift: Drift?,
 }
@@ -697,7 +702,14 @@ function Backend:whoami()
             end
         end
     end
+    local setting = self.__opts.setting
+    if self.__issued == ISSUED_REFUSED then
+        setting = ISSUED_VARIABLE
+    elseif self.__issued == FILE_REFUSED then
+        setting = "role token file"
+    end
     return {
+        setting = setting,
         name = present(doc.name) or "?",
         kind = present(doc.kind) or "?",
         scope = present(doc.scope) or "?",

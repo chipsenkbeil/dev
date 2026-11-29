@@ -181,6 +181,8 @@ type Settings = {
 type OpenOpts = {
     ---the `[board.pomb]` key that names the token, `token` when nil
     token_key: string?,
+    ---true to send that key's token whatever the agent's name, and never an issued or filed one
+    named: boolean?,
 }
 
 export type Result = {
@@ -5027,6 +5029,7 @@ function commands.whoami(backend)
         "expires: " .. (who.expires and os.date("!%Y-%m-%dT%H:%M:%SZ", who.expires) or "never"),
         "boards: " .. list(who.boards),
         "permissions: " .. list(who.permissions),
+        "setting: " .. who.setting,
     }
     local drift = {}
     for _, side in ipairs({ "beyond", "lacks" }) do
@@ -5723,7 +5726,7 @@ local function standing_key(token_key, agent)
     return nil
 end
 
-local function open_backend(settings, token_key)
+local function open_backend(settings, token_key, named)
     if settings.backend == board.Backend.LOCAL then
         if settings.path then
             return localboard.new({ name = settings.name, path = settings.path })
@@ -5742,6 +5745,9 @@ local function open_backend(settings, token_key)
         })
     end
     local key = standing_key(token_key, dev_os.getenv("DEV_AGENT") or "")
+    if named and token_key ~= LEAD_TOKEN_KEY then
+        key = token_key
+    end
     local standing = key ~= nil and config.user("board.pomb." .. key) ~= nil
     local url = config.user("board.pomb.url")
     if url == nil then
@@ -5753,6 +5759,7 @@ local function open_backend(settings, token_key)
         name = settings.name,
         lead = token_key == LEAD_TOKEN_KEY,
         standing = standing,
+        setting = if standing then key else token_key,
     })
     if not backend then
         return nil, POMB_REFUSALS[reason]
@@ -5768,7 +5775,7 @@ end
 function M.open(settings, opts)
     local TOKEN_KEY = "token"
     local token_key = opts and opts.token_key or TOKEN_KEY
-    local backend, message = open_backend(settings, token_key)
+    local backend, message = open_backend(settings, token_key, opts and opts.named)
     if backend then
         board.retarget(backend, settings.columns, settings.root)
     end
@@ -6167,6 +6174,36 @@ local function open_lead(ctx, action, permission)
     return backend
 end
 
+local CREDENTIALS = {
+    worker = "token",
+    lead = LEAD_TOKEN_KEY,
+    reviewer = REVIEWER_TOKEN_KEY,
+    verifier = VERIFIER_TOKEN_KEY,
+}
+
+local function unknown_credential(name: string): string
+    return `No credential is named {name}. The names are worker, lead, reviewer and verifier.`
+end
+
+---Open the board with the token one setting names, whatever the agent is called.
+local function open_credential(ctx, key: string): board.Backend
+    if key == LEAD_TOKEN_KEY then
+        return open_lead(ctx, "shows the lead credential")
+    end
+    if config.user("board.pomb." .. key) == nil then
+        dev_command.die(
+            "The `"
+                .. key
+                .. "` setting of `[board.pomb]` is not set in `~/.config/dev/config.toml`."
+        )
+    end
+    local backend, message = M.open(settings(ctx), { token_key = key, named = true })
+    if not backend then
+        dev_command.die(message)
+    end
+    return backend
+end
+
 local function run_token_mint(ctx, opts)
     if not opts.role or not opts.as or opts.as == "" then
         dev_command.usage_error(ctx, "needs --role ROLE and --as NAME")
@@ -6428,6 +6465,14 @@ local function backend_for(sub, ctx, opts, argv)
         return open_lead(ctx, "sets a limit mode", "columns.edit")
     elseif sub == "column" and pomb_board() then
         return open_lead(ctx, "sets a column flag", "columns.edit")
+    elseif sub == "whoami" and opts.credential ~= nil then
+        local key = CREDENTIALS[opts.credential]
+        if key == nil then
+            dev_command.usage_error(ctx, unknown_credential(opts.credential))
+        end
+        if pomb_board() then
+            return open_credential(ctx, key)
+        end
     end
     local backend, pending = open_board(ctx)
     if sub == "move" and pomb_board() then
