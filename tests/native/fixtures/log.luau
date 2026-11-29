@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local log = require("@dev/log")
 log.error("e")
 log.warn("w")

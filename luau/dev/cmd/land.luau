@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local config = require("@dev/config")

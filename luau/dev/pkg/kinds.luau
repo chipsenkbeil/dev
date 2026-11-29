@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 ---@class dev.pkg.kinds
 local M = {}
 

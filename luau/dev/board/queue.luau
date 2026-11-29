@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local board = require("@dev/board")
 local fs = require("@dev/fs")
 local json = require("@dev/json")

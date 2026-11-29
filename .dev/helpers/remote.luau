@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local remote = require("@dev/remote")
 
 local PIPELINES = { soak = "soak" }

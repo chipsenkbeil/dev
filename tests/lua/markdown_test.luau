@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
 local markdown = require("@dev/ui/markdown")
 local text = require("@dev/text")

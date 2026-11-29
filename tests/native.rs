@@ -85,7 +85,7 @@ fn script_should_exit_1_with_a_traceback_on_a_runtime_error() {
     let stderr = text(&output.stderr);
     assert!(stderr.starts_with("dev: "), "{stderr}");
     assert!(
-        stderr.contains("raise.luau:2: the fixture failed"),
+        stderr.contains("raise.luau:4: the fixture failed"),
         "{stderr}"
     );
     assert!(stderr.contains("stack traceback:"), "{stderr}");

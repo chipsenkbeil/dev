@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local spec_check = require("@dev/spec")
 
 ---The header words dev took before the spec fields existed, and what replaces each.

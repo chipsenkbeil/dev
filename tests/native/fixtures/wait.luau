@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local dev_os = require("@dev/os")
 
 dev_os.on_exit(function()

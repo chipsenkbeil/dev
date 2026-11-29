@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local lib = require("@dev/pkg/lib")
 
 ---@class dev.pkg.system

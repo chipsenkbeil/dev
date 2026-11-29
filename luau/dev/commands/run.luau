@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local dev_command = require("@dev/command")
 local types = require("@dev/cmd/types")
 

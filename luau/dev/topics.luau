@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local fs = require("@dev/fs")
 local registry = require("@dev/registry")
 local spec_check = require("@dev/spec")

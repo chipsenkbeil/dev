@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
 local board_select = require("@dev/board/select")
 local support = require("./support")

@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 ---The columns where the board locks a card's outcomes, read from the board's own column setting.
 ---@class dev.board.outcome_lock
 local M = {}

@@ -1,3 +1,5 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
 local board = require("@dev/board")
 local guards = require("@dev/board/guards")
 local index_of = require("@dev/text").index_of
