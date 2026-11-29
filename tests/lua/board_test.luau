@@ -19484,6 +19484,7 @@ do
         local card = colored("green")
         card.column = parts.column or support.COLUMN_NAME.VERIFY
         card.labels = parts.labels or card.labels
+        card.checks = parts.checks or card.checks
         card.outcomes = outcomes(1, parts.ticked and 1 or 0)
         local backend = fake({ card })
         backend.root = "/proof"
@@ -19492,9 +19493,10 @@ do
             backend.listed[#backend.listed + 1] = { body = "Landed commit abcdef1234 on trunk." }
         end
         if parts.check then
-            local rows = {
-                { run = support.READY_CHECKS[1], result = check.Result.PASS, run_id = "ab12" },
-            }
+            local rows = type(parts.check) == "table" and parts.check
+                or {
+                    { run = support.READY_CHECKS[1], result = check.Result.PASS, run_id = "ab12" },
+                }
             backend.listed[#backend.listed + 1] = { body = check.record(PROOF, rows, false) }
         end
         for _, kind in ipairs(parts.reviews or {}) do
@@ -19974,6 +19976,58 @@ do
         local result = cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.RELEASE }, opts)
         testing.eq(result.code, 1)
         testing.ok(result.message:find("There is no change to land", 1, true), result.message)
+    end)
+
+    local FAILED_ROWS = {
+        { run = "dev --remote lint", result = check.Result.PASS, run_id = "ab12" },
+        { run = "dev --remote test", result = check.Result.FAIL, run_id = "cd34" },
+    }
+
+    testing.test("a no-change card with a failed check row is refused a move into Done", function()
+        local backend = proof_backend({
+            ticked = true,
+            labels = { board.NO_CHANGE },
+            check = FAILED_ROWS,
+            checks = { "dev --remote lint", "dev --remote test" },
+        })
+        local result = empty_move(backend)
+        testing.eq(result.code, 1)
+        testing.ok(
+            result.message:find("Row 2, `dev --remote test`, ended with fail (run cd34)", 1, true),
+            result.message
+        )
+        testing.eq(result.message:find("Row 1", 1, true), nil)
+        for _, call in ipairs(backend.calls) do
+            testing.ok(call[1] ~= "move", "the card moved")
+        end
+    end)
+
+    testing.test("a no-change card whose check passed every row moves to Done", function()
+        local backend = proof_backend({ ticked = true, labels = { board.NO_CHANGE }, check = true })
+        local result = empty_move(backend)
+        testing.eq(result.code, nil)
+        testing.eq(result.output, "moved cccccccc to Done")
+    end)
+
+    testing.test("a no-change card reads only its newest check record", function()
+        local backend = proof_backend({
+            ticked = true,
+            labels = { board.NO_CHANGE },
+            check = FAILED_ROWS,
+        })
+        local passed =
+            { { run = "dev --remote lint", result = check.Result.PASS, run_id = "ef56" } }
+        backend.listed[#backend.listed + 1] = { body = check.record(PROOF, passed, false) }
+        backend.listed[#backend.listed + 1] = { body = check.record(PROOF, FAILED_ROWS, true) }
+        local result = empty_move(backend)
+        testing.eq(result.code, nil)
+    end)
+
+    testing.test("a discard of a no-change card with a failed check row is not refused", function()
+        local backend =
+            proof_backend({ ticked = true, labels = { board.NO_CHANGE }, check = FAILED_ROWS })
+        local result = empty_move(backend, nil, nil, { drop = true })
+        testing.eq(result.code, nil, result.message)
     end)
 
     testing.test("a card labelled no-change still needs every outcome ticked", function()

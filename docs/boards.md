@@ -4377,6 +4377,10 @@ The refusals run in this order:
   makes itself skip it, and so does a project with no jj or git checkout. So
   does a move into Done of a card with the no-change label, a spike or a
   check-only card that ships no change, which still needs every outcome ticked.
+  A no-change card whose newest check record, not a `--expect-fail` one, holds
+  a failed row is refused (exit 1), naming each failed row and its run id. The
+  record is not matched to a commit, and a card with no record is not refused.
+  A discard skips that rule.
   So does a move into Release or Done of a card whose newest land note names a
   commit that trunk holds, from a workspace with any working copy, though it
   still needs every outcome ticked. That rule trusts the land note, so a card

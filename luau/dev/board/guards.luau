@@ -303,6 +303,55 @@ local function done_refusal(card, column)
     )
 end
 
+---Refuse a move into Done of a no-change card whose newest check record has a failed row.
+---
+---The record is not matched to a commit, since a no-change card is checked on an empty commit. A
+---record made with `--expect-fail` is skipped, and a card with no record is not refused.
+---@param backend dev.cmd.board.Backend the board
+---@param card dev.board.Card the card being moved
+---@param column string the board's Done column name the refusal names
+---@return dev.cmd.board.Result? err the refusal, nil when no row of the newest record failed
+local function no_change_check_refusal(backend, card, column)
+    local id: string = card.id:sub(1, board.MIN_PREFIX)
+    local comments, why = backend:comments(card.id)
+    if not comments then
+        return unqueued(failure(why))
+    end
+    local latest
+    for _, comment in ipairs(comments) do
+        local record = check.parse(comment.body)
+        if record and record.mode ~= check.Mode.EXPECT_FAIL then
+            latest = record
+        end
+    end
+    local bad = {}
+    for i, row in ipairs(latest and latest.rows or {}) do
+        if row.result ~= check.Result.PASS and row.result ~= check.Result.NOT_RUN then
+            bad[#bad + 1] = string.format(
+                "Row %d, `%s`, ended with %s (run %s).",
+                i,
+                (card.checks or {})[i] or "?",
+                row.result,
+                row.run_id or "-"
+            )
+        end
+    end
+    if #bad == 0 then
+        return nil
+    end
+    return unqueued(
+        failure(
+            string.format(
+                "Card %s cannot move to %s. Its newest check run did not pass every row. %s "
+                    .. "Fix the row and run `dev board check` again, or `dev board discard CARD` drops it.",
+                id,
+                column,
+                table.concat(bad, " ")
+            )
+        )
+    )
+end
+
 ---Refuse a move into Review or Verify by a card that skipped the stage before it.
 ---@param stages dev.board.Stages the board's columns
 ---@param card dev.board.Card the card being moved
@@ -594,6 +643,7 @@ M.foreign_refusal = foreign_refusal
 M.children_refusal = children_refusal
 M.unreadable_refusal = unreadable_refusal
 M.done_refusal = done_refusal
+M.no_change_check_refusal = no_change_check_refusal
 M.skipped_refusal = skipped_refusal
 M.proof_refusal = proof_refusal
 M.tick_refused = tick_refused

@@ -2016,6 +2016,12 @@ local function move_once(backend, flags, words, opts)
         and card.column ~= column
         and board.labelled(card, board.NO_CHANGE)
         and not (opts and (opts.landed or opts.drop))
+    if no_change_close then
+        local refused = guards.no_change_check_refusal(backend, card, column)
+        if refused then
+            return refused
+        end
+    end
     if proving and guards.landed_on_trunk(backend, card, opts) then
         local refused = guards.done_refusal(card, column)
         if refused then
