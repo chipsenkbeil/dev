@@ -20,40 +20,61 @@ local SWATCH_VALUES = { "yellow", "green", "blue", "red", "white" }
 ---A board kept in one JSON file: the columns, the size palette and the cards
 ---with their comments and claims. Every change takes a lock beside the file,
 ---reads the file again, and renames a finished copy over it.
----@class dev.board.localboard
 local M = {}
 
----@class dev.board.localboard.Color
----@field id string the colour's id
----@field value string the colour's palette value
----@field label string the colour's label
----@field description string the colour's description
----@field is_default boolean whether new cards take this colour
----@field enabled boolean? whether the colour is in use
+type Color = {
+    ---the colour's id
+    id: string,
+    ---the colour's palette value
+    value: string,
+    ---the colour's label
+    label: string,
+    ---the colour's description
+    description: string,
+    ---whether new cards take this colour
+    is_default: boolean,
+    ---whether the colour is in use
+    enabled: boolean?,
+}
 
----@class dev.board.localboard.Doc
----@field name string the board's name
----@field columns {id: string, name: string, is_done: boolean}[] the columns in board order
----@field colors dev.board.localboard.Color[] the palette
----@field swimlanes {id: string, name: string}[] the swimlanes in board order, empty on a board that never had one
----@field cards table<integer, table<string, any>> the cards, each a table of the fields the file holds
+type Doc = {
+    ---the board's name
+    name: string,
+    ---the columns in board order
+    columns: { { id: string, name: string, is_done: boolean } },
+    ---the palette
+    colors: { Color },
+    ---the swimlanes in board order, empty on a board that never had one
+    swimlanes: { { id: string, name: string } },
+    ---the cards, each a table of the fields the file holds
+    cards: { [number]: { [string]: any } },
+}
 
----@class dev.board.localboard.Opts
----@field name string the board's name
----@field path string the file that holds the board
----@field private boolean? whether the file is state in the user's own directory, so only its owner may read it
+export type Opts = {
+    ---the board's name
+    name: string,
+    ---the file that holds the board
+    path: string,
+    ---whether the file is state in the user's own directory, so only its owner may read it
+    private: boolean?,
+}
 
----@class dev.board.localboard.Backend: dev.board.Backend, dev.board.Layout
----@field private __opts dev.board.localboard.Opts the board's name and file
+type BackendFields = {
+    ---the board's name and file
+    __opts: Opts,
+}
+
 local Backend = {}
 Backend.__index = Backend
+
+export type Backend = typeof(setmetatable({} :: BackendFields, Backend))
 
 ---A local board holds no time entries, so no role clock follows its cards.
 Backend.timed = false
 
 ---Build a local backend.
----@param opts dev.board.localboard.Opts the board's name and file
----@return dev.board.Backend backend the backend
+---@param opts Opts the board's name and file
+---@return board.Backend backend the backend
 function M.new(opts)
     return setmetatable({ __opts = opts }, Backend)
 end
@@ -91,7 +112,7 @@ end
 
 ---@private
 ---Read the board file and check its shape.
----@return dev.board.localboard.Doc? doc the board file's document
+---@return Doc? doc the board file's document
 ---@return string? message why there is none
 function Backend:__read()
     local doc, message, reason, detail = store.read(self.__opts.path)
@@ -112,7 +133,7 @@ end
 
 ---@private
 ---Run a change under the lock and write the board back when it succeeds.
----@param fn fun(doc: dev.board.localboard.Doc): any?, string? the change, which returns its result or nil and a message
+---@param fn fun(doc: Doc): any?, string? the change, which returns its result or nil and a message
 ---@param opts {create: boolean?}? whether a missing file is made from an empty board
 ---@return any? result what the change returned
 ---@return string? message why it failed
@@ -701,7 +722,7 @@ function Backend:lanes()
 end
 
 ---@param column string the column's name
----@param opts dev.board.next.Opts? the options `next` was given
+---@param opts board.NextOpts? the options `next` was given
 function Backend:next(column, opts)
     local label = opts and opts.label
     local doc, message = self:__read()

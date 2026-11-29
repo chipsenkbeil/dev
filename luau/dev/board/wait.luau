@@ -16,7 +16,6 @@ local index_of = require("@dev/text").index_of
 local HUMAN_ACTOR = "human"
 
 ---The wait command and the owner reads the other board commands share.
----@class dev.board.wait
 local M = { SETTLE_SECONDS = 60 }
 
 local WaitFor = {
@@ -64,8 +63,8 @@ local WAIT_LIMITED_NOTICE = "Pomb holds too many open waits for this token. Wait
 ---
 ---A card in Done never counts, and neither does a card whose comments answer 404. Without
 ---`since`, a comment of any age counts.
----@param backend dev.board.Backend the board
----@param card dev.board.Card the card
+---@param backend board.Backend the board
+---@param card board.Card the card
 ---@param since integer? the time in seconds since the epoch, only a comment newer than it counts
 ---@return boolean? answered whether the newest comment is the owner's, nil when they could not be read
 ---@return string? why the reason the comments could not be read
@@ -93,8 +92,8 @@ end
 
 ---Check whether `next` would skip an unclaimed card: a run card, an epic with an open child, or a
 ---card an open card blocks.
----@param backend dev.board.Backend the board
----@param card dev.board.Card the card
+---@param backend board.Backend the board
+---@param card board.Card the card
 ---@return boolean? skipped, string? why nil with the reason when the board could not be read
 function M.skipped_by_next(backend, card)
     if board.labelled(card, board.RUN) or board.open_children(card.epic) > 0 then
@@ -144,8 +143,8 @@ local function lead_cards(backend, stages, label)
 end
 
 ---Check whether one reply moved a card into the done column.
----@param events dev.board.Event[] the events of one reply
----@param stages dev.board.Stages the column names
+---@param events board.Event[] the events of one reply
+---@param stages board.Stages the column names
 ---@return boolean reached true when a card moved to the done column
 local function reached_done(events, stages)
     for _, event in ipairs(events) do
@@ -156,18 +155,24 @@ local function reached_done(events, stages)
     return false
 end
 
----@class dev.board.wait.released_lines.Opts
----@field leads table<string, boolean> the ids waiting now
----@field skipped table<string, boolean> the ids still skipped now
----@field done boolean whether this reply moved a card into the done column
----@field stages dev.board.Stages the column names
----@field label string the needs label the wait watches
+type ReleasedLinesOpts = {
+    ---the ids waiting now
+    leads: { [string]: boolean },
+    ---the ids still skipped now
+    skipped: { [string]: boolean },
+    ---whether this reply moved a card into the done column
+    done: boolean,
+    ---the column names
+    stages: board.Stages,
+    ---the needs label the wait watches
+    label: string,
+}
 
 ---Name the held cards that a done move has freed, once each.
 ---
 ---A freed card is named once and then forgotten.
 ---@param held table<string, boolean> the ids skipped so far, changed in place
----@param opts dev.board.wait.released_lines.Opts what the latest reply showed
+---@param opts ReleasedLinesOpts what the latest reply showed
 ---@return string[] lines one line per freed card
 local function released_lines(held, opts)
     local leads, skipped, done = opts.leads, opts.skipped, opts.done
@@ -196,8 +201,8 @@ local function released_lines(held, opts)
 end
 
 ---Find the cards the owner commented on since the wait began.
----@param backend dev.board.Backend the board
----@param events dev.board.Event[] the events of one reply
+---@param backend board.Backend the board
+---@param events board.Event[] the events of one reply
 ---@param since integer the time in seconds since the epoch a comment must be newer than
 ---@param skip table<string, boolean> the ids of the cards already reported, which are not read again
 ---@return table<string, boolean>? spoke the ids of the cards, nil when the board could not be read
@@ -237,7 +242,7 @@ end
 ---Collect the cards that sat in Blocked or Icebox and have left them or the board.
 ---
 ---Remove each departed card from `sat`, so it is reported once.
----@param backend dev.board.Backend the board
+---@param backend board.Backend the board
 ---@param sat table<string, string> the column of each card that sat in Blocked or Icebox
 ---@return string[]? lines one line per card that left, nil when the board could not be read
 ---@return string? why the reason the board could not be read
@@ -262,8 +267,8 @@ local function departed(backend, sat)
 end
 
 ---Collect the cards that sit in Blocked or Icebox.
----@param backend dev.board.Backend the board
----@param stages dev.board.Stages the column names
+---@param backend board.Backend the board
+---@param stages board.Stages the column names
 ---@return table<string, string>? sat the column of each card in Blocked or Icebox
 ---@return string? why the reason the board could not be read
 local function sitting(backend, stages)
@@ -282,7 +287,7 @@ local function sitting(backend, stages)
 end
 
 ---Collect the unclaimed cards of a column.
----@param backend dev.board.Backend the board
+---@param backend board.Backend the board
 ---@param column string the column's name
 ---@return table<string, boolean>? waiting the ids of the unclaimed cards, nil when the board could not be read
 ---@return string? why the reason the board could not be read
@@ -343,37 +348,50 @@ local function wait_line(event, opts)
     end
 end
 
----@alias dev.cmd.board.wait.Random fun(): number
+type Random = () -> number
 
 ---Work out the pause before a retry, doubled per step up to the cap and cut by a random fraction.
 ---@param step integer how many retries came before this one
----@param random dev.cmd.board.wait.Random a number in [0, 1) that spreads the pause
+---@param random Random a number in [0, 1) that spreads the pause
 ---@return number seconds
 local function backoff_pause(step, random)
     local pause = math.min(WAIT_RETRY_SECONDS * 2 ^ step, WAIT_LIMITED_MAX_SECONDS)
     return pause * (1 - WAIT_JITTER * random())
 end
 
----@class dev.cmd.board.wait.Opts
----@field stem string the path the cursor files start with, one per `--for` mode
----@field nap fun(seconds: number)? sleeps between retries, `dev.os.nap` when nil
----@field random dev.cmd.board.wait.Random? spreads the pause, entropy from the system when nil
----@field notice fun(line: string)? prints the one line about too many open waits, standard error when nil
----@field now (fun(): integer)? the clock in seconds since the epoch, `store.now` when nil
+type WaitOpts = {
+    ---the path the cursor files start with, one per `--for` mode
+    stem: string,
+    ---sleeps between retries, `dev.os.nap` when nil
+    nap: ((seconds: number) -> ())?,
+    ---spreads the pause, entropy from the system when nil
+    random: Random?,
+    ---prints the one line about too many open waits, standard error when nil
+    notice: ((line: string) -> ())?,
+    ---the clock in seconds since the epoch, `store.now` when nil
+    now: (() -> number)?,
+}
 
----@class dev.board.wait.Flags
----@field for string? the `--for` value
----@field card string? the `--card` value
+type Flags = {
+    ---the `--for` value
+    ["for"]: string?,
+    ---the `--card` value
+    card: string?,
+}
 
----@class dev.board.wait.CardState
----@field column string the card's column
----@field reviews integer how many `dev-review:` comments the card holds
----@field ticked integer how many outcomes are ticked
+type CardState = {
+    ---the card's column
+    column: string,
+    ---how many `dev-review:` comments the card holds
+    reviews: number,
+    ---how many outcomes are ticked
+    ticked: number,
+}
 
 ---Read the state of one card that `wait_card` compares between polls.
----@param backend dev.board.Backend the board
+---@param backend board.Backend the board
 ---@param id string the card's full id
----@return dev.board.wait.CardState? state nil when the board could not be read
+---@return CardState? state nil when the board could not be read
 ---@return string? why the reason the board could not be read
 local function card_state(backend, id)
     local card, message = backend:card(id)
@@ -400,7 +418,7 @@ local function card_state(backend, id)
 end
 
 ---Name the readings of one card state as one line, the same line when nothing changed.
----@param state dev.board.wait.CardState the state to name
+---@param state CardState the state to name
 ---@return string line the column, the review count and the ticked count
 local function card_line(state)
     return string.format("%s|%d|%d", state.column, state.reviews, state.ticked)
@@ -408,8 +426,8 @@ end
 
 ---Describe what changed between two states of a card.
 ---@param id string the card's full id
----@param was dev.board.wait.CardState the first reading
----@param now dev.board.wait.CardState the latest reading
+---@param was CardState the first reading
+---@param now CardState the latest reading
 ---@return string line one line naming each change
 local function card_change(id, was, now)
     local parts = {}
@@ -429,9 +447,9 @@ end
 ---
 ---The card is polled, paced by the turn poller so the sleep grows while nothing changes. A Pomb
 ---that cannot be read is retried like `wait` and fails once ten tries in a row run out.
----@param backend dev.board.Backend the Pomb board
+---@param backend board.Backend the Pomb board
 ---@param word string the card's id or a prefix of it
----@param opts dev.cmd.board.wait.Opts the sleep and the jitter
+---@param opts WaitOpts the sleep and the jitter
 ---@return dev.cmd.board.Result result the line naming the change, or a message and the exit code
 function M.wait_card(backend, word, opts)
     local nap = opts.nap or dev_os.nap
@@ -485,9 +503,9 @@ end
 ---5 minutes, spread by a random fraction so sessions do not retry together.
 ---A cursor Pomb no longer holds is replaced and reported as a notice, not an
 ---error. With `--card CARD` it waits on that one card and keeps no cursor.
----@param backend dev.board.Backend the Pomb board
----@param flags dev.board.wait.Flags the flags the spec parsed
----@param opts dev.cmd.board.wait.Opts where the cursor lives and how to sleep
+---@param backend board.Backend the Pomb board
+---@param flags Flags the flags the spec parsed
+---@param opts WaitOpts where the cursor lives and how to sleep
 ---@return dev.cmd.board.Result result the lines for the matching events, or a message and the exit code
 function M.wait(backend, flags, opts)
     if flags.card then

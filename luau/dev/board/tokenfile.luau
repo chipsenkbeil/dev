@@ -13,12 +13,14 @@ local SOON_SECONDS = 3600
 ---agent name, named by a hash of the name, in a directory only the owner can
 ---enter. A file holds the token on its first line and the expiry, in Unix
 ---seconds, on its second.
----@class dev.board.tokenfile
 local M = {}
 
----@class dev.board.tokenfile.Token
----@field token string the raw token
----@field expires integer the expiry in Unix seconds, 0 for none
+export type Token = {
+    ---the raw token
+    token: string,
+    ---the expiry in Unix seconds, 0 for none
+    expires: number,
+}
 
 ---Find the directory that holds the token files.
 ---@return string dir `dev/tokens` under `XDG_RUNTIME_DIR` when that is an absolute path, else under the state home
@@ -50,7 +52,7 @@ end
 ---@param expires integer the expiry in Unix seconds, 0 for none
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return dev.board.FileReason? reason the fixed reason it failed
+---@return board.FileReason? reason the fixed reason it failed
 ---@return string? detail the path or directory the reason names
 function M.write(name, token, expires)
     local path = M.path(name)
@@ -79,9 +81,9 @@ end
 
 ---Read an agent's token file.
 ---@param name string the agent's name
----@return dev.board.tokenfile.Token? found the token, nil when there is no file or it cannot be read
+---@return Token? found the token, nil when there is no file or it cannot be read
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return dev.board.FileReason? reason why a file that exists cannot be used
+---@return board.FileReason? reason why a file that exists cannot be used
 ---@return string? detail the path of that file
 function M.read(name)
     local path = M.path(name)
@@ -100,7 +102,7 @@ end
 ---@param name string the agent's name
 ---@return true? ok true when the file is gone, or there was none
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return dev.board.FileReason? reason the fixed reason it could not be deleted
+---@return board.FileReason? reason the fixed reason it could not be deleted
 ---@return string? detail the path the reason names
 function M.remove(name)
     local path = M.path(name)

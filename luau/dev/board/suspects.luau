@@ -1,20 +1,24 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
+local board = require("@dev/board")
 local config = require("@dev/config")
 local fs = require("@dev/fs")
 local land = require("@dev/board/land")
 
 ---The landed cards of a red ship batch that touched a failing test's files.
----@class dev.board.suspects
 local M = {}
 
 ---The suffixes a module path may carry
 local MODULE_SUFFIXES = { ".lua", "/init.lua" }
 
----@class dev.board.suspects.Entry
----@field label string the card as the ship prints it
----@field landed string the card's landed commit
----@field card dev.board.Card the card
+export type Entry = {
+    ---the card as the ship prints it
+    label: string,
+    ---the card's landed commit
+    landed: string,
+    ---the card
+    card: board.Card,
+}
 
 ---Read the folder prefixes a required module is searched under.
 ---They come from `board.ship.source_roots`.
@@ -84,9 +88,9 @@ end
 ---Name, for each failing test file, the cards whose landed commit touched what it loads.
 ---@param root string the project root
 ---@param failed string[] the failing test files
----@param entries dev.board.suspects.Entry[] the cards that would ship
+---@param entries Entry[] the cards that would ship
 ---@return string[] lines the suspect list
----@return dev.board.suspects.Entry[] named each card the list names, once
+---@return Entry[] named each card the list names, once
 function M.lines(root, failed, entries)
     if #failed == 0 then
         return { "The failing row printed no FAIL line, so no suspect is named." }, {}

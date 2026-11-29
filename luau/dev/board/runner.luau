@@ -7,11 +7,14 @@ local guards = require("@dev/board/guards")
 local limits = require("@dev/board/limits")
 
 ---The size limit, the refusals and the claim a board runner takes a card with.
----@class dev.board.runner
----@field FLAG string the flag that sets a runner's size limit
----@field FULL integer the exit code of a move into a full column
----@field limits dev.board.limits the in-flight limits Pomb holds
-local M = { FLAG = "--max-size", FULL = 3, limits = limits }
+local M = {
+    ---the flag that sets a runner's size limit
+    FLAG = "--max-size",
+    ---the exit code of a move into a full column
+    FULL = 3,
+    ---the in-flight limits Pomb holds
+    limits = limits,
+}
 
 local usage = guards.usage
 local failure = guards.failure
@@ -26,7 +29,7 @@ local function full(message)
 end
 
 ---Refuse a card that carries `needs:human`, which waits on the owner.
----@param card dev.board.Card the card
+---@param card board.Card the card
 ---@return dev.cmd.board.Result? err the failure, nil when the card is free to change
 local function owner_holds(card)
     if index_of(card.labels, board.NEEDS_HUMAN) then
@@ -81,7 +84,7 @@ end
 
 ---Refuse a card bigger than the runner's size limit.
 ---
----@param card dev.board.Card the card
+---@param card board.Card the card
 ---@param max integer? the most Pomodori the runner takes
 ---@return dev.cmd.board.Result? err the refusal, nil when the card fits
 local function refusal(card, max)
@@ -122,8 +125,8 @@ end
 
 ---Refuse `card` when a Pomb limit on `target` forbids the move.
 ---
----@param backend dev.board.Backend the board
----@param card dev.board.Card the card the caller is about to move
+---@param backend board.Backend the board
+---@param card board.Card the card the caller is about to move
 ---@param target string the column it moves to
 ---@return dev.cmd.board.Result? err the refusal naming the cards at the limit, nil when the move fits
 local function limited(backend, card, target)
@@ -133,7 +136,7 @@ end
 
 ---Stop the keepalive of a claim, release the claim at its fence and fail with `message`.
 ---
----@param backend dev.board.Backend the board
+---@param backend board.Backend the board
 ---@param id string the card id
 ---@param fence integer the fence of the claim
 ---@param message string why the claim was abandoned
@@ -145,8 +148,8 @@ local function abandon_claim(backend, id, fence, message)
 end
 
 ---Claim a card and start the keepalive that renews the claim.
----@param backend dev.board.Backend the board
----@param card dev.board.Card the card to claim
+---@param backend board.Backend the board
+---@param card board.Card the card to claim
 ---@param name string? the agent name, nil when none is set, which is refused
 ---@return dev.cmd.board.Result result the output, or a message and the exit code
 ---@return integer? fence the fence of the claim, nil when it failed
@@ -231,8 +234,8 @@ end
 ---
 ---A caller that holds no claim state for the card, or whose name is not the card's claimant,
 ---renews nothing.
----@param backend dev.board.Backend the board
----@param card dev.board.Card the card whose claim to renew
+---@param backend board.Backend the board
+---@param card board.Card the card whose claim to renew
 ---@param name string? the agent name, nil to name the host and session
 ---@param seconds integer? the seconds the loop must outlast when that passes the size's cap
 ---@return string? message why the claim could not be renewed, nil when it was or nothing applied

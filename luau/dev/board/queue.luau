@@ -11,26 +11,35 @@ local FILE_NAME_UNSAFE = "[^%w._-]"
 ---The changes made while Pomb could not be reached, kept in order in one file
 ---beside the local boards. The file holds the commands as typed and never a
 ---token, and only its owner can read it.
----@class dev.board.queue
 local M = { Replay = { DONE = "done", STOP = "stop" } }
 
+export type Reason = "read" | "malformed"
+
 ---Why the queue file could not be used.
----@enum dev.board.queue.Reason
 M.Reason = { READ = "read", MALFORMED = "malformed" }
 
----@class dev.board.queue.Entry
----@field sub string the subcommand, such as `move`
----@field args string[] its arguments as typed
----@field at string when it was queued, as an RFC 3339 stamp
+export type Entry = {
+    ---the subcommand, such as `move`
+    sub: string,
+    ---its arguments as typed
+    args: { string },
+    ---when it was queued, as an RFC 3339 stamp
+    at: string,
+}
 
----@class dev.board.queue.Queue
----@field path string the queue's file
+type QueueFields = {
+    ---the queue's file
+    path: string,
+}
+
 local Queue = {}
 Queue.__index = Queue
 
+export type Queue = typeof(setmetatable({} :: QueueFields, Queue))
+
 ---Open the queue of a board.
 ---@param name string the board's name
----@return dev.board.queue.Queue queue the queue, which may be empty
+---@return Queue queue the queue, which may be empty
 function M.new(name)
     local safe = name:gsub(FILE_NAME_UNSAFE, "_")
     return setmetatable({ path = store.dir() .. "/" .. safe .. ".queue" }, Queue)
@@ -94,7 +103,7 @@ local function locked(path, fn)
 end
 
 ---List the queued changes.
----@return dev.board.queue.Entry[]? entries the changes in the order they were made
+---@return Entry[]? entries the changes in the order they were made
 ---@return string? message why the file could not be read
 function Queue:list()
     return load(self.path)
@@ -103,7 +112,7 @@ end
 ---Count the queued changes.
 ---@return integer? count how many are waiting, 0 when there is no file, nil when it is malformed
 ---@return string? message why the file could not be used
----@return dev.board.queue.Reason? reason the kind of failure
+---@return Reason? reason the kind of failure
 function Queue:count()
     local entries, message, reason = load(self.path)
     if not entries then
@@ -117,7 +126,7 @@ end
 ---@param args string[] its arguments as typed
 ---@return true? ok true on success
 ---@return string? message why it could not be kept
----@return dev.board.queue.Reason? reason the kind of failure when the file could not be loaded
+---@return Reason? reason the kind of failure when the file could not be loaded
 function Queue:push(sub, args)
     local load_reason
     local ok, failure = locked(self.path, function()
@@ -138,10 +147,10 @@ end
 ---that dies while `replay` runs leaves that change queued, so delivery is at
 ---least once. The first change that `replay` answers `M.Replay.STOP` for stays,
 ---with every change behind it.
----@param replay fun(entry: dev.board.queue.Entry): "done"|"stop" deals with one change
+---@param replay fun(entry: Entry): "done"|"stop" deals with one change
 ---@return integer? handled how many left the queue, nil when the file could not be used
 ---@return string? message why it could not be used
----@return dev.board.queue.Reason? reason the kind of failure when the file could not be loaded
+---@return Reason? reason the kind of failure when the file could not be loaded
 function Queue:drain(replay)
     local load_reason
     local drained, failure = locked(self.path, function()

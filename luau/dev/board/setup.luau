@@ -9,7 +9,6 @@ local vcs = require("@dev/vcs")
 local dev_command = require("@dev/command")
 
 ---The settings and checks `dev board init` and the first board of a project share.
----@class dev.board.setup
 local M = { NAME_CHARS = 100, NAME_PATTERN = '^[^%c"\\]+$' }
 
 ---Report whether the project's config has a `[board]` section.

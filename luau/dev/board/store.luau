@@ -15,11 +15,12 @@ local ID_BYTES = 16
 ---The files a local board and the offline queue live in: where they sit, a
 ---lock that keeps two processes from writing at once, and writes that rename a
 ---finished file into place.
----@class dev.board.store
 local M = {}
 
----@class dev.board.store.Opts
----@field private boolean? whether the files are state no one else may read
+type Opts = {
+    ---whether the files are state no one else may read
+    private: boolean?,
+}
 
 ---Find the directory that holds the boards and the queues.
 ---@return string dir the `dev/boards` directory under the state home
@@ -45,7 +46,6 @@ function M.id()
     )
 end
 
----@type fun(): integer
 M.now = os.time
 
 ---Tell the time as an RFC 3339 stamp in UTC.
@@ -60,7 +60,7 @@ end
 ---@param private boolean? whether the directory holds state no one else may read
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return dev.board.FileReason? reason the fixed reason it failed
+---@return board.FileReason? reason the fixed reason it failed
 ---@return string? detail the directory the reason names
 local function prepare(dir, private)
     local ok, message = fs.mkdir(dir, { parents = true })
@@ -81,11 +81,11 @@ end
 ---behind.
 ---@generic A, B
 ---@param path string the file the lock guards
----@param opts dev.board.store.Opts? whether the files are private
+---@param opts Opts? whether the files are private
 ---@param fn fun(): A?, B? what to run
 ---@return A? first what `fn` returned, nil when the lock could not be taken
 ---@return B|string? second the second value of `fn`, or the lower layer's message when the lock could not be taken
----@return dev.board.FileReason? reason the fixed reason the lock could not be taken
+---@return board.FileReason? reason the fixed reason the lock could not be taken
 ---@return string? detail the path or directory the reason names
 function M.locked(path, opts, fn)
     local private = opts and opts.private
@@ -117,7 +117,7 @@ end
 ---@param path string the file
 ---@return any? doc the decoded document, nil when the file is missing or unreadable
 ---@return string? message the lower layer's message, nil when the file is missing or the reason names the refusal
----@return dev.board.FileReason? reason the fixed reason it could not be used
+---@return board.FileReason? reason the fixed reason it could not be used
 ---@return string? detail the path the reason names
 function M.read(path)
     if not fs.exists(path) then
@@ -137,10 +137,10 @@ end
 ---Write a file by making a temporary one beside it and renaming it over.
 ---@param path string the file
 ---@param text string what it holds
----@param opts dev.board.store.Opts? whether to make it readable by its owner alone
+---@param opts Opts? whether to make it readable by its owner alone
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return dev.board.FileReason? reason the fixed reason it failed
+---@return board.FileReason? reason the fixed reason it failed
 ---@return string? detail the path or directory the reason names
 function M.write(path, text, opts)
     local private = opts and opts.private

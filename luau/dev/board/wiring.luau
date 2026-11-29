@@ -19,7 +19,6 @@ local vcs = require("@dev/vcs")
 local dev_command = require("@dev/command")
 
 ---The parsing, refusals and turn waits behind the `board` check and land commands.
----@class dev.board.wiring
 local M = {}
 
 local usage = guards.usage
@@ -34,9 +33,9 @@ local REVIEWER_TOKEN_SETTING = "board.pomb.reviewer_token"
 
 ---Check the parsed flags and card of `board check`.
 ---@param root string the project root, whose config sets the default row wait
----@param given dev.board.wiring.check_options.Given the flags the spec parsed
+---@param given CheckGiven the flags the spec parsed
 ---@param card string? the card word, nil when none was given
----@return dev.board.wiring.CheckFlags? opts the checked flags, nil on a usage error
+---@return CheckFlags? opts the checked flags, nil on a usage error
 ---@return dev.cmd.board.Result? err the usage error
 local function check_options(root, given, card)
     local opts = { expect_fail = given.expect_fail == true, card = card }
@@ -97,22 +96,33 @@ local function check_lines(rows)
     return lines
 end
 
----@class dev.board.wiring.CheckFlags
----@field expect_fail boolean whether every row should fail
----@field seconds integer the longest each row may run
----@field run string? the ci run to record the rows from instead of starting one
----@field row integer? the place of the timed-out row that `run` replaces in the earlier record
----@field card string the card word
+type CheckFlags = {
+    ---whether every row should fail
+    expect_fail: boolean,
+    ---the longest each row may run
+    seconds: number,
+    ---the ci run to record the rows from instead of starting one
+    run: string?,
+    ---the place of the timed-out row that `run` replaces in the earlier record
+    row: number?,
+    ---the card word
+    card: string,
+}
 
----@class dev.board.wiring.check_options.Given
----@field expect_fail boolean? whether `--expect-fail` was given
----@field timeout string? the `--timeout` value
----@field run string? the `--run` value
----@field row string? the `--row` value
+type CheckGiven = {
+    ---whether `--expect-fail` was given
+    expect_fail: boolean?,
+    ---the `--timeout` value
+    timeout: string?,
+    ---the `--run` value
+    run: string?,
+    ---the `--row` value
+    row: string?,
+}
 
 ---Renew the caller's claim on a card, and say so when it could not be.
----@param backend dev.board.Backend the board backend
----@param card dev.board.Card the card whose claim to renew
+---@param backend board.Backend the board backend
+---@param card board.Card the card whose claim to renew
 ---@param name string? the caller's agent name
 ---@param seconds integer? the seconds the claim must outlast when that passes the size's cap
 local function renew_claim(backend, card, name, seconds)
@@ -129,19 +139,26 @@ local function note_all(notes)
     end
 end
 
----@class dev.board.wiring.check_rows.Opts
----@field name string? the caller's agent name
----@field backend dev.board.Backend the board backend
----@field card dev.board.Card the card whose rows run
----@field before dev.board.check.State the commit the rows run on
----@field argvs string[][] one command per row
----@field options dev.board.wiring.CheckFlags the parsed flags
+type CheckRowsOpts = {
+    ---the caller's agent name
+    name: string?,
+    ---the board backend
+    backend: board.Backend,
+    ---the card whose rows run
+    card: board.Card,
+    ---the commit the rows run on, a `dev.board.check.State`
+    before: any,
+    ---one command per row
+    argvs: { { string } },
+    ---the parsed flags
+    options: CheckFlags,
+}
 
 ---Run the rows of a plan as one ci run.
 ---
 ---The run takes the label a `dev --remote` row would give it. `ci` refuses a run that has no
 ---`DEV_AGENT` and no terminal.
----@param opts dev.board.wiring.check_rows.Opts the card, its commit and the flags
+---@param opts CheckRowsOpts the card, its commit and the flags
 ---@param plan dev.board.check.Plan the rows that share the run
 ---@param env table<string, string> variables set for the run
 ---@return dev.board.check.Row[] rows the finished rows by their place in the card's checks
@@ -188,7 +205,7 @@ end
 ---
 ---A card the board holds in Release names the commit `land` put on trunk, and `land` passed its
 ---checks first, so trunk was green at that commit.
----@param backend dev.board.Backend the board backend
+---@param backend board.Backend the board backend
 ---@return string? proof the card and the commit as `CARD@COMMIT`, nil when no card proves it
 local function trunk_proof(backend)
     local base = land.base_commit(backend.root)
@@ -230,7 +247,7 @@ end
 ---The record holds every row up to the last one that passed, and each place before it that did not
 ---pass is a not-run row. A record that cannot be written costs only the saving, so it is told and
 ---the check goes on. A working copy that moved off the checked commit gets no record.
----@param opts dev.board.wiring.check_rows.Opts the card, its commit and the flags
+---@param opts CheckRowsOpts the card, its commit and the flags
 ---@param rows dev.board.check.Row[] the finished rows by their place in the card's checks
 ---@param commands string[] the rows as the card holds them
 ---@param posted integer how many passed rows the newest record of this run holds
@@ -274,19 +291,27 @@ local function post_partial(opts, rows, commands, posted)
     return count
 end
 
----@class dev.board.wiring.start_rows.Opts
----@field check dev.board.wiring.check_rows.Opts the card, its commit and the flags
----@field commands string[] the rows as the card holds them
----@field argvs string[][] the rows' words after narrowing
----@field rows dev.board.check.Row[] the finished rows by their place, which a row ended at its start joins
----@field skip table<integer, boolean>[] the places that run another way, one set for each way
----@field env table<string, string> variables set for each start
+type StartRowsOpts = {
+    ---the card, its commit and the flags
+    check: CheckRowsOpts,
+    ---the rows as the card holds them
+    commands: { string },
+    ---the rows' words after narrowing
+    argvs: { { string } },
+    ---the finished rows by their place, which a row ended at its start joins, as
+    ---`dev.board.check.Row`
+    rows: { any },
+    ---the places that run another way, one set for each way
+    skip: { { [number]: boolean } },
+    ---variables set for each start
+    env: { [string]: string },
+}
 
 ---Start every ci row that runs on its own, to queue their runs in ci together.
 ---
 ---A row that ends at its start, failed or passed, is left in `rows`, and a refused start ends the
 ---starting. A serial run starts none.
----@param opts dev.board.wiring.start_rows.Opts the rows and where they start
+---@param opts StartRowsOpts the rows and where they start
 ---@return table<integer, string> pending the ci run id of each started row by its place
 local function start_rows(opts)
     local commands, argvs, rows = opts.commands, opts.argvs, opts.rows
@@ -336,16 +361,24 @@ end
 ---A host with no ci run id, as on a ci box, left nothing to read, so each guest runs on its own.
 ---So does a guest beside a host that an earlier run of this commit kept, since that run's log
 ---may not hold the guest's files.
----@class dev.board.wiring.settle_guests.Opts
----@field check dev.board.wiring.check_rows.Opts the card, its commit and the flags
----@field fold dev.board.check.Fold the host and its guests
----@field commands string[] the rows as the card holds them
----@field argvs string[][] the rows' words after narrowing
----@field rows dev.board.check.Row[] the finished rows by their place, which the guests join
----@field kept table<integer, dev.board.check.RecordRow> rows an earlier run passed, by place
----@field env table<string, string> variables set for each row
+type SettleGuestsOpts = {
+    ---the card, its commit and the flags
+    check: CheckRowsOpts,
+    ---the host and its guests, a `dev.board.check.Fold`
+    fold: any,
+    ---the rows as the card holds them
+    commands: { string },
+    ---the rows' words after narrowing
+    argvs: { { string } },
+    ---the finished rows by their place, which the guests join, as `dev.board.check.Row`
+    rows: { any },
+    ---rows an earlier run passed, by place, as `dev.board.check.RecordRow`
+    kept: { [number]: any },
+    ---variables set for each row
+    env: { [string]: string },
+}
 
----@param settle dev.board.wiring.settle_guests.Opts the rows and where they ran
+---@param settle SettleGuestsOpts the rows and where they ran
 ---@return integer? refused the place of a guest the ci hub refused, nil when none was
 local function settle_guests(settle)
     local opts, fold, commands, argvs, rows =
@@ -433,7 +466,7 @@ end
 ---
 ---An `--expect-fail` run on a commit with a trunk proof runs the rows the card adds only. Without
 ---a proof it runs every row, which is then the only sign that trunk was green.
----@param opts dev.board.wiring.check_rows.Opts the card, its commit and the commands
+---@param opts CheckRowsOpts the card, its commit and the commands
 ---@return dev.cmd.board.Result result the check's outcome
 local function check_rows(opts)
     local backend, card, before, argvs, flags =
@@ -454,8 +487,8 @@ local function check_rows(opts)
         narrowed[row] = count
         dev_command.note(string.format("Row %d narrowed to %d suites.", row, count))
     end)
-    ---@type table<integer, string[]> suites narrowing added per row, which `record` writes as ran=
-    local ran = {}
+    ---suites narrowing added per row, which `record` writes as ran=
+    local ran: { [number]: { string } } = {}
     for row, count in pairs(narrowed) do
         ran[row] = { table.unpack(argvs[row], #argvs[row] - count + 1) }
     end
@@ -813,12 +846,18 @@ local function check_rows(opts)
     return { output = table.concat(lines, "\n") }
 end
 
----@class dev.board.wiring.LandWho
----@field name string the caller's agent name
----@field comments {body: string}[] the card's comments, oldest first
----@field untaken boolean? true when no turn is held, so the turn's own trunk compare decides
----@field ignore_change_run string? the reason to land past a failed gerrit change run
----@field change_run_read boolean? true when the change run was read before the rebase
+type LandWho = {
+    ---the caller's agent name
+    name: string,
+    ---the card's comments, oldest first
+    comments: { { body: string } },
+    ---true when no turn is held, so the turn's own trunk compare decides
+    untaken: boolean?,
+    ---the reason to land past a failed gerrit change run
+    ignore_change_run: string?,
+    ---true when the change run was read before the rebase
+    change_run_read: boolean?,
+}
 
 ---Print the line that says what a change run lookup found instead, and pass its refusal on.
 ---@param problem string? the refusal
@@ -865,9 +904,9 @@ local function rebased_change_run(root, ignore)
 end
 
 ---List what keeps the card from landing under the caller.
----@param backend dev.board.Backend the board backend
----@param card dev.board.Card the card
----@param who dev.board.wiring.LandWho the caller and the card's comments
+---@param backend board.Backend the board backend
+---@param card board.Card the card
+---@param who LandWho the caller and the card's comments
 ---@return string[] problems the reasons, empty when none apply
 local function card_problems(backend, card, who)
     local problems = {}
@@ -923,8 +962,8 @@ end
 ---List the card's seats that do not approve the commit to land.
 ---
 ---A backend with no `seats` method adds nothing.
----@param backend dev.board.Backend the board backend
----@param card dev.board.Card the card
+---@param backend board.Backend the board backend
+---@param card board.Card the card
 ---@param state dev.board.check.State the commit that would land
 ---@param opts dev.board.land.seats_problem.Opts the carried commit and the card's comments
 ---@return string[] problems one line per seat, or one naming a failed read
@@ -940,9 +979,9 @@ local function seat_problems(backend, card, state, opts)
 end
 
 ---List what keeps the card from landing, from its column to the trunk and the reviews.
----@param backend dev.board.Backend the board backend
----@param card dev.board.Card the card
----@param who dev.board.wiring.LandWho the caller and the card's comments
+---@param backend board.Backend the board backend
+---@param card board.Card the card
+---@param who LandWho the caller and the card's comments
 ---@return string[] problems the reasons, empty when none apply
 ---@return dev.board.check.State? state the commit to land, nil when it could not be read
 ---@return string? carried the commit whose check and reviews carry over, nil when none do
@@ -1044,17 +1083,24 @@ local function land_problems(backend, card, who)
     return problems, state, carried, check_only
 end
 
----@class dev.board.wiring.await_turn.Opts
----@field backend dev.board.Backend the board backend
----@field name string the caller's agent name
----@field id string the full id of the card that lands
----@field short string the short id of the card that lands
----@field wait integer the seconds to keep asking
----@field take dev.board.turn.take.Opts? a hold and the lease it asks for
+type AwaitTurnOpts = {
+    ---the board backend
+    backend: board.Backend,
+    ---the caller's agent name
+    name: string,
+    ---the full id of the card that lands
+    id: string,
+    ---the short id of the card that lands
+    short: string,
+    ---the seconds to keep asking
+    wait: number,
+    ---a hold and the lease it asks for
+    take: turn.TakeOpts?,
+}
 
 ---Ask for the landing turn until it is free or the wait ends.
----@param opts dev.board.wiring.await_turn.Opts the board, the asker and the wait
----@return dev.board.turn.Turn? hold the turn, nil when it stayed taken
+---@param opts AwaitTurnOpts the board, the asker and the wait
+---@return turn.Turn? hold the turn, nil when it stayed taken
 ---@return string? message why it was not taken
 local function await_turn(opts)
     local deadline = store.now() + opts.wait
@@ -1091,24 +1137,37 @@ local function await_turn(opts)
     end
 end
 
----@class dev.board.wiring.Prepared
----@field state dev.board.check.State the commit that was checked and rebased onto trunk
----@field carried string? the commit whose check and reviews carry over
----@field check_only boolean? true when only the check carries over
----@field companions dev.board.Card[] the other cards that land with it, each read after the rebase
----@field ignore_change_run string? the reason the failed change run was ignored
+type Prepared = {
+    ---the commit that was checked and rebased onto trunk, a `dev.board.check.State`
+    state: any,
+    ---the commit whose check and reviews carry over
+    carried: string?,
+    ---true when only the check carries over
+    check_only: boolean?,
+    ---the other cards that land with it, each read after the rebase
+    companions: { board.Card },
+    ---the reason the failed change run was ignored
+    ignore_change_run: string?,
+}
 
----@class dev.board.wiring.land_prepare.Opts
----@field backend dev.board.Backend the board backend
----@field card dev.board.Card the card that lands
----@field companions dev.board.Card[] the other cards the same change carries, empty when none
----@field name string the caller's agent name
----@field hold dev.board.turn.Turn? a hold the caller already has, stretched for the recheck
----@field ignore_change_run string? the reason to land past a failed gerrit change run
+type LandPrepareOpts = {
+    ---the board backend
+    backend: board.Backend,
+    ---the card that lands
+    card: board.Card,
+    ---the other cards the same change carries, empty when none
+    companions: { board.Card },
+    ---the caller's agent name
+    name: string,
+    ---a hold the caller already has, stretched for the recheck
+    hold: turn.Turn?,
+    ---the reason to land past a failed gerrit change run
+    ignore_change_run: string?,
+}
 
 ---End a landed card's claim, or say that it stays when no local claim holds a fence to send.
----@param backend dev.board.Backend the board backend
----@param card dev.board.Card the landed card, read after its move
+---@param backend board.Backend the board backend
+---@param card board.Card the landed card, read after its move
 ---@param held dev.board.claims.State? the local claim file of the card
 local function release_landed(backend, card, held)
     local sent, stuck, reason, detail = claims.finish(backend, card.id, held)
@@ -1128,18 +1187,25 @@ local function release_landed(backend, card, held)
     end
 end
 
----@alias dev.board.wiring.MoveFn fun(b: dev.board.Backend, args: string[]): dev.cmd.board.Result
+type MoveFn = (b: board.Backend, args: { string }) -> any
 
----@class dev.board.wiring.finish_companion.Opts
----@field backend dev.board.Backend the board backend
----@field move dev.board.wiring.MoveFn moves the card to its column
----@field other dev.board.Card the card that landed with the first one
----@field first dev.board.Card the card that ran the landing
----@field text string the first card's done note
----@field target string the column the landed cards move to
+type FinishCompanionOpts = {
+    ---the board backend
+    backend: board.Backend,
+    ---moves the card to its column
+    move: MoveFn,
+    ---the card that landed with the first one
+    other: board.Card,
+    ---the card that ran the landing
+    first: board.Card,
+    ---the first card's done note
+    text: string,
+    ---the column the landed cards move to
+    target: string,
+}
 
 ---Write the done note on a card that landed with the first one, move it and end its claim.
----@param opts dev.board.wiring.finish_companion.Opts the two cards and the note
+---@param opts FinishCompanionOpts the two cards and the note
 ---@return string? problem what went wrong, nil when the card is done
 local function finish_companion(opts)
     local backend, other = opts.backend, opts.other
@@ -1175,8 +1241,8 @@ local function finish_companion(opts)
 end
 
 ---Renew the claim, check the card still lands and rebase the change onto trunk.
----@param backend dev.board.Backend the board backend
----@param card dev.board.Card the card that lands
+---@param backend board.Backend the board backend
+---@param card board.Card the card that lands
 ---@param name string the caller's agent name
 ---@return dev.cmd.board.Result? refused the refusal, nil when the rebase ran
 ---@return boolean? rebased true when the rebase moved the change
@@ -1201,9 +1267,9 @@ local function land_rebase(backend, card, name)
 end
 
 ---Rebase the change onto trunk, check what may land and rerun the recheck rows, with no turn taken.
----@param opts dev.board.wiring.land_prepare.Opts the card and the hold the caller already has
+---@param opts LandPrepareOpts the card and the hold the caller already has
 ---@return dev.cmd.board.Result? result the refusal, nil when the change may go to the turn
----@return dev.board.wiring.Prepared? prepared the commit the turn lands
+---@return Prepared? prepared the commit the turn lands
 local function land_prepare(opts)
     local backend, card, name, hold = opts.backend, opts.card, opts.name, opts.hold
     local short = card.id:sub(1, board.MIN_PREFIX)
@@ -1347,17 +1413,25 @@ local function land_prepare(opts)
         }
 end
 
----@class dev.board.wiring.land_held.Opts
----@field backend dev.board.Backend the board backend
----@field card dev.board.Card the card that lands
----@field name string the caller's agent name
----@field hold dev.board.turn.Turn the landing turn in hand
----@field prepared dev.board.wiring.Prepared the rebased and checked commit to push
----@field move dev.board.wiring.MoveFn moves the card to its column
----@field clean_up fun(root: string, short: string): string removes the bookmark and workspace
+type LandHeldOpts = {
+    ---the board backend
+    backend: board.Backend,
+    ---the card that lands
+    card: board.Card,
+    ---the caller's agent name
+    name: string,
+    ---the landing turn in hand
+    hold: turn.Turn,
+    ---the rebased and checked commit to push
+    prepared: Prepared,
+    ---moves the card to its column
+    move: MoveFn,
+    ---removes the bookmark and workspace
+    clean_up: (root: string, short: string) -> string,
+}
 
 ---Land the checked commit while the turn is held, or say that trunk moved and nothing was pushed.
----@param opts dev.board.wiring.land_held.Opts the card and the turn in hand
+---@param opts LandHeldOpts the card and the turn in hand
 ---@return dev.cmd.board.Result result the landing's outcome, with `moved` set when trunk moved
 local function land_held(opts)
     local backend, card, name, hold = opts.backend, opts.card, opts.name, opts.hold
@@ -1553,15 +1627,25 @@ local function land_held(opts)
     }
 end
 
----@class dev.board.wiring.settle.Opts
----@field backend dev.board.Backend the board backend
----@field card dev.board.Card the card in Verify
----@field comments {body: string}[] the card's comments, oldest first
----@field name string the caller's agent name
----@field empty string? why the working copy holds nothing to land
----@field pushed {change: string, commit: string, local_commit: string}? the working copy's change, the trunk commit that holds it with the same patch and the working-copy commit, as after a land that stopped following its push
----@field move dev.board.wiring.MoveFn moves the card to its column
----@field clean_up fun(root: string, short: string): string removes its bookmark and workspace
+type SettleOpts = {
+    ---the board backend
+    backend: board.Backend,
+    ---the card in Verify
+    card: board.Card,
+    ---the card's comments, oldest first
+    comments: { { body: string } },
+    ---the caller's agent name
+    name: string,
+    ---why the working copy holds nothing to land
+    empty: string?,
+    ---the working copy's change, the trunk commit that holds it with the same patch and the
+    ---working-copy commit, as after a land that stopped following its push
+    pushed: { change: string, commit: string, local_commit: string }?,
+    ---moves the card to its column
+    move: MoveFn,
+    ---removes its bookmark and workspace
+    clean_up: (root: string, short: string) -> string,
+}
 
 ---Finish the board half of a landing whose change already reached trunk.
 ---
@@ -1569,7 +1653,7 @@ end
 ---failed, or when trunk holds the working copy's change with the same patch, as after a land that
 ---stopped following its push. The reviews, the check and the checks rows must back the newest
 ---checked commit, and trunk must hold that change. No land runs.
----@param opts dev.board.wiring.settle.Opts the card and its comments
+---@param opts SettleOpts the card and its comments
 ---@return dev.cmd.board.Result? result nil when no checked change of the card is on trunk
 local function settle(opts)
     local backend, card = opts.backend, opts.card

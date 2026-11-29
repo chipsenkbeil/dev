@@ -113,50 +113,90 @@ local CARD_FIELDS = {
 ---
 ---The token comes from `pass` and goes only in the Authorization header, so it
 ---is in no argument list, no environment variable, no file and no output.
----@class dev.board.pomb
 local M = {}
 
 ---The most hours Pomb lets a role token live.
 M.MAX_TOKEN_HOURS = 8
 
 ---The keys of the standard agent roles a board grants.
----@type string[]
 M.STANDARD_ROLE_KEYS = { "planner", "implementer", "reviewer", "verifier", "release", "lead" }
 
----@enum dev.board.pomb.Reason
+export type Reason = "bad_url"
+
 M.Reason = { BAD_URL = "bad_url" }
 
----@class dev.board.pomb.Opts
----@field url string the server's base URL
----@field token string? `pass:<entry>`, where the token is kept, unneeded when `authorize` gives one
----@field name string the board's name
----@field lead boolean? true to send the configured token and never the issued or filed one
----@field standing boolean? true when `token` is the standing reviewer token, sent in place of the issued or filed one
+export type Opts = {
+    ---the server's base URL
+    url: string,
+    ---`pass:<entry>`, where the token is kept, unneeded when `authorize` gives one
+    token: string?,
+    ---the board's name
+    name: string,
+    ---true to send the configured token and never the issued or filed one
+    lead: boolean?,
+    ---true when `token` is the standing reviewer token, sent in place of the issued or filed one
+    standing: boolean?,
+}
 
----@class dev.board.pomb.Detail
----@field id string the board's id
----@field columns {id: string, name: string}[] the columns in board order
+type Detail = {
+    ---the board's id
+    id: string,
+    ---the columns in board order
+    columns: { { id: string, name: string } },
+}
 
----@class dev.board.pomb.Backend: dev.board.Backend, dev.board.Layout
----@field private __opts dev.board.pomb.Opts the server, token reference and board name
----@field private __secret string? the token, nil until the first request
----@field private __exports table<string, {at: integer, doc: table<string, any>}>? decoded export per board id, held 2 seconds and dropped by any write or wait
----@field private __issued string? the refusal text a 401 shows, set when the token came from DEV_BOARD_TOKEN or the role token file
----@field private __healed boolean? nil until a refused Keychain token is replaced
----@field private __who string|false|nil the token's role name, false when it has none, nil until asked
----@field private __filed boolean? true when the token came from the role token file
----@field private __limited {tries: integer, waited: number}? retries used and seconds waited
----@field private __reread boolean? true once an expired file token has been looked up again
----@field private __held dev.board.pomb.Failure[]? why the latest requests failed, newest first, and shared with the backends made for other boards
----@field private __detail dev.board.pomb.Detail? the board with its columns
----@field private __colors table<string, string>? palette labels by colour id
----@field private __values table<string, string>? palette colour values by colour id
----@field private __ids table<string, string>? palette colour ids by colour value
----@field private __id string? the board's id, once found or created
----@field private __field_keys table<string, boolean>? the keys of the board's custom fields, once asked
----@field private __keys table<string, string>? the wire key of each card field, read once
+export type Failure = {
+    ---why the request failed
+    reason: board.TransportReason,
+    ---what the reason names: url and code, or status
+    detail: { [string]: any },
+    ---the refusal text it wrote, without its closing period
+    text: string?,
+}
+
+type BackendFields = {
+    ---the server, token reference and board name
+    __opts: Opts,
+    ---the token, nil until the first request
+    __secret: string?,
+    ---decoded export per board id, held 2 seconds and dropped by any write or wait
+    __exports: { [string]: { at: number, doc: { [string]: any } } }?,
+    ---the refusal text a 401 shows, set when the token came from DEV_BOARD_TOKEN or the role
+    ---token file
+    __issued: string?,
+    ---nil until a refused Keychain token is replaced
+    __healed: boolean?,
+    ---the token's role name, false when it has none, nil until asked
+    __who: (string | false)?,
+    ---true when the token came from the role token file
+    __filed: boolean?,
+    ---retries used and seconds waited
+    __limited: { tries: number, waited: number }?,
+    ---true once an expired file token has been looked up again
+    __reread: boolean?,
+    ---why the latest requests failed, newest first, and shared with the backends made for other
+    ---boards
+    __held: { Failure }?,
+    ---the board with its columns
+    __detail: Detail?,
+    ---palette labels by colour id
+    __colors: { [string]: string }?,
+    ---palette colour values by colour id
+    __values: { [string]: string }?,
+    ---palette colour ids by colour value
+    __ids: { [string]: string }?,
+    ---the board's id, once found or created
+    __id: string?,
+    ---the keys of the board's custom fields, once asked
+    __field_keys: { [string]: boolean }?,
+    ---the wire key of each card field, read once
+    __keys: { [string]: string }?,
+}
+
 local Backend = {}
 Backend.__index = Backend
+
+export type Backend = typeof(setmetatable({} :: BackendFields, Backend))
 
 local function header_value(headers, name)
     for key, value in pairs(headers or {}) do
@@ -183,11 +223,6 @@ local function denied(doc, role)
     return board.transport_refusal(reason, detail), reason, detail
 end
 
----@class dev.board.pomb.Failure
----@field reason dev.board.TransportReason why the request failed
----@field detail table<string, any> what the reason names: url and code, or status
----@field text string? the refusal text it wrote, without its closing period
-
 ---Curl exit codes that mean the host could not be reached
 local CURL_UNRESOLVED = { [5] = true, [6] = true, [7] = true }
 local CURL_TIMED_OUT = 28
@@ -203,7 +238,7 @@ local FAILURES_KEPT = 8
 ---timeout, a gateway error and a page that is not JSON may have followed an
 ---applied change, so they count only for a change that is safe to apply twice.
 ---Any other answer is a refusal.
----@param failure dev.board.pomb.Failure? what `Backend:failure` returned
+---@param failure Failure? what `Backend:failure` returned
 ---@param idempotent boolean? whether the change may be applied twice without harm
 ---@return boolean unreachable true when the change may wait for a later sync
 function M.unreachable(failure, idempotent)
@@ -223,10 +258,10 @@ function M.unreachable(failure, idempotent)
     return reason == Reason.UNREADABLE and idempotent == true
 end
 
----@type table<string, string> tokens already read in this process, by `pass` entry
-local tokens = {}
----@type table<string, boolean> entry -> true when the token came from the macOS Keychain
-local from_keychain = {}
+---Tokens already read in this process, by `pass` entry.
+local tokens: { [string]: string } = {}
+---Entry -> true when the token came from the macOS Keychain.
+local from_keychain: { [string]: boolean } = {}
 
 local function entry_of(ref)
     local entry = type(ref) == "string" and ref:match("^pass:(.+)$")
@@ -279,7 +314,7 @@ end
 ---@param ref string `pass:<entry>`
 ---@return string? token the token
 ---@return string? message why it could not be read
----@return dev.board.pomb.Failure? failure the reason and detail, nil when the reference is bad
+---@return Failure? failure the reason and detail, nil when the reference is bad
 function M.token(ref)
     local entry = entry_of(ref)
     if not entry then
@@ -327,9 +362,9 @@ local function forget(ref)
 end
 
 ---Build a Pomb backend.
----@param opts dev.board.pomb.Opts the server, the token reference and the board
----@return dev.board.Backend? backend the backend
----@return dev.board.pomb.Reason? reason one of `Reason` when the options are not usable
+---@param opts Opts the server, the token reference and the board
+---@return board.Backend? backend the backend
+---@return Reason? reason one of `Reason` when the options are not usable
 function M.new(opts)
     if type(opts.url) ~= "string" or not opts.url:find(URL_PATTERN) then
         return nil, M.Reason.BAD_URL
@@ -523,7 +558,7 @@ end
 
 ---Say why a call failed, when the message starts with the text a failed request wrote.
 ---@param message string? the refusal text a call returned
----@return dev.board.pomb.Failure? failure the reason and its detail, nil when the message came from somewhere else
+---@return Failure? failure the reason and its detail, nil when the message came from somewhere else
 function Backend:failure(message)
     if type(message) ~= "string" then
         return nil
@@ -538,7 +573,7 @@ end
 
 ---Return the failures of the latest requests, shared with the backends made for other boards.
 ---@private
----@return dev.board.pomb.Failure[] held the failures, newest first
+---@return Failure[] held the failures, newest first
 function Backend:__hold()
     self.__held = self.__held or {}
     return self.__held
@@ -546,7 +581,7 @@ end
 
 ---Remember why a request failed, so a later request cannot erase it.
 ---@private
----@param reason dev.board.TransportReason the fixed reason
+---@param reason board.TransportReason the fixed reason
 ---@param detail table<string, any>? what the reason names
 ---@param message string the refusal text written for it
 function Backend:__record(reason, detail, message)
@@ -561,7 +596,7 @@ end
 
 ---Record why a request failed and write the refusal text for it.
 ---@private
----@param reason dev.board.TransportReason the fixed reason
+---@param reason board.TransportReason the fixed reason
 ---@param detail table<string, any>? what the reason names
 ---@return string message the refusal text
 function Backend:__refuse(reason, detail)
@@ -600,25 +635,40 @@ function Backend:__role()
     return self.__who or nil
 end
 
----@class dev.board.pomb.Who
----@field name string the credential's name
----@field kind string the credential's kind
----@field scope string how far the credential reaches
----@field role string? the role the credential holds
----@field preset string? the preset the credential was minted from
----@field label string? the label the credential carries
----@field issuer string? who issued the credential
----@field expires integer? when the credential expires
----@field boards string[]|string the boards the credential reaches
----@field permissions string[] the permissions the credential holds
----@field drift dev.board.pomb.Drift? how far the permissions moved from the role's template
+type Drift = {
+    ---the permissions held beyond the role's template
+    beyond: { string },
+    ---the permissions of the role's template that are missing
+    lacks: { string },
+}
 
----@class dev.board.pomb.Drift
----@field beyond string[] the permissions held beyond the role's template
----@field lacks string[] the permissions of the role's template that are missing
+export type Who = {
+    ---the credential's name
+    name: string,
+    ---the credential's kind
+    kind: string,
+    ---how far the credential reaches
+    scope: string,
+    ---the role the credential holds
+    role: string?,
+    ---the preset the credential was minted from
+    preset: string?,
+    ---the label the credential carries
+    label: string?,
+    ---who issued the credential
+    issuer: string?,
+    ---when the credential expires
+    expires: number?,
+    ---the boards the credential reaches
+    boards: { string } | string,
+    ---the permissions the credential holds
+    permissions: { string },
+    ---how far the permissions moved from the role's template
+    drift: Drift?,
+}
 
 ---Read the credential behind the token in use from whoami.
----@return dev.board.pomb.Who? who the credential, never its token
+---@return Who? who the credential, never its token
 ---@return string? message why nothing was read
 function Backend:whoami()
     local doc, message = self:__request("GET", WHOAMI_PATH)
@@ -662,13 +712,17 @@ function Backend:whoami()
     }
 end
 
----@class dev.board.pomb.Permission
----@field name string the permission's name
----@field group string the group the permission belongs to
----@field presets string[] the presets that hold the permission
+export type Permission = {
+    ---the permission's name
+    name: string,
+    ---the group the permission belongs to
+    group: string,
+    ---the presets that hold the permission
+    presets: { string },
+}
 
 ---Read the permission catalog, which any token may read.
----@return dev.board.pomb.Permission[]? catalog every entry, in Pomb's order
+---@return Permission[]? catalog every entry, in Pomb's order
 ---@return string? message why nothing was read
 function Backend:permissions()
     local doc, message = self:__request("GET", PERMISSIONS_PATH)
@@ -920,7 +974,7 @@ end
 ---
 ---A missing or null `subtasks` is a card with none.
 ---@param task table<string, any> the task row of the export
----@return dev.board.Outcome[] outcomes the outcomes dev could read
+---@return board.Outcome[] outcomes the outcomes dev could read
 ---@return boolean readable false when `subtasks` is not a list or one of its entries is not an outcome
 local function outcomes_of(task)
     local outcomes = {}
@@ -1148,7 +1202,7 @@ function Backend:entered()
 end
 
 ---@param column string the column's name
----@param opts dev.board.next.Opts? the options `next` was given
+---@param opts board.NextOpts? the options `next` was given
 function Backend:next(column, opts)
     local ok, message = self:__load()
     if not ok then
@@ -1189,8 +1243,8 @@ end
 ---@private
 ---@param id string the column's id
 ---@param scope {filter: string, ready: boolean} the query filters to add, and whether the column is Ready, where an unanswered question skips a card
----@param opts dev.board.next.Opts? the options `next` was given
----@return dev.board.Card? card the first card that may be taken
+---@param opts board.NextOpts? the options `next` was given
+---@return board.Card? card the first card that may be taken
 ---@return dev.cmd.board.Result|string? message why the board could not be read
 function Backend:__next_in(id, scope, opts)
     local filter, ready = scope.filter, scope.ready
@@ -1272,7 +1326,7 @@ end
 
 ---Report whether `blocked_by` links hold a card: a linked card holds it unless it is in Done or
 ---Release, where it is already on trunk, and a card that cannot be read holds it too.
----@param links dev.board.Link[] the links the card holds
+---@param links board.Link[] the links the card holds
 ---@param except string? nil when unset, the id of a blocker to leave out
 ---@return boolean? blocked, string? blocker the open blocker's id, or with nil the message
 function Backend:__blocked(links, except)
@@ -1313,7 +1367,7 @@ end
 
 ---Find the open card named `name`.
 ---@param name string the name of the card
----@return dev.board.Card? card the open card of that name, nil when there is none
+---@return board.Card? card the open card of that name, nil when there is none
 ---@return string? message why the cards could not be read
 ---@private
 function Backend:__open_named(name)
@@ -1641,7 +1695,7 @@ local function same_menu(first, other)
 end
 
 ---List each open question's id prefix and text.
----@param open dev.board.Comment[] the open question comments
+---@param open board.Comment[] the open question comments
 ---@return string listed the entries, comma separated
 local function listed_questions(open)
     local texts = {}
@@ -1860,7 +1914,7 @@ function Backend:delete_note(id, comment)
 end
 
 ---The palette of a loaded board as a set of `label (value)` entries.
----@param backend dev.board.Backend a board whose detail and palette are loaded
+---@param backend board.Backend a board whose detail and palette are loaded
 ---@return table<string, boolean> entries
 local function palette_entries(backend)
     local entries = {}
@@ -1886,7 +1940,7 @@ local function lacking(have, want)
 end
 
 ---Read the keys of a loaded board's custom fields as a set.
----@param backend dev.board.Backend a board whose detail is loaded
+---@param backend board.Backend a board whose detail is loaded
 ---@return table<string, boolean>? keys
 ---@return string? message
 local function field_key_set(backend)
@@ -2863,9 +2917,13 @@ local function join_names(list)
     return #list > 0 and table.concat(list, ", ") or "none"
 end
 
----@class dev.board.pomb.mint.Opts
----@field hours integer? the token's lifetime in hours, `M.MAX_TOKEN_HOURS` when nil
----@field renew boolean? whether to delete the live token of the name on Pomb first, keeping its file until the new token replaces it
+type MintOpts = {
+    ---the token's lifetime in hours, `M.MAX_TOKEN_HOURS` when nil
+    hours: number?,
+    ---whether to delete the live token of the name on Pomb first, keeping its file until the new
+    ---token replaces it
+    renew: boolean?,
+}
 
 ---Issue a role token as a child of the token in use and keep it in the file of
 ---`name`, deleting the expired token files on the way.
@@ -2873,7 +2931,7 @@ end
 ---The token goes to the file and nowhere else.
 ---@param role string the agent role's name
 ---@param name string the agent name to issue as, the `DEV_AGENT` of the runner
----@param opts dev.board.pomb.mint.Opts? the lifetime and whether to renew a live token
+---@param opts MintOpts? the lifetime and whether to renew a live token
 ---@return {role: string, label: string, expires: integer}? issued what was issued, without the token
 ---@return string? message why nothing was issued
 function Backend:mint(role, name, opts)

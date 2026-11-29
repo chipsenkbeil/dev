@@ -18,11 +18,11 @@ local CHILD_UNSET = { "BASH_ENV", "ENV", "PS4", "VERBOSE" }
 ---The Keychain answers first. A miss waits on one lock every process shares,
 ---reads the Keychain again in case the holder filled it, then reads the store
 ---with a locked store failing at once, and caches what it read.
----@class dev.board.passlock
 local M = {}
 
+export type Source = "keychain" | "pass"
+
 ---Where the token came from.
----@enum dev.board.passlock.Source
 M.Source = { KEYCHAIN = "keychain", PASS = "pass" }
 
 local function setting(name)
@@ -69,7 +69,7 @@ end
 ---@param entry string the `pass` entry
 ---@return string? token the first line `pass` printed or the cached token, nil on failure
 ---@return integer code 0 on success, 124 when the lock wait or `pass` ran out of time, 1 when the lock could not be taken, else the code of `pass`
----@return dev.board.passlock.Source|string|nil source where the token came from, or the lower layer's message when the lock could not be taken
+---@return Source|string|nil source where the token came from, or the lower layer's message when the lock could not be taken
 function M.read(entry)
     local token = cached(entry)
     if token then

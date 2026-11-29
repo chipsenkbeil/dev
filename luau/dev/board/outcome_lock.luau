@@ -1,11 +1,10 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 ---The columns where the board locks a card's outcomes, read from the board's own column setting.
----@class dev.board.outcome_lock
 local M = {}
 
 ---Name the refusal of an outcome change on a card in a column the board locks.
----@param rows dev.board.ColumnRow[] the board's columns
+---@param rows board.ColumnRow[] the board's columns
 ---@param column string the column the card sits in
 ---@param what string the change, as the refusal names it
 ---@return string? message the refusal, nil when the card's outcomes may change

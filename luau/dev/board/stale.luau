@@ -14,7 +14,6 @@ local failure = guards.failure
 local index_of = require("@dev/text").index_of
 
 ---The stale command, which lists the cards that sat too long where they are.
----@class dev.board.stale
 local M = {}
 
 local DAYS_UNIT = "days"
@@ -228,15 +227,20 @@ local function started_rows(backend, cards, entered, now)
     return found, warnings
 end
 
----@class dev.board.stale.Opts
----@field days string? the `--days` value
----@field icebox_days string? the `--icebox-days` value
----@field lead_hours string? the `--lead-hours` value
----@field flight_hours string? the `--flight-hours` value
+type Opts = {
+    ---the `--days` value
+    days: string?,
+    ---the `--icebox-days` value
+    icebox_days: string?,
+    ---the `--lead-hours` value
+    lead_hours: string?,
+    ---the `--flight-hours` value
+    flight_hours: string?,
+}
 
 ---List the cards that sat too long in a column, and the other things a board should clear.
----@param backend dev.board.Backend the board
----@param opts dev.board.stale.Opts the flags the spec parsed
+---@param backend board.Backend the board
+---@param opts Opts the flags the spec parsed
 ---@param now integer? the time in seconds since the epoch, the clock when nil
 ---@return dev.cmd.board.Result result the report
 function M.stale(backend, opts, now)

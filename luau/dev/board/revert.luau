@@ -4,14 +4,14 @@ local dev_os = require("@dev/os")
 local vcs = require("@dev/vcs")
 
 ---The red notes a red ship leaves on its suspects, and the revert of a suspect's landed commit.
----@class dev.board.revert
----@field AFTER_SECONDS integer how long a suspect stays red before its commit is reverted
 local M = {}
 
+---How long a suspect stays red before its commit is reverted.
 M.AFTER_SECONDS = 3600
 
+export type Reason = "conflict" | "failed"
+
 ---Why a revert did not apply
----@enum dev.board.revert.Reason
 M.Reason = { CONFLICT = "conflict", FAILED = "failed" }
 
 local CASE_DELIMITER = ";"

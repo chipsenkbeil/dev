@@ -7,7 +7,6 @@ local store = require("@dev/board/store")
 local ENTROPY_BYTES = 4
 
 ---The landing turn, the claim on a card named `landing turn`.
----@class dev.board.turn
 local M = {}
 
 M.NAME = board.TURN_NAME
@@ -37,42 +36,67 @@ local HOLDER_PATTERN =
     "^dev%-turn: holder=(%S+) card=(%S+) taken=(%S+) fence=(%d+) lease=(%d+) hold=([01])$"
 local LEFT_PATTERN = "^dev%-turn: left holder=(%S+) card=(%S+)$"
 
----@class dev.board.turn.Turn
----@field card string the full id of the turn card
----@field fence integer the fence of the claim
----@field holder string the name that holds the turn
----@field lease integer the seconds each renewal lasts
----@field hold boolean whether the holder asked to keep the turn across a check
----@field for_card string the short id of the card the turn is for
----@field taken string when the turn was first taken, an RFC 3339 stamp
+export type Turn = {
+    ---the full id of the turn card
+    card: string,
+    ---the fence of the claim
+    fence: number,
+    ---the name that holds the turn
+    holder: string,
+    ---the seconds each renewal lasts
+    lease: number,
+    ---whether the holder asked to keep the turn across a check
+    hold: boolean,
+    ---the short id of the card the turn is for
+    for_card: string,
+    ---when the turn was first taken, an RFC 3339 stamp
+    taken: string,
+}
 
 ---A source of numbers in [0, 1).
----@alias dev.board.turn.Random fun(): number
+export type Random = () -> number
 
----@class dev.board.turn.poller.Opts
----@field random dev.board.turn.Random? `M.entropy` when nil
+type PollerOpts = {
+    ---`M.entropy` when nil
+    random: Random?,
+}
 
----@class dev.board.turn.Poll
----@field private __delay number the sleep before jitter, in seconds
----@field private __random dev.board.turn.Random the jitter source of this waiter
----@field private __key string? the line last seen by a poll, nil before the first
----@field private __started boolean whether a poll has been paced yet, false until the first
+type PollFields = {
+    ---the sleep before jitter, in seconds
+    __delay: number,
+    ---the jitter source of this waiter
+    __random: Random,
+    ---the line last seen by a poll, nil before the first
+    __key: string?,
+    ---whether a poll has been paced yet, false until the first
+    __started: boolean,
+}
 
----@class dev.board.turn.Holder
----@field name string who holds the turn
----@field since string? when the holder took it, an RFC 3339 stamp
+export type Holder = {
+    ---who holds the turn
+    name: string,
+    ---when the holder took it, an RFC 3339 stamp
+    since: string?,
+}
 
----@class dev.board.turn.Record
----@field name string who took the turn
----@field card string the short id of the card it was taken for
----@field taken string when it was taken, an RFC 3339 stamp
----@field fence integer the fence of the claim
----@field lease integer the seconds each renewal lasts
----@field hold boolean whether it is a hold
+export type Record = {
+    ---who took the turn
+    name: string,
+    ---the short id of the card it was taken for
+    card: string,
+    ---when it was taken, an RFC 3339 stamp
+    taken: string,
+    ---the fence of the claim
+    fence: number,
+    ---the seconds each renewal lasts
+    lease: number,
+    ---whether it is a hold
+    hold: boolean,
+}
 
 ---Parse a holder record from the body of a note.
 ---@param body string the text of a note
----@return dev.board.turn.Record? record the fields, nil when the body is no holder record
+---@return Record? record the fields, nil when the body is no holder record
 local function record(body)
     local name, card, taken, fence, lease, hold = body:match(HOLDER_PATTERN)
     if not name then
@@ -111,11 +135,13 @@ local function find(cards)
     return found
 end
 
----@type table<dev.board.Backend, string> the id of the turn card each backend read last
-local remembered = setmetatable({}, { __mode = "k" })
+---The id of the turn card each backend read last.
+local remembered: { [board.Backend]: string } = setmetatable({}, { __mode = "k" })
 
----@class dev.board.turn.lookup.Opts
----@field relist boolean? true to list the board even when a turn card is remembered
+type LookupOpts = {
+    ---true to list the board even when a turn card is remembered
+    relist: boolean?,
+}
 
 local function lookup(backend, opts)
     local id = remembered[backend]
@@ -157,7 +183,7 @@ end
 ---Find the newest holder record `name` wrote.
 ---@param comments {body: string}[] the notes of the turn card, oldest first
 ---@param name string the name that took the turn
----@return dev.board.turn.Record? newest the record, nil when `name` wrote none
+---@return Record? newest the record, nil when `name` wrote none
 local function newest_note(comments, name)
     local newest
     for _, comment in ipairs(comments) do
@@ -178,13 +204,18 @@ local function taken_at(backend, card, name)
     return newest and newest.taken or false
 end
 
----@class dev.board.turn.own_claim.Opts
----@field holding dev.board.Card the turn card
----@field comments {body: string}[] the notes of the turn card, oldest first
----@field name string the name that may hold the claim
----@field card string the short id of the card the claim was taken for
+type OwnClaimOpts = {
+    ---the turn card
+    holding: board.Card,
+    ---the notes of the turn card, oldest first
+    comments: { { body: string } },
+    ---the name that may hold the claim
+    name: string,
+    ---the short id of the card the claim was taken for
+    card: string,
+}
 
----@param opts dev.board.turn.own_claim.Opts
+---@param opts OwnClaimOpts
 local function own_claim(opts)
     local holding = opts.holding
     if holding.claimant ~= opts.name or type(holding.claim_fence) ~= "number" then
@@ -209,10 +240,10 @@ end
 ---
 ---The hold counts when its claimant is `name` and the newest holder note of `name` is a hold
 ---for `card`, so a stale fence or a `left` note does not hide it.
----@param backend dev.board.Backend the board backend
+---@param backend board.Backend the board backend
 ---@param name string the name that holds
 ---@param card string the short id of the card the claim was taken for
----@return dev.board.turn.Turn? turn the claim under its live fence, nil when `name` has none
+---@return Turn? turn the claim under its live fence, nil when `name` has none
 ---@return string? message why the board could not be read
 function M.claimed(backend, name, card)
     local holding, message = lookup(backend, { relist = true })
@@ -242,8 +273,8 @@ local function holder_of(backend, card)
 end
 
 ---Read who holds the turn.
----@param backend dev.board.Backend the board backend
----@return dev.board.turn.Holder? holder who holds it, nil when no one does
+---@param backend board.Backend the board backend
+---@return Holder? holder who holds it, nil when no one does
 ---@return string? message why the board could not be read
 function M.holder(backend)
     local card, message = lookup(backend, { relist = true })
@@ -254,7 +285,7 @@ function M.holder(backend)
 end
 
 ---Describe `holder` for a refusal.
----@param holder dev.board.turn.Holder who holds the turn
+---@param holder Holder who holds the turn
 ---@return string text the holder and since when
 function M.describe(holder)
     return string.format(
@@ -264,10 +295,14 @@ function M.describe(holder)
     )
 end
 
----@class dev.board.turn.Asker
----@field name string the name that waits
----@field card string the short id of the card that wants to land
----@field expires string when the wait ends, an RFC 3339 stamp
+type Asker = {
+    ---the name that waits
+    name: string,
+    ---the short id of the card that wants to land
+    card: string,
+    ---when the wait ends, an RFC 3339 stamp
+    expires: string,
+}
 
 local function queue(comments)
     local ASK_PATTERN = "^dev%-turn: ask holder=(%S+) card=(%S+) until=(%S+)$"
@@ -380,14 +415,18 @@ local function open_card(backend)
     return holding, comments
 end
 
----@class dev.board.turn.ask.Opts
----@field name string the name that waits
----@field card string the short id of the card that wants to land
----@field seconds integer how long the wait lasts
+type AskOpts = {
+    ---the name that waits
+    name: string,
+    ---the short id of the card that wants to land
+    card: string,
+    ---how long the wait lasts
+    seconds: number,
+}
 
 ---Join the line for the turn.
----@param backend dev.board.Backend the board backend
----@param opts dev.board.turn.ask.Opts the asker and how long it waits
+---@param backend board.Backend the board backend
+---@param opts AskOpts the asker and how long it waits
 ---@return true? ok true once the ask is on the board
 ---@return string? message why it could not be written
 function M.ask(backend, opts)
@@ -400,7 +439,7 @@ function M.ask(backend, opts)
 end
 
 ---Leave the line for the turn, which a live hold of the same name and card survives.
----@param backend dev.board.Backend the board backend
+---@param backend board.Backend the board backend
 ---@param name string the name that waited
 ---@param card string the short id of the card that wanted to land
 function M.leave(backend, name, card)
@@ -433,16 +472,19 @@ local function note_holder(backend, held)
     )
 end
 
----@class dev.board.turn.take.Opts
----@field hold boolean? whether to keep the turn across a check, which needs `seconds`
----@field seconds integer? the lease of a hold, `LEASE_SECONDS` when nil
+export type TakeOpts = {
+    ---whether to keep the turn across a check, which needs `seconds`
+    hold: boolean?,
+    ---the lease of a hold, `LEASE_SECONDS` when nil
+    seconds: number?,
+}
 
 ---Ask for the turn once, which only the first card in line gets.
----@param backend dev.board.Backend the board backend
+---@param backend board.Backend the board backend
 ---@param name string the name that asks
 ---@param card string the short id of the card that wants to land
----@param opts dev.board.turn.take.Opts? a hold and how long its lease lasts
----@return dev.board.turn.Turn? turn the turn, nil when it is not free
+---@param opts TakeOpts? a hold and how long its lease lasts
+---@return Turn? turn the turn, nil when it is not free
 ---@return string? message who holds it, or why the board failed
 ---@return string? place a key for `Poll:pace` that changes with the line or the holder, nil when this card takes the turn or the board could not be read
 function M.take(backend, name, card, opts)
@@ -529,6 +571,8 @@ end
 local Poll = {}
 Poll.__index = Poll
 
+export type Poll = typeof(setmetatable({} :: PollFields, Poll))
+
 ---Draw a number in [0, 1) from the system's random bytes.
 ---@return number fraction the number drawn
 function M.entropy()
@@ -541,8 +585,8 @@ function M.entropy()
 end
 
 ---Start pacing the polls of one waiter.
----@param opts dev.board.turn.poller.Opts? the source of jitter
----@return dev.board.turn.Poll poll the state `Poll:pace` advances
+---@param opts PollerOpts? the source of jitter
+---@return Poll poll the state `Poll:pace` advances
 function M.poller(opts)
     local random = opts and opts.random or M.entropy
     return setmetatable({ __delay = M.POLL_SECONDS, __random = random, __started = false }, Poll)
@@ -570,10 +614,10 @@ end
 ---A hold stays on the board until its holder lands, gives it back or loses it,
 ---so a hold whose claim is gone is reported as lost, and a card that never
 ---held one gets neither a turn nor a message.
----@param backend dev.board.Backend the board backend
+---@param backend board.Backend the board backend
 ---@param name string the name that holds
 ---@param card string the short id of the card the hold is for
----@return dev.board.turn.Turn? turn the turn in hand, nil with no live hold
+---@return Turn? turn the turn in hand, nil with no live hold
 ---@return string? message why a hold that was taken is gone, or why the board failed
 ---@return boolean? lost true when the hold ran out or was taken by another, nil otherwise
 function M.held(backend, name, card)
@@ -638,18 +682,24 @@ function M.held(backend, name, card)
     }
 end
 
----@class dev.board.turn.Renewal
----@field ok boolean true while the turn is still this holder's
----@field message string? why the turn is lost or over the cap of a hold
----@field capped boolean true when a hold has been kept for `MAX_HOLD_SECONDS` already
+export type Renewal = {
+    ---true while the turn is still this holder's
+    ok: boolean,
+    ---why the turn is lost or over the cap of a hold
+    message: string?,
+    ---true when a hold has been kept for `MAX_HOLD_SECONDS` already
+    capped: boolean,
+}
 
----@class dev.board.turn.Extension: dev.board.turn.Renewal
----@field renewed boolean true when the claim was renewed but the lease could not be noted
+export type Extension = Renewal & {
+    ---true when the claim was renewed but the lease could not be noted
+    renewed: boolean,
+}
 
 ---Renew `turn`, which fails once another card has it.
----@param backend dev.board.Backend the board backend
----@param turn dev.board.turn.Turn the turn in hand
----@return dev.board.turn.Renewal result the renewal and why it failed
+---@param backend board.Backend the board backend
+---@param turn Turn the turn in hand
+---@return Renewal result the renewal and why it failed
 function M.renew(backend, turn)
     if turn.hold and store.stamp(store.now() - M.MAX_HOLD_SECONDS) >= turn.taken then
         return {
@@ -687,10 +737,10 @@ function M.renew(backend, turn)
 end
 
 ---Renew `turn` for at least `seconds`, then go back to the lease the holder asked for.
----@param backend dev.board.Backend the board backend
----@param turn dev.board.turn.Turn the turn in hand
+---@param backend board.Backend the board backend
+---@param turn Turn the turn in hand
 ---@param seconds integer the lease of this one renewal, never below the turn's own lease
----@return dev.board.turn.Renewal result the renewal and why it failed
+---@return Renewal result the renewal and why it failed
 function M.stretch(backend, turn, seconds)
     local own = turn.lease
     turn.lease = math.max(own, seconds)
@@ -702,10 +752,10 @@ end
 ---Renew a hold for `seconds` and record that lease, so a later landing renews to it.
 ---
 ---Sets `held.lease` to `seconds` before renewing and keeps it when the renewal fails.
----@param backend dev.board.Backend the board backend
----@param held dev.board.turn.Turn the hold in hand
+---@param backend board.Backend the board backend
+---@param held Turn the hold in hand
 ---@param seconds integer the new lease
----@return dev.board.turn.Extension result the extension and why it failed
+---@return Extension result the extension and why it failed
 function M.extend(backend, held, seconds)
     held.lease = seconds
     local renewal = M.renew(backend, held)
@@ -726,8 +776,8 @@ function M.extend(backend, held, seconds)
 end
 
 ---Give `turn` back, and end a hold on the board too, so a later `held` finds nothing.
----@param backend dev.board.Backend the board backend
----@param turn dev.board.turn.Turn the turn in hand
+---@param backend board.Backend the board backend
+---@param turn Turn the turn in hand
 ---@return true? ok true when the claim was released
 ---@return string? message why the claim was not released
 function M.release(backend, turn)

@@ -12,15 +12,20 @@ local claimant = runner.claimant
 local claim_card = runner.claim_card
 
 ---The run command, which keeps a session's orders and resume steps on one run card.
----@class dev.board.runcard
 local M = { END_FLAG = "--end", ORDERS_FLAG = "--orders" }
 
----@class dev.board.runcard.Deps
----@field dispatch fun(sub: string, args: string[], backend: dev.board.Backend): dev.cmd.board.Result runs a board subcommand
----@field add fun(backend: dev.board.Backend, args: string[]): dev.cmd.board.Result adds a card
----@field find_card fun(backend: dev.board.Backend, word: string): dev.board.Card?, dev.cmd.board.Result? finds a card
----@field card_line fun(card: dev.board.Card): string names a card on one line
----@field name_chars integer the longest card name
+type Deps = {
+    ---runs a board subcommand
+    dispatch: (sub: string, args: { string }, backend: board.Backend) -> any,
+    ---adds a card
+    add: (backend: board.Backend, args: { string }) -> any,
+    ---finds a card
+    find_card: (backend: board.Backend, word: string) -> (board.Card?, any?),
+    ---names a card on one line
+    card_line: (card: board.Card) -> string,
+    ---the longest card name
+    name_chars: number,
+}
 
 local function run_card_for(cards, name)
     for _, card in ipairs(cards) do
@@ -153,22 +158,29 @@ local function resume_run(backend, opts, deps)
     }
 end
 
----@class dev.board.runcard.Plan
----@field ending boolean whether the run ends
----@field quoted string[]? the quoted lines of the orders, nil unless the run starts
----@field name string the session's claimant name
+type Plan = {
+    ---whether the run ends
+    ending: boolean,
+    ---the quoted lines of the orders, nil unless the run starts
+    quoted: { string }?,
+    ---the session's claimant name
+    name: string,
+}
 
----@class dev.board.runcard.Opts
----@field orders string? the `--orders` value
----@field end boolean? whether `--end` was given
+type Opts = {
+    ---the `--orders` value
+    orders: string?,
+    ---whether `--end` was given
+    ["end"]: boolean?,
+}
 
 ---Check what a run needs before it reads or makes anything on a board.
 ---
 ---It refuses a flag mix, orders that are empty or over the word limit, a missing or too long
 ---session name.
----@param opts dev.board.runcard.Opts the flags the spec parsed
+---@param opts Opts the flags the spec parsed
 ---@param name_chars integer the longest card name
----@return dev.board.runcard.Plan? plan the parsed run, nil when refused
+---@return Plan? plan the parsed run, nil when refused
 ---@return dev.cmd.board.Result? refused the usage error, set when plan is nil
 function M.precheck(opts, name_chars)
     local ending, orders = opts["end"] == true, opts.orders
@@ -201,9 +213,9 @@ function M.precheck(opts, name_chars)
 end
 
 ---Start, resume or end the session's run card.
----@param backend dev.board.Backend the board
----@param opts dev.board.runcard.Opts the flags the spec parsed
----@param deps dev.board.runcard.Deps the board commands and helpers the run calls
+---@param backend board.Backend the board
+---@param opts Opts the flags the spec parsed
+---@param deps Deps the board commands and helpers the run calls
 ---@return dev.cmd.board.Result result the run's outcome
 function M.run(backend, opts, deps)
     local RUN_USAGE = "Start one with `dev board run --orders TEXT`."

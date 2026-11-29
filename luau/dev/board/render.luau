@@ -5,7 +5,6 @@ local dev_text = require("@dev/text")
 local ui = require("@dev/ui")
 
 ---The terminal table and summary the `board ls` command prints.
----@class dev.board.render
 local M = {}
 
 local DOT = "●"
@@ -84,11 +83,16 @@ local function meter_cell(screen, card)
         .. total
 end
 
----@class dev.board.render.View
----@field holders boolean whether a claimant column is drawn
----@field with_column boolean whether each row names its column
----@field lanes boolean whether each row names its lane
----@field stages dev.board.Stages the board's stages
+type View = {
+    ---whether a claimant column is drawn
+    holders: boolean,
+    ---whether each row names its column
+    with_column: boolean,
+    ---whether each row names its lane
+    lanes: boolean,
+    ---the board's stages
+    stages: board.Stages,
+}
 
 local function terminal_cells(screen, card, view)
     local labels = #card.labels > 0 and table.concat(card.labels, ",") or "-"
@@ -208,17 +212,23 @@ local function terminal_grouped(screen, cards, opts)
     return out
 end
 
----@class dev.board.render.Options
----@field holders boolean whether a claimant column is drawn
----@field lanes boolean whether a lane column is drawn
----@field grouped boolean whether the rows sit under a heading per column
----@field want string? the column the listing was asked for
----@field stages dev.board.Stages the board's stages
+type Opts = {
+    ---whether a claimant column is drawn
+    holders: boolean,
+    ---whether a lane column is drawn
+    lanes: boolean,
+    ---whether the rows sit under a heading per column
+    grouped: boolean,
+    ---the column the listing was asked for
+    want: string?,
+    ---the board's stages
+    stages: board.Stages,
+}
 
 ---Draw the summary lines and the card table for a color terminal.
 ---@param screen dev.ui.Context the terminal to draw for
----@param cards dev.board.Card[] the cards to show
----@param opts dev.board.render.Options how to draw them
+---@param cards board.Card[] the cards to show
+---@param opts Opts how to draw them
 ---@return string[] lines the lines to print
 function M.ls(screen, cards, opts)
     local lines = summary_lines(screen, cards, opts.stages)
@@ -249,7 +259,7 @@ function M.ls(screen, cards, opts)
 end
 
 ---Format a card's history as aligned rows, one per event.
----@param events dev.board.HistoryEvent[] the events, newest first
+---@param events board.HistoryEvent[] the events, newest first
 ---@return string text the rows, or `no history` when there are none
 function M.history(events)
     if #events == 0 then

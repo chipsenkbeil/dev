@@ -4,11 +4,11 @@ local board = require("@dev/board")
 local dev_os = require("@dev/os")
 local vcs = require("@dev/vcs")
 
----@class dev.board.review
 local M = {}
 
+export type Kind = "code" | "style" | "recheck"
+
 ---The names of the review kinds.
----@enum dev.board.review.Kind
 M.Kind = { CODE = "code", STYLE = "style", RECHECK = "recheck" }
 
 ---The review kinds `review --kind` accepts, in the order help lists them.
@@ -20,8 +20,9 @@ M.OF_FLAG = "--of"
 ---The kinds a recheck can name with `--of`.
 M.OF_KINDS = { M.Kind.CODE, M.Kind.STYLE }
 
+export type Verdict = "clean" | "minor" | "needs-work"
+
 ---The names of the verdicts `review --verdict` accepts.
----@enum dev.board.review.Verdict
 M.Verdict = { CLEAN = "clean", MINOR = "minor", NEEDS_WORK = "needs-work" }
 
 ---The flag that carries the verdict.
@@ -30,8 +31,9 @@ M.VERDICT_FLAG = "--verdict"
 ---The verdicts in the order help lists them.
 M.VERDICTS = { M.Verdict.CLEAN, M.Verdict.MINOR, M.Verdict.NEEDS_WORK }
 
+export type SeatVerdict = "approved" | "changes_needed"
+
 ---The verdicts a Pomb seat holds.
----@enum dev.board.review.SeatVerdict
 M.SeatVerdict = { APPROVED = "approved", CHANGES_NEEDED = "changes_needed" }
 
 ---The seat verdict each review verdict records.
@@ -45,9 +47,12 @@ local JJ_TEMPLATE = 'commit_id ++ " " ++ change_id ++ "\\n"'
 ---The change id a git commit carries, since git has no change ids.
 M.NO_CHANGE = "-"
 
----@class dev.board.review.Rev
----@field commit string the full commit id
----@field change string the change id in a jj project, `-` in a git one
+export type Rev = {
+    ---the full commit id
+    commit: string,
+    ---the change id in a jj project, `-` in a git one
+    change: string,
+}
 
 local function jj_rev(root, rev)
     local base = vcs.base(root, vcs.JJ, { quiet = true })
@@ -78,7 +83,7 @@ end
 ---Resolve a revision to the one commit it names.
 ---@param root string the project root
 ---@param rev string a jj revset or a git revision
----@return dev.board.review.Rev? resolved the commit and change ids
+---@return Rev? resolved the commit and change ids
 ---@return string? message a `vcs.Reason`, or why the revision is not one commit
 function M.resolve(root, rev: string)
     if rev == "" or rev:find("^%-") or rev:find("%c") then
@@ -97,7 +102,7 @@ end
 ---Write the comment that records a review.
 ---@param kind string one of `KINDS`
 ---@param by string the reviewer's name
----@param rev dev.board.review.Rev the commit reviewed
+---@param rev Rev the commit reviewed
 ---@param verdict string one of `VERDICTS`
 ---@param of string? the kind a recheck rechecks, one of `OF_KINDS`
 ---@return string text the comment body, which is one line that begins with the reserved prefix
@@ -114,17 +119,24 @@ function M.record(kind, by, rev, verdict, of)
     )
 end
 
----@class dev.board.review.Record
----@field kind string one of `KINDS`
----@field by string the reviewer's name
----@field commit string the full commit id reviewed
----@field change string the change id, `-` in a git project
----@field verdict string? one of `VERDICTS`, nil in a record written before verdicts
----@field of string? the kind a recheck rechecks, nil on any other record
+export type Record = {
+    ---one of `KINDS`
+    kind: string,
+    ---the reviewer's name
+    by: string,
+    ---the full commit id reviewed
+    commit: string,
+    ---the change id, `-` in a git project
+    change: string,
+    ---one of `VERDICTS`, nil in a record written before verdicts
+    verdict: string?,
+    ---the kind a recheck rechecks, nil on any other record
+    of: string?,
+}
 
 ---Read a comment that `record` wrote.
 ---@param body string the comment body
----@return dev.board.review.Record? record nil when the body is not a record
+---@return Record? record nil when the body is not a record
 function M.parse(body)
     local of
     body = body:gsub(" of=(%S+)", function(value)
