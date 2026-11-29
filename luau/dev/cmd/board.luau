@@ -5966,9 +5966,14 @@ local function run_init(ctx, init_opts)
         dev_command.say("wrote [board] to .dev/config.toml")
     end
     dev_command.say(
-        changes == 0 and ("Board " .. name .. " already follows the standard. Nothing changed.")
+        changes == 0
+                and not init_reason
+                and ("Board " .. name .. " already follows the standard. Nothing changed.")
             or ("board " .. name .. ": " .. changes .. (changes == 1 and " change" or " changes"))
     )
+    if init_reason then
+        dev_command.die(init_refusal("Some steps were left undone", init_reason))
+    end
     return 0
 end
 

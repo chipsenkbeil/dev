@@ -794,9 +794,9 @@ testing.test("run returns the needs-admin reason on a 403", function()
         end
     end, { warn = function() end })
 
-    -- Check the run ends with the refusal and the needs-admin reason
-    testing.eq(changes, nil)
-    testing.eq(message, "Board refused: Pomb answered 403: insufficient_scope.")
+    -- Check the run finishes with the needs-admin reason and the changes that ran
+    testing.eq(message, nil)
+    testing.ok(changes > 0)
     testing.eq(reason, init.Reason.NEEDS_ADMIN)
     testing.eq(lines[2], "added column Icebox")
 end)
@@ -2295,9 +2295,23 @@ testing.test("agent-roles-denied: a permission_denied names the missing permissi
     })
     local out, code = dev(root, home, tmp, { "board", "init" })
 
-    -- Check the run names the missing permission
+    -- Check the run names the skipped step and the missing permission
     testing.eq(code, 1)
+    testing.ok(out:find("The agent roles step is left for `dev board init --admin`.", 1, true), out)
     testing.ok(out:find("lacks the settings.write permission", 1, true), out)
+
+    -- Check the run counts the changes that ran and points at the admin sign-in
+    testing.ok(out:find("board demo: 0 changes\n", 1, true), out)
+    testing.ok(
+        out:find(
+            "Some steps were left undone. This token may not change this board, so run"
+                .. " `dev board init --admin`.\n",
+            1,
+            true
+        ),
+        out
+    )
+    testing.eq(out:find("already follows the standard", 1, true), nil, out)
 end)
 
 testing.test(
@@ -2395,8 +2409,14 @@ testing.test("needs_admin reads the recorded status and ignores the wording", fu
     function layout:failure()
         return { reason = board.TransportReason.REFUSED, detail = { status = 403 } }
     end
-    local _, message, reason = init.run(layout, "demo", function() end, { warn = function() end })
-    testing.eq(message, "the token is too small")
+    local changes, message, reason = init.run(
+        layout,
+        "demo",
+        function() end,
+        { warn = function() end }
+    )
+    testing.ok(changes ~= nil)
+    testing.eq(message, nil)
     testing.eq(reason, init.Reason.NEEDS_ADMIN)
 
     -- Record a 409 behind wording that names a 403 and check no reason follows
@@ -2926,18 +2946,75 @@ testing.test("init keeps a group that is not In Progress and Review plus other c
     end
 end)
 
-testing.test("init stops with the needs-admin reason when Pomb refuses the narrowing", function()
+testing.test("init runs past a refused field create and names the skipped step", function()
+    -- Hold no card fields, refuse every field create and give the board a wide group in warn mode
+    local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
+    layout.state.card_fields = {}
+    layout.state.mode = "warn"
+    function layout:add_card_field()
+        return nil,
+            board.transport_refusal(board.TransportReason.DENIED, { permission = "fields.create" })
+    end
+
+    -- Run init and check it ends with the needs-admin reason and the changes that ran
+    local changes, message, lines, warnings, reason = run(layout)
+    testing.eq(message, nil)
+    testing.eq(reason, init.Reason.NEEDS_ADMIN)
+    testing.eq(#warnings, 1)
+    testing.eq(
+        warnings[1]:find("The card fields step is left for `dev board init --admin`. ", 1, true),
+        1
+    )
+
+    -- Check the later steps still ran and the refused step added nothing
+    local written = {}
+    for _, entry in ipairs(layout.state.writes) do
+        written[#written + 1] = entry[1]
+    end
+    testing.ok(
+        table.concat(written, ","):find("narrow_limit_group", 1, true),
+        table.concat(written, ",")
+    )
+    testing.eq(layout.state.mode, "refuse")
+    testing.ok(table.concat(lines, "\n"):find("set limit mode to refuse", 1, true))
+    testing.ok(changes > 0)
+end)
+
+testing.test("init still stops on a refusal that is not a missing permission", function()
+    -- Fail the field create with a server error on a board that also needs a narrowing
+    local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
+    layout.state.card_fields = {}
+    function layout:add_card_field()
+        return nil, "Pomb answered 500."
+    end
+
+    -- Run init and check it stops there with no reason and narrows nothing
+    local changes, message, _, warnings, reason = run(layout)
+    testing.eq(changes, nil)
+    testing.eq(message, "Pomb answered 500.")
+    testing.eq(reason, nil)
+    testing.eq(warnings, {})
+    for _, written in ipairs(layout.state.writes) do
+        testing.ok(written[1] ~= "narrow_limit_group")
+    end
+end)
+
+testing.test("init leaves the group narrowing for --admin when Pomb refuses it", function()
     -- Refuse the write that narrows the group
     local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
     function layout:narrow_limit_group()
         return nil, "Board refused: Pomb answered 403: insufficient_scope."
     end
 
-    -- Run init and check it ends with the needs-admin reason
-    local changes, message, _, _, reason = run(layout)
-    testing.eq(changes, nil)
-    testing.ok(message:find("403", 1, true), message)
+    -- Run init and check it finishes with the needs-admin reason and names the step
+    local changes, message, _, warnings, reason = run(layout)
+    testing.ok(changes ~= nil)
+    testing.eq(message, nil)
     testing.eq(reason, init.Reason.NEEDS_ADMIN)
+    testing.eq(warnings, {
+        "The limit groups step is left for `dev board init --admin`."
+            .. " Board refused: Pomb answered 403: insufficient_scope.",
+    })
 end)
 
 testing.test("init warns and narrows nothing when two groups hold In Progress or Review", function()
@@ -2987,7 +3064,7 @@ testing.test(
     end
 )
 
-testing.test("init says to use --admin when Pomb refuses the limit group", function()
+testing.test("init leaves the limit group for --admin when Pomb refuses it", function()
     -- Hold no limit groups and refuse the write that adds one
     local layout = fake_layout({ columns = template_columns() })
     function layout:limit_groups()
@@ -2997,9 +3074,10 @@ testing.test("init says to use --admin when Pomb refuses the limit group", funct
         return nil, "Board refused: Pomb answered 403: insufficient_scope."
     end
 
-    -- Run init and check it ends with the needs-admin reason
-    local changes, _, _, _, reason = run(layout)
-    testing.eq(changes, nil)
+    -- Run init and check it finishes with the needs-admin reason
+    local changes, message, _, _, reason = run(layout)
+    testing.ok(changes ~= nil)
+    testing.eq(message, nil)
     testing.eq(reason, init.Reason.NEEDS_ADMIN)
 end)
 

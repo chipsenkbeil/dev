@@ -548,6 +548,16 @@ What it lays out:
     change them. This token may not change this board, so run `dev board init
     --admin`.``, and the rest of the run still happens.
 
+A step that Pomb refuses for a missing permission (a 403 that names one) is
+skipped and the steps after it still run, so a lead token narrows the limit
+group even when it may not create fields. `init` warns ``The NAME step is left
+for `dev board init --admin`.`` and then Pomb's refusal, with NAME the step
+(`card fields`, `limit groups` and the like), prints the change count of the
+steps that ran, and exits 1 with ``Some steps were left undone. This token may
+not change this board, so run `dev board init --admin`.``, so the gap stays
+visible. Run `dev board init --admin` to finish the skipped steps. Any other
+failure, such as a 500 or a card lock, still stops `init` at that step.
+
 The board's name comes from `[board]`. In a project with no `[board]`
 section, `--name N` names the board and `init` appends the section to
 `.dev/config.toml` once the board is in order. `--name` with a different name

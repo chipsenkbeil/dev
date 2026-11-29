@@ -2,6 +2,7 @@
 -- Strict typing is adopted folder by folder.
 local board = require("@dev/board")
 local dev_command = require("@dev/command")
+local dev_text = require("@dev/text")
 
 ---The standard board: the nine columns, the size palette and names without
 ---size words, laid out one step at a time. Each step adds or fixes what is
@@ -312,6 +313,7 @@ end
 
 local function palette_step(layout, state, say)
     local by_value = {}
+    state.by_value = by_value
     for _, color in ipairs(state.colors) do
         by_value[color.value] = color
         if color.is_default then
@@ -340,7 +342,6 @@ local function palette_step(layout, state, say)
             state.changes = state.changes + 1
         end
     end
-    state.by_value = by_value
     return true
 end
 
@@ -639,9 +640,9 @@ end
 ---@param name string the board's name
 ---@param say fun(line: string) prints one line
 ---@param opts dev.board.Opts? what to lay out and how, the defaults when nil
----@return integer? changes how many changes were made
+---@return integer? changes how many changes were made, also when a step was left for `--admin`
 ---@return string? message why it stopped, with the changes made so far already said
----@return dev.board.init.Reason? reason `NEEDS_ADMIN` when the token may not change the board
+---@return dev.board.init.Reason? reason `NEEDS_ADMIN` when the token may not change the board, with the changes of the steps that ran when a step was left
 function M.run(layout, name, say, opts)
     opts = opts or {}
     local state = {
@@ -677,27 +678,38 @@ function M.run(layout, name, say, opts)
         layout_state.columns, layout_state.colors, layout_state.cards, layout_state.has_checks
     state.lanes = layout_state.lanes or {}
     state.card_fields = layout_state.card_fields
+    local skipped = false
     for _, step in ipairs({
-        columns_step,
-        roles_step,
-        seats_step,
-        checks_step,
-        card_fields_step,
-        palette_step,
-        strip_step,
-        enabled_step,
-        default_step,
-        limits_step,
-        turn_step,
-        worn_step,
-        lanes_step,
-        highlights_step,
+        { name = "columns", run = columns_step },
+        { name = "agent roles", run = roles_step },
+        { name = "default seats", run = seats_step },
+        { name = "checks field", run = checks_step },
+        { name = "card fields", run = card_fields_step },
+        { name = "palette", run = palette_step },
+        { name = "size words", run = strip_step },
+        { name = "enabled colours", run = enabled_step },
+        { name = "default colour", run = default_step },
+        { name = "limit groups", run = limits_step },
+        { name = "landing turn", run = turn_step },
+        { name = "worn colours", run = worn_step },
+        { name = "lanes", run = lanes_step },
+        { name = "highlights", run = highlights_step },
     }) do
         local ok
-        ok, message = step(layout, state, say)
+        ok, message = step.run(layout, state, say)
         if not ok then
-            return stop(layout, message)
+            if not needs_admin(layout, message) then
+                return stop(layout, message)
+            end
+            state.warn(
+                `The {step.name} step is left for \`dev board init --admin\`. `
+                    .. dev_text.sentence(message)
+            )
+            skipped = true
         end
+    end
+    if skipped then
+        return state.changes, nil, M.Reason.NEEDS_ADMIN
     end
     return state.changes
 end
