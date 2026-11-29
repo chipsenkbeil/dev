@@ -120,7 +120,7 @@ end
 ---@param path string the pins file
 ---@return { [string]: Pin }? pins the pins by name, nil when the file is unusable
 ---@return string? err what is wrong, naming the file
-function M.read(path)
+function M.read(path: string): ({ [string]: Pin }?, string?)
     local text, why = fs.read(path)
     if not text then
         return nil, path .. ": " .. tostring(why)

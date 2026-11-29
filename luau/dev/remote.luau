@@ -240,7 +240,7 @@ end
 ---@param run Run
 ---@param opts CiRunnerOpts
 ---@return integer code
-function M.ci_runner(run, opts)
+function M.ci_runner(run: Run, opts: CiRunnerOpts): number
     local pipeline = opts.pipeline
     local job = table.concat(run.words, "-")
     if not job:find(JOB_NAME) then

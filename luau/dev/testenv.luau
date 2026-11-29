@@ -46,7 +46,7 @@ end
 ---@param root string project directory
 ---@param name string command name
 ---@param spec Fake? what the command prints and returns, `code` 0 and empty text when nil
-function M.fake(root, name, spec)
+function M.fake(root: string, name: string, spec: Fake?)
     local fields = { code = 0, out = "", err = "" }
     for key, value in pairs(spec or {}) do
         fields[key] = value
@@ -86,7 +86,7 @@ end
 ---@return string out standard output
 ---@return integer? code dev's exit code
 ---@return string err standard error alone
-function M.command(root, words, opts)
+function M.command(root: string, words: { string }, opts: CommandOpts?): (string, number?, string)
     opts = opts or { env = {} }
     local argv = { runtime.exe }
     for _, word in ipairs(words) do

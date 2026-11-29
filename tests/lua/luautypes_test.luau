@@ -306,4 +306,101 @@ if dev_os.which("luau-analyze") then
             fs.remove(root, { recursive = true })
         end
     )
+
+    testing.test(
+        "luau-analyze reports a wrong call to a typed dev function and to a release.Session method",
+        function()
+            -- Write a strict file that passes a number where each call takes text
+            local root = project()
+            local source = table.concat({
+                "--!strict",
+                'local command = require("@dev/command")',
+                'local release = require("@dev/release")',
+                "local function bad(ctx: command.Ctx, session: release.Session)",
+                "    command.usage_error(ctx, 42)",
+                "    session:die(42)",
+                "end",
+                "return bad",
+                "",
+            }, "\n")
+            assert(fs.write(`{root}/bad.luau`, source))
+
+            -- Expect each call named as a type error
+            local out, code = analyze(root, "bad.luau")
+            testing.eq(code, 1)
+            testing.ok(out:find("bad.luau(5,", 1, true), out)
+            testing.ok(out:find("bad.luau(6,", 1, true), out)
+
+            -- Remove the directory
+            fs.remove(root, { recursive = true })
+        end
+    )
+
+    testing.test(
+        "a strict file calls the named dev functions and types a session as release.Session",
+        function()
+            -- Write a strict file that calls each named function without a cast
+            local root = project()
+            local source = table.concat({
+                "--!strict",
+                'local command = require("@dev/command")',
+                'local vcs = require("@dev/vcs")',
+                'local help = require("@dev/help")',
+                'local registry = require("@dev/registry")',
+                'local remote = require("@dev/remote")',
+                'local testenv = require("@dev/testenv")',
+                'local pins = require("@dev/pkg/release")',
+                'local picker = require("@dev/ui/picker")',
+                'local ui = require("@dev/ui")',
+                'local release = require("@dev/release")',
+                "",
+                "local function strict_calls(ctx: command.Ctx, reg: registry.Registry)",
+                '    command.usage_error(ctx, "bad")',
+                '    local sentence: string = command.vcs_sentence("no_jj", "/p")',
+                '    local names: string?, why: string? = vcs.files("/p", "git")',
+                "    local drawing: ui.Context = ui.context({ width = 80 })",
+                '    local items: { picker.Item } = { { value = "a", cells = { "a" } } }',
+                '    local picked = picker.run(drawing, items, { title = "pick" })',
+                '    local topic: string? = help.topic_text(ctx, "conventions")',
+                "    local overview: string = help.overview_text(ctx, reg, drawing)",
+                '    local loaded: registry.Registry = registry.load("/p", {})',
+                "    local code: number = remote.ci_runner(",
+                '        { words = { "lint" }, args = {}, detach = false, priority = false, root = "/p", verbose = 0 },',
+                "        { verbosity = 0 }",
+                "    )",
+                '    testenv.fake("/p", "tool", { code = 1 })',
+                '    local out: string, status: number?, err: string = testenv.command("/p", { "help" })',
+                '    local read = assert(pins.read("/p/pins.tsv"))',
+                '    local pin: pins.Pin? = read["tool"]',
+                "    return { sentence, names, why, picked, topic, overview, loaded, code, out, status, err, pin }",
+                "end",
+                "",
+                "local function install(session: release.Session): number?",
+                "    local name: string = session.tool",
+                "    local dry: boolean = session.dry_run",
+                '    session:need("git", "jj")',
+                "    local dir: string = session:tmp()",
+                '    session:step({ "true" }, dir)',
+                '    local os_name: string, arch: string = session:platform({ x86_64 = "a", arm64 = "b" })',
+                '    local tag: string, bare: string = session:resolve("owner/name")',
+                '    local current: boolean = session:is_at("/bin/tool", bare)',
+                "    return session:die(name .. tostring(dry) .. os_name .. arch .. tag .. tostring(current))",
+                "end",
+                "",
+                'local value: string = release.env("HOME", "")',
+                'release.warn_path("/bin")',
+                'local exit_code: number = release.main("tool", {}, install)',
+                "return { strict_calls, value, exit_code }",
+                "",
+            }, "\n")
+            assert(fs.write(`{root}/consumer.luau`, source))
+
+            -- Expect no finding
+            local out, code = analyze(root, "consumer.luau")
+            testing.eq({ out, code }, { "", 0 })
+
+            -- Remove the directory
+            fs.remove(root, { recursive = true })
+        end
+    )
 end

@@ -12,7 +12,7 @@ local OS_NAMES = { Linux = "linux", Darwin = "darwin" }
 local LATEST_SECS = 30
 local STOPPED = "install stopped"
 
-type Session = {
+export type Session = {
     ---the installer's name, as its messages show it
     tool: string,
     ---whether steps are printed instead of run
@@ -23,6 +23,13 @@ type Session = {
     __tmp: string?,
     ---why the installer stopped
     __message: string?,
+    die: (self: Session, message: string) -> never,
+    need: (self: Session, ...string) -> (),
+    tmp: (self: Session) -> string,
+    step: (self: Session, argv: { string }, cwd: string?) -> (),
+    platform: (self: Session, arches: { [string]: string }) -> (string, string),
+    resolve: (self: Session, repo: string) -> (string, string),
+    is_at: (self: Session, bin: string, version: string) -> boolean,
 }
 
 local Session = {}
@@ -32,7 +39,7 @@ local M = {}
 
 ---Stop the installer with `  ! install-<tool>: <message>` and exit 1.
 ---@param message string why it stopped
-function Session:die(message)
+function Session:die(message: string): never
     self.__message = message
     error(STOPPED, 0)
 end
@@ -50,7 +57,7 @@ end
 
 ---Make the scratch directory on first use and return it. It is removed when the installer ends.
 ---@return string path the directory
-function Session:tmp()
+function Session:tmp(): string
     if not self.__tmp then
         local path = fs.mktemp({ dir = true, prefix = "install-" .. self.tool })
         if not path then
@@ -64,7 +71,7 @@ end
 ---Run `argv`, or print it when the session is a dry run. A command that fails stops the installer.
 ---@param argv string[] the command
 ---@param cwd string? the directory to run it in
-function Session:step(argv, cwd)
+function Session:step(argv: { string }, cwd: string?)
     if self.dry_run then
         local line = dev_os.command(argv)
         stdout:write(
@@ -84,7 +91,7 @@ end
 ---@param arches table<string, string> the asset's name for `x86_64` and `arm64`
 ---@return string os `linux` or `darwin`
 ---@return string arch the asset's architecture name
-function Session:platform(arches)
+function Session:platform(arches: { [string]: string }): (string, string)
     local system = dev_os.capture({ "uname", "-s" }):gsub("%s+$", "")
     local os_name = OS_NAMES[system]
     if not os_name then
@@ -102,7 +109,7 @@ end
 ---@param repo string the GitHub `owner/name`
 ---@return string tag the release tag
 ---@return string bare the tag without a leading `v`
-function Session:resolve(repo)
+function Session:resolve(repo: string): (string, string)
     local tag = self.version
     if tag == "" then
         local url = "https://api.github.com/repos/" .. repo .. "/releases/latest"
@@ -120,7 +127,7 @@ end
 ---@param bin string path of the installed binary
 ---@param version string the bare version wanted
 ---@return boolean current whether it is already at that version
-function Session:is_at(bin, version)
+function Session:is_at(bin: string, version: string): boolean
     if not fs.is_exec(bin) then
         return false
     end
@@ -132,7 +139,7 @@ end
 ---@param name string the variable
 ---@param default string the value when it has none
 ---@return string value the variable or the default
-function M.env(name, default)
+function M.env(name: string, default: string): string
     local value = dev_os.getenv(name)
     if value == nil or value == "" then
         return default
@@ -142,7 +149,7 @@ end
 
 ---Warn on standard error when `dir` is not on PATH.
 ---@param dir string the directory a binary went to
-function M.warn_path(dir)
+function M.warn_path(dir: string)
     for entry in (dev_os.getenv("PATH") or ""):gmatch("[^:]+") do
         if entry == dir then
             return
@@ -158,9 +165,12 @@ end
 ---@param args string[] the command line
 ---@param body fun(session: Session): integer? the installer, returning an exit code or nothing for 0
 ---@return integer code the exit code
-function M.main(tool, args, body)
+function M.main(tool: string, args: { string }, body: (session: Session) -> number?): number
     local first = 1
-    local session = setmetatable({ tool = tool, dry_run = false, version = "" }, Session)
+
+    -- setmetatable types the table as its bare fields, and a Session also holds its methods
+    local session: Session =
+        setmetatable({ tool = tool, dry_run = false, version = "" }, Session) :: any
     if args[1] == "--dry-run" then
         session.dry_run = true
         first = 2

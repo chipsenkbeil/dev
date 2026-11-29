@@ -451,7 +451,7 @@ end
 ---@param items { Item } rows in display order
 ---@param opts Opts how to show and what to allow
 ---@return (string|{ string }|Result)? result what `Model:result` gives, nil when the user cancelled
-function M.run(ctx, items, opts)
+function M.run(ctx: ui.Context, items: { Item }, opts: Opts): (string | { string } | Result)?
     local model = M.new(items, opts)
     local only = opts.auto and only_enabled(items)
     if only then

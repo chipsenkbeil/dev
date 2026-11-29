@@ -120,7 +120,7 @@ type ContextOpts = {
 ---Read the terminal and the environment once into a context.
 ---@param opts ContextOpts? overrides for what would be read
 ---@return Context ctx the settings every drawing function takes
-function M.context(opts)
+function M.context(opts: ContextOpts?): Context
     opts = opts or {}
     local getenv = opts.getenv or dev_os.getenv
     local isatty = opts.isatty or dev_os.isatty

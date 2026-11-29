@@ -177,7 +177,7 @@ end
 ---@param backend Backend the project's backend
 ---@return string? names the paths, each ended by NUL, nil on failure
 ---@return string? err why the listing failed
-function M.files(root, backend)
+function M.files(root: string, backend: Backend): (string?, string?)
     local argv = { "git", "ls-files", "-z" }
     if backend == M.JJ then
         argv = { "jj", "file", "list", "-T", [[path.display() ++ "\0"]] }

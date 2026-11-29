@@ -158,7 +158,7 @@ end
 ---Print `dev <name>: <msg>` and exit 2, with the context's `usage` line under it when it has one.
 ---@param ctx Ctx the command's context
 ---@param msg string what is wrong with the arguments
-function M.usage_error(ctx, msg)
+function M.usage_error(ctx: Ctx, msg: string)
     stderr:write("dev ", ctx.name, ": ", msg, "\n")
     if ctx.usage then
         stderr:write(ctx.usage, "\n")
@@ -208,7 +208,7 @@ end
 ---@param err string a `vcs.Reason`, or another error that becomes a sentence as it is
 ---@param root string absolute path of the project root
 ---@return string sentence the message to show
-function M.vcs_sentence(err, root)
+function M.vcs_sentence(err: string, root: string): string
     if err == vcs.Reason.NO_CHECKOUT then
         return "Neither .jj nor .git found in " .. root .. "."
     end

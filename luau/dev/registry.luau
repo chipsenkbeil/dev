@@ -631,7 +631,7 @@ end
 ---@param root string project root
 ---@param opts {warn: fun(message: string)?}? `warn` receives the warnings and writes to standard error by default
 ---@return Registry registry the registry of the project
-function M.load(root, opts)
+function M.load(root: string, opts: { warn: ((message: string) -> ())? }?): Registry
     return setmetatable({
         root = root,
         global = M.global_dir(),

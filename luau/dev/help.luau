@@ -613,7 +613,7 @@ end
 ---@param ctx dev_command.Ctx the context of the command
 ---@param name string the topic name
 ---@return string? text the topic, or nil when the project and dev have none
-function M.topic_text(ctx, name)
+function M.topic_text(ctx: dev_command.Ctx, name: string): string?
     local file = topic_file(ctx, name)
     return file and topic_source(ctx, file)
 end
@@ -623,7 +623,7 @@ end
 ---@param reg registry.Registry the project's registry
 ---@param c ui.Context? the drawing settings, read from the terminal when nil
 ---@return string text the curated view
-function M.overview_text(ctx, reg, c)
+function M.overview_text(ctx: dev_command.Ctx, reg: registry.Registry, c: ui.Context?): string
     return overview(ctx, reg, c or screen(), {})
 end
 
