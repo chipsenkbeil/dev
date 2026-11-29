@@ -149,6 +149,14 @@ exits non-zero, fails with ci's error and exit code and the hint
 Local is automatic only for `CI=true`, the box marker, `--local`,
 `default = "local"` and `DEV_REMOTE=0`.
 
+### sudo on a remote host
+
+A remote verb that calls sudo passes `sudo -n`, on every call: the deploy
+record, the nixos-rebuild commands, reboot and rollback, and the read-only ci
+verbs alike. With no cached credential, `sudo -n` fails at once with sudo's
+error, so a missing password never hangs a verb on a prompt nobody can answer.
+An ssh call that runs no sudo takes no `-n`.
+
 ### Inside a job or a box
 
 Inside a ci job (`CI=true`) or a dev box, dev always runs here, `--remote`
