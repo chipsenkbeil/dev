@@ -2629,6 +2629,43 @@ function Backend:set_limit_group(names, limit)
     return nil, "The board has no limit group that holds " .. table.concat(names, ", ") .. "."
 end
 
+function Backend:narrow_limit_group(group_id, names, limit)
+    -- Read the board to find the ids of the columns named
+    local id, message = self:__board_id()
+    if not id then
+        return nil, message
+    end
+    local detail
+    detail, message = self:__request("GET", "/api/boards/" .. id)
+    if not detail then
+        return nil, message
+    end
+    local ids = {}
+    for _, wanted in ipairs(names) do
+        for _, column in ipairs(detail.columns) do
+            if column.name:lower() == wanted:lower() then
+                ids[#ids + 1] = column.id
+                break
+            end
+        end
+    end
+    if #ids ~= #names then
+        return nil, "The board lacks a column of " .. table.concat(names, ", ") .. "."
+    end
+
+    -- Set the group to those columns at its own limit
+    local done
+    done, message = self:__request(
+        "PATCH",
+        "/api/boards/" .. id .. "/limit-groups/" .. group_id,
+        { column_ids = ids, limit = limit }
+    )
+    if not done then
+        return nil, message
+    end
+    return true
+end
+
 function Backend:other_board(name)
     local opts = {}
     for key, value in pairs(self.__opts) do

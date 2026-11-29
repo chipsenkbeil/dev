@@ -290,6 +290,7 @@ end
 ---@field add_seats fun(self: dev.board.Layout, names: string[]): string[]|false|nil, string?, string? the reviewer seats this call added to the board's default seats, empty when all were held, false when the board has no seats. A refusal for a missing permission names it in the third value, as `seats.manage`
 ---@field limit_groups fun(self: dev.board.Layout): table<string, any>[]|false|nil, string? the limit groups the board holds, false when the board has no limits to set, or nil and a message
 ---@field add_limit_group fun(self: dev.board.Layout, names: string[], limit: integer): boolean?, string? the columns named made one limit group of cards
+---@field narrow_limit_group fun(self: dev.board.Layout, id: string, names: string[], limit: integer): boolean?, string? the limit group `id` set to the columns named, keeping its limit
 ---@field limit_mode fun(self: dev.board.Layout): string?, string? the limit mode the board GET names, `warn` when it names none, or nil and a message
 ---@field set_limit_mode fun(self: dev.board.Layout, mode: string): boolean?, string? the board's limit mode set to `refuse` or `warn`
 ---@field add_lane fun(self: dev.board.Layout, name: string): boolean?, string? a lane made last in the board's lane order

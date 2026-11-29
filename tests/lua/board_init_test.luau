@@ -284,6 +284,19 @@ local function fake_layout(opts)
         state.groups[#state.groups + 1] = { column_names = names, limit = limit }
         return true
     end
+    function layout:narrow_limit_group(id, names, limit)
+        write("narrow_limit_group", id, table.concat(names, ","), limit)
+        for _, group in ipairs(state.groups) do
+            if group.id == id then
+                group.column_ids = {}
+                for _, name in ipairs(names) do
+                    group.column_ids[#group.column_ids + 1] = support.column_id(name)
+                end
+                return true
+            end
+        end
+        return nil, "The board has no limit group " .. id .. "."
+    end
     function layout:add(name, column, add_opts)
         for _, card in ipairs(state.cards) do
             if add_opts and add_opts.once and card.name == name then
@@ -2831,6 +2844,146 @@ testing.test("init leaves a board with any other limit group alone", function()
     testing.eq(code, 0, out)
     testing.eq(limit_posts(root), 0)
 end)
+
+local PROGRESS, REVIEW, VERIFY =
+    support.COLUMN_NAME.PROGRESS, support.COLUMN_NAME.REVIEW, support.COLUMN_NAME.VERIFY
+
+local function wide_group_layout(extra)
+    local columns = template_columns()
+
+    -- Swap the template's In Review column for the standard Review column
+    for _, column in ipairs(columns) do
+        if column.name == support.COLUMN_NAME.IN_REVIEW then
+            column.name = REVIEW
+            column.id = support.column_id(REVIEW)
+        end
+    end
+    columns[#columns + 1] = { id = support.column_id(VERIFY), name = VERIFY, is_done = false }
+    local ids = {}
+    for _, name in ipairs(extra) do
+        ids[#ids + 1] = support.column_id(name)
+    end
+    return fake_layout({
+        columns = columns,
+        groups = { { id = "g1", column_ids = ids, limit = 7 } },
+    })
+end
+
+testing.test(
+    "init narrows a limit group of In Progress, Review and Verify and keeps its limit",
+    function()
+        -- Run init on a board whose one group also holds Verify
+        local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
+        local _, message, lines = run(layout)
+
+        -- Check the group was narrowed at its own limit and the report names the dropped column
+        testing.eq(message, nil)
+        local narrowed = {}
+        for _, written in ipairs(layout.state.writes) do
+            if written[1] == "narrow_limit_group" then
+                narrowed[#narrowed + 1] = written
+            end
+        end
+        testing.eq(narrowed, { { "narrow_limit_group", "g1", PROGRESS .. "," .. REVIEW, 7 } })
+        local said = `narrowed limit group to {PROGRESS} and {REVIEW}, dropped {VERIFY}`
+        testing.ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
+    end
+)
+
+testing.test("init counts the narrowing as a change and a second run changes nothing", function()
+    -- Run init twice on the same board
+    local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
+    local first = run(layout)
+    local second, _, lines = run(layout)
+
+    -- Check the narrowing is one change more than a board holding the narrow group
+    local baseline = run(wide_group_layout({ PROGRESS, REVIEW }))
+    testing.eq(first, baseline + 1)
+
+    -- Check the second run narrows nothing and says nothing
+    testing.eq(second, 0)
+    testing.eq(lines, {})
+end)
+
+testing.test("init keeps a group that is not In Progress and Review plus other columns", function()
+    -- Hold the narrow group, a group of one of the two columns and a group of neither
+    local kept = {
+        { PROGRESS, REVIEW },
+        { PROGRESS, VERIFY },
+        { VERIFY, support.COLUMN_NAME.DONE },
+    }
+    for _, columns in ipairs(kept) do
+        local layout = wide_group_layout(columns)
+        local _, _, lines = run(layout)
+
+        -- Check no narrowing was written or said
+        testing.eq(table.concat(lines, "\n"):find("narrowed", 1, true), nil)
+        for _, written in ipairs(layout.state.writes) do
+            testing.ok(written[1] ~= "narrow_limit_group")
+        end
+    end
+end)
+
+testing.test("init stops with the needs-admin reason when Pomb refuses the narrowing", function()
+    -- Refuse the write that narrows the group
+    local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
+    function layout:narrow_limit_group()
+        return nil, "Board refused: Pomb answered 403: insufficient_scope."
+    end
+
+    -- Run init and check it ends with the needs-admin reason
+    local changes, message, _, _, reason = run(layout)
+    testing.eq(changes, nil)
+    testing.ok(message:find("403", 1, true), message)
+    testing.eq(reason, init.Reason.NEEDS_ADMIN)
+end)
+
+testing.test("init warns and narrows nothing when two groups hold In Progress or Review", function()
+    -- Give the board a second group over Review and Verify
+    local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
+    layout.state.groups[2] = {
+        id = "g2",
+        column_ids = { support.column_id(REVIEW), support.column_id(VERIFY) },
+        limit = 3,
+    }
+
+    -- Run init and check it warns once and writes no narrowing
+    local _, _, _, warnings = run(layout)
+    testing.eq(#warnings, 1)
+    testing.ok(warnings[1]:find("Left the limit groups as they are", 1, true), warnings[1])
+    for _, written in ipairs(layout.state.writes) do
+        testing.ok(written[1] ~= "narrow_limit_group")
+    end
+end)
+
+testing.test(
+    "init patches the old group of an HTTP board down to In Progress and Review",
+    function()
+        -- Give the board a group that also holds Verify
+        local root, home, tmp = sandbox()
+        local wide = detail():gsub(
+            '"column_ids":%b[]',
+            '"column_ids":["col-InProgress","col-Review","col-Verify"]'
+        )
+        assert(fs.write(root .. "/detail.json", wide))
+
+        -- Run init and check the patch keeps the limit and the report names the drop
+        local out, code = dev(root, home, tmp, { "board", "init" })
+        testing.eq(code, 0, out)
+        testing.ok(
+            calls_of(root):find(
+                '-X PATCH --data-raw {"column_ids":["col-InProgress","col-Review"],"limit":4} '
+                    .. "https://pomb.example/api/boards/board-1/limit-groups/g1",
+                1,
+                true
+            ),
+            calls_of(root)
+        )
+        local said = `narrowed limit group to {PROGRESS} and {REVIEW}, dropped {VERIFY}\n`
+        testing.ok(out:find(said, 1, true), out)
+        testing.eq(limit_posts(root), 0)
+    end
+)
 
 testing.test("init says to use --admin when Pomb refuses the limit group", function()
     -- Hold no limit groups and refuse the write that adds one

@@ -510,7 +510,15 @@ What it lays out:
   posts `{"column_ids":[In Progress, Review ids],"limit":4}` to
   `/api/boards/{id}/limit-groups`.
   - It prints `created limit group In Progress and Review at 4`.
-  - A board that has any group keeps it and says nothing about the group.
+  - A board whose one group holds In Progress and Review plus other columns
+    (the old group that also held Verify) has it narrowed: `init` sends
+    `PATCH /api/boards/{id}/limit-groups/{group}` with the two column ids and
+    the group's own limit, prints
+    `narrowed limit group to In Progress and Review, dropped Verify`, and counts
+    one change. A second run finds the narrow group and changes nothing.
+  - Any other group is kept and `init` says nothing about it. When more than
+    one group holds In Progress or Review, `init` warns with a message that
+    starts `Left the limit groups as they are.` and narrows none.
   - A local board gets none and stays uncapped.
   - A 403 is shown with the `--admin` hint like the other changes.
   - `dev board limits` shows the result.

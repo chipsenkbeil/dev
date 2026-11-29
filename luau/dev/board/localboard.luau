@@ -638,6 +638,10 @@ function Backend:set_limit_group()
     return nil, "A local board has no limit group to set."
 end
 
+function Backend:narrow_limit_group()
+    return true
+end
+
 function Backend:set_column()
     return nil, "A local board has no column flags to set."
 end

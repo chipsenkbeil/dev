@@ -359,6 +359,64 @@ local LIMIT_MODE = board.LimitMode.REFUSE
 local LEFT_LIMIT_MODE =
     "Left the limit mode as it is. This token may not set it. A lead sets it with `dev board limits --mode refuse`."
 
+local function narrow_group_step(layout, state, say)
+    local stages = state.stages
+
+    -- Name the columns of each group that holds In Progress or Review
+    local names = {}
+    for _, column in ipairs(state.columns) do
+        names[column.id] = column.name
+    end
+    local holders = {}
+    for _, group in ipairs(state.groups) do
+        local held, others = {}, {}
+        for _, column_id in ipairs(group.column_ids or {}) do
+            local name = names[column_id]
+            if name and name:lower() == stages.progress:lower() then
+                held.progress = true
+            elseif name and name:lower() == stages.review:lower() then
+                held.review = true
+            elseif name then
+                others[#others + 1] = name
+            end
+        end
+        if held.progress or held.review then
+            holders[#holders + 1] =
+                { group = group, both = held.progress and held.review, others = others }
+        end
+    end
+
+    -- Leave the groups when none or several of them hold the two columns
+    if #holders > 1 then
+        state.warn(
+            `Left the limit groups as they are. {#holders} of them hold {stages.progress} or {stages.review}.`
+        )
+        return true
+    end
+    local holder = holders[1]
+    if holder == nil or not holder.both or #holder.others == 0 then
+        return true
+    end
+
+    -- Narrow the one group to the two columns at its own limit
+    local ok, message = layout:narrow_limit_group(
+        holder.group.id,
+        { stages.progress, stages.review },
+        holder.group.limit
+    )
+    if not ok then
+        return nil, message
+    end
+    say(
+        `narrowed limit group to {stages.progress} and {stages.review}, dropped {table.concat(
+            holder.others,
+            ", "
+        )}`
+    )
+    state.changes = state.changes + 1
+    return true
+end
+
 local function limits_step(layout, state, say)
     local groups, message = layout:limit_groups()
     if groups == nil then
@@ -366,6 +424,14 @@ local function limits_step(layout, state, say)
     end
     if groups == false then
         return true
+    end
+    if #groups > 0 then
+        local ok
+        state.groups = groups
+        ok, message = narrow_group_step(layout, state, say)
+        if not ok then
+            return nil, message
+        end
     end
     if #groups == 0 then
         local stages = state.stages
