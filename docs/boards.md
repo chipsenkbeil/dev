@@ -1207,10 +1207,10 @@ A Pomb board missing the colour fails with
 `outcome CARD TEXT` appends a Done when outcome to a card that already exists
 (`POST /api/tasks/{id}/subtasks`) and prints `outcome <id prefix> N added`.
 
-It is exit 2 when a word of `TEXT` is `--tick`, `--untick`, `--rename` or
-`--convert`, or when `TEXT` is only a number. The message names the form meant,
-such as `outcome CARD --tick N`. A flag inside one quoted sentence is plain
-text.
+It is exit 2 when a word of `TEXT` is `--tick`, `--untick`, `--rename`,
+`--delete` or `--convert`, or when `TEXT` is only a number. The message names
+the form meant, such as `outcome CARD --tick N`. A flag inside one quoted
+sentence is plain text.
 
 The other forms change the Nth outcome:
 
