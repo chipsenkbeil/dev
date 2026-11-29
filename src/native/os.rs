@@ -827,7 +827,8 @@ native_fn! {
     ///
     /// A command that outlives the limit is sent TERM and then KILL together with everything it
     /// started, and the status is 124. A `secs` of 0 or less sets no limit. The options are `env`,
-    /// `unset`, `cwd`, `input`, `merge`, `stderr` ("null", "inherit" or a path), `reap` and `on_text`.
+    /// `unset`, `cwd`, `input`, `merge`, `stderr` ("null", "inherit" or a path), `reap` and
+    /// `on_text`.
     ///
     /// # Errors
     ///

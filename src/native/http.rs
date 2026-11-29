@@ -441,9 +441,9 @@ fn perform(call: Call<'_>) -> Result<Reply, Failure> {
 /// Why a download stopped before it finished.
 #[derive(Debug, PartialEq, Eq)]
 enum Stop {
-    /// The transfer failed.
+    /// When the transfer fails.
     Failed(Failure),
-    /// The progress callback asked to stop.
+    /// When the progress callback asks to stop.
     Aborted,
 }
 

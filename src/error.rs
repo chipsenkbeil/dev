@@ -9,21 +9,21 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// and raises misuse with `?` through `From<Error> for mlua::Error`.
 #[derive(Debug)]
 pub enum Error {
-    /// A failed file, folder, process or stream operation, with what dev was doing.
+    /// When a file, folder, process or stream operation fails, with what dev was doing.
     Io {
         /// What dev was doing, worded to follow "failed to", such as "read /etc/x".
         action: String,
         /// The error the operating system gave.
         source: io::Error,
     },
-    /// Text that does not parse, with what it was and why.
+    /// When text does not parse, with what it was and why.
     Parse {
         /// What was being parsed, such as a path or "the response".
         what: String,
         /// Why it does not parse.
         reason: String,
     },
-    /// Any other failure, as a lowercase phrase.
+    /// When any other failure occurs, as a lowercase phrase.
     Message(String),
 }
 

@@ -177,15 +177,15 @@ impl Flags {
 /// A global flag that cannot be parsed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FlagsError {
-    /// The `--agent` flag with no name.
+    /// When the `--agent` flag has no name.
     AgentNeedsName,
-    /// The `-C` flag with no folder.
+    /// When the `-C` flag has no folder.
     ChdirNeedsDir,
-    /// The `-l` flag with no file.
+    /// When the `-l` flag has no file.
     ScriptNeedsFile,
-    /// A word before the first command word that looks like a flag but is no global flag.
+    /// When a word before the first command word looks like a flag but is no global flag.
     Unknown(String),
-    /// A `-C` folder that cannot be entered.
+    /// When a `-C` folder cannot be entered.
     CannotEnter(String),
 }
 
