@@ -336,14 +336,14 @@ testing.test("boards and columns answer for a local board's own name only", func
 
     -- List the columns by default and by the board's own name
     local columns = table.concat({
-        "Icebox",
-        "Backlog",
-        "Ready",
-        "In Progress",
-        "Review",
-        "Verify",
-        "Release",
-        "Blocked",
+        support.COLUMN_NAME.ICEBOX,
+        support.COLUMN_NAME.BACKLOG,
+        support.COLUMN_NAME.READY,
+        support.COLUMN_NAME.PROGRESS,
+        support.COLUMN_NAME.REVIEW,
+        support.COLUMN_NAME.VERIFY,
+        support.COLUMN_NAME.RELEASE,
+        support.COLUMN_NAME.BLOCKED,
         "Done (done)",
         "",
     }, "\n")
@@ -3412,9 +3412,19 @@ end)
 
 local BOARDS = '[{"id":"board-1","name":"dotfiles","archived":false}]'
 local DETAIL = '{"id":"board-1","name":"dotfiles","columns":['
-    .. '{"id":"col-backlog","name":"Backlog"},{"id":"col-ready","name":"Ready"},'
-    .. '{"id":"col-progress","name":"In Progress"},'
-    .. '{"id":"col-review","name":"Review"},{"id":"col-done","name":"Done"}]}'
+    .. '{"id":"col-backlog","name":"'
+    .. support.COLUMN_NAME.BACKLOG
+    .. '"},{"id":"col-ready","name":"'
+    .. support.COLUMN_NAME.READY
+    .. '"},'
+    .. '{"id":"col-progress","name":"'
+    .. support.COLUMN_NAME.PROGRESS
+    .. '"},'
+    .. '{"id":"col-review","name":"'
+    .. support.COLUMN_NAME.REVIEW
+    .. '"},{"id":"col-done","name":"'
+    .. support.COLUMN_NAME.DONE
+    .. '"}]}'
 local COLORS = '[{"id":"'
     .. YELLOW_ID
     .. '","value":"yellow","label":"1 Pomodoro"},'
@@ -3895,7 +3905,9 @@ testing.test("queued add --board replays on the named board with its flags as ty
     assert(
         fs.write(
             root .. "/ci.json",
-            '{"id":"board-3","name":"ci","columns":[{"id":"col-ci-backlog","name":"Backlog"}]}'
+            '{"id":"board-3","name":"ci","columns":[{"id":"col-ci-backlog","name":"'
+                .. support.COLUMN_NAME.BACKLOG
+                .. '"}]}'
         )
     )
     assert(fs.write(root .. "/down", ""))
@@ -3953,7 +3965,9 @@ testing.test("a crossboard note replays on the named board once Pomb is back", f
     assert(
         fs.write(
             root .. "/ci.json",
-            '{"id":"board-3","name":"ci","columns":[{"id":"col-ci-backlog","name":"Backlog"}]}'
+            '{"id":"board-3","name":"ci","columns":[{"id":"col-ci-backlog","name":"'
+                .. support.COLUMN_NAME.BACKLOG
+                .. '"}]}'
         )
     )
     assert(fs.write(root .. "/down", ""))
@@ -5550,8 +5564,10 @@ testing.test(
                 root .. "/detail.json",
                 (
                     DETAIL:gsub(
-                        '{"id":"col%-done","name":"Done"}',
-                        '{"id":"col-done","name":"Done","is_done":true}'
+                        '{"id":"col%-done","name":"' .. support.COLUMN_NAME.DONE .. '"}',
+                        '{"id":"col-done","name":"'
+                            .. support.COLUMN_NAME.DONE
+                            .. '","is_done":true}'
                     )
                 )
             )
@@ -6136,7 +6152,16 @@ testing.test("next --for lead on a pomb board skips the planner and owner cards"
     assert(
         fs.write(
             root .. "/detail.json",
-            (DETAIL:gsub('{"id":"col%-done"', '{"id":"' .. blocked_id .. '","name":"Blocked"},%0'))
+            (
+                DETAIL:gsub(
+                    '{"id":"col%-done"',
+                    '{"id":"'
+                        .. blocked_id
+                        .. '","name":"'
+                        .. support.COLUMN_NAME.BLOCKED
+                        .. '"},%0'
+                )
+            )
         )
     )
     assert(
