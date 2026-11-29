@@ -110,8 +110,8 @@ pub fn word_effect(word: &str) -> Option<(usize, bool)> {
 
 /// Returns the verbosity and quiet that `words` ask for.
 ///
-/// With no `-v` or `-q` word the verbosity is the `VERBOSE` value: a number, 1 for any other text, 0 for
-/// empty, `no` or `false`. Both are capped at [`MAX_VERBOSITY`].
+/// With no `-v` or `-q` word the verbosity is the `VERBOSE` value: a number, 1 for any other text,
+/// 0 for empty, `no` or `false`. Both are capped at [`MAX_VERBOSITY`].
 #[must_use]
 pub fn verbosity_of<'a>(words: impl IntoIterator<Item = &'a str>, env: Option<&str>) -> (u8, bool) {
     let (mut count, mut quiet) = (0_usize, false);

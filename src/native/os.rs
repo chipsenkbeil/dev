@@ -368,7 +368,8 @@ native_fn! {
     }
 }
 
-/// Returns the absolute path of the executable file `name` names, searching PATH when it has no slash.
+/// Returns the absolute path of the executable file `name` names, searching PATH when it has no
+/// slash.
 fn find_program(name: &str) -> Option<PathBuf> {
     if name.is_empty() {
         return None;

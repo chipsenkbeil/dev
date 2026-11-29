@@ -382,7 +382,8 @@ fn accepted(event: Event) -> Option<KeyEvent> {
     }
 }
 
-/// Returns the name of the character in an Alt chord, which terminals send as an escape and then it.
+/// Returns the name of the character in an Alt chord, which terminals send as an escape and then
+/// it.
 #[must_use]
 fn alt_char(key: KeyEvent) -> Option<String> {
     if !key.modifiers.contains(KeyModifiers::ALT) || !matches!(key.code, KeyCode::Char(_)) {
@@ -423,7 +424,8 @@ fn handle_key(_file: &File) -> i32 {
     NEXT.fetch_add(1, Ordering::SeqCst)
 }
 
-/// Runs `body` on the terminal `fd` names, `None` when it is neither a standard stream nor a handle.
+/// Runs `body` on the terminal `fd` names, `None` when it is neither a standard stream nor a
+/// handle.
 #[cfg(unix)]
 fn with_fd<T>(fd: i64, body: impl FnOnce(std::os::fd::BorrowedFd<'_>) -> T) -> Option<T> {
     use std::os::fd::AsFd;

@@ -6,10 +6,10 @@
 //! first line that matches wins.
 //!
 //! 1. method, or `*` for any
-//! 2. a pattern for the path without its query, or for the whole target when it holds a `?`;
-//!    `*` stands for any run of bytes and `#` for one lowercase hex digit or dash
-//! 3. status, 0 to close the connection without an answer, or -1 to stop listening and then
-//!    reset the connection, so every later connect is refused
+//! 2. a pattern for the path without its query, or for the whole target when it holds a `?`; `*`
+//!    stands for any run of bytes and `#` for one lowercase hex digit or dash
+//! 3. status, 0 to close the connection without an answer, or -1 to stop listening and then reset
+//!    the connection, so every later connect is refused
 //! 4. headers as `Name: value` joined by `|`, or `-`
 //! 5. body file, relative to ROUTES, or `-` for an empty body
 //! 6. a text the request target, headers or body must contain, or `-` for no condition (optional)
