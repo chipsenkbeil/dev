@@ -44,6 +44,12 @@ command under. A command without a `group` lands in the project's group. The
 other fields, such as `flags`, `args`, `long` and `run`, are in
 `dev help commands`.
 
+A command's text names no program, in a comment or in the spec. The one
+exception is `summary` and `long`, which `dev help` prints (`long` also in
+`--help`): they may name a tool where the tool is the command's contract,
+such as `stylua` and `selene` in the `lint` command. Any other tool name
+stays out.
+
 Declare the command in the spec:
 
 ```luau
