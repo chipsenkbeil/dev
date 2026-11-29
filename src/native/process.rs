@@ -40,8 +40,8 @@ const POLL: Duration = Duration::from_millis(50);
 /// How often a wait for an exit looks at the command.
 const WAIT_POLL: Duration = Duration::from_millis(10);
 
-/// How many quiet polls after a command exits end the wait for its output.
-const IDLE_POLLS: u32 = 3;
+/// How long a command's output may stay quiet after it ends before the wait for it gives up.
+const DRAIN_GRACE: Duration = Duration::from_secs(1);
 
 /// The device that discards what is written to it.
 #[cfg(unix)]
@@ -588,22 +588,18 @@ fn watch_output(
     let mut out = Vec::new();
     let mut code: Option<i32> = None;
     let mut open = true;
-    let mut idle = 0;
+    let mut quiet_since = Instant::now();
     let mut interrupted = false;
     let mut stopped = false;
     loop {
         if open {
             match output.recv_timeout(POLL) {
                 Ok(chunk) => {
-                    idle = 0;
+                    quiet_since = Instant::now();
                     out.extend_from_slice(&chunk);
                     on_text(&chunk)?;
                 }
-                Err(RecvTimeoutError::Timeout) => {
-                    if code.is_some() {
-                        idle += 1;
-                    }
-                }
+                Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => open = false,
             }
         } else if code.is_none() {
@@ -628,9 +624,14 @@ fn watch_output(
                 code = Some(TIMEOUT_EXIT);
                 stopped = true;
             }
+            if code.is_some() {
+                quiet_since = Instant::now();
+            }
         }
         // A Windows grandchild outlives its killed parent and keeps the pipe open and busy
-        if code.is_some() && (!open || idle >= IDLE_POLLS || (cfg!(windows) && stopped)) {
+        if code.is_some()
+            && (!open || quiet_since.elapsed() >= DRAIN_GRACE || (cfg!(windows) && stopped))
+        {
             break;
         }
     }
@@ -743,12 +744,14 @@ mod tests {
     use std::io::{self, Read};
     use std::os::unix::process::CommandExt;
     use std::process::{Child, Command, Stdio};
+    use std::sync::mpsc;
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use super::{
-        Error, Group, NOT_EXECUTABLE_EXIT, NOT_FOUND_EXIT, SIGNAL_EXIT_BASE, Sink, Spec,
-        TIMEOUT_EXIT, WATCHER_SCRIPT, capture, capture_timed, decode, failed_code, reason, signals,
+        DRAIN_GRACE, Error, Group, NOT_EXECUTABLE_EXIT, NOT_FOUND_EXIT, SIGNAL_EXIT_BASE, Sink,
+        Spec, TIMEOUT_EXIT, WATCHER_SCRIPT, capture, capture_timed, decode, failed_code, reason,
+        signals, watch_output,
     };
 
     fn spec(words: &[&str]) -> Spec {
@@ -885,6 +888,53 @@ mod tests {
         assert_eq!(code, TIMEOUT_EXIT);
         assert_eq!(out, b"before\n");
         assert_eq!(seen, out);
+    }
+
+    #[test]
+    fn watch_output_should_keep_a_chunk_that_arrives_after_the_command_exited() {
+        let mut child = Command::new("true").spawn().unwrap();
+        let pgid = i32::try_from(child.id()).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let sending = thread::spawn(move || {
+            thread::sleep(DRAIN_GRACE / 2);
+            sender.send(b"late\n".to_vec()).unwrap();
+        });
+        let (out, code, interrupted) =
+            watch_output(&mut child, pgid, 0.0, false, &receiver, &mut |_| Ok(())).unwrap();
+        sending.join().unwrap();
+        assert_eq!(out, b"late\n");
+        assert_eq!(code, 0);
+        assert!(!interrupted);
+    }
+
+    #[test]
+    fn watch_output_should_keep_every_chunk_of_a_stream_that_outlasts_the_grace() {
+        let mut child = Command::new("true").spawn().unwrap();
+        let pgid = i32::try_from(child.id()).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let sending = thread::spawn(move || {
+            for _ in 0..4 {
+                thread::sleep(DRAIN_GRACE / 2);
+                sender.send(b"x".to_vec()).unwrap();
+            }
+        });
+        let (out, _, _) =
+            watch_output(&mut child, pgid, 0.0, false, &receiver, &mut |_| Ok(())).unwrap();
+        sending.join().unwrap();
+        assert_eq!(out, b"xxxx");
+    }
+
+    #[test]
+    fn capture_timed_should_return_when_a_grandchild_holds_the_pipe() {
+        let mut own = spec(&["sh", "-c", "sleep 30 & echo $!"]);
+        own.group = Group::Own;
+        let started = Instant::now();
+        let (out, code) = capture_timed(&own, 60.0, None, false, &mut |_| Ok(())).unwrap();
+        let waited = started.elapsed();
+        let grandchild = String::from_utf8(out).unwrap();
+        drop(Command::new("kill").arg(grandchild.trim()).status());
+        assert_eq!(code, 0);
+        assert!(waited < DRAIN_GRACE * 5, "{waited:?}");
     }
 
     #[test]
