@@ -101,7 +101,7 @@ local function classify(body: string, marker: Marker): (string, boolean?)
     return Kind.CODE, nil
 end
 
-type SpacingHit = {
+type SpacingHitOpts = {
     ---the comment marker of the file
     marker: Marker,
     ---the text of the code line above the comment
@@ -112,14 +112,14 @@ type SpacingHit = {
     number: number,
 }
 
-local function spacing_hit(hit: SpacingHit): (number?, number?)
-    if hit.marker == Marker.SLASH and LITERAL_ENDS[hit.prev_text:sub(-1)] then
-        return nil, hit.number
+local function spacing_hit(opts: SpacingHitOpts): (number?, number?)
+    if opts.marker == Marker.SLASH and LITERAL_ENDS[opts.prev_text:sub(-1)] then
+        return nil, opts.number
     end
-    if hit.marker == Marker.HASH and CASE_ARM_ENDS[hit.prev_text] then
-        return (if hit.same_indent then hit.number else nil), nil
+    if opts.marker == Marker.HASH and CASE_ARM_ENDS[opts.prev_text] then
+        return (if opts.same_indent then opts.number else nil), nil
     end
-    return hit.number, nil
+    return opts.number, nil
 end
 
 local function after_code_exempt(marker: Marker, body: string): boolean
