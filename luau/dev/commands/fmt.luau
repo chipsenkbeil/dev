@@ -6,6 +6,7 @@ return dev_command({
     group = "Check your work",
     remote = false,
     requires = { "workspace", "lead" },
+    flags = { types.only_flag },
     args = { { name = "rest", list = true, help = "Words for the last step" } },
     pass_unknown = true,
     passthrough = true,

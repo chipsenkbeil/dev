@@ -138,6 +138,26 @@ What each type runs:
   `package.json` has no script of that name.
 - godot: no `lint`, `fmt` or `test`.
 
+`dev fmt` and `dev lint` also always cover `.dev/`, whatever the project's
+type, when it holds a `.luau` or `.lua` file. That is a second scope, and it
+runs before the project's own steps:
+
+- `fmt`: `stylua` over those files.
+- `lint`: `stylua --check` over them, `luau-analyze` over the `.luau` files and
+  `selene` over the `.lua` files, then the comment checks (a full-line comment
+  directly after code, and a run of consecutive comment lines).
+
+The two scopes are independent. A repo whose only Luau is under `.dev/` is
+formatted and linted, not refused as undetected, and a repo with no `.dev/`
+Luau runs only its project steps. A folder like `.config` still never makes a
+project Lua, and the project's `stylua` step leaves `.dev/` to the second
+scope.
+
+`--only dev` runs just the `.dev/` scope and `--only project` just the
+project's. Any other value exits 2. With `--only project` on an undetected
+project the built-in refuses as above, and `--only dev` on a repo with no
+`.dev/` Luau says so and exits 0.
+
 A sequence stops at the first step that fails and exits with that step's code.
 The words after the command, and everything after `--`, reach the last step as
 typed, and both steps of rust `test`. Rust `lint` ignores them. A `fmt` with no

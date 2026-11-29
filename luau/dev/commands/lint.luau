@@ -4,6 +4,7 @@ local types = require("@dev/cmd/types")
 return dev_command({
     summary = "Check style and formatting for the project type",
     group = "Check your work",
+    flags = { types.only_flag },
     args = { { name = "rest", list = true, help = "Words for the last step" } },
     pass_unknown = true,
     passthrough = true,

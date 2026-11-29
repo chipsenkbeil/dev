@@ -19,7 +19,7 @@ export GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_SYSTEM=/dev/null JJ_CONFIG=
 printf '[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n' >"$GIT_CONFIG_GLOBAL"
 printf 'user.name = "t"\nuser.email = "t@t"\nsigning.behavior = "drop"\n' >"$JJ_CONFIG"
 cp "$JJ_CONFIG" "$TMP/jj.base.toml"
-for tool in cargo love godot npm make stylua ast-grep; do
+for tool in cargo love godot npm make stylua ast-grep luau-analyze selene; do
     # shellcheck disable=SC2016  # $* and $STUB_LOG expand in the generated stub
     printf '#!/usr/bin/env bash\necho "%s $*" >> "$STUB_LOG"\n' "$tool" >"$STUBS/$tool"
     chmod +x "$STUBS/$tool"
@@ -157,6 +157,63 @@ out="$(run_dev "$none" lint 2>&1)"
 assert_eq "undetected project exits 1" "$?" "1"
 assert_contains "undetected project explains" "$out" "There is no built-in lint for an undetected project."
 assert_contains "a .lua file in a dot directory does not make a lua project" "$(run_dev "$none")" "dev: project at"
+
+# fmt and lint always cover the Luau and Lua under .dev
+rdev="$(project rustdev)"
+touch "$rdev/Cargo.toml"
+mkdir -p "$rdev/.dev/commands"
+printf 'local M = {}\n\nreturn M\n' >"$rdev/.dev/commands/a.luau"
+printf 'local M = {}\n\nreturn M\n' >"$rdev/.dev/commands/b.lua"
+run_dev "$rdev" fmt >/dev/null
+assert_contains "fmt formats .dev beside a rust project" "$(log)" "stylua .dev/commands/a.luau .dev/commands/b.lua"
+assert_contains "fmt still runs the rust tool beside .dev" "$(log)" "cargo +nightly fmt"
+run_dev "$rdev" lint >/dev/null
+assert_eq "lint passes on clean .dev files" "$?" "0"
+assert_contains "lint checks .dev formatting" "$(log)" "stylua --check .dev/commands/a.luau .dev/commands/b.lua"
+assert_contains "lint type-checks the .luau under .dev" "$(log)" "luau-analyze .dev/commands/a.luau"
+assert_not_contains "luau-analyze never gets a .lua file" "$(log)" "luau-analyze .dev/commands/a.luau .dev/commands/b.lua"
+assert_contains "lint runs selene on the .lua under .dev" "$(log)" "selene .dev/commands/b.lua"
+assert_contains "lint still runs clippy beside .dev" "$(log)" "cargo clippy"
+printf 'local x = 1\n-- note\nlocal y = 2\n' >"$rdev/.dev/commands/c.luau"
+out="$(run_dev "$rdev" lint 2>&1)"
+assert_eq "a comment finding under .dev fails lint" "$?" "1"
+assert_contains "the comment finding names the file" "$out" ".dev/commands/c.luau:2: full-line comment directly after code"
+rm "$rdev/.dev/commands/c.luau"
+
+run_dev "$rdev" fmt --only dev >/dev/null
+assert_contains "--only dev formats .dev" "$(log)" "stylua .dev/commands/a.luau"
+assert_not_contains "--only dev skips the project's tool" "$(log)" "cargo"
+run_dev "$rdev" lint --only dev >/dev/null
+assert_not_contains "--only dev lint skips clippy" "$(log)" "cargo"
+run_dev "$rdev" fmt --only project >/dev/null
+assert_contains "--only project runs the project's tool" "$(log)" "cargo +nightly fmt"
+assert_not_contains "--only project skips .dev" "$(log)" "stylua"
+run_dev "$rdev" lint --only project >/dev/null
+assert_not_contains "--only project lint skips .dev" "$(log)" "luau-analyze"
+run_dev "$rdev" fmt --only both >/dev/null 2>&1
+assert_eq "a bad --only value exits 2" "$?" "2"
+run_dev "$rdev" lint --only both >/dev/null 2>&1
+assert_eq "a bad --only value exits 2 for lint" "$?" "2"
+
+devonly="$(project devonly)"
+mkdir -p "$devonly/.dev/commands"
+printf 'local M = {}\n\nreturn M\n' >"$devonly/.dev/commands/a.luau"
+run_dev "$devonly" fmt >/dev/null
+assert_eq "a repo with only .dev Luau is formatted, not refused" "$?" "0"
+assert_contains "a repo with only .dev Luau runs stylua" "$(log)" "stylua .dev/commands/a.luau"
+run_dev "$devonly" lint >/dev/null
+assert_eq "a repo with only .dev Luau is linted, not refused" "$?" "0"
+assert_contains "a repo with only .dev Luau runs luau-analyze" "$(log)" "luau-analyze .dev/commands/a.luau"
+out="$(run_dev "$devonly" lint --only project 2>&1)"
+assert_eq "--only project on an undetected repo is refused" "$?" "1"
+assert_contains "--only project explains the refusal" "$out" "There is no built-in lint for an undetected project."
+
+devempty="$(project devempty)"
+mkdir -p "$devempty/.dev/commands"
+printf '#!/usr/bin/env bash\ntrue\n' >"$devempty/.dev/commands/x.sh"
+out="$(run_dev "$devempty" fmt --only dev 2>&1)"
+assert_eq "--only dev with no Luau under .dev exits 0" "$?" "0"
+assert_contains "--only dev with no Luau says why" "$out" "No .luau or .lua file lies under .dev."
 
 # A local override wins over the built-in
 mkdir -p "$rust/.dev/commands"

@@ -48,7 +48,7 @@ testing.test(
     end
 )
 
-testing.test("lua fmt names .lua files under dot-directories and skips .git and .jj", function()
+testing.test("lua fmt gives .dev its own stylua line and skips .git and .jj", function()
     local root = support.tempdir()
     assert(fs.mkdir(root .. "/.dev", { parents = true }))
     assert(fs.mkdir(root .. "/.git", { parents = true }))
@@ -59,7 +59,7 @@ testing.test("lua fmt names .lua files under dot-directories and skips .git and 
     assert(fs.write(root .. "/.jj/w.lua", "return 1\n"))
     testing.eq(
         lines_for(root, types.Command.FMT),
-        { "stylua " .. root .. "/.dev/y.lua " .. root .. "/x.lua" }
+        { "stylua .dev/y.lua", "stylua " .. root .. "/x.lua" }
     )
     fs.remove(root, { recursive = true })
 end)

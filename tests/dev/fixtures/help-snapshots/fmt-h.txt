@@ -2,7 +2,10 @@ dev fmt
   Format the source for the project type
 
 usage
-  dev fmt [rest...]
+  dev fmt [flags] [rest...]
+
+flags
+  --only <string>
 
 Run `dev fmt --help` for every flag and argument.
 exit 0

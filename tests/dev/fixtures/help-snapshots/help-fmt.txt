@@ -2,7 +2,10 @@ dev fmt
   Format the source for the project type
 
 usage
-  dev fmt [rest...]
+  dev fmt [flags] [rest...]
+
+flags
+  --only <string>  Run one scope, the .dev Luau or the project type (one of dev, project)
 
 arguments
   [rest...]  Words for the last step (list)

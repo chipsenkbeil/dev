@@ -2,6 +2,7 @@ local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local project = require("@dev/project")
+local lintset = require("@dev/lintset")
 local dev_command = require("@dev/command")
 
 local Kind = project.Kind
@@ -16,20 +17,35 @@ local Command = {
     FETCH = "fetch",
 }
 
+---@enum dev.cmd.types.Scope
+local Scope = { DEV = "dev", PROJECT = "project" }
+
 ---@class dev.cmd.types.Need
 ---@field [1] string the binary the step runs
 ---@field [2] string how to install it
 
 ---@class dev.cmd.types.Step
----@field argv string[] the command and its arguments
+---@field argv string[]? the command and its arguments, nil for an in-process step
+---@field label string? what an in-process step does, as `dev help` shows it
+---@field run (fun(ctx: dev.Ctx): integer)? the in-process step, which returns its exit code
 ---@field cwd string? the directory to run in, the current one when nil
 ---@field needs dev.cmd.types.Need[]? binaries that must be on PATH before the step runs
 ---@field probe { argv: string[], warning: string }? a command that must succeed, else the warning is printed
 
 ---@class dev.cmd.types
 ---@field Command table<string, dev.cmd.types.Command> the commands the project type decides
+---@field Scope table<string, dev.cmd.types.Scope> the values of the `--only` flag of fmt and lint
 ---@field COMMANDS table<string, boolean> the same commands as a set of names
-local M = { Command = Command, COMMANDS = {} }
+local M = { Command = Command, Scope = Scope, COMMANDS = {} }
+
+---The `--only` flag that fmt and lint declare.
+---@type dev.spec.Flag
+M.only_flag = {
+    name = "only",
+    kind = "string",
+    choices = { Scope.DEV, Scope.PROJECT },
+    help = "Run one scope, the .dev Luau or the project type",
+}
 
 local CARGO = { "cargo", "brew install rustup" }
 local MAKE = { "make", "xcode-select --install" }
@@ -141,8 +157,91 @@ end
 
 local function lua_files(root)
     local files = git_lua_files(root) or find_lua_files(root)
+    local dev_prefix = root .. "/.dev/"
+    local kept = {}
+    for _, file in ipairs(files) do
+        if file:sub(1, #dev_prefix) ~= dev_prefix then
+            kept[#kept + 1] = file
+        end
+    end
+    table.sort(kept)
+    return kept
+end
+
+local function dev_luau_files(root)
+    if not fs.is_dir(root .. "/.dev") then
+        return {}
+    end
+    local out = dev_os.capture({
+        "find",
+        ".dev",
+        "-type",
+        "f",
+        "(",
+        "-name",
+        "*.luau",
+        "-o",
+        "-name",
+        "*.lua",
+        ")",
+        "-print0",
+    }, { cwd = root, stderr = "null" })
+    local files = nul_split(out)
     table.sort(files)
     return files
+end
+
+local function dev_comment_checks(ctx, files)
+    local lint = lintset.new(ctx)
+    lint:step("Linting .dev comments")
+    for _, file in ipairs(files) do
+        lint:comment_spacing(file, "--")
+        lint:comment_runs(file, "--")
+    end
+    return lint:finish()
+end
+
+local function dev_steps(root, command_name)
+    if command_name ~= Command.FMT and command_name ~= Command.LINT then
+        return {}
+    end
+    local files = dev_luau_files(root)
+    if #files == 0 then
+        return {}
+    end
+    local luau, lua = {}, {}
+    for _, file in ipairs(files) do
+        local list = file:find("%.luau$") and luau or lua
+        list[#list + 1] = file
+    end
+    local stylua = { "stylua", "brew install stylua" }
+    if command_name == Command.FMT then
+        return { { argv = concat({ "stylua" }, files), cwd = root, needs = { stylua } } }
+    end
+    local steps = {
+        { argv = concat({ "stylua", "--check" }, files), cwd = root, needs = { stylua } },
+    }
+    if #luau > 0 then
+        steps[#steps + 1] = {
+            argv = concat({ "luau-analyze" }, luau),
+            cwd = root,
+            needs = { { "luau-analyze", "brew install luau" } },
+        }
+    end
+    if #lua > 0 then
+        steps[#steps + 1] = {
+            argv = concat({ "selene" }, lua),
+            cwd = root,
+            needs = { { "selene", "brew install selene" } },
+        }
+    end
+    steps[#steps + 1] = {
+        label = "comment checks on the Luau under .dev",
+        run = function(ctx)
+            return dev_comment_checks(ctx, files)
+        end,
+    }
+    return steps
 end
 
 local function stylua_steps(root, args)
@@ -288,16 +387,22 @@ end
 ---@return string[] lines one command per line, or a single sentence that says why there is none
 function M.commands(root, kind, command_name)
     local steps, none_line = plan(root, kind, command_name, {})
-    if not steps or #steps == 0 then
+    local all = dev_steps(root, command_name)
+    if steps then
+        for _, step in ipairs(steps) do
+            all[#all + 1] = step
+        end
+    end
+    if #all == 0 then
         return { none_line }
     end
     local lines = {}
-    for _, step in ipairs(steps) do
+    for _, step in ipairs(all) do
         local words = {}
-        for i, word in ipairs(step.argv) do
+        for i, word in ipairs(step.argv or {}) do
             words[i] = shell_word(word)
         end
-        lines[#lines + 1] = table.concat(words, " ")
+        lines[#lines + 1] = step.label or table.concat(words, " ")
     end
     return lines
 end
@@ -316,42 +421,83 @@ local function probe_fails(step)
     return true
 end
 
----Run the standard sequence of a command for the detected project type.
----
----1. When a step fails, the run stops and returns its exit code.
----2. A command the type has no built-in for prints the usual message and returns 1.
----3. A fmt with no .lua file to format prints why and returns 0.
----@param ctx dev.Ctx the command's context
----@param args string[] the words that reach the last step verbatim
----@param command_name dev.cmd.types.Command the command
----@return integer code 0 when every command passed
-function M.run(ctx, command_name, args)
-    local kind = project.detect_type(ctx.root)
-    if not kind then
-        return unsupported(command_name, Kind.NONE)
+local function with_args(steps, args)
+    for i = #steps, 1, -1 do
+        if steps[i].argv then
+            steps[i].argv = concat(steps[i].argv, args)
+            return steps
+        end
     end
-    local steps, reason = plan(ctx.root, kind, command_name, args)
-    if not steps then
-        return unsupported(command_name, kind)
+    return steps
+end
+
+local function run_step(ctx, step)
+    if step.run then
+        return step.run(ctx)
     end
-    if #steps == 0 then
-        dev_command.note(reason)
-        return 0
+    for _, need in ipairs(step.needs or {}) do
+        dev_command.need(need[1], need[2])
     end
+    if step.probe and probe_fails(step) then
+        return 1
+    end
+    dev_command.show(ctx, step.argv)
+    return dev_os.run(step.argv, { cwd = step.cwd }) or 1
+end
+
+local function run_steps(ctx, steps)
     for _, step in ipairs(steps) do
-        for _, need in ipairs(step.needs or {}) do
-            dev_command.need(need[1], need[2])
-        end
-        if step.probe and probe_fails(step) then
-            return 1
-        end
-        dev_command.show(ctx, step.argv)
-        local code = dev_os.run(step.argv, { cwd = step.cwd }) or 1
+        local code = run_step(ctx, step)
         if code ~= 0 then
             return code
         end
     end
     return 0
+end
+
+---Run the standard sequence of a command for the detected project type.
+---
+---1. When a step fails, the run stops and returns its exit code.
+---2. A command the type has no built-in for prints the usual message and returns 1.
+---3. A fmt with no .lua file to format prints why and returns 0.
+---4. A fmt or lint also covers the Luau and Lua under .dev, before the project's own steps.
+---5. Scope `dev` runs only the .dev steps and scope `project` only the project's.
+---@param ctx dev.Ctx the command's context
+---@param args string[] the words that reach the last step verbatim
+---@param command_name dev.cmd.types.Command the command
+---@param scope string? `dev` or `project` to run one scope, nil for both
+---@return integer code 0 when every command passed
+function M.run(ctx, command_name, args, scope)
+    local dev_scope_steps = scope == Scope.PROJECT and {} or dev_steps(ctx.root, command_name)
+    if scope == Scope.DEV then
+        if #dev_scope_steps == 0 then
+            dev_command.note("No .luau or .lua file lies under .dev. Nothing to do.")
+            return 0
+        end
+        return run_steps(ctx, with_args(dev_scope_steps, args))
+    end
+    local kind = project.detect_type(ctx.root)
+    local steps, reason
+    if kind then
+        steps, reason = plan(ctx.root, kind, command_name, args)
+    end
+    if #dev_scope_steps == 0 then
+        if not kind or not steps then
+            return unsupported(command_name, kind or Kind.NONE)
+        end
+        if #steps == 0 then
+            dev_command.note(reason)
+            return 0
+        end
+        return run_steps(ctx, steps)
+    end
+    if steps and #steps > 0 then
+        return run_steps(ctx, concat(dev_scope_steps, steps))
+    end
+    if reason then
+        dev_command.note(reason)
+    end
+    return run_steps(ctx, with_args(dev_scope_steps, args))
 end
 
 for _, name in pairs(Command) do
@@ -364,9 +510,9 @@ end
 ---@param command_name dev.cmd.types.Command the command
 ---@return fun(opts: table, args: { rest: string[]? }, ctx: dev.Ctx): integer run the spec's run
 function M.runner(command_name)
-    return function(_, args, ctx)
+    return function(opts, args, ctx)
         local words = concat(args.rest or {}, ctx.passthrough or {})
-        return M.run(ctx, command_name, words)
+        return M.run(ctx, command_name, words, opts.only)
     end
 end
 
