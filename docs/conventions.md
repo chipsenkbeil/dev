@@ -1,0 +1,103 @@
+# conventions: How dev commands, .dev Lua and CI are written
+
+This page holds the rules for code that runs under dev. It is dev's ratified
+convention doc, and it overrides a generic style guide wherever the two differ
+on one of these topics. The generic Lua and Rust rules still apply to
+everything this page does not name.
+
+The rules bind every repo's `.dev` commands, not only dev's own. The rules for
+Rust code that embeds Luau through `mlua` are in the mlua section of the
+shared Rust style guide, which every Rust project follows.
+
+## Dev commands
+
+### Output goes through dev_command
+
+A dev Lua command writes its standard output through `dev_command.say(msg)`,
+its standard error through `dev_command.note(msg)` and a usage line through
+`dev_command.usage_error`. It uses them in place of `print`, `io.write` and
+`io.stderr:write`. The output of a child process keeps its own path.
+
+Use the helpers:
+
+```lua
+dev_command.say("Dev sync pulled two changes.")
+dev_command.note("Dev sync has nothing to pull.")
+```
+
+Do not write to the streams directly:
+
+```lua
+print("Dev sync pulled two changes.")
+io.stderr:write("Dev sync has nothing to pull.\n")
+```
+
+### A command is a dev_command spec table
+
+A `.luau` command file declares the command as a spec table and writes no
+header comment. The table carries a one-line `summary` and a `group` heading.
+The file returns `dev_command({...})`, where
+`dev_command = require("@dev/command")` validates the table.
+
+`summary` is the line `dev help` shows and `group` is the heading it lists the
+command under. A command without a `group` lands in the project's group. The
+other fields, such as `flags`, `args`, `long` and `run`, are in
+`dev help commands`.
+
+Declare the command in the spec:
+
+```luau
+--!strict
+local dev_command = require("@dev/command")
+local types = require("@lib/myproj/types")
+
+return dev_command({
+    summary = "Show how the live settings differ from the repo",
+    group = "Set up a machine or project",
+    run = function(_opts: types.Opts, _args: types.Args, ctx: types.Ctx): number
+        return if ctx.root == "" then 1 else 0
+    end,
+})
+```
+
+Do not describe the command in a comment above the code. The spec holds the
+description, and `dev help` never reads a comment:
+
+```luau
+-- Show how the live settings differ from the repo.
+local dev_command = require("@dev/command")
+```
+
+### File names have no hyphen
+
+A `.dev` command or hidden helper file name has no hyphen (a hyphen
+reads as a subcommand). A helper uses an underscore after its leading double
+underscore. The file `.dev/__run-tests.sh` becomes `.dev/__run_tests.sh`.
+
+## Lua under .dev
+
+A class in a `.dev/lib` file is named after its file. The file
+`install_check.lua` exports `install_check.Target`.
+
+## CI
+
+CI only checks out the repo and runs `dev <verb>`. Build steps live in the
+project's own commands, never in the workflow. A suite triggers on
+`pull_request` for branches and on `push` for trunk and tags only, to run CI
+once per commit.
+
+A workflow that follows both rules:
+
+```yaml
+on:
+  pull_request:
+  push:
+    branches: [master]
+    tags: ["v*"]
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: dev lint
+```

@@ -55,6 +55,7 @@ Help pages
   boards                                   Read and update a project's board, with every dev board subcommand
   boxes                                    Dev boxes through ci box, and dev connect
   commands                                 How the files in .dev/commands/ become commands
+  conventions                              How dev commands, .dev Lua and CI are written
   fixture                                  What the fixture project is for and where to start
   flags                                    The global flags, help flags and how the launcher starts dev
   forge                                    How dev push and dev pull pick a remote and a command

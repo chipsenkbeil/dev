@@ -13,6 +13,10 @@ Every command that works in a repository supports jj when the repo uses it and
 git otherwise, a worktree included. That holds for a project command and for a
 built-in alike, and a new command ships with both.
 
+How a command writes its output and declares its spec is in
+`dev help conventions`, and it binds every repo's `.dev` commands. To look
+around:
+
 ```
 dev help -a
 dev help lint

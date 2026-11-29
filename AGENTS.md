@@ -1,0 +1,18 @@
+# dev
+
+`docs/conventions.md` is dev's ratified convention doc. Where it conflicts
+with a generic style guide on how dev commands, `.dev` Lua or CI are written,
+it wins.
+
+| For | Read |
+|---|---|
+| Rules for dev commands, `.dev` Lua and CI | `docs/conventions.md` |
+| How command files become commands, and the `dev_command` spec | `docs/commands.md` |
+| Checks, tests, releases and the lint-set template rule | `CONTRIBUTING.md` |
+| What dev is and where to start | `docs/overview.md` |
+| The board and its subcommands | `docs/boards.md` |
+| Running a command elsewhere | `docs/remote.md` |
+| Porting a bash command to Luau | `docs/porting.md` |
+
+Every `docs/*.md` page is also a help topic, so `dev help conventions` prints
+`docs/conventions.md`.

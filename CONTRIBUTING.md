@@ -5,6 +5,9 @@ commands in `.dev/commands/`, and they replace the built-in `lint`, `fmt` and
 `test` here. Another project gets the built-ins, which `docs/commands.md`
 describes under "The built-in project commands".
 
+The rules for how dev commands, `.dev` Lua and CI are written are in
+`docs/conventions.md`, and `AGENTS.md` lists the other docs by job.
+
 ## Tests and checks
 
 Luau tests are `tests/lua/*_test.luau`. The runner runs one file at a time:
