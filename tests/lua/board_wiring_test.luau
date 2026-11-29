@@ -273,6 +273,66 @@ testing.test("single_plan.refuses several rows and a row that is no ci job", fun
     testing.eq(check.single_plan({ "! dev --remote lint" }, { lint }), nil)
 end)
 
+testing.test("row_plan.picks one row of a card of several rows", function()
+    local lint = { "dev", "--remote", "lint" }
+    local test = { "dev", "--remote", "test", "--", "tests/a_test.lua" }
+    local commands = { "dev --remote lint", "dev --remote test -- tests/a_test.lua", "true" }
+    local argvs = { lint, test, { "true" } }
+    testing.eq(check.row_plan(commands, argvs, 2), {
+        rows = { { index = 2, job = "test", run = commands[2] } },
+        args = { "tests/a_test.lua" },
+    })
+    local plan, why = check.row_plan(commands, argvs, 3)
+    testing.eq(plan, nil)
+    testing.eq(why, check.Refusal.NOT_JOB)
+    plan, why = check.row_plan(commands, argvs, 4)
+    testing.eq(plan, nil)
+    testing.eq(why, check.Refusal.NO_ROW)
+    plan, why = check.row_plan({ "! dev --remote lint" }, { lint }, 1)
+    testing.eq(plan, nil)
+    testing.eq(why, check.Refusal.NEGATED)
+end)
+
+testing.test("timed_out_rows refuses a record made for other checks rows", function()
+    local state = { commit = string.rep("a", 40), change = "-" }
+    local made = { "dev --remote lint", "dev --remote test" }
+    local body = check.record(state, {
+        { run = made[1], run_id = "8cb600", result = "pass" },
+        { run = made[2], run_id = "8cb600", result = "timeout" },
+    }, check.Mode.RUN)
+    local rows, why = check.timed_out_rows({ { body = body } }, state.commit, made, 2)
+    testing.eq(why, nil)
+    testing.eq(rows[1].result, "pass")
+    testing.eq(rows[2], nil)
+    rows, why = check.timed_out_rows(
+        { { body = body } },
+        state.commit,
+        { "dev --remote lint", "true" },
+        2
+    )
+    testing.eq(rows, nil)
+    testing.eq(why, check.Refusal.OTHER_ROWS)
+    rows, why = check.timed_out_rows({ { body = body } }, state.commit, made, 1)
+    testing.eq(rows, nil)
+    testing.eq(why, check.Refusal.NOT_TIMEOUT)
+end)
+
+testing.test("check_options reads the row flag and needs a run with it", function()
+    local root = support.sandbox({}, {})
+    local opts = wiring.check_options(root, { run = "8cb600", row = "2" }, "abc")
+    testing.eq(opts.row, 2)
+    for _, given in ipairs({
+        { run = "8cb600", row = "0" },
+        { run = "8cb600", row = "x" },
+        { row = "2" },
+        { run = "8cb600", row = "2", expect_fail = true },
+    }) do
+        local refused, err = wiring.check_options(root, given, "abc")
+        testing.eq(refused, nil)
+        testing.eq(err.code, 2)
+    end
+end)
+
 testing.test("a land with a claim left elsewhere sends no release", function()
     backend_at(board_home())
     local stub = claim_stub()

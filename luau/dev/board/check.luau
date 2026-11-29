@@ -140,6 +140,17 @@ M.Result = {
 ---@enum dev.board.check.Mode
 M.Mode = { RUN = "run", EXPECT_FAIL = "expect-fail", PARTIAL = "partial" }
 
+---Why a row cannot be recorded from a later ci run.
+---@enum dev.board.check.Refusal
+M.Refusal = {
+    NO_ROW = "no-row",
+    NEGATED = "negated",
+    NOT_JOB = "not-job",
+    NO_RECORD = "no-record",
+    OTHER_ROWS = "other-rows",
+    NOT_TIMEOUT = "not-timeout",
+}
+
 ---@class dev.board.check.State
 ---@field commit string the full commit id the result belongs to
 ---@field change string the change id in a jj project, `-` in a git one
@@ -1114,14 +1125,78 @@ end
 ---@param argvs string[][] the rows' words, without a leading `! `
 ---@return dev.board.check.Plan? plan nil unless the card has one plain `dev --remote JOB` row
 function M.single_plan(commands, argvs)
-    if #argvs ~= 1 or commands[1]:match(NEGATED) then
+    if #argvs ~= 1 then
         return nil
     end
-    local job, words = M.job_row(argvs[1])
+    return (M.row_plan(commands, argvs, 1))
+end
+
+---Choose one row of a card as a plan, to record a run that already started.
+---@param commands the card's checks rows as it holds them
+---@param argvs the rows' words, without a leading `! `
+---@param row the place of the row, counted from 1
+---@return plan nil unless the row is a plain `dev --remote JOB` row
+---@return reason one of `Refusal` when the row cannot be recorded from a run
+function M.row_plan(commands: { string }, argvs: { { string } }, row: number): (any?, string?)
+    if not argvs[row] then
+        return nil, M.Refusal.NO_ROW
+    end
+    if commands[row]:match(NEGATED) then
+        return nil, M.Refusal.NEGATED
+    end
+    local job, words = M.job_row(argvs[row])
     if not job then
-        return nil
+        return nil, M.Refusal.NOT_JOB
     end
-    return { rows = { { index = 1, job = job, run = commands[1] } }, args = words }
+    return { rows = { { index = row, job = job, run = commands[row] } }, args = words }
+end
+
+---Read the newest record at a commit and check that one of its rows timed out.
+---
+---The record must hold every row of the card's checks as they are now.
+---@param comments the card's comments, oldest first
+---@param commit the full commit id the rows ran on
+---@param commands the card's checks rows in order
+---@param row the place of the row a later run is to replace
+---@return rows the record's rows by place, with the place `row` left empty
+---@return reason one of `Refusal` when no row can be replaced
+function M.timed_out_rows(
+    comments: { { body: string } },
+    commit: string,
+    commands: { string },
+    row: number
+): (any?, string?)
+    for i = #comments, 1, -1 do
+        local record = M.parse(comments[i].body)
+        if
+            record
+            and record.commit == commit
+            and (record.mode == M.Mode.RUN or record.mode == M.Mode.PARTIAL)
+        then
+            if #record.rows ~= #commands or record.sum ~= M.fingerprint(commands) then
+                return nil, M.Refusal.OTHER_ROWS
+            end
+            if record.rows[row].result ~= M.Result.TIMEOUT then
+                return nil, M.Refusal.NOT_TIMEOUT
+            end
+            local rows = {}
+            for place, one in ipairs(record.rows) do
+                if place ~= row then
+                    rows[place] = {
+                        run = commands[place],
+                        run_id = one.run_id,
+                        result = one.result,
+                        code = if one.result == M.Result.PASS then 0 else 1,
+                        tail = "",
+                        reason = one.reason,
+                        ran = one.ran,
+                    }
+                end
+            end
+            return rows
+        end
+    end
+    return nil, M.Refusal.NO_RECORD
 end
 
 ---Read how each job of a ci run ended.

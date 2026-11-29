@@ -24,6 +24,7 @@ local usage = guards.usage
 local failure = guards.failure
 local TIMEOUT_FLAG = "--timeout"
 local RUN_FLAG = "--run"
+local ROW_FLAG = "--row"
 local MIN_RUN_COMMIT = 7
 local REQUIRE_CHANGE_RUN = "board.land.require_change_run"
 local REQUIRE_RECHECK = "board.land.require_recheck"
@@ -58,6 +59,19 @@ local function check_options(root, given, card)
             return nil, usage("The " .. RUN_FLAG .. " flag needs a ci run id.")
         end
     end
+    if given.row ~= nil then
+        local value = given.row:match("^%d+$")
+        opts.row = value and tonumber(value)
+        if not opts.row or opts.row < 1 then
+            return nil, usage("The " .. ROW_FLAG .. " flag needs a row number from 1.")
+        end
+        if not opts.run then
+            return nil, usage("The " .. ROW_FLAG .. " flag needs " .. RUN_FLAG .. ".")
+        end
+        if opts.expect_fail then
+            return nil, usage("The " .. ROW_FLAG .. " flag does not take --expect-fail.")
+        end
+    end
     if not card then
         return nil, usage("Needs a card.")
     end
@@ -85,12 +99,14 @@ end
 ---@field expect_fail boolean whether every row should fail
 ---@field seconds integer the longest each row may run
 ---@field run string? the ci run to record the rows from instead of starting one
+---@field row integer? the place of the timed-out row that `run` replaces in the earlier record
 ---@field card string the card word
 
 ---@class dev.board.wiring.check_options.Given
 ---@field expect_fail boolean? whether `--expect-fail` was given
 ---@field timeout string? the `--timeout` value
 ---@field run string? the `--run` value
+---@field row string? the `--row` value
 
 ---Renew the caller's claim on a card, and say so when it could not be.
 ---@param backend dev.board.Backend the board backend
@@ -392,6 +408,22 @@ local function settle_guests(settle)
     return nil
 end
 
+---Say why a row cannot be recorded from a later ci run.
+---@param refusal one of `check.Refusal`
+---@param row the place of the row
+---@return sentence the reason
+local function row_refusal(refusal: string, row: number): string
+    local reasons = {
+        [check.Refusal.NO_ROW] = `The card has no row {row}.`,
+        [check.Refusal.NEGATED] = `Row {row} is a negated row, which starts no ci job.`,
+        [check.Refusal.NOT_JOB] = `Row {row} is not a plain \`dev --remote JOB\` row.`,
+        [check.Refusal.NO_RECORD] = "No earlier check record exists at this commit.",
+        [check.Refusal.OTHER_ROWS] = "The newest record at this commit holds other checks rows than the card has now.",
+        [check.Refusal.NOT_TIMEOUT] = `Row {row} did not time out in the newest record at this commit.`,
+    }
+    return reasons[refusal]
+end
+
 ---Run the card's rows and record the result.
 ---
 ---Each row that passes is saved in a partial record, and a rerun at the same commit skips those
@@ -469,7 +501,35 @@ local function check_rows(opts)
         plan = nil
     end
     if flags.run then
-        plan = plan or check.single_plan(commands, argvs)
+        if flags.row then
+            local planned_row, refusal = check.row_plan(commands, argvs, flags.row)
+            plan = planned_row
+            local earlier
+            if plan then
+                earlier, refusal = check.timed_out_rows(
+                    backend:comments(card.id) or {},
+                    before.commit,
+                    commands,
+                    flags.row
+                )
+            end
+            if not earlier then
+                return failure(
+                    string.format(
+                        "Row %d of card %s cannot be recorded from ci run %s. %s Nothing was recorded.",
+                        flags.row,
+                        short,
+                        flags.run,
+                        row_refusal(refusal, flags.row)
+                    )
+                )
+            end
+            for place, row in pairs(earlier) do
+                rows[place] = row
+            end
+        else
+            plan = plan or check.single_plan(commands, argvs)
+        end
         if not plan then
             return failure(
                 string.format(
@@ -610,7 +670,7 @@ local function check_rows(opts)
                 )
             )
         end
-        if not flags.expect_fail and i < #argvs then
+        if not flags.expect_fail and not flags.row and i < #argvs then
             posted = post_partial(opts, rows, commands, posted)
         end
     end
@@ -661,14 +721,22 @@ local function check_rows(opts)
     end
     local lines = check_lines(rows)
     local told = {}
-    for _, row in ipairs(rows) do
-        if row.result == check.Result.TIMEOUT and row.run_id ~= "-" and not told[row.run_id] then
+    for i, row in ipairs(rows) do
+        local asked = not flags.row or i == flags.row
+        if
+            asked
+            and row.result == check.Result.TIMEOUT
+            and row.run_id ~= "-"
+            and not told[row.run_id]
+        then
             told[row.run_id] = true
+            local whole = not flags.row and (#argvs == 1 or shared[i])
             lines[#lines + 1] = string.format(
-                "The wait ended while ci run %s was still going. Record it when it ends with `dev board check %s --run %s`.",
+                "The wait ended while ci run %s was still going. Record it when it ends with `dev board check %s --run %s%s`.",
                 row.run_id,
                 short,
-                row.run_id
+                row.run_id,
+                if whole then "" else ` --row {i}`
             )
         end
     end

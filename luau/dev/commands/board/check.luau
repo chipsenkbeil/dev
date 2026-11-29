@@ -8,6 +8,7 @@ return dev_command({
         { name = "expect-fail", kind = "boolean", help = "Expect the checks to fail" },
         { name = "timeout", kind = "string", help = "Seconds to wait for each row" },
         { name = "run", kind = "string", help = "A ci run id to record" },
+        { name = "row", kind = "string", help = "The timed-out row that --run replaces" },
     },
     args = {
         { name = "card", help = "The card", complete = "board-card" },

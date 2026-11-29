@@ -1636,6 +1636,7 @@ end
 ---@field rows string[]? the card's checks, a lint row and a test row when nil
 ---@field timeout string? the `--timeout` seconds
 ---@field attach string? the run id passed to `--run`
+---@field row string? the place passed to `--row`
 ---@field expect_fail boolean? whether the check passes `--expect-fail`
 ---@field source string? the commit the fake run reports, the working copy's commit when nil
 ---@field watch string? the shell the fake `ci ps --watch` runs
@@ -1695,6 +1696,10 @@ local function group_check(opts)
         if run.attach then
             args[#args + 1] = "--run"
             args[#args + 1] = run.attach
+        end
+        if run.row then
+            args[#args + 1] = "--row"
+            args[#args + 1] = run.row
         end
         if run.expect_fail then
             args[#args + 1] = "--expect-fail"
@@ -2199,6 +2204,64 @@ testing.test("check --run records a one-row card from a run that has ended", fun
     testing.eq(code, 0, out)
     testing.ok(log:find("watch 8cb600 --watch", 1, true), log)
     testing.eq(check.parse(body).rows, { { result = "pass", run_id = "8cb600" } })
+end)
+
+local TIMED_OUT = 'echo "run 8cb600"; sleep 30'
+
+testing.test("check --run --row replaces only the timed-out row of the earlier record", function()
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        run = TIMED_OUT,
+        timeout = "2",
+        again = { jobs = PASSED, attach = "8cb600", row = "2" },
+    })
+    testing.ok(out:find("recorded on", 1, true), out)
+    testing.ok(log:find("watch 8cb600 --watch", 1, true), log)
+    testing.eq(code, 1, out)
+    local rows = check.parse(body).rows
+    testing.eq(#rows, 2)
+    testing.eq(rows[1].result, "timeout")
+    testing.eq(rows[2], { result = "pass", run_id = "8cb600" })
+end)
+
+testing.test("a --row run that times out again names --row in its hint", function()
+    local out, code = group_check({
+        jobs = PASSED,
+        run = TIMED_OUT,
+        timeout = "2",
+        again = { jobs = PASSED, attach = "8cb600", row = "2", watch = "sleep 30", timeout = "2" },
+    })
+    testing.eq(code, 1, out)
+    testing.ok(out:find("`dev board check %x+ %-%-run 8cb600 %-%-row 2`"), out)
+end)
+
+testing.test("check --run --row refuses with no earlier record and records nothing", function()
+    local out, code, body = group_check({ jobs = PASSED, attach = "8cb600", row = "2" })
+    testing.eq(code, 1, out)
+    testing.eq(body, nil)
+    testing.ok(out:find("No earlier check record exists at this commit.", 1, true), out)
+end)
+
+testing.test("check --run --row refuses a row that did not time out", function()
+    local out, code, body = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        again = { jobs = PASSED, attach = "8cb600", row = "2" },
+    })
+    testing.eq(code, 1, out)
+    testing.ok(out:find("Row 2 did not time out in the newest record at this commit", 1, true), out)
+    testing.ok(body:find("2 pass 8cb600", 1, true), body)
+end)
+
+testing.test("check --run --row refuses a row past the end", function()
+    local out, code = group_check({
+        jobs = PASSED,
+        run = TIMED_OUT,
+        timeout = "2",
+        again = { jobs = PASSED, attach = "8cb600", row = "3" },
+    })
+    testing.eq(code, 1, out)
+    testing.ok(out:find("The card has no row 3.", 1, true), out)
 end)
 
 testing.test("plan shares one run only among rows that cover the whole pipeline", function()

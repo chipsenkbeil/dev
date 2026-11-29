@@ -2986,7 +2986,7 @@ command and prints `set checks <id prefix>, N rows`, or `1 row` for one.
 
 ### check
 
-`dev board check CARD [--expect-fail] [--timeout SECONDS] [--run ID]`
+`dev board check CARD [--expect-fail] [--timeout SECONDS] [--run ID [--row N]]`
 runs every checks row of the card and records the result as one comment
 on the card. A rerun at the same commit skips every row an earlier run
 recorded as passed, whatever its place, and a partial record holds every row up
@@ -3110,6 +3110,15 @@ Rows that share one ci run:
   as `mode=expect-fail`, and every row counts, with no trunk-proof baseline.
   The flag refuses, with nothing recorded, a run whose commit differs from
   the working copy's commit.
+- `--run ID --row N` takes a card of any row count, for a row that timed out
+  while its ci run went on. It reads the newest record at the checked commit
+  and refuses, with nothing recorded, when none exists, when it holds other
+  checks rows than the card has now, or when its row N did not end as
+  `timeout`. Row N must be a plain `dev --remote` row of one job. The check
+  waits on the run as `--run` does, replaces row N with that job's result, and
+  records the other rows as the earlier record held them. `--row` does not
+  take `--expect-fail`. When a wait ends on a row of a card whose rows do not
+  share one run, the output names the command with `--row N`.
 
 The result belongs to one commit:
 
