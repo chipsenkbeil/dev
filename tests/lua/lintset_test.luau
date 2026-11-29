@@ -987,3 +987,53 @@ testing.test("analyze_findings resolves a relative finding path against the root
         "a.luau(3,1): TypeError: Real finding",
     })
 end)
+
+testing.test("a strict consumer calls every Lint method through the dev declarations", function()
+    -- Skip when luau-analyze is not installed
+    if not dev_os.which("luau-analyze") then
+        print("skip - luau-analyze is not installed")
+        return
+    end
+
+    -- Write the dev declarations into a temp project
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }'))
+    assert(require("@dev/luautypes").write(`{root}/.dev/types`))
+
+    -- Write a strict consumer that calls every method
+    local consumer = table.concat({
+        "--!strict",
+        'local lintset = require("@dev/lintset")',
+        'local lint: lintset.Lint = lintset.new({ root = ".", verbose = 0 })',
+        'lint:step("one")',
+        'local plain: { string } = lint:files({ "*.lua" })',
+        'local opened: { string } = lint:files({ "*.lua" }, { hidden = true })',
+        'local unset: { string } = lint:files({ "*.lua" }, {})',
+        'lint:check("two", { "true" })',
+        'local found: boolean = lint:have("tool", "install tool")',
+        'lint:missing("tool", "install tool", "three")',
+        'lint:fail("four", "broke")',
+        'lint:luau_analyze({ "a.luau" })',
+        "local dev_files: { string } = lint:dev_lua()",
+        "local all_files: { string } = lint:all_lua()",
+        'local hits: { lintset.Hit } = lint:grep("x", { "a.lua" })',
+        'lint:comment_spacing("a.lua", "--")',
+        'lint:comment_runs("a.lua", "--")',
+        'lint:comment_width("a.lua")',
+        'lint:stanza_headers("a.lua")',
+        "lint:standalone()",
+        "local code: number = lint:finish()",
+        "return { plain, opened, unset, found, dev_files, all_files, hits, code }",
+        "",
+    }, "\n")
+    assert(fs.write(`{root}/consumer.luau`, consumer))
+
+    -- Analyze it and expect no finding
+    local out, code = dev_os.capture(
+        { "luau-analyze", "consumer.luau" },
+        { cwd = root, stderr = "stdout" }
+    )
+    local findings = lintset.analyze_findings(out, root, "./.dev/types")
+    testing.eq({ code, findings }, { 0, {} })
+    fs.remove(root, { recursive = true })
+end)

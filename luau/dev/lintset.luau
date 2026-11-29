@@ -16,11 +16,44 @@ type LintFields = {
     failed: { string },
 }
 
-local Lint = {}
-Lint.__index = Lint
+type LintMethods = {
+    ---print the name of the check that starts
+    step: (self: Lint, name: string) -> (),
+    ---record a failure found by an inline check
+    fail: (self: Lint, name: string, message: string) -> (),
+    ---run a command in the project root and record a failure without stopping
+    check: (self: Lint, name: string, argv: { string }) -> (),
+    ---skip a check whose tool is missing, or fail it under CI
+    missing: (self: Lint, binary: string, install: string, name: string) -> (),
+    ---say whether a tool exists, and report it as missing when it does not
+    have: (self: Lint, binary: string, install: string, name: string?) -> boolean,
+    ---list the project files that match the globs
+    files: (self: Lint, globs: { string }, opts: { hidden: boolean? }?) -> { string },
+    ---type-check the `.luau` files with luau-analyze
+    luau_analyze: (self: Lint, files: { string }) -> (),
+    ---list the Lua files under `.dev` and `.ci`
+    dev_lua: (self: Lint) -> { string },
+    ---list every Lua file the lint and fmt commands check
+    all_lua: (self: Lint) -> { string },
+    ---search files with ripgrep
+    grep: (self: Lint, pattern: string, files: { string }) -> { Hit },
+    ---fail on each full-line comment that directly follows code
+    comment_spacing: (self: Lint, file: string, marker: Marker) -> (),
+    ---fail on each long run of consecutive full-line comments
+    comment_runs: (self: Lint, file: string, marker: Marker) -> (),
+    ---fail on each full-line comment wider than the limit
+    comment_width: (self: Lint, file: string) -> (),
+    ---fail on each stanza with no intent comment first
+    stanza_headers: (self: Lint, file: string) -> (),
+    ---fail on shell outside `.dev/standalone` and on bad headers
+    standalone: (self: Lint) -> (),
+    ---give the exit code, 0 when every check passed
+    finish: (self: Lint) -> number,
+}
 
--- The empty table stands in for the fields that new fills in
-export type Lint = typeof(setmetatable({} :: LintFields, Lint))
+export type Lint = LintFields & LintMethods
+
+local LintImpl = {}
 
 export type Ctx = {
     ---the project root, an absolute path
@@ -548,12 +581,13 @@ end
 ---@param ctx the command's context
 ---@return the run, whose `finish` gives the exit code
 function M.new(ctx: Ctx): Lint
+    -- The checker cannot see the methods that LintImpl adds to the fields
     return setmetatable({
         root = ctx.root,
         verbose = ctx.verbose,
         skip_hidden = false,
         failed = {},
-    }, Lint)
+    }, LintImpl) :: any
 end
 
 ---Rewrite a file with its `//` one-liner periods dropped.
@@ -575,7 +609,7 @@ end
 
 ---Print the name of the check that starts.
 ---@param name the check's name
-function Lint:step(name: string)
+function LintImpl.step(self: Lint, name: string)
     dev_command.say(`> {name}`)
 end
 
@@ -594,7 +628,7 @@ end
 ---Record a failure found by an inline check.
 ---@param name the check's name
 ---@param message what is wrong, written to standard error
-function Lint:fail(name: string, message: string)
+function LintImpl.fail(self: Lint, name: string, message: string)
     dev_command.note(message)
     record(self.failed, name)
 end
@@ -602,7 +636,7 @@ end
 ---Run a command in the project root and record a failure without stopping.
 ---@param name the check's name
 ---@param argv the command and its arguments
-function Lint:check(name: string, argv: { string })
+function LintImpl.check(self: Lint, name: string, argv: { string })
     if self.verbose >= 1 then
         dev_command.say(`> {name}: {table.concat(argv, " ")}`)
     else
@@ -617,7 +651,7 @@ end
 ---@param binary the missing tool
 ---@param install how to install it
 ---@param name the check it would have run
-function Lint:missing(binary: string, install: string, name: string)
+function LintImpl.missing(self: Lint, binary: string, install: string, name: string)
     local ci = dev_os.getenv("CI")
     local strict = ci ~= nil and ci ~= ""
     local outcome = if strict then "cannot run. CI never skips a check." else "is skipped."
@@ -633,7 +667,7 @@ end
 ---@param binary the tool
 ---@param install how to install it
 ---@param name the check it serves, the binary when nil
-function Lint:have(binary: string, install: string, name: string?): boolean
+function LintImpl.have(self: Lint, binary: string, install: string, name: string?): boolean
     if dev_os.which(binary) then
         return true
     end
@@ -781,7 +815,7 @@ end
 ---@param globs file name globs such as `*.rs`
 ---@param opts `hidden` lists hidden paths even when `skip_hidden` is set
 ---@return paths relative to the root
-function Lint:files(globs: { string }, opts: { hidden: boolean? }?): { string }
+function LintImpl.files(self: Lint, globs: { string }, opts: { hidden: boolean? }?): { string }
     local query: Query = {
         globs = globs,
         ignored = ignore_globs(self.root),
@@ -874,7 +908,7 @@ end
 ---the project's `.luaurc` sets the `dev` alias, the dev declarations are written into its folder
 ---first, so luau-analyze reads them for `@dev/NAME`.
 ---@param files paths of `.lua` and `.luau` files
-function Lint:luau_analyze(files: { string })
+function LintImpl.luau_analyze(self: Lint, files: { string })
     local _, luau = M.split_lua(files)
     if #luau == 0 or not self:have("luau-analyze", "brew install luau") then
         return
@@ -904,7 +938,7 @@ end
 ---The list holds them whether or not hidden paths are skipped, and `.dev/lint-ignore` still leaves
 ---paths out.
 ---@return paths relative to the root
-function Lint:dev_lua(): { string }
+function LintImpl.dev_lua(self: Lint): { string }
     local files: { string } = {}
     local listed: { string } = self:files({ "*.lua", "*.luau" }, { hidden = true })
     for _, file in ipairs(listed) do
@@ -918,7 +952,7 @@ end
 ---List every Lua file the lint and fmt commands check: the visible Lua, then the `.dev`
 ---and `.ci` Lua.
 ---@return paths relative to the root
-function Lint:all_lua(): { string }
+function LintImpl.all_lua(self: Lint): { string }
     local files: { string } = self:files({ "*.lua", "*.luau" })
     local dev_files: { string } = self:dev_lua()
     for _, file in ipairs(dev_files) do
@@ -940,7 +974,7 @@ export type Hit = {
 ---@param pattern the regular expression
 ---@param files paths relative to the root
 ---@return the matches, in ripgrep's order
-function Lint:grep(pattern: string, files: { string }): { Hit }
+function LintImpl.grep(self: Lint, pattern: string, files: { string }): { Hit }
     if #files == 0 then
         return {}
     end
@@ -981,7 +1015,7 @@ end
 ---Fail on each full-line comment that directly follows code.
 ---@param file the path relative to the root
 ---@param marker the comment marker
-function Lint:comment_spacing(file: string, marker: Marker)
+function LintImpl.comment_spacing(self: Lint, file: string, marker: Marker)
     local text = read_or_fail(self, CHECK_SPACING, file)
     if not text then
         return
@@ -997,7 +1031,7 @@ end
 ---Fail on each run of seven or more consecutive full-line comments and warn from three.
 ---@param file the path relative to the root
 ---@param marker the comment marker
-function Lint:comment_runs(file: string, marker: Marker)
+function LintImpl.comment_runs(self: Lint, file: string, marker: Marker)
     local text = read_or_fail(self, CHECK_RUNS, file)
     if not text then
         return
@@ -1015,7 +1049,7 @@ end
 
 ---Fail on each full-line comment wider than 100 columns, except a `---@` annotation.
 ---@param file the path relative to the root
-function Lint:comment_width(file: string)
+function LintImpl.comment_width(self: Lint, file: string)
     local text = read_or_fail(self, CHECK_WIDTH, file)
     if not text then
         return
@@ -1030,7 +1064,7 @@ end
 
 ---Fail on each stanza with no `--` comment first, in a function of three or more stanzas.
 ---@param file the path relative to the root
-function Lint:stanza_headers(file: string)
+function LintImpl.stanza_headers(self: Lint, file: string)
     local text = read_or_fail(self, CHECK_STANZAS, file)
     if not text then
         return
@@ -1041,7 +1075,7 @@ function Lint:stanza_headers(file: string)
 end
 
 ---Fail on non-helper shell outside .dev/standalone and on bad standalone headers.
-function Lint:standalone()
+function LintImpl.standalone(self: Lint)
     self:step("standalone shell")
     for _, line in ipairs(standalone.problems(self.root)) do
         self:fail("standalone shell", line)
@@ -1049,12 +1083,16 @@ function Lint:standalone()
 end
 
 ---Give the exit code: 0 when every check passed, else 1 after naming the failed checks.
-function Lint:finish(): number
+function LintImpl.finish(self: Lint): number
     if #self.failed == 0 then
         return 0
     end
     dev_command.note(`These checks failed: {table.concat(self.failed, ", ")}.`)
     return 1
 end
+
+-- Typing the table as LintMethods fails the analysis when a method drifts from its signature
+local methods: LintMethods = LintImpl
+LintImpl.__index = methods
 
 return M
