@@ -3340,7 +3340,7 @@ when it first takes the card (the reviewer role cannot add a task seat). A
 renewal and the landing turn add none. A card whose seats were never created,
 or whose create was refused, lacks the seat, and `review` then tries to add it
 and names the missing seat and the take in its warning when Pomb refuses.
-`clean` and `minor` send `approved`, `needs-work` sends `changes_needed`, and
+`clean` sends `approved`, `minor` and `needs-work` send `changes_needed`, and
 the revision is the full commit id. Pomb refuses a seat to the card's live owner
 (`owner_seat`, which compares credentials and never names) and to a second
 holder (`seat_held`), so a reviewer on the runner's token is refused while the
@@ -3354,21 +3354,21 @@ second recheck of the same kind, which Pomb refuses with `seat_held` (that
 kind's recheck seat is taken), prints no warning and ends its output with `The
 recheck-code seat is already held, so only the card records this review.`, which
 names the seat of the kind. The first recheck's seat verdict stands. Land
-reads the review comments, and a recheck comment can meet a seat. A clean or
-minor recheck of kind `code` or `style` recorded at the landing commit meets
-that kind's seat for land, even when the seat still holds an approval of an
-earlier commit. A recheck carries over a trunk-only rebase like a seat does:
-one recorded at an earlier commit whose patch is identical to the landing
-commit's counts the same, and the newest recheck of a kind
-across those commits decides. A needs-work recheck, a recheck of the other
-kind, a recheck at a commit with a different patch and a seat that asks for
-changes at the landing commit do not meet it. The local board has no seats and
-keeps only the comment. A `recheck-code` or `recheck-style` seat that answered
-an earlier commit is met the same way, by a clean or minor recheck of its own
-kind at the landing commit or an identical earlier one. A card made from a
-board whose default seats still hold the single `recheck` seat keeps that seat,
-and land meets it when the newest recheck of every kind is clean or minor. An
-existing board gets the per-kind seats when `dev board init --admin` runs.
+reads the review comments, and a recheck comment can meet a seat. A clean
+recheck of kind `code` or `style` recorded at the landing commit meets that
+kind's seat for land, even when the seat still holds an approval of an earlier
+commit. A recheck carries over a trunk-only rebase like a seat does: one
+recorded at an earlier commit whose patch is identical to the landing commit's
+counts the same, and the newest recheck of a kind across those commits decides.
+A minor or needs-work recheck, a recheck of the other kind, a recheck at a
+commit with a different patch and a seat that asks for changes at the landing
+commit do not meet it. The local board has no seats and keeps only the comment.
+A `recheck-code` or `recheck-style` seat that answered an earlier commit is met
+the same way, by a clean recheck of its own kind at the landing commit or an
+identical earlier one. A card made from a board whose default seats still hold
+the single `recheck` seat keeps that seat, and land meets it when the newest
+recheck of every kind is clean. An existing board gets the per-kind seats when
+`dev board init --admin` runs.
 
 The comment stays for landing to read. It is one `status` comment on the
 card that begins with a reserved first line and has no other:
@@ -3409,10 +3409,12 @@ Who may record:
   own name, as an outcome tick does. With neither set, NAME is taken as given.
 - An unclaimed card takes any NAME that rule allows.
 - The reviewer records its own review with its final verdict: `clean` for
-  CLEAN, `minor` for MINOR ISSUES and `needs-work` for NEEDS WORK. It is the
-  recorder the board allowance for `review` covers.
-- After a needs-work record the reviewer notes the findings and leaves the card
-  where it is.
+  CLEAN, `minor` for MINOR ISSUES and `needs-work` for NEEDS WORK. A `minor`
+  record sets the seat to `changes_needed` like `needs-work`, and land needs
+  the newest review and recheck of each kind at the landing commit to be
+  `clean`. It is the recorder the board allowance for `review` covers.
+- After a needs-work or minor record the reviewer notes the findings and
+  leaves the card where it is.
 
 The result:
 
@@ -3574,10 +3576,10 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   `recheck` of that kind (`--of code` or `--of style`) recorded at the landing
   commit.
 - No `code`, `style` or `recheck` review at the landing commit (or at an
-  earlier commit of the change with the same empty interdiff) has `needs-work`
-  as its latest verdict. The refusal names the kind and the reviewer, and a
-  later `clean` or `minor` review of that kind at the commit lifts it. A record
-  with no verdict never refuses.
+  earlier commit of the change with the same empty interdiff) has `minor` or
+  `needs-work` as its latest verdict. The refusal names the kind, the reviewer
+  and the verdict, and a later `clean` review of that kind at the commit lifts
+  it. A record with no verdict never refuses.
 - When `[board.pomb] reviewer_token` is set on the landing machine, land
   refuses the newest review of each kind, a recheck counted by its `--of` kind,
   when that newest review is recorded on the credential that wrote the claim
@@ -3593,7 +3595,7 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   the seats with the seat read, and a seat that asks for changes, has not
   answered or approved another commit refuses and is named. A seat of the code
   or style kind that approved or asked for changes at an earlier commit is met
-  by a clean or minor recheck of that kind recorded at the landing commit (see
+  by a clean recheck of that kind recorded at the landing commit (see
   `review`). A seat that asks for changes at the landing commit or at the
   carried commit still refuses. A seat nobody took and that never answered is
   skipped, and so is a card with no seats, which a backend without the seat
@@ -3817,7 +3819,7 @@ The settings:
   default, and then only a failed run refuses, and a commit with no run passes
   without a line.
 - `require_recheck = true` under `[board.land]` makes `land` refuse until a
-  clean or minor recheck of the code kind and of the style kind is recorded at
+  clean recheck of the code kind and of the style kind is recorded at
   the landing commit, or at an earlier commit whose interdiff with it is empty.
   Each refusal line names the recheck command, `dev board review --kind
   recheck --of KIND --rev @`. It is off by default, and then a recheck is asked

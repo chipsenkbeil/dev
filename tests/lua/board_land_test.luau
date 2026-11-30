@@ -283,10 +283,13 @@ end)
 testing.test("review.parse reads what review.record wrote and nothing else", function()
     -- Write a review with a verdict and parse it back
     local text = review.record("style", "rev1", { commit = COMMIT, change = "chg" }, "minor")
-    testing.eq(
-        review.parse(text),
-        { kind = "style", by = "rev1", commit = COMMIT, change = "chg", verdict = "minor" }
-    )
+    testing.eq(review.parse(text), {
+        kind = "style",
+        by = "rev1",
+        commit = COMMIT,
+        change = "chg",
+        verdict = review.Verdict.MINOR,
+    })
 
     -- Read a review that carries no verdict
     testing.eq(
@@ -336,35 +339,55 @@ local function judged(kind, commit, opts)
     }
 end
 
-testing.test("refused_reviews names the reviewer whose latest verdict is needs-work", function()
-    -- Refuse nothing for a clean, minor or verdictless review
-    local clean = judged("code", COMMIT, { by = "r1", verdict = "clean" })
-    testing.eq(land.refused_reviews({ clean }, STATE), {})
-    local minor = judged("style", COMMIT, { by = "r2", verdict = "minor" })
-    testing.eq(land.refused_reviews({ minor }, STATE), {})
-    testing.eq(land.refused_reviews({ reviewed("code", COMMIT) }, STATE), {})
+testing.test(
+    "refused_reviews names the reviewer whose latest verdict is minor or needs-work",
+    function()
+        -- Refuse nothing for a clean or verdictless review
+        local clean = judged("code", COMMIT, { by = "r1", verdict = "clean" })
+        testing.eq(land.refused_reviews({ clean }, STATE), {})
+        testing.eq(land.refused_reviews({ reviewed("code", COMMIT) }, STATE), {})
 
-    -- Name the reviewer of a style review that needs work
-    local style_needs = judged("style", COMMIT, { by = "r2", verdict = "needs-work" })
-    local refused = land.refused_reviews({ style_needs }, STATE)
-    testing.eq(#refused, 1)
-    testing.ok(refused[1]:find("style review by r2", 1, true), refused[1])
-    testing.ok(refused[1]:find("needs-work", 1, true), refused[1])
+        -- Name the kind and the verdict of a minor review
+        local minor = judged("style", COMMIT, { by = "r2", verdict = review.Verdict.MINOR })
+        local minor_refused = land.refused_reviews({ minor }, STATE)
+        testing.eq(#minor_refused, 1)
+        testing.ok(minor_refused[1]:find("style review by r2", 1, true), minor_refused[1])
+        testing.ok(minor_refused[1]:find("says minor", 1, true), minor_refused[1])
 
-    -- Name the reviewer of a recheck that needs work
-    local recheck = judged("recheck", COMMIT, { by = "r3", verdict = "needs-work", of = "code" })
-    refused = land.refused_reviews({ recheck }, STATE)
-    testing.ok(refused[1]:find("recheck review by r3", 1, true), refused[1])
+        -- Name the kind a minor recheck covers, and accept a clean recheck after it
+        local minor_recheck =
+            judged("recheck", COMMIT, { by = "r5", verdict = review.Verdict.MINOR, of = "style" })
+        local recheck_refused = land.refused_reviews({ minor_recheck }, STATE)
+        testing.eq(#recheck_refused, 1)
+        testing.ok(recheck_refused[1]:find("recheck review of style by r5", 1, true))
+        testing.ok(recheck_refused[1]:find("says minor", 1, true), recheck_refused[1])
+        local lifted =
+            judged("recheck", COMMIT, { by = "r5", verdict = review.Verdict.CLEAN, of = "style" })
+        testing.eq(land.refused_reviews({ minor_recheck, lifted }, STATE), {})
 
-    -- Let a later clean review lift an earlier refusal
-    local code_needs = judged("code", COMMIT, { by = "r1", verdict = "needs-work" })
-    local code_clean = judged("code", COMMIT, { by = "r4", verdict = "clean" })
-    testing.eq(land.refused_reviews({ code_needs, code_clean }, STATE), {})
+        -- Name the reviewer of a style review that needs work
+        local style_needs = judged("style", COMMIT, { by = "r2", verdict = "needs-work" })
+        local refused = land.refused_reviews({ style_needs }, STATE)
+        testing.eq(#refused, 1)
+        testing.ok(refused[1]:find("style review by r2", 1, true), refused[1])
+        testing.ok(refused[1]:find("needs-work", 1, true), refused[1])
 
-    -- Ignore a refusal recorded at another commit
-    local other = judged("code", OTHER, { by = "r1", verdict = "needs-work" })
-    testing.eq(land.refused_reviews({ other }, STATE), {})
-end)
+        -- Name the reviewer of a recheck that needs work
+        local recheck =
+            judged("recheck", COMMIT, { by = "r3", verdict = "needs-work", of = "code" })
+        refused = land.refused_reviews({ recheck }, STATE)
+        testing.ok(refused[1]:find("recheck review of code by r3", 1, true), refused[1])
+
+        -- Let a later clean review lift an earlier refusal
+        local code_needs = judged("code", COMMIT, { by = "r1", verdict = "needs-work" })
+        local code_clean = judged("code", COMMIT, { by = "r4", verdict = "clean" })
+        testing.eq(land.refused_reviews({ code_needs, code_clean }, STATE), {})
+
+        -- Ignore a refusal recorded at another commit
+        local other = judged("code", OTHER, { by = "r1", verdict = "needs-work" })
+        testing.eq(land.refused_reviews({ other }, STATE), {})
+    end
+)
 
 testing.test("a review of an earlier commit needs a recheck at the landing commit", function()
     -- Want a recheck for reviews of an earlier commit
@@ -398,10 +421,11 @@ testing.test("missing_reviews counts a recheck only for the kind it names", func
 
     -- Refuse on a recheck of one kind that needs work
     local lifted = { judged("recheck", COMMIT, { by = "r", verdict = "needs-work", of = "style" }) }
-    lifted[#lifted + 1] = judged("recheck", COMMIT, { by = "r", verdict = "clean", of = "code" })
+    lifted[#lifted + 1] =
+        judged("recheck", COMMIT, { by = "r", verdict = review.Verdict.CLEAN, of = "code" })
     local refused = land.refused_reviews(lifted, STATE)
     testing.eq(#refused, 1)
-    testing.ok(refused[1]:find("recheck review by r", 1, true), refused[1])
+    testing.ok(refused[1]:find("recheck review of style by r", 1, true), refused[1])
 end)
 
 local function on_credential(who, comment)
@@ -592,7 +616,7 @@ local function seat_opts(carried, comments)
     return { carried = carried, comments = comments or {} }
 end
 
-testing.test("land.refuses.a.seat.still.waiting", function()
+testing.test("a seat that is still waiting refuses land", function()
     local problems = land.seats_problem({ seat("code", nil, nil, "r") }, COMMIT, seat_opts())
     testing.eq(problems, { "The reviewer seat code has not answered." })
     local style = with_seats({ seat("style", nil, nil, "r") })
@@ -624,7 +648,7 @@ testing.test("a.reasked.seat.has.not.answered", function()
     )
 end)
 
-testing.test("land.refuses.a.seat.that.asks.for.changes", function()
+testing.test("a seat that asks for changes refuses land", function()
     local problems = land.seats_problem(
         { seat("code", review.SeatVerdict.CHANGES_NEEDED, COMMIT) },
         COMMIT,
@@ -697,39 +721,47 @@ local function rechecked_as(of, commit, verdict)
     }
 end
 
-testing.test(
-    "required_rechecks wants a clean or minor recheck of each kind at the commit",
-    function()
-        -- Name both kinds and the command when no recheck exists
-        local none =
-            land.required_rechecks({ reviewed("code", COMMIT), reviewed("style", COMMIT) }, STATE)
-        testing.eq(#none, 2)
-        testing.ok(none[1]:find("--kind recheck --of code --rev @", 1, true), none[1])
-        testing.ok(none[2]:find("--kind recheck --of style --rev @", 1, true), none[2])
+testing.test("required_rechecks wants a clean recheck of each kind at the commit", function()
+    -- Name both kinds and the command when no recheck exists
+    local none =
+        land.required_rechecks({ reviewed("code", COMMIT), reviewed("style", COMMIT) }, STATE)
+    testing.eq(#none, 2)
+    testing.ok(none[1]:find("--kind recheck --of code --rev @", 1, true), none[1])
+    testing.ok(none[2]:find("--kind recheck --of style --rev @", 1, true), none[2])
 
-        -- Want nothing once each kind has a clean or minor recheck here
-        testing.eq(
-            land.required_rechecks({
-                rechecked_as("code", COMMIT, "clean"),
-                rechecked_as("style", COMMIT, "minor"),
-            }, STATE),
-            {}
-        )
+    -- Want nothing once each kind has a clean recheck here
+    testing.eq(
+        land.required_rechecks({
+            rechecked_as("code", COMMIT, review.Verdict.CLEAN),
+            rechecked_as("style", COMMIT, review.Verdict.CLEAN),
+        }, STATE),
+        {}
+    )
 
-        -- Name the kind whose recheck needs work
-        local partial = land.required_rechecks({
-            rechecked_as("code", COMMIT, "clean"),
-            rechecked_as("style", COMMIT, "needs-work"),
-        }, STATE)
-        testing.eq(#partial, 1)
-        testing.ok(partial[1]:find("--of style", 1, true), partial[1])
+    -- Name the kind whose newest recheck is minor, and let a later clean one lift it
+    local minor = {
+        rechecked_as("code", COMMIT, review.Verdict.CLEAN),
+        rechecked_as("style", COMMIT, review.Verdict.MINOR),
+    }
+    local minor_missing = land.required_rechecks(minor, STATE)
+    testing.eq(#minor_missing, 1)
+    testing.ok(minor_missing[1]:find("--of style", 1, true), minor_missing[1])
+    minor[#minor + 1] = rechecked_as("style", COMMIT, review.Verdict.CLEAN)
+    testing.eq(land.required_rechecks(minor, STATE), {})
 
-        -- Ignore a recheck at another commit when no root can prove the patch matches
-        testing.eq(#land.required_rechecks({ rechecked_as("code", OTHER, "clean") }, STATE), 2)
-    end
-)
+    -- Name the kind whose recheck needs work
+    local partial = land.required_rechecks({
+        rechecked_as("code", COMMIT, review.Verdict.CLEAN),
+        rechecked_as("style", COMMIT, "needs-work"),
+    }, STATE)
+    testing.eq(#partial, 1)
+    testing.ok(partial[1]:find("--of style", 1, true), partial[1])
 
-testing.test("land.accepts.a.seat.a.recheck.covers", function()
+    -- Ignore a recheck at another commit when no root can prove the patch matches
+    testing.eq(#land.required_rechecks({ rechecked_as("code", OTHER, "clean") }, STATE), 2)
+end)
+
+testing.test("a recheck of each kind covers the seats that answered an older commit", function()
     -- Seat reviewers that answered at an older commit
     local seats = {
         seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER),
@@ -739,7 +771,7 @@ testing.test("land.accepts.a.seat.a.recheck.covers", function()
     -- Recheck both kinds at the landing commit
     local comments = {
         rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
-        rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.MINOR),
+        rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.CLEAN),
     }
 
     -- Find the rechecks cover both seats
@@ -848,9 +880,15 @@ testing.test("a clean recheck of a kind meets that kind's stale recheck seat", f
     local clean = { rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN) }
     local minor = { rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.MINOR) }
 
-    -- Accept a clean or minor recheck of the kind at the landing commit
+    -- Accept a clean recheck of the kind at the landing commit and refuse a minor one
     testing.eq(land.seats_problem({ stale }, COMMIT, seat_opts(nil, clean)), {})
-    testing.eq(land.seats_problem({ stale }, COMMIT, seat_opts(nil, minor)), {})
+    local minor_problems = land.seats_problem({ stale }, COMMIT, seat_opts(nil, minor))
+    testing.eq(#minor_problems, 1)
+    testing.ok(minor_problems[1]:find("seat recheck-code", 1, true), minor_problems[1])
+
+    -- Let a later clean recheck of the kind lift the minor one
+    local lifted = { minor[1], clean[1] }
+    testing.eq(land.seats_problem({ stale }, COMMIT, seat_opts(nil, lifted)), {})
     testing.eq(land.seats_problem({ changes }, COMMIT, seat_opts(nil, clean)), {})
 
     -- Meet each kind's seat from its own recheck
@@ -888,13 +926,20 @@ testing.test("a legacy recheck seat is met by clean rechecks of every kind", fun
     local legacy = { seat(review.Kind.RECHECK, review.SeatVerdict.APPROVED, OTHER) }
     local both = {
         rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
-        rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.MINOR),
+        rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.CLEAN),
     }
 
-    -- Land on a clean or minor recheck of each kind
+    -- Land on a clean recheck of each kind
     testing.eq(land.seats_problem(legacy, COMMIT, seat_opts(nil, both)), {})
 
-    -- Refuse a needs-work recheck, a missing kind and no recheck
+    -- Refuse a minor recheck, a needs-work recheck, a missing kind and no recheck
+    local minor = {
+        rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
+        rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.MINOR),
+    }
+    local legacy_minor = land.seats_problem(legacy, COMMIT, seat_opts(nil, minor))
+    testing.eq(#legacy_minor, 1)
+    testing.ok(legacy_minor[1]:find("seat recheck", 1, true), legacy_minor[1])
     local refused = {
         rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
         rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.NEEDS_WORK),
@@ -2279,7 +2324,7 @@ if has_jj then
     )
 
     testing.test(
-        "land verdict refuses needs-work, names the reviewer, and accepts minor",
+        "land verdict refuses needs-work and minor, names the reviewer, and accepts clean",
         function()
             -- Verify a card and a way to record reviews on it
             local project = jj_project()
@@ -2292,8 +2337,12 @@ if has_jj then
             judge("picky", "needs-work")
             refused(project, id, { "code review by picky", "needs-work" })
 
-            -- Land once a later review says minor
+            -- Refuse a later review that says minor, naming the verdict
             judge("kind", "minor")
+            refused(project, id, { "code review by kind", "says minor" })
+
+            -- Land once a later review says clean
+            judge("fine", "clean")
             local out, code = dev(project, { "board", "land", id })
             testing.eq(code, 0, out)
             testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
@@ -2301,7 +2350,7 @@ if has_jj then
     )
 
     testing.test(
-        "land refuses a needs-work style review and a needs-work recheck of either kind",
+        "land refuses a needs-work or minor style review and recheck of either kind",
         function()
             local cases = {
                 { kind = "style", by = "style-picky", label = "style review" },
@@ -2309,26 +2358,28 @@ if has_jj then
                     kind = "recheck",
                     of = "code",
                     by = "code-recheck-picky",
-                    label = "recheck review",
+                    label = "recheck review of code",
                 },
                 {
                     kind = "recheck",
                     of = "style",
                     by = "style-recheck-picky",
-                    label = "recheck review",
+                    label = "recheck review of style",
                 },
             }
-            for _, case in ipairs(cases) do
-                local project = jj_project()
-                local id = verified_card(project)
-                must(
-                    record_review(
-                        project,
-                        id,
-                        { kind = case.kind, of = case.of, by = case.by, verdict = "needs-work" }
+            for _, verdict in ipairs({ review.Verdict.NEEDS_WORK, review.Verdict.MINOR }) do
+                for _, case in ipairs(cases) do
+                    local project = jj_project()
+                    local id = verified_card(project)
+                    must(
+                        record_review(
+                            project,
+                            id,
+                            { kind = case.kind, of = case.of, by = case.by, verdict = verdict }
+                        )
                     )
-                )
-                refused(project, id, { case.label .. " by " .. case.by, "needs-work" })
+                    refused(project, id, { case.label .. " by " .. case.by, "says " .. verdict })
+                end
             end
         end
     )

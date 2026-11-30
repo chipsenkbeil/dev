@@ -59,7 +59,7 @@ M.SeatVerdict = { APPROVED = "approved", CHANGES_NEEDED = "changes_needed" }
 ---The seat verdict each review verdict records.
 M.SEAT_VERDICTS = {
     [M.Verdict.CLEAN] = M.SeatVerdict.APPROVED,
-    [M.Verdict.MINOR] = M.SeatVerdict.APPROVED,
+    [M.Verdict.MINOR] = M.SeatVerdict.CHANGES_NEEDED,
     [M.Verdict.NEEDS_WORK] = M.SeatVerdict.CHANGES_NEEDED,
 }
 

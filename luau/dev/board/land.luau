@@ -319,7 +319,7 @@ local function slot_key(kind, of)
     return kind .. "/" .. (of or "")
 end
 
----List the reviews at a commit whose latest verdict of their kind is needs-work.
+---List the reviews at a commit whose latest verdict of their kind is minor or needs-work.
 ---@param comments {body: string}[] the card's comments, oldest first
 ---@param state check.State the commit that would land
 ---@param root string? the project root, which lets a review of an identical earlier patch count
@@ -340,12 +340,20 @@ function M.refused_reviews(comments, state, root)
     end
     for _, slot in ipairs(slots) do
         local record = latest[slot]
-        if record and record.verdict == review.Verdict.NEEDS_WORK then
+        if
+            record
+            and (
+                record.verdict == review.Verdict.NEEDS_WORK
+                or record.verdict == review.Verdict.MINOR
+            )
+        then
             refused[#refused + 1] = string.format(
-                "The %s review by %s at commit %s says needs-work. Fix it and record a new review.",
+                "The %s review%s by %s at commit %s says %s. Fix it and record a clean review.",
                 record.kind,
+                record.of and " of " .. record.of or "",
                 record.by,
-                M.short(state.commit)
+                M.short(state.commit),
+                record.verdict
             )
         end
     end
@@ -408,7 +416,7 @@ export type Seat = {
     holder: string?,
 }
 
----List the kinds whose newest recheck at a commit, or an identical earlier one, is clean or minor.
+---List the kinds whose newest recheck at a commit, or an identical earlier one, is clean.
 ---@param comments the card's comments, oldest first
 ---@param same whether a commit holds the same patch as the one that would land
 ---@return table<string, boolean> met the kinds a recheck at the commit covers
@@ -428,14 +436,14 @@ local function rechecked_kinds(comments: { { body: string } }, same: (commit: st
     end
     local met = {}
     for kind, record in pairs(newest) do
-        if record.verdict == review.Verdict.CLEAN or record.verdict == review.Verdict.MINOR then
+        if record.verdict == review.Verdict.CLEAN then
             met[kind] = true
         end
     end
     return met
 end
 
----List the review kinds that lack a clean or minor recheck at the commit or an identical earlier
+---List the review kinds that lack a clean recheck at the commit or an identical earlier
 ---one.
 ---
 ---A kind whose recheck command an earlier problem line already names adds no line.
@@ -443,7 +451,7 @@ end
 ---@param state the commit that would land
 ---@param root the project root, which lets an identical earlier patch count
 ---@param reported the problem lines already found
----@return one line per kind with no clean or minor recheck
+---@return one line per kind with no clean recheck
 function M.required_rechecks(
     comments: { { body: string } },
     state: { commit: string, change: string },
@@ -460,7 +468,7 @@ function M.required_rechecks(
         end
         if not met[kind] and not named then
             missing[#missing + 1] =
-                `The project requires a clean or minor recheck of every review kind before land, and the {kind} one is absent at commit {M.short(
+                `The project requires a clean recheck of every review kind before land, and the {kind} one is absent or not clean at commit {M.short(
                     state.commit
                 )}. Record it with \`{command}\`.`
         end
@@ -482,11 +490,11 @@ export type SeatsProblemOpts = {
 ---A seat that answered an earlier commit whose interdiff against the commit is empty (read only
 ---when `root` is given) is as current as one that answered the commit. A seat of the code or
 ---style kind that approved or asked for changes at any other earlier commit counts as met when
----a clean or minor recheck of its kind is recorded at the commit or at an earlier commit with the
+---a clean recheck of its kind is recorded at the commit or at an earlier commit with the
 ---same patch. A seat that asks for changes at the commit or at the carried one still refuses.
 ---A recheck seat of a kind, named `recheck-` and the kind, is met by a recheck of that kind in the
 ---same way. A seat named `recheck`, which a board made before the per-kind seats still copies onto
----each card, is met when the newest recheck of every kind is clean or minor.
+---each card, is met when the newest recheck of every kind is clean.
 ---@param seats Seat[] the card's seats
 ---@param commit string the full commit id that would land
 ---@param opts SeatsProblemOpts the carried commit, the card's comments and the project root

@@ -799,16 +799,20 @@ local function review_as(backend, kind, verdict, by)
     )
 end
 
-testing.test("a clean or minor review sets the seat approved with the revision", function()
+testing.test("a clean review sets the seat approved and a minor one changes needed", function()
     local root, _, head = git_root()
-    for _, verdict in ipairs({ "clean", "minor" }) do
+    local seat_for = {
+        [review.Verdict.CLEAN] = review.SeatVerdict.APPROVED,
+        [review.Verdict.MINOR] = review.SeatVerdict.CHANGES_NEEDED,
+    }
+    for _, verdict in ipairs({ review.Verdict.CLEAN, review.Verdict.MINOR }) do
         local backend = seat_backend(root)
         local result = review_as(backend, "style", verdict)
         testing.eq(result.code, nil, result.message)
         testing.eq(#backend.seats, 1)
         testing.eq(backend.seats[1].seat, "style")
         testing.eq(backend.seats[1].name, "r")
-        testing.eq(backend.seats[1].verdict, "approved")
+        testing.eq(backend.seats[1].verdict, seat_for[verdict])
         testing.eq(backend.seats[1].revision, head)
     end
 end)
