@@ -87,7 +87,7 @@ A class in a `.dev/lib` file is named after its file. The file
 
 ## CI
 
-CI only checks out the repo and runs `dev <verb>`. Build steps live in the
+CI only checks out the repo and runs `dev <command>`. Build steps live in the
 project's own commands, never in the workflow. A suite triggers on
 `pull_request` for branches and on `push` for trunk and tags only, to run CI
 once per commit.

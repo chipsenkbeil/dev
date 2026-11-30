@@ -9,7 +9,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 if ! command -v bats >/dev/null 2>&1; then
-    printf 'skip - the test verb needs bats\n'
+    printf 'skip - the test command needs bats\n'
     exit 3
 fi
 
@@ -100,7 +100,7 @@ assert_line "a dash flag is refused with the unknown flag message" "$out" "dev t
 out="$(cd "$TMP" && "$DEV" test -- -x 2>&1)"
 rc=$?
 assert_eq "a dash flag after the double dash is refused with exit 2" "$rc" "2"
-assert_line "a dash flag after the double dash is refused by the verb" "$out" "dev test: There is no suite at -x."
+assert_line "a dash flag after the double dash is refused by the command" "$out" "dev test: There is no suite at -x."
 
 printf 'exit 0\n' >"$TMP/tests/a/sp ace_test.sh"
 out="$(cd "$TMP" && "$DEV" test "tests/a/sp ace_test.sh" 2>&1)"
@@ -188,4 +188,4 @@ if [ "$fails" -gt 0 ]; then
     printf '\n%d failure(s)\n' "$fails"
     exit 1
 fi
-printf '\nall test verb tests passed\n'
+printf '\nall test command tests passed\n'

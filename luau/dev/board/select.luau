@@ -30,7 +30,7 @@ local function module_name(path)
     return (tail:gsub("/init$", ""):gsub("/", "."))
 end
 
-local function is_verb(path)
+local function is_command(path)
     return path:match("%.lua$") ~= nil
         and path:sub(1, #TESTS_PREFIX) ~= TESTS_PREFIX
         and module_name(path) == nil
@@ -118,7 +118,7 @@ function M.pick(sources, touched)
     for _, path in ipairs(changed) do
         local closure = closure_of(names[path], users, prefix_users)
         for member in pairs(closure) do
-            if sources[member] and is_verb(member) then
+            if sources[member] and is_command(member) then
                 return nil
             end
         end

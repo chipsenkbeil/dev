@@ -101,15 +101,15 @@ ln -s "$outside/dir" "$proj/.dev/commands/linked"
 printf '#!/bin/sh\n' >"$proj/.dev/commands/n/sub.sh"
 chmod +x "$proj/.dev/commands/n/sub.sh"
 
-for verb in push lint fetch init foo test tools "tools frobnicate" help -h --help "" __commands __subs __flags "__subs n" "help n"; do
+for cmd in push lint fetch init foo test tools "tools frobnicate" help -h --help "" __commands __subs __flags "__subs n" "help n"; do
     # shellcheck disable=SC2086
-    out="$(dev "$proj/a" $verb 2>&1)"
+    out="$(dev "$proj/a" $cmd 2>&1)"
     status=$?
-    assert_eq "root dev '$verb' exits 2" "$status" "2"
-    assert_contains "root dev '$verb' says what root may run" "$out" "$ROOT_REFUSAL"
-    assert_not_contains "root dev '$verb' prints no outside file" "$out" "SECRET-MARKER"
-    assert_not_contains "root dev '$verb' runs no project script" "$out" "foo ran"
-    assert_eq "root dev '$verb' runs no jj or git" "$(cat "$VCSLOG")" ""
+    assert_eq "root dev '$cmd' exits 2" "$status" "2"
+    assert_contains "root dev '$cmd' says what root may run" "$out" "$ROOT_REFUSAL"
+    assert_not_contains "root dev '$cmd' prints no outside file" "$out" "SECRET-MARKER"
+    assert_not_contains "root dev '$cmd' runs no project script" "$out" "foo ran"
+    assert_eq "root dev '$cmd' runs no jj or git" "$(cat "$VCSLOG")" ""
 done
 
 if [ "$REAL_ROOT" = 1 ]; then

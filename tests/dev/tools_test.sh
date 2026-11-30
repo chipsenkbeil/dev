@@ -305,12 +305,12 @@ assert_not_contains "the root refusal runs nothing" "$out" "extra ran"
 printf '#!/bin/sh\necho flat ran\n' >"$proj/.dev/commands/verify-prod.sh"
 chmod +x "$proj/.dev/commands/verify-prod.sh"
 if [ "$REAL_ROOT" = 0 ]; then
-    assert_eq "a flat project verb runs as a user" "$(cd "$proj" && FAKE_UID=1000 PATH="$STUBS:$PATH" "${DEVRUN[@]}" verify-prod)" "flat ran"
+    assert_eq "a flat project command runs as a user" "$(cd "$proj" && FAKE_UID=1000 PATH="$STUBS:$PATH" "${DEVRUN[@]}" verify-prod)" "flat ran"
 else
     skip_user
 fi
 out="$(cd "$proj" && FAKE_UID=0 PATH="$STUBS:$PATH" "${DEVRUN[@]}" verify-prod 2>&1)"
-assert_eq "dev refuses a flat project verb as root" "$?" "2"
+assert_eq "dev refuses a flat project command as root" "$?" "2"
 assert_contains "the flat refusal says what root may run" "$out" "$ROOT_REFUSAL"
 out="$(FAKE_UID=0 tools "$proj" check 2>&1)"
 assert_not_contains "the built-in tools check ignores .dev/commands/tools.sh" "$out" "FLAT OVERRIDE"

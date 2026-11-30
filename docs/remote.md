@@ -42,7 +42,7 @@ These runs show the shapes:
 
 ```
 dev --remote test
-dev --remote test -- tests/dev/testverb_test.sh
+dev --remote test -- tests/dev/testcmd_test.sh
 dev --remote --detach lint
 ```
 
@@ -151,10 +151,11 @@ Local is automatic only for `CI=true`, the box marker, `--local`,
 
 ### sudo on a remote host
 
-A remote verb that calls sudo passes `sudo -n`, on every call: the deploy
+A remote command that calls sudo passes `sudo -n`, on every call: the deploy
 record, the nixos-rebuild commands, reboot and rollback, and the read-only ci
-verbs alike. With no cached credential, `sudo -n` fails at once with sudo's
-error, so a missing password never hangs a verb on a prompt nobody can answer.
+commands alike. With no cached credential, `sudo -n` fails at once with
+sudo's error, so a missing password never hangs a command on a prompt nobody
+can answer.
 An ssh call that runs no sudo takes no `-n`.
 
 ### Inside a job or a box

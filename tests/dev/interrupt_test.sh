@@ -9,7 +9,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 if ! command -v bats >/dev/null 2>&1; then
-    printf 'skip - the test verb needs bats\n'
+    printf 'skip - the test command needs bats\n'
     exit 3
 fi
 

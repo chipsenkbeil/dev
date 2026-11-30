@@ -6517,7 +6517,7 @@ testing.test("--as in any position leaves the text and the reason alone", functi
     card.claimant = "project-run/a"
     local backend = fake({ card })
 
-    -- Tick with the flag ahead of the verb
+    -- Tick with the flag ahead of the command
     local result =
         cmd_board.run("outcome", { "cccccccc", "--as", "project-run/b", "--tick", "2" }, backend)
     testing.eq(result.output, "outcome cccccccc 2 ticked by project-run/b")

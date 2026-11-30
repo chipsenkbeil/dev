@@ -46,8 +46,8 @@ local function cleanup(...)
     end
 end
 
-local function branch(root, verb, ...)
-    return support.dev(root, { "branch", verb, ... }, { env = IDENT })
+local function branch(root, sub, ...)
+    return support.dev(root, { "branch", sub, ... }, { env = IDENT })
 end
 
 local function refs(remote, prefix)

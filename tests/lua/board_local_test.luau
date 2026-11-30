@@ -6583,7 +6583,7 @@ testing.test("attach, attachments and detach refuse plainly on a local board", f
     local file = support.tempdir() .. "/shot.png"
     assert(fs.write(file, "x"))
 
-    -- Refuse each attachment verb
+    -- Refuse each attachment subcommand
     for _, args in ipairs({
         { "board", "attach", a, file },
         { "board", "attachments", a },

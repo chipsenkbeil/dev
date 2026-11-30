@@ -202,9 +202,9 @@ end
 
 ---Find the command of a dev row after dev's flags.
 ---@param words string[] the row's words, dev first
----@return integer? verb_at the index of the command, nil when a double dash or the row's end comes first
+---@return integer? command_at the index of the command, nil when a double dash or the row's end comes first
 ---@return boolean remote true when `--remote` came before the command
-local function dev_verb(words)
+local function find_command(words)
     local remote = false
     local i = 2
     while words[i] and words[i] ~= DOUBLE_DASH do
@@ -229,13 +229,13 @@ local function bare_name(row)
     if words[1] ~= DEV_COMMAND then
         return nil
     end
-    local verb_at, remote = dev_verb(words)
-    local name = verb_at and words[verb_at]
+    local command_at, remote = find_command(words)
+    local name = command_at and words[command_at]
     if not (name == "test" or name == "lint") then
         return nil
     end
     local extra
-    local k = verb_at + 1
+    local k = command_at + 1
     while k <= #words and words[k] ~= "--" do
         local word = words[k]
         if word == "--remote" then
@@ -324,12 +324,12 @@ local function test_paths(words)
     if words[1] ~= DEV_COMMAND then
         return paths
     end
-    local verb_at = dev_verb(words)
-    if not verb_at or words[verb_at] ~= STANDARD_TEST then
+    local command_at = find_command(words)
+    if not command_at or words[command_at] ~= STANDARD_TEST then
         return paths
     end
     local dashed = false
-    for k = verb_at + 1, #words do
+    for k = command_at + 1, #words do
         if dashed then
             if words[k]:find("/", 1, true) then
                 paths[#paths + 1] = words[k]

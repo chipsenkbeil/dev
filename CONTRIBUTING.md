@@ -131,7 +131,7 @@ A suite that needs longer declares its own limit in a comment among its first
 20 lines, written `# dev-test-timeout: 7200` in a shell or bats file and
 `-- dev-test-timeout: 7200` in a Luau file. A limit is a whole number of 1 or
 more. `tests/lua/board_land_test.luau` declares 7200, and
-`tests/dev/testverb_test.sh` pins the stop and the override.
+`tests/dev/testcmd_test.sh` pins the stop and the override.
 
 These suites run one at a time beside the pool:
 
@@ -165,7 +165,7 @@ origin, starts the workflow on that branch with `gh workflow run`, waits up to
 `--timeout` seconds (default 3600), then prints each job's result and the last
 `--lines` lines of every job that did not pass. It works for jj and git, and
 exits 1 when any job did not pass, a job marked `continue-on-error` included.
-With jj the verb pushes through a bookmark of the same name and deletes that
+With jj the command pushes through a bookmark of the same name and deletes that
 bookmark and the branch when the run ends, so jj never abandons the pushed
 change when the branch vanishes. `--keep` leaves them, and a timeout leaves
 them too.
@@ -212,16 +212,16 @@ run counts from it.
    CI_DEFAULT_TARGET=TARGET ci run .ci/verify.lua --local --arch ARCH -- vX.Y.Z
    ```
 
-   The verb downloads `SHA256SUMS` and the asset for its machine. It exits 1
+   The command downloads `SHA256SUMS` and the asset for its machine. It exits 1
    when the asset does not match its line, then runs the binary with
    `--version`, which must print `dev vX.Y.Z`, and with `help`.
    `DEV_RELEASE_URL` replaces the folder it downloads from.
 
    The job also passes `--upgrade-from v0.1.13`, the first release with
-   `dev upgrade`. The verb downloads that release into a temp folder, runs its
-   `upgrade`, and checks that `--version` then prints `dev vX.Y.Z`.
+   `dev upgrade`. The command downloads that release into a temp folder, runs
+   its `upgrade`, and checks that `--version` then prints `dev vX.Y.Z`.
    `upgrade` installs the latest release, so run the job for the latest tag.
-   The verb skips the step, and says so, when the tag is v0.1.13 or older or
+   The command skips the step, and says so, when the tag is v0.1.13 or older or
    a pre-release.
 
 `dev release build`, `test`, `publish` and `verify` hold the logic, so the
