@@ -7,6 +7,7 @@ local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local pomb = require("@dev/board/pomb")
+local review = require("@dev/board/review")
 local support = require("./support")
 
 local has_jj = dev_os.which("jj") ~= nil
@@ -917,26 +918,41 @@ local function recheck_of(backend, of)
     }, backend)
 end
 
-testing.test("a refused recheck with the seat held prints no warning", function()
-    -- Fake a backend that refuses the seat as held
+testing.test("a code and a style recheck each take their own seat", function()
     local root = git_root()
-    local backend = seat_backend(root, "pomb answered 409: the seat is taken (seat_held)")
+    local backend = seat_backend(root)
 
-    -- Recheck style against it
-    local result = recheck_of(backend, "style")
+    testing.eq(recheck_of(backend, "code").code, nil)
+    testing.eq(recheck_of(backend, "style").code, nil)
 
-    -- Print no warning and say only the card records the review
-    testing.eq(result.code, nil, result.message)
-    testing.eq(result.warnings, nil)
-    testing.ok(
-        result.output:find(
-            "The recheck seat is already held, so only the card records this review.",
-            1,
-            true
-        ),
-        result.output
-    )
-    testing.eq(#backend.notes, 1)
+    testing.eq(#backend.seats, 2)
+    testing.eq(backend.seats[1].seat, review.seat(review.Kind.RECHECK, review.Kind.CODE))
+    testing.eq(backend.seats[2].seat, review.seat(review.Kind.RECHECK, review.Kind.STYLE))
+end)
+
+testing.test("a refused recheck with the seat held prints no warning", function()
+    for _, of in ipairs(review.OF_KINDS) do
+        -- Fake a backend that refuses the seat as held
+        local root = git_root()
+        local backend = seat_backend(root, "pomb answered 409: the seat is taken (seat_held)")
+
+        -- Recheck the kind against it
+        local result = recheck_of(backend, of)
+
+        -- Print no warning and name the seat of that kind
+        testing.eq(result.code, nil, result.message)
+        testing.eq(result.warnings, nil)
+        local seat = review.seat(review.Kind.RECHECK, of)
+        testing.ok(
+            result.output:find(
+                "The " .. seat .. " seat is already held, so only the card records this review.",
+                1,
+                true
+            ),
+            result.output
+        )
+        testing.eq(#backend.notes, 1)
+    end
 end)
 
 testing.test("a code review refused with the seat held warns", function()
@@ -1528,7 +1544,7 @@ testing.test("seat reset refuses a seat name outside the pattern with a usage er
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "bad seat" })
 
     testing.eq(code, 2, out)
-    testing.ok(out:find("SEAT is a seat name such as code, style or recheck", 1, true), out)
+    testing.ok(out:find("SEAT is a seat name such as code, style or recheck-code", 1, true), out)
 end)
 
 testing.test("seat reset refuses a local board", function()

@@ -567,6 +567,9 @@ testing.test("land skips the credential check when no reviewer token is set", fu
     end)
 end)
 
+local RECHECK_CODE = review.seat(review.Kind.RECHECK, review.Kind.CODE)
+local RECHECK_STYLE = review.seat(review.Kind.RECHECK, review.Kind.STYLE)
+
 local function seat(name, verdict, revision, holder)
     return {
         name = name,
@@ -654,7 +657,8 @@ testing.test("land.lands.when.every.seat.approved.the.revision", function()
     local seats = {
         seat("code", review.SeatVerdict.APPROVED, COMMIT),
         seat("style", review.SeatVerdict.APPROVED, OTHER),
-        seat("recheck"),
+        seat(RECHECK_CODE),
+        seat(RECHECK_STYLE),
     }
 
     -- Find no problem when the land module reads the seats
@@ -817,7 +821,8 @@ testing.test("land.lands.on.a.recheck.of.a.stale.seat", function()
     local seats = {
         seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER),
         seat(review.Kind.STYLE, review.SeatVerdict.APPROVED, OTHER),
-        seat(review.Kind.RECHECK),
+        seat(RECHECK_CODE),
+        seat(RECHECK_STYLE),
     }
 
     -- Recheck both kinds clean at the landing commit
@@ -836,29 +841,67 @@ testing.test("land.lands.on.a.recheck.of.a.stale.seat", function()
     testing.eq(#wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts()), 2)
 end)
 
-testing.test("a clean recheck at the landing commit meets a stale recheck seat", function()
-    -- Seat stale recheck reviewers and the rechecks that may meet them
-    local stale = seat(review.Kind.RECHECK, review.SeatVerdict.APPROVED, OTHER)
-    local changes = seat(review.Kind.RECHECK, review.SeatVerdict.CHANGES_NEEDED, OTHER)
+testing.test("a clean recheck of a kind meets that kind's stale recheck seat", function()
+    -- Seat stale recheck reviewers of each kind and the rechecks that may meet them
+    local stale = seat(RECHECK_CODE, review.SeatVerdict.APPROVED, OTHER)
+    local changes = seat(RECHECK_CODE, review.SeatVerdict.CHANGES_NEEDED, OTHER)
     local clean = { rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN) }
-    local minor = { rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.MINOR) }
+    local minor = { rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.MINOR) }
 
-    -- Accept a clean or minor recheck at the landing commit
+    -- Accept a clean or minor recheck of the kind at the landing commit
     testing.eq(land.seats_problem({ stale }, COMMIT, seat_opts(nil, clean)), {})
     testing.eq(land.seats_problem({ stale }, COMMIT, seat_opts(nil, minor)), {})
     testing.eq(land.seats_problem({ changes }, COMMIT, seat_opts(nil, clean)), {})
 
-    -- Refuse a recheck that needs work and a missing recheck
-    local refused = {
+    -- Meet each kind's seat from its own recheck
+    local both = {
+        rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
+        rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.CLEAN),
+    }
+    local seats = { stale, seat(RECHECK_STYLE, review.SeatVerdict.APPROVED, OTHER) }
+    testing.eq(land.seats_problem(seats, COMMIT, seat_opts(nil, both)), {})
+
+    -- Keep a met code seat when the style recheck needs work
+    local style_refused = {
         rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
         rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.NEEDS_WORK),
     }
+    testing.eq(#land.seats_problem(seats, COMMIT, seat_opts(nil, style_refused)), 1)
+
+    -- Refuse a seat whose own kind has no recheck, or a recheck of the other kind only
+    local only_style = { rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.CLEAN) }
+    testing.eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, only_style)), 1)
+    testing.eq(#land.seats_problem(seats, COMMIT, seat_opts(nil, clean)), 1)
+
+    -- Refuse a recheck that needs work and a missing recheck
+    local refused = { rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.NEEDS_WORK) }
     testing.eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, refused)), 1)
     testing.eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, {})), 1)
 
     -- Refuse a recheck made at the older commit
     local older = { rechecked_as(review.Kind.CODE, OTHER, review.Verdict.CLEAN) }
     testing.eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, older)), 1)
+end)
+
+testing.test("a legacy recheck seat is met by clean rechecks of every kind", function()
+    -- Seat the single recheck seat a board made before the per-kind seats copies
+    local legacy = { seat(review.Kind.RECHECK, review.SeatVerdict.APPROVED, OTHER) }
+    local both = {
+        rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
+        rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.MINOR),
+    }
+
+    -- Land on a clean or minor recheck of each kind
+    testing.eq(land.seats_problem(legacy, COMMIT, seat_opts(nil, both)), {})
+
+    -- Refuse a needs-work recheck, a missing kind and no recheck
+    local refused = {
+        rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
+        rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.NEEDS_WORK),
+    }
+    testing.eq(#land.seats_problem(legacy, COMMIT, seat_opts(nil, refused)), 1)
+    testing.eq(#land.seats_problem(legacy, COMMIT, seat_opts(nil, { both[1] })), 1)
+    testing.eq(#land.seats_problem(legacy, COMMIT, seat_opts(nil, {})), 1)
 end)
 
 testing.test(
@@ -868,7 +911,7 @@ testing.test(
         local seats = {
             seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER),
             seat(review.Kind.STYLE, review.SeatVerdict.CHANGES_NEEDED, OTHER),
-            seat(review.Kind.RECHECK, review.SeatVerdict.APPROVED, OTHER),
+            seat(RECHECK_CODE, review.SeatVerdict.APPROVED, OTHER),
         }
 
         -- Accept clean rechecks of both kinds at the landing commit
@@ -888,7 +931,7 @@ testing.test(
         }
         testing.eq(
             #wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(nil, bad)),
-            2
+            1
         )
     end
 )
@@ -898,7 +941,7 @@ testing.test("a recheck reviewer recheck meets a seat the code reviewer held", f
     local seats = {
         seat(review.Kind.CODE, review.SeatVerdict.APPROVED, COMMIT),
         seat(review.Kind.STYLE, review.SeatVerdict.APPROVED, COMMIT),
-        seat(review.Kind.RECHECK, review.SeatVerdict.APPROVED, OTHER),
+        seat(RECHECK_CODE, review.SeatVerdict.APPROVED, OTHER),
     }
 
     -- Recheck the code kind clean at the landing commit
@@ -4435,7 +4478,8 @@ if has_jj then
         return {
             seat(review.Kind.CODE, review.SeatVerdict.APPROVED, commit),
             seat(review.Kind.STYLE, review.SeatVerdict.APPROVED, commit),
-            seat(review.Kind.RECHECK, review.SeatVerdict.APPROVED, commit),
+            seat(RECHECK_CODE, review.SeatVerdict.APPROVED, commit),
+            seat(RECHECK_STYLE, review.SeatVerdict.APPROVED, commit),
         }
     end
 
@@ -4458,7 +4502,8 @@ if has_jj then
         testing.eq(land.seats_problem(seats, landing, seat_opts()), {
             stale_line(review.Kind.CODE, answered, landing),
             stale_line(review.Kind.STYLE, answered, landing),
-            stale_line(review.Kind.RECHECK, answered, landing),
+            stale_line(RECHECK_CODE, answered, landing),
+            stale_line(RECHECK_STYLE, answered, landing),
         })
         local opts = { comments = {}, root = project.root }
         testing.eq(land.seats_problem(seats, landing, opts), {})
@@ -4478,7 +4523,8 @@ if has_jj then
         testing.eq(land.seats_problem(seats_at(answered), landing, opts), {
             stale_line(review.Kind.CODE, answered, landing),
             stale_line(review.Kind.STYLE, answered, landing),
-            stale_line(review.Kind.RECHECK, answered, landing),
+            stale_line(RECHECK_CODE, answered, landing),
+            stale_line(RECHECK_STYLE, answered, landing),
         })
     end)
 

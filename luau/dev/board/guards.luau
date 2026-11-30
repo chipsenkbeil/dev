@@ -1,9 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local board = require("@dev/board")
-local board_init = require("@dev/board/init")
 local check = require("@dev/board/check")
 local land = require("@dev/board/land")
+local review = require("@dev/board/review")
 local dev_command = require("@dev/command")
 local dev_os = require("@dev/os")
 local text = require("@dev/text")
@@ -516,13 +516,13 @@ local function is_lead(name, interactive)
     return role_of(name) == "lead"
 end
 
----Check whether a name has a reviewing role, which is a board seat name followed by `-reviewer`.
+---Check whether a name has a reviewing role, which is a review kind followed by `-reviewer`.
 ---@param name string the agent name
----@return boolean reviewer true for the reviewer of one of the board's seats
+---@return boolean reviewer true for the reviewer of one of the review kinds
 local function is_reviewer(name)
     local role = role_of(name)
-    for _, seat in ipairs(board_init.SEATS) do
-        if role == seat .. "-reviewer" then
+    for _, kind in ipairs(review.KINDS) do
+        if role == kind .. "-reviewer" then
             return true
         end
     end

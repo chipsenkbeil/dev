@@ -3,6 +3,7 @@
 local board = require("@dev/board")
 local dev_command = require("@dev/command")
 local dev_text = require("@dev/text")
+local review = require("@dev/board/review")
 
 ---The standard board: the nine columns, the size palette and names without
 ---size words, laid out one step at a time. Each step adds or fixes what is
@@ -30,7 +31,7 @@ local PALETTE: { Swatch } = {
 M.PALETTE = PALETTE
 
 ---The reviewer seats a board holds by default, which a new card copies.
-local SEATS: { string } = { "code", "style", "recheck" }
+local SEATS: { string } = review.SEATS
 M.SEATS = SEATS
 
 ---The labels a board highlights, with their colours.

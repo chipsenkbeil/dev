@@ -1074,7 +1074,8 @@ local function sandbox(opts)
         ["rolelist.json"] = opts.rolelist or "{}",
         ["seats.json"] = opts.seats
             or '{"seats":[{"name":"code","role":"reviewer"},{"name":"style","role":"reviewer"},'
-                .. '{"name":"recheck","role":"reviewer"}]}',
+                .. '{"name":"recheck-code","role":"reviewer"},'
+                .. '{"name":"recheck-style","role":"reviewer"}]}',
         ["export.json"] = EXPORT,
         ["templates.json"] = '[{"id":"tpl-1","name":"agent project","built_in":false}]',
         ["whoami.json"] = '{"kind":"token","name":"x","scope":"admin"}',
@@ -2084,7 +2085,9 @@ testing.test(
 
         -- Check the report names the seats it created
         testing.ok(
-            table.concat(lines, "\n"):find("created default seats code, style, recheck", 1, true)
+            table
+                .concat(lines, "\n")
+                :find("created default seats " .. table.concat(init.SEATS, ", "), 1, true)
         )
 
         -- Run again and check it changes and says nothing
@@ -2112,7 +2115,7 @@ testing.test(
             out,
             table.concat({
                 UNCHANGED_LINE,
-                "created default seats code, style, recheck",
+                "created default seats " .. table.concat(init.SEATS, ", "),
                 "board demo: 1 change",
                 "",
             }, "\n")

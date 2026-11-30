@@ -20,6 +20,26 @@ M.OF_FLAG = "--of"
 ---The kinds a recheck can name with `--of`.
 M.OF_KINDS = { M.Kind.CODE, M.Kind.STYLE }
 
+---Name the Pomb seat a review takes, which is the kind and, for a recheck, the kind it rechecks.
+---@param kind one of `KINDS`
+---@param of the kind a recheck rechecks, one of `OF_KINDS`
+function M.seat(kind: string, of: string?): string
+    if kind == M.Kind.RECHECK and of then
+        return kind .. "-" .. of
+    end
+    return kind
+end
+
+local SEATS: { string } = {
+    M.seat(M.Kind.CODE),
+    M.seat(M.Kind.STYLE),
+    M.seat(M.Kind.RECHECK, M.Kind.CODE),
+    M.seat(M.Kind.RECHECK, M.Kind.STYLE),
+}
+
+---The seats a card holds, one per review kind and one per kind a recheck covers.
+M.SEATS = SEATS
+
 export type Verdict = "clean" | "minor" | "needs-work"
 
 ---The names of the verdicts `review --verdict` accepts.

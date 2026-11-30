@@ -412,7 +412,6 @@ export type Seat = {
 ---@param comments the card's comments, oldest first
 ---@param same whether a commit holds the same patch as the one that would land
 ---@return table<string, boolean> met the kinds a recheck at the commit covers
----@return boolean refused true when the newest recheck of some kind at the commit says needs-work
 local function rechecked_kinds(comments: { { body: string } }, same: (commit: string) -> boolean)
     local newest = {}
     for _, comment in ipairs(comments) do
@@ -427,15 +426,13 @@ local function rechecked_kinds(comments: { { body: string } }, same: (commit: st
             newest[record.of] = record
         end
     end
-    local met, refused = {}, false
+    local met = {}
     for kind, record in pairs(newest) do
         if record.verdict == review.Verdict.CLEAN or record.verdict == review.Verdict.MINOR then
             met[kind] = true
-        elseif record.verdict == review.Verdict.NEEDS_WORK then
-            refused = true
         end
     end
-    return met, refused
+    return met
 end
 
 ---List the review kinds that lack a clean or minor recheck at the commit or an identical earlier
@@ -487,23 +484,28 @@ export type SeatsProblemOpts = {
 ---style kind that approved or asked for changes at any other earlier commit counts as met when
 ---a clean or minor recheck of its kind is recorded at the commit or at an earlier commit with the
 ---same patch. A seat that asks for changes at the commit or at the carried one still refuses.
----The recheck seat counts as met when any clean or minor recheck is recorded there, whoever
----recorded it, and no recheck there says needs-work.
+---A recheck seat of a kind, named `recheck-` and the kind, is met by a recheck of that kind in the
+---same way. A seat named `recheck`, which a board made before the per-kind seats still copies onto
+---each card, is met when the newest recheck of every kind is clean or minor.
 ---@param seats Seat[] the card's seats
 ---@param commit string the full commit id that would land
 ---@param opts SeatsProblemOpts the carried commit, the card's comments and the project root
 ---@return string[] problems one reason per seat, empty when every seat approved
 function M.seats_problem(seats, commit, opts)
     local same = same_patch(opts.root, { commit = commit, change = "-" })
-    local rechecked, refused = rechecked_kinds(opts.comments, same)
+    local rechecked = rechecked_kinds(opts.comments, same)
     local problems = {}
     for _, seat in ipairs(seats) do
         local label = "reviewer seat " .. (seat.name or "?")
         local revision = seat.revision
         local stale = revision ~= nil and revision ~= opts.carried and not same(revision)
-        local covered = stale and rechecked[seat.name] == true
-        if stale and seat.name == review.Kind.RECHECK and not refused then
-            covered = next(rechecked) ~= nil
+        local covers = seat.name and seat.name:match("^" .. review.Kind.RECHECK .. "%-(.+)$")
+        local covered = stale and rechecked[covers or seat.name] == true
+        if stale and seat.name == review.Kind.RECHECK then
+            covered = true
+            for _, kind in ipairs(review.OF_KINDS) do
+                covered = covered and rechecked[kind] == true
+            end
         end
         local reason
         if seat.verdict == review.SeatVerdict.CHANGES_NEEDED then

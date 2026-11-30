@@ -3981,18 +3981,20 @@ function commands.review(backend, opts, args)
     local seat_note = ""
     if backend.seat_verdict then
         local refusal
+        local seat = review.seat(kind, of)
         ok, message, refusal =
-            backend:seat_verdict(card.id, kind, by, review.SEAT_VERDICTS[verdict], rev.commit)
+            backend:seat_verdict(card.id, seat, by, review.SEAT_VERDICTS[verdict], rev.commit)
         local held = (message or ""):find(SEAT_HELD_CODE, 1, true)
         if not ok and kind == review.Kind.RECHECK and held then
             seat_note = string.format(
-                "\nThe recheck seat is already held, so only the card records this review. A lead frees it with `dev board seat reset %s %s`.",
+                "\nThe %s seat is already held, so only the card records this review. A lead frees it with `dev board seat reset %s %s`.",
+                seat,
                 short,
-                kind
+                seat
             )
         elseif not ok then
             local detail =
-                board.seat_refusal(held and board.SeatReason.HELD or refusal, message, kind, short)
+                board.seat_refusal(held and board.SeatReason.HELD or refusal, message, seat, short)
             if (message or ""):find(OWNER_SEAT_CODE, 1, true) and not tokenfile.read(by) then
                 detail = string.format(
                     "%s No minted reviewer token file was found for %s. The lead mints one with `dev board token mint --role reviewer --as %s`, or sets `%s` in `[board.pomb]`.",
@@ -4005,7 +4007,7 @@ function commands.review(backend, opts, args)
             warnings = {
                 string.format(
                     "The %s seat of card %s was NOT set, so Pomb holds no seat verdict for this review. %s The review is still recorded on the card.",
-                    kind,
+                    seat,
                     short,
                     detail
                 ),
@@ -6351,7 +6353,7 @@ local function run_seat_reset(ctx, _, args)
     if args.card == nil or args.seat == nil then
         dev_command.usage_error(ctx, "needs CARD and SEAT")
     elseif not args.seat:find(SEAT_NAME_PATTERN) then
-        dev_command.usage_error(ctx, "SEAT is a seat name such as code, style or recheck")
+        dev_command.usage_error(ctx, "SEAT is a seat name such as code, style or recheck-code")
     end
     local found = settings(ctx)
     if found.backend ~= board.Backend.POMB then

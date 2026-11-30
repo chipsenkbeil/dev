@@ -2,7 +2,7 @@
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
 local board = require("@dev/board")
-local board_init = require("@dev/board/init")
+local review = require("@dev/board/review")
 local tokenfile = require("@dev/board/tokenfile")
 local dev_os = require("@dev/os")
 local runtime = require("@dev/runtime")
@@ -979,8 +979,8 @@ testing.test("token mint without renew still refuses a live name and deletes not
 end)
 
 local REVIEWERS = {}
-for _, seat in ipairs(board_init.SEATS) do
-    table.insert(REVIEWERS, "dotfiles/" .. seat .. "-reviewer/bff0e010")
+for _, kind in ipairs(review.KINDS) do
+    table.insert(REVIEWERS, "dotfiles/" .. kind .. "-reviewer/bff0e010")
 end
 local VERIFIER = "dotfiles/verifier/bff0e010"
 local SEATS = table.clone(REVIEWERS)
@@ -1074,9 +1074,9 @@ testing.test("a reviewer name with no standing token reads its own file", functi
     testing.eq(occurrences(read(root, "calls"), "Reviewer"), 0)
 end)
 
-testing.test("reviewer roles follow the board seats", function()
-    for _, seat in ipairs(board_init.SEATS) do
-        local name = "dotfiles/" .. seat .. "-reviewer/bff0e010"
+testing.test("reviewer roles follow the review kinds", function()
+    for _, kind in ipairs(review.KINDS) do
+        local name = "dotfiles/" .. kind .. "-reviewer/bff0e010"
         local root, home = sandbox()
         filed_as(root, home, name)
         standing(home)

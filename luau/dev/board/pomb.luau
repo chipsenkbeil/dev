@@ -10,6 +10,7 @@ local http = require("@dev/http")
 local json = require("@dev/json")
 local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
+local review = require("@dev/board/review")
 local runtime = require("@dev/runtime")
 local store = require("@dev/board/store")
 local tokenfile = require("@dev/board/tokenfile")
@@ -64,7 +65,6 @@ local SUMMARY_LIMIT = 1000
 local FORBIDDEN = 403
 local NO_SEAT = "the task has no such seat"
 local SEAT_ROLE = "reviewer"
-local REVIEW_SEATS = { "code", "style", "recheck" }
 local PERMISSION_DENIED = "permission_denied"
 local EXCEEDS_GRANT = "exceeds_grant"
 local QUOTA_EXCEEDED = "quota_exceeded"
@@ -2844,7 +2844,7 @@ function Backend:claim(id, claimant, opts)
         return nil, board.transport_refusal(board.TransportReason.NO_FENCE)
     end
     if fresh and not opts.lease then
-        for _, seat in ipairs(REVIEW_SEATS) do
+        for _, seat in ipairs(review.SEATS) do
             self:__request(
                 "POST",
                 "/api/tasks/" .. id .. "/seats",
