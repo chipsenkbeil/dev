@@ -101,6 +101,14 @@ testing.test(
     end
 )
 
+testing.test("testenv.command returns a number code for a passing and a failing run", function()
+    local _, passed = run(project())
+    local _, failed =
+        run(project({ ["a_test.luau"] = 't.test("breaks", function() error("x") end)\n' }))
+    testing.eq({ type(passed), passed }, { "number", 0 })
+    testing.eq({ type(failed), failed }, { "number", 1 })
+end)
+
 testing.test("the files run in sorted order", function()
     local root = project({
         ["b_test.luau"] = 't.test("second", function() end)\n',

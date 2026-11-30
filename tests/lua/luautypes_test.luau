@@ -369,7 +369,7 @@ if dev_os.which("luau-analyze") then
                 "        { verbosity = 0 }",
                 "    )",
                 '    testenv.fake("/p", "tool", { code = 1 })',
-                '    local out: string, status: number?, err: string = testenv.command("/p", { "help" })',
+                '    local out: string, status: number, err: string = testenv.command("/p", { "help" })',
                 '    local read = assert(pins.read("/p/pins.tsv"))',
                 '    local pin: pins.Pin? = read["tool"]',
                 "    return { sentence, names, why, picked, topic, overview, loaded, code, out, status, err, pin }",

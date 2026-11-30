@@ -84,9 +84,9 @@ end
 ---@param words string[] command line after `dev`
 ---@param opts CommandOpts? more environment, none when nil
 ---@return string out standard output
----@return integer? code dev's exit code
+---@return code dev's exit code
 ---@return string err standard error alone
-function M.command(root: string, words: { string }, opts: CommandOpts?): (string, number?, string)
+function M.command(root: string, words: { string }, opts: CommandOpts?): (string, number, string)
     opts = opts or { env = {} }
     local argv = { runtime.exe }
     for _, word in ipairs(words) do
