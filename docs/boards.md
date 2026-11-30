@@ -2113,7 +2113,12 @@ prints the top Ready card that is unclaimed, not blocked and not labelled
 - The card is in the `ls` format, followed by `N comments, M the owner's`
   (`1 comment` for one). On a Pomb board a `link: <url>/t/<card id>` line
   follows it.
-- With no such card it prints `No ready cards.` (exit 0).
+- With no such card it prints `No ready cards.` (exit 0). When Ready cards
+  remain but are blocked and the first blocked chain ends at an unclaimed Ready
+  or Backlog card that a runner may take, it prints `No ready card is free.`,
+  names the Ready card the chain holds up, and prints that head card in the `ls`
+  format. It follows only `blocked_by` links to cards on the same board, and it
+  falls back to the plain line under `--lane` or `--max-size`.
 - Comments that cannot be read are exit 1.
 - `--column backlog`, `icebox`, `review`, `verify` or `release` takes the top
   such card of that column instead, else `No cards in <column>.` (exit 0).

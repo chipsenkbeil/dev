@@ -515,6 +515,80 @@ function commands.ls(backend, opts, _, _, screen)
     return { output = table.concat(board.table_lines(rows), "\n") }
 end
 
+type ChainHead = {
+    ---the unblocked card that ends the chain
+    head: board.Card,
+    ---the Ready card the chain holds up
+    start: board.Card,
+}
+
+---Find the card a runner may start that holds up the first blocked Ready card.
+---
+---Only blocked_by links to cards on the same board are followed, and a card in Done or
+---Release no longer holds anything.
+---@param backend the board
+---@return the head and the card it holds up, nil when there is none
+---@return why the cards or links could not be read
+local function chain_head(backend: board.Backend): (ChainHead?, string?)
+    -- Index the cards by id to follow blocked_by links
+    local cards, message = backend:cards()
+    if not cards then
+        return nil, message
+    end
+    local stages = backend.stages
+    local by_id: { [string]: board.Card } = {}
+    for _, card in ipairs(cards) do
+        by_id[card.id] = card
+    end
+
+    -- Name the columns and states a head must be in for a runner to start it
+    local function startable(card: board.Card): boolean
+        return (card.column == stages.ready or card.column == stages.backlog)
+            and not card.claimant
+            and not board.labelled(card, board.NEEDS_HUMAN)
+            and not board.labelled(card, board.RUN)
+            and not board.is_turn_card(card)
+            and board.open_children(card.epic) == 0
+    end
+
+    -- Walk each Ready card's blocked_by chain to its end
+    for _, start in ipairs(cards) do
+        if start.column == stages.ready and not start.done then
+            local at, cycle = start, false
+            local seen: { [string]: boolean } = {}
+            while true do
+                seen[at.id] = true
+                local links
+                links, message = backend:links(at.id)
+                if not links then
+                    return nil, message
+                end
+                local held: board.Card?
+                for _, link in ipairs(links) do
+                    local blocker = link.kind == board.LinkKind.BLOCKED_BY
+                        and not link.board
+                        and by_id[link.id]
+                    if blocker and not (blocker.done or blocker.column == stages.release) then
+                        held = blocker
+                        break
+                    end
+                end
+                if not held then
+                    break
+                end
+                if seen[held.id] then
+                    cycle = true
+                    break
+                end
+                at = held
+            end
+            if at ~= start and not cycle and startable(at) then
+                return { head = at, start = start }
+            end
+        end
+    end
+end
+
 function commands.next(backend, opts)
     local lane
     if opts.lane then
@@ -563,6 +637,20 @@ function commands.next(backend, opts)
             return failure(message)
         end
         if column == stages.ready then
+            local found, why
+            if not lane and not limit then
+                found, why = chain_head(backend)
+            end
+            if why then
+                return failure(why)
+            end
+            if found then
+                local held = found.start.id:sub(1, board.MIN_PREFIX)
+                local line = card_line(found.head) .. link_suffix(backend, found.head)
+                return {
+                    output = `No ready card is free. The head of the first blocked chain, which holds up {held}, is:\n{line}`,
+                }
+            end
             return { output = "No ready cards." }
         end
         return { output = "No cards in " .. column .. "." }

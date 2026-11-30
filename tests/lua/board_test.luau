@@ -11434,6 +11434,159 @@ testing.test("next skips a card held by a blocker that is not in Done", function
     testing.eq(out, "No ready cards.\n")
 end)
 
+testing.test("next skips a listed Ready card whose task read shows a live claim", function()
+    -- Ask a board with an unclaimed top card, which the fake server lists alone
+    local root, home = sandbox()
+    local out, code = dev(root, home, { "board", "next" })
+    testing.eq(code, 0, out)
+    testing.ok(out:find("First", 1, true), out)
+
+    -- Seed the same card with a live claim the server did not filter out of the list
+    local claimed = export_with_first_card({
+        holder = "dotfiles/implementer/x",
+        lease_expires_at = LIVE_LEASE,
+    })
+    root, home = sandbox({ export = claimed })
+
+    -- Ask for the next ready card and check the claimed card is not offered
+    out, code = dev(root, home, { "board", "next" })
+    testing.eq(code, 0, out)
+    testing.eq(out, "No ready cards.\n")
+end)
+
+testing.test(
+    "next names the head of the first blocked chain when every Ready card is blocked",
+    function()
+        -- Seed both Ready cards blocked by the open Backlog card Early
+        local root, home = sandbox({
+            links = '[{"kind":"blocked_by","target_id":"' .. ID_C .. '"}]',
+        })
+
+        -- Ask for the next ready card
+        local out, code = dev(root, home, { "board", "next" })
+
+        -- Check the head is named and the blocked cards are not
+        testing.eq(code, 0, out)
+        testing.ok(out:find("Early", 1, true), out)
+        testing.ok(out:find("head", 1, true), out)
+        testing.ok(not out:find("First", 1, true), out)
+        testing.ok(not out:find("Second", 1, true), out)
+    end
+)
+
+local function chained(columns, links)
+    local cards = aged(columns, { 0, 0, 0, 0 })
+    local backend = fake(cards)
+    function backend:next() end
+    function backend:links(id)
+        return links[id] or {}
+    end
+    return backend, cards
+end
+
+testing.test(
+    "next follows a blocked chain to its unblocked head and skips closed blockers",
+    function()
+        -- Chain card 1 behind card 2 behind card 3, with a Release card below card 3
+        local READY, BACKLOG = support.COLUMN_NAME.READY, support.COLUMN_NAME.BACKLOG
+        local ids = {}
+        for i = 1, 4 do
+            ids[i] = string.format("%08d-aaaa-4aaa-8aaa-aaaaaaaaaaaa", i)
+        end
+        local backend = chained({ READY, BACKLOG, BACKLOG, support.COLUMN_NAME.RELEASE }, {
+            [ids[1]] = { { kind = "blocked_by", id = ids[2] } },
+            [ids[2]] = { { kind = "blocked_by", id = ids[3] } },
+            [ids[3]] = { { kind = "blocked_by", id = ids[4] } },
+        })
+
+        -- Ask for the next ready card
+        local result = cmd_board.run("next", {}, backend)
+
+        -- Check the head is card 3 and the line says whose chain it is
+        testing.ok(result.output:find("is:\n00000003", 1, true), result.output)
+        testing.ok(result.output:find("holds up 00000001", 1, true), result.output)
+    end
+)
+
+local CHAIN_IDS = {}
+for i = 1, 2 do
+    CHAIN_IDS[i] = string.format("%08d-aaaa-4aaa-8aaa-aaaaaaaaaaaa", i)
+end
+
+local function held_by_second()
+    return { [CHAIN_IDS[1]] = { { kind = "blocked_by", id = CHAIN_IDS[2] } } }
+end
+
+testing.test("next names no head for a blocked_by cycle", function()
+    local backend = chained({ support.COLUMN_NAME.READY, support.COLUMN_NAME.BACKLOG }, {
+        [CHAIN_IDS[1]] = { { kind = "blocked_by", id = CHAIN_IDS[2] } },
+        [CHAIN_IDS[2]] = { { kind = "blocked_by", id = CHAIN_IDS[1] } },
+    })
+    testing.eq(cmd_board.run("next", {}, backend).output, "No ready cards.")
+end)
+
+testing.test("next names no head that a runner already claimed", function()
+    local backend, cards =
+        chained({ support.COLUMN_NAME.READY, support.COLUMN_NAME.BACKLOG }, held_by_second())
+    cards[2].claimant = "dotfiles/implementer/x"
+    testing.eq(cmd_board.run("next", {}, backend).output, "No ready cards.")
+end)
+
+testing.test("next names no head whose only blocker is Done", function()
+    local backend =
+        chained({ support.COLUMN_NAME.READY, support.COLUMN_NAME.DONE }, held_by_second())
+    testing.eq(cmd_board.run("next", {}, backend).output, "No ready cards.")
+end)
+
+testing.test("next names no head in a column a runner may not start from", function()
+    for _, column in ipairs({
+        support.COLUMN_NAME.ICEBOX,
+        support.COLUMN_NAME.BLOCKED,
+        support.COLUMN_NAME.REVIEW,
+        support.COLUMN_NAME.VERIFY,
+    }) do
+        local backend = chained({ support.COLUMN_NAME.READY, column }, held_by_second())
+        testing.eq(cmd_board.run("next", {}, backend).output, "No ready cards.", column)
+    end
+end)
+
+testing.test("next names no head labelled needs:human or run, and none that is an epic", function()
+    for _, label in ipairs({ "needs:human", "run" }) do
+        local backend, cards =
+            chained({ support.COLUMN_NAME.READY, support.COLUMN_NAME.BACKLOG }, held_by_second())
+        cards[2].labels = { label }
+        testing.eq(cmd_board.run("next", {}, backend).output, "No ready cards.", label)
+    end
+    local backend, cards =
+        chained({ support.COLUMN_NAME.READY, support.COLUMN_NAME.BACKLOG }, held_by_second())
+    cards[2].epic = { done = 0, total = 2 }
+    testing.eq(cmd_board.run("next", {}, backend).output, "No ready cards.")
+end)
+
+testing.test("next ignores a blocked_by link to a card on another board", function()
+    local backend = chained({ support.COLUMN_NAME.READY, support.COLUMN_NAME.BACKLOG }, {
+        [CHAIN_IDS[1]] = { { kind = "blocked_by", id = CHAIN_IDS[2], board = "ci" } },
+    })
+    testing.eq(cmd_board.run("next", {}, backend).output, "No ready cards.")
+end)
+
+testing.test("next names no head under --max-size", function()
+    local backend =
+        chained({ support.COLUMN_NAME.READY, support.COLUMN_NAME.BACKLOG }, held_by_second())
+    testing.eq(cmd_board.run("next", { "--max-size", "3" }, backend).output, "No ready cards.")
+end)
+
+testing.test("next reports a chain it cannot read", function()
+    local backend =
+        chained({ support.COLUMN_NAME.READY, support.COLUMN_NAME.BACKLOG }, held_by_second())
+    function backend:links()
+        return nil, "links are down"
+    end
+    local result = cmd_board.run("next", {}, backend)
+    testing.eq(result.code, 1)
+    testing.ok(result.message:find("Links are down", 1, true), result.message)
+end)
+
 local function far_sandbox(column, links)
     -- Default to a blocker on the other board
     local link = links
