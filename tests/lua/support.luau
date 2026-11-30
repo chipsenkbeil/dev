@@ -148,7 +148,7 @@ function M.fake_http(routes)
     local code = dev_os.run({
         "sh",
         "-c",
-        '"$1" "$2/routes.tsv" --log "$2/requests.log" >"$2/port" 2>"$2/err" & echo $! >"$2/pid"',
+        '"$1" "$2/routes.tsv" --log "$2/requests.log" >"$2/port" & echo $! >"$2/pid"',
         "sh",
         exe,
         dir,

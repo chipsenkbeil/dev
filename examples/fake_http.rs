@@ -18,6 +18,10 @@
 //! A request that no line matches gets a 404. With `--log`, each request appends a line
 //! `METHOD PATH?QUERY body=BODY` with newlines in BODY written as `\n`, then one `  Name: value`
 //! line per request header, with each word of the name capitalised.
+//!
+//! Every connection closed without an answer prints one line on standard error that names the
+//! method and target, or `- -` when the request line never arrived, and the step that failed, and
+//! a failed accept prints a line and the server keeps serving.
 
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -25,6 +29,9 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
+
+/// How long to wait after a failed accept before trying again.
+const ACCEPT_RETRY_MILLIS: u64 = 10;
 
 /// One request as the server read it.
 struct Request {
@@ -48,30 +55,54 @@ struct Answer {
     body: Vec<u8>,
 }
 
-fn read_request(stream: &TcpStream) -> Option<Request> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
+/// Why a connection was closed before its request was read in full.
+struct Unread {
+    /// The method and target read so far, `- -` for a part that never arrived.
+    request: String,
+    /// The step that failed, with its error.
+    step: String,
+}
+
+fn read_request(stream: &TcpStream) -> Result<Request, Unread> {
+    let unread = |request: &str, step: &str, error: &dyn std::fmt::Display| Unread {
+        request: request.to_owned(),
+        step: format!("{step}: {error}"),
+    };
+    let mut reader = BufReader::new(stream.try_clone().map_err(|e| unread("- -", "clone", &e))?);
     let mut line = String::new();
-    reader.read_line(&mut line).ok()?;
+    reader
+        .read_line(&mut line)
+        .map_err(|e| unread("- -", "request line", &e))?;
     let mut words = line.split_whitespace();
-    let method = words.next()?.to_owned();
-    let target = words.next()?.to_owned();
+    let (Some(method), Some(target)) = (words.next(), words.next()) else {
+        return Err(unread("- -", "request line", &format!("got {line:?}")));
+    };
+    let (method, target) = (method.to_owned(), target.to_owned());
+    let named = format!("{method} {target}");
     let mut headers = Vec::new();
     let mut length = 0_usize;
     loop {
         let mut header = String::new();
-        reader.read_line(&mut header).ok()?;
+        reader
+            .read_line(&mut header)
+            .map_err(|e| unread(&named, "header", &e))?;
         let header = header.trim_end().to_owned();
         if header.is_empty() {
             break;
         }
         if let Some(value) = header.to_lowercase().strip_prefix("content-length:") {
-            length = value.trim().parse().ok()?;
+            length = value
+                .trim()
+                .parse()
+                .map_err(|e| unread(&named, "content-length", &e))?;
         }
         headers.push(header);
     }
     let mut body = vec![0_u8; length];
-    reader.read_exact(&mut body).ok()?;
-    Some(Request {
+    reader
+        .read_exact(&mut body)
+        .map_err(|e| unread(&named, "body", &e))?;
+    Ok(Request {
         method,
         target,
         headers,
@@ -210,7 +241,16 @@ fn record(log: &Path, request: &Request) {
 
 /// Answers one connection, or hands it back unanswered when its route says to stop.
 fn serve(mut stream: TcpStream, routes: &Path, log: Option<&Path>) -> Option<TcpStream> {
-    let request = read_request(&stream)?;
+    let request = match read_request(&stream) {
+        Ok(request) => request,
+        Err(unread) => {
+            eprintln!(
+                "fake_http: closed without an answer: {}, {}",
+                unread.request, unread.step
+            );
+            return None;
+        }
+    };
     if let Some(log) = log {
         record(log, &request);
     }
@@ -223,6 +263,10 @@ fn serve(mut stream: TcpStream, routes: &Path, log: Option<&Path>) -> Option<Tcp
         return Some(stream);
     }
     if answer.status == 0 {
+        eprintln!(
+            "fake_http: closed without an answer: {} {}, route status 0",
+            request.method, request.target
+        );
         return None;
     }
     let mut head = format!(
@@ -262,8 +306,13 @@ fn main() -> ExitCode {
         let _ = std::io::stdout().flush();
     }
     loop {
-        let Ok((stream, _)) = listener.accept() else {
-            continue;
+        let stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(error) => {
+                eprintln!("fake_http: accept failed: {error}");
+                std::thread::sleep(Duration::from_millis(ACCEPT_RETRY_MILLIS));
+                continue;
+            }
         };
         if let Some(stream) = serve(stream, &routes, log.as_deref()) {
             drop(listener);
