@@ -1,6 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+
+-- dev-test-timeout: 7200
 local board = require("@dev/board")
 local check = require("@dev/board/check")
 local cmd_board = require("@dev/cmd/board")

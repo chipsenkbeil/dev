@@ -60,6 +60,14 @@ done
 exit 0
 ]=]
 
+---The shell that ends one suite's process group, with a KILL after the TERM.
+local EXPIRE = [=[
+kill -TERM -- "-$1" 2>/dev/null
+sleep 1
+kill -KILL -- "-$1" 2>/dev/null
+exit 0
+]=]
+
 export type Supervisor = {
     ---the project root the suites run in
     root: string,
@@ -125,6 +133,15 @@ function Supervisor:start(index, suite)
     })
     suite.pid = pid:match("%d+")
     suite.started = true
+    suite.started_at = dev_os.monotonic()
+end
+
+---End a running suite's process group, children included.
+---@param suite a started suite
+function Supervisor:expire(suite)
+    if suite.pid then
+        dev_os.run({ "sh", "-c", EXPIRE, "sh", suite.pid }, { stderr = "null" })
+    end
 end
 
 local function status_of(suite)

@@ -11,6 +11,8 @@ local SKIPPED = 3
 local SIGINT = 2
 local POLL_SECS = 0.1
 local ALIVE_POLLS = 50
+local DEFAULT_TIMEOUT_SECS = 2400
+local DIRECTIVE_LINES = 20
 
 ---The suites that cannot run beside another one.
 local SERIAL = {
@@ -29,8 +31,11 @@ local function execute(opts, args, ctx)
     local stdout = dev_os.stdout
     local passed, failed, skipped = 0, 0, 0
 
-    local function record_result(name, code)
-        if code == 0 then
+    local function record_result(name, code, why)
+        if why then
+            dev_command.say(`FAIL {name} ({why})`)
+            failed += 1
+        elseif code == 0 then
             dev_command.say("PASS " .. name)
             passed = passed + 1
         elseif code == SKIPPED then
@@ -68,16 +73,51 @@ local function execute(opts, args, ctx)
         return math.max(cores, 1)
     end
 
+    local function whole_seconds(text, what)
+        local secs = text:match("^%d+$") and tonumber(text)
+        if not secs or secs < 1 then
+            dev_command.die(`{what} must be a whole number of 1 or more, got {text}.`)
+        end
+        return secs
+    end
+
+    local function default_timeout()
+        local set = dev_os.getenv("DEV_TEST_TIMEOUT")
+        if set and set ~= "" then
+            return whole_seconds(set, "DEV_TEST_TIMEOUT")
+        end
+        return DEFAULT_TIMEOUT_SECS
+    end
+
+    local function timeout_of(suite, default)
+        local text = suite.file and fs.read(fs.join(root, suite.file))
+        if text then
+            local seen = 0
+            for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+                seen += 1
+                local secs = line:match("^[#-]+%s*dev%-test%-timeout:%s*(%S+)%s*$")
+                if secs then
+                    return whole_seconds(secs, `The dev-test-timeout of {suite.name}`)
+                end
+                if seen >= DIRECTIVE_LINES then
+                    break
+                end
+            end
+        end
+        return default
+    end
+
     local function bats_suite(file)
         return {
             name = file,
+            file = file,
             argv = { "bats", "--tap", file },
             bats = true,
         }
     end
 
     local function script_suite(file, argv)
-        return { name = file, argv = argv }
+        return { name = file, file = file, argv = argv }
     end
 
     local suites = {}
@@ -134,8 +174,10 @@ local function execute(opts, args, ctx)
         suites = kept
     end
 
+    local default = default_timeout()
     for _, suite in ipairs(suites) do
         suite.serial = SERIAL[suite.name] == true
+        suite.timeout = timeout_of(suite, default)
     end
 
     local jobs = job_count()
@@ -150,7 +192,8 @@ local function execute(opts, args, ctx)
         if suite.bats and code == 0 and not ran_a_case(output) then
             code = SKIPPED
         end
-        record_result(suite.name, code)
+        local why = suite.timed_out and `timed out after {suite.timeout}s` or nil
+        record_result(suite.name, code, why)
     end
 
     local function run_all()
@@ -162,6 +205,11 @@ local function execute(opts, args, ctx)
             for _, suite in ipairs(suites) do
                 if suite.started and not suite.code then
                     suite.code = supervisor:finished(suite, check_alive)
+                    if not suite.code and dev_os.monotonic() - suite.started_at > suite.timeout then
+                        supervisor:expire(suite)
+                        suite.timed_out = true
+                        suite.code = 1
+                    end
                     if suite.code then
                         running = running - 1
                         done = done + 1

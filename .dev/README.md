@@ -293,7 +293,9 @@ These are the project commands in `.dev/`. Each lists the flags and
 - `dev fmt`: format the Lua roots with stylua. No flags.
 - `dev test [PATH...]`: run every suite under `tests/`, or only the suites at
   each `PATH`. Arguments after `--` reach the suites. `DEV_TEST_JOBS` sets the
-  parallel suite count.
+  parallel suite count. A suite that runs past its limit (2400 seconds, or
+  `DEV_TEST_TIMEOUT`, or its own `dev-test-timeout:` comment) is stopped and
+  fails.
 - `dev --remote soak [-- --runs N]`: run the signal tests in a loop beside CPU
   burners, on a ci host only. Flag: `--runs` (default 50).
 

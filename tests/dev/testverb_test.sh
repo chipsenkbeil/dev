@@ -107,6 +107,83 @@ out="$(cd "$TMP" && "$DEV" test "tests/a/sp ace_test.sh" 2>&1)"
 assert_line "a path with a space is one word" "$out" "PASS tests/a/sp ace_test.sh"
 rm "$TMP/tests/a/sp ace_test.sh"
 
+mkdir -p "$TMP/tests/slow"
+printf "echo started\nsleep 300 &\necho \$! >\"\$(dirname \"\$0\")/child.pid\"\nwait\n" >"$TMP/tests/slow/hang_test.sh"
+printf '# dev-test-timeout: 20\nsleep 3\n' >"$TMP/tests/slow/long_test.sh"
+printf 'exit 0\n' >"$TMP/tests/slow/quick_test.sh"
+out="$(cd "$TMP" && DEV_TEST_TIMEOUT=2 "$DEV" test tests/slow 2>&1)"
+rc=$?
+assert_eq "a suite past its limit makes dev test exit 1" "$rc" "1"
+assert_line "a suite past its limit is FAIL with the limit" "$out" "FAIL tests/slow/hang_test.sh (timed out after 2s)"
+assert_line "a suite past its limit shows what it printed" "$out" "started"
+assert_line "a suite with a longer directive outlives the default" "$out" "PASS tests/slow/long_test.sh"
+assert_line "the other suites still finish" "$out" "PASS tests/slow/quick_test.sh"
+assert_line "the summary counts the timed out suite as failed" "$out" "2 passed, 1 failed, 0 skipped"
+child="$(cat "$TMP/tests/slow/child.pid" 2>/dev/null)"
+case "$child" in
+'' | *[!0-9]*) assert_eq "the hanging suite recorded its child pid" "$child" "a pid" ;;
+*) printf 'ok   - the hanging suite recorded its child pid\n' ;;
+esac
+if [ -n "$child" ] && [ "$(ps -o stat= -p "$child" 2>/dev/null | cut -c1)" != Z ] && kill -0 "$child" 2>/dev/null; then
+    printf 'FAIL - a timed out suite leaves its child running\n'
+    kill -KILL "$child" 2>/dev/null
+    fails=$((fails + 1))
+else
+    printf 'ok   - a timed out suite takes its children with it\n'
+fi
+
+out="$(cd "$TMP" && DEV_TEST_TIMEOUT=0 "$DEV" test tests/slow/quick_test.sh 2>&1)"
+rc=$?
+assert_eq "a zero limit exits 1" "$rc" "1"
+assert_line "a zero limit is refused" "$out" "DEV_TEST_TIMEOUT must be a whole number of 1 or more, got 0."
+
+out="$(cd "$TMP" && DEV_TEST_TIMEOUT=abc "$DEV" test tests/slow/quick_test.sh 2>&1)"
+assert_line "a word for a limit is refused" "$out" "DEV_TEST_TIMEOUT must be a whole number of 1 or more, got abc."
+
+mkdir -p "$TMP/tests/dir"
+printf '# dev-test-timeout: 0\nexit 0\n' >"$TMP/tests/dir/zero_test.sh"
+out="$(cd "$TMP" && "$DEV" test tests/dir/zero_test.sh 2>&1)"
+rc=$?
+assert_eq "a zero directive exits 1" "$rc" "1"
+assert_line "a zero directive is refused with the suite name" "$out" "The dev-test-timeout of tests/dir/zero_test.sh must be a whole number of 1 or more, got 0."
+
+rm "$TMP/tests/dir/zero_test.sh"
+printf '%s\n' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '# dev-test-timeout: 20' 'sleep 4' >"$TMP/tests/dir/late_test.sh"
+out="$(cd "$TMP" && DEV_TEST_TIMEOUT=2 "$DEV" test tests/dir/late_test.sh 2>&1)"
+assert_line "a directive past line 20 is ignored" "$out" "FAIL tests/dir/late_test.sh (timed out after 2s)"
+
+printf '%s\n' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '# dev-test-timeout: 20' 'sleep 4' >"$TMP/tests/dir/edge_test.sh"
+out="$(cd "$TMP" && DEV_TEST_TIMEOUT=2 "$DEV" test tests/dir/edge_test.sh 2>&1)"
+assert_line "a directive on line 20 is honoured" "$out" "PASS tests/dir/edge_test.sh"
+
+printf '%s\n' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '# dev-test-timeout: 20' 'sleep 4' >"$TMP/tests/dir/blank_test.sh"
+out="$(cd "$TMP" && DEV_TEST_TIMEOUT=2 "$DEV" test tests/dir/blank_test.sh 2>&1)"
+assert_line "blank lines count toward the 20 line window" "$out" "FAIL tests/dir/blank_test.sh (timed out after 2s)"
+
+printf -- '-- dev-test-timeout: 20\nsleep 4\n' >"$TMP/tests/dir/dash_test.sh"
+out="$(cd "$TMP" && DEV_TEST_TIMEOUT=2 "$DEV" test tests/dir/dash_test.sh 2>&1)"
+assert_line "a dash directive is honoured" "$out" "PASS tests/dir/dash_test.sh"
+
+out="$(cd "$TMP" && DEV_TEST_TIMEOUT='' "$DEV" test tests/slow/quick_test.sh 2>&1)"
+assert_line "an empty limit means the default" "$out" "PASS tests/slow/quick_test.sh"
+for bad in -1 1.5; do
+    out="$(cd "$TMP" && DEV_TEST_TIMEOUT=$bad "$DEV" test tests/slow/quick_test.sh 2>&1)"
+    assert_line "the limit $bad is refused" "$out" "DEV_TEST_TIMEOUT must be a whole number of 1 or more, got $bad."
+done
+
+mkdir -p "$TMP/tests/stubborn"
+printf "trap '' TERM\nsleep 300 &\necho \$! >\"\$(dirname \"\$0\")/child.pid\"\nwait\n" >"$TMP/tests/stubborn/trap_test.sh"
+out="$(cd "$TMP" && DEV_TEST_TIMEOUT=2 "$DEV" test tests/stubborn 2>&1)"
+assert_line "a suite that ignores TERM is still stopped" "$out" "FAIL tests/stubborn/trap_test.sh (timed out after 2s)"
+child="$(cat "$TMP/tests/stubborn/child.pid" 2>/dev/null)"
+if [ -n "$child" ] && [ "$(ps -o stat= -p "$child" 2>/dev/null | cut -c1)" != Z ] && kill -0 "$child" 2>/dev/null; then
+    printf 'FAIL - a suite that ignores TERM leaves its child running\n'
+    kill -KILL "$child" 2>/dev/null
+    fails=$((fails + 1))
+else
+    printf 'ok   - a suite that ignores TERM is killed with its children\n'
+fi
+
 if [ "$fails" -gt 0 ]; then
     printf '\n%d failure(s)\n' "$fails"
     exit 1

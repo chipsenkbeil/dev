@@ -117,6 +117,22 @@ The suites run in parallel:
   die, sends TERM and then KILL to every unfinished suite's group and removes
   the scratch directory. `tests/dev/interrupt_test.sh` pins it.
 
+Each suite has a time limit of 2400 seconds from its start. A suite that runs
+past it is stopped with its whole process group (TERM, then KILL after one
+second), and the run goes on with the rest. Dev prints the output the suite
+had written, then the failure line `FAIL PATH (timed out after 2400s)`, and
+counts the suite as failed.
+
+The default comes from run `529800` (46 minutes in all).
+Its slowest suites took 2625 seconds (`tests/lua/board_land_test.luau`),
+1059, 841, 583 and 560. `DEV_TEST_TIMEOUT` overrides the default for one run.
+
+A suite that needs longer declares its own limit in a comment among its first
+20 lines, written `# dev-test-timeout: 7200` in a shell or bats file and
+`-- dev-test-timeout: 7200` in a Luau file. A limit is a whole number of 1 or
+more. `tests/lua/board_land_test.luau` declares 7200, and
+`tests/dev/testverb_test.sh` pins the stop and the override.
+
 These suites run one at a time beside the pool:
 
 - `tests/dev/{term,picker,confirm,pager}.bats`
