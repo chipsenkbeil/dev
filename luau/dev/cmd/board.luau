@@ -6353,7 +6353,10 @@ local function run_seat_reset(ctx, _, args)
     if args.card == nil or args.seat == nil then
         dev_command.usage_error(ctx, "needs CARD and SEAT")
     elseif not args.seat:find(SEAT_NAME_PATTERN) then
-        dev_command.usage_error(ctx, "SEAT is a seat name such as code, style or recheck-code")
+        dev_command.usage_error(
+            ctx,
+            "SEAT is a seat name such as code, style, test or recheck-code"
+        )
     end
     local found = settings(ctx)
     if found.backend ~= board.Backend.POMB then

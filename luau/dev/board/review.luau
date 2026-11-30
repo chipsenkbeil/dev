@@ -6,19 +6,22 @@ local vcs = require("@dev/vcs")
 
 local M = {}
 
-export type Kind = "code" | "style" | "recheck"
+export type Kind = "code" | "style" | "test" | "recheck"
 
 ---The names of the review kinds.
-M.Kind = { CODE = "code", STYLE = "style", RECHECK = "recheck" }
+M.Kind = { CODE = "code", STYLE = "style", TEST = "test", RECHECK = "recheck" }
 
 ---The review kinds `review --kind` accepts, in the order help lists them.
-M.KINDS = { M.Kind.CODE, M.Kind.STYLE, M.Kind.RECHECK }
+M.KINDS = { M.Kind.CODE, M.Kind.STYLE, M.Kind.TEST, M.Kind.RECHECK }
 
 ---The flag that names the review a recheck rechecks.
 M.OF_FLAG = "--of"
 
 ---The kinds a recheck can name with `--of`.
-M.OF_KINDS = { M.Kind.CODE, M.Kind.STYLE }
+M.OF_KINDS = { M.Kind.CODE, M.Kind.STYLE, M.Kind.TEST }
+
+---The kinds every card needs a review of before land, which leaves out the test kind.
+M.REQUIRED_KINDS = { M.Kind.CODE, M.Kind.STYLE }
 
 ---Name the Pomb seat a review takes, which is the kind and, for a recheck, the kind it rechecks.
 ---@param kind one of `KINDS`
@@ -33,8 +36,10 @@ end
 local SEATS: { string } = {
     M.seat(M.Kind.CODE),
     M.seat(M.Kind.STYLE),
+    M.seat(M.Kind.TEST),
     M.seat(M.Kind.RECHECK, M.Kind.CODE),
     M.seat(M.Kind.RECHECK, M.Kind.STYLE),
+    M.seat(M.Kind.RECHECK, M.Kind.TEST),
 }
 
 ---The seats a card holds, one per review kind and one per kind a recheck covers.

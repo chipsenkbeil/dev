@@ -304,8 +304,8 @@ token of its own.
 - The standing tokens: `reviewer_token` and `verifier_token` in `[board.pomb]`
   are `pass:<entry>` references, as `lead_token` is. When the role segment of
   `DEV_AGENT` is a review kind followed by `-reviewer` (the kinds are
-  `code`, `style` and `recheck`), dev sends `reviewer_token` in place of the
-  `DEV_BOARD_TOKEN`, the token file and the shared `token`. When it is
+  `code`, `style`, `test` and `recheck`), dev sends `reviewer_token` in place
+  of the `DEV_BOARD_TOKEN`, the token file and the shared `token`. When it is
   `verifier`, dev sends `verifier_token` in the same place and never
   `reviewer_token`. A runner, an implementer or any other name never sends
   either.
@@ -314,8 +314,9 @@ token of its own.
   name with `verifier_token` unset reads its own token file, never
   `reviewer_token`.
 - The lead mints one per reviewer name with `dev board token mint --role ROLE
-  --as NAME`, for the code reviewer, the style reviewer, the recheck reviewer
-  and the verifier, for example `dotfiles/<kind>-reviewer/f5f0e007`.
+  --as NAME`, for the code reviewer, the style reviewer, the test reviewer,
+  the recheck reviewer and the verifier, for example
+  `dotfiles/<kind>-reviewer/f5f0e007`.
 - The runner messages the lead with the role and name pairs before it
   dispatches only when no standing token exists. It never mints, reads or
   prints a token.
@@ -467,12 +468,13 @@ What it lays out:
     on to the later steps, the lane step included. Any other refusal still
     stops the run.
   - A local board has no roles, so it says nothing.
-- default seats: the `code`, `style`, `recheck-code` and `recheck-style`
-  seats, each with the `reviewer` role, which a card created afterwards
-  copies. `init` sets these default seats right after the roles.
+- default seats: the `code`, `style`, `test`, `recheck-code`, `recheck-style`
+  and `recheck-test` seats, each with the `reviewer` role, which a card
+  created afterwards copies. `init` sets these default seats right after the
+  roles.
   - It reads `GET /api/boards/ID/seats` and, when a seat is missing, puts the
     stored seats plus the missing ones back with `PUT`, so it drops no seat.
-    Names compare without case. It sends no `PUT` when all three exist.
+    Names compare without case. It sends no `PUT` when all six exist.
   - It prints `created default seats` with the names it added and counts one
     change, or says nothing on a rerun.
   - A 403 from the `PUT` prints ``The default seats are left for `dev board
@@ -3336,18 +3338,20 @@ When the comment cannot be written:
 
 ### review
 
-`dev board review CARD --kind code|style|recheck --by NAME --rev REV --verdict
-clean|minor|needs-work [--of code|style]` records that NAME reviewed the commit
-REV with that verdict. A recheck names the review it rechecks with `--of`.
+`dev board review CARD --kind code|style|test|recheck --by NAME --rev REV
+--verdict clean|minor|needs-work [--of code|style|test]` records that NAME
+reviewed the commit REV with that verdict. A recheck names the review it
+rechecks with `--of`.
 
 On a Pomb board the review first sets the card's reviewer seat. NAME takes the
-seat named after the kind (`code` or `style`), or after the kind and the kind it
-rechecks (`recheck-code` or `recheck-style`), and answers it. The card keeps one
-recheck seat per kind, so a code recheck and a style recheck each take their
-own. The claimant's own token creates the four seats with the `reviewer` role
-when it first takes the card (the reviewer role cannot add a task seat). A
-renewal and the landing turn add none. A card whose seats were never created,
-or whose create was refused, lacks the seat, and `review` then tries to add it
+seat named after the kind (`code`, `style` or `test`), or after the kind and the
+kind it rechecks (`recheck-code`, `recheck-style` or `recheck-test`), and
+answers it. The card keeps one recheck seat per kind, so a code, a style and a
+test recheck each take their own. The claimant's own token creates the six
+seats with the `reviewer` role when it first takes the card (the reviewer role
+cannot add a task seat). A renewal and the landing turn add none. A card
+whose seats were never created, or whose create was refused, lacks the seat,
+and `review` then tries to add it
 and names the missing seat and the take in its warning when Pomb refuses.
 `clean` sends `approved`, `minor` and `needs-work` send `changes_needed`, and
 the revision is the full commit id. Pomb refuses a seat to the card's live owner
@@ -3372,12 +3376,20 @@ counts the same, and the newest recheck of a kind across those commits decides.
 A minor or needs-work recheck, a recheck of the other kind, a recheck at a
 commit with a different patch and a seat that asks for changes at the landing
 commit do not meet it. The local board has no seats and keeps only the comment.
-A `recheck-code` or `recheck-style` seat that answered an earlier commit is met
+A recheck seat of any kind that answered an earlier commit is met
 the same way, by a clean recheck of its own kind at the landing commit or an
 identical earlier one. A card made from a board whose default seats still hold
 the single `recheck` seat keeps that seat, and land meets it when the newest
 recheck of every kind is clean. An existing board gets the per-kind seats when
 `dev board init --admin` runs.
+
+The `test` kind is for the test reviewer, and a card needs no test review to
+land. Once one is recorded, land treats it like a code or style review: the
+newest `test` review or `--of test` recheck at the landing commit, or at an
+identical earlier one, must be `clean`, and a review of an earlier commit needs
+a clean recheck of the kind. The `test` and `recheck-test` seats stay open on a
+card that never records one, and the project recheck rule asks only for the
+`code` and `style` rechecks.
 
 The comment stays for landing to read. It is one `status` comment on the
 card that begins with a reserved first line and has no other:
@@ -3386,17 +3398,17 @@ card that begins with a reserved first line and has no other:
 dev-review: kind=code by=<NAME> commit=<full commit id> change=<change id, - in git> verdict=<clean|minor|needs-work>
 ```
 
-A recheck record carries `of=code` or `of=style` between `change=` and
-`verdict=`. No other kind has it.
+A recheck record carries `of=code`, `of=style` or `of=test` between
+`change=` and `verdict=`. No other kind has it.
 
 The flags:
 
 - All four are required. A missing one, an unknown kind or an unknown verdict
   is exit 2, and the message lists the kinds or the verdicts.
-- `--of code|style` is required with `--kind recheck` and refused with any other
-  kind (exit 2). `land` counts a recheck only for the kind it names, so a code
-  recheck leaves the style review missing, and a recheck record with no `of`
-  covers nothing.
+- `--of code|style|test` is required with `--kind recheck` and refused with
+  any other kind (exit 2). `land` counts a recheck only for the kind it
+  names, so a code recheck leaves the style review missing, and a recheck
+  record with no `of` covers nothing.
 - A record written before verdicts has no `verdict=` and is read as it was.
 - REV is a jj revset in a jj project and a git revision in a git one. It must
   name exactly one commit, so a revset of many commits, a word that starts with
@@ -3582,9 +3594,9 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   review of an earlier commit of the change counts when `jj interdiff` between
   that commit and the landing one is empty, so a clean rebase keeps its reviews
   and its check. Any other earlier commit counts only with a
-  `recheck` of that kind (`--of code` or `--of style`) recorded at the landing
-  commit.
-- No `code`, `style` or `recheck` review at the landing commit (or at an
+  `recheck` of that kind (`--of code`, `--of style` or `--of test`) recorded
+  at the landing commit.
+- No `code`, `style`, `test` or `recheck` review at the landing commit (or at an
   earlier commit of the change with the same empty interdiff) has `minor` or
   `needs-work` as its latest verdict. The refusal names the kind, the reviewer
   and the verdict, and a later `clean` review of that kind at the commit lifts
@@ -3598,8 +3610,8 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   the reviewer and the claimant, and the kind to record again. To clear it,
   record a new review of that kind (with the same `--of` for a recheck) from a
   reviewer credential, which a reviewer holds only when its agent name has the
-  form `PROJECT/KIND-reviewer/CARD`, where `KIND` is `code`, `style` or
-  `recheck`. With no `reviewer_token` the check is skipped.
+  form `PROJECT/KIND-reviewer/CARD`, where `KIND` is `code`, `style`,
+  `test` or `recheck`. With no `reviewer_token` the check is skipped.
 - On a Pomb board every seat must be approved at the landing commit. Land reads
   the seats with the seat read, and a seat that asks for changes, has not
   answered or approved another commit refuses and is named. A seat of the code
@@ -3623,8 +3635,8 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   out, and a missing `lead_token` exits 1 naming `seats.manage`. A token
   without that permission is refused with the permission named. A refusal
   after the drop leaves the seat missing, and the next review adds it back.
-  SEAT is a seat name such as `code`, `style` or `recheck-code`. It is for a
-  Pomb board, and a local board has no seats.
+  SEAT is a seat name such as `code`, `style`, `test` or `recheck-code`. It is
+  for a Pomb board, and a local board has no seats.
 - The newest `dev-check:` record with `mode=run` at the landing commit has a
   `pass` for every checks row, in the card's row order. A `mode=expect-fail`
   record never counts, even when it does not parse, and neither does a

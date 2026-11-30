@@ -391,6 +391,55 @@ testing.test(
     end
 )
 
+testing.test("a card with no test review asks nothing of the test kind", function()
+    local both = { reviewed("code", COMMIT), reviewed("style", COMMIT) }
+    testing.eq(land.missing_reviews(both, STATE), {})
+    testing.eq(land.refused_reviews(both, STATE), {})
+end)
+
+testing.test("a minor test review refuses land and names the kind", function()
+    local minor = judged("test", COMMIT, { by = "t1", verdict = review.Verdict.MINOR })
+    local refused = land.refused_reviews({ minor }, STATE)
+    testing.eq(#refused, 1)
+    testing.ok(refused[1]:find("test review by t1", 1, true), refused[1])
+    testing.ok(refused[1]:find("says minor", 1, true), refused[1])
+end)
+
+testing.test("a clean test recheck lifts a minor test recheck", function()
+    local recheck =
+        judged("recheck", COMMIT, { by = "t2", verdict = review.Verdict.MINOR, of = "test" })
+    local refused = land.refused_reviews({ recheck }, STATE)
+    testing.eq(#refused, 1)
+    testing.ok(refused[1]:find("recheck review of test by t2", 1, true), refused[1])
+    local lifted =
+        judged("recheck", COMMIT, { by = "t2", verdict = review.Verdict.CLEAN, of = "test" })
+    testing.eq(land.refused_reviews({ recheck, lifted }, STATE), {})
+end)
+
+testing.test("a test review of an earlier commit needs a test recheck", function()
+    local old = {
+        reviewed("code", COMMIT),
+        reviewed("style", COMMIT),
+        reviewed("test", OTHER),
+    }
+    local missing = land.missing_reviews(old, STATE)
+    testing.eq(#missing, 1)
+    testing.ok(missing[1]:find("The test review is of an earlier commit", 1, true), missing[1])
+    testing.ok(missing[1]:find("--kind recheck --of test", 1, true), missing[1])
+    old[#old + 1] = reviewed("recheck", COMMIT, "test")
+    testing.eq(land.missing_reviews(old, STATE), {})
+end)
+
+testing.test("the project recheck rule asks for the code and style kinds only", function()
+    local missing = land.required_rechecks({}, STATE)
+    testing.eq(#missing, 2)
+    testing.ok(missing[1]:find("--of code", 1, true), missing[1])
+    testing.ok(missing[2]:find("--of style", 1, true), missing[2])
+    for _, line in ipairs(missing) do
+        testing.ok(not line:find("--of test", 1, true), line)
+    end
+end)
+
 testing.test("a review of an earlier commit needs a recheck at the landing commit", function()
     -- Want a recheck for reviews of an earlier commit
     local old = { reviewed("code", OTHER), reviewed("style", OTHER) }
@@ -779,6 +828,29 @@ testing.test("a recheck of each kind covers the seats that answered an older com
     -- Find the rechecks cover both seats
     testing.eq(land.seats_problem(seats, COMMIT, seat_opts(nil, comments)), {})
 end)
+
+testing.test(
+    "a clean test recheck covers a stale test seat and a stale recheck-test seat",
+    function()
+        local stale = {
+            seat(review.Kind.TEST, review.SeatVerdict.APPROVED, OTHER),
+            seat(
+                review.seat(review.Kind.RECHECK, review.Kind.TEST),
+                review.SeatVerdict.APPROVED,
+                OTHER
+            ),
+        }
+        local problems = land.seats_problem(stale, COMMIT, seat_opts())
+        testing.eq(#problems, 2)
+        testing.ok(problems[1]:find("reviewer seat test approved commit", 1, true), problems[1])
+        testing.ok(
+            problems[2]:find("reviewer seat recheck-test approved commit", 1, true),
+            problems[2]
+        )
+        local comments = { rechecked_as(review.Kind.TEST, COMMIT, review.Verdict.CLEAN) }
+        testing.eq(land.seats_problem(stale, COMMIT, seat_opts(nil, comments)), {})
+    end
+)
 
 testing.test("land.takes.the.newest.recheck.of.a.kind", function()
     -- Seat a reviewer that answered at an older commit

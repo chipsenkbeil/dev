@@ -340,7 +340,7 @@ testing.test(
         assert(fs.write(file, assert(json.encode(doc))))
 
         -- Refuse the lapsed claimant as the reviewer of every kind
-        for _, kind in ipairs({ "code", "style", "recheck" }) do
+        for _, kind in ipairs({ "code", "style", "test", "recheck" }) do
             local out, code = dev(
                 root,
                 home,
@@ -505,7 +505,7 @@ testing.test("review refuses an older default-named claimant when DEV_AGENT is u
     assert(fs.write(path, assert(json.encode(doc))))
 
     -- Refuse the builder's session as the reviewer of every kind
-    for _, kind in ipairs({ "code", "style", "recheck" }) do
+    for _, kind in ipairs({ "code", "style", "test", "recheck" }) do
         local out, code = run(
             "builder",
             support.with_of(kind, {
@@ -544,48 +544,78 @@ testing.test("review refuses an older default-named claimant when DEV_AGENT is u
     testing.eq(#comments(home), 2)
 end)
 
-testing.test("review recheck needs of code or style, and of goes with no other kind", function()
-    -- Make a card and a way to spell a review with or without --of
-    local root, home = git_root()
-    local id = card_in(root, home)
-    local function review_args(kind, of)
-        local args = {
-            "board",
-            "review",
-            id,
-            "--kind",
-            kind,
-            "--by",
-            "r",
-            "--rev",
-            "HEAD",
-            "--verdict",
-            "clean",
-        }
-        if of then
-            args[#args + 1] = "--of"
-            args[#args + 1] = of
+testing.test(
+    "review recheck needs of code, style or test, and of goes with no other kind",
+    function()
+        -- Make a card and a way to spell a review with or without --of
+        local root, home = git_root()
+        local id = card_in(root, home)
+        local function review_args(kind, of)
+            local args = {
+                "board",
+                "review",
+                id,
+                "--kind",
+                kind,
+                "--by",
+                "r",
+                "--rev",
+                "HEAD",
+                "--verdict",
+                "clean",
+            }
+            if of then
+                args[#args + 1] = "--of"
+                args[#args + 1] = of
+            end
+            return args
         end
-        return args
+
+        -- Refuse a recheck that names no kind or the wrong one to recheck
+        local out, code = dev(root, home, review_args("recheck"))
+        testing.eq(code, 2, out)
+        testing.ok(out:find("A recheck needs --of code|style|test", 1, true), out)
+        out, code = dev(root, home, review_args("recheck", "recheck"))
+        testing.eq(code, 2, out)
+
+        -- Refuse --of on any other kind
+        out, code = dev(root, home, review_args("code", "code"))
+        testing.eq(code, 2, out)
+        testing.ok(out:find("The --of flag goes only with --kind recheck", 1, true), out)
+        testing.eq(#comments(home), 0)
+
+        -- Accept a recheck of style
+        out, code = dev(root, home, review_args("recheck", "style"))
+        testing.eq(code, 0, out)
+        testing.eq(#comments(home), 1)
+
+        -- Accept a test review and a recheck of test, and record each as its own kind
+        out, code = dev(root, home, review_args("test"))
+        testing.eq(code, 0, out)
+        out, code = dev(root, home, review_args("recheck", "test"))
+        testing.eq(code, 0, out)
+        local bodies = comments(home)
+        testing.eq(#bodies, 3)
+        testing.ok(bodies[2].body:find("kind=test by=r", 1, true), bodies[2].body)
+        testing.ok(bodies[3].body:find("kind=recheck by=r", 1, true), bodies[3].body)
+        testing.ok(bodies[3].body:find("of=test", 1, true), bodies[3].body)
     end
+)
 
-    -- Refuse a recheck that names no kind or the wrong one to recheck
-    local out, code = dev(root, home, review_args("recheck"))
-    testing.eq(code, 2, out)
-    testing.ok(out:find("A recheck needs --of code|style", 1, true), out)
-    out, code = dev(root, home, review_args("recheck", "recheck"))
-    testing.eq(code, 2, out)
+testing.test("the test kind takes the test seat and a test recheck its own seat", function()
+    -- Name the seat of each review a test reviewer records
+    testing.eq(review.seat("test"), "test")
+    testing.eq(review.seat("recheck", "test"), "recheck-test")
 
-    -- Refuse --of on any other kind
-    out, code = dev(root, home, review_args("code", "code"))
-    testing.eq(code, 2, out)
-    testing.ok(out:find("The --of flag goes only with --kind recheck", 1, true), out)
-    testing.eq(#comments(home), 0)
-
-    -- Accept a recheck of style
-    out, code = dev(root, home, review_args("recheck", "style"))
-    testing.eq(code, 0, out)
-    testing.eq(#comments(home), 1)
+    -- Hold both seats on every card beside the code and style ones
+    testing.eq(review.SEATS, {
+        "code",
+        "style",
+        "test",
+        "recheck-code",
+        "recheck-style",
+        "recheck-test",
+    })
 end)
 
 testing.test("review recheck record carries of and parse reads it back", function()
@@ -628,7 +658,7 @@ testing.test(
             "clean",
         })
         testing.eq(code, 2, out)
-        testing.ok(out:find("The kinds are code, style, recheck", 1, true), out)
+        testing.ok(out:find("The kinds are code, style, test, recheck", 1, true), out)
 
         -- Refuse a missing flag and a reviewer name with a space
         out, code = dev(root, home, { "board", "review", id, "--kind", "code", "--by", "r" })
@@ -1617,7 +1647,10 @@ testing.test("seat reset refuses a seat name outside the pattern with a usage er
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "bad seat" })
 
     testing.eq(code, 2, out)
-    testing.ok(out:find("SEAT is a seat name such as code, style or recheck-code", 1, true), out)
+    testing.ok(
+        out:find("SEAT is a seat name such as code, style, test or recheck-code", 1, true),
+        out
+    )
 end)
 
 testing.test("seat reset refuses a local board", function()

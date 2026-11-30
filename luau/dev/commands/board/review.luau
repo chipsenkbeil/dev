@@ -7,11 +7,11 @@ return dev_command({
     remote = false,
     summary = "Record that NAME reviewed a commit of the card",
     flags = {
-        { name = "kind", kind = "string", help = "code, style or recheck" },
+        { name = "kind", kind = "string", help = "code, style, test or recheck" },
         { name = "by", kind = "string", help = "The reviewer" },
         { name = "rev", kind = "string", help = "The revision reviewed" },
         { name = "verdict", kind = "string", help = "clean, minor or needs-work" },
-        { name = "of", kind = "string", help = "code or style, for a recheck" },
+        { name = "of", kind = "string", help = "code, style or test, for a recheck" },
     },
     args = {
         { name = "card", help = "The card", complete = "board-card" },

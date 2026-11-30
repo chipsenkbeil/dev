@@ -1074,8 +1074,10 @@ local function sandbox(opts)
         ["rolelist.json"] = opts.rolelist or "{}",
         ["seats.json"] = opts.seats
             or '{"seats":[{"name":"code","role":"reviewer"},{"name":"style","role":"reviewer"},'
+                .. '{"name":"test","role":"reviewer"},'
                 .. '{"name":"recheck-code","role":"reviewer"},'
-                .. '{"name":"recheck-style","role":"reviewer"}]}',
+                .. '{"name":"recheck-style","role":"reviewer"},'
+                .. '{"name":"recheck-test","role":"reviewer"}]}',
         ["export.json"] = EXPORT,
         ["templates.json"] = '[{"id":"tpl-1","name":"agent project","built_in":false}]',
         ["whoami.json"] = '{"kind":"token","name":"x","scope":"admin"}',

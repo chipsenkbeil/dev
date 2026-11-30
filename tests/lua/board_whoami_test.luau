@@ -211,6 +211,11 @@ testing.test(
                 sent = secret("reviewer_token"),
             },
             {
+                agent = "dotfiles/test-reviewer/72f0e012",
+                setting = "reviewer_token",
+                sent = secret("reviewer_token"),
+            },
+            {
                 agent = "dotfiles/verifier/72f0e012",
                 setting = "verifier_token",
                 sent = secret("verifier_token"),

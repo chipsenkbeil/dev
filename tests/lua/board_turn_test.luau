@@ -1620,15 +1620,22 @@ local function seat_calls(root)
 end
 
 testing.test(
-    "a fresh claim on a Pomb card adds its code, style and per-kind recheck seats",
+    "a fresh claim on a Pomb card adds its code, style, test and per-kind recheck seats",
     function()
         local root = pomb_root()
         on_pomb(root, function(backend)
             testing.eq(backend:claim(ID_A, "alpha", { ttl = 900 }), 7)
         end)
         local seats = seat_calls(root)
-        testing.eq(#seats, 4)
-        for index, name in ipairs({ "code", "style", "recheck-code", "recheck-style" }) do
+        testing.eq(#seats, 6)
+        for index, name in ipairs({
+            "code",
+            "style",
+            "test",
+            "recheck-code",
+            "recheck-style",
+            "recheck-test",
+        }) do
             testing.ok(seats[index]:find('"name":"' .. name .. '"', 1, true), seats[index])
             testing.ok(seats[index]:find('"role":"reviewer"', 1, true), seats[index])
         end

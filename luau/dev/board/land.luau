@@ -288,7 +288,8 @@ function M.missing_reviews(comments, state, root)
     end
     local missing = {}
     for _, kind in ipairs(review.OF_KINDS) do
-        if not has_here(kind) then
+        local required = table.find(review.REQUIRED_KINDS, kind) ~= nil
+        if not has_here(kind) and (required or has_any(kind)) then
             if not has_any(kind) then
                 missing[#missing + 1] = string.format(
                     "No %s review of change %s. Record one with `dev board review --kind %s`.",
@@ -334,9 +335,10 @@ function M.refused_reviews(comments, state, root)
         end
     end
     local refused = {}
-    local slots = { slot_key(review.Kind.CODE), slot_key(review.Kind.STYLE) }
-    for _, of in ipairs(review.OF_KINDS) do
-        slots[#slots + 1] = slot_key(review.Kind.RECHECK, of)
+    local slots = {}
+    for _, kind in ipairs(review.OF_KINDS) do
+        slots[#slots + 1] = slot_key(kind)
+        slots[#slots + 1] = slot_key(review.Kind.RECHECK, kind)
     end
     for _, slot in ipairs(slots) do
         local record = latest[slot]
@@ -460,7 +462,7 @@ function M.required_rechecks(
 ): { string }
     local met = rechecked_kinds(comments, same_patch(root, state))
     local missing = {}
-    for _, kind in ipairs(review.OF_KINDS) do
+    for _, kind in ipairs(review.REQUIRED_KINDS) do
         local command = `dev board review --kind recheck --of {kind} --rev @`
         local named = false
         for _, line in ipairs(reported or {}) do
@@ -511,7 +513,7 @@ function M.seats_problem(seats, commit, opts)
         local covered = stale and rechecked[covers or seat.name] == true
         if stale and seat.name == review.Kind.RECHECK then
             covered = true
-            for _, kind in ipairs(review.OF_KINDS) do
+            for _, kind in ipairs(review.REQUIRED_KINDS) do
                 covered = covered and rechecked[kind] == true
             end
         end
