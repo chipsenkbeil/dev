@@ -403,4 +403,47 @@ if dev_os.which("luau-analyze") then
             fs.remove(root, { recursive = true })
         end
     )
+
+    testing.test(
+        "a strict file uses the vcs, config, ui, pipelines and xdg results without a cast",
+        function()
+            -- Write a strict file that uses each result as its type
+            local root = project()
+            local source = table.concat({
+                "--!strict",
+                'local vcs = require("@dev/vcs")',
+                'local config = require("@dev/config")',
+                'local ui = require("@dev/ui")',
+                'local pipelines = require("@dev/pipelines")',
+                'local xdg = require("@dev/xdg")',
+                'local config_cmd = require("@dev/cmd/config")',
+                "",
+                "local function strict_calls(ctx: ui.Context): { any }",
+                '    local backend: vcs.Backend? = vcs.require("/p")',
+                '    local chosen: vcs.Backend = backend or "git"',
+                '    local argv: { string } = vcs.with({ "git" }, "status", "-s")',
+                '    local prefix: { string } = vcs.base("/p", chosen, { quiet = true })',
+                '    local names: { string } = vcs.remotes("/p", chosen)',
+                '    local listing: string = assert(vcs.files("/p", chosen))',
+                '    local value = config.get("/p", "remote.runner")',
+                '    local mine = config.user("board.pomb.token")',
+                '    local yes: boolean = ui.confirm(ctx, "Go?", "It changes things.")',
+                "    local target: string? = pipelines.target(true)",
+                "    local home: string = xdg.config_home()",
+                '    config_cmd.prompt("board.pomb.token")',
+                "    return { argv, prefix, names, listing, value, mine, yes, target, home }",
+                "end",
+                "return strict_calls",
+                "",
+            }, "\n")
+            assert(fs.write(`{root}/consumer.luau`, source))
+
+            -- Expect no finding
+            local out, code = analyze(root, "consumer.luau")
+            testing.eq({ out, code }, { "", 0 })
+
+            -- Remove the directory
+            fs.remove(root, { recursive = true })
+        end
+    )
 end

@@ -324,11 +324,11 @@ end
 ---comes last, on the line that takes the answer. Exits with status 2 and a message on standard
 ---error when no user is at the terminal. Ctrl-C ends the line, closes the terminal and exits
 ---with status 130.
----@param ctx Context drawing settings
----@param question string the question, drawn in yellow
----@param consequence string what saying yes does
----@return boolean yes true for y or yes in any case, false for anything else
-function M.confirm(ctx, question, consequence)
+---@param ctx drawing settings
+---@param question the question, drawn in yellow
+---@param consequence what saying yes does
+---@return true for y or yes in any case, false for anything else
+function M.confirm(ctx: Context, question: string, consequence: string): boolean
     M.require_terminal(ctx, { command = "dev", missing = "confirmation", hint = "-y" })
     local fd, open_err = term.open_tty()
     if not fd then

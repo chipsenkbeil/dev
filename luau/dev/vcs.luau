@@ -51,10 +51,10 @@ function M.backend(root)
 end
 
 ---Pick the backend and check its tool is installed.
----@param root string absolute path of the project root
----@return Backend? backend nil on failure
----@return Reason? err a reason when no usable backend exists
-function M.require(root)
+---@param root absolute path of the project root
+---@return nil on failure
+---@return a reason when no usable backend exists
+function M.require(root: string): (Backend?, Reason?)
     local backend, err = M.backend(root)
     if backend == M.JJ and not dev_os.which("jj") then
         return nil, Reason.NO_JJ
@@ -63,10 +63,10 @@ function M.require(root)
 end
 
 ---Add words to the end of a command.
----@param base string[] the command so far
----@param ... string the words to add
----@return string[] argv a new command
-function M.with(base, ...)
+---@param base the command so far
+---@param ... the words to add
+---@return a new command
+function M.with(base: { string }, ...: string): { string }
     local argv = { table.unpack(base) }
     for _, word in ipairs({ ... }) do
         argv[#argv + 1] = word
@@ -92,11 +92,11 @@ function M.git_push(remote, refspecs, opts)
 end
 
 ---The argv prefix that runs jj or git on a project.
----@param root string absolute path of the project root
----@param backend Backend the project's backend
----@param opts BaseOpts? how to run it
----@return string[] argv the command words before the subcommand
-function M.base(root, backend, opts)
+---@param root absolute path of the project root
+---@param backend the project's backend
+---@param opts how to run it
+---@return the command words before the subcommand
+function M.base(root: string, backend: Backend, opts: BaseOpts?): { string }
     if backend == M.JJ then
         if opts and opts.quiet then
             return { "jj", "--no-pager", "--color", "never", "-R", root }
@@ -107,10 +107,10 @@ function M.base(root, backend, opts)
 end
 
 ---List the project's remotes by name.
----@param root string absolute path of the project root
----@param backend Backend the project's backend
----@return string[] names the remotes, empty when the listing fails
-function M.remotes(root, backend)
+---@param root absolute path of the project root
+---@param backend the project's backend
+---@return the remotes, empty when the listing fails
+function M.remotes(root: string, backend: Backend): { string }
     local base = M.base(root, backend, { quiet = true })
     local argv = backend == M.JJ and M.with(base, IGNORE_WORKING_COPY, "git", "remote", "list")
         or M.with(base, "remote")

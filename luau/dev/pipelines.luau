@@ -13,9 +13,9 @@ local function text(name)
 end
 
 ---Read the ci target a project's jobs run on from the user config.
----@param rust boolean whether the project is a Rust one
----@return string? target the target, or nil when the user config does not set it
-function M.target(rust)
+---@param rust whether the project is a Rust one
+---@return the target, or nil when the user config does not set it
+function M.target(rust: boolean): string?
     local target = config.user(rust and "ci.rust_target" or "ci.target")
     if type(target) ~= "string" or target == "" then
         return nil

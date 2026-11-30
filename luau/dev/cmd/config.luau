@@ -227,9 +227,9 @@ end
 ---
 ---It asks only for a key the user file leaves unset, and only when `askable` holds.
 ---An answer is never echoed back.
----@param name string the dotted key, one of `KEYS`
----@return any? value the value written, nil when the key was not asked for or no answer came
-function M.prompt(name)
+---@param name the dotted key, one of `KEYS`
+---@return the value written, nil when the key was not asked for or no answer came
+function M.prompt(name: string): any
     if not M.askable() or config.user(name) ~= nil then
         return nil
     end

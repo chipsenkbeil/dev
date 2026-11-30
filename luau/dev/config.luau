@@ -85,10 +85,10 @@ end
 ---
 ---The project file wins over the user file. A malformed file ends the process
 ---with `<path>:<line>: <reason>` and exit 1. As root no file is read.
----@param root string the project root
----@param key string dotted key
----@return any? value the value, or nil when neither file sets it
-function M.get(root, key)
+---@param root the project root
+---@param key dotted key
+---@return the value, or nil when neither file sets it
+function M.get(root: string, key: string): any
     return find(root, key, {})
 end
 
@@ -119,9 +119,9 @@ end
 ---A project file cannot set it, which is how a key that names a server or a
 ---secret stays out of a repository's reach. A malformed file ends the process
 ---with `<path>:<line>: <reason>` and exit 1. As root no file is read.
----@param key string dotted key
----@return any? value the value, or nil when the user file does not set it
-function M.user(key)
+---@param key dotted key
+---@return the value, or nil when the user file does not set it
+function M.user(key: string): any
     local home = dev_os.getenv("HOME")
     if dev_os.getuid() == 0 or not home or home == "" then
         return nil
