@@ -27,6 +27,7 @@ local ASK_TASTE = { "--list", "taste" }
 local TOKEN = "pomb_SECRETtoken0123456789"
 local OLD_TOKEN = "pomb_OLDtoken9876543210"
 local FROZEN_NAP_SECS = 1
+local HOLD_AFTER_NAPS = 2
 local ID_A = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 local ID_B = "11111111-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 local ID_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
@@ -9144,6 +9145,14 @@ local function sandbox(opts)
             "#!/bin/sh",
             "nap=0.2",
             '[ -e "$ROOT/freeze" ] && nap=' .. FROZEN_NAP_SECS,
+            'if [ -e "$ROOT/hold" ]; then',
+            '    echo >>"$ROOT/naps"',
+            '    while [ "$(wc -l <"$ROOT/naps")" -gt '
+                .. HOLD_AFTER_NAPS
+                .. ' ] && [ -e "$ROOT/hold" ]; do',
+            "        " .. dev_os.which("sleep") .. " 0.05",
+            "    done",
+            "fi",
             "exec " .. dev_os.which("sleep") .. ' "$nap"',
             "",
         }, "\n")
@@ -13760,19 +13769,27 @@ end)
 testing.test("release ends the owner lease and stops the loop", function()
     -- Claim the card and wait for the loop to renew
     local root, home = sandbox({ export = PLANNED_EXPORT })
+    assert(fs.write(root .. "/hold", ""))
     dev(root, home, { "board", "take", "11111111-a" })
     testing.ok(wait_until(function()
         return heartbeats(root) >= 2
     end))
 
-    -- Release the claim
+    -- Release the claim while the held loop is still live
     local pid = loop_pid(home)
+    local held = fs.exists(state_file(home))
+    local alive = dev_os
+        .capture({ "ps", "-p", pid, "-o", "command=" }, { stderr = "null" })
+        :find("keepalive", 1, true)
     local out, code, errors = dev(
         root,
         home,
         { "board", "release", "11111111-a" },
         { split = true }
     )
+    assert(fs.remove(root .. "/hold"))
+    testing.eq(held, true)
+    testing.ok(alive)
     testing.eq(code, 0, out .. errors)
     testing.eq(out, "released 11111111, fence 7\n")
 
