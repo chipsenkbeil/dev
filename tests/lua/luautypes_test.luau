@@ -446,4 +446,98 @@ if dev_os.which("luau-analyze") then
             fs.remove(root, { recursive = true })
         end
     )
+
+    testing.test("a strict file builds a remote.Run with job_timeout left out or set", function()
+        -- Write a strict file that builds a Run both ways
+        local root = project()
+        local source = table.concat({
+            "--!strict",
+            'local remote = require("@dev/remote")',
+            "local bare: remote.Run = {",
+            '    words = { "lint" },',
+            "    args = {},",
+            "    detach = false,",
+            "    priority = false,",
+            '    root = "/p",',
+            "    verbose = 0,",
+            "}",
+            "local timed: remote.Run = {",
+            '    words = { "test" },',
+            '    args = { "a" },',
+            "    detach = true,",
+            "    priority = true,",
+            '    job_timeout = "30m",',
+            '    root = "/p",',
+            "    verbose = 2,",
+            "}",
+            "return { bare, timed }",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/run.luau`, source))
+
+        -- Expect no finding
+        local out, code = analyze(root, "run.luau")
+        testing.eq({ out, code }, { "", 0 })
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
+
+    testing.test("luau-analyze reports a remote.Run with a field of the wrong type", function()
+        -- Write a strict file with one wrong field value per line
+        local root = project()
+        local source = table.concat({
+            "--!strict",
+            'local remote = require("@dev/remote")',
+            "local ok: remote.Run = {",
+            '    words = { "lint" },',
+            "    args = {},",
+            "    detach = false,",
+            "    priority = false,",
+            '    root = "/p",',
+            "    verbose = 0,",
+            "}",
+            "local bad_words: remote.Run = { words = 1, args = ok.args, detach = false, priority = false, root = '/p', verbose = 0 }",
+            "local bad_args: remote.Run = { words = ok.words, args = 1, detach = false, priority = false, root = '/p', verbose = 0 }",
+            "local bad_detach: remote.Run = { words = ok.words, args = ok.args, detach = 1, priority = false, root = '/p', verbose = 0 }",
+            "local bad_priority: remote.Run = { words = ok.words, args = ok.args, detach = false, priority = 1, root = '/p', verbose = 0 }",
+            "local bad_timeout: remote.Run = { words = ok.words, args = ok.args, detach = false, priority = false, job_timeout = 1, root = '/p', verbose = 0 }",
+            "local bad_root: remote.Run = { words = ok.words, args = ok.args, detach = false, priority = false, root = 1, verbose = 0 }",
+            "local bad_verbose: remote.Run = { words = ok.words, args = ok.args, detach = false, priority = false, root = '/p', verbose = 'x' }",
+            "return { ok, bad_words, bad_args, bad_detach, bad_priority, bad_timeout, bad_root, bad_verbose }",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/bad_run.luau`, source))
+
+        -- Expect each line named as a type error
+        local out, code = analyze(root, "bad_run.luau")
+        testing.eq(code, 1)
+        for line = 11, 17 do
+            testing.ok(out:find(`bad_run.luau({line},`, 1, true), out)
+        end
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
+
+    testing.test("a remote.Run missing a required field is a type error", function()
+        -- Write a strict file whose Run leaves out root and verbose
+        local root = project()
+        local source = table.concat({
+            "--!strict",
+            'local remote = require("@dev/remote")',
+            "local short: remote.Run = { words = {}, args = {}, detach = false, priority = false }",
+            "return short",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/short_run.luau`, source))
+
+        -- Expect the line named as a type error
+        local out, code = analyze(root, "short_run.luau")
+        testing.eq(code, 1)
+        testing.ok(out:find("short_run.luau(3,", 1, true), out)
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
 end

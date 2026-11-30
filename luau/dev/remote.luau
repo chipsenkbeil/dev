@@ -17,7 +17,7 @@ local JOB_NAME = "^[A-Za-z0-9-]+$"
 local LOCAL_HINT = "Rerun it, or pass `--local` to run it here."
 local AGENT_HINT = "An agent runs it on ci, so fix ci and rerun."
 
-type Run = {
+export type Run = {
     ---the command words, a parent command and its subcommand as two
     words: { string },
     ---the arguments for the job, untouched
