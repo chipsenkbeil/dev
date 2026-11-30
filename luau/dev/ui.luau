@@ -576,7 +576,7 @@ export type PageOpts = {
     allowed: boolean?,
     ---whether standard output is a terminal, instead of asking the terminal
     interactive: boolean?,
-    ---rows the screen has, instead of asking the terminal
+    ---most lines that print without a pager, instead of the terminal rows
     rows: number?,
     ---the text to print when the pager fails, instead of `content`
     fallback: string?,

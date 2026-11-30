@@ -14,7 +14,7 @@ pty_timeout() {
     local what=$1 started=$2
     echo "$what after $((SECONDS - started)) seconds." >&2
     ps -eo pid,ppid,pgid,stat,args | awk '/dev -l/ && !/awk/' >&2
-    exit 1
+    return 1
 }
 
 pty_wait_for() {
@@ -22,7 +22,7 @@ pty_wait_for() {
     [ -n "$file" ] || return 0
     while [ ! -e "$file" ]; do
         if [ $((SECONDS - started)) -ge "$PTY_DEADLINE_SECS" ]; then
-            pty_timeout "Timed out waiting for $file" "$started"
+            pty_timeout "Timed out waiting for $file" "$started" || return 1
         fi
         sleep 0.05
     done
@@ -33,7 +33,7 @@ pty_wait_for_text() {
     [ -n "$text" ] || return 0
     until grep -qF -- "$text" "$file" 2>/dev/null; do
         if [ $((SECONDS - started)) -ge "$PTY_DEADLINE_SECS" ]; then
-            pty_timeout "Timed out waiting for $text in $file" "$started"
+            pty_timeout "Timed out waiting for $text in $file" "$started" || return 1
         fi
         sleep 0.05
     done
@@ -44,20 +44,20 @@ pty_run() {
     if script --version >/dev/null 2>&1; then
         {
             sleep "$before"
-            pty_wait_for "$ready"
-            pty_wait_for_text "$shown" "$text"
+            pty_wait_for "$ready" || true
+            pty_wait_for_text "$shown" "$text" || true
             printf '%b' "$keys"
             sleep "$after"
-            pty_wait_for "$finished"
+            pty_wait_for "$finished" || true
         } | script -qec "bash $inner" /dev/null
     else
         {
             sleep "$before"
-            pty_wait_for "$ready"
-            pty_wait_for_text "$shown" "$text"
+            pty_wait_for "$ready" || true
+            pty_wait_for_text "$shown" "$text" || true
             printf '%b' "$keys"
             sleep "$after"
-            pty_wait_for "$finished"
+            pty_wait_for "$finished" || true
         } | script -q /dev/null bash "$inner"
     fi
 }

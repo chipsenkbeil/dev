@@ -30,7 +30,7 @@ native_struct! {
     pub struct PageOpts {
         /// Command to run instead of `$PAGER`.
         pub pager: Option<String>,
-        /// Rows the screen has.
+        /// Most lines that still print without a pager, the measured rows when unset.
         pub rows: Option<i64>,
         /// Whether standard output is a terminal.
         pub interactive: Option<bool>,
@@ -517,6 +517,9 @@ fn stop(child: &mut Child) {
 native_fn! {
     /// Shows `text` through a pager, or prints it when it fits the screen or is not on a terminal.
     ///
+    /// `opts.rows` only sets how many lines count as fitting. The built-in pager always draws on
+    /// the measured terminal size.
+    ///
     /// A command in `opts.pager`, else a non-empty `$PAGER`, reads the text on its standard input.
     /// Otherwise the built-in pager shows it: j and k or the arrows scroll, space and b page,
     /// `/` searches, n finds the next match and q quits. Windows has no built-in pager and
@@ -532,13 +535,13 @@ native_fn! {
         opts: Option<PageOpts>,
     ) -> mlua::Result<StdResult<bool, String>> {
         let bytes = text.as_bytes();
-        let (pager, rows, interactive) = opts.map_or((None, None, None), |opts| {
+        let (pager, threshold, interactive) = opts.map_or((None, None, None), |opts| {
             (opts.pager, opts.rows, opts.interactive)
         });
-        let (measured_rows, cols) = term::measure();
-        let rows = rows.unwrap_or(measured_rows);
+        let (rows, cols) = term::measure();
+        let threshold = threshold.unwrap_or(rows);
         let interactive = interactive.unwrap_or_else(|| io::stdout().is_terminal());
-        let fits = i64::try_from(count_lines(&bytes)).is_ok_and(|lines| lines <= rows);
+        let fits = i64::try_from(count_lines(&bytes)).is_ok_and(|lines| lines <= threshold);
         if !interactive || fits {
             runtime::write_out(lua, &bytes)?;
             return Ok(Ok(false));

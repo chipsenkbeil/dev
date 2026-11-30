@@ -45,7 +45,7 @@ in_pty() {
         printf '%s\n' "$1"
         printf 'echo $? >"%s"\n' "$OUT.status"
     } >"$inner"
-    pty_run '' 1 2 "$inner" "" "$OUT.status" >"$OUT.pty"
+    pty_run "${PTY_KEYS:-}" 1 2 "$inner" "" "$OUT.status" "${PTY_SHOWN:+$OUT.pty}" "${PTY_SHOWN:-}" >"$OUT.pty"
 }
 
 @test "a topic taller than the screen goes through the pager" {
@@ -116,4 +116,12 @@ in_pty() {
     [[ "$line" == *$'\e[36mdev help -a\e[0m'* ]] || false
     [[ "$line" != *'`'* ]] || false
     [[ "$line" == *'…'* ]] || false
+}
+
+@test "the curated help in the built-in pager draws the whole screen" {
+    PTY_COLS=120 PTY_KEYS=q PTY_SHOWN="Share it" in_pty "env -u PAGER NO_COLOR=1 $DEV help"
+    [ "$(cat "$OUT.status")" = 0 ]
+    grep -q 'Check your work' "$OUT.pty"
+    grep -q 'Share it' "$OUT.pty"
+    ! grep -q 'Read what ci recorded' "$OUT.pty"
 }

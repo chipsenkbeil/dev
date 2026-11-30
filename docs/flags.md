@@ -234,7 +234,8 @@ dim `& filters · / searches · q quits` line.
 - `pager`: the command to run.
 - `allowed`: whether paging is permitted.
 - `interactive`: whether standard output is a terminal.
-- `rows`: the rows the screen has.
+- `rows`: the most lines that print without a pager. The built-in pager still
+  draws on the measured screen.
 - `fallback`: the text printed when the pager fails, instead of the content.
 
 The text goes to the pager on a temporary file as its standard input. A pager
