@@ -6359,10 +6359,7 @@ local function run_seat_reset(ctx, _, args)
     if found.backend ~= board.Backend.POMB then
         dev_command.die("A local board has no seats to reset.")
     end
-    local backend, message = M.open(found)
-    if not backend then
-        dev_command.die(message)
-    end
+    local backend = open_lead(ctx, "resets a seat", "seats.manage")
     local card, err = find_card(backend, args.card)
     if not card then
         dev_command.die(err.message)

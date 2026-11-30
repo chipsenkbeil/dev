@@ -345,7 +345,8 @@ works.
     `columns.edit`, `columns.reorder`, `fields.create` and `colors.edit` (for
     `init`), `tasks.bin` (for the `dev board delete` command),
     `subtasks.delete` for `outcome --delete`, and
-    `epics.manage` for closing an epic.
+    `epics.manage` for closing an epic, and `seats.manage` for
+    `seat reset`.
   - deletes: `tasks.bin` sends a card to the bin for 30 days, and
     `subtasks.delete` removes any outcome.
 - subagent and runner: `token`, preset `work`.
@@ -3615,7 +3616,11 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   so the next review takes it. A review refused with `seat_held` names this
   command. The reset reads the seat, drops it with `DELETE` on
   `/api/tasks/ID/seats?name=SEAT`, adds it back open with `POST`, and prints
-  the old holder and verdict. Pomb needs `seats.manage` for it, and a token
+  the old holder and verdict. Pomb needs `seats.manage` for it, which only the
+  lead token holds, so the command opens the board with `lead_token` in
+  `[board.pomb]`, as `delete` does, and never with the work token. A
+  `DEV_AGENT` that is not a lead is refused as exit 1 before a request goes
+  out, and a missing `lead_token` exits 1 naming `seats.manage`. A token
   without that permission is refused with the permission named. A refusal
   after the drop leaves the seat missing, and the next review adds it back.
   SEAT is a seat name such as `code`, `style` or `recheck-code`. It is for a

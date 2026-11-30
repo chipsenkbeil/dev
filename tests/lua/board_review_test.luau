@@ -1463,7 +1463,16 @@ testing.test("a reset without seats.manage is refused", function()
     testing.eq(first_index(calls_of(root), posted_to_seats), nil)
 end)
 
-local function seat_reset_cli(root: string, args: { string }): (string, number?)
+local SEAT_LEAD_TOKEN = "pomb_LEADtoken9876543210"
+
+local function seat_reset_cli(
+    root: string,
+    args: { string },
+    opts: { agent: string?, lead_token: boolean? }?
+): (string, number?)
+    local agent = opts and opts.agent or "dev/lead"
+    local with_lead = not opts or opts.lead_token ~= false
+
     -- Point a project and a home at the fake Pomb with a stubbed pass helper
     assert(
         fs.write(
@@ -1479,12 +1488,21 @@ local function seat_reset_cli(root: string, args: { string }): (string, number?)
             "[board.pomb]",
             `url = "{SERVERS[root].url}"`,
             'token = "pass:secrets/worker/token/pomb"',
+            with_lead and 'lead_token = "pass:secrets/lead/token/pomb"' or "",
             "",
         }, "\n")
     ))
+    local pass_script = table.concat({
+        "#!/bin/sh",
+        'case "$*" in',
+        `  *lead*) echo "{SEAT_LEAD_TOKEN}" ;;`,
+        `  *) echo "{SEAT_TOKEN}" ;;`,
+        "esac",
+        "",
+    }, "\n")
     for name, body in pairs({
         security = table.concat({ "#!/bin/sh", "exit 1", "" }, "\n"),
-        pass = table.concat({ "#!/bin/sh", `echo "{SEAT_TOKEN}"`, "" }, "\n"),
+        pass = pass_script,
     }) do
         assert(fs.write(root .. "/bin/" .. name, body))
         assert(dev_os.run({ "chmod", "755", root .. "/bin/" .. name }) == 0, "chmod failed")
@@ -1498,11 +1516,62 @@ local function seat_reset_cli(root: string, args: { string }): (string, number?)
             XDG_STATE_HOME = home .. "/state",
             XDG_RUNTIME_DIR = "",
             CI = "",
-            DEV_AGENT = "",
+            DEV_AGENT = agent,
             DEV_PASS_LOCK = root .. "/pass.lock",
         },
     })
 end
+
+local function seat_reset_requests(root: string): string
+    local lines = {}
+    for _, entry in ipairs(support.pomb_requests(SERVERS[root])) do
+        lines[#lines + 1] = entry.text
+    end
+    return table.concat(lines, "\n")
+end
+
+testing.test("seat reset sends the lead token and never the worker token", function()
+    local root = seats_root()
+    assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
+
+    local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
+
+    testing.eq(code, 0, out)
+    local sent = seat_reset_requests(root)
+    testing.ok(sent:find("Bearer " .. SEAT_LEAD_TOKEN, 1, true), sent)
+    testing.eq(sent:find(SEAT_TOKEN, 1, true), nil)
+end)
+
+testing.test("seat reset refuses an agent that is not a lead before any request", function()
+    local root = seats_root()
+    assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
+
+    local out, code = seat_reset_cli(
+        root,
+        { "board", "seat", "reset", "11111111", "code" },
+        { agent = "dev/implementer/11111111" }
+    )
+
+    testing.eq(code, 1, out)
+    testing.ok(out:find("Only the lead resets a seat.", 1, true), out)
+    testing.eq(seat_reset_requests(root), "")
+end)
+
+testing.test("seat reset names seats.manage when lead_token is not set", function()
+    local root = seats_root()
+    assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
+
+    local out, code = seat_reset_cli(
+        root,
+        { "board", "seat", "reset", "11111111", "code" },
+        { lead_token = false }
+    )
+
+    testing.eq(code, 1, out)
+    testing.ok(out:find("The `lead_token` setting of `[board.pomb]` is not set", 1, true), out)
+    testing.ok(out:find("`seats.manage` permission needs the lead token", 1, true), out)
+    testing.eq(seat_reset_requests(root), "")
+end)
 
 testing.test("seat reset says who held the seat and that it is open again", function()
     local root = seats_root()
