@@ -2,7 +2,7 @@ id: bare-table-type
 language: lua
 severity: error
 message: Write the table type precisely, such as `table<string, integer>` or `Foo[]`, never bare `table`.
-note: "style/references/lua.md, Types."
+note: "coding/references/lua.md, C-L13."
 rule:
   kind: comment
   any:

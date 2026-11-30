@@ -2,7 +2,7 @@ id: or-zero-guard
 language: lua
 severity: error
 message: Guard the optional on the variable itself, `x and x > 0`, so the checker narrows it.
-note: "style/references/lua.md, Optionality. Pure defaulting with no guarded body, such as `width + (pad or 0)`, is fine."
+note: "coding/references/lua.md, C-L5. Pure defaulting with no guarded body, such as `width + (pad or 0)`, is fine."
 utils:
   or-default:
     kind: parenthesized_expression
