@@ -245,14 +245,55 @@ enum Sender {
 ///
 /// A terminal delivers its Ctrl-C and its hangup to the whole foreground group, with no sender
 /// process behind them (`SI_KERNEL` or a zero pid), so a child in dev's group already has them.
+/// On macOS a pty reports the process that holds its master as the sender, with `si_code` 0 like
+/// a `kill` from outside, and no group or session id tells the two apart.
 #[cfg(unix)]
 #[must_use]
 fn sender_of(origin: &signal_hook::low_level::siginfo::Origin) -> Sender {
-    if origin.process.is_some_and(|sender| sender.pid > 0) {
-        Sender::Process
-    } else {
-        Sender::Terminal
+    let pid = origin.process.map_or(0, |sender| sender.pid);
+    classify(pid, if pid > 0 { terminal_holder() } else { None })
+}
+
+/// Decides the sender from its pid and the pid that holds dev's terminal, when there is one.
+#[cfg(unix)]
+#[must_use]
+const fn classify(pid: i32, terminal_holder: Option<i32>) -> Sender {
+    match terminal_holder {
+        _ if pid <= 0 => Sender::Terminal,
+        Some(holder) if holder == pid => Sender::Terminal,
+        _ => Sender::Process,
     }
+}
+
+/// Returns the parent of dev's session leader, which holds the master of the pty that dev's
+/// group is in the foreground of.
+///
+/// Only macOS reports a pty's writer as the sender of a terminal signal. Nothing is returned when
+/// dev has no terminal, its group is not in the foreground of it, or the parent cannot be read.
+#[cfg(all(unix, target_os = "macos"))]
+fn terminal_holder() -> Option<i32> {
+    use std::fs::File;
+    use std::process::Command;
+
+    use rustix::process::{getpgrp, getsid};
+    use rustix::termios::tcgetpgrp;
+
+    let tty = File::open("/dev/tty").ok()?;
+    if tcgetpgrp(&tty).ok()? != getpgrp() {
+        return None;
+    }
+    let leader = getsid(None).ok()?.as_raw_pid();
+    let output = Command::new("ps")
+        .args(["-o", "ppid=", "-p", &leader.to_string()])
+        .output()
+        .ok()?;
+    String::from_utf8(output.stdout).ok()?.trim().parse().ok()
+}
+
+/// Returns nothing off macOS.
+#[cfg(all(unix, not(target_os = "macos")))]
+const fn terminal_holder() -> Option<i32> {
+    None
 }
 
 /// Returns whether a signal is passed on to a child in dev's own group.
@@ -360,6 +401,19 @@ mod tests {
         assert!(reaches_group_child(HUP, Sender::Process));
         assert!(!reaches_group_child(INT, Sender::Terminal));
         assert!(!reaches_group_child(HUP, Sender::Terminal));
+    }
+
+    #[test]
+    fn classify_should_call_a_zero_pid_the_terminal_and_a_pid_with_no_holder_a_process() {
+        assert_eq!(classify(0, None), Sender::Terminal);
+        assert_eq!(classify(0, Some(7)), Sender::Terminal);
+        assert_eq!(classify(780, None), Sender::Process);
+    }
+
+    #[test]
+    fn classify_should_call_the_pid_that_holds_the_terminal_the_terminal_and_another_a_process() {
+        assert_eq!(classify(780, Some(780)), Sender::Terminal);
+        assert_eq!(classify(630, Some(780)), Sender::Process);
     }
 
     #[test]
