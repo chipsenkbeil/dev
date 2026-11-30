@@ -232,11 +232,14 @@ adds it by hand (the value starts with `./`, which luau-analyze requires):
 { "aliases": { "lib": "./.dev/lib", "dev": "./.dev/types" } }
 ```
 
-Run `dev luautypes` once to write the folder, then `luau-analyze FILE`
-checks a `--!strict` file that requires `@dev/os` and `@dev/command`. The
-lint step of a project that sets the alias writes the folder first when it is
-missing or older than the running dev. dev ignores the `dev` alias when it
-runs a file, as `@dev/NAME` is always built in.
+With the alias set, any dev command run in the project writes the folder when
+it is missing or was written by an older dev, so an editor's luau-lsp and
+`luau-analyze FILE` find `@dev/os` and `@dev/command` with no step of your
+own. A current folder costs one small read. dev skips a project with no alias
+and a folder that holds files of its own, and a failed write prints one line
+to standard error and leaves the command's exit code alone. `dev luautypes`
+still writes the folder on demand. dev ignores the `dev` alias when it runs a
+file, as `@dev/NAME` is always built in.
 
 `runtime.add_path` is gone, and a `.luaurc` alias replaces it. A command
 that called `runtime.add_path(root .. "/.dev/lib")` before a dotted

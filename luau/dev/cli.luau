@@ -7,6 +7,7 @@ local fetch = require("@dev/fetch")
 local fs = require("@dev/fs")
 local help = require("@dev/help")
 local log = require("@dev/log")
+local luautypes = require("@dev/luautypes")
 local project = require("@dev/project")
 local registry = require("@dev/registry")
 local remote = require("@dev/remote")
@@ -551,6 +552,10 @@ function M.main(parsed)
     if refusal then
         stderr:write(refusal, "\n")
         dev_os.exit(1)
+    end
+    local failed = luautypes.refresh(project_root)
+    if failed then
+        stderr:write("The declarations were not written. ", failed, "\n")
     end
     if parsed.remote and not fetch_job and not patch_job then
         return remote.run(ctx, words, tail(rest, math.max(1, #rest - parsed.after + 1)), {

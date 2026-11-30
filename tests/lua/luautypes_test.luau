@@ -118,6 +118,90 @@ testing.test("the declarations write a missing folder, then change nothing", fun
     fs.remove(root, { recursive = true })
 end)
 
+testing.test("refresh writes a missing folder for a project that sets the dev alias", function()
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }\n'))
+    testing.eq(luautypes.refresh(root), nil)
+    testing.eq(fs.read(`{root}/.dev/types/os.luau`), luautypes.files()["os.luau"])
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test(
+    "refresh rewrites a folder an older dev wrote and leaves a current one alone",
+    function()
+        local root = support.tempdir()
+        local dest = `{root}/.dev/types`
+        assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }\n'))
+
+        -- Write the folder for a project that sets the alias
+        testing.eq(luautypes.refresh(root), nil)
+
+        -- A file changed under a current stamp is left as it is
+        assert(fs.write(`{dest}/os.luau`, "return {}\n"))
+        testing.eq(luautypes.refresh(root), nil)
+        testing.eq(fs.read(`{dest}/os.luau`), "return {}\n")
+
+        -- An older stamp brings the whole folder back
+        assert(fs.write(`{dest}/{luautypes.STAMP}`, "0.0.0\n"))
+        testing.eq(luautypes.refresh(root), nil)
+        testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+        testing.eq(fs.read(`{dest}/{luautypes.STAMP}`), `{runtime.version}\n`)
+
+        -- A folder with no stamp is written again
+        assert(fs.write(`{dest}/os.luau`, "return {}\n"))
+        assert(fs.remove(`{dest}/{luautypes.STAMP}`))
+        testing.eq(luautypes.refresh(root), nil)
+        testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+        fs.remove(root, { recursive = true })
+    end
+)
+
+testing.test("refresh skips a project with no alias", function()
+    local root = support.tempdir()
+    testing.eq(luautypes.refresh(root), nil)
+    testing.eq(fs.exists(`{root}/.dev`), false)
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("refresh skips a folder holding files of its own", function()
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./types" } }\n'))
+    assert(fs.mkdir(`{root}/types`))
+    assert(fs.write(`{root}/types/mine.luau`, "return {}\n"))
+    testing.eq(luautypes.refresh(root), nil)
+    testing.eq(fs.list(`{root}/types`), { "mine.luau" })
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("refresh retries a write that failed part way", function()
+    local root = support.tempdir()
+    local dest = `{root}/types`
+    assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./types" } }\n'))
+    assert(fs.mkdir(dest))
+    assert(fs.write(`{dest}/.gitignore`, luautypes.files()[".gitignore"]))
+    assert(fs.mkdir(`{dest}/os.luau`))
+    testing.eq(type(luautypes.refresh(root)), "string")
+    testing.eq(fs.exists(`{dest}/{luautypes.STAMP}`), false)
+
+    assert(fs.remove(`{dest}/os.luau`, { recursive = true }))
+    testing.eq(luautypes.refresh(root), nil)
+    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    testing.eq(fs.read(`{dest}/{luautypes.STAMP}`), `{runtime.version}\n`)
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("refresh names the reason when the folder cannot be written", function()
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }\n'))
+    assert(fs.write(`{root}/.dev`, "a file where the folder should go\n"))
+    local reason = luautypes.refresh(root)
+    local _, want = luautypes.write(`{root}/{luautypes.folder(root)}`)
+    testing.eq(reason, tostring(want))
+    testing.ok(reason ~= "nil", tostring(reason))
+    testing.eq(fs.read(`{root}/.dev`), "a file where the folder should go\n")
+    fs.remove(root, { recursive = true })
+end)
+
 testing.test("the written testing module annotates its parameters and returns", function()
     local text = assert(luautypes.files()["testing.luau"])
     for _, signature in
