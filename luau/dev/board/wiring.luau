@@ -452,7 +452,6 @@ local function row_refusal(refusal: string, row: number): string
         [check.Refusal.NO_ROW] = `The card has no row {row}.`,
         [check.Refusal.NEGATED] = `Row {row} is a negated row, which starts no ci job.`,
         [check.Refusal.NOT_JOB] = `Row {row} is not a plain \`dev --remote JOB\` row.`,
-        [check.Refusal.NO_RECORD] = "No earlier check record exists at this commit.",
         [check.Refusal.OTHER_ROWS] = "The newest record at this commit holds other checks rows than the card has now.",
         [check.Refusal.NOT_TIMEOUT] = `Row {row} did not time out in the newest record at this commit.`,
     }
@@ -474,6 +473,7 @@ local function check_rows(opts)
     local short = card.id:sub(1, board.MIN_PREFIX)
     local message
     local rows = {}
+    local last, gaps = 0, false
     local commands, skipped = card.checks, 0
     local proof = flags.expect_fail and not flags.run and trunk_proof(backend) or nil
     if proof then
@@ -539,9 +539,9 @@ local function check_rows(opts)
         if flags.row then
             local planned_row, refusal = check.row_plan(commands, argvs, flags.row)
             plan = planned_row
-            local earlier
+            local earlier, partial
             if plan then
-                earlier, refusal = check.timed_out_rows(
+                earlier, refusal, partial = check.earlier_rows(
                     backend:comments(card.id) or {},
                     before.commit,
                     commands,
@@ -561,6 +561,17 @@ local function check_rows(opts)
             end
             for place, row in pairs(earlier) do
                 rows[place] = row
+                last = math.max(last, place)
+                if partial and row.result == check.Result.NOT_RUN then
+                    gaps = true
+                end
+            end
+            last = math.max(last, flags.row)
+            for place = 1, #commands do
+                if place ~= flags.row and not rows[place] then
+                    rows[place] = check.not_run(commands[place])
+                    gaps = true
+                end
             end
         else
             plan = plan or check.single_plan(commands, argvs)
@@ -576,10 +587,14 @@ local function check_rows(opts)
         local at = check.run_commit(flags.run)
         local full = before.commit
         local width = at and math.min(#at, #full) or 0
-        if width < MIN_RUN_COMMIT or at:sub(1, width) ~= full:sub(1, width) then
+        local built = width >= MIN_RUN_COMMIT and at:sub(1, width) == full:sub(1, width)
+        if not built and at and width >= MIN_RUN_COMMIT then
+            built = land.same_tree(backend.root, at)
+        end
+        if not built then
             return failure(
                 string.format(
-                    "The ci run %s is of commit %s, not the checked commit %s. Nothing was recorded on card %s.",
+                    "The ci run %s is of commit %s, not the checked commit %s, and its tree differs. Nothing was recorded on card %s.",
                     flags.run,
                     at and at:sub(1, 12) or "unknown",
                     land.short(full),
@@ -788,6 +803,11 @@ local function check_rows(opts)
         )
     end
     local held = claims.read(card.id)
+    local mode = flags.expect_fail
+    if gaps then
+        rows = { table.unpack(rows, 1, last) }
+        mode = check.Mode.PARTIAL
+    end
     local stamped = { commit = before.commit, change = before.change, proof = proof }
     for i, row in ipairs(rows) do
         if row.result ~= check.Result.NOT_RUN then
@@ -797,7 +817,7 @@ local function check_rows(opts)
     local ok
     ok, message = backend:note(
         card.id,
-        check.record(stamped, rows, flags.expect_fail),
+        check.record(stamped, rows, mode),
         held and held.fence,
         { kind = board.NoteKind.STATUS }
     )

@@ -295,18 +295,18 @@ testing.test("row_plan.picks one row of a card of several rows", function()
     testing.eq(why, check.Refusal.NEGATED)
 end)
 
-testing.test("timed_out_rows refuses a record made for other checks rows", function()
+testing.test("earlier_rows refuses a record made for other checks rows", function()
     local state = { commit = string.rep("a", 40), change = "-" }
     local made = { "dev --remote lint", "dev --remote test" }
     local body = check.record(state, {
         { run = made[1], run_id = "8cb600", result = "pass" },
         { run = made[2], run_id = "8cb600", result = "timeout" },
     }, check.Mode.RUN)
-    local rows, why = check.timed_out_rows({ { body = body } }, state.commit, made, 2)
+    local rows, why = check.earlier_rows({ { body = body } }, state.commit, made, 2)
     testing.eq(why, nil)
     testing.eq(rows[1].result, "pass")
     testing.eq(rows[2], nil)
-    rows, why = check.timed_out_rows(
+    rows, why = check.earlier_rows(
         { { body = body } },
         state.commit,
         { "dev --remote lint", "true" },
@@ -314,10 +314,32 @@ testing.test("timed_out_rows refuses a record made for other checks rows", funct
     )
     testing.eq(rows, nil)
     testing.eq(why, check.Refusal.OTHER_ROWS)
-    rows, why = check.timed_out_rows({ { body = body } }, state.commit, made, 1)
+    rows, why = check.earlier_rows({ { body = body } }, state.commit, made, 1)
     testing.eq(rows, nil)
     testing.eq(why, check.Refusal.NOT_TIMEOUT)
 end)
+
+testing.test(
+    "earlier_rows reads a partial prefix and gives no rows when no record exists",
+    function()
+        local state = { commit = string.rep("a", 40), change = "-" }
+        local made = { "dev --remote lint", "dev --remote test", "true" }
+        local body = check.record(state, {
+            { run = made[1], run_id = "8cb600", result = "pass" },
+            { run = made[2], run_id = "-", result = "not-run" },
+        }, check.Mode.PARTIAL)
+        local rows, why = check.earlier_rows({ { body = body } }, state.commit, made, 2)
+        testing.eq(why, nil)
+        testing.eq(rows[1].result, "pass")
+        testing.eq(rows[2], nil)
+        rows, why = check.earlier_rows({ { body = body } }, state.commit, made, 3)
+        testing.eq(why, nil)
+        testing.eq(rows[2].result, "not-run")
+        rows, why = check.earlier_rows({}, state.commit, made, 2)
+        testing.eq(why, nil)
+        testing.eq(rows, {})
+    end
+)
 
 testing.test("check_options reads the row flag and needs a run with it", function()
     local root = support.sandbox({}, {})

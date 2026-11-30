@@ -1711,6 +1711,10 @@ type GroupCheckOpts = {
     expect_fail: boolean?,
     ---the commit the fake run reports, the working copy's commit when nil
     source: string?,
+    ---whether the record read back is the newest comment, a partial one included
+    partial: boolean?,
+    ---whether the working copy's commit is an empty commit above the commit the fake run reports
+    emptied: boolean?,
     ---the shell the fake `ci ps --watch` runs
     watch: string?,
     ---the shell the fake `ci logs` runs, which also notes its call in the ci log
@@ -1746,13 +1750,33 @@ local function group_check(opts)
         head = dev_os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):gsub("\n$", "")
     end
 
+    -- Commit an empty change above the commit the fake run reports
+    local built = head
+    if opts.emptied then
+        local argv = {
+            "git",
+            "-C",
+            root,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "empty",
+        }
+        must(dev_os.run(argv, { stdout = "null" }))
+    end
+
     -- Give a card its rows
     local id = card_with(root, home, opts.rows or { "dev --remote lint", "dev --remote test" })
 
     -- Define one check against a fake ci and a log of its calls
     local function once(run)
         -- Put a fake ci on the path, and a fake dev for a row that runs on its own
-        local env = fake_ci(group_ci(run, head))
+        local env = fake_ci(group_ci(run, built))
         if run.own then
             local stub = env.PATH:match("^([^:]+)") .. "/dev"
             local script = table.concat({
@@ -1800,8 +1824,8 @@ local function group_check(opts)
     end
 
     -- Read back the record and the card's view of it
-    local held = comments(home)
-    local first = held[opts.again and #held or 1]
+    local held = opts.partial and all_comments(home) or comments(home)
+    local first = held[(opts.again or opts.partial) and #held or 1]
     local shown = opts.show and (dev(root, home, { "board", "show", id })) or nil
     return out, status, first and first.body, fs.read(log) or "", #start_notes(home), shown
 end
@@ -2239,6 +2263,7 @@ testing.test("check --run refuses a run of another commit and records nothing", 
     testing.eq(code, 1, out)
     testing.eq(body, nil)
     testing.ok(out:find("is of commit abcdef012345, not the checked commit", 1, true), out)
+    testing.ok(out:find("and its tree differs", 1, true), out)
     testing.ok(not log:find("watch", 1, true), log)
 end)
 
@@ -2411,11 +2436,71 @@ testing.test("a --row run that times out again names --row in its hint", functio
     testing.ok(out:find("`dev board check %x+ %-%-run 8cb600 %-%-row 2`"), out)
 end)
 
-testing.test("check --run --row refuses with no earlier record and records nothing", function()
-    local out, code, body = group_check({ jobs = PASSED, attach = "8cb600", row = "2" })
-    testing.eq(code, 1, out)
-    testing.eq(body, nil)
-    testing.ok(out:find("No earlier check record exists at this commit.", 1, true), out)
+testing.test(
+    "check --run --row at a commit with no record writes a partial record of that row",
+    function()
+        local out, code, body, log =
+            group_check({ jobs = PASSED, attach = "8cb600", row = "2", partial = true })
+        testing.eq(code, 0, out)
+        testing.ok(log:find("watch 8cb600 --watch", 1, true), log)
+        local record = check.parse(body)
+        testing.eq(record.mode, check.Mode.PARTIAL)
+        testing.eq(record.rows, {
+            { result = "not-run", run_id = "-" },
+            { result = "pass", run_id = "8cb600" },
+        })
+    end
+)
+
+testing.test("check --run --row on a partial record adds the row and keeps the others", function()
+    local out, code, body = group_check({
+        jobs = PASSED,
+        attach = "8cb600",
+        row = "1",
+        again = { jobs = PASSED, attach = "8cb600", row = "2" },
+    })
+    testing.eq(code, 0, out)
+    local record = check.parse(body)
+    testing.eq(record.mode, check.Mode.RUN)
+    testing.eq(record.rows, {
+        { result = "pass", run_id = "8cb600" },
+        { result = "pass", run_id = "8cb600" },
+    })
+end)
+
+testing.test(
+    "check --run --row fills a row past a two-row partial record of a three-row card",
+    function()
+        local out, code, body = group_check({
+            jobs = PASSED,
+            attach = "8cb600",
+            row = "2",
+            partial = true,
+            rows = {
+                "dev --remote lint",
+                "dev --remote test",
+                "dev --remote test -- tests/a_test.lua",
+            },
+            again = { jobs = PASSED, attach = "8cb600", row = "3" },
+        })
+        testing.ok(not out:find("holds other checks rows", 1, true), out)
+        testing.eq(code, 0, out)
+        local record = check.parse(body)
+        testing.eq(record.mode, check.Mode.PARTIAL)
+        testing.eq(#record.rows, 3)
+        testing.eq(record.rows[1].result, "not-run")
+        testing.eq(record.rows[2].result, "pass")
+        testing.eq(record.rows[3].result, "pass")
+    end
+)
+
+testing.test("check --run adopts a run built from another commit with the same tree", function()
+    local out, code, body = group_check({ jobs = PASSED, attach = "8cb600", emptied = true })
+    testing.eq(code, 0, out)
+    testing.eq(check.parse(body).rows, {
+        { result = "pass", run_id = "8cb600" },
+        { result = "pass", run_id = "8cb600" },
+    })
 end)
 
 testing.test("check --run --row refuses a row that did not time out", function()

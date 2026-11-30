@@ -147,7 +147,6 @@ M.Refusal = {
     NO_ROW = "no-row",
     NEGATED = "negated",
     NOT_JOB = "not-job",
-    NO_RECORD = "no-record",
     OTHER_ROWS = "other-rows",
     NOT_TIMEOUT = "not-timeout",
 }
@@ -1274,21 +1273,23 @@ function M.row_plan(commands: { string }, argvs: { { string } }, row: number): (
     return { rows = { { index = row, job = job, run = commands[row] } }, args = words }
 end
 
----Read the newest record at a commit and check that one of its rows timed out.
+---Read the newest record at a commit and check that a later run can fill one of its rows.
 ---
----The record must hold every row of the card's checks as they are now.
+---The record's rows must be a prefix of the card's checks as they are now, and its row, when it
+---holds one, must have timed out or not run. A commit with no record gives no rows.
 ---@param comments the card's comments, oldest first
 ---@param commit the full commit id the rows ran on
 ---@param commands the card's checks rows in order
 ---@param row the place of the row a later run is to replace
----@return rows the record's rows by place, with the place `row` left empty
+---@return rows the record's rows by place, with the place `row` left empty, and none when no record exists
 ---@return reason one of `Refusal` when no row can be replaced
-function M.timed_out_rows(
+---@return partial true when the record is a partial one, whose `not-run` rows are gaps
+function M.earlier_rows(
     comments: { { body: string } },
     commit: string,
     commands: { string },
     row: number
-): (any?, string?)
+): ({ [number]: any }?, string?, boolean?)
     for i = #comments, 1, -1 do
         local record = M.parse(comments[i].body)
         if
@@ -1296,10 +1297,14 @@ function M.timed_out_rows(
             and record.commit == commit
             and (record.mode == M.Mode.RUN or record.mode == M.Mode.PARTIAL)
         then
-            if #record.rows ~= #commands or record.sum ~= M.fingerprint(commands) then
+            if
+                #record.rows > #commands
+                or record.sum ~= M.fingerprint({ table.unpack(commands, 1, #record.rows) })
+            then
                 return nil, M.Refusal.OTHER_ROWS
             end
-            if record.rows[row].result ~= M.Result.TIMEOUT then
+            local held = record.rows[row]
+            if held and held.result ~= M.Result.TIMEOUT and held.result ~= M.Result.NOT_RUN then
                 return nil, M.Refusal.NOT_TIMEOUT
             end
             local rows = {}
@@ -1316,10 +1321,10 @@ function M.timed_out_rows(
                     }
                 end
             end
-            return rows
+            return rows, nil, record.mode == M.Mode.PARTIAL
         end
     end
-    return nil, M.Refusal.NO_RECORD
+    return {}
 end
 
 ---Read the last lines one job of a ci run printed.

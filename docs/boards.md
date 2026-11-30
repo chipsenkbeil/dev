@@ -3163,16 +3163,24 @@ Rows that share one ci run:
   With a run, `--run` takes `--expect-fail too`: the run's rows are recorded
   as `mode=expect-fail`, and every row counts, with no trunk-proof baseline.
   The flag refuses, with nothing recorded, a run whose commit differs from
-  the working copy's commit.
+  the working copy's commit and whose tree differs too. A run of another
+  commit with the same tree, as after a reword or an empty commit, is taken.
+  The check reads the run's commit from ci and compares the trees locally, so
+  a run of a commit the checkout does not hold is refused.
 - `--run ID --row N` takes a card of any row count, for a row that timed out
-  while its ci run went on. It reads the newest record at the checked commit
-  and refuses, with nothing recorded, when none exists, when it holds other
-  checks rows than the card has now, or when its row N did not end as
-  `timeout`. Row N must be a plain `dev --remote` row of one job. The check
-  waits on the run as `--run` does, replaces row N with that job's result, and
-  records the other rows as the earlier record held them. `--row` does not
-  take `--expect-fail`. When a wait ends on a row of a card whose rows do not
-  share one run, the output names the command with `--row N`.
+  while its ci run went on, or whose check died before it recorded. It reads
+  the newest record at the checked commit and refuses, with nothing recorded,
+  when that record holds other checks rows than the card has now, or when its
+  row N ended as anything but `timeout` or `not-run`. Row N must be a plain
+  `dev --remote` row of one job. The check waits on the run as `--run` does,
+  puts that job's result in row N, and records the other rows as the earlier
+  record held them. A commit with no record, or a partial one, gets a partial
+  record: a row no run covers is written as `not-run`, and the record ends at
+  the last row it holds. Land never counts a partial record, and a later check
+  at the commit keeps the rows that passed. Filling the last empty row makes
+  the record a full one. `--row` does not take `--expect-fail`. When a wait
+  ends on a row of a card whose rows do not share one run, the output names
+  the command with `--row N`.
 
 The result belongs to one commit:
 
