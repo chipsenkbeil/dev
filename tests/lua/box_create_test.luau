@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
+local runtime = require("@dev/runtime")
 local support = require("./support")
 
 local TARGETS = table.concat({
@@ -191,6 +192,63 @@ testing.test("--arch passes the architecture to ci box create", function()
         lines_of(root .. "/log"),
         { "box create --target linux-dev --arch aarch64 --by human:tester --json -- proj" }
     )
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("--priority passes the flag to ci box create", function()
+    -- Create a box with priority
+    local root = sandbox({ create = CREATED })
+    local _, code = support.dev(root, {
+        "box",
+        "create",
+        "--wait",
+        "30m",
+        "--priority",
+        "--keep",
+        "--target",
+        "linux-dev",
+        "proj",
+    }, env(root))
+    testing.eq(code, 0)
+
+    -- Pass the flag to ci after --keep and before --wait
+    testing.eq(lines_of(root .. "/log"), {
+        "box create --target linux-dev --by human:tester --keep --priority --wait 30m --json -- proj",
+    })
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("without --priority ci gets no --priority flag", function()
+    -- Create a box with no priority
+    local root = sandbox({ create = CREATED })
+    local _, code =
+        support.dev(root, { "box", "create", "--target", "linux-dev", "proj" }, env(root))
+    testing.eq(code, 0)
+
+    -- Pass no priority to ci
+    testing.eq(
+        lines_of(root .. "/log"),
+        { "box create --target linux-dev --by human:tester --json -- proj" }
+    )
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("box create completes --priority", function()
+    -- Complete the flags of box create
+    local root = sandbox({})
+    local out = dev_os.capture(
+        { runtime.exe, "__complete", "--", "box", "create", "--" },
+        { cwd = root, stderr = "null" }
+    )
+
+    -- Offer --priority
+    testing.ok(out:find("--priority", 1, true))
 
     -- Remove the project
     fs.remove(root, { recursive = true })

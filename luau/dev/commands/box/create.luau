@@ -15,6 +15,11 @@ return dev_command({
         { name = "ttl", kind = "string", help = "Hours to live, a whole number" },
         { name = "keep", kind = "boolean", help = "Keep the box with no expiry" },
         { name = "wait", kind = "string", help = "Wait this long for room, such as 30m" },
+        {
+            name = "priority",
+            kind = "boolean",
+            help = "Queue the box ahead of normal jobs (needs ci deploy 15 or later)",
+        },
     },
     args = {
         { name = "projects", list = true },

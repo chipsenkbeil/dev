@@ -151,6 +151,8 @@ export type Flags = {
     ttl: string?,
     ---whether the box has no expiry
     keep: boolean?,
+    ---whether the box queues ahead of normal jobs
+    priority: boolean?,
     ---how long ci waits for room
     wait: string?,
     ---whether to skip the delete question
@@ -181,6 +183,8 @@ type Args = {
     by: string?,
     ---the `--ttl` hours
     ttl: string?,
+    ---whether `--priority` was given
+    priority: boolean,
     ---whether `--keep` was given
     keep: boolean,
     ---the `--wait` duration
@@ -210,6 +214,8 @@ type CreateOpts = {
     by: string?,
     ---the lifetime in hours
     ttl: string?,
+    ---whether the box queues ahead of normal jobs
+    priority: boolean,
     ---whether the box is kept
     keep: boolean,
     ---how long ci waits for room, ci's default when nil
@@ -403,6 +409,7 @@ end
 function M.gather(ctx, opts, args)
     local parsed = {
         keep = opts.keep == true,
+        priority = opts.priority == true,
         yes = opts.yes == true,
         all = opts.all == true,
         json = opts.json == true,
@@ -682,6 +689,7 @@ function M.create(opts)
     append_flag(args, "--by", requester(opts.by))
     append_flag(args, "--ttl", opts.ttl)
     append_flag(args, "--keep", opts.keep)
+    append_flag(args, "--priority", opts.priority)
     append_flag(args, "--wait", opts.wait)
     args[#args + 1] = "--json"
     if #opts.projects > 0 then
@@ -1404,6 +1412,7 @@ function M.create_from_flags(opts, args, ctx)
         by = parsed.by,
         ttl = parsed.ttl,
         keep = parsed.keep,
+        priority = parsed.priority,
         wait = parsed.wait,
         projects = projects,
     })

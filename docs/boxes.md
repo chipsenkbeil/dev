@@ -70,6 +70,10 @@ as it is. Without it ci gets no `--arch` flag and picks `x86_64`.
 The lifetime is 4 hours unless you pass `--ttl HOURS` or `--keep`. `--ttl`
 takes a whole number of hours, and `--ttl` with `--keep` exits 2.
 
+`--priority` goes to `ci box create` as it is and queues the box ahead of
+normal jobs. Use it for a kept box that a release waits on. It needs ci at
+deploy 15 or later, and an older ci prints its own refusal.
+
 `--wait DURATION`, such as `30m`, goes to `ci box create` as it is, so ci
 queues the create behind a full box cap or a busy host for that long. Without
 it ci gets no `--wait` flag, and dev retries nothing itself.
@@ -307,7 +311,8 @@ Every box is named by ci, and dev takes the host only from the box's
   - `--json` prints ci's targets document (the first line) unchanged, without
     the shapes document.
 - `create [--target T] [--shape S] [--arch ARCH] [--by LABEL] [--ttl HOURS or
-  --keep] [--wait DURATION] [PROJECT...]`: creates a box and prints its line.
+  --keep] [--priority] [--wait DURATION] [PROJECT...]`: creates a box and
+  prints its line.
   - On a terminal (standard input and output are both terminals) with no
     `--target`, it asks which target to run (`What should the <project> box
     run?`). Rows are `<target>  <OS> · <image>  from <min shape>  @ <machines>`
@@ -339,6 +344,8 @@ Every box is named by ci, and dev takes the host only from the box's
     always passes `--by`: the given label, else `$DEV_AGENT`, else `human:$USER`
     (or `human:$LOGNAME`) at a terminal, else it refuses naming `DEV_AGENT`.
   - `--ttl` with `--keep` is a usage error before ci runs.
+  - `--priority` is passed to ci only when given, and needs ci at deploy 15
+    or later.
 - `show [BOX] [--json]`: with `--json` prints ci's document unchanged, else
   the box as `key: value` lines.
   - `tmux_sessions` shows as `name (attached)` or `name (idle 5m)` items,
