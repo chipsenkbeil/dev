@@ -365,8 +365,36 @@ local LIMIT_MODE = board.LimitMode.REFUSE
 local LEFT_LIMIT_MODE =
     "Left the limit mode as it is. This token may not set it. A lead sets it with `dev board limits --mode refuse`."
 
+local DEFAULT_LIMIT_STAGES = { "progress", "review" }
+
+local function limit_names(state)
+    local wanted = {}
+    for _, stage in ipairs(state.limit_stages) do
+        wanted[stage] = true
+    end
+    local names = {}
+    for _, stage in ipairs(board.STAGES) do
+        if wanted[stage] then
+            names[#names + 1] = state.stages[stage]
+        end
+    end
+    return names
+end
+
+local function join_names(names)
+    if #names < 2 then
+        return names[1] or ""
+    end
+    return `{table.concat(names, ", ", 1, #names - 1)} and {names[#names]}`
+end
+
 local function narrow_group_step(layout, state, say)
     local stages = state.stages
+    local wanted = limit_names(state)
+    local wanted_keys = {}
+    for _, name in ipairs(wanted) do
+        wanted_keys[name:lower()] = true
+    end
 
     -- Name the columns of each group that holds In Progress or Review
     local names = {}
@@ -375,20 +403,33 @@ local function narrow_group_step(layout, state, say)
     end
     local holders = {}
     for _, group in ipairs(state.groups) do
-        local held, others = {}, {}
+        local held, others, kept = {}, {}, {}
         for _, column_id in ipairs(group.column_ids or {}) do
             local name = names[column_id]
             if name and name:lower() == stages.progress:lower() then
                 held.progress = true
             elseif name and name:lower() == stages.review:lower() then
                 held.review = true
+            end
+            if name and wanted_keys[name:lower()] then
+                kept[name:lower()] = true
             elseif name then
                 others[#others + 1] = name
             end
         end
         if held.progress or held.review then
-            holders[#holders + 1] =
-                { group = group, both = held.progress and held.review, others = others }
+            local added = {}
+            for _, name in ipairs(wanted) do
+                if not kept[name:lower()] then
+                    added[#added + 1] = name
+                end
+            end
+            holders[#holders + 1] = {
+                group = group,
+                both = held.progress and held.review,
+                others = others,
+                added = added,
+            }
         end
     end
 
@@ -400,25 +441,24 @@ local function narrow_group_step(layout, state, say)
         return true
     end
     local holder = holders[1]
-    if holder == nil or not holder.both or #holder.others == 0 then
+    if holder == nil or not holder.both or (#holder.others == 0 and #holder.added == 0) then
         return true
     end
 
-    -- Narrow the one group to the two columns at its own limit
-    local ok, message = layout:narrow_limit_group(
-        holder.group.id,
-        { stages.progress, stages.review },
-        holder.group.limit
-    )
+    -- Set the one group to the named stages at its own limit
+    local ok, message = layout:narrow_limit_group(holder.group.id, wanted, holder.group.limit)
     if not ok then
         return nil, message
     end
-    say(
-        `narrowed limit group to {stages.progress} and {stages.review}, dropped {table.concat(
-            holder.others,
-            ", "
-        )}`
-    )
+    local dropped = table.concat(holder.others, ", ")
+    local added = table.concat(holder.added, ", ")
+    if #holder.added == 0 then
+        say(`narrowed limit group to {join_names(wanted)}, dropped {dropped}`)
+    elseif #holder.others == 0 then
+        say(`widened limit group to {join_names(wanted)}, added {added}`)
+    else
+        say(`set limit group to {join_names(wanted)}, added {added}, dropped {dropped}`)
+    end
     state.changes = state.changes + 1
     return true
 end
@@ -440,13 +480,13 @@ local function limits_step(layout, state, say)
         end
     end
     if #groups == 0 then
-        local stages = state.stages
+        local wanted = limit_names(state)
         local ok
-        ok, message = layout:add_limit_group({ stages.progress, stages.review }, LIMIT_GROUP_CARDS)
+        ok, message = layout:add_limit_group(wanted, LIMIT_GROUP_CARDS)
         if not ok then
             return nil, message
         end
-        say(`created limit group {stages.progress} and {stages.review} at {LIMIT_GROUP_CARDS}`)
+        say(`created limit group {join_names(wanted)} at {LIMIT_GROUP_CARDS}`)
         state.changes = state.changes + 1
     end
     local mode
@@ -633,6 +673,8 @@ end
 export type RunOpts = {
     ---the column set to lay out, the standard names when nil
     stages: any,
+    ---the stage words whose columns the limit group holds, progress and review when nil
+    limit_stages: { string }?,
     ---the lanes the board config lists, an empty list when nil
     lanes: { string }?,
     ---whether to warn when the first lane is unlisted, false when nil
@@ -657,6 +699,7 @@ function M.run(layout, name, say, opts)
     local state = {
         changes = 0,
         stages = opts.stages or board.stages(),
+        limit_stages = opts.limit_stages or DEFAULT_LIMIT_STAGES,
         wanted_lanes = opts.lanes or {},
         warn_first_lane = opts.warn_first_lane or false,
         warn = opts.warn or dev_command.note,

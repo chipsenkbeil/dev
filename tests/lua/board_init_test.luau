@@ -24,6 +24,7 @@ local STANDARD = {
     support.COLUMN_NAME.DONE,
 }
 
+local THREE_STAGES = { "progress", "review", "verify" }
 local UNCHANGED_LINE = "agent roles unchanged"
 local FOLLOWS_STANDARD = "Board demo already follows the standard. Nothing changed."
 local WROTE_CONFIG = "wrote [board] to .dev/config.toml"
@@ -331,13 +332,14 @@ local function names(columns)
     return out
 end
 
-local function run(layout)
+local function run(layout, limit_stages)
     local lines, warnings, warned = {}, {}, {}
     local changes, message, reason = init.run(layout, "demo", function(line)
         if line ~= UNCHANGED_LINE then
             lines[#lines + 1] = line
         end
     end, {
+        limit_stages = limit_stages,
         warn = function(line, _, warning_reason)
             warnings[#warnings + 1] = line
             warned[#warned + 1] = warning_reason
@@ -3121,6 +3123,190 @@ testing.test("a missing board gets one limit group once", function()
     changes, _, lines = run(layout)
     testing.eq(changes, 0)
     testing.eq(#lines, 0)
+end)
+
+local function narrow_writes(layout)
+    local found = {}
+    for _, written in ipairs(layout.state.writes) do
+        if written[1] == "narrow_limit_group" then
+            found[#found + 1] = written
+        end
+    end
+    return found
+end
+
+testing.test("init leaves a group of the three named stages alone and says nothing", function()
+    -- Run init with the three stages named on a board whose group holds exactly them
+    local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
+    local _, message, lines = run(layout, THREE_STAGES)
+
+    -- Check it wrote no group change and said nothing about limit groups
+    testing.eq(message, nil)
+    testing.eq(narrow_writes(layout), {})
+    testing.eq(table.concat(lines, "\n"):find("limit group", 1, true), nil)
+end)
+
+testing.test("init widens a two-column group to the three named stages at its limit", function()
+    -- Run init with the three stages named on a board whose group holds two of them
+    local layout = wide_group_layout({ PROGRESS, REVIEW })
+    local first, message, lines = run(layout, THREE_STAGES)
+
+    -- Check the group was set to all three at its own limit and the report names the added column
+    testing.eq(message, nil)
+    testing.eq(
+        narrow_writes(layout),
+        { { "narrow_limit_group", "g1", `{PROGRESS},{REVIEW},{VERIFY}`, 7 } }
+    )
+    local said = `widened limit group to {PROGRESS}, {REVIEW} and {VERIFY}, added {VERIFY}`
+    testing.ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
+
+    -- Check it counts one change more than a board already holding the three, and a rerun is quiet
+    local baseline = run(wide_group_layout({ PROGRESS, REVIEW, VERIFY }), THREE_STAGES)
+    testing.eq(first, baseline + 1)
+    local second, _, again = run(layout, THREE_STAGES)
+    testing.eq(second, 0)
+    testing.eq(again, {})
+end)
+
+testing.test("init names both the added and the dropped column when it sets a group", function()
+    -- Run init with the three stages named on a board whose group holds Ready in place of Verify
+    local READY = support.COLUMN_NAME.READY
+    local layout = wide_group_layout({ PROGRESS, REVIEW, READY })
+    local _, _, lines = run(layout, THREE_STAGES)
+
+    -- Check the one write and the report that names both columns
+    testing.eq(#narrow_writes(layout), 1)
+    local said =
+        `set limit group to {PROGRESS}, {REVIEW} and {VERIFY}, added {VERIFY}, dropped {READY}`
+    testing.ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
+end)
+
+testing.test("init creates the limit group over the three named stages", function()
+    -- Run init on a missing board with the three stages named
+    local layout = fake_layout({ exists = false })
+    local _, _, lines = run(layout, THREE_STAGES)
+
+    -- Check the group holds the three columns and the report names them
+    testing.eq(
+        layout.state.groups[1].column_names,
+        { support.COLUMN_NAME.PROGRESS, support.COLUMN_NAME.REVIEW, support.COLUMN_NAME.VERIFY }
+    )
+    local said = `created limit group {PROGRESS}, {REVIEW} and {VERIFY} at 4`
+    testing.ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
+end)
+
+local function limits_project(stages)
+    return table.concat({
+        "[board]",
+        'backend = "pomb"',
+        'name = "demo"',
+        "",
+        "[board.limits]",
+        "stages = " .. stages,
+        "",
+    }, "\n")
+end
+
+testing.test("init reads board.limits stages from the project file and widens the group", function()
+    -- Name the three stages in the project file and give the board its two-column group
+    local root, home, tmp =
+        sandbox({ project = limits_project('["progress", "review", "verify"]') })
+
+    -- Run init and check the patch holds the three columns at the group's limit
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    testing.eq(code, 0, out)
+    testing.ok(
+        calls_of(root):find(
+            '-X PATCH --data-raw {"column_ids":["col-InProgress","col-Review","col-Verify"],"limit":4} '
+                .. "https://pomb.example/api/boards/board-1/limit-groups/g1",
+            1,
+            true
+        ),
+        calls_of(root)
+    )
+    testing.ok(out:find(`widened limit group to {PROGRESS}, {REVIEW} and {VERIFY}`, 1, true), out)
+end)
+
+testing.test("init leaves an HTTP group of the three named stages alone", function()
+    -- Name the three stages and give the board a group that holds them
+    local root, home, tmp =
+        sandbox({ project = limits_project('["progress", "review", "verify"]') })
+    local wide = detail():gsub(
+        '"column_ids":%b[]',
+        '"column_ids":["col-InProgress","col-Review","col-Verify"]'
+    )
+    assert(fs.write(root .. "/detail.json", wide))
+
+    -- Run init and check no limit group was written
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    testing.eq(code, 0, out)
+    testing.eq(calls_of(root):find("/limit-groups", 1, true), nil)
+    testing.eq(out:find("limit group", 1, true), nil)
+end)
+
+testing.test("init refuses board.limits stages that name an unknown stage word", function()
+    -- Name a word that is not a stage
+    local root, home, tmp = sandbox({ project = limits_project('["progress", "qa"]') })
+
+    -- Run init and check it refuses before any write and names the word
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    testing.eq(code, 1, out)
+    testing.ok(
+        out:find(
+            "The stage `qa` in the `stages` setting of `[board.limits]` is not a stage word in `.dev/config.toml`.",
+            1,
+            true
+        ),
+        out
+    )
+    testing.eq(writes(root), 0)
+end)
+
+testing.test("init refuses board.limits stages that hold a value that is not a word", function()
+    -- Name a number in the list
+    local root, home, tmp = sandbox({ project = limits_project('["progress", 1]') })
+
+    -- Run init and check it refuses before any write and names the value
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    testing.eq(code, 1, out)
+    testing.ok(out:find("The stage `1` in the `stages` setting of `[board.limits]`", 1, true), out)
+    testing.eq(writes(root), 0)
+end)
+
+testing.test("init refuses board.limits stages that leave out progress", function()
+    -- Name stages without progress
+    local root, home, tmp = sandbox({ project = limits_project('["review", "verify"]') })
+
+    -- Run init and check it refuses before any write and names the stage
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    testing.eq(code, 1, out)
+    testing.ok(
+        out:find(
+            "The `stages` setting of `[board.limits]` must list the stage `progress` in `.dev/config.toml`.",
+            1,
+            true
+        ),
+        out
+    )
+    testing.eq(writes(root), 0)
+end)
+
+testing.test("init refuses board.limits stages that is not a list of words", function()
+    -- Name a single string in place of a list
+    local root, home, tmp = sandbox({ project = limits_project('"progress"') })
+
+    -- Run init and check it refuses before any write
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    testing.eq(code, 1, out)
+    testing.ok(
+        out:find(
+            "The `stages` setting of `[board.limits]` must be a list of stage words in `.dev/config.toml`.",
+            1,
+            true
+        ),
+        out
+    )
+    testing.eq(writes(root), 0)
 end)
 
 local LANES_PROJECT = table.concat({

@@ -510,12 +510,22 @@ What it lays out:
   posts `{"column_ids":[In Progress, Review ids],"limit":4}` to
   `/api/boards/{id}/limit-groups`.
   - It prints `created limit group In Progress and Review at 4`.
+  - The columns the group holds come from `stages` under `[board.limits]`,
+    read with the project file over the user file like `[board.columns]`:
+    `stages = ["progress", "review", "verify"]`. The values are stage words
+    from `[board.columns]` (default `["progress", "review"]`), and the list
+    must hold `progress`. An unknown word or a list without `progress` is
+    refused before any write with a sentence that names it.
   - A board whose one group holds In Progress and Review plus other columns
-    (the old group that also held Verify) has it narrowed: `init` sends
-    `PATCH /api/boards/{id}/limit-groups/{group}` with the two column ids and
-    the group's own limit, prints
-    `narrowed limit group to In Progress and Review, dropped Verify`, and counts
-    one change. A second run finds the narrow group and changes nothing.
+    (the old group that also held Verify) has it brought to the named stages:
+    `init` sends `PATCH /api/boards/{id}/limit-groups/{group}` with the
+    column ids and the group's own limit, and counts one change. It prints
+    `narrowed limit group to In Progress and Review, dropped Verify` when it
+    only drops columns, `widened limit group to In Progress, Review and Verify,
+    added Verify` when it only adds them, and
+    `set limit group to ..., added X, dropped Y` when it does both. A group
+    that already holds exactly the named stages is no change and prints
+    nothing. A group must hold both In Progress and Review to be touched.
   - Any other group is kept and `init` says nothing about it. When more than
     one group holds In Progress or Review, `init` warns with a message that
     starts `Left the limit groups as they are.` and narrows none.
@@ -2238,6 +2248,11 @@ this project's board, from a fresh `GET /api/boards/{id}`.
   `The board has no limit group.`
 - A local board is exit 1.
 - A second word is exit 2.
+
+A project names the stages whose columns the group holds with
+`[board.limits] stages = ["progress", "review", "verify"]` in `.dev/config.toml`
+(default `["progress", "review"]`). `dev board init` brings the group to them
+and never reads the limit from config.
 
 A card with the `trunk-blocker` label skips these limits. `take` and `move` do
 not refuse it at a column or group limit, and `move` adds `?force=true` to the
@@ -5330,8 +5345,9 @@ Details by step:
   every standard role is granted to the board. Otherwise
   `POST /api/v1/agent-roles/standard` with `{"boards":[board id]}`. A local
   board has no roles and says nothing.
-- limit group: posts the In Progress and Review column ids with a limit
-  of 4 to `/api/boards/{id}/limit-groups`, only when the board has no group. A
+- limit group: posts the column ids of the `[board.limits]` `stages` (In
+  Progress and Review by default) with a limit of 4 to
+  `/api/boards/{id}/limit-groups`, only when the board has no group. A
   local board gets none.
 - limit mode: `PUT /api/boards/{id}/limit-mode` with `refuse`, unless the board
   GET already says `refuse`. A 403 prints a notice and keeps the exit code.

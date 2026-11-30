@@ -99,6 +99,40 @@ function M.host()
     return (dev_os.capture({ "hostname", "-s" }, { stderr = "null" }):gsub("%s+$", ""))
 end
 
+---Read the stages whose columns the limit group holds, or die when the list is not valid.
+---@param ctx dev.Ctx the command context
+---@return string[]? stages the stage words in the config's order, nil when the config names none
+function M.config_limit_stages(ctx)
+    local stages = config.get(ctx.root, "board.limits.stages")
+    if stages == nil then
+        return nil
+    end
+    if type(stages) ~= "table" then
+        dev_command.die(
+            "The `stages` setting of `[board.limits]` must be a list of stage words in `.dev/config.toml`."
+        )
+    end
+    local known = {}
+    for _, stage in ipairs(board.STAGES) do
+        known[stage] = true
+    end
+    local seen = {}
+    for _, stage in ipairs(stages) do
+        if type(stage) ~= "string" or not known[stage] then
+            dev_command.die(
+                `The stage \`{stage}\` in the \`stages\` setting of \`[board.limits]\` is not a stage word in \`.dev/config.toml\`.`
+            )
+        end
+        seen[stage] = true
+    end
+    if not seen.progress then
+        dev_command.die(
+            "The `stages` setting of `[board.limits]` must list the stage `progress` in `.dev/config.toml`."
+        )
+    end
+    return stages
+end
+
 ---Read the lanes the project's config names, or die when they are not a list of names.
 ---@param ctx dev.Ctx the command context
 ---@return string[] lanes the lane names

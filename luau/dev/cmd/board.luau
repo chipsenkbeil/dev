@@ -5987,6 +5987,7 @@ local function init_local(ctx, flags, admin)
     local changes, reason
     changes, message, reason = init.run(backend, found.name, dev_command.say, {
         stages = backend.stages,
+        limit_stages = board_setup.config_limit_stages(ctx),
         lanes = board_setup.config_lanes(ctx),
         warn_first_lane = false,
         warn = init_warning,
@@ -6049,6 +6050,7 @@ local function run_init(ctx, init_opts)
     if config.get(ctx.root, "board.backend") == board.Backend.LOCAL then
         return init_local(ctx, flags, admin)
     end
+    local limit_stages = board_setup.config_limit_stages(ctx)
     if not admin and guards.delete_refusal() == guards.Refusal.NOT_LEAD then
         dev_command.die(not_lead_message("initializes a board"))
     end
@@ -6091,6 +6093,7 @@ local function run_init(ctx, init_opts)
     local changes, init_reason
     changes, message, init_reason = init.run(backend, name, dev_command.say, {
         stages = backend.stages,
+        limit_stages = limit_stages,
         lanes = board_setup.config_lanes(ctx),
         warn_first_lane = true,
         warn = init_warning,
