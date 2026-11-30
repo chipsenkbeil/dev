@@ -2798,8 +2798,8 @@ and prints one line per broken rule. With `CARD`, it resolves the prefix with
   `--open` every Done card is still linted.
 - Each line holds the id prefix, column and rule, aligned, in board order.
 - A finding on a `needs:human` card ends in `(owner)`, unless it is
-  `lacks a size`, `needs:human outside ...` or `agent question ...`, which
-  `dev.board.lint.card`
+  `lacks a size`, `needs:human outside ...`, `needs:human with no open
+  question ...` or `agent question ...`, which `dev.board.lint.card`
   reports as agent findings (its third return value holds the indexes of the
   owner's).
 - It exits 1 only when a finding without the mark is left.
@@ -2835,8 +2835,12 @@ size, the v4 sections and the outcomes. It adds these:
 - On a `needs:human` card that is unsized or outside Blocked, with an open
   question from an agent (a comment whose `actor` is `agent` and whose question
   has no answer): `agent question on an unsized card` and `agent question
-  outside Blocked`. It reads `backend:comments` for such a card. Both are agent
-  findings, and an owner's idea with no question stays free-form.
+  outside Blocked`. Both are agent findings.
+- On every `needs:human` card, when `board.open_question` finds no open
+  question in `backend:comments` (none asked, or the newest is answered):
+  `needs:human with no open question, ask with dev board ask`. It is an agent
+  finding, since an agent fixes it with `dev board ask`. An owner's idea that
+  carries a question with no answer counts as open.
 - In Blocked: `blocked with no question or blocked note and no blocker`. It
   reads `backend:comments` for a `question` or `blocked` kind and then
   `backend:links` for `blocked_by`.

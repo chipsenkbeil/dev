@@ -272,7 +272,7 @@ function M.card(card, opts)
         add(board.NEEDS_HUMAN .. " outside " .. stages.blocked .. " and " .. stages.icebox, true)
     end
     local unsized = board.has_color(card, board.SIZES.unsized)
-    if human and (unsized or column ~= stages.blocked) then
+    if human then
         local list, why = facts.comments()
         if not list then
             return nil, why
@@ -284,6 +284,9 @@ function M.card(card, opts)
             if column ~= stages.blocked then
                 add("agent question outside " .. stages.blocked, true)
             end
+        end
+        if not board.open_question(list) then
+            add(board.NEEDS_HUMAN .. " with no open question, ask with dev board ask", true)
         end
     end
     if column == stages.blocked then

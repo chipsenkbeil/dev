@@ -777,6 +777,39 @@ testing.test("add defaults to Backlog and joins the words of the name", function
     testing.eq(cmd_board.run("add", {}, backend).code, 2)
 end)
 
+testing.test("add warns that a needs:human card has no question and names dev board ask", function()
+    -- Add an Icebox card that carries the label
+    local result = cmd_board.run("add", {
+        "Idea",
+        "--column",
+        support.Column.ICEBOX,
+        "--size",
+        "UNSIZED",
+        "--description",
+        "loose",
+        "--label",
+        "needs:human",
+    }, fake(sample()))
+
+    -- Expect one warning that points to dev board ask
+    testing.eq(result.code, nil)
+    testing.eq(#result.warnings, 1)
+    testing.ok(result.warnings[1]:find("needs:human", 1, true), result.warnings[1])
+    testing.ok(result.warnings[1]:find("dev board ask", 1, true), result.warnings[1])
+
+    -- Leave a card with no such label unwarned
+    result = cmd_board.run("add", {
+        "Plain",
+        "--column",
+        support.Column.ICEBOX,
+        "--size",
+        "UNSIZED",
+        "--description",
+        "loose",
+    }, fake(sample()))
+    testing.eq(#result.warnings, 0)
+end)
+
 testing.test("add --checks refuses the rows checks refuses and writes nothing", function()
     for _, row in ipairs({ "rg 'a' f", "rg a.*b f", "dev.--remote.lint" }) do
         local backend = fake(sample())

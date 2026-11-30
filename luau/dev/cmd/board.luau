@@ -966,6 +966,12 @@ local function add_card(backend, opts, args, held)
     if #outcomes > 0 then
         prose = (prose or "") .. "\n## Done when\n" .. table.concat(outcomes, "\n")
     end
+    local warnings = written_warnings(board.prose_warnings(prose))
+    if index_of(labels or {}, board.NEEDS_HUMAN) then
+        warnings[#warnings + 1] = `Card {card_prefix} carries {board.NEEDS_HUMAN}`
+            .. " with no open question for the owner to answer."
+            .. " Run `dev board ask CARD --question TEXT --choice COLUMN=LABEL...` to post one."
+    end
     return {
         output = opts.id_only and card.id
             or "added "
@@ -973,7 +979,7 @@ local function add_card(backend, opts, args, held)
                 .. " "
                 .. card.column
                 .. link_suffix(backend, card),
-        warnings = written_warnings(board.prose_warnings(prose)),
+        warnings = warnings,
     }
 end
 

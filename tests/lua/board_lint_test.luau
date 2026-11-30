@@ -148,6 +148,7 @@ testing.test("lint reports one line per rule a card breaks and exits 1", functio
         "00000005 Ready red card in Ready",
         "00000006 Backlog over 400 words (412)",
         "00000007 Ready needs:human outside Blocked and Icebox",
+        "00000007 Ready needs:human with no open question, ask with dev board ask",
         "00000008 Blocked blocked with no question or blocked note and no blocker",
         "00000009 In Progress in progress with no claimant",
         "00000011 Done outcomes unreadable",
@@ -691,7 +692,10 @@ testing.test("lint passes a clean board with exit 0 and no code", function()
 
     -- Hold the question, the blocker and the children that exempt them
     local held = {
-        comments = { [cards[5].id] = { { kind = "question", body = "which?" } } },
+        comments = {
+            [cards[5].id] = { { kind = "question", body = "which?" } },
+            [cards[9].id] = { { kind = "question", body = "which?" } },
+        },
         links = { [cards[6].id] = { { kind = "blocked_by", id = cards[8].id } } },
         children = { [cards[7].id] = 2 },
     }
@@ -986,7 +990,8 @@ testing.test(
             card(2, NAME.ICEBOX, { labels = { "needs:human" } }),
             card(3, NAME.BACKLOG),
         }
-        local held = { comments = { [cards[1].id] = { { kind = "question", body = "which?" } } } }
+        local ask = { { kind = "question", body = "which?" } }
+        local held = { comments = { [cards[1].id] = ask, [cards[2].id] = ask } }
 
         -- Mark the owner findings and keep the exit clean
         local result = cmd_board.run("lint", {}, backend(cards, held))
@@ -1016,7 +1021,8 @@ testing.test(
         testing.eq(findings(result.output), { "00000001 Blocked lacks a size" })
 
         -- Fail on the misplaced label
-        result = cmd_board.run("lint", {}, backend({ misplaced }))
+        local asked = { comments = { [misplaced.id] = { { kind = "question", body = "which?" } } } }
+        result = cmd_board.run("lint", {}, backend({ misplaced }, asked))
         testing.eq(result.code, 1)
         testing.eq(
             findings(result.output),
@@ -1057,6 +1063,30 @@ testing.test(
     end
 )
 
+testing.test("lint names a needs:human card that has no open question", function()
+    -- Build a card with no comment, one with an answered question and one with an open question
+    local answered = { actor = "agent", question = { text = "which?", answer = { choice = 1 } } }
+    local cards = {
+        card(1, NAME.ICEBOX, { labels = { "needs:human" } }),
+        card(2, NAME.ICEBOX, { labels = { "needs:human" } }),
+        card(3, NAME.BLOCKED, { labels = { "needs:human" } }),
+    }
+    local held = {
+        comments = {
+            [cards[2].id] = { answered },
+            [cards[3].id] = { { kind = "question", body = "which?" } },
+        },
+    }
+
+    -- Expect a finding for the first two cards only
+    local result = cmd_board.run("lint", {}, backend(cards, held))
+    testing.eq(result.code, 1)
+    testing.eq(findings(result.output), {
+        "00000001 Icebox needs:human with no open question, ask with dev board ask",
+        "00000002 Icebox needs:human with no open question, ask with dev board ask",
+    })
+end)
+
 testing.test("lint leaves an owner idea, an answered question and a planned ask alone", function()
     -- Write an owner idea, an answered question and a planned ask
     local owner = { actor = "human", question = { text = "which?" } }
@@ -1066,13 +1096,13 @@ testing.test("lint leaves an owner idea, an answered question and a planned ask 
     -- Hang each on a needs:human card
     local cards = {
         card(1, NAME.ICEBOX, { labels = { "needs:human" }, color = false, description = false }),
-        card(2, NAME.ICEBOX, { labels = { "needs:human" }, color = false }),
+        card(2, NAME.BLOCKED, { labels = { "needs:human" } }),
         card(3, NAME.BLOCKED, { labels = { "needs:human" } }),
     }
     local held = {
         comments = {
-            [cards[1].id] = {},
-            [cards[2].id] = { owner, answered },
+            [cards[1].id] = { owner },
+            [cards[2].id] = { answered, asked },
             [cards[3].id] = { asked },
         },
     }
