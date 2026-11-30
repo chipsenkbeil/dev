@@ -298,12 +298,10 @@ local function resolve(repo, rev)
         return sha, named and rev or sha:sub(1, SHORT_SHA)
     end
     local base = vcs.base(repo.root, vcs.JJ, { quiet = true })
-    local out, code = dev_os.capture(
-        vcs.with(base, "log", "--no-graph", "-r", rev, "-T", ID_TEMPLATE),
-        { stderr = "stdout" }
-    )
+    local out, code, err =
+        vcs.read(vcs.with(base, "log", "--no-graph", "-r", rev, "-T", ID_TEMPLATE))
     if code ~= 0 then
-        dev_command.die(text.sentence(text.trim(out)))
+        dev_command.die(text.sentence(text.trim(err ~= "" and err or out)))
     end
     local rows = lines_of(out)
     if #rows ~= 1 then

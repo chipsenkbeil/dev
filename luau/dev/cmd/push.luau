@@ -136,14 +136,10 @@ local function check_tags(git, tags, remotes)
         todo[remote] = {}
         for _, tag in ipairs(tags) do
             local ref = "refs/tags/" .. tag
-            local out, code = dev_os.capture(
-                vcs.with(git, "ls-remote", remote, ref, ref .. "^{}"),
-                { stderr = "stdout" }
-            )
+            local out, code, err = vcs.read(vcs.with(git, "ls-remote", remote, ref, ref .. "^{}"))
             if code ~= 0 then
-                dev_command.die(
-                    "The tags of " .. remote .. " cannot be read. No tag was pushed.\n" .. out
-                )
+                local detail = if err ~= "" then err else out
+                dev_command.die(`The tags of {remote} cannot be read. No tag was pushed.\n{detail}`)
             end
             local held = peeled(out, ref)
             if held and held ~= shas[tag] then

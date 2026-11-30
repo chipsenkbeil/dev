@@ -10,6 +10,13 @@ type BaseOpts = {
     quiet: boolean?,
 }
 
+type ReadOpts = {
+    ---the folder to run in
+    cwd: string?,
+    ---variables to set over dev's own
+    env: { [string]: string }?,
+}
+
 type GitPushOpts = {
     ---the git folder to push from, the working folder's when unset
     git_dir: string?,
@@ -30,6 +37,44 @@ local function lines_of(text)
         out[#out + 1] = line
     end
     return out
+end
+
+---Run a jj or git read and return its standard output alone.
+---
+---A line on standard error, such as a jj config warning, never reaches the caller's parse. When the
+---command fails, `err` holds what it printed on standard error for the refusal.
+---When standard error cannot be captured the read fails with a nil code, so a caller never takes a
+---missed warning for a clean read.
+---@param argv the command and its arguments
+---@param opts the folder and environment
+---@return out standard output
+---@return code the exit status
+---@return err standard error
+function M.read(argv: { string }, opts: ReadOpts?): (string, number?, string)
+    local errfile = fs.mktemp({ prefix = "vcs-stderr" })
+    if not errfile then
+        return "", nil, "standard error could not be captured"
+    end
+    local out, code =
+        dev_os.capture(argv, { cwd = opts and opts.cwd, env = opts and opts.env, stderr = errfile })
+    local err = fs.read(errfile) or ""
+    fs.remove(errfile)
+    return out, code, err
+end
+
+---Name the first non-blank line of `text`, or of `fallback` when `text` has none.
+---@param text the text to read, such as the standard error of a failed read
+---@param fallback the text to read when `text` has no line, such as its standard output
+---@return line nil when neither has a line
+function M.first_line(text: string, fallback: string?): string?
+    for _, source in ipairs({ text, fallback or "" }) do
+        for line in source:gmatch("[^\n]+") do
+            if line:find("%S") then
+                return line
+            end
+        end
+    end
+    return nil
 end
 
 ---Pick the backend a project uses.

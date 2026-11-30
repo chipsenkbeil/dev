@@ -203,6 +203,10 @@ function M.describe(why)
     return sentence(DESCRIPTIONS[why.reason](why))
 end
 
+local function refused_snapshot(err)
+    return err:find("Refused to snapshot", 1, true) ~= nil
+end
+
 local function workspace_root()
     local env = dev_os.getenv("DEV_WS_ROOT")
     if env and env ~= "" then
@@ -601,11 +605,10 @@ function M.__clean(backend, path, opts)
     if backend == vcs.JJ then
         local base = vcs.base(path, backend, { quiet = true })
         if opts and opts.refresh then
-            local text, status =
-                dev_os.capture(vcs.with(base, "workspace", "update-stale"), { stderr = "stdout" })
+            local text, status, err = vcs.read(vcs.with(base, "workspace", "update-stale"))
             if status ~= 0 then
                 return false,
-                    { reason = Refusal.UNREADABLE, path = path, detail = first_line(text) }
+                    { reason = Refusal.UNREADABLE, path = path, detail = vcs.first_line(err, text) }
             end
         end
         local template = 'if(empty, "", "changes")'
@@ -620,14 +623,15 @@ function M.__clean(backend, path, opts)
     else
         argv = vcs.with(vcs.base(path, backend), "status", "--porcelain")
     end
-    local out, code = dev_os.capture(argv, { stderr = "stdout" })
-    if code ~= 0 and retry and out:find("stale", 1, true) then
-        out, code = dev_os.capture(retry, { stderr = "stdout" })
+    local out, code, err = vcs.read(argv)
+    if code ~= 0 and retry and (err:find("stale", 1, true) or out:find("stale", 1, true)) then
+        out, code, err = vcs.read(retry)
     end
     if code ~= 0 then
-        return false, { reason = Refusal.UNREADABLE, path = path, detail = first_line(out) }
+        return false,
+            { reason = Refusal.UNREADABLE, path = path, detail = vcs.first_line(err, out) }
     end
-    if out ~= "" then
+    if out ~= "" or refused_snapshot(err) then
         return false, { reason = Refusal.DIRTY, path = path }
     end
     return true
@@ -900,10 +904,9 @@ function M.work(path)
     local work = {}
     if backend == vcs.JJ then
         local base = vcs.base(path, backend, { quiet = true })
-        local text, status =
-            dev_os.capture(vcs.with(base, "workspace", "update-stale"), { stderr = "stdout" })
+        local text, status, err = vcs.read(vcs.with(base, "workspace", "update-stale"))
         if status ~= 0 then
-            return nil, first_line(text) or "jj could not refresh the workspace"
+            return nil, vcs.first_line(err, text) or "jj could not refresh the workspace"
         end
         local argv = vcs.with(
             base,
@@ -914,9 +917,9 @@ function M.work(path)
             "-T",
             'commit_id.short(12) ++ " " ++ description.first_line() ++ "\\n"'
         )
-        local out, code = dev_os.capture(argv, { stderr = "stdout" })
+        local out, code, err = vcs.read(argv)
         if code ~= 0 then
-            return nil, first_line(out) or "jj could not list the commits"
+            return nil, vcs.first_line(err, out) or "jj could not list the commits"
         end
         for line in out:gmatch("[^\n]+") do
             work[#work + 1] = line
@@ -927,10 +930,9 @@ function M.work(path)
         return work
     end
     local base = vcs.base(path, backend)
-    local status_out, status_code =
-        dev_os.capture(vcs.with(base, "status", "--porcelain"), { stderr = "stdout" })
+    local status_out, status_code, status_err = vcs.read(vcs.with(base, "status", "--porcelain"))
     if status_code ~= 0 then
-        return nil, first_line(status_out) or "git could not read the status"
+        return nil, vcs.first_line(status_err, status_out) or "git could not read the status"
     end
     local log = vcs.with(base, "log", "--format=%h %s", "HEAD", "--not")
     local found = forge.resolve(path)
@@ -944,9 +946,9 @@ function M.work(path)
             log = vcs.with(log, ref)
         end
     end
-    local out, code = dev_os.capture(log, { stderr = "stdout" })
+    local out, code, err = vcs.read(log)
     if code ~= 0 then
-        return nil, first_line(out) or "git could not list the commits"
+        return nil, vcs.first_line(err, out) or "git could not list the commits"
     end
     for line in out:gmatch("[^\n]+") do
         work[#work + 1] = line
@@ -985,9 +987,9 @@ local function unsaved_missing(root, name, path)
         "-T",
         'if(empty || description != "", "", "changes")'
     )
-    local out, code = dev_os.capture(argv, { stderr = "stdout" })
+    local out, code, err = vcs.read(argv)
     if code ~= 0 then
-        return true, { reason = Refusal.UNREADABLE, path = path, detail = first_line(out) }
+        return true, { reason = Refusal.UNREADABLE, path = path, detail = vcs.first_line(err, out) }
     end
     if out ~= "" then
         return true, { reason = Refusal.DIRTY, path = path }
@@ -1335,14 +1337,11 @@ local function workspace_idle(root, path, opts)
         if opts.snapshot_free then
             table.insert(log, 1, IGNORE_WORKING_COPY)
         end
-        local out, code = dev_os.capture(vcs.with(base, table.unpack(log)), { stderr = "stdout" })
-        if code ~= 0 and out:find("stale", 1, true) then
-            out, code = dev_os.capture(
-                vcs.with(base, IGNORE_WORKING_COPY, table.unpack(log)),
-                { stderr = "stdout" }
-            )
+        local out, code, err = vcs.read(vcs.with(base, table.unpack(log)))
+        if code ~= 0 and (err:find("stale", 1, true) or out:find("stale", 1, true)) then
+            out, code = vcs.read(vcs.with(base, IGNORE_WORKING_COPY, table.unpack(log)))
         end
-        return code == 0 and out == ""
+        return code == 0 and out == "" and not refused_snapshot(err)
     end
     if backend == vcs.GIT then
         local base = vcs.base(path, backend, { quiet = true })
@@ -1833,9 +1832,9 @@ local function adopt_parents(path)
         "-T",
         'commit_id ++ "\\n"'
     )
-    local out, code = dev_os.capture(argv, { stderr = "stdout" })
+    local out, code, err = vcs.read(argv)
     if code ~= 0 or out == "" then
-        return nil, { reason = Refusal.UNREADABLE, path = path, detail = first_line(out) }
+        return nil, { reason = Refusal.UNREADABLE, path = path, detail = vcs.first_line(err, out) }
     end
     local ids = {}
     for id in out:gmatch("%x+") do
@@ -1843,6 +1842,8 @@ local function adopt_parents(path)
     end
     return ids
 end
+
+M.__adopt_parents = adopt_parents
 
 local function adopt_jj(root, space, target, opts)
     local clean, why = M.__clean(vcs.JJ, space.path, { refresh = true })

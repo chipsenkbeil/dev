@@ -12,6 +12,7 @@ local OPEN_ID = "bbbbbbbb"
 local SLEEP_POLLS = 100
 local SLEEP_POLL_SECONDS = 0.05
 local IDENT = { JJ_USER = "t", JJ_EMAIL = "t@example.com" }
+local NOISE = "Warning: Deprecated user-level config: git.sign-on-push is updated"
 
 local JJ_STUB = table.concat({
     "#!/bin/sh",
@@ -519,6 +520,7 @@ testing.test(
 local RM_JJ_STUB = table.concat({
     "#!/bin/sh",
     'if [ "$1" = "--no-pager" ]; then shift; fi',
+    'if [ -n "$NOISE" ]; then echo "$NOISE" >&2; fi',
     'case "$*" in',
     "    root) pwd; exit 0 ;;",
     '    *"workspace list"*) printf \'%s\\n\' "$WORKSPACES"; exit 0 ;;',
@@ -1206,6 +1208,49 @@ testing.test("rm refuses a git worktree with changes and leaves it in place", fu
     testing.eq(fs.exists(log), false)
 end)
 
+testing.test("rm removes an empty jj workspace while jj prints a warning on stderr", function()
+    -- Make jj warn on stderr and report a clean working copy
+    local root, path, env = rm_setup("jj")
+    env.env.NOISE = NOISE
+
+    -- Remove the workspace
+    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+
+    -- Expect the removal done, the warning read as no data
+    testing.eq(code, 0, out)
+    testing.eq(fs.exists(path), false)
+end)
+
+testing.test("rm refuses a jj workspace with changes while jj prints a warning", function()
+    -- Make jj warn on stderr and report changes
+    local root, path, env = rm_setup("jj")
+    env.env.NOISE = NOISE
+    env.env.DIRTY = "changes"
+
+    -- Remove the workspace
+    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+
+    -- Expect a refusal with the folder kept
+    testing.eq(code, 1)
+    testing.eq(out, path .. " holds changes not in a commit.\n")
+    testing.eq(fs.exists(path .. "/file"), true)
+end)
+
+testing.test("rm names the first stderr line when the jj read fails", function()
+    -- Make the state query fail after a warning
+    local root, path, env = rm_setup("jj")
+    env.env.NOISE = NOISE
+    env.env.LOG_CODE = "1"
+
+    -- Remove the workspace
+    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+
+    -- Expect the refusal to name the first stderr line and the folder kept
+    testing.eq(code, 1)
+    testing.eq(out, "Cannot read the state of " .. path .. ": " .. NOISE .. ".\n")
+    testing.eq(fs.exists(path .. "/file"), true)
+end)
+
 testing.test("rm leaves a workspace whose state cannot be read", function()
     -- Make the jj state query fail
     local root, path, env, log = rm_setup("jj")
@@ -1355,6 +1400,7 @@ end)
 local PRUNE_JJ_STUB = table.concat({
     "#!/bin/sh",
     'if [ "$1" = "--no-pager" ]; then shift; fi',
+    'if [ -n "$NOISE" ]; then echo "$NOISE" >&2; fi',
     'case "$*" in',
     "    root) pwd; exit 0 ;;",
     '    *"workspace list"*) printf \'%s\\n\' "$WORKSPACES"; exit 0 ;;',
@@ -1620,6 +1666,58 @@ testing.test("prune dry-run with --idle lists an idle jj workspace and removes n
     testing.eq(fs.exists(idle .. "/file"), true)
     testing.eq(fs.exists(busy .. "/file"), true)
 end)
+
+testing.test(
+    "prune --idle finds a jj workspace idle while jj prints a warning on stderr",
+    function()
+        -- Seed an open card and one idle workspace, with jj warning on every call
+        local root, dir, env = prune_setup("jj")
+        seed_board(root, env, { { id = OPEN_ID } })
+        local idle = folder(dir, "idle1")
+        env.env.WORKSPACES = table.concat({ "default", "idle1" }, "\n")
+        env.env.ROOTS = "idle1 " .. idle
+        env.env.NOISE = NOISE
+
+        -- Dry-run the prune with --idle
+        local out, code = support.dev(root, { "ws", "prune", "--dry-run", "--idle" }, env)
+
+        -- Expect the workspace listed as idle
+        testing.eq(code, 0, out)
+        testing.eq(
+            out,
+            lines(
+                "Would forget workspace idle1. It is idle.",
+                "Would prune 1 workspace and 0 heads. Left 0 items alone."
+            )
+        )
+    end
+)
+
+testing.test(
+    "prune --idle leaves a jj workspace alone when jj refused to snapshot a file",
+    function()
+        -- Seed an open card and one workspace whose read warns about a refused file
+        local root, dir, env = prune_setup("jj")
+        seed_board(root, env, { { id = OPEN_ID } })
+        local idle = folder(dir, "idle1")
+        env.env.WORKSPACES = table.concat({ "default", "idle1" }, "\n")
+        env.env.ROOTS = "idle1 " .. idle
+        env.env.WARN = "Warning: Refused to snapshot some files"
+
+        -- Dry-run the prune with --idle
+        local out, code = support.dev(root, { "ws", "prune", "--dry-run", "--idle" }, env)
+
+        -- Expect the workspace left alone, not listed as idle
+        testing.eq(code, 0, out)
+        testing.eq(
+            out,
+            lines(
+                "Left workspace idle1 alone. Its name is not the id of a done card.",
+                "Would prune 0 workspaces and 0 heads. Left 1 item alone."
+            )
+        )
+    end
+)
 
 testing.test(
     "prune with --idle trashes an idle jj workspace and leaves one with a change",
@@ -3706,3 +3804,72 @@ if dev_os.which("git") then
         testing.eq(cmd_ws.work(path), {})
     end)
 end
+
+local NOISY_JJ = table.concat({
+    "#!/bin/sh",
+    'echo "' .. NOISE .. '" >&2',
+    'if [ -n "$JJ_FAIL" ]; then echo "Error: second line" >&2; exit 1; fi',
+    'case "$*" in *" log "*) printf "$JJ_LOG" ;; esac',
+    "exit 0",
+    "",
+}, "\n")
+
+local function noisy_jj_workspace(vars)
+    -- Make a folder that jj claims and a bin folder with a jj that warns on stderr
+    local path = assert(fs.realpath(support.tempdir())) .. "/feat"
+    assert(fs.mkdir(path .. "/.jj", { parents = true }))
+    local bin = assert(fs.realpath(support.tempdir()))
+    assert(fs.write(bin .. "/jj", NOISY_JJ))
+    assert(dev_os.run({ "chmod", "755", bin .. "/jj" }) == 0, "chmod failed")
+    vars.PATH = bin .. ":" .. dev_os.getenv("PATH")
+    return path
+end
+
+testing.test("work ignores a jj warning on stderr", function()
+    -- Make jj warn on stderr and list one commit
+    local vars = { JJ_LOG = "abcdef123456 feat: draft\\n" }
+    local path = noisy_jj_workspace(vars)
+
+    -- Expect only the commit line, not the warning
+    with_vars(vars, function()
+        testing.eq(cmd_ws.work(path), { "abcdef123456 feat: draft" })
+    end)
+end)
+
+testing.test("work names the first stderr line when the jj read fails", function()
+    -- Make jj warn on stderr and fail
+    local vars = { JJ_FAIL = "1" }
+    local path = noisy_jj_workspace(vars)
+
+    -- Expect the first stderr line as the reason
+    with_vars(vars, function()
+        local work, why = cmd_ws.work(path)
+        testing.eq(work, nil)
+        testing.eq(why, NOISE)
+        testing.ok(why:find("second line", 1, true) == nil, why)
+    end)
+end)
+
+testing.test("adopt reads parent ids from stdout and ignores a jj warning on stderr", function()
+    -- Make jj warn with hex-looking words on stderr and list one parent
+    local vars = { JJ_LOG = "0123456789abcdef\\n" }
+    local path = noisy_jj_workspace(vars)
+
+    -- Expect only the commit id, not the hex runs of the warning
+    with_vars(vars, function()
+        testing.eq(cmd_ws.__adopt_parents(path), { "0123456789abcdef" })
+    end)
+end)
+
+testing.test("adopt names the first stderr line when the parent read fails", function()
+    -- Make jj warn on stderr and fail
+    local vars = { JJ_FAIL = "1" }
+    local path = noisy_jj_workspace(vars)
+
+    -- Expect the refusal to carry the first stderr line
+    with_vars(vars, function()
+        local parents, why = cmd_ws.__adopt_parents(path)
+        testing.eq(parents, nil)
+        testing.eq(why.detail, NOISE)
+    end)
+end)

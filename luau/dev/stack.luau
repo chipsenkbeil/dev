@@ -106,15 +106,14 @@ end
 
 local function refresh_jj(root, marker)
     local base = vcs.base(root, vcs.JJ, { quiet = true })
-    local out, code =
-        dev_os.capture(vcs.with(base, "workspace", "update-stale"), { stderr = "stdout" })
+    local out, code, err = vcs.read(vcs.with(base, "workspace", "update-stale"))
     if code ~= 0 then
         return nil,
             sentence(
                 "jj could not bring the workspace up to date after "
                     .. marker.on
                     .. " changed: "
-                    .. (first_line(out) or "it printed nothing")
+                    .. (first_line(err) or first_line(out) or "it printed nothing")
             )
     end
     local shape = dev_os.capture(
