@@ -101,6 +101,208 @@ local function beside_folders(files: { [string]: string })
     end
 end
 
+---The doc type names that stand for a Luau type of their own
+local BUILTIN = {
+    string = "string",
+    boolean = "boolean",
+    number = "number",
+    integer = "number",
+    any = "any",
+    ["nil"] = "nil",
+    table = "{ [any]: any }",
+}
+
+type Cursor = {
+    ---the doc type text being read
+    text: string,
+    ---the offset of the next character to read, from 1
+    pos: number,
+    ---the module source, which names the types it declares
+    source: string,
+}
+
+---Tell whether a doc type name stands for a type the module can name.
+---
+---A name is kept only when the module declares it, so a word of a description never reads as a
+---type and a type of another module, which a require cycle can leave unknown, is `any`.
+local function resolves(source: string, name: string): boolean
+    return source:find(`\ntype {name} =`, 1, true) ~= nil
+        or source:find(`\nexport type {name} =`, 1, true) ~= nil
+end
+
+local parse_union: (Cursor) -> string?
+
+---Read one doc type with no union, optional or array marks.
+local function parse_primary(cursor: Cursor): string?
+    local text = cursor.text
+    if text:find("^table<", cursor.pos) then
+        cursor.pos += 6
+        local key = parse_union(cursor)
+        if not key or text:sub(cursor.pos, cursor.pos) ~= "," then
+            return nil
+        end
+        cursor.pos = text:find("%S", cursor.pos + 1) or #text + 1
+        local value = parse_union(cursor)
+        if not value or text:sub(cursor.pos, cursor.pos) ~= ">" then
+            return nil
+        end
+        cursor.pos += 1
+        return `\{ [{key}]: {value} \}`
+    end
+    local name = text:match("^[%a_][%w_%.]*", cursor.pos)
+    if not name then
+        return nil
+    end
+    local mapped = BUILTIN[name]
+    if not mapped and not resolves(cursor.source, name) then
+        return nil
+    end
+    cursor.pos += #name
+    return mapped or name
+end
+
+---Read one doc type with its optional and array marks.
+local function parse_postfix(cursor: Cursor): string?
+    local out = parse_primary(cursor)
+    while out do
+        local mark = cursor.text:sub(cursor.pos, cursor.pos + 1)
+        if mark == "[]" then
+            out = `\{ {out} \}`
+            cursor.pos += 2
+        elseif mark:sub(1, 1) == "?" then
+            out = `{out}?`
+            cursor.pos += 1
+        else
+            break
+        end
+    end
+    return out
+end
+
+function parse_union(cursor: Cursor): string?
+    local out = parse_postfix(cursor)
+    while out and cursor.text:sub(cursor.pos, cursor.pos) == "|" do
+        cursor.pos += 1
+        local nxt = parse_postfix(cursor)
+        out = if nxt then `{out} | {nxt}` else nil
+    end
+    return out
+end
+
+---Turn the type at the start of a doc line into Luau, nil when it does not translate.
+local function luau_type(text: string, source: string): string?
+    local cursor = { text = text, pos = 1, source = source }
+    local out = parse_union(cursor)
+    if out and (cursor.pos > #text or text:sub(cursor.pos, cursor.pos):find("%s")) then
+        return out
+    end
+    return nil
+end
+
+---Rewrite one unannotated function line from the `---@param` and `---@return` lines above it.
+---
+---A parameter whose doc type does not translate is `any`. A line that already names a type is left
+---as it is.
+local function typed_line(line: string, docs: { string }, source: string): string
+    local head, params, rest = line:match("^(function [%w_%.:]+)%(([^()]*)%)(.*)$")
+    if not head then
+        head, params, rest = line:match("^(local function [%w_]+)%(([^()]*)%)(.*)$")
+    end
+    if not head or params:find("[{<]") then
+        return line
+    end
+    local declared: { [string]: string } = {}
+    local returns: { string } = {}
+    local complete = true
+    for _, doc in ipairs(docs) do
+        local name, optional, text = doc:match("^%-%-%-@param ([%w_]+)(%??)%s+(.*)$")
+        if name then
+            local typed = luau_type(text, source) or "any"
+            if optional ~= "" and not typed:find("%?$") and typed ~= "any" then
+                typed ..= "?"
+            end
+            declared[name] = typed
+        end
+        local ret = doc:match("^%-%-%-@return%s+(.*)$")
+        if ret then
+            local typed = luau_type(ret, source)
+            if typed then
+                returns[#returns + 1] = typed
+            else
+                complete = false
+            end
+        end
+    end
+    local names: { string } = {}
+    for name in params:gmatch("[^,]+") do
+        name = name:match("^%s*(.-)%s*$")
+        if name == "..." or name:find(":", 1, true) then
+            names[#names + 1] = name
+        else
+            names[#names + 1] = `{name}: {declared[name] or "any"}`
+        end
+    end
+    local out = `{head}({table.concat(names, ", ")})`
+    if rest:find("%S") then
+        return out .. rest
+    end
+    if complete and #returns == 1 then
+        out ..= `: {returns[1]}`
+    elseif complete and #returns > 1 then
+        out ..= `: ({table.concat(returns, ", ")})`
+    end
+    return out
+end
+
+---Give every function of a module source the types its doc lines state.
+---
+---The shipped source is checked as it is, so a parameter with no type would read to a strict caller
+---as a structural type that its own body infers.
+---@param source string the module source
+---@return string typed the source with each function signature typed, a wrapped one on one line
+function M.typed_source(source: string): string
+    -- Pad the source so a type on its first line is found like any other
+    local padded = `\n{source}`
+
+    -- Split the source into lines
+    local all: { string } = {}
+    for line in (source .. "\n"):gmatch("(.-)\n") do
+        all[#all + 1] = line
+    end
+
+    -- Type each function line from the doc lines above it
+    local lines: { string } = {}
+    local block: { string } = {}
+    local at = 1
+    while at <= #all do
+        local line = all[at]
+        at += 1
+        if line:find("^%-%-%-") then
+            block[#block + 1] = line
+        elseif line:find("^function ") or line:find("^local function ") then
+            -- Join a signature that wraps over lines into one
+            if line:find("%($") then
+                local params: { string } = {}
+                local stop = at
+                while stop <= #all and not all[stop]:find("^%)") do
+                    params[#params + 1] = all[stop]:match("^%s*(.-),?$") or ""
+                    stop += 1
+                end
+                if stop <= #all and not table.concat(params):find("[{<(]") then
+                    line = line .. table.concat(params, ", ") .. all[stop]
+                    at = stop + 1
+                end
+            end
+            line = typed_line(line, block, padded)
+            block = {}
+        else
+            block = {}
+        end
+        lines[#lines + 1] = line
+    end
+    return table.concat(lines, "\n")
+end
+
 ---Write the doc lines of a native member as `---` lines, up to its first heading.
 local function doc_text(docs: { string }, indent: string): string
     local lines = {}
@@ -206,14 +408,18 @@ end
 
 ---Build every declaration file for the dev that is running.
 ---
----The embedded Luau modules are written as they are, and each native module is written from the
----signature that sits beside each of its Rust functions. The folder also holds a `.luaurc` that
----turns luau-analyze's style lints off for those files and a `.gitignore` that ignores the folder.
+---The embedded Luau modules are written with the types their doc lines state, and each native
+---module is written from the signature that sits beside each of its Rust functions. The folder
+---also holds a `.luaurc` that turns luau-analyze's style lints off for those files and a
+---`.gitignore` that ignores the folder.
 ---@return table<string, string> files the file text keyed by path under the declarations folder
 function M.files()
     local files = {}
     embedded_modules(EMBEDDED, "", files)
     beside_folders(files)
+    for path, text in pairs(files) do
+        files[path] = M.typed_source(text)
+    end
     local modules, types = grouped()
     for name, entries in pairs(modules) do
         files[`{name}.luau`] = native_text(entries, types, runtime.version)

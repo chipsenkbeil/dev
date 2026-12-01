@@ -218,7 +218,9 @@ unsupported path`.
 
 The dev modules are built in, so luau-analyze has no file to read for
 `require("@dev/os")` and reports an unknown require. `dev luautypes` writes
-the declarations into `.dev/types`: the embedded Luau modules as they are,
+the declarations into `.dev/types`: the embedded Luau modules, each function
+typed from its `---@param` and `---@return` lines (a parameter whose doc type
+is not plain Luau, or names a type the module does not declare, is `any`),
 and one file per native module (`os`, `fs`, `json` and the rest) written from
 the Luau signature beside each Rust function. The folder holds its own
 `.gitignore` (`*`) and a `.luaurc` that turns the style lints off, so nothing

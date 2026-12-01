@@ -25,6 +25,14 @@ local MODULES = {
     spec = require("@dev/spec"),
 }
 
+---The fewest one-line function signatures the embedded modules hold, far under their real count
+local MIN_SIGNATURES = 400
+
+local NATIVE_SET: { [string]: boolean } = {}
+for name in pairs(MODULES) do
+    NATIVE_SET[name] = true
+end
+
 local NATIVE = {}
 for name in pairs(MODULES) do
     NATIVE[#NATIVE + 1] = name
@@ -42,18 +50,148 @@ local function native_modules(): { string }
     return found
 end
 
-testing.test("the declarations hold each embedded Luau module as it is", function()
+testing.test("the declarations hold each embedded Luau module but the commands", function()
     local files = luautypes.files()
-    testing.eq(files["command.luau"], runtime.asset("luau/dev/command.luau"))
-    testing.eq(files["ui/picker.luau"], runtime.asset("luau/dev/ui/picker.luau"))
+    testing.ok(files["command.luau"], "no command.luau")
+    testing.ok(files["ui/picker.luau"], "no ui/picker.luau")
     testing.eq(files["commands/fmt.luau"], nil)
 end)
 
 testing.test("a module beside a folder of its name is written as that folder's init", function()
     local files = luautypes.files()
-    testing.eq(files["ui/init.luau"], runtime.asset("luau/dev/ui.luau"))
+    testing.ok(files["ui/init.luau"], "no ui/init.luau")
     testing.eq(files["ui.luau"], nil)
-    testing.eq(files["board/init.luau"], runtime.asset("luau/dev/board.luau"))
+    testing.ok(files["board/init.luau"], "no board/init.luau")
+end)
+
+testing.test("an embedded function takes the types its doc lines state", function()
+    local files = luautypes.files()
+    local text = assert(files["text.luau"])
+    testing.ok(text:find("function M.trim(s: string): string", 1, true), "trim is not typed")
+    testing.ok(
+        text:find("function M.sentence(s: string): string", 1, true),
+        "sentence is not typed"
+    )
+    testing.ok(
+        assert(files["board/init.luau"]):find(
+            "function M.curl_exit(kind: string?): number",
+            1,
+            true
+        ),
+        "curl_exit is not typed"
+    )
+end)
+
+testing.test("a parameter whose doc type does not translate is any", function()
+    local text = assert(luautypes.files()["board/land.luau"])
+    testing.ok(
+        text:find("function M.missing_reviews(comments: any, state: any, root: string?)", 1, true),
+        "missing_reviews is not typed"
+    )
+end)
+
+testing.test("typed_source writes each shape of doc type as Luau", function()
+    local source = table.concat({
+        "type Row = { n: number }",
+        "---@param a integer? the count",
+        "---@param list string[] words",
+        "---@param map table<string, Row> rows by name",
+        "---@param either string|string[] one or many",
+        "---@param row Row the row",
+        "---@param words the words of a description",
+        "---@param opt? boolean whether",
+        "---@return string name the name",
+        "---@return integer? code the code",
+        "function M.f(a, list, map, either, row, words, opt, ...)",
+        "---@param s string the text",
+        "---@return string",
+        "---@return boolean",
+        "function M.pair(s)",
+        "---@param n unknown.Type the number",
+        "---@return unknown.Type value the value",
+        "function M.skip(n)",
+        "function M.typed(s: string, n)",
+        "---@param a string the first",
+        "---@param b integer the second",
+        "---@return string",
+        "local function wrapped(",
+        "    a,",
+        "    b",
+        ")",
+        "    return a",
+        "end",
+        "",
+    }, "\n")
+    local want = table.concat({
+        "type Row = { n: number }",
+        "---@param a integer? the count",
+        "---@param list string[] words",
+        "---@param map table<string, Row> rows by name",
+        "---@param either string|string[] one or many",
+        "---@param row Row the row",
+        "---@param words the words of a description",
+        "---@param opt? boolean whether",
+        "---@return string name the name",
+        "---@return integer? code the code",
+        "function M.f(a: number?, list: { string }, map: { [string]: Row }, either: string | { string }, row: Row, words: any, opt: boolean?, ...): (string, number?)",
+        "---@param s string the text",
+        "---@return string",
+        "---@return boolean",
+        "function M.pair(s: string): (string, boolean)",
+        "---@param n unknown.Type the number",
+        "---@return unknown.Type value the value",
+        "function M.skip(n: any)",
+        "function M.typed(s: string, n: any)",
+        "---@param a string the first",
+        "---@param b integer the second",
+        "---@return string",
+        "local function wrapped(a: string, b: number): string",
+        "    return a",
+        "end",
+        "",
+    }, "\n")
+    testing.eq(luautypes.typed_source(source), want)
+end)
+
+testing.test("a typed function keeps its source and body", function()
+    local files = luautypes.files()
+    for path, asset in
+        {
+            ["text.luau"] = "luau/dev/text.luau",
+            ["board/init.luau"] = "luau/dev/board.luau",
+            ["ui/picker.luau"] = "luau/dev/ui/picker.luau",
+        }
+    do
+        testing.eq(files[path], luautypes.typed_source(assert(runtime.asset(asset))))
+    end
+    testing.ok(
+        assert(files["text.luau"]):find('return (s:gsub("%s+$", ""))', 1, true),
+        "trim lost its body"
+    )
+end)
+
+testing.test("no embedded function leaves a parameter without a type", function()
+    -- Read the parameters of each one-line function signature
+    local bare: { string } = {}
+    local seen = 0
+    for path, text in luautypes.files() do
+        for line in text:gmatch("[^\n]+") do
+            local params = line:match("^function [%w_%.:]+%(([^()]*)%)")
+                or line:match("^local function [%w_]+%(([^()]*)%)")
+            if params then
+                seen += 1
+                for param in params:gmatch("[^,]+") do
+                    if not param:find(":", 1, true) and not param:find("^%s*%.%.%.%s*$") then
+                        bare[#bare + 1] = `{path}: {line}`
+                    end
+                end
+            end
+        end
+    end
+
+    -- Expect the scan to have read the modules and found no bare parameter
+    testing.ok(seen > MIN_SIGNATURES, `only {seen} functions were read`)
+    testing.eq(bare, {})
 end)
 
 testing.test("the declarations refuse a folder that holds files dev did not write", function()
@@ -600,6 +738,93 @@ if dev_os.which("luau-analyze") then
         for line = 11, 17 do
             testing.ok(out:find(`bad_run.luau({line},`, 1, true), out)
         end
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
+
+    testing.test(
+        "a strict file calls text, version, project and root functions with correct arguments",
+        function()
+            -- Write a strict file that calls functions whose sources have no annotations
+            local root = project()
+            local source = table.concat({
+                "--!strict",
+                'local text = require("@dev/text")',
+                'local version = require("@dev/version")',
+                'local project = require("@dev/project")',
+                'local root = require("@dev/root")',
+                'local trimmed: string = text.trim("a  ")',
+                'local sentence: string = text.sentence("hello")',
+                'local order: number? = version.compare("1.0.0", "1.0.1")',
+                "local top: string = project.root()",
+                'local usage: string? = root.usage({ "tools", "check" })',
+                "return { trimmed, sentence, order, top, usage }",
+                "",
+            }, "\n")
+            assert(fs.write(`{root}/ok.luau`, source))
+
+            -- Expect no finding
+            local out, code = analyze(root, "ok.luau")
+            testing.eq({ out, code }, { "", 0 })
+
+            -- Remove the directory
+            fs.remove(root, { recursive = true })
+        end
+    )
+
+    testing.test("luau-analyze reports a wrong argument to a dev Luau function", function()
+        -- Write a strict file that passes a number where each function takes text
+        local root = project()
+        local source = table.concat({
+            "--!strict",
+            'local text = require("@dev/text")',
+            'local version = require("@dev/version")',
+            'local root = require("@dev/root")',
+            "text.trim(42)",
+            "version.compare(1, {})",
+            "root.usage(42)",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/bad.luau`, source))
+
+        -- Expect each call named as a type error
+        local out, code = analyze(root, "bad.luau")
+        testing.eq(code, 1)
+        for line = 5, 7 do
+            testing.ok(out:find(`bad.luau({line},`, 1, true), out)
+        end
+        testing.ok(out:find("TypeError", 1, true), out)
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
+
+    testing.test("luau-analyze reads every typed embedded module without a finding", function()
+        -- Analyze each embedded module as written, the require cycle of the board apart
+        local root = project()
+        local argv: { string } = {}
+        for path in luautypes.files() do
+            if path:find("%.luau$") and not NATIVE_SET[path:gsub("%.luau$", "")] then
+                argv[#argv + 1] = `{luautypes.FOLDER}/{path}`
+            end
+        end
+        table.sort(argv)
+        testing.ok(#argv > 0, "no embedded module was written")
+        local out, code = analyze(root, table.unpack(argv))
+
+        -- Expect no finding but the cycle of the board modules and the types it leaves unknown
+        local found: { string } = {}
+        for line in out:gmatch("[^\n]+") do
+            local cycle = line:find("Cyclic", 1, true)
+            local board = line:find("/types/board/", 1, true)
+                or line:find("/types/cmd/board.luau", 1, true)
+            if not cycle and not board and not line:find("^%s") then
+                found[#found + 1] = line
+            end
+        end
+        testing.ok(code == 0 or code == 1, `luau-analyze ended with {code}`)
+        testing.eq(found, {})
 
         -- Remove the directory
         fs.remove(root, { recursive = true })
