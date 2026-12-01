@@ -1460,6 +1460,38 @@ local function glob_pattern(glob)
     return "^" .. escaped .. "$"
 end
 
+---The globs of the files that define what a check or a lint holds every file to.
+M.CHECK_DEFINITIONS = {
+    ".dev/commands/lint.luau",
+    ".dev/project/**",
+    ".dev/ast-grep/**",
+    ".dev/lint-ignore",
+    ".ci/**",
+    "deny.toml",
+    "clippy.toml",
+    "rustfmt.toml",
+    "selene.toml",
+    "stylua.toml",
+    "sgconfig.yml",
+}
+
+---Say whether a change touches a check definition.
+---@param touched the paths the change touches, nil when they could not be read
+---@return true when a path matches `CHECK_DEFINITIONS`, or when the paths could not be read
+function M.edits_check_definition(touched: { string }?): boolean
+    if not touched then
+        return true
+    end
+    for _, path in ipairs(touched) do
+        for _, glob in ipairs(M.CHECK_DEFINITIONS) do
+            if path:find(glob_pattern(glob)) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 ---Say whether a landing commit touches a path that deploys.
 ---@param touched string[]? the paths the commit touches, nil when they could not be read
 ---@param globs string[] the `[board.land] deployed` globs
@@ -1911,12 +1943,14 @@ export type RecheckProblemOpts = {
     note: (text: string) -> (),
 }
 
----Rerun the configured recheck rows on the landing commit when its patch is not the checked one.
+---Rerun the configured recheck rows on the landing commit when its patch is not the checked one,
+---or when it edits a check definition.
 ---
 ---The patch is the commit's diff with its context lines, read without the hunk headers and blob
 ---ids, except the blob ids of a binary file, so a rebase that moves the lines or lets trunk touch
----other files leaves it equal and runs no row. A row fails the landing when it does not pass, and
----the first failure stops the run.
+---other files leaves it equal and runs no row. A change that edits a file of `CHECK_DEFINITIONS`
+---runs the rows whatever its patch, so the files trunk holds are held to what they must now pass.
+---A row fails the landing when it does not pass, and the first failure stops the run.
 ---@param opts RecheckProblemOpts the project, the carried commit and the configured rows
 ---@return string? problem the refusal naming the failing row and its run id, nil when none ran or every row passed
 function M.recheck_problem(opts)
@@ -1951,7 +1985,7 @@ function M.recheck_problem(opts)
             M.short(opts.commit)
         )
     end
-    if old == new then
+    if old == new and not M.edits_check_definition(M.card_touched(opts.root)) then
         return nil
     end
     local ran = {}

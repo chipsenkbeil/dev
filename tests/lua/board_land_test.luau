@@ -3895,6 +3895,76 @@ if has_jj then
         testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
     end)
 
+    local function recheck_after_reword(path, opts)
+        -- Check in a file, or its removal, then reword the commit so its patch stays the same
+        local project = jj_project()
+        assert(fs.mkdir((project.root .. "/" .. path):match("^(.*)/[^/]+$"), { parents = true }))
+        assert(fs.write(project.root .. "/" .. path, "one\n"), "write failed")
+        if opts and opts.remove then
+            jj(project.root, "commit", "-m", "feat: add")
+            assert(fs.remove(project.root .. "/" .. path))
+        end
+        local before = head(project.root)
+        jj(project.root, "describe", "-m", "feat: reworded")
+        testing.ok(head(project.root) ~= before, "the commit did not change")
+
+        -- Recheck while counting the rows that run
+        local ran = 0
+        local problem = land.recheck_problem({
+            root = project.root,
+            commit = before,
+            card = "abc12345",
+            rows = { "false" },
+            note = function()
+                ran = ran + 1
+            end,
+        })
+        return ran, problem
+    end
+
+    testing.test("land reruns the recheck rows for an unchanged patch that edits lint", function()
+        local ran, problem = recheck_after_reword(".dev/project/lint.luau")
+        testing.eq(ran, 1)
+        testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
+    end)
+
+    testing.test(
+        "land runs no recheck row for an unchanged patch that edits no definition",
+        function()
+            local ran, problem = recheck_after_reword("docs/notes.txt")
+            testing.eq(ran, 0)
+            testing.eq(problem, nil)
+        end
+    )
+
+    testing.test("land reruns the recheck rows for an unchanged patch that removes lint", function()
+        local ran, problem = recheck_after_reword(".dev/project/lint.luau", { remove = true })
+        testing.eq(ran, 1)
+        testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
+    end)
+
+    testing.test("land reruns the recheck rows when the touched files cannot be read", function()
+        local card_touched = land.card_touched
+        land.card_touched = function()
+            return nil
+        end
+        local ok, ran, problem = pcall(recheck_after_reword, "docs/notes.txt")
+        land.card_touched = card_touched
+        assert(ok, ran)
+        testing.eq(ran, 1)
+        testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
+    end)
+
+    testing.test("land counts every check definition path as a definition", function()
+        for _, glob in ipairs(land.CHECK_DEFINITIONS) do
+            local path = glob:gsub("%*%*", "x/y")
+            testing.ok(land.edits_check_definition({ "docs/a.md", path }), path)
+        end
+        testing.ok(not land.edits_check_definition({ "docs/a.md", "luau/dev/board/land.luau" }))
+        testing.ok(not land.edits_check_definition({ ".dev/projects/x.luau", "crates/deny.toml" }))
+        testing.ok(land.edits_check_definition(nil))
+    end)
+
     testing.test("land takes no turn while the recheck rows run", function()
         -- Set up a recheck row that copies the board while it runs
         local snapshot = support.tempdir() .. "/board.json"

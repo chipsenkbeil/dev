@@ -694,6 +694,38 @@ testing.test("git recheck skips rows on an unchanged patch", function()
     testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
 end)
 
+testing.test("git recheck reruns rows for an unchanged patch that edits lint", function()
+    -- Check in an edit to the lint definition, then move trunk beneath it
+    local root = with_origin({ ["f.txt"] = BODY })
+    git(root, "checkout", "-q", "-b", "work")
+    write(root, ".dev/project/lint.luau", "return 1\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "feat: lint")
+    local checked = head(root)
+    git(root, "checkout", "-q", "main")
+    write(root, "f.txt", "top\n" .. BODY)
+    git(root, "commit", "-q", "-a", "-m", "trunk moves")
+    git(root, "push", "-q", "origin", "main")
+
+    -- Replay the edit unchanged onto the moved trunk
+    git(root, "checkout", "-q", "-b", "moved")
+    git(root, "cherry-pick", checked)
+
+    -- Expect the row to run once and fail
+    local ran = 0
+    local problem = land.recheck_problem({
+        root = root,
+        commit = checked,
+        card = "abc12345",
+        rows = { "false" },
+        note = function()
+            ran = ran + 1
+        end,
+    })
+    testing.eq(ran, 1)
+    testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
+end)
+
 testing.test("git recheck reruns rows when a binary file changes", function()
     -- Check in a binary file
     local root = with_origin({})
