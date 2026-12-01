@@ -99,9 +99,12 @@ end
 ---@return string target the target the job runs on
 local function start(root, spec, opts)
     local list_env
+    local run_env = ci_env(root)
     local default = opts.patch and remote.default_target(root)
     if default then
         list_env = { CI_DEFAULT_TARGET = default }
+        run_env = run_env or {}
+        run_env.CI_DEFAULT_TARGET = default
     end
     local listing, listed = dev_os.capture(
         { "ci", "-C", root, "run", "--list", "--all", "--json" },
@@ -145,7 +148,7 @@ local function start(root, spec, opts)
         argv[#argv + 1] = "--arch"
         argv[#argv + 1] = arch
     end
-    local started, code = dev_os.capture(argv, { env = ci_env(root), stderr = "stdout" })
+    local started, code = dev_os.capture(argv, { env = run_env, stderr = "stdout" })
     local run = started:match("(%w+)%s*$")
     if code ~= 0 or not run then
         dev_command.die(

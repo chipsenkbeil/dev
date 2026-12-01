@@ -1124,6 +1124,7 @@ testing.test("a patch command in a Rust project runs on ci.rust_target", functio
     local out, code, log = dev(root, base, { "--remote", "fmt" }, env)
     testing.eq(code, 0, out)
     testing.ok(log:find("[--job] [client:rust-box]", 1, true), log)
+    testing.eq(fs.read(base .. "/log.target"), "rust-box\n")
 end)
 
 testing.test("a patch command in any other project runs on ci.target", function()
@@ -1134,6 +1135,7 @@ testing.test("a patch command in any other project runs on ci.target", function(
     local out, code, log = dev(root, base, { "--remote", "fmt" }, env)
     testing.eq(code, 0, out)
     testing.ok(log:find("[--job] [client:plain-box]", 1, true), log)
+    testing.eq(fs.read(base .. "/log.target"), "plain-box\n")
 end)
 
 testing.test("a patch command keeps a CI_DEFAULT_TARGET the caller set", function()
@@ -1146,6 +1148,7 @@ testing.test("a patch command keeps a CI_DEFAULT_TARGET the caller set", functio
     local out, code, log = dev(root, base, { "--remote", "fmt" }, env)
     testing.eq(code, 0, out)
     testing.ok(log:find("[--job] [client:mine]", 1, true), log)
+    testing.eq(fs.read(base .. "/log.target"), "mine\n")
 end)
 
 testing.test("a patch command keeps the target its job pins", function()
