@@ -229,7 +229,7 @@ type CiRunnerOpts = {
 ---A `CI_DEFAULT_TARGET` already in the environment wins, so a caller's own choice stands.
 ---@param root string the project root
 ---@return string? target the user config's target, nil to keep the ci default
-local function default_target(root)
+function M.default_target(root)
     if (dev_os.getenv("CI_DEFAULT_TARGET") or "") ~= "" then
         return nil
     end
@@ -288,7 +288,7 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
         DEV_CI_CARD = dev_os.getenv(M.CARD_ENV),
     }, { tty = dev_os.isatty(0) })
     local env = name and { DEV_AGENT = name } or nil
-    local target = default_target(run.root)
+    local target = M.default_target(run.root)
     if target then
         env = env or {}
         env.CI_DEFAULT_TARGET = target

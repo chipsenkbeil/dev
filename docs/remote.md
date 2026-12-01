@@ -128,10 +128,14 @@ formatter that must not run on the laptop. `JOB` is a job of a pipeline in
 `.ci/`, and `FILE` is the patch that job keeps with `ci.artifact`.
 
 In the remote mode dev starts `JOB` on the first target ci lists for it,
-whatever its OS and with no `--arch`, waits with `ci ps RUN -w`, and pulls
-`FILE` with `ci cp`. It lists the files the patch touches with
-`git apply --numstat` and applies it with `git apply` at the project root,
-never to the index. An empty patch prints `No file changed.` and exits 0.
+whatever its OS and with no `--arch`. A job that pins no target is listed on
+the target the plain `--remote` route picks: `ci.rust_target` for a project
+with a `Cargo.toml` and `ci.target` for any other. A job that pins its
+targets keeps them. A `CI_DEFAULT_TARGET` already in the environment wins. dev
+waits with `ci ps RUN -w`, and pulls `FILE` with `ci cp`. It lists the files
+the patch touches with `git apply --numstat` and applies it with `git apply` at
+the project root, never to the index. An empty patch prints `No file changed.`
+and exits 0.
 
 A patch that does not apply changes no file, because `git apply` is all or
 nothing. dev exits 1 and names the run id and the path where it kept the patch.

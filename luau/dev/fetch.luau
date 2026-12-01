@@ -90,16 +90,22 @@ end
 ---Start the job and return its run.
 ---
 ---A fetch job runs on the first target that matches this host's OS and at its architecture. A
----patch job runs on its first listed target with no architecture.
+---patch job runs on its first listed target with no architecture. The listing names the user
+---config's target, as `--remote` picks it, for a job that pins none.
 ---@param root string the project root
 ---@param spec dev.header.Fetch the job and file the command's header names
 ---@param opts Opts which kind of job it is
 ---@return string run the ci run id
 ---@return string target the target the job runs on
 local function start(root, spec, opts)
+    local list_env
+    local default = opts.patch and remote.default_target(root)
+    if default then
+        list_env = { CI_DEFAULT_TARGET = default }
+    end
     local listing, listed = dev_os.capture(
         { "ci", "-C", root, "run", "--list", "--all", "--json" },
-        { stderr = "null" }
+        { stderr = "null", env = list_env }
     )
     if listed ~= 0 then
         dev_command.die("The command `ci run --list --all` failed. " .. LOCAL_HINT)

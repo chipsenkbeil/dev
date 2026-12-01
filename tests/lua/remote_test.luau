@@ -13,6 +13,11 @@ local STUB = table.concat({
     'if [ "$1" = -C ]; then root="$2"; shift 2; fi',
     'case "$1 ${2:-}" in',
     '"run --list")',
+    '    if [ "$3" = --all ] && [ "${CI_STUB_UNPINNED:-}" = 1 ]; then',
+    '        printf \'{"jobs":[{"name":"client","targets":["%s"]}],\' "${CI_DEFAULT_TARGET:-ci-default}"',
+    '        printf \'"pipeline":"%s/.ci/client.lua"}\\n\' "$root"',
+    "        exit 0",
+    "    fi",
     '    if [ "$3" = --all ]; then',
     '        printf \'{"jobs":[{"name":"client","targets":["macos-vm-rust","linux-x86-rust"]}],\'',
     '        printf \'"pipeline":"%s/.ci/client.lua"}\\n\' "$root"',
@@ -1106,6 +1111,51 @@ testing.test(
         end
     end
 )
+
+local PATCH_TARGET_CONFIG =
+    table.concat({ 'target = "plain-box"', 'rust_target = "rust-box"' }, "\n")
+
+testing.test("a patch command in a Rust project runs on ci.rust_target", function()
+    local root, base, env = patch_setup(PATCH_TEXT)
+    assert(fs.write(root .. "/Cargo.toml", "[package]\n"))
+    write_ci_config(base, PATCH_TARGET_CONFIG)
+    env.CI_STUB_UNPINNED = "1"
+    env.CI_STUB_TARGET = "rust-box"
+    local out, code, log = dev(root, base, { "--remote", "fmt" }, env)
+    testing.eq(code, 0, out)
+    testing.ok(log:find("[--job] [client:rust-box]", 1, true), log)
+end)
+
+testing.test("a patch command in any other project runs on ci.target", function()
+    local root, base, env = patch_setup(PATCH_TEXT)
+    write_ci_config(base, PATCH_TARGET_CONFIG)
+    env.CI_STUB_UNPINNED = "1"
+    env.CI_STUB_TARGET = "plain-box"
+    local out, code, log = dev(root, base, { "--remote", "fmt" }, env)
+    testing.eq(code, 0, out)
+    testing.ok(log:find("[--job] [client:plain-box]", 1, true), log)
+end)
+
+testing.test("a patch command keeps a CI_DEFAULT_TARGET the caller set", function()
+    local root, base, env = patch_setup(PATCH_TEXT)
+    assert(fs.write(root .. "/Cargo.toml", "[package]\n"))
+    write_ci_config(base, PATCH_TARGET_CONFIG)
+    env.CI_STUB_UNPINNED = "1"
+    env.CI_STUB_TARGET = "mine"
+    env.CI_DEFAULT_TARGET = "mine"
+    local out, code, log = dev(root, base, { "--remote", "fmt" }, env)
+    testing.eq(code, 0, out)
+    testing.ok(log:find("[--job] [client:mine]", 1, true), log)
+end)
+
+testing.test("a patch command keeps the target its job pins", function()
+    local root, base, env = patch_setup(PATCH_TEXT)
+    assert(fs.write(root .. "/Cargo.toml", "[package]\n"))
+    write_ci_config(base, PATCH_TARGET_CONFIG)
+    local out, code, log = dev(root, base, { "--remote", "fmt" }, env)
+    testing.eq(code, 0, out)
+    testing.ok(log:find("[--job] [client:macos-vm-rust]", 1, true), log)
+end)
 
 testing.test("a patch command leaves every file untouched on an empty patch", function()
     local root, base, env = patch_setup("")
