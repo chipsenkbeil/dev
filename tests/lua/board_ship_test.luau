@@ -2,6 +2,8 @@
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
 local board = require("@dev/board")
+local check = require("@dev/board/check")
+local ship = require("@dev/board/ship")
 local revert = require("@dev/board/revert")
 local cmd_board = require("@dev/cmd/board")
 local dev_os = require("@dev/os")
@@ -1095,6 +1097,61 @@ if dev_os.which("jj") then
         testing.ok(ran:find(trunk_commit(root), 1, true), ran)
         testing.ok(not fs.exists(where), "the workspace stayed")
         testing.eq((state(home, id)), support.COLUMN_NAME.DONE)
+    end)
+
+    testing.test("ship removes its workspace and reports the error when a row raises", function()
+        -- Start a project with a ticked card in Release
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local backend = localboard.new({
+            name = BOARD,
+            path = support.board_file(home, BOARD),
+            private = true,
+        })
+        backend.root = root
+        backend.stages = board.stages(nil, {})
+
+        -- Make the row raise and ship into a scratch workspace root
+        local ran_in
+        local run = check.run
+        check.run = function(opts)
+            ran_in = opts.root
+            assert(fs.exists(ran_in), "the workspace was missing during the row")
+            error("the row blew up", 0)
+        end
+        dev_os.setenv("DEV_WS_ROOT", support.tempdir())
+        local ok, err = pcall(cmd_board.run, "ship", { "--", "true" }, backend)
+        dev_os.setenv("DEV_WS_ROOT", nil)
+        check.run = run
+
+        -- Expect the error to reach the caller and the workspace the row ran in to be gone
+        testing.ok(not ok, "the error was swallowed")
+        testing.ok(tostring(err):find("the row blew up", 1, true), tostring(err))
+        testing.ok(ran_in and ran_in:find("/" .. ship.WORKSPACE_PREFIX, 1, true), tostring(ran_in))
+        testing.ok(not fs.exists(ran_in), "the workspace stayed")
+        testing.eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    testing.test("ship removes its workspace when a row is interrupted with SIGINT", function()
+        -- Start a project with a ticked card in Release
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+
+        -- Ship with a row that records its workspace and interrupts dev
+        local log = support.tempdir() .. "/ran"
+        local record = `pwd >{log}; kill -INT $PPID; sleep 30`
+        local out, code = dev(root, home, { "board", "ship", "--", "sh", "-c", record })
+
+        -- Expect the interrupt exit and no workspace left behind
+        testing.eq(code, 130, out)
+        local where = assert(fs.read(log), "read failed"):match("^[^\n]+")
+        testing.ok(where:find("/" .. ship.WORKSPACE_PREFIX, 1, true), where)
+        testing.ok(not fs.exists(where), "the workspace stayed")
+        testing.eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
     testing.test("ship tags the rev when the checkout moves between rows", function()

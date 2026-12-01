@@ -18,6 +18,9 @@ local REV_ENV = "DEV_SHIP_REV"
 ---The ship command, which moves every Release card a tested revision holds to Done.
 local M = {}
 
+---The start of the name of the workspace a ship runs its rows in.
+M.WORKSPACE_PREFIX = "ship-"
+
 type Run = {
     ---the command's words
     argv: { string },
@@ -416,7 +419,7 @@ function M.ship(backend, opts, deps)
         return failure("Revision " .. rev .. " does not name one commit. No card moved.")
     end
     local ws = require("@dev/cmd/ws")
-    local name = `ship-{land.short(commit)}-{os.time()}`
+    local name = `{M.WORKSPACE_PREFIX}{land.short(commit)}-{os.time()}`
     local path, why, code = ws.make(backend.root, name, function() end, { at = commit })
     if not path then
         return failure(
@@ -427,11 +430,15 @@ function M.ship(backend, opts, deps)
             )
         )
     end
-    local failed = ship_ran(backend, runs, { root = path, commit = commit }, function(row)
+    local pin = { root = path, commit = commit }
+    local ran, failed = pcall(ship_ran, backend, runs, pin, function(row)
         local failing = { files = row.failed or {}, cases = row.cases, rev = rev, commit = commit }
         return Ship.suspects(backend, failing)
     end)
     local removed = ws.remove(backend.root, name, {})
+    if not ran then
+        error(failed, 0)
+    end
     local left = if removed.ok
         then ""
         else string.format(
