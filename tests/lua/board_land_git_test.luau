@@ -206,6 +206,7 @@ testing.test(
 testing.test(
     "land_problems refuses a commit that edits a test until a test review exists",
     function()
+        -- Build a checker that lists the land problems of a Verify card in a repo
         local function landing(root)
             local backend = {
                 root = root,

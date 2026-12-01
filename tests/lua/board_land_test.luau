@@ -332,6 +332,7 @@ end)
 testing.test(
     "missing_test_review wants a test review only of a change that edits a test",
     function()
+        -- Describe a change that edits both source and a test
         local edits = { touched = { "luau/dev/x.luau", "tests/lua/x_test.luau" } }
 
         -- Name the kind when a test is edited and no test review exists
