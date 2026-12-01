@@ -11,6 +11,7 @@ local function bare(tag)
 end
 
 local function upgrade_from(from, tag)
+    -- Skip tags that upgrade never installs
     if bare(tag):find("-", 1, true) then
         dev_command.say(
             "upgrade skipped: " .. tag .. " is a pre-release, which `dev upgrade` never installs"
@@ -26,6 +27,7 @@ local function upgrade_from(from, tag)
         return
     end
 
+    -- Fetch the older release into a directory removed on exit
     local dir = assert(fs.mktemp({ prefix = "upgrade", dir = true }))
     dev_os.on_exit(function()
         fs.remove(dir, { recursive = true })
@@ -33,6 +35,7 @@ local function upgrade_from(from, tag)
     local binary, got, name = releasefile.download(from, dir)
     dev_command.say("checksum " .. got .. "  " .. name)
 
+    -- Upgrade the old binary and check it lands on the new tag
     releasefile.make_runnable(binary)
     local start = releasefile.run_binary(binary, { "--version" }, "--version", dir)
     if start ~= "dev " .. from then
@@ -55,15 +58,18 @@ local function upgrade_from(from, tag)
 end
 
 local function execute(opts, args, ctx)
+    -- Work in a directory removed on exit
     local tag = args.tag
     local dir = assert(fs.mktemp({ prefix = "verify", dir = true }))
     dev_os.on_exit(function()
         fs.remove(dir, { recursive = true })
     end)
 
+    -- Show the checksum so a mismatch against the published list is visible
     local binary, got, name = releasefile.download(tag, dir)
     dev_command.say("checksum " .. got .. "  " .. name)
 
+    -- Check the binary reports the tag it was published under
     releasefile.make_runnable(binary)
     local printed = releasefile.run_binary(binary, { "--version" }, "--version")
     if printed ~= "dev " .. tag then

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the accounting of .dev/commands/test.luau, run through dev on a scratch tree of fake suites.
+# Tests for the accounting of .dev/project/test.luau, run through dev on a scratch tree of fake suites.
 set -o pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,8 +44,9 @@ assert_not_contains() {
     esac
 }
 
-mkdir -p "$TMP/.dev/lib/devrepo" "$TMP/.dev/commands" "$TMP/tests/a"
-cp "$REPO/.dev/commands/test.luau" "$TMP/.dev/commands/test.luau"
+mkdir -p "$TMP/.dev/lib/devrepo" "$TMP/.dev/commands" "$TMP/.dev/project" "$TMP/tests/a"
+cp "$REPO/tests/dev/fixtures/project-harness/test.luau" "$TMP/.dev/commands/test.luau"
+cp "$REPO/.dev/project/test.luau" "$TMP/.dev/project/test.luau"
 cp "$REPO/.dev/lib/devrepo/checks.luau" "$REPO/.dev/lib/devrepo/supervise.luau" "$TMP/.dev/lib/devrepo/"
 cp "$REPO/.luaurc" "$TMP/"
 printf 'exit 0\n' >"$TMP/tests/a/pass_test.sh"
@@ -119,8 +120,13 @@ assert_line "a dash flag is refused with the unknown flag message" "$out" "dev t
 
 out="$(cd "$TMP" && "$DEV" test -- -x 2>&1)"
 rc=$?
-assert_eq "a dash flag after the double dash is refused with exit 2" "$rc" "2"
-assert_line "a dash flag after the double dash is refused by the command" "$out" "dev test: There is no suite at -x."
+assert_eq "a dash word after the double dash is left to nextest with exit 0" "$rc" "0"
+assert_not_contains "a dash word after the double dash runs no suite" "$out" "passed"
+
+out="$(cd "$TMP" && "$DEV" test nomatch 2>&1)"
+rc=$?
+assert_eq "a bare filter word is left to nextest with exit 0" "$rc" "0"
+assert_not_contains "a bare filter word runs no suite" "$out" "passed"
 
 printf 'exit 0\n' >"$TMP/tests/a/sp ace_test.sh"
 out="$(cd "$TMP" && "$DEV" test "tests/a/sp ace_test.sh" 2>&1)"

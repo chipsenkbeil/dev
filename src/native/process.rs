@@ -74,7 +74,7 @@ pub enum Sink {
 }
 
 /// How a command is placed among process groups.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum Group {
     /// Dev's own group.
     #[default]
@@ -84,7 +84,7 @@ pub enum Group {
 }
 
 /// Where a command's standard input comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Input {
     /// Dev's own standard input.
     Inherit,
@@ -628,6 +628,7 @@ fn watch_output(
                 quiet_since = Instant::now();
             }
         }
+
         // A Windows grandchild outlives its killed parent and keeps the pipe open and busy
         if code.is_some()
             && (!open || quiet_since.elapsed() >= DRAIN_GRACE || (cfg!(windows) && stopped))

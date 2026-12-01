@@ -1287,6 +1287,7 @@ local function git_push_commit(root, name)
 end
 
 local function git_release_card(root, home, name, landed, outcomes)
+    -- A release card must carry an outcome, so default to one
     outcomes = outcomes or { "It works" }
 
     -- Build the add command with one flag per outcome

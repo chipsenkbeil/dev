@@ -50,6 +50,7 @@ local function section()
 end
 
 local function entries()
+    -- Track the bullet being built while its continuation lines arrive
     local items = {}
     local current
 

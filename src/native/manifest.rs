@@ -3,7 +3,7 @@ use std::result::Result as StdResult;
 
 use mlua::{Lua, LuaString, Table};
 
-use super::json::OnLua;
+use super::{OnLua, is_space};
 use crate::{Error, native_fn, native_struct, overlay};
 
 /// Name of this module under `dev`.
@@ -26,11 +26,6 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
     column::register(lua, NAME, &table)?;
     select::register(lua, NAME, &table)?;
     Ok(table)
-}
-
-/// Tells whether `char` is whitespace to Lua's `%s`.
-pub(super) fn is_space(char: char) -> bool {
-    matches!(char, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r')
 }
 
 /// Splits a line into cells on runs of spaces and tabs, where a double-quoted run is one cell.

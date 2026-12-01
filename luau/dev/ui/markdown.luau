@@ -152,6 +152,7 @@ local function shrink(natural, longest, budget)
 end
 
 local function render_table(ctx, rows, width, out)
+    -- Drop the rule row under the header so only content rows remain
     local header = rows[1]
     local body = {}
     for i = 2, #rows do
@@ -164,6 +165,7 @@ local function render_table(ctx, rows, width, out)
         all[#all + 1] = row
     end
 
+    -- Measure each column so the widths can shrink to fit the terminal
     local columns = 0
     for _, row in ipairs(all) do
         columns = math.max(columns, #row)
@@ -183,6 +185,7 @@ local function render_table(ctx, rows, width, out)
     end
     local widths = shrink(natural, longest, width - #INDENT)
 
+    -- Wrap a row's cells to the column widths and draw its lines
     local function emit(r)
         local wrapped, height = {}, 1
         for c = 1, columns do
@@ -236,6 +239,7 @@ end
 ---@param opts Opts? the width and whether to paint
 ---@return string rendered the styled text, ending in a newline unless empty
 local function render(source, opts)
+    -- Split the source into lines without a trailing blank one
     opts = opts or {}
     local width = opts.width or DEFAULT_WIDTH
     local ctx = { color = opts.color == true }
@@ -247,6 +251,7 @@ local function render(source, opts)
         lines[#lines] = nil
     end
 
+    -- Group the lines into blocks by their Markdown kind
     local blocks, i = {}, 1
     local function add(block_lines)
         blocks[#blocks + 1] = block_lines
@@ -310,6 +315,7 @@ local function render(source, opts)
         end
     end
 
+    -- Join the blocks with one blank line between them
     local rendered = {}
     for _, block in ipairs(blocks) do
         if #rendered > 0 then

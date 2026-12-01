@@ -1731,6 +1731,7 @@ testing.test(
         env.env.ROOTS = table.concat({ "idle1 " .. idle, "busy1 " .. busy }, "\n")
         env.env.BUSY = busy
 
+        -- Record the commands the fake jj reads
         local reads = fs.dirname(log) .. "/reads"
         env.env.READS = reads
 
@@ -2842,6 +2843,7 @@ testing.test("rm prints the pid and command of a process inside the workspace", 
 end)
 
 testing.test("rm prints no process line for an ssh inside the workspace", function()
+    -- Skip where the process name cannot be told from its link target
     if dev_os.name() == "Darwin" then
         testing.skip("macOS names a process after the binary a link resolves to, never the link")
     end

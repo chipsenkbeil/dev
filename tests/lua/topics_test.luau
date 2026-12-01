@@ -254,3 +254,26 @@ testing.test("the topic check gives the same problems with and without global co
     fs.remove(home, { recursive = true })
     fs.remove(root, { recursive = true })
 end)
+
+testing.test("a docs page the lint sync manages is left to the template", function()
+    -- Make dev's own tree with one synced page and one page of dev's own, both in the wrong format
+    local root = project({})
+    for name, text in pairs({
+        ["luau/dev/cli.luau"] = "",
+        ["docs/synced.md"] = "# Synced\n",
+        ["docs/own.md"] = "# Own\n",
+        [".dev/sync-base/docs/synced.md.base"] = "# Synced\n",
+    }) do
+        assert(fs.mkdir(fs.dirname(`{root}/{name}`), { parents = true }))
+        assert(fs.write(`{root}/{name}`, text))
+    end
+
+    -- Check only the page dev owns is reported
+    local reg = registry.load(root, { warn = function() end })
+    local files = {}
+    for _, found in ipairs(topics.check(reg)) do
+        files[#files + 1] = found.file
+    end
+    testing.eq(files, { "docs/own.md" })
+    fs.remove(root, { recursive = true })
+end)

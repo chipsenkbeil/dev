@@ -18,6 +18,7 @@ local COMMAND_END = { ["|"] = true, ["||"] = true, ["&&"] = true, [";"] = true, 
 local RESERVED_FLAGS_MESSAGE = "the spec declares -h or --help, which dev reserves before --"
 local DOCS = "docs"
 local OVERVIEW = "overview"
+local SYNC_BASE = ".dev/sync-base"
 
 type File = {
     ---The topic's name.
@@ -241,7 +242,14 @@ end
 function M.check(reg)
     local out = {}
     local own = is_own(reg.root)
-    local checked = own and builtin_files(fs.list(reg.root .. "/" .. DOCS) or {}) or {}
+
+    -- Leave a page the lint sync manages to the template, whose pages follow another format
+    local checked = {}
+    for _, file in ipairs(own and builtin_files(fs.list(reg.root .. "/" .. DOCS) or {}) or {}) do
+        if not fs.is_file(`{reg.root}/{SYNC_BASE}/{file.path}.base`) then
+            checked[#checked + 1] = file
+        end
+    end
     local files = M.files(reg.root)
     for _, file in ipairs(files) do
         if not file.builtin then

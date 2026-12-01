@@ -16,7 +16,7 @@ const LINK_BITS: u32 = 0o120_000;
 
 /// What a path is, for a platform without mode bits.
 #[cfg(any(windows, test))]
-#[derive(Clone, Copy, Debug)]
+#[derive(Copy, Clone, Debug)]
 enum Kind {
     /// A regular file.
     File,

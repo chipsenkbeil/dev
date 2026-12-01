@@ -219,6 +219,7 @@ local function report(run, limit)
 end
 
 local function execute(opts, _, ctx)
+    -- Fail early so nothing is pushed without a client to start the run
     if not dev_os.which("gh") then
         dev_command.die("The gh client is not on PATH. Install it with brew install gh.")
     end
@@ -235,6 +236,7 @@ local function execute(opts, _, ctx)
     push(ctx, backend, sha, branch)
     dev_command.say(`Pushed {branch} at {sha:sub(1, 12)} to {REMOTE}.`)
 
+    -- Record existing runs so the new one can be told apart
     local known = run_ids(branch, sha)
     local argv = { "gh", "workflow", "run", WORKFLOW, "--repo", repo(), "--ref", branch }
     dev_command.show(ctx, argv)
@@ -243,6 +245,7 @@ local function execute(opts, _, ctx)
         dev_command.die("The gh client could not start the run: " .. text.trim(out))
     end
 
+    -- Find the new run, then poll it until it completes or the timeout passes
     local id = find_run(branch, sha, known, dev_os.nap, opts.interval)
     dev_command.say(`Started run {id}.`)
     local started = dev_os.monotonic()

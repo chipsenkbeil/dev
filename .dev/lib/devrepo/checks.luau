@@ -2,7 +2,6 @@
 -- Strict typing is adopted folder by folder.
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
-local lintset = require("@dev/lintset")
 
 local M = {}
 
@@ -21,9 +20,6 @@ local SHELL_ROOTS = {
     "tests",
     ".dev",
 }
-
----The directory of the Lua lint configs, relative to the project root.
-M.lint_dir = "."
 
 local function lines_of(text)
     local lines = {}
@@ -158,13 +154,6 @@ function M.long_lines(text, limit)
         end
     end
     return found
-end
-
----Find the full-line comments that directly follow a line of code.
----@param text string contents of a shell script
----@return integer[] numbers line numbers of the findings
-function M.comment_spacing(text)
-    return lintset.spacing(text, "#")
 end
 
 ---Find the lines that are a whole `[[ ... ]]` test, which never fails a test under bash 3.2.

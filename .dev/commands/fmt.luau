@@ -1,27 +1,61 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
-local checks = require("@lib/devrepo/checks")
+--!strict
+local dev_command = require("@dev/command")
+local lintset = require("@dev/lintset")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
-local dev_command = require("@dev/command")
+local runtime = require("@dev/runtime")
+
+type Ctx = {
+    ---absolute path of the project root
+    root: string,
+    ---verbosity from 0 to 4
+    verbose: number,
+}
 
 return dev_command({
-    summary = "Format the Rust and Luau code",
+    summary = "Format the Rust workspace and the Lua under .dev and .ci",
+    long = [[
+Nightly rustfmt formats the Rust workspace, stylua formats the Lua under `.dev` and `.ci`, and each
+`//` one-liner then loses its trailing period. Nightly is needed for the unstable rustfmt.toml
+options.]],
     group = "Check your work",
-    run = function(_, _, ctx)
-        local code = 0
-        if fs.is_file(fs.join(ctx.root, "Cargo.toml")) then
-            dev_command.need("cargo", "rustup")
-            code = dev_os.run({ "cargo", "+nightly", "fmt" }, { cwd = ctx.root })
+    see_also = { "conventions" },
+    patch = { job = "fmt", file = "fmt.patch" },
+    run = function(_: unknown, _: unknown, ctx: Ctx): number
+        -- Start from the project root
+        local root = ctx.root
+
+        -- Format the Rust sources with nightly rustfmt
+        local code = dev_os.run({ "cargo", "+nightly", "fmt" }, { cwd = root })
+        if code ~= 0 then
+            return code or 1
         end
-        local files = checks.lua_files(ctx.root)
-        if #files == 0 then
-            return code
+
+        -- Format the dev Lua files with stylua
+        local run = lintset.new(ctx)
+        local dev_lua = run:dev_lua()
+        if #dev_lua > 0 then
+            local argv = lintset.with_files({ "stylua", "--config-path", "stylua.toml" }, dev_lua)
+            code = dev_os.run(argv, { cwd = root })
+            if code ~= 0 then
+                return code or 1
+            end
         end
-        dev_command.need("stylua", "brew install stylua")
-        local config = fs.join(ctx.root, checks.lint_dir, "stylua.toml")
-        local prefix = { "stylua", "--config-path", config }
-        local styled = dev_os.run(checks.with_files(prefix, files), { cwd = ctx.root })
-        return code ~= 0 and code or styled
+
+        -- Strip the period from each one-line comment
+        for _, file in ipairs(run:files({ "*.rs" })) do
+            local ok, err = lintset.fix_comment_periods(root, file)
+            if not ok then
+                dev_command.die(tostring(err))
+            end
+        end
+
+        -- Run the project's own formatting steps
+        local extra = fs.join(root, ".dev/project/fmt.luau")
+        if fs.is_file(extra) then
+            local run_project: (ctx: Ctx) -> number? = runtime.dofile(extra)
+            return run_project(ctx) or 0
+        end
+        return 0
     end,
 })

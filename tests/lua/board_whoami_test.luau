@@ -119,6 +119,7 @@ end
 testing.test(
     "whoami-fields prints the name, kind, scope, role, label, issuer and expiry",
     function()
+        -- Serve a token whose role and label the output must show
         local root, home = sandbox(ROLE_WHO)
 
         -- Ask who the token is

@@ -380,6 +380,7 @@ end
 ---@param ctx ui.Context drawing settings
 ---@return string[] lines the title, the rows, the toggles when there are any, then the hint
 function Model:lines(ctx)
+    -- Put the title, with its note, on the first line
     local out = {}
     local title = ui.paint(ctx, self.__opts.title, Style.BOLD)
     if self.__opts.note then
@@ -387,6 +388,7 @@ function Model:lines(ctx)
     end
     out[1] = text.fit(title, ctx.width)
 
+    -- Show only the window of rows around the cursor when the height cuts them off
     local widths = self:__widths()
     local count = #self.__items
     local first, last = 1, count
@@ -409,6 +411,7 @@ function Model:lines(ctx)
             text.fit(ui.paint(ctx, "↓ " .. (count - last) .. " more", Style.DIM), ctx.width)
     end
 
+    -- Close with the toggles and the key hint
     if self.__has_toggles then
         local parts = {}
         for i, toggle in ipairs(self.__toggles) do

@@ -713,6 +713,7 @@ mod tests {
             )
             .eval()
             .unwrap();
+
         // Split the recorded shape into name and type pairs
         let shape = Entry::luau_type();
         let inner = shape
@@ -724,6 +725,7 @@ mod tests {
             .map(|field| field.split_once(": ").expect("field is name: type"))
             .collect();
         assert_eq!(table.pairs::<String, mlua::Value>().count(), fields.len());
+
         // Check each field's Luau type against the recorded one
         for (name, luau_type) in fields {
             let balanced = |open: char, close: char| {

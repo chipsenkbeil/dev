@@ -19,39 +19,45 @@ through `tests/dev/pty.bash`.
 
 `dev test` runs them and prints `SKIP` for a suite that ran no case.
 
-This repo's own `dev lint`, `dev fmt` and `dev test` are
-`.dev/commands/lint.luau`, `fmt.luau` and `test.luau`. The shared code is in
+This repo's own `dev lint`, `dev fmt` and `dev test` are the dotfiles Rust
+templates in `.dev/commands/lint.luau`, `fmt.luau` and `test.luau`, which
+`dev sync` replaces, so never edit them here. What the templates do not cover
+is in `.dev/project/lint.luau`, `fmt.luau` and `test.luau`. Each templated
+command loads its project file with `runtime.dofile` after its own steps, and
+`dev sync` never writes, merges or reports it. The shared code is in
 `.dev/lib/devrepo/checks.luau`, and the root `.luaurc` aliases `lib` to
-`.dev/lib`, so a command loads it with `require("@lib/devrepo/checks")`.
+`.dev/lib`, so a project file loads it with `require("@lib/devrepo/checks")`.
 
 ### dev lint and dev fmt
 
-`dev lint` runs these checks:
+The template half of `dev lint` is the dotfiles Rust set: nightly rustfmt,
+clippy, ast-grep and its rule tests, cargo-sort, cargo-deny, the manifest and
+source checks, the comment checks on `.rs`, `.lua`, `.luau` and `.sh` files,
+stylua and luau-analyze over the `.dev` and `.ci` Lua, the stanza header and
+strict directive checks, and the standalone shell check.
 
-- `cargo +nightly fmt --check` and `cargo clippy --all-targets -- -D
-  warnings`, when `Cargo.toml` exists
+`.dev/project/lint.luau` adds:
+
 - shellcheck, shfmt and the comment-spacing check over the bash roots
 - the bare-assertion check over the bats files
 - the line-width check over `docs` and `.dev/help`
-- stylua over the Luau files and the `.ci` Lua files, with the repo's
-  `stylua.toml`, which sets the syntax to Luau
-- the comment checks over the Luau files: no full-line comment directly after
-  code, and no run of three or more consecutive prose comment lines
-- luau-analyze over the Luau files, in its default non-strict mode, with
-  root `.luaurc` naming the globals dev's runtime adds
+- stylua and luau-analyze over the Luau files outside `.dev` and `.ci`, with
+  the repo's `stylua.toml`, which sets the syntax to Luau
+- the comment checks over the Luau files: no run of three or more consecutive
+  prose comment lines, and no comment wider than the limit
 - selene and ast-grep over the `.ci` Lua files, with the repo's `selene.toml`
   and `sgconfig.yml`
-- the standalone shell check
-- the ast-grep rule tests, once
 
-The Luau roots are `luau/dev`, `tests/lua` and `.dev`. `dev fmt` runs
-`cargo +nightly fmt`, then stylua over the Luau files with the same config.
+The Luau roots are `luau/dev`, `tests/lua` and `.dev`. `dev fmt` runs the
+template's `cargo +nightly fmt` and stylua over `.dev` and `.ci`, then
+`.dev/project/fmt.luau` runs stylua over the rest of the Luau files with the
+same config. The template's `fmt` runs the ci job named `fmt` in
+`.ci/jobs.lua` and applies the patch it keeps.
 
 A `.luau` file gets stylua, the comment checks and luau-analyze. selene and
-ast-grep read Lua only, so they run on `.ci/*.lua` alone and never see a
-`.luau` file. The `.luaurc` at the root turns luau-analyze's style lints off,
-so it reports type errors and syntax errors only. The `--!strict` header and
-typed `@param` rules are not part of the set.
+ast-grep read Lua only, so the project file runs them on `.ci/*.lua` alone.
+The `.luaurc` at the root turns luau-analyze's style lints off, so it reports
+type errors and syntax errors only.
 
 selene runs with `--no-exclude`. The set's `exclude = [".*/**"]` would hide
 `.dev` otherwise.
@@ -74,12 +80,18 @@ stops the case and its busy loops at once.
 
 ### dev test
 
-`dev test PATH...` runs only the suites at each path under `tests/` and
-refuses a path that names no suite with exit 2. A path under a group skipped on
-this machine is also exit 2. The message reads `PATH is skipped here.` A
-leading `./` and a trailing slash are dropped from a path first. `dev test`
-alone runs every bats file, `*_test.sh` and `test-*.sh` script and
-`*_test.luau` suite.
+`dev test` is the dotfiles Rust template, which runs nextest and the doctests
+and then `.dev/project/test.luau`. That file runs the bats files, the
+`*_test.sh` and `test-*.sh` scripts and the `*_test.luau` suites.
+
+`dev test PATH...` hands its words to nextest first, and a word with a `/` or
+ending in `.bats`, `.sh` or `.luau` names a suite for the project file. It
+runs only the suites at each path under `tests/` and refuses a path that names
+no suite with exit 2. A leading `./` and a trailing slash are dropped from a
+path first. A run whose words name no suite is a nextest filter and runs no
+suite, so a bare word such as `tests` goes to nextest and runs no suite. The
+ci `test` job sets `NEXTEST_NO_TESTS=pass`, so a path filter that matches no
+Rust test does not fail nextest.
 
 `dev board check` and the `dev board land` recheck narrow a plain
 `dev --remote test` row, one with no words after it, to the suites that cover
@@ -256,3 +268,8 @@ adds count as not yet baked. The order is: land the dev change, rebuild the
 ci images, set `sync.baked_rev` to a rev that holds the entries, then land
 the template change. The runner blocks the template card on the card for that
 rebuild.
+
+The project files in `.dev/project` are not templates, so the rule never reads
+them and they may call any dev module the repo's own dev holds. A template
+loads them with `runtime.dofile`, so a repo that syncs the templates needs a
+baked dev that has that function.

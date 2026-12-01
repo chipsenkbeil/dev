@@ -47,7 +47,7 @@ enum Token {
 }
 
 /// Which way a search goes and where it starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Search {
     /// A new pattern, which may match the line the search starts on.
     Fresh,
@@ -478,6 +478,7 @@ fn external(lua: &Lua, command: &str, text: &[u8]) -> crate::Result<StdResult<bo
     let status = loop {
         if runtime::interrupted() {
             stop(&mut child);
+
             // The pager is on its way out and its status no longer matters
             let _ = child.wait();
             runtime::check_interrupt().map_err(term::core_error)?;
@@ -503,6 +504,7 @@ fn external(lua: &Lua, command: &str, text: &[u8]) -> crate::Result<StdResult<bo
 #[cfg(unix)]
 fn stop(child: &mut Child) {
     let pid = rustix::process::Pid::from_child(child);
+
     // The pager may have gone already, which is what was wanted
     let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
 }

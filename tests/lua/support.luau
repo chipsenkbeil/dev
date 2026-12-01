@@ -1180,6 +1180,7 @@ end
 ---@param sub_step integer which POST to /subtasks the routes answer
 ---@return { Route } routes the routes
 local function pomb_routes_at(root, ids, att_step, sub_step)
+    -- Treat a missing control file as the test not asking for that route
     local function control(name)
         local text = fs.read(root .. "/" .. name)
         return text and trimmed(text) or nil
@@ -1232,12 +1233,14 @@ local function pomb_routes_at(root, ids, att_step, sub_step)
         return body
     end
 
+    -- Collect every id the routes must answer for
     local known = {}
     for _, card in ipairs(cards) do
         known[#known + 1] = card.id
     end
     known[#known + 1] = EXTRA_ID
 
+    -- Answer a task path by which task it names
     local function answers(path, id)
         if id == ids.first then
             local body = first_body()
@@ -1262,6 +1265,7 @@ local function pomb_routes_at(root, ids, att_step, sub_step)
         end
     end
 
+    -- Route each id by every prefix that names it alone
     for _, id in ipairs(known) do
         for length = 6, 35 do
             local prefix = id:sub(1, length)
@@ -1284,6 +1288,7 @@ local function pomb_routes_at(root, ids, att_step, sub_step)
         )
     end
 
+    -- Serve the board, history and task listing fixtures
     add("/api/boards", control("boards.json"))
     add("/api/boards/board-1", control("detail.json"))
     add("/api/boards/board-2", control("general.json"))
@@ -1313,6 +1318,7 @@ local function pomb_routes_at(root, ids, att_step, sub_step)
     add("*/tasks?limit=1000*", '{"items":[' .. table.concat(page, ",") .. '],"next_cursor":null}')
     add("*/tasks?*", '{"items":[{"id":"' .. ids.first .. '"}],"next_cursor":null}')
 
+    -- Answer attachment calls, refusing the first uploads as busy
     local attachments = control("attachments.json") or ""
     local busy = tonumber((control("busy"))) or 0
     if att_step <= busy then
@@ -1346,6 +1352,7 @@ local function pomb_routes_at(root, ids, att_step, sub_step)
         add("*/attachments/*", "")
     end
 
+    -- Answer task calls by id, then the link routes
     answers("*/api/tasks/" .. ids.first, ids.first)
     add("*/api/tasks", has("task.json") and control("task.json") or task_of(ids.first))
     answers("*/api/tasks/" .. EXTRA_ID, EXTRA_ID)

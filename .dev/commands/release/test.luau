@@ -6,11 +6,13 @@ local dev_os = require("@dev/os")
 local SUITE = "tests/native/runtime_test.luau"
 
 local function execute(opts, args, ctx)
+    -- Resolve a relative binary against the project root
     local binary = args.binary
     if binary:sub(1, 1) ~= "/" then
         binary = ctx.root .. "/" .. binary
     end
 
+    -- Confirm the binary is the release the tag names
     local out, code = dev_os.capture({ binary, "--version" }, { cwd = ctx.root })
     if code ~= 0 then
         dev_command.die("The binary " .. args.binary .. " did not run --version.")
@@ -23,6 +25,7 @@ local function execute(opts, args, ctx)
     end
     dev_command.say(printed)
 
+    -- Run the native suite on the shipped binary itself
     local argv = { binary, "-l", SUITE }
     dev_command.show(ctx, argv)
     if dev_os.run(argv, { cwd = ctx.root }) ~= 0 then

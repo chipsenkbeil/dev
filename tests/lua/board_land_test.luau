@@ -1563,7 +1563,6 @@ local function fake_backend(root, card)
         self.notes[#self.notes + 1] = text
         return true
     end
-
     return backend
 end
 

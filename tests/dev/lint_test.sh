@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pure-bash tests for .dev/commands/lint.luau, run on scratch files copied into a temp tree so the repo is never linted.
+# Pure-bash tests for .dev/project/lint.luau, run on scratch files copied into a temp tree so the repo is never linted.
 set -o pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -8,8 +8,9 @@ export RIPGREP_CONFIG_PATH=/dev/null
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 DEV="${DEV_BIN:-$REPO/target/debug/dev}"
-mkdir -p "$TMP/.dev/lib/devrepo" "$TMP/.dev/commands" "$TMP/scripts" "$TMP/tests" "$TMP/dotfiles/bin" "$TMP/dotfiles/jj/.config/jj/scripts" "$TMP/.ci"
-cp "$REPO/.dev/commands/lint.luau" "$TMP/.dev/commands/"
+mkdir -p "$TMP/.dev/lib/devrepo" "$TMP/.dev/commands" "$TMP/.dev/project" "$TMP/scripts" "$TMP/tests" "$TMP/dotfiles/bin" "$TMP/dotfiles/jj/.config/jj/scripts" "$TMP/.ci"
+cp "$REPO/tests/dev/fixtures/project-harness/lint.luau" "$TMP/.dev/commands/"
+cp "$REPO/.dev/project/lint.luau" "$TMP/.dev/project/"
 cp "$REPO/stylua.toml" "$REPO/selene.toml" "$REPO/sgconfig.yml" "$REPO/ci.yml" "$REPO/.luaurc" "$TMP/"
 cp "$REPO/.dev/lib/devrepo/checks.luau" "$TMP/.dev/lib/devrepo/"
 cp -R "$REPO/.dev/ast-grep" "$TMP/.dev/"
@@ -66,19 +67,36 @@ assert_eq "shfmt drift exits non-zero" "$((rc != 0))" "1"
 assert_contains "shfmt drift names the file" "$out" "scripts/drift.sh"
 rm "$TMP/scripts/drift.sh"
 
-printf '#!/usr/bin/env bash\nset -euo pipefail\n\nvalue=1\n# explains the next line\necho done\n' >"$TMP/scripts/spacing.sh"
+printf '#!/usr/bin/env bash\nset -euo pipefail\n\nvalue=1\n# explains the next line\necho done\n' >"$TMP/scripts/spacing"
 out="$(lint)"
 rc=$?
 assert_eq "a comment under code exits non-zero" "$((rc != 0))" "1"
-assert_contains "a comment under code names file and line" "$out" "scripts/spacing.sh:5: full-line comment directly after code"
+assert_contains "a comment under code names file and line" "$out" "scripts/spacing:5: full-line comment directly after code"
+rm "$TMP/scripts/spacing"
+
+printf '#!/usr/bin/env bash\nset -euo pipefail\n\nvalue=1\n# explains the next line\necho done\n' >"$TMP/scripts/spacing.sh"
+out="$(lint)"
+assert_not_contains "a .sh comment under code is left to the template" "$out" "scripts/spacing.sh:"
 rm "$TMP/scripts/spacing.sh"
 
-printf '#!/usr/bin/env bash\nset -euo pipefail\n\necho a \\\n    b\n# explains the next line\necho done\n' >"$TMP/scripts/deeper.sh"
-printf '#!/usr/bin/env bash\nset -euo pipefail\n\ncase b in\na)\n    echo a\n    ;;\n# The b arm\nb)\n    echo b\n    ;;\nesac\n' >"$TMP/scripts/arms.sh"
+mkdir -p "$TMP/docs" "$TMP/.dev/sync-base/docs"
+wide="a doc line that runs well past the eighty column limit because it carries far too many words in a row"
+printf '# wide\n\n%s\n' "$wide" >"$TMP/docs/wide.md"
 out="$(lint)"
-assert_contains "a comment under deeper code fails" "$out" "scripts/deeper.sh:6: full-line comment directly after code"
-assert_not_contains "a comment heading the next case arm passes" "$out" "scripts/arms.sh:"
-rm "$TMP/scripts/deeper.sh" "$TMP/scripts/arms.sh"
+rc=$?
+assert_eq "a doc line past 80 columns exits non-zero" "$((rc != 0))" "1"
+assert_contains "a doc line past 80 columns names file and line" "$out" "docs/wide.md:3: line wider than 80 columns"
+printf '# wide\n' >"$TMP/.dev/sync-base/docs/wide.md.base"
+out="$(lint)"
+assert_not_contains "a doc the lint sync manages is never width-checked" "$out" "docs/wide.md:"
+rm -r "$TMP/docs" "$TMP/.dev/sync-base"
+
+printf '#!/usr/bin/env bash\nset -euo pipefail\n\necho a \\\n    b\n# explains the next line\necho done\n' >"$TMP/scripts/deeper"
+printf '#!/usr/bin/env bash\nset -euo pipefail\n\ncase b in\na)\n    echo a\n    ;;\n# The b arm\nb)\n    echo b\n    ;;\nesac\n' >"$TMP/scripts/arms"
+out="$(lint)"
+assert_contains "a comment under deeper code fails" "$out" "scripts/deeper:6: full-line comment directly after code"
+assert_not_contains "a comment heading the next case arm passes" "$out" "scripts/arms:"
+rm "$TMP/scripts/deeper" "$TMP/scripts/arms"
 
 printf '@test "bare" {\n    true\n    [[ hi == *hi* ]]\n    true\n}\n' >"$TMP/tests/bare.bats"
 out="$(lint)"
@@ -98,9 +116,9 @@ if command -v luau-analyze >/dev/null 2>&1; then
     out="$(lint)"
     rc=$?
     assert_eq "a luau file with a global from the definitions file passes" "$rc" "0" "$out"
-    assert_contains "a luau file is type-checked" "$out" "Type-checking luau with luau-analyze"
-    assert_not_contains "a luau file never reaches selene" "$out" "Linting lua with selene"
-    assert_not_contains "a luau file never reaches ast-grep" "$out" "Linting lua with ast-grep"
+    assert_contains "a luau file is type-checked" "$out" "> luau-analyze"
+    assert_not_contains "a luau file never reaches selene" "$out" "> selene"
+    assert_not_contains "a luau file never reaches ast-grep" "$out" "> ast-grep lua"
     rm "$TMP/tests/lua/ok.luau"
 
     printf 'return no_such_global\n' >"$TMP/tests/lua/bad.luau"
@@ -120,7 +138,7 @@ if command -v selene >/dev/null 2>&1; then
     rc=$?
     assert_eq "a lua violation under .ci exits non-zero" "$((rc != 0))" "1"
     assert_contains "a lua violation under .ci is named by selene" "$out" ".ci/x.lua"
-    assert_contains "a lua file under .ci gets selene" "$out" "Linting lua with selene"
+    assert_contains "a lua file under .ci gets selene" "$out" "> selene"
     assert_not_contains "a lua file under .ci is never type-checked" "$out" "x.lua(1,"
     rm "$TMP/.ci/x.lua"
     out="$(lint)"

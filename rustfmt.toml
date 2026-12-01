@@ -9,5 +9,3 @@ imports_granularity = "Module"
 group_imports = "StdExternalCrate"
 reorder_impl_items = true
 normalize_doc_attributes = true
-wrap_comments = true
-comment_width = 100

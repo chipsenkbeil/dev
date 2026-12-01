@@ -4,6 +4,35 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[workspace.lints.rust]
+warnings = "deny"                        # coding C-R44: deny warnings at every stage
+missing_debug_implementations = "deny"   # coding C-R19: give a public type Debug
+elided_lifetimes_in_paths = "deny"       # style S-R28: write '_ for an opaque borrow
+unsafe_code = "deny"                     # coding C-R24: only crates in allow-unsafe opt out
+
+[workspace.lints.clippy]
+mod_module_files = "deny"                  # style S-R15: no mod.rs outside tests/
+unwrap_used = "deny"                       # coding C-R4: unwrap only in tests
+undocumented_unsafe_blocks = "deny"        # coding C-R23: SAFETY comment above each block
+# missing_errors_doc and missing_panics_doc apply to library-register crates only, as a
+# crate-root attribute in each published crate's lib.rs.
+missing_safety_doc = "deny"                # style S-R11: # Safety section
+return_self_not_must_use = "deny"          # coding C-R22: must_use on builder setters
+double_must_use = "deny"                   # coding C-R22: no must_use on a must_use return type
+must_use_unit = "deny"                     # coding C-R22: no must_use on a unit function
+struct_excessive_bools = "deny"            # coding C-R7: a mode is an enum
+fn_params_excessive_bools = "deny"         # coding C-R7: a mode is an enum
+non_std_lazy_statics = "deny"              # coding C-R16: LazyLock, not once_cell
+items_after_test_module = "deny"           # testing T-R1: tests module at the bottom
+needless_lifetimes = "deny"                # style S-R28: elide lifetimes
+elidable_lifetime_names = "deny"           # style S-R28: '_ in an impl header
+multiple_unsafe_ops_per_block = "deny"     # coding C-R24: one operation per block
+allow_attributes = "deny"                  # coding C-X7: #[expect], never #[allow]
+allow_attributes_without_reason = "deny"   # coding C-X7: every #[expect] has a reason
+wrong_self_convention = "deny"             # style S-R3: as_, to_, into_, is_ by ownership
+io_other_error = "deny"                    # coding C-R2: io::Error::other, not ErrorKind::Other
+disallowed_types = "deny"                  # coding C-X7: clippy.toml type bans
+
 [dependencies]
 crossterm = "0.29"
 fs4 = "0.13"
@@ -16,9 +45,6 @@ toml = "1"
 ureq = { version = "3", default-features = false, features = ["gzip", "platform-verifier", "rustls"] }
 webpki-roots = "1"
 
-[dev-dependencies]
-syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
-
 [target.'cfg(unix)'.dependencies]
 crossterm = { version = "0.29", features = ["use-dev-tty"] }
 rustix = { version = "1", features = ["fs", "net", "process", "stdio", "termios"] }
@@ -27,35 +53,14 @@ signal-hook = { version = "0.3", features = ["extended-siginfo"] }
 [target.'cfg(windows)'.dependencies]
 getrandom = "0.4"
 
+[dev-dependencies]
+syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
+
 [profile.release]
 codegen-units = 1
 lto = true
 opt-level = "z"
 strip = true
 
-[lints.rust]
-elided_lifetimes_in_paths = "deny"
-missing_debug_implementations = "deny"
-unsafe_code = "forbid"
-warnings = "deny"
-
-[lints.clippy]
-allow_attributes = "deny"
-allow_attributes_without_reason = "deny"
-disallowed_types = "deny"
-double_must_use = "deny"
-elidable_lifetime_names = "deny"
-fn_params_excessive_bools = "deny"
-io_other_error = "deny"
-items_after_test_module = "deny"
-missing_safety_doc = "deny"
-mod_module_files = "deny"
-multiple_unsafe_ops_per_block = "deny"
-must_use_unit = "deny"
-needless_lifetimes = "deny"
-non_std_lazy_statics = "deny"
-return_self_not_must_use = "deny"
-struct_excessive_bools = "deny"
-undocumented_unsafe_blocks = "deny"
-unwrap_used = "deny"
-wrong_self_convention = "deny"
+[lints]
+workspace = true

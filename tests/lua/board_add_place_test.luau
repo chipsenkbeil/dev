@@ -277,6 +277,7 @@ testing.test("add exits 1 when the move after it fails", function()
 end)
 
 local function crowded(rooms)
+    -- Make a card that waits in Verify for a place in Review
     local mover = planned()
     mover.column = support.COLUMN_NAME.VERIFY
     mover.outcomes = { { id = "s1", name = "a", done = false } }

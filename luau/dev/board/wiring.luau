@@ -253,6 +253,7 @@ end
 ---@param posted integer how many passed rows the newest record of this run holds
 ---@return integer posted how many passed rows the newest record holds now
 local function post_partial(opts, rows, commands, posted)
+    -- Name the pieces of the card every later step reads
     local backend, card, before = opts.backend, opts.card, opts.before
 
     -- Count the rows that passed and find the last of them
@@ -381,6 +382,7 @@ type SettleGuestsOpts = {
 ---@param settle SettleGuestsOpts the rows and where they ran
 ---@return integer? refused the place of a guest the ci hub refused, nil when none was
 local function settle_guests(settle)
+    -- Collect the guests no run has covered yet, and stop when none are left
     local opts, fold, commands, argvs, rows =
         settle.check, settle.fold, settle.commands, settle.argvs, settle.rows
     local backend, flags = opts.backend, opts.options
@@ -413,6 +415,7 @@ local function settle_guests(settle)
         return rows[place].refused ~= nil
     end
 
+    -- Ask the hub for the guests only when the host run left room for them
     if host.run_id ~= "-" and not settle.kept[fold.host] then
         local asked = {}
         for k, place in ipairs(open) do
@@ -468,6 +471,7 @@ end
 ---@param opts CheckRowsOpts the card, its commit and the commands
 ---@return dev.cmd.board.Result result the check's outcome
 local function check_rows(opts)
+    -- Resolve the card's short id and flags once for all rows
     local backend, card, before, argvs, flags =
         opts.backend, opts.card, opts.before, opts.argvs, opts.options
     local short = card.id:sub(1, board.MIN_PREFIX)

@@ -38,8 +38,10 @@ fn fastest(lua: &Lua, source: &str) -> Duration {
         .expect("there is at least one run")
 }
 
-#[test]
+// A debug build skews the timing, so only the bench ci job runs it with --release --ignored
+// ast-grep-ignore: test-ignore
 #[ignore = "a benchmark, run by the bench ci job in release mode"]
+#[test]
 fn interrupt_hook_should_cost_little_per_iteration() {
     let hooked = dev::runtime::new().expect("dev's Luau state should start");
     let plain = Lua::new();

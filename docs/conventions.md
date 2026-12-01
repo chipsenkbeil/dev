@@ -85,6 +85,21 @@ underscore. The file `.dev/__run-tests.sh` becomes `.dev/__run_tests.sh`.
 A class in a `.dev/lib` file is named after its file. The file
 `install_check.lua` exports `install_check.Target`.
 
+### Project checks go in `.dev/project`
+
+A repo that syncs the dotfiles lint templates never edits
+`.dev/commands/lint.luau`, `fmt.luau` or `test.luau` (a sync replaces them).
+Its own checks go in `.dev/project/lint.luau`, `fmt.luau` and
+`test.luau`, each optional. A template command loads its file with
+`runtime.dofile` once its own steps have run, and a sync never writes,
+merges or reports the file. Each file returns one function:
+
+- `lint.luau` returns `(lint, ctx) -> ()`. It reports with `lint:fail` and runs
+  a tool with `lint:check`, and the template then ends with `lint:finish()`.
+- `fmt.luau` returns `(ctx) -> number?`, an exit code where `nil` is 0.
+- `test.luau` returns `(ctx, args) -> number?`, which runs after nextest and
+  also on a filtered run, where `args` holds the words after `--`.
+
 ## CI
 
 CI only checks out the repo and runs `dev <command>`. Build steps live in the

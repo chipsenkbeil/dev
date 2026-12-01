@@ -235,6 +235,7 @@ testing.test("answer --question answers only that question on Pomb", function()
 end)
 
 testing.test("answer --question refuses a prefix that matches none or several", function()
+    -- Open two menus, then try prefixes that match none or several
     local root, home = two_menus()
     local function attempt(prefix)
         return dev(root, home, {

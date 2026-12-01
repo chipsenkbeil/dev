@@ -36,7 +36,6 @@ local function repo(remotes)
     -- Push a first commit to the trunk
     commit(root, "a", "one")
     support.git(root, "push", "-q", "origin", "master")
-
     return root
 end
 

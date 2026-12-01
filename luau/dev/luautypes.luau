@@ -284,6 +284,7 @@ end
 ---@return how many files were written or removed, nil when the write failed
 ---@return why the write failed
 function M.write(dest: string): (number?, string?)
+    -- Refuse a folder dev does not own before touching it
     local files = M.files()
     if foreign(dest) then
         return nil, `{dest} holds files dev did not write`

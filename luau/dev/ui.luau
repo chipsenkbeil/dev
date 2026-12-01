@@ -230,6 +230,7 @@ type TableOpts = {
 ---@param opts TableOpts? how to draw the table
 ---@return string[] lines the header line, then one line per row
 function M.table(ctx, headers, rows, opts)
+    -- Size each column to its widest cell, header included
     local bold_column = opts and opts.bold_column
     local widths = {}
     local function measure(cells)
@@ -242,6 +243,7 @@ function M.table(ctx, headers, rows, opts)
         measure(row)
     end
 
+    -- Pad and style one row, letting a forced style win over a cell's own
     local function line(cells, forced)
         local parts = {}
         for i, cell in ipairs(cells) do
@@ -258,6 +260,7 @@ function M.table(ctx, headers, rows, opts)
         return text.fit(table.concat(parts, text.GAP), ctx.width)
     end
 
+    -- Style the header apart from the rows so it reads as a title
     local lines = { line(headers, { Style.DIM, Style.BOLD }) }
     for _, row in ipairs(rows) do
         lines[#lines + 1] = line(row)

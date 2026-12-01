@@ -390,6 +390,7 @@ local function join_names(names)
 end
 
 local function narrow_group_step(layout, state, say)
+    -- Index the wanted limit names for a case-blind match
     local stages = state.stages
     local wanted = limit_names(state)
     local wanted_keys = {}

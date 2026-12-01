@@ -32,3 +32,29 @@ pub mod spec;
 pub mod term;
 /// `dev.toml`: TOML parsing and editing.
 pub mod toml;
+
+/// Converts a Luau number that holds an integer into the double Luau means by it.
+///
+/// Luau numbers are doubles, so a whole number beyond 2^53 rounds as it does in Luau.
+#[must_use]
+#[expect(clippy::cast_precision_loss, reason = "Luau numbers are doubles")]
+fn as_double(integer: mlua::Integer) -> f64 {
+    integer as f64
+}
+
+/// Tells whether `char` is whitespace to Lua's `%s`.
+#[must_use]
+fn is_space(char: char) -> bool {
+    matches!(char, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r')
+}
+
+/// Turns a Luau error met below the boundary into dev's error.
+trait OnLua<T> {
+    fn lua(self) -> crate::Result<T>;
+}
+
+impl<T> OnLua<T> for mlua::Result<T> {
+    fn lua(self) -> crate::Result<T> {
+        self.map_err(|error| crate::Error::Message(error.to_string()))
+    }
+}

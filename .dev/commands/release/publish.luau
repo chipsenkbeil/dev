@@ -71,10 +71,12 @@ local function existing(tag)
 end
 
 local function execute(opts, args, ctx)
+    -- Fail early so nothing is staged without the artifacts and a client
     local tag = args.tag
     gh_ready()
     local found = artifacts(opts.dir, tag)
 
+    -- Stage copies with a checksum list so the upload leaves the originals alone
     local stage = assert(fs.mktemp({ prefix = "publish", dir = true }))
     local files, sums = {}, {}
     for _, item in ipairs(found) do
@@ -89,6 +91,7 @@ local function execute(opts, args, ctx)
     assert(fs.write(stage .. "/SHA256SUMS", table.concat(sums)))
     files[#files + 1] = stage .. "/SHA256SUMS"
 
+    -- Never overwrite a published asset
     local assets = existing(tag)
     local argv
     if assets then

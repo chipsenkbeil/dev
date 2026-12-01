@@ -129,6 +129,7 @@ end)
 testing.test(
     "refresh rewrites a folder an older dev wrote and leaves a current one alone",
     function()
+        -- Make a project whose alias points at the folder
         local root = support.tempdir()
         local dest = `{root}/.dev/types`
         assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }\n'))

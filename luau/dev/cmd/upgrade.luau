@@ -114,6 +114,7 @@ end
 ---Replace the running binary with the latest release.
 ---@return integer code the exit code
 function M.run()
+    -- Refuse to replace a binary that is not an installed release
     local exe = runtime.exe
     if exe == "" then
         dev_command.die("dev cannot tell where it is installed, so it will not replace itself.")
@@ -122,6 +123,7 @@ function M.run()
         dev_command.die(`{exe} is a cargo build, not an installed release binary.`)
     end
 
+    -- Stop when the installed release is already the latest
     local tag, bare = latest()
     local printed = dev_os.capture({ exe, "--version" }, { stderr = "null" }):gsub("%s+$", "")
     local current, reason = M.is_current(printed, bare)
@@ -133,6 +135,7 @@ function M.run()
         return 0
     end
 
+    -- Fetch the release into a directory removed on exit
     local dir = assert(fs.mktemp({ prefix = "upgrade", dir = true }))
     dev_os.on_exit(function()
         fs.remove(dir, { recursive = true })
@@ -140,12 +143,14 @@ function M.run()
     local binary, got, name = releasefile.download(tag, dir)
     dev_command.say(`checksum {got}  {name}`)
 
+    -- Check the download is the release it claims before it replaces anything
     releasefile.make_runnable(binary)
     local new = releasefile.run_binary(binary, { "--version" }, "--version", dir)
     if new ~= "dev " .. tag then
         dev_command.die(`The binary prints {new} from --version, not dev {tag}.`)
     end
 
+    -- Swap the new binary in only after it has run
     local problem = M.swap(binary, exe)
     if problem then
         dev_command.die(problem)

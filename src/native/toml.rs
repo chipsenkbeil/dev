@@ -3,8 +3,7 @@ use std::result::Result as StdResult;
 
 use mlua::{Lua, LuaString, Table, Value};
 
-use super::json::{OnLua, as_double};
-use super::manifest::is_space;
+use super::{OnLua, as_double, is_space};
 use crate::{Error, luau, native_fn};
 
 /// Name of this module under `dev`.

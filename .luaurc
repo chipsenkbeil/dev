@@ -1,5 +1,5 @@
 {
+    "aliases": { "lib": "./.dev/lib", "dev": "./.dev/types" },
     "lint": { "*": false },
-    "globals": ["arg"],
-    "aliases": { "lib": "./.dev/lib", "dev": "./.dev/types" }
+    "globals": ["arg"]
 }

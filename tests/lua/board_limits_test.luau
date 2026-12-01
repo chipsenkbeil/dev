@@ -81,7 +81,7 @@ local SERVERS = {}
 
 ---Make the server answer the way the old curl stub answered, from the control files in the box.
 local function sync(box)
-    -- Read the control files the test left in the box
+    -- Treat a missing control file as the test not asking for that route
     local root = box.root
     local function control(name)
         return fs.read(root .. "/" .. name)
@@ -904,6 +904,7 @@ testing.test("limits --mode warn says it needs boards.configure on a 403", funct
 end)
 
 testing.test("limits --mode refuses a bad value, a board name and --set beside it", function()
+    -- Give the project a Pomb board so the mode and set flags are checked
     local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
 
     -- Expect a usage error for a value other than refuse or warn

@@ -953,12 +953,13 @@ local function recheck_of(backend, of)
 end
 
 testing.test("a code and a style recheck each take their own seat", function()
+    -- Take a seat per review kind
     local root = git_root()
     local backend = seat_backend(root)
-
     testing.eq(recheck_of(backend, "code").code, nil)
     testing.eq(recheck_of(backend, "style").code, nil)
 
+    -- Each recheck holds its own seat, never a shared one
     testing.eq(#backend.seats, 2)
     testing.eq(backend.seats[1].seat, review.seat(review.Kind.RECHECK, review.Kind.CODE))
     testing.eq(backend.seats[2].seat, review.seat(review.Kind.RECHECK, review.Kind.STYLE))
@@ -1531,6 +1532,7 @@ local function seat_reset_cli(
     args: { string },
     opts: { agent: string?, lead_token: boolean? }?
 ): (string, number?)
+    -- Use the lead unless the caller names an agent
     local agent = opts and opts.agent or "dev/lead"
     local with_lead = not opts or opts.lead_token ~= false
 
@@ -1592,11 +1594,12 @@ local function seat_reset_requests(root: string): string
 end
 
 testing.test("seat reset sends the lead token and never the worker token", function()
+    -- Give the card a held seat for the reset to drop
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
-
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
 
+    -- Expect only the lead token on the wire
     testing.eq(code, 0, out)
     local sent = seat_reset_requests(root)
     testing.ok(sent:find("Bearer " .. SEAT_LEAD_TOKEN, 1, true), sent)
@@ -1604,30 +1607,32 @@ testing.test("seat reset sends the lead token and never the worker token", funct
 end)
 
 testing.test("seat reset refuses an agent that is not a lead before any request", function()
+    -- Give the card a held seat for the reset to drop
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
-
     local out, code = seat_reset_cli(
         root,
         { "board", "seat", "reset", "11111111", "code" },
         { agent = "dev/implementer/11111111" }
     )
 
+    -- Expect a refusal of the non-lead agent with no request sent
     testing.eq(code, 1, out)
     testing.ok(out:find("Only the lead resets a seat.", 1, true), out)
     testing.eq(seat_reset_requests(root), "")
 end)
 
 testing.test("seat reset names seats.manage when lead_token is not set", function()
+    -- Give the card a held seat for the reset to drop
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
-
     local out, code = seat_reset_cli(
         root,
         { "board", "seat", "reset", "11111111", "code" },
         { lead_token = false }
     )
 
+    -- Expect a message that names the missing setting and permission
     testing.eq(code, 1, out)
     testing.ok(out:find("The `lead_token` setting of `[board.pomb]` is not set", 1, true), out)
     testing.ok(out:find("`seats.manage` permission needs the lead token", 1, true), out)
@@ -1635,11 +1640,12 @@ testing.test("seat reset names seats.manage when lead_token is not set", functio
 end)
 
 testing.test("seat reset says who held the seat and that it is open again", function()
+    -- Give the card a held seat for the reset to drop
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
-
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
 
+    -- Expect the holder and the open seat in the message
     testing.eq(code, 0, out)
     testing.ok(
         out:find(
@@ -1653,11 +1659,12 @@ testing.test("seat reset says who held the seat and that it is open again", func
 end)
 
 testing.test("seat reset names a member who held the seat", function()
+    -- Give the card a seat held by a member for the reset to drop
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_BY_MEMBER_SEAT))
-
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
 
+    -- Expect the member named as the holder
     testing.eq(code, 0, out)
     testing.ok(
         out:find(
@@ -1672,29 +1679,30 @@ end)
 
 testing.test("seat reset adds a seat the card lacks", function()
     local root = seats_root()
-
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
 
+    -- Expect the seat added open
     testing.eq(code, 0, out)
     testing.ok(out:find("Added seat code to card 11111111, open.", 1, true), out)
 end)
 
 testing.test("seat reset names the seats.manage permission when Pomb refuses", function()
+    -- Have Pomb refuse the drop so the permission error surfaces
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
     assert(fs.write(root .. "/seat_drop_refused", ""))
-
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
 
+    -- Expect a failure that names the permission
     testing.ok(code ~= 0, out)
     testing.ok(out:find("needs the seats.manage permission", 1, true), out)
 end)
 
 testing.test("seat reset refuses a seat name outside the pattern with a usage error", function()
     local root = seats_root()
-
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "bad seat" })
 
+    -- Expect a usage error that shows the name pattern
     testing.eq(code, 2, out)
     testing.ok(
         out:find("SEAT is a seat name such as code, style, test or recheck-code", 1, true),
@@ -1704,9 +1712,9 @@ end)
 
 testing.test("seat reset refuses a local board", function()
     local root, home = setup()
-
     local out, code = dev(root, home, { "board", "seat", "reset", "11111111", "code" })
 
+    -- Expect a refusal that says a local board has no seats
     testing.ok(code ~= 0, out)
     testing.ok(out:find("A local board has no seats to reset.", 1, true), out)
 end)

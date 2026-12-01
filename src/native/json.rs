@@ -2,6 +2,7 @@ use std::result::Result as StdResult;
 
 use mlua::{Lua, LuaString, MultiValue, Table, Value};
 
+use super::{OnLua, as_double};
 use crate::{Error, luau, native_fn};
 
 /// Name of this module under `dev`.
@@ -60,25 +61,6 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
 
 /// The result of one decode or encode step.
 type Step<T> = crate::Result<T>;
-
-/// Converts a Luau number that holds an integer into the double Luau means by it.
-///
-/// Luau numbers are doubles, so a whole number beyond 2^53 rounds as it does in Luau.
-#[expect(clippy::cast_precision_loss, reason = "Luau numbers are doubles")]
-pub(super) fn as_double(integer: mlua::Integer) -> f64 {
-    integer as f64
-}
-
-/// Turns a Luau error met below the boundary into dev's error.
-pub(super) trait OnLua<T> {
-    fn lua(self) -> Step<T>;
-}
-
-impl<T> OnLua<T> for mlua::Result<T> {
-    fn lua(self) -> Step<T> {
-        self.map_err(|error| Error::Message(error.to_string()))
-    }
-}
 
 /// Words `reason` with the 1-based byte offset of the 0-based position `at`.
 fn at_offset(at: usize, reason: &str) -> Error {

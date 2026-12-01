@@ -148,19 +148,23 @@ testing.test("dev help takes a source prefix and names a bad one", function()
 end)
 
 testing.test("a project overview page follows dev's overview", function()
+    -- Read dev's own page and keep color out of the output
     local builtin = assert(runtime.asset("docs/overview.md"))
     local env = { NO_COLOR = "1" }
 
+    -- Expect dev's page alone when the project has none
     local out, code = dev(project({}), { "help", "overview" }, env)
     testing.eq(out, builtin)
     testing.eq(code, 0)
 
+    -- Expect the project's page after dev's
     local page = "# overview: What this project is for\n\nIt builds the thing.\n"
     local root = project({ ["help/overview.md"] = page })
     out, code = dev(root, { "help", "overview" }, env)
     testing.eq(out, builtin .. "\n" .. page)
     testing.eq(code, 0)
 
+    -- Expect the page to pass the topic check and show in the topic list
     out, code = dev(root, { "help", "--check-topics" }, env)
     testing.eq(code, 0, out)
     testing.eq(

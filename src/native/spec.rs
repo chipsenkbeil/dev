@@ -57,7 +57,7 @@ const ARG_FIELDS: &[&str] = &["name", "help", "required", "list", "rest", "compl
 const FETCH_FIELDS: &[&str] = &["job", "file"];
 
 /// The kind of value a flag takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Kind {
     /// Any word.
     String,

@@ -42,6 +42,7 @@ local UUID = ("%w"):rep(8)
 
 ---Make the server answer the way the old curl stub answered, from the fixture files in the box.
 local function sync(box)
+    -- Read the fixtures through the one helper so a missing file is nil
     local function control(name)
         return fs.read(box.root .. "/" .. name)
     end

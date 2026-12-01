@@ -23,7 +23,7 @@ static FOREGROUND: Mutex<State> = Mutex::new(State::new());
 
 /// A signal that came while no child was in the foreground.
 #[cfg(unix)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 struct Parked {
     /// Number of the signal.
     signal: i32,
@@ -33,7 +33,7 @@ struct Parked {
 
 /// A signal to pass on to a child.
 #[cfg(unix)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 struct Forward {
     /// Child that gets the signal.
     pid: i32,
@@ -131,7 +131,7 @@ pub fn send(pid: i32, signal: i32) -> bool {
 }
 
 /// Whether an interrupt was already pending when a child started.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Start {
     /// No interrupt was pending.
     Clear,
@@ -233,7 +233,7 @@ const fn forward_target(current: (i32, bool), pending: bool) -> Option<(i32, boo
 
 /// Who delivered a signal to dev.
 #[cfg(unix)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Sender {
     /// The terminal or the kernel, which signal dev's whole foreground group.
     Terminal,

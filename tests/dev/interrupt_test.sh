@@ -36,8 +36,9 @@ count_alive() {
 
 seed_project() {
     local dir="$1"
-    mkdir -p "$dir/.dev/lib/devrepo" "$dir/.dev/commands" "$dir/tests/a"
-    cp "$REPO/.dev/commands/test.luau" "$dir/.dev/commands/test.luau"
+    mkdir -p "$dir/.dev/lib/devrepo" "$dir/.dev/commands" "$dir/.dev/project" "$dir/tests/a"
+    cp "$REPO/tests/dev/fixtures/project-harness/test.luau" "$dir/.dev/commands/test.luau"
+    cp "$REPO/.dev/project/test.luau" "$dir/.dev/project/test.luau"
     cp "$REPO/.dev/lib/devrepo/checks.luau" "$REPO/.dev/lib/devrepo/supervise.luau" "$dir/.dev/lib/devrepo/"
     cp "$REPO/.luaurc" "$dir/"
 }

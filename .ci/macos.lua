@@ -4,7 +4,7 @@ local NIGHTLY_RUSTFMT =
     "cargo +nightly fmt --version || rustup toolchain install nightly --profile minimal -c rustfmt"
 local BREW_FIRST = "export PATH=/opt/homebrew/bin:$PATH; "
 local BREW_PACKAGES = "jj bats-core jq yq stow sd shellcheck shfmt stylua selene luau"
-    .. " ast-grep dash-shell ripgrep fd bash coreutils flock fish"
+    .. " ast-grep cargo-nextest dash-shell ripgrep fd bash coreutils flock fish"
 
 return {
     jobs = {

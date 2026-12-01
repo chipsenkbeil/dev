@@ -77,6 +77,23 @@ return {
                 ci.artifact("formatted.tgz")
             end,
         },
+        fmt = {
+            name = "Run dev fmt on ${target}",
+            run = function()
+                prepare()
+                ci.sh(CARGO .. NIGHTLY_RUSTFMT, { name = "Find a nightly rustfmt" })
+                ci.sh(CARGO .. "cargo build --locked", { name = "build" })
+                ci.sh(
+                    "git init -q && git add -A"
+                        .. " && git -c user.name=ci -c user.email=ci@localhost commit -q -m tree"
+                        .. " && "
+                        .. CARGO
+                        .. "./target/debug/dev fmt </dev/null && git diff > fmt.patch",
+                    { name = "fmt" }
+                )
+                ci.artifact(ci.capture("pwd") .. "/fmt.patch")
+            end,
+        },
         stylua = {
             name = "Format the Luau on ${target}",
             run = function()
@@ -208,7 +225,7 @@ fi
             run = function()
                 prepare()
                 ci.sh(CARGO .. "cargo build --locked --bins --examples", { name = "build" })
-                local command = "./target/debug/dev test"
+                local command = "NEXTEST_NO_TESTS=pass ./target/debug/dev test"
                 for _, word in ipairs(ci.args) do
                     command = command .. " " .. shell_quote(word)
                 end

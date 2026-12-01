@@ -15,4 +15,6 @@ it wins.
 | Porting a bash command to Luau | `docs/porting.md` |
 
 Every `docs/*.md` page is also a help topic, so `dev help conventions` prints
-`docs/conventions.md`.
+`docs/conventions.md`. The exception is a page the lint sync manages, which
+`.dev/sync-base/docs` lists (`CODING.md`, `STYLE.md` and `TESTING.md`). It is no
+help topic, and `build.rs` and the doc checks read that same list.

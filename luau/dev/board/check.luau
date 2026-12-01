@@ -1553,6 +1553,7 @@ end
 ---@param mode (string|boolean)? one of `Mode`, or a boolean where true means `Mode.EXPECT_FAIL`, and nil or false means `Mode.RUN`
 ---@return string text the comment body, which begins with the reserved prefix
 function M.record(state, rows, mode)
+    -- Fold the boolean form into a named mode
     if not mode or mode == true then
         mode = mode and M.Mode.EXPECT_FAIL or M.Mode.RUN
     end

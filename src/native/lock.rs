@@ -78,7 +78,7 @@ fn message(error: &io::Error) -> String {
 }
 
 /// How long to wait for a lock.
-#[derive(Clone, Copy, Debug)]
+#[derive(Copy, Clone, Debug)]
 enum Wait {
     /// Fail at once when the lock is held.
     Never,

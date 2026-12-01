@@ -1760,13 +1760,16 @@ end
 ---@param ctx dev_command.Ctx the command's context
 ---@return integer code the exit code
 function M.prune(opts, args, ctx)
+    -- Read the flag once so every step agrees on it
     local dry = opts.dry_run == true
 
+    -- Refuse a project that has no workspaces to prune
     local backend = vcs.backend(ctx.root)
     if backend ~= vcs.JJ and backend ~= vcs.GIT then
         dev_command.die(ctx.root .. " is not a jj or git project.")
     end
 
+    -- Plan which workspaces go, then prune them
     local found = backend == vcs.JJ and jj_workspaces(ctx.root) or git_worktrees(ctx.root)
     local steps, leftover =
         plan_workspaces(ctx.root, found, finished_cards(ctx.root), opts.idle == true)
@@ -1774,12 +1777,14 @@ function M.prune(opts, args, ctx)
         prune_workspaces(ctx, steps, { backend = backend, dry = dry })
     left = left + leave_workspaces(backend == vcs.JJ and "workspace" or "worktree", leftover)
 
+    -- Purge only this repo's trash so other repos' entries stay
     local base = workspace_root()
     local trash = fs.join(base, TRASH_DIR, repo_name(base, ctx.root))
     for _, line in ipairs(purge(trash, { dry = dry })) do
         dev_command.say(line)
     end
 
+    -- Clear the heads the pruned workspaces left behind
     local abandoned = 0
     if backend == vcs.JJ then
         local code, landed, planned
@@ -1798,6 +1803,7 @@ function M.prune(opts, args, ctx)
         failure = failure or code
     end
 
+    -- Sum up the run last so the counts cover every step above
     dev_command.say(
         string.format(
             "%s %s and %s. Left %s alone.",

@@ -9,6 +9,17 @@ static DOCS: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/docs");
 /// The files `dev init` writes, as `init/**` reads them.
 static INIT: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/init");
 
+/// Pages in `docs` that the lint sync manages for the repo, which are not help topics.
+///
+/// The set is read from the sync's own copies at build time, the same list the lint skips.
+const SYNCED_DOCS: &str = env!("DEV_SYNCED_DOCS");
+
+/// Returns whether `docs/<name>` is a page the lint sync manages.
+#[must_use]
+fn is_synced_doc(top: &str, name: &str) -> bool {
+    top == "docs" && SYNCED_DOCS.split(',').any(|page| page == name)
+}
+
 /// Returns the embedded folder a top-level name such as `luau` stands for.
 #[must_use]
 fn root(name: &str) -> Option<&'static Dir<'static>> {
@@ -24,6 +35,9 @@ fn root(name: &str) -> Option<&'static Dir<'static>> {
 #[must_use]
 pub fn file(path: &str) -> Option<&'static [u8]> {
     let (top, rest) = path.split_once('/')?;
+    if is_synced_doc(top, rest) {
+        return None;
+    }
     root(top)?.get_file(rest).map(|file| file.contents())
 }
 
@@ -36,11 +50,13 @@ pub fn entries(path: &str) -> Option<Vec<String>> {
         Some((top, rest)) => root(top)?.get_dir(rest)?,
         None => root(path)?,
     };
+    let top = path.split_once('/').map_or(path, |(top, _)| top);
     let mut names: Vec<String> = dir
         .entries()
         .iter()
         .filter_map(|entry| entry.path().file_name())
         .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !is_synced_doc(top, name))
         .collect();
     names.sort();
     Some(names)
@@ -61,6 +77,17 @@ mod tests {
         assert!(file("src/main.rs").is_none());
         assert!(file("docs/missing.md").is_none());
         assert!(file("luau").is_none());
+    }
+
+    #[test]
+    fn docs_should_hide_the_pages_the_lint_sync_manages() {
+        assert!(!SYNCED_DOCS.is_empty());
+        assert!(file("docs/STYLE.md").is_none());
+        let names = entries("docs").unwrap();
+        assert!(names.contains(&"flags.md".to_owned()), "{names:?}");
+        for page in SYNCED_DOCS.split(',') {
+            assert!(!names.contains(&page.to_owned()), "{names:?}");
+        }
     }
 
     #[test]

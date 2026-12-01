@@ -48,7 +48,7 @@ local URLS = {}
 
 ---Make the server answer the way the old curl stub answered, from the control files in `root`.
 local function sync(root, swap_to)
-    -- Read the control files the test left in the root
+    -- Treat a missing control file as the test not asking for that route
     local function control(name)
         return fs.read(root .. "/" .. name)
     end
