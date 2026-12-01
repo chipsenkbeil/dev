@@ -1070,6 +1070,14 @@ local function land_problems(backend, card, who)
     for _, line in ipairs(refused) do
         problems[#problems + 1] = line
     end
+    local test_missing = land.missing_test_review(who.comments, state, {
+        root = backend.root,
+        touched = touched,
+        carried = not check_only and carried or nil,
+    })
+    if test_missing then
+        problems[#problems + 1] = test_missing
+    end
     for _, line in ipairs(credential_problems(who.comments, state)) do
         problems[#problems + 1] = line
     end

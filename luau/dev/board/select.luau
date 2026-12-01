@@ -22,6 +22,13 @@ local function is_suite(path)
         or base:match("^test%-.*%.sh$") ~= nil
 end
 
+---Say whether a path sits under the tests directory.
+---@param path string a path from the project root
+---@return boolean test true when the path is a test or a test helper
+function M.is_test_path(path)
+    return path:sub(1, #TESTS_PREFIX) == TESTS_PREFIX
+end
+
 local function module_name(path)
     local tail = ("/" .. path):match("/lua/(.+)%.lua$")
     if not tail then

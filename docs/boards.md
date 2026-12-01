@@ -3383,13 +3383,16 @@ the single `recheck` seat keeps that seat, and land meets it when the newest
 recheck of every kind is clean. An existing board gets the per-kind seats when
 `dev board init --admin` runs.
 
-The `test` kind is for the test reviewer, and a card needs no test review to
-land. Once one is recorded, land treats it like a code or style review: the
-newest `test` review or `--of test` recheck at the landing commit, or at an
-identical earlier one, must be `clean`, and a review of an earlier commit needs
-a clean recheck of the kind. The `test` and `recheck-test` seats stay open on a
-card that never records one, and the project recheck rule asks only for the
-`code` and `style` rechecks.
+The `test` kind is for the test reviewer. A card whose landing commit touches a
+file under `tests/` needs a test review or an `--of test` recheck at the
+landing commit, or at an identical earlier one, and land refuses without one
+and names `dev board review --kind test`. A card that touches no file under
+`tests/` needs none. Once one is recorded, land treats it like a code or style
+review: the newest `test` review or `--of test` recheck at the landing commit,
+or at an identical earlier one, must be `clean`, and a review of an earlier
+commit needs a clean recheck of the kind. The `test` and `recheck-test` seats
+stay open on a card that never records one, and the project recheck rule asks
+only for the `code` and `style` rechecks.
 
 The comment stays for landing to read. It is one `status` comment on the
 card that begins with a reserved first line and has no other:

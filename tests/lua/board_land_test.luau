@@ -329,6 +329,60 @@ testing.test("missing_reviews wants a code and a style review of the change", fu
     )
 end)
 
+testing.test(
+    "missing_test_review wants a test review only of a change that edits a test",
+    function()
+        local edits = { touched = { "luau/dev/x.luau", "tests/lua/x_test.luau" } }
+
+        -- Name the kind when a test is edited and no test review exists
+        local problem = land.missing_test_review({}, STATE, edits)
+        testing.ok(problem:find("tests/lua/x_test.luau", 1, true), problem)
+        testing.ok(problem:find("`dev board review --kind test`", 1, true), problem)
+
+        -- Count only a test review or a test recheck of this change
+        testing.ok(land.missing_test_review({ reviewed("code", COMMIT) }, STATE, edits) ~= nil)
+        testing.ok(
+            land.missing_test_review({ reviewed("recheck", COMMIT, "code") }, STATE, edits) ~= nil
+        )
+        testing.ok(
+            land.missing_test_review(
+                { reviewed("test", COMMIT) },
+                { commit = COMMIT, change = "other" },
+                edits
+            ) ~= nil
+        )
+        testing.eq(land.missing_test_review({ reviewed("test", COMMIT) }, STATE, edits), nil)
+        testing.eq(
+            land.missing_test_review({ reviewed("recheck", COMMIT, "test") }, STATE, edits),
+            nil
+        )
+
+        -- Count a test review at the carried commit
+        local earlier = { reviewed("test", OTHER) }
+        testing.ok(land.missing_test_review(earlier, STATE, edits) ~= nil)
+        testing.eq(
+            land.missing_test_review(earlier, STATE, { touched = edits.touched, carried = OTHER }),
+            nil
+        )
+
+        -- Leave a needs-work test review to refused_reviews
+        local needs = {
+            body = review.record("test", "r", { commit = COMMIT, change = "chg" }, "needs-work"),
+        }
+        testing.eq(land.missing_test_review({ needs }, STATE, edits), nil)
+        testing.eq(#land.refused_reviews({ needs }, STATE), 1)
+
+        -- Count the other test files in the line
+        local many = { touched = { "tests/a_test.sh", "tests/b_test.sh", "tests/c_test.sh" } }
+        local line = land.missing_test_review({}, STATE, many)
+        testing.ok(line:find("tests/a_test.sh and 2 more test files", 1, true), line)
+
+        -- Ask for nothing when no test is touched
+        testing.eq(land.missing_test_review({}, STATE, { touched = { "luau/dev/x.luau" } }), nil)
+        testing.eq(land.missing_test_review({}, STATE, { touched = {} }), nil)
+    end
+)
+
 local function judged(kind, commit, opts)
     return {
         body = review.record(

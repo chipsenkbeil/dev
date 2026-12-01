@@ -7,6 +7,7 @@ local fs = require("@dev/fs")
 local check = require("@dev/board/check")
 local land = require("@dev/board/land")
 local support = require("./support")
+local wiring = require("@dev/board/wiring")
 local vcs = require("@dev/vcs")
 
 local function git(root, ...)
@@ -165,6 +166,94 @@ testing.test("git reviews carry across an unchanged patch", function()
     state = { commit = head(root), change = "-" }
     testing.eq(#land.missing_reviews(comments, state, root), 2)
 end)
+
+testing.test(
+    "git test review of an identical earlier patch meets a commit that edits a test",
+    function()
+        -- Edit a test on a work branch and replay it over a moved trunk
+        local root = repo({ ["tests/a_test.lua"] = "one\n" })
+        git(root, "checkout", "-q", "-b", "work")
+        write(root, "tests/a_test.lua", "two\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "test: a")
+        local first = head(root)
+        git(root, "checkout", "-q", "main")
+        write(root, "other.txt", "other\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "trunk moves")
+        git(root, "checkout", "-q", "-b", "moved")
+        git(root, "cherry-pick", first)
+        local state = { commit = head(root), change = "-" }
+        local touched = assert(land.touched(root, state.commit))
+
+        -- Refuse with no test review, and meet it with the review of the earlier commit
+        local opts = { root = root, touched = touched }
+        local problem = land.missing_test_review({}, state, opts)
+        testing.ok(problem:find("tests/a_test.lua", 1, true), problem)
+        testing.ok(problem:find("--kind test", 1, true), problem)
+        testing.eq(land.missing_test_review({ review_of("test", first) }, state, opts), nil)
+
+        -- Refuse again once the patch differs from the reviewed one
+        write(root, "tests/a_test.lua", "three\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "--amend", "-m", "test: a")
+        state = { commit = head(root), change = "-" }
+        local changed = land.missing_test_review({ review_of("test", first) }, state, opts)
+        testing.ok(changed ~= nil, "a review of another patch met the rule")
+    end
+)
+
+testing.test(
+    "land_problems refuses a commit that edits a test until a test review exists",
+    function()
+        local function landing(root)
+            local backend = {
+                root = root,
+                stages = {
+                    verify = support.COLUMN_NAME.VERIFY,
+                    release = support.COLUMN_NAME.RELEASE,
+                    done_column = function()
+                        return support.COLUMN_NAME.DONE
+                    end,
+                },
+            }
+            local card = {
+                id = "81f0e017-0000-4000-8000-000000000000",
+                column = support.COLUMN_NAME.VERIFY,
+                labels = {},
+                outcomes = {},
+                checks = {},
+            }
+            return function(comments)
+                local who = { name = "dev/implementer/x", comments = comments }
+                return table.concat(wiring.land_problems(backend, card, who), "\n")
+            end
+        end
+
+        -- Commit an edit to a test
+        local root = repo({ ["tests/a_test.lua"] = "one\n" })
+        write(root, "tests/a_test.lua", "two\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "test: a")
+        local lines = landing(root)
+
+        -- Refuse with no test review and name the kind
+        local text = lines({})
+        testing.ok(text:find("no test review is recorded", 1, true), text)
+        testing.ok(text:find("`dev board review --kind test`", 1, true), text)
+
+        -- Stop refusing once a test review is recorded
+        text = lines({ review_of("test", head(root)) })
+        testing.eq(text:find("no test review is recorded", 1, true), nil)
+
+        -- Ask for none when the commit touches no test
+        local plain = repo({})
+        write(plain, "plain.txt", "p\n")
+        git(plain, "add", "-A")
+        git(plain, "commit", "-q", "-m", "feat: plain")
+        testing.eq(landing(plain)({}):find("no test review is recorded", 1, true), nil)
+    end
+)
 
 testing.test("git reviews do not carry across an edit moved to repeated text", function()
     -- Commit a file whose text repeats

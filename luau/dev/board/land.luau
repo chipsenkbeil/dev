@@ -312,6 +312,57 @@ function M.missing_reviews(comments, state, root)
     return missing
 end
 
+---Name the missing test review of a change that edits a test.
+---
+---A review of the test kind, or a recheck of it, at the commit, at an earlier commit with the
+---same patch or at the carried commit meets it, whatever its verdict. A verdict that is not clean
+---is `refused_reviews`' to name.
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@param opts the project root, the paths the commit touches and the commit whose reviews carry over
+---@return what is missing, nil when no test is touched or a test review is recorded
+function M.missing_test_review(
+    comments: { { body: string } },
+    state: { commit: string, change: string },
+    opts: { root: string?, touched: { string }?, carried: string? }
+): string?
+    local tests = {}
+    for _, path in ipairs(opts.touched or {}) do
+        if board_select.is_test_path(path) then
+            tests[#tests + 1] = path
+        end
+    end
+    if #tests == 0 then
+        return nil
+    end
+    local same = same_patch(opts.root, state)
+    for _, comment in ipairs(comments) do
+        local record = review.parse(comment.body)
+        local is_test = record
+            and (
+                record.kind == review.Kind.TEST
+                or (record.kind == review.Kind.RECHECK and record.of == review.Kind.TEST)
+            )
+        if
+            is_test
+            and record.change == state.change
+            and (same(record.commit) or record.commit == opts.carried)
+        then
+            return nil
+        end
+    end
+    local label = tests[1]
+    if #tests > 1 then
+        label = string.format("%s and %d more test files", tests[1], #tests - 1)
+    end
+    return string.format(
+        "The change edits %s, and no test review is recorded at commit %s. "
+            .. "Record one with `dev board review --kind test`.",
+        label,
+        M.short(state.commit)
+    )
+end
+
 ---Build the key of a review slot from its kind and the kind it rechecks.
 ---@param kind string a review kind
 ---@param of string? the kind a recheck covers
