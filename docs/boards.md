@@ -5130,8 +5130,8 @@ Failures:
   exits 1 at once.
 
 `wait` is not in the queue rules, and a reply with no matching event loops
-again. `tests/lua/board_test.luau` covers it with a fake backend and stub
-`nap`, `random` and `notice` options.
+again. `tests/lua/board_wait_for_test.luau` and `board_wait_retry_test.luau`
+cover it with a fake backend and stub `nap`, `random` and `notice` options.
 
 ### The local backend
 

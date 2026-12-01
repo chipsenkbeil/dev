@@ -1,0 +1,814 @@
+--!nonstrict
+-- Strict typing is adopted folder by folder.
+local testing = require("@dev/testing")
+local cmd_board = require("@dev/cmd/board")
+local dev_os = require("@dev/os")
+local fs = require("@dev/fs")
+local pomb = require("@dev/board/pomb")
+local support = require("./support")
+local board_support = require("./board_support")
+local board_sandbox_support = require("./board_sandbox_support")
+local TOKEN = board_support.TOKEN
+local ID_A = board_support.ID_A
+local ID_B = board_support.ID_B
+local READY_COLUMN = board_support.READY_COLUMN
+local LIVE_LEASE = board_support.LIVE_LEASE
+local fake = board_support.fake
+local sample = board_support.sample
+local with_taste = board_support.with_taste
+local export_with_first_card = board_sandbox_support.export_with_first_card
+local EXPORT = board_sandbox_support.EXPORT
+local PLANNED_TEXT = board_sandbox_support.PLANNED_TEXT
+local READY_FIELDS = board_sandbox_support.READY_FIELDS
+local SUBTASKS = board_sandbox_support.SUBTASKS
+local PLANNED_EXPORT = board_sandbox_support.PLANNED_EXPORT
+local PLANNED_DONE_EXPORT = board_sandbox_support.PLANNED_DONE_EXPORT
+local WORKING_EXPORT = board_sandbox_support.WORKING_EXPORT
+local TASK = board_sandbox_support.TASK
+local override = board_sandbox_support.override
+local requests = board_sandbox_support.requests
+local block_with = board_sandbox_support.block_with
+local curl_with = board_sandbox_support.curl_with
+local queue_file = board_sandbox_support.queue_file
+local sandbox = board_sandbox_support.sandbox
+local dev = board_sandbox_support.dev
+local read = board_sandbox_support.read
+local EPIC_TASK = board_sandbox_support.EPIC_TASK
+local heartbeats = board_sandbox_support.heartbeats
+local wait_until = board_sandbox_support.wait_until
+local state_file = board_sandbox_support.state_file
+local loop_pid = board_sandbox_support.loop_pid
+local loop_gone = board_sandbox_support.loop_gone
+local settle = board_sandbox_support.settle
+
+local function refusing_moves(root)
+    local REFUSED_MOVE =
+        '*/move) body=\'{"message":"no room"}\'; status=409 ;;\n*/owner/release) body= ;;'
+    curl_with(root, REFUSED_MOVE)
+end
+
+local function grab_then_refuse(root, holder)
+    -- Build an export where the holder owns the card
+    local export = export_with_first_card({
+        description = PLANNED_TEXT,
+        subtasks = SUBTASKS,
+        fields = READY_FIELDS,
+        holder = holder,
+        lease_expires_at = LIVE_LEASE,
+    })
+
+    -- Pick out the owned card's line
+    local owned
+    for _, line in ipairs(support.export_lines(export)) do
+        if line:find(ID_A, 1, true) == 8 then
+            owned = line
+        end
+    end
+
+    -- Refuse every move, and show the owned card once the grab lands
+    local refusal = { path = "*/move", status = 409, body = '{"message":"no room"}' }
+    override(root, {
+        steps = {
+            {
+                prepend = { refusal },
+                advance = function(route)
+                    return route.path == "*/owner"
+                end,
+            },
+            {
+                prepend = {
+                    refusal,
+                    { method = "GET", path = "/api/tasks/" .. ID_A, body = owned },
+                },
+            },
+        },
+    })
+end
+
+testing.test("epic prints Pomb's already an epic refusal", function()
+    -- Make Pomb refuse the epic label
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    assert(fs.write(root .. "/label_fail", "1"))
+    override(root, {
+        {
+            method = "PATCH",
+            path = "*/api/tasks/" .. ID_A,
+            status = 400,
+            body = '{"message":"the card is already an epic"}',
+        },
+    })
+
+    -- Make the card an epic and check Pomb's refusal is printed
+    local out, code = dev(root, home, { "board", "epic", "11111111-a" })
+    testing.eq(code, 1, out)
+    testing.ok(out:find("the card is already an epic", 1, true), out)
+end)
+
+testing.test("a move into progress that Pomb refuses releases the claim it just took", function()
+    -- Make Pomb refuse the move after the grab
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    grab_then_refuse(root, "r/one")
+
+    -- Move the card into progress
+    local out, code = dev(
+        root,
+        home,
+        { "board", "move", "11111111-a", support.Column.PROGRESS },
+        { agent = "r/one" }
+    )
+    testing.eq(code, 1)
+    testing.ok(out:find("no room", 1, true), out)
+
+    -- Check the grab and the move carried the fence
+    local calls = requests(root)
+    testing.ok(calls:find("/api/tasks/" .. ID_A .. "/owner body=", 1, true), calls)
+    local moved = block_with(calls, "/move")
+    testing.ok(moved:find("If-Owner-Fence: 7", 1, true), moved)
+
+    -- Check the claim was released and the state file is gone
+    local released = block_with(calls, "/owner/release")
+    testing.ok(released:find("/api/tasks/" .. ID_A .. "/owner/release", 1, true), calls)
+    testing.ok(released:find("If-Owner-Fence: 7", 1, true), released)
+    testing.eq(fs.exists(state_file(home)), false)
+end)
+
+testing.test("a move into progress of a card claimed elsewhere takes no claim", function()
+    -- Seed a card held by another owner and refuse every move
+    local export = export_with_first_card({
+        description = PLANNED_TEXT,
+        subtasks = SUBTASKS,
+        fields = READY_FIELDS,
+        holder = "dev@box:42",
+        lease_expires_at = LIVE_LEASE,
+    })
+    local root, home = sandbox({ export = export })
+    refusing_moves(root)
+
+    -- Move the card into progress
+    local out, code = dev(
+        root,
+        home,
+        { "board", "move", "11111111-a", support.Column.PROGRESS },
+        { agent = "r/one" }
+    )
+    testing.eq(code, 1)
+    testing.ok(out:find("no room", 1, true), out)
+
+    -- Check no claim was taken
+    local calls = requests(root)
+    testing.eq(calls:find("/owner", 1, true), nil)
+    testing.eq(fs.exists(state_file(home)), false)
+end)
+
+testing.test("move into progress grabs the owner and leaving it ends the lease", function()
+    -- Move the card into progress
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    local out, code = dev(
+        root,
+        home,
+        { "board", "move", "11111111-a", support.Column.PROGRESS },
+        { agent = "r/one" }
+    )
+    testing.eq(code, 0, out)
+
+    -- Check the owner was grabbed under the agent name and the loop renews
+    local calls = requests(root)
+    testing.ok(calls:find("/api/tasks/" .. ID_A .. "/owner body=", 1, true), calls)
+    local grabbed = block_with(calls, "/owner body=")
+    testing.ok(grabbed:find('"name":"r/one"', 1, true), grabbed)
+    testing.ok(wait_until(function()
+        return heartbeats(root) >= 2
+    end))
+
+    -- Move the card out of progress
+    local pid = loop_pid(home)
+    assert(fs.write(root .. "/export.json", WORKING_EXPORT))
+    out, code = dev(root, home, { "board", "move", "11111111-a", support.Column.REVIEW }, {
+        agent = "r/one",
+    })
+    testing.eq(code, 0, out)
+
+    -- Check the lease ended and the loop stopped
+    local released = block_with(requests(root), "/owner/release")
+    testing.ok(released:find("/api/tasks/" .. ID_A .. "/owner/release", 1, true), released)
+    testing.ok(released:find("If-Owner-Fence: 7", 1, true), released)
+    testing.eq(fs.exists(state_file(home)), false)
+    testing.ok(loop_gone(pid))
+end)
+
+testing.test("a release with no claim file sends the owner fence pomb reports", function()
+    -- Seed a card held by another owner
+    local export = export_with_first_card({
+        description = PLANNED_TEXT,
+        subtasks = SUBTASKS,
+        fields = READY_FIELDS,
+        holder = "r/old",
+        lease_expires_at = LIVE_LEASE,
+    })
+    local root, home = sandbox({ export = export })
+    assert(fs.write(root .. "/owner_name", "r/old"))
+
+    -- Take the card from that owner
+    local out, code = dev(
+        root,
+        home,
+        { "board", "take", "11111111-a", "--from", "r/old" },
+        { agent = "r/one" }
+    )
+    testing.ok(code == 0, out)
+
+    -- Check the release carried the fence Pomb reports
+    local released = block_with(requests(root), "/owner/release")
+    testing.ok(released:find("/api/tasks/" .. ID_A .. "/owner/release", 1, true), released)
+    testing.ok(released:find("If-Owner-Fence: 7", 1, true), released)
+
+    -- Release the claim
+    dev(root, home, { "board", "release", "11111111-a" }, { agent = "r/one" })
+end)
+
+testing.test("a release of an owner with no claim sends the owner fence", function()
+    -- Seed a card held by another owner
+    local export = export_with_first_card({
+        description = PLANNED_TEXT,
+        subtasks = SUBTASKS,
+        fields = READY_FIELDS,
+        holder = "r/old",
+        lease_expires_at = LIVE_LEASE,
+    })
+    local root, home = sandbox({ export = export })
+
+    -- Report that owner with fence 9
+    local task = (
+        TASK:gsub(
+            '"labels":%["docs"%]',
+            '"labels":["docs"],"owner":{"holder":{"kind":"agent","name":"r/old"},'
+                .. '"lease_expires_at":"2999-01-01T00:00:00Z","live":true,"fence":9}',
+            1
+        )
+    )
+    assert(fs.write(root .. "/task.json", task))
+
+    -- Take the card from that owner
+    local out, code = dev(
+        root,
+        home,
+        { "board", "take", "11111111-a", "--from", "r/old" },
+        { agent = "r/one" }
+    )
+    testing.ok(code == 0, out)
+
+    -- Check the release carried the reported fence
+    local released = block_with(requests(root), "/owner/release")
+    testing.ok(released:find("If-Owner-Fence: 9", 1, true), released)
+
+    -- Restore the card and release the claim
+    assert(fs.write(root .. "/task.json", TASK))
+    dev(root, home, { "board", "release", "11111111-a" }, { agent = "r/one" })
+end)
+
+testing.test("take --from refuses when the holder changed before the release", function()
+    -- Seed a card whose holder changes before the release
+    local cards = sample()
+    cards[1].claimant = "r/old"
+    local backend = fake(cards)
+    local released = {}
+    function backend:release(id, _, expected)
+        released[#released + 1] = { id, expected }
+        local held = "r/third"
+        if expected and expected ~= held then
+            return nil,
+                "Card " .. id .. " is held by " .. held .. " now, not by " .. expected .. "."
+        end
+        cards[1].claimant = nil
+        return true
+    end
+
+    -- Take the card from the old holder
+    local result =
+        cmd_board.run("take", { "11111111-a", "--from", "r/old", "--as", "r/one" }, backend)
+
+    -- Check the take was refused and left the holder alone
+    testing.eq(result.code, 1, result.message)
+    testing.ok(result.message:find("is held by r/third now, not by r/old", 1, true), result.message)
+    testing.eq(released, { { ID_A, "r/old" } })
+    testing.eq(cards[1].claimant, "r/old")
+    for _, call in ipairs(backend.calls) do
+        testing.ok(
+            call[1] ~= "claim" and call[1] ~= "note",
+            "the refused take went on: " .. call[1]
+        )
+    end
+end)
+
+testing.test("pomb release sends no owner release when the holder changed", function()
+    -- Fake a backend whose card is held by a third owner
+    local backend = assert(pomb.new({
+        url = "https://pomb.example",
+        token = "pass:secrets/worker/token/pomb",
+        name = "dotfiles",
+    }))
+    local sent = {}
+    function backend:__request(method, path)
+        sent[#sent + 1] = method .. " " .. path
+        return {
+            owner = {
+                holder = { kind = "agent", name = "r/third" },
+                lease_expires_at = "2999-01-01T00:00:00Z",
+                live = true,
+                fence = 9,
+            },
+        }
+    end
+
+    -- Release as the old holder and check only the lookup was sent
+    local ok, message = backend:release(ID_A, 9, "r/old")
+    testing.eq(ok, nil)
+    testing.ok(message:find("is held by r/third now, not by r/old", 1, true), message)
+    testing.eq(sent, { "GET /api/tasks/" .. ID_A })
+
+    -- Release as the real holder and check the release was sent
+    testing.eq({ backend:release(ID_A, 9, "r/third") }, { true })
+    testing.eq(sent[#sent], "POST /api/tasks/" .. ID_A .. "/owner/release")
+end)
+
+testing.test("take --from prints the sentence for a card a person holds", function()
+    -- Seed a card held by another owner
+    local export = export_with_first_card({
+        description = PLANNED_TEXT,
+        subtasks = SUBTASKS,
+        fields = READY_FIELDS,
+        holder = "r/old",
+        lease_expires_at = LIVE_LEASE,
+    })
+    local root, home = sandbox({ export = export })
+
+    -- Report a person as the holder
+    local person = (
+        TASK:gsub(
+            '"labels":%["docs"%]',
+            '"labels":["docs"],"owner":{"holder":{"kind":"human","id":7},'
+                .. '"lease_expires_at":"2999-01-01T00:00:00Z","live":true,"fence":7}',
+            1
+        )
+    )
+    assert(fs.write(root .. "/task.json", person))
+
+    -- Take the card from the person
+    local out, code = dev(
+        root,
+        home,
+        { "board", "take", "11111111-a", "--from", "member 7" },
+        { agent = "r/one" }
+    )
+    assert(fs.write(root .. "/task.json", TASK))
+
+    -- Check the refusal names the member
+    testing.eq(code, 1, out)
+    testing.ok(
+        out:find("The card is held by member 7. Only that member can release it in Pomb.", 1, true),
+        out
+    )
+end)
+
+testing.test("a refused move into progress frees the owner", function()
+    -- Make Pomb refuse the move after the grab
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    grab_then_refuse(root, "r/one")
+
+    -- Move the card into progress
+    local out, code = dev(
+        root,
+        home,
+        { "board", "move", "11111111-a", support.Column.PROGRESS },
+        { agent = "r/one" }
+    )
+    testing.eq(code, 1, out)
+    testing.ok(out:find("no room", 1, true), out)
+
+    -- Check the grab, the refused move and the release came in order
+    local calls = requests(root)
+    local grab = calls:find("/api/tasks/" .. ID_A .. "/owner body=", 1, true)
+    local refused = calls:find("/api/tasks/" .. ID_A .. "/move", 1, true)
+    local freed = calls:find("/api/tasks/" .. ID_A .. "/owner/release", 1, true)
+    testing.ok(grab and refused and freed and grab < refused and refused < freed, calls)
+    local released = block_with(calls, "/owner/release")
+    testing.ok(released:find("If-Owner-Fence: 7", 1, true), released)
+    testing.eq(fs.exists(state_file(home)), false)
+
+    -- Check the loop stopped renewing
+    local stopped = heartbeats(root)
+    dev_os.run({ "sleep", "0.6" })
+    testing.eq(heartbeats(root), stopped)
+end)
+
+testing.test("ask ends the owner lease and a plain move to blocked keeps it", function()
+    -- Claim the card and wait for the loop to renew
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    assert(fs.write(root .. "/freeze", ""))
+    dev(root, home, { "board", "take", "11111111-a" })
+    testing.ok(wait_until(function()
+        return heartbeats(root) >= 1
+    end))
+    local pid = loop_pid(home)
+
+    -- Ask the question
+    local out, code = dev(
+        root,
+        home,
+        with_taste({
+            "board",
+            "ask",
+            "11111111-a",
+            "--question",
+            "Which way?",
+            "--choice",
+            "Ready=Ship it",
+            "--choice",
+            "Icebox=Park it",
+            "--recommend",
+            "1",
+            "--why",
+            "Only he can choose",
+        })
+    )
+    testing.eq(code, 0, out)
+    testing.eq(out, "asked 11111111\n")
+
+    -- Check the lease ended after the question and the loop stopped
+    local calls = requests(root)
+    local asked = calls:find('"kind":"question"', 1, true)
+    local freed = calls:find("/owner/release", 1, true)
+    testing.ok(asked and freed and asked < freed, calls)
+    local released = block_with(calls, "/owner/release")
+    testing.ok(released:find("/api/tasks/" .. ID_A .. "/owner/release", 1, true), released)
+    testing.ok(released:find("If-Owner-Fence: 7", 1, true), released)
+    testing.eq(fs.exists(state_file(home)), false)
+    testing.ok(loop_gone(pid))
+
+    -- Claim a second card and wait for the loop to renew
+    local kept_root, kept_home = sandbox({ export = PLANNED_EXPORT })
+    assert(fs.write(kept_root .. "/freeze", ""))
+    dev(kept_root, kept_home, { "board", "take", "11111111-a" })
+    testing.ok(wait_until(function()
+        return heartbeats(kept_root) >= 1
+    end))
+    local before = heartbeats(kept_root)
+
+    -- Move it to Blocked and check the claim was kept
+    out, code = dev(kept_root, kept_home, { "board", "move", "11111111-a", support.Column.BLOCKED })
+    testing.eq(code, 0, out)
+    testing.eq(read(kept_root, "calls"):find("/owner/release", 1, true), nil)
+    testing.eq(fs.exists(state_file(kept_home)), true)
+    testing.ok(wait_until(function()
+        return heartbeats(kept_root) > before
+    end))
+    dev(kept_root, kept_home, { "board", "release", "11111111-a" })
+end)
+
+testing.test("ask keeps the owner lease when Pomb refuses the question", function()
+    -- Claim the card and make Pomb refuse the question
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    dev(root, home, { "board", "take", "11111111-a" })
+    testing.ok(wait_until(function()
+        return heartbeats(root) >= 1
+    end))
+    assert(fs.write(root .. "/ask_refusal", '{"message":"question.why is required"}'))
+
+    -- Ask the question
+    local out, code = dev(
+        root,
+        home,
+        with_taste({
+            "board",
+            "ask",
+            "11111111-a",
+            "--question",
+            "Which way?",
+            "--choice",
+            "Ready=Ship it",
+            "--choice",
+            "Icebox=Park it",
+            "--recommend",
+            "1",
+        })
+    )
+    testing.eq(code, 1, out)
+    testing.ok(out:find("question.why is required", 1, true), out)
+
+    -- Check the lease was kept
+    local calls = requests(root)
+    testing.ok(calls:find('"kind":"question"', 1, true), calls)
+    testing.eq(calls:find("/owner/release", 1, true), nil)
+    testing.eq(fs.exists(state_file(home)), true)
+
+    -- Release the claim
+    dev(root, home, { "board", "release", "11111111-a" })
+end)
+
+testing.test("a move out of blocked ends the owner lease", function()
+    -- Claim the card and wait for the loop to renew
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    assert(fs.write(root .. "/freeze", ""))
+    dev(root, home, { "board", "take", "11111111-a" })
+    testing.ok(wait_until(function()
+        return heartbeats(root) >= 1
+    end))
+    local pid = loop_pid(home)
+
+    -- Move the card to Blocked and check the lease was kept
+    local out, code = dev(root, home, { "board", "move", "11111111-a", support.Column.BLOCKED })
+    testing.eq(code, 0, out)
+    testing.eq(requests(root):find("/owner/release", 1, true), nil)
+    testing.eq(fs.exists(state_file(home)), true)
+    local before = heartbeats(root)
+    testing.ok(wait_until(function()
+        return heartbeats(root) > before
+    end))
+    testing.eq(
+        fs.exists(state_file(home)),
+        true,
+        "the keepalive loop lapsed before the second move"
+    )
+
+    -- Move the card out of Blocked
+    out, code = dev(root, home, { "board", "move", "11111111-a", support.Column.BACKLOG })
+    testing.eq(code, 0, out)
+
+    -- Check the lease ended and the loop stopped
+    local released = block_with(requests(root), "/owner/release")
+    testing.ok(released, "no owner release in calls")
+    testing.ok(released:find("/api/tasks/" .. ID_A .. "/owner/release", 1, true), released)
+    testing.ok(released:find("If-Owner-Fence: 7", 1, true), released)
+    testing.eq(fs.exists(state_file(home)), false)
+    testing.ok(loop_gone(pid))
+    local after = settle(root)
+    testing.eq(heartbeats(root), after)
+end)
+
+testing.test("take of a card a live owner holds names the owner and the lease end", function()
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    dev(root, home, { "board", "take", "11111111-a" })
+    local out, code = dev(root, home, { "board", "move", "11111111-a", support.Column.BLOCKED })
+    testing.eq(out, "moved 11111111 to Blocked\n")
+    testing.eq(code, 0)
+    assert(fs.write(root .. "/hb_status", "409"))
+    assert(fs.write(root .. "/owner_held", ""))
+    out, code = dev(root, home, { "board", "take", "11111111-a" })
+    testing.eq(code, 1, out)
+    testing.ok(out:find("owned by dotfiles/other", 1, true), out)
+    testing.ok(out:find("until 2999-01-01T00:00:00Z", 1, true), out)
+end)
+
+testing.test("move to ready takes an epic like any card", function()
+    -- Seed a planned epic
+    local export = export_with_first_card({
+        description = PLANNED_TEXT,
+        subtasks = SUBTASKS,
+        fields = READY_FIELDS,
+    })
+    local root, home = sandbox({
+        export = export,
+        task = EPIC_TASK:format(3),
+    })
+
+    -- Move the epic to Ready and check the move was sent
+    local out, code = dev(root, home, { "board", "move", "11111111-a", support.Column.READY })
+    testing.eq(code, 0, out)
+    testing.ok(requests(root):find("/move", 1, true), requests(root))
+end)
+
+testing.test(
+    "a queued change that hits the needs:human refusal is dropped with its reason",
+    function()
+        -- Seed a needs:human card and a queued move of it
+        local export = EXPORT:gsub('"labels":%["docs"%]', '"labels":["needs:human"]', 1)
+        local root, home = sandbox({ export = export })
+        local queue = queue_file(home)
+        assert(fs.mkdir(home .. "/state/dev/boards", { parents = true }))
+        assert(
+            fs.write(
+                queue,
+                '[{"sub":"move","args":["11111111-a","review"],"at":"2026-10-30T00:00:00Z"}]\n'
+            )
+        )
+
+        -- List the board and check the queued change was dropped with its reason
+        local out, code = dev(root, home, { "board", "ls" })
+        testing.eq(code, 0, out)
+        testing.ok(
+            out:find("dropped move 11111111-a: 11111111 is labelled needs:human", 1, true),
+            out
+        )
+        testing.eq(fs.exists(queue), false)
+        testing.eq(requests(root):find("/move", 1, true), nil)
+    end
+)
+
+testing.test("a release the server refuses after a move warns and the move succeeds", function()
+    -- Claim the card and make the server refuse the release
+    local root, home = sandbox({ export = PLANNED_DONE_EXPORT })
+    dev(root, home, { "board", "take", "11111111-a" })
+    curl_with(root, "*/owner/release) body=; status=503 ;;")
+
+    -- Move the card to Done
+    local out, code = dev(root, home, { "board", "move", "11111111-a", support.Column.DONE })
+
+    -- Check the move succeeded with a warning and dropped the state
+    testing.eq(code, 0)
+    testing.ok(out:find("moved 11111111 to Done", 1, true), out)
+    testing.ok(out:find("the claim was not released", 1, true), out)
+    testing.eq(fs.exists(state_file(home)), false)
+end)
+
+testing.test("a release refused for a card a person holds is written from its reason", function()
+    -- Claim the card
+    local root, home = sandbox({ export = PLANNED_DONE_EXPORT })
+    dev(root, home, { "board", "take", "11111111-a" })
+
+    -- Report a person as the holder
+    local person = (
+        TASK:gsub(
+            '"labels":%["docs"%]',
+            '"labels":["docs"],"owner":{"holder":{"kind":"human","id":7},'
+                .. '"lease_expires_at":"2999-01-01T00:00:00Z","live":true,"fence":7}',
+            1
+        )
+    )
+    assert(fs.write(root .. "/task.json", person))
+
+    -- Move the card to Done and check the warning gives the reason
+    local out, code = dev(root, home, { "board", "move", "11111111-a", support.Column.DONE })
+    testing.eq(code, 0, out)
+    testing.ok(
+        out:find(
+            "Moved, but the claim was not released. The card is held by member 7. "
+                .. "Only that member can release it in Pomb.",
+            1,
+            true
+        ),
+        out
+    )
+end)
+
+testing.test("move into progress keeps the loop and the state", function()
+    -- Claim the card
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    dev(root, home, { "board", "take", "11111111-a" })
+
+    -- Move the card into progress and check the state was kept
+    dev(root, home, { "board", "move", "11111111-a", support.Column.PROGRESS })
+    testing.eq(fs.exists(state_file(home)), true)
+
+    -- Check the loop keeps renewing
+    local seen = heartbeats(root)
+    testing.ok(wait_until(function()
+        return heartbeats(root) > seen
+    end))
+    dev(root, home, { "board", "release", "11111111-a" })
+end)
+
+testing.test("the loop ends by itself after twice the card's size", function()
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    dev(root, home, { "board", "take", "11111111-a" })
+    testing.ok(wait_until(function()
+        return not fs.exists(state_file(home))
+    end))
+    testing.eq(settle(root), 10)
+end)
+
+testing.test("a renewal the server refuses ends the loop", function()
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    assert(fs.write(root .. "/hb_status", "409"))
+    dev(root, home, { "board", "take", "11111111-a" })
+    testing.ok(wait_until(function()
+        return not fs.exists(state_file(home))
+    end))
+    testing.eq(settle(root), 1)
+end)
+
+testing.test("a renewal that cannot reach the server keeps trying", function()
+    -- Make every renewal fail with a server error
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    assert(fs.write(root .. "/hb_status", "503"))
+
+    -- Claim the card and wait for several renewals
+    dev(root, home, { "board", "take", "11111111-a" })
+    testing.ok(wait_until(function()
+        return heartbeats(root) >= 3
+    end))
+
+    -- Check the loop is still alive
+    testing.eq(fs.exists(state_file(home)), true)
+
+    -- Release the claim
+    dev(root, home, { "board", "release", "11111111-a" })
+end)
+
+testing.test("a second take renews with the stored fence", function()
+    -- Take the same card twice
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    dev(root, home, { "board", "take", "11111111-a" })
+    dev(root, home, { "board", "take", "11111111-a" })
+
+    -- Check the renewal carried the stored fence
+    testing.ok(
+        block_with(requests(root), "/api/tasks/" .. ID_A .. "/owner/renew")
+            and block_with(requests(root), "/api/tasks/" .. ID_A .. "/owner/renew"):find(
+                "If-Owner-Fence: 7",
+                1,
+                true
+            ),
+        requests(root)
+    )
+
+    -- Release the claim
+    dev(root, home, { "board", "release", "11111111-a" })
+end)
+
+testing.test("take and release want exactly one card", function()
+    local root, home = sandbox()
+    for _, sub in ipairs({ "take", "release" }) do
+        local _, code = dev(root, home, { "board", sub })
+        testing.eq(code, 2)
+        _, code = dev(root, home, { "board", sub, "11111111-a", "extra" })
+        testing.eq(code, 2)
+    end
+end)
+
+testing.test("the token never reaches argv, the environment, the state or the output", function()
+    -- Claim the card verbosely and wait for the loop to renew
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    local out = dev(root, home, { "-vv", "board", "take", "11111111-a" })
+    testing.ok(wait_until(function()
+        return heartbeats(root) >= 2
+    end))
+
+    -- Capture the process list, then release the claim verbosely
+    local ps = dev_os.capture({ "ps", "-ax", "-o", "command=" })
+    out = out .. dev(root, home, { "-vv", "board", "release", "11111111-a" })
+
+    -- Check the token shows up nowhere
+    testing.eq(out:find(TOKEN, 1, true), nil)
+    testing.eq(ps:find(TOKEN, 1, true), nil)
+    testing.eq(read(home, "state/dev/board/" .. ID_A):find(TOKEN, 1, true), nil)
+end)
+
+testing.test("a lapsed owner lease counts as unowned in ls", function()
+    -- Seed one card with a live lease and one with a lapsed lease
+    local root, home = sandbox()
+    assert(fs.write(root .. "/export.json", '{"tasks":[' .. support.pomb_export_task({
+        id = ID_A,
+        name = "First",
+        column_id = READY_COLUMN,
+        color_id = false,
+        holder = "dev@box:42",
+        lease_expires_at = LIVE_LEASE,
+    }) .. "," .. support.pomb_export_task({
+        id = ID_B,
+        name = "Second",
+        column_id = READY_COLUMN,
+        position = 2,
+        color_id = false,
+        holder = "dev@old:1",
+        lease_expires_at = "2001-01-01T00:00:00Z",
+    }) .. "]}"))
+
+    -- List the board and check only the live lease names an owner
+    local out = dev(root, home, { "board", "ls" })
+    testing.eq(
+        out,
+        table.concat({
+            "11111111  Ready  unsized  -  dev@box:42  First",
+            "11111111  Ready  unsized  -  -           Second",
+            "",
+        }, "\n")
+    )
+end)
+
+testing.test("next skips live owned cards and takes lapsed ones", function()
+    -- Build a card owned until a given stamp
+    local function owned(until_stamp)
+        return (
+            TASK:gsub(
+                '"labels":%["docs"%]',
+                '"labels":["docs"],"owner":{"holder":{"kind":"agent","name":"dev@box:42"},'
+                    .. '"lease_expires_at":"'
+                    .. until_stamp
+                    .. '","live":true,"fence":3}',
+                1
+            )
+        )
+    end
+
+    -- Check a live owner hides the card
+    local root, home = sandbox({ task = owned("2999-01-01T00:00:00Z") })
+    local out, code = dev(root, home, { "board", "next" })
+    testing.eq(code, 0, out)
+    testing.eq(out, "No ready cards.\n")
+
+    -- Check a lapsed owner offers the card
+    root, home = sandbox({ task = owned("2001-01-01T00:00:00Z") })
+    out, code = dev(root, home, { "board", "next" })
+    testing.eq(code, 0, out)
+    testing.ok(out:find("^11111111  Ready  1 Pomodoro  docs  First"), out)
+end)
