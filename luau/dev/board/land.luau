@@ -292,11 +292,15 @@ end
 ---A kind is met by a review of that kind at the commit, by one at an earlier commit of the
 ---change whose patch is the same (an empty `jj interdiff`, read only when `root` is given), or
 ---by one of that kind on the change at another commit plus a recheck at this commit.
+---
+---A git state that names no change is resolved against the card's records first, as `resolved`
+---does, when `root` is given, and a state already resolved comes back as it was.
 ---@param comments {body: string}[] the card's comments, oldest first
 ---@param state check.State the commit that would land
 ---@param root string? the project root, which lets an identical earlier patch count
 ---@return string[] missing one line per review that is absent
 function M.missing_reviews(comments, state, root)
+    state = M.resolved(comments, state, root)
     local same = same_patch(root, state)
     local reviews = {}
     for _, comment in ipairs(comments) do
@@ -410,11 +414,15 @@ local function slot_key(kind, of)
 end
 
 ---List the reviews at a commit whose latest verdict of their kind is minor or needs-work.
+---
+---A git state that names no change is resolved against the card's records first, as `resolved`
+---does, when `root` is given, and a state already resolved comes back as it was.
 ---@param comments {body: string}[] the card's comments, oldest first
 ---@param state check.State the commit that would land
 ---@param root string? the project root, which lets a review of an identical earlier patch count
 ---@return string[] refused one line per kind, naming the reviewer
 function M.refused_reviews(comments, state, root)
+    state = M.resolved(comments, state, root)
     local same = same_patch(root, state)
     local latest = {}
     for _, comment in ipairs(comments) do

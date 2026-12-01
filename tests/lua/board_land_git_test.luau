@@ -312,8 +312,20 @@ testing.test("git resolves the change of a jj record at an identical patch", fun
         { review_of("code", state.commit), review_of("style", state.commit), comments[1] }
     testing.eq(land.missing_reviews(git_only, land.resolved(git_only, state, root), root), {})
 
-    -- Expect the records of an unresolved state to match nothing and name the commit
-    local missing = land.missing_reviews(comments, state, root)
+    -- Expect an unresolved state to match the resolved one, and a second resolve to agree
+    testing.eq(land.missing_reviews(comments, state, root), {})
+    testing.eq(land.refused_reviews(comments, state, root), {})
+    testing.eq(land.resolved(comments, resolved, root), resolved)
+
+    -- Expect a jj needs-work review at the earlier commit to refuse an unresolved state
+    local needs_body = jj_record("code", first).body:gsub("verdict=clean", "verdict=needs-work")
+    local jj_needs = { body = needs_body }
+    local refusing = { comments[2], jj_needs }
+    testing.eq(#land.refused_reviews(refusing, state, root), 1)
+    testing.eq(#land.refused_reviews(refusing, state), 0)
+
+    -- Expect an unresolved state without a root to match nothing and name the commit
+    local missing = land.missing_reviews(comments, state)
     testing.eq(#missing, 2)
     testing.ok(
         missing[1]:find("review of commit " .. land.short(state.commit), 1, true),
