@@ -1013,6 +1013,7 @@ local function land_problems(backend, card, who)
         problems[#problems + 1] = dev_command.vcs_sentence(message, backend.root)
         return problems
     end
+    state = land.resolved(who.comments, state, backend.root)
     local added = land.added(backend.root, state.commit)
     local tool = vcs.LABEL[vcs.backend(backend.root) or vcs.JJ]
     local standalone_problem = tool .. " could not list the files the commit adds."

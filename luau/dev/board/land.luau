@@ -252,6 +252,41 @@ function M.state(root)
     return state
 end
 
+local function of_change(record: { change: string }, state: check.State): boolean
+    return record.change == state.change
+        or (state.resolved == true and record.change == review.NO_CHANGE)
+end
+
+---Name the change of a commit that a git checkout cannot name, from the card's own records.
+---
+---A git checkout reports no change id, while the records of a card built in a `jj` workspace carry
+---one. The newest review or run record at the commit, or at a commit with the same patch, gives
+---it. Every other state comes back as it was.
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@param root the project root
+---@return the commit with the change the records name, or the state as given
+function M.resolved(comments: { { body: string } }, state: check.State, root: string?): check.State
+    if state.change ~= review.NO_CHANGE or not root then
+        return state
+    end
+    local same = same_patch(root, state)
+    for i = #comments, 1, -1 do
+        local body = comments[i].body
+        local record = review.parse(body) or check.parse(body)
+        if
+            record
+            and record.change ~= review.NO_CHANGE
+            and record.mode ~= check.Mode.EXPECT_FAIL
+            and record.commit
+            and same(record.commit)
+        then
+            return { commit = state.commit, change = record.change, resolved = true }
+        end
+    end
+    return state
+end
+
 ---List what the recorded reviews still lack for a commit.
 ---
 ---A kind is met by a review of that kind at the commit, by one at an earlier commit of the
@@ -266,7 +301,7 @@ function M.missing_reviews(comments, state, root)
     local reviews = {}
     for _, comment in ipairs(comments) do
         local record = review.parse(comment.body)
-        if record and record.change == state.change then
+        if record and of_change(record, state) then
             reviews[#reviews + 1] = record
         end
     end
@@ -291,10 +326,13 @@ function M.missing_reviews(comments, state, root)
         local required = table.find(review.REQUIRED_KINDS, kind) ~= nil
         if not has_here(kind) and (required or has_any(kind)) then
             if not has_any(kind) then
+                local subject = if state.change == review.NO_CHANGE
+                    then "commit " .. M.short(state.commit)
+                    else "change " .. state.change
                 missing[#missing + 1] = string.format(
-                    "No %s review of change %s. Record one with `dev board review --kind %s`.",
+                    "No %s review of %s. Record one with `dev board review --kind %s`.",
                     kind,
-                    state.change,
+                    subject,
                     kind
                 )
             elseif not has_here(review.Kind.RECHECK, kind) then
@@ -345,7 +383,7 @@ function M.missing_test_review(
             )
         if
             is_test
-            and record.change == state.change
+            and of_change(record, state)
             and (same(record.commit) or record.commit == opts.carried)
         then
             return nil
@@ -381,7 +419,7 @@ function M.refused_reviews(comments, state, root)
     local latest = {}
     for _, comment in ipairs(comments) do
         local record = review.parse(comment.body)
-        if record and record.change == state.change and same(record.commit) then
+        if record and of_change(record, state) and same(record.commit) then
             latest[slot_key(record.kind, record.of)] = record
         end
     end
@@ -437,7 +475,7 @@ function M.shared_credentials(comments, state)
     local newest = {}
     for index, comment in ipairs(comments) do
         local record = review.parse(comment.body)
-        if record and record.change == state.change then
+        if record and of_change(record, state) then
             newest[slot_key(record.kind, record.of)] = index
         end
     end
@@ -447,7 +485,7 @@ function M.shared_credentials(comments, state)
         local claimant = record and comment.who and claimed[comment.who]
         if
             claimant
-            and record.change == state.change
+            and of_change(record, state)
             and newest[slot_key(record.kind, record.of)] == index
         then
             shared[#shared + 1] = { kind = record.kind, by = record.by, claimant = claimant }
@@ -1159,12 +1197,12 @@ local function checked_commits(root, comments, state, rows)
         if
             record
             and record.mode == check.Mode.RUN
-            and record.change == state.change
+            and of_change(record, state)
             and record.commit ~= state.commit
             and not seen[record.commit]
         then
             seen[record.commit] = true
-            local at = { commit = record.commit, change = state.change }
+            local at = { commit = record.commit, change = state.change, resolved = state.resolved }
             local problem = uncarried_problem({
                 root = root,
                 comments = comments,
@@ -1687,12 +1725,12 @@ local function tree_carry(opts)
         if
             record
             and record.mode == check.Mode.RUN
-            and record.change == state.change
+            and of_change(record, state)
             and record.commit ~= state.commit
             and not seen[record.commit]
         then
             seen[record.commit] = true
-            local at = { commit = record.commit, change = state.change }
+            local at = { commit = record.commit, change = state.change, resolved = state.resolved }
             if not M.checks_problem(comments, at, rows) then
                 local same = same_tree(root, record.commit, state)
                 if same == nil then

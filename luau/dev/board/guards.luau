@@ -424,6 +424,7 @@ local function proof_refusal(backend, card, column, opts)
     local state, why = read(root)
     if state then
         local comments = backend:comments(card.id) or {}
+        state = land.resolved(comments, state, root)
         for _, line in ipairs(land.missing_reviews(comments, state, root)) do
             problems[#problems + 1] = line
         end

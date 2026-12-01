@@ -1668,6 +1668,26 @@ testing.test("land refuses a board with no project root", function()
     testing.eq(backend.notes, {})
 end)
 
+local CARRY_SCRIPT = table.concat({
+    'local dev_command = require("@dev/command")',
+    "return dev_command({",
+    '    summary = "A test command",',
+    '    args = { { name = "card", required = true } },',
+    "    run = function(_, args, ctx)",
+    "        ctx = { root = ctx.root, args = { args.card } }",
+    'local board = require("@dev/board")',
+    'local scm = require("@dev/scm")',
+    "",
+    "local found = assert(board.find(scm.workspace(ctx.root)))",
+    "local card = assert(found:find_card(ctx.args[1]))",
+    "local ok, why = card:carry_proof()",
+    'print("carry: " .. tostring(ok) .. " " .. tostring(why))',
+    "        return 0",
+    "    end,",
+    "})",
+    "",
+}, "\n")
+
 if has_jj then
     local function jj(root, ...)
         local argv = { "jj", "--no-pager", "--color", "never", "-R", root, ... }
@@ -3616,26 +3636,6 @@ if has_jj then
         testing.eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
         testing.eq(turn_holder(project.home), nil)
     end)
-
-    local CARRY_SCRIPT = table.concat({
-        'local dev_command = require("@dev/command")',
-        "return dev_command({",
-        '    summary = "A test command",',
-        '    args = { { name = "card", required = true } },',
-        "    run = function(_, args, ctx)",
-        "        ctx = { root = ctx.root, args = { args.card } }",
-        'local board = require("@dev/board")',
-        'local scm = require("@dev/scm")',
-        "",
-        "local found = assert(board.find(scm.workspace(ctx.root)))",
-        "local card = assert(found:find_card(ctx.args[1]))",
-        "local ok, why = card:carry_proof()",
-        'print("carry: " .. tostring(ok) .. " " .. tostring(why))',
-        "        return 0",
-        "    end,",
-        "})",
-        "",
-    }, "\n")
 
     local function carry_project()
         local project = jj_project()
@@ -7457,4 +7457,83 @@ testing.test("land.template.drift matches the path before a sync line's suffix",
     -- Check the advice names both paths without the suffix
     testing.ok(advice:find(".dev/README.md, [workspace.lints]", 1, true), advice)
     testing.eq(advice:find("above", 1, true), nil, advice)
+end)
+
+local function as_jj_records(project)
+    local doc = board_doc(project.home)
+    for _, card in ipairs(doc.cards) do
+        for _, comment in ipairs(card.comments or {}) do
+            comment.body = comment.body:gsub("^(dev%-%a+: [^\n]*) change=%-", "%1 change=jjchange")
+        end
+    end
+    assert(fs.write(support.board_file(project.home, "mine"), json.encode(doc)), "write failed")
+end
+
+testing.test(
+    "land.git.lands a card whose records name a jj change at an identical patch",
+    function()
+        -- Approve a card, rewrite its records as a jj workspace wrote them and move trunk
+        local project = git_project()
+        local id = project.id
+        git_approve(project)
+        as_jj_records(project)
+        git_trunk_moves(project, "other.txt", "other\n")
+
+        -- Land it and see it done
+        local out, code = git_dev(project, { "board", "land", id })
+        testing.eq(code, 0, out)
+        testing.eq(git_remote_master(project), git_rev(project.root, "HEAD"))
+        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+    end
+)
+
+testing.test(
+    "land.git.refuses jj records of a commit whose patch differs, naming the commit",
+    function()
+        -- Approve a card, rewrite its records as a jj workspace wrote them and change the patch
+        local project = git_project()
+        local id = project.id
+        git_approve(project)
+        as_jj_records(project)
+        assert(fs.write(project.root .. "/work.txt", "two\n"), "write failed")
+        support.git(project.root, "commit", "-q", "-a", "--amend", "--no-edit")
+
+        -- Land it and see the refusal name the commit
+        local out, code = git_dev(project, { "board", "land", id })
+        testing.eq(code, 1, out)
+        local commit = git_rev(project.root, "HEAD"):sub(1, 12)
+        testing.ok(out:find("No code review of commit " .. commit, 1, true), out)
+        testing.eq(out:find("change -", 1, true), nil, out)
+        testing.ok(column_of(project.home, id) ~= board.DEFAULT_NAMES.done)
+    end
+)
+
+testing.test("carry_proof.git carries jj records into a rebased commit", function()
+    -- Approve a card in a project with a carry command, rewrite its records and rebase it
+    local project = git_project()
+    local id = project.id
+    assert(fs.mkdir(project.root .. "/.dev/commands", { parents = true }))
+    assert(fs.write(project.root .. "/.dev/commands/carry.luau", CARRY_SCRIPT), "write failed")
+    assert(fs.write(project.root .. "/.git/info/exclude", ".dev/commands/carry.luau\n"))
+    git_approve(project)
+    as_jj_records(project)
+    git_trunk_moves(project, "other.txt", "other\n")
+    support.git(project.root, "fetch", "-q", "origin")
+    support.git(project.root, "rebase", "-q", "origin/master")
+    local before = #comments(project.home, id)
+
+    -- Carry the records and see them written at the new commit
+    local out = git_dev(project, { "carry", id })
+    testing.ok(out:find("carry: true", 1, true), out)
+    local records = 0
+    for index = before + 1, #comments(project.home, id) do
+        local body = comments(project.home, id)[index].body
+        if
+            body:find(git_rev(project.root, "HEAD"), 1, true)
+            and body:find("change=jjchange", 1, true)
+        then
+            records = records + 1
+        end
+    end
+    testing.eq(records, 3)
 end)

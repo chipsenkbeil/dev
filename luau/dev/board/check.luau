@@ -158,6 +158,8 @@ export type State = {
     change: string,
     ---the trunk proof an expect-fail run relied on, which `record` writes
     proof: string?,
+    ---true when `land.resolved` read the change from the card's records, so git records match too
+    resolved: boolean?,
 }
 
 export type Row = {

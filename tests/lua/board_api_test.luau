@@ -290,7 +290,7 @@ testing.test("a card found by the board api names why it cannot land and lands n
 
     -- Check the problems are named and nothing landed or moved
     testing.eq(code, 0, out)
-    testing.ok(out:find("problem: No code review of change", 1, true), out)
+    testing.ok(out:find("problem: No code review of commit", 1, true), out)
     testing.ok(out:find("The card has no checks rows.", 1, true), out)
     testing.eq(dev_os.capture({ "git", "-C", bare, "rev-parse", "master" }), trunk)
     testing.eq(column_of(home, id), support.COLUMN_NAME.VERIFY)

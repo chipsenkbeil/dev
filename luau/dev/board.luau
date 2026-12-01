@@ -2422,6 +2422,7 @@ function CardHandle:carry_proof()
     if not comments then
         return nil, text.sentence(message)
     end
+    state = land.resolved(comments, state, root)
     local rows = self.card.checks or {}
     local carried, carry_why, check_only = land.carry({
         root = root,

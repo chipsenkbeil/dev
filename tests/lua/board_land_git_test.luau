@@ -255,6 +255,90 @@ testing.test(
     end
 )
 
+local function jj_record(kind, commit, extra)
+    return {
+        body = "dev-review: kind="
+            .. kind
+            .. " by=r commit="
+            .. commit
+            .. " change=jjid"
+            .. (extra or "")
+            .. " verdict=clean",
+    }
+end
+
+testing.test("git resolves the change of a jj record at an identical patch", function()
+    -- Commit an edit on a work branch and replay it over moved trunk
+    local lines = table.concat({ "one", "two", "three", "four", "five", "six", "seven", "" }, "\n")
+    local root = repo({ ["f.txt"] = lines })
+    git(root, "checkout", "-q", "-b", "work")
+    write(root, "f.txt", (lines:gsub("four\n", "FOUR\n")))
+    git(root, "commit", "-q", "-a", "-m", "feat: f")
+    local first = head(root)
+    git(root, "checkout", "-q", "main")
+    write(root, "g.txt", "g\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "trunk moves")
+    git(root, "checkout", "-q", "-b", "moved")
+    git(root, "cherry-pick", first)
+    local state = { commit = head(root), change = "-" }
+
+    -- Expect the change of a review at the earlier commit, and every kind met by a recheck
+    local comments = {
+        jj_record("code", first),
+        jj_record("style", first),
+        jj_record("recheck", first, " of=code"),
+        jj_record("recheck", first, " of=style"),
+    }
+    local resolved = land.resolved(comments, state, root)
+    testing.eq(resolved, { commit = state.commit, change = "jjid", resolved = true })
+    testing.eq(land.missing_reviews(comments, resolved, root), {})
+
+    -- Expect a jj test review at the earlier commit to meet the test review rule
+    local opts = { root = root, touched = { "tests/a_test.lua" } }
+    local with_test = { jj_record("test", first) }
+    testing.eq(land.missing_test_review(with_test, resolved, opts), nil)
+    testing.ok(land.missing_test_review(with_test, state, opts) ~= nil, "unresolved state met it")
+
+    -- Expect a newer git review that asks for work to refuse, and git reviews to meet a jj review
+    local mixed = {
+        comments[1],
+        comments[2],
+        { body = review_of("code", state.commit).body .. " verdict=needs-work" },
+    }
+    testing.eq(#land.refused_reviews(mixed, land.resolved(mixed, state, root), root), 1)
+    local git_only =
+        { review_of("code", state.commit), review_of("style", state.commit), comments[1] }
+    testing.eq(land.missing_reviews(git_only, land.resolved(git_only, state, root), root), {})
+
+    -- Expect the records of an unresolved state to match nothing and name the commit
+    local missing = land.missing_reviews(comments, state, root)
+    testing.eq(#missing, 2)
+    testing.ok(
+        missing[1]:find("review of commit " .. land.short(state.commit), 1, true),
+        missing[1]
+    )
+
+    -- Expect a review at a commit whose patch differs to resolve nothing and stay refused
+    write(root, "f.txt", "changed\n")
+    git(root, "commit", "-q", "-a", "--amend", "-m", "feat: f again")
+    local changed = { commit = head(root), change = "-" }
+    testing.eq(land.resolved(comments, changed, root), changed)
+    testing.eq(#land.missing_reviews(comments, land.resolved(comments, changed, root), root), 2)
+
+    -- Expect an expect-fail check record and a jj state to resolve nothing
+    local expect_fail = {
+        body = check.record(
+            { commit = first, change = "other" },
+            { { result = check.Result.PASS, run_id = "-", run = "dev lint" } },
+            true
+        ),
+    }
+    testing.eq(land.resolved({ expect_fail }, state, root), state)
+    local jj_state = { commit = state.commit, change = "mine" }
+    testing.eq(land.resolved(comments, jj_state, root), jj_state)
+end)
+
 testing.test("git reviews do not carry across an edit moved to repeated text", function()
     -- Commit a file whose text repeats
     local half = table.concat({ "1", "2", "3", "4", "5", "6", "7", "" }, "\n")
