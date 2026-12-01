@@ -30,11 +30,13 @@ local function execute(opts, args, ctx)
     local root = ctx.root
     local stdout = dev_os.stdout
     local passed, failed, skipped = 0, 0, 0
+    local failed_names = {}
 
     local function record_result(name, code, why)
         if why then
             dev_command.say(`FAIL {name} ({why})`)
             failed += 1
+            failed_names[#failed_names + 1] = name
         elseif code == 0 then
             dev_command.say("PASS " .. name)
             passed = passed + 1
@@ -44,6 +46,7 @@ local function execute(opts, args, ctx)
         else
             dev_command.say("FAIL " .. name)
             failed = failed + 1
+            failed_names[#failed_names + 1] = name
         end
     end
 
@@ -257,6 +260,15 @@ local function execute(opts, args, ctx)
             "The real-root cases of tests/dev/root_test.sh and tests/dev/tools_test.sh "
                 .. "were skipped. Run `dev --remote test` for them."
         )
+    end
+    if failed > 0 then
+        local words = {}
+        for _, name in ipairs(failed_names) do
+            words[#words + 1] = name:find(" ", 1, true) and `'{name}'` or name
+        end
+        dev_command.say("\nRerun only the failed suites with `dev --remote test -- PATHS`:")
+        dev_command.say(table.concat(words, " "))
+        stdout:flush()
     end
     return failed == 0 and 0 or 1
 end

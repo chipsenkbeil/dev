@@ -34,6 +34,16 @@ assert_line() {
     esac
 }
 
+assert_not_contains() {
+    case "$2" in
+    *"$3"*)
+        printf 'FAIL - %s\n       unexpected: %q\n' "$1" "$3"
+        fails=$((fails + 1))
+        ;;
+    *) printf 'ok   - %s\n' "$1" ;;
+    esac
+}
+
 mkdir -p "$TMP/.dev/lib/devrepo" "$TMP/.dev/commands" "$TMP/tests/a"
 cp "$REPO/.dev/commands/test.luau" "$TMP/.dev/commands/test.luau"
 cp "$REPO/.dev/lib/devrepo/checks.luau" "$REPO/.dev/lib/devrepo/supervise.luau" "$TMP/.dev/lib/devrepo/"
@@ -57,12 +67,22 @@ assert_line "a script that kills itself is FAIL" "$out" "FAIL tests/a/killed_tes
 assert_line "a bats file whose only case skips is SKIP" "$out" "SKIP tests/a/skips.bats (every case skipped)"
 assert_line "a bats file with a passing case is PASS" "$out" "PASS tests/a/runs.bats"
 assert_line "the summary counts every suite" "$out" "2 passed, 3 failed, 2 skipped"
+assert_line "a failed run names how to rerun the failed suites" "$out" "Rerun only the failed suites with \`dev --remote test -- PATHS\`:"
+assert_line "the failed block lists every failed suite on one line" "$out" "tests/a/fail_test.sh tests/a/four_test.sh tests/a/killed_test.sh"
+assert_eq "the failed block is the end of the output" "${out##*$'\n'}" "tests/a/fail_test.sh tests/a/four_test.sh tests/a/killed_test.sh"
 
 rm "$TMP/tests/a/fail_test.sh" "$TMP/tests/a/four_test.sh" "$TMP/tests/a/killed_test.sh"
 out="$(cd "$TMP" && "$DEV" test 2>&1)"
 rc=$?
 assert_eq "no failing suite makes dev test exit 0" "$rc" "0"
 assert_line "the summary has no failure" "$out" "2 passed, 0 failed, 2 skipped"
+assert_not_contains "a run with no failure prints no failed block" "$out" "Rerun only"
+
+mkdir -p "$TMP/tests/sp"
+printf 'exit 1\n' >"$TMP/tests/sp/sp ace_test.sh"
+out="$(cd "$TMP" && "$DEV" test tests/sp 2>&1)"
+assert_eq "a failed suite path with a space is quoted in the failed block" "${out##*$'\n'}" "'tests/sp/sp ace_test.sh'"
+rm -r "$TMP/tests/sp"
 
 out="$(cd "$TMP" && "$DEV" test tests/a/pass_test.sh 2>&1)"
 rc=$?
@@ -119,6 +139,7 @@ assert_line "a suite past its limit shows what it printed" "$out" "started"
 assert_line "a suite with a longer directive outlives the default" "$out" "PASS tests/slow/long_test.sh"
 assert_line "the other suites still finish" "$out" "PASS tests/slow/quick_test.sh"
 assert_line "the summary counts the timed out suite as failed" "$out" "2 passed, 1 failed, 0 skipped"
+assert_line "the failed block lists the timed out suite" "$out" "tests/slow/hang_test.sh"
 child="$(cat "$TMP/tests/slow/child.pid" 2>/dev/null)"
 case "$child" in
 '' | *[!0-9]*) assert_eq "the hanging suite recorded its child pid" "$child" "a pid" ;;
