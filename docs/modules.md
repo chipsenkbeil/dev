@@ -504,6 +504,11 @@ card's bookmark.
   `unheaded`, `periods`, `fix_periods`, `fix_comment_periods`, `with_files`,
   `analyze_findings`, `split_lua` and `dev_alias` are the helpers. A repo
   requires it in place of a copy under `.dev/lib` (`dev help porting`).
+  `project_module(root, command)` returns the function that
+  `.dev/project/COMMAND.luau` returns, nil when the file is absent, and fails
+  naming the file when it returns anything else. `LintProject`, `FmtProject`
+  and `TestProject` type those functions, and `LintCtx`, `FmtCtx` and `TestCtx`
+  type their ctx, so a `--!strict` project module can name them.
 - `@dev/version`: `current` reads `dev.runtime.version`, and
   `compare` orders two `MAJOR.MINOR.PATCH` strings. `dev.cli` refuses a
   project whose `[dev] min_version` is newer (`dev help flags`).
@@ -621,8 +626,8 @@ fails when a listed module or function goes away.
   `usage_error`.
 - `@dev/json`: `decode`, `encode`.
 - `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `dev_alias`,
-  `fix_comment_periods`, `fix_periods`, `new`, `periods`, `runs`, `spacing`,
-  `split_lua`, `unheaded`, `width`, `with_files`.
+  `fix_comment_periods`, `fix_periods`, `new`, `periods`, `project_module`,
+  `runs`, `spacing`, `split_lua`, `unheaded`, `width`, `with_files`.
 - `@dev/os`: `capture`, `capture_input`, `capture_timed`, `command`, `exec`,
   `getenv`, `getpid`, `getuid`, `isatty`, `name`, `nap`, `on_exit`, `quote`,
   `run`, `which`.

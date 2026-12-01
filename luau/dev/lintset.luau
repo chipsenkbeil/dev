@@ -3,6 +3,7 @@ local dev_command = require("@dev/command")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
+local runtime = require("@dev/runtime")
 local standalone = require("@dev/standalone")
 
 type LintFields = {
@@ -61,6 +62,22 @@ export type Ctx = {
     ---0 to 4, after the `-v` flags
     verbose: number,
 }
+
+export type LintCtx = Ctx
+
+export type FmtCtx = Ctx
+
+export type TestCtx = Ctx
+
+---Name the function `.dev/project/lint.luau` returns.
+export type LintProject = (lint: Lint, ctx: LintCtx) -> ()
+
+---Name the function `.dev/project/fmt.luau` returns, whose number is the exit code.
+export type FmtProject = (ctx: FmtCtx) -> number?
+
+---Name the function `.dev/project/test.luau` returns, which gets the words after `--` and gives
+---the exit code.
+export type TestProject = (ctx: TestCtx, args: { string }) -> number?
 
 local M = {}
 local COMMENT_COLUMNS = 100
@@ -588,6 +605,25 @@ function M.new(ctx: Ctx): Lint
         skip_hidden = false,
         failed = {},
     }, LintImpl) :: any
+end
+
+---Load the function a project's own file for a command returns.
+---@param root the project root
+---@param command the command name, which names `.dev/project/COMMAND.luau`
+---@return the function, nil when the file is absent
+function M.project_module(root: string, command: string): any
+    local file = fs.join(root, `.dev/project/{command}.luau`)
+    if not fs.is_file(file) then
+        return nil
+    end
+    local value = runtime.dofile(file)
+    if type(value) ~= "function" then
+        error(
+            `The file .dev/project/{command}.luau must return a function, not a {type(value)}.`,
+            0
+        )
+    end
+    return value
 end
 
 ---Rewrite a file with its `//` one-liner periods dropped.

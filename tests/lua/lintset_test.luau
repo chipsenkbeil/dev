@@ -988,6 +988,92 @@ testing.test("analyze_findings resolves a relative finding path against the root
     })
 end)
 
+testing.test("project_module returns the function a project file returns", function()
+    -- Write a project file that returns a function
+    local root = support.tempdir()
+    assert(fs.mkdir(`{root}/.dev/project`, { parents = true }))
+    assert(
+        fs.write(
+            `{root}/.dev/project/fmt.luau`,
+            table.concat({ "return function(ctx) return 7 end", "" }, "\n")
+        )
+    )
+
+    -- Load it and call it
+    local run = lintset.project_module(root, "fmt")
+    testing.eq(type(run), "function")
+    testing.eq(run({ root = root, verbose = 0 }), 7)
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("project_module returns nil when the project file is absent", function()
+    local root = support.tempdir()
+    testing.eq(lintset.project_module(root, "lint"), nil)
+    assert(fs.mkdir(`{root}/.dev/project`, { parents = true }))
+    testing.eq(lintset.project_module(root, "lint"), nil)
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("project_module fails naming the file when it returns a non-function", function()
+    -- Write project files that return a table and nothing
+    local root = support.tempdir()
+    assert(fs.mkdir(`{root}/.dev/project`, { parents = true }))
+    assert(fs.write(`{root}/.dev/project/test.luau`, table.concat({ "return {}", "" }, "\n")))
+    assert(fs.write(`{root}/.dev/project/lint.luau`, table.concat({ "local x = 1", "" }, "\n")))
+
+    -- Expect the message to name each file and the type it returned
+    testing.raises(function()
+        lintset.project_module(root, "test")
+    end, "^The file %.dev/project/test%.luau must return a function, not a table%.$")
+    testing.raises(function()
+        lintset.project_module(root, "lint")
+    end, "^The file %.dev/project/lint%.luau must return a function, not a nil%.$")
+    fs.remove(root, { recursive = true })
+end)
+
+testing.test("a strict project module names its ctx type from @dev/lintset", function()
+    -- Skip when luau-analyze is not installed
+    if not dev_os.which("luau-analyze") then
+        print("skip - luau-analyze is not installed")
+        return
+    end
+
+    -- Write the dev declarations into a temp project
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }'))
+    assert(require("@dev/luautypes").write(`{root}/.dev/types`))
+
+    -- Write a strict module per command that types its ctx, and a loader that takes each
+    local consumer = table.concat({
+        "--!strict",
+        'local lintset = require("@dev/lintset")',
+        "local lint_run: lintset.LintProject = function(lint: lintset.Lint, ctx: lintset.LintCtx)",
+        '    lint:fail("x", ctx.root)',
+        "end",
+        "local fmt_run: lintset.FmtProject = function(ctx: lintset.FmtCtx)",
+        "    return ctx.verbose",
+        "end",
+        "local test_run: lintset.TestProject = function(ctx: lintset.TestCtx, args: { string })",
+        "    return #args + #ctx.root",
+        "end",
+        'local loaded_lint: lintset.LintProject? = lintset.project_module(".", "lint")',
+        'local loaded_fmt: lintset.FmtProject? = lintset.project_module(".", "fmt")',
+        'local loaded_test: lintset.TestProject? = lintset.project_module(".", "test")',
+        "return { lint_run, fmt_run, test_run, loaded_lint, loaded_fmt, loaded_test }",
+        "",
+    }, "\n")
+    assert(fs.write(`{root}/consumer.luau`, consumer))
+
+    -- Analyze it and expect no finding
+    local out, code = dev_os.capture(
+        { "luau-analyze", "consumer.luau" },
+        { cwd = root, stderr = "stdout" }
+    )
+    local findings = lintset.analyze_findings(out, root, "./.dev/types")
+    testing.eq({ code, findings }, { 0, {} })
+    fs.remove(root, { recursive = true })
+end)
+
 testing.test("a strict consumer calls every Lint method through the dev declarations", function()
     -- Skip when luau-analyze is not installed
     if not dev_os.which("luau-analyze") then
