@@ -907,15 +907,25 @@ function Backend:lanes()
     return names
 end
 
-local function holder(task)
-    local owner = task.owner
-    if type(owner) ~= "table" or type(owner.holder) ~= "table" then
+local function actor_name(who)
+    if type(who) ~= "table" then
         return nil
     end
-    local who = owner.holder
     local name = who.kind == board.ACTOR.AGENT and who.name
         or who.kind == board.ACTOR.HUMAN and "member " .. tostring(who.id)
-    if type(name) ~= "string" or owner.live == false then
+    if type(name) ~= "string" then
+        return nil
+    end
+    return name
+end
+
+local function holder(task)
+    local owner = task.owner
+    if type(owner) ~= "table" then
+        return nil
+    end
+    local name = actor_name(owner.holder)
+    if name == nil or owner.live == false then
         return nil
     end
     local expires = present(owner.lease_expires_at)
@@ -1606,9 +1616,9 @@ function Backend:seats(id)
         if type(seat) == "table" then
             seats[#seats + 1] = {
                 name = json.present(seat.name),
-                holder = json.present(seat.holder),
+                holder = actor_name(seat.holder),
                 role = json.present(seat.role),
-                verdict = json.present(seat.verdict),
+                verdict = type(seat.verdict) == "string" and seat.verdict or nil,
                 revision = json.present(seat.revision),
             }
         end

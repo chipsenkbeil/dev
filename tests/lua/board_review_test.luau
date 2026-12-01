@@ -1373,7 +1373,7 @@ testing.test("seats returns the verdict and revision of each seat", function()
     assert(
         fs.write(
             root .. "/task.seats.json",
-            '[{"name":"code","role":"reviewer","holder":"r","idle":false,'
+            '[{"name":"code","role":"reviewer","holder":{"kind":"agent","name":"r"},"idle":false,'
                 .. '"verdict":"approved","revision":"abc123"},'
                 .. '{"name":"style","role":"reviewer","holder":null,"idle":true,'
                 .. '"verdict":null,"revision":null}]'
@@ -1414,8 +1414,39 @@ testing.test("seats returns the reason when the read fails", function()
     end)
 end)
 
-local HELD_CODE_SEAT = '[{"name":"code","role":"reviewer","holder":"r","idle":false,'
+local HELD_CODE_SEAT = '[{"name":"code","role":"reviewer",'
+    .. '"holder":{"kind":"agent","name":"r"},"idle":false,'
     .. '"verdict":"changes_needed","revision":"abc123"}]'
+local HELD_BY_MEMBER_SEAT = '[{"name":"code","role":"reviewer",'
+    .. '"holder":{"kind":"human","id":"u-7"},"idle":false,'
+    .. '"verdict":"approved","revision":"abc123"}]'
+
+testing.test("seats names a member holder", function()
+    local root = seats_root()
+    assert(fs.write(root .. "/task.seats.json", HELD_BY_MEMBER_SEAT))
+
+    on_seats(root, function(backend)
+        local seats = assert(backend:seats(SEATS_ID))
+        testing.eq(seats[1].holder, "member u-7")
+    end)
+end)
+
+testing.test("seats drops a holder that is not an actor and a verdict that is not text", function()
+    local root = seats_root()
+    assert(
+        fs.write(
+            root .. "/task.seats.json",
+            '[{"name":"code","role":"reviewer","holder":"r","idle":false,'
+                .. '"verdict":7,"revision":"abc123"}]'
+        )
+    )
+
+    on_seats(root, function(backend)
+        local seats = assert(backend:seats(SEATS_ID))
+        testing.eq(seats[1].holder, nil)
+        testing.eq(seats[1].verdict, nil)
+    end)
+end)
 
 local function calls_of(root)
     local lines = {}
@@ -1613,6 +1644,24 @@ testing.test("seat reset says who held the seat and that it is open again", func
     testing.ok(
         out:find(
             "Reset seat code on card 11111111. It was held by r with verdict changes_needed, "
+                .. "and is open again.",
+            1,
+            true
+        ),
+        out
+    )
+end)
+
+testing.test("seat reset names a member who held the seat", function()
+    local root = seats_root()
+    assert(fs.write(root .. "/task.seats.json", HELD_BY_MEMBER_SEAT))
+
+    local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
+
+    testing.eq(code, 0, out)
+    testing.ok(
+        out:find(
+            "Reset seat code on card 11111111. It was held by member u-7 with verdict approved, "
                 .. "and is open again.",
             1,
             true
