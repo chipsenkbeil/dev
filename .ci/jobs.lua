@@ -225,7 +225,7 @@ fi
             run = function()
                 prepare()
                 ci.sh(CARGO .. "cargo build --locked --bins --examples", { name = "build" })
-                local command = "NEXTEST_NO_TESTS=pass ./target/debug/dev test"
+                local command = "./target/debug/dev test"
                 for _, word in ipairs(ci.args) do
                     command = command .. " " .. shell_quote(word)
                 end

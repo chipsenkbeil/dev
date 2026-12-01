@@ -11,8 +11,10 @@ type Ctx = {
 
 local LONG = [[
 nextest skips doctests, so they get their own step. Arguments go to nextest (`dev test -- -j 1
-module`), and doctests run only when there are none. nextest runs with `INSTA_UPDATE=new`, so a
-failed run prints the path and text of each pending `.snap.new` file.]]
+module`), and doctests run only when there are none. A filtered run in a project with a
+`.dev/project/test.luau` passes `--no-tests=pass`, so words that match only project suites do not
+fail nextest. An unfiltered run still fails when nextest finds no tests. nextest runs with
+`INSTA_UPDATE=new`, so a failed run prints the path and text of each pending `.snap.new` file.]]
 
 local function find_pending_snapshots(root: string): { string }
     local found = dev_os.capture({
@@ -57,7 +59,11 @@ return dev_command({
     run = function(_: unknown, args: { nextest: { string }? }, ctx: Ctx): number
         local root = ctx.root
         local words = args.nextest or {}
+        local extra = fs.join(root, ".dev/project/test.luau")
         local argv = { "cargo", "nextest", "run", "--all-features" }
+        if #words > 0 and fs.is_file(extra) then
+            argv[#argv + 1] = "--no-tests=pass"
+        end
         for _, word in ipairs(words) do
             argv[#argv + 1] = word
         end
@@ -76,7 +82,6 @@ return dev_command({
             end
         end
 
-        local extra = fs.join(root, ".dev/project/test.luau")
         if fs.is_file(extra) then
             local run_project: (ctx: Ctx, args: { string }) -> number? = runtime.dofile(extra)
             code = run_project(ctx, words) or 0

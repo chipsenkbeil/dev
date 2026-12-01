@@ -557,7 +557,7 @@ pub struct Parser {
 ### S-R17. Glob-import only preludes, macro packs, the domain module and a test module's parent
 
 Every other import names its items. A `#[cfg(test)]` module may glob-import its
-parent with `use super::*`, as `testing` T-R1 shows.
+parent with `use super::*` (`testing` T-R1).
 
 Review (`clippy::wildcard_imports` stays off)
 
@@ -691,7 +691,7 @@ pub const MAX_FRAME_SIZE: usize = 16 * 1024;
 
 ### S-R24. Declare a type's own value as an associated const
 
-A value that describes one type goes in that type's `impl`, as std moved
+A value that describes one type goes in that type's `impl`, like std's move of
 `u32::MAX` onto `u32`.
 
 Review
