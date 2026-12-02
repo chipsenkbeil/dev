@@ -3071,7 +3071,7 @@ function commands.ask(backend, opts, args)
     if held then
         claims.stop(card.id)
         local released, why, why_reason, why_detail = backend:release(card.id, held.fence)
-        if not released then
+        if not released and why_reason ~= board.ReleaseReason.NOT_HELD then
             dev_command.note(
                 "Asked, but the claim was not released. "
                     .. board.release_refusal(why_reason, why, why_detail, held.fence)

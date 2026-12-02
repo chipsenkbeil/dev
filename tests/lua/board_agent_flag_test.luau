@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local claims = require("@dev/board/claims")
+local dev_command = require("@dev/command")
 local support = require("./support")
 local board_support = require("./board_support")
 local ASK_TASTE = board_support.ASK_TASTE
@@ -627,6 +628,70 @@ testing.test("ask --to keeps the claim and releases nothing", function()
         testing.eq(claims.read(ID_A).fence, 7)
         claims.stop(ID_A)
     end)
+end)
+
+local function owner_question_with_claim(release)
+    local cards = sample()
+    cards[1].outcomes = { { id = "o1", name = "a " .. board.JUDGEMENT, done = false } }
+    local backend = fake(cards)
+    backend.released = {}
+    function backend:release(id, fence)
+        self.released[#self.released + 1] = { id, fence }
+        return release()
+    end
+    local notes = {}
+    local original = dev_command.note
+    dev_command.note = function(text)
+        notes[#notes + 1] = text
+    end
+    local result
+    local state = support.tempdir()
+    support.with_env("XDG_STATE_HOME", state, function()
+        assert(claims.write({ card = ID_A, fence = 7 }))
+        result = ask_to(backend, false)
+        testing.eq(claims.read(ID_A), nil)
+    end)
+    dev_command.note = original
+    return backend, result, notes
+end
+
+testing.test("ask on an owner question releases the claim under its fence", function()
+    -- Hold a claim that the backend still shows as held
+    local backend, result, notes = owner_question_with_claim(function()
+        return true
+    end)
+
+    -- Expect one release under the fence and no note
+    testing.eq(backend.released, { { ID_A, 7 } })
+    testing.eq(result.output, "asked 11111111")
+    testing.eq(notes, {})
+end)
+
+testing.test("ask on an owner question prints no refusal for a claim already released", function()
+    -- Hold a claim that the backend reports as no longer held
+    local backend, result, notes = owner_question_with_claim(function()
+        return nil, nil, board.ReleaseReason.NOT_HELD, ID_A
+    end)
+
+    -- Expect the release attempted, the question to succeed and no note
+    testing.eq(backend.released, { { ID_A, 7 } })
+    testing.eq(result.output, "asked 11111111")
+    testing.eq(notes, {})
+end)
+
+testing.test("ask on an owner question still warns when a release is refused", function()
+    -- Hold a claim that a member holds in the backend
+    local backend, result, notes = owner_question_with_claim(function()
+        return nil, nil, board.ReleaseReason.HELD_BY_MEMBER, "member 7"
+    end)
+
+    -- Expect the release attempted, the question to succeed and the refusal worded
+    testing.eq(backend.released, { { ID_A, 7 } })
+    testing.eq(result.output, "asked 11111111")
+    testing.eq(notes, {
+        "Asked, but the claim was not released. "
+            .. "The card is held by member 7. Only that member can release it in Pomb.",
+    })
 end)
 
 testing.test("ask --to owner or blank sends no addressee", function()

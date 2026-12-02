@@ -922,6 +922,12 @@ stops its keep-alive loop, when this machine holds the claim. The card waits in
 Blocked with no lease held by the asking agent, so your answer does not depend
 on that agent's loop.
 
+Pomb releases the claim and drops `needs:lead` and `needs:planner` in the same
+write that adds `needs:human`, so `ask` finds nothing left to release and says
+nothing. A Pomb that still holds the claim after the question gets the release
+from `ask`, and a local board always does. A question asked with `--to` keeps
+the claim and the labels.
+
 `dev board answer CARD --choice N [--quote TEXT]` records an answer through
 Pomb's answer API. It needs an open question on the card and does not look at
 `needs:human`, so a card whose label was removed after a relayed answer still

@@ -505,6 +505,65 @@ testing.test("ask keeps the owner lease when Pomb refuses the question", functio
     dev(root, home, { "board", "release", "11111111-a" })
 end)
 
+local ROLE = "reviewer"
+
+local OWNER_QUESTION = with_taste({
+    "board",
+    "ask",
+    "11111111-a",
+    "--question",
+    "Which way?",
+    "--choice",
+    support.COLUMN_NAME.READY .. "=Ship it",
+    "--choice",
+    support.COLUMN_NAME.ICEBOX .. "=Park it",
+    "--recommend",
+    "1",
+    "--why",
+    "Only he can choose",
+})
+
+testing.test(
+    "ask pins the Pomb contract: a claim Pomb already released draws no refusal and no release",
+    function()
+        -- Claim the card, then drop the owner as a Pomb question write does
+        local root, home = sandbox({ export = PLANNED_EXPORT })
+        dev(root, home, { "board", "take", "11111111-a" })
+        assert(fs.remove(root .. "/owner_name"))
+
+        -- Ask the owner question
+        local out, code = dev(root, home, OWNER_QUESTION)
+
+        -- Check it exits 0 with no refusal, sent no release and dropped the claim state
+        testing.eq(code, 0, out)
+        testing.eq(out, "asked 11111111\n")
+        local calls = requests(root)
+        testing.ok(calls:find('"kind":"question"', 1, true), calls)
+        testing.eq(calls:find("/owner/release", 1, true), nil)
+        testing.eq(fs.exists(state_file(home)), false)
+    end
+)
+
+testing.test("ask --to keeps the claim and sends no release", function()
+    -- Claim the card
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    dev(root, home, { "board", "take", "11111111-a" })
+
+    -- Ask a role instead of the owner
+    local args = table.move(OWNER_QUESTION, 1, #OWNER_QUESTION, 1, {})
+    args[#args + 1] = "--to"
+    args[#args + 1] = ROLE
+    local out, code = dev(root, home, args)
+
+    -- Check the claim state and the owner stayed
+    testing.eq(code, 0, out)
+    testing.eq(requests(root):find("/owner/release", 1, true), nil)
+    testing.eq(fs.exists(state_file(home)), true)
+
+    -- Release the claim
+    dev(root, home, { "board", "release", "11111111-a" })
+end)
+
 testing.test("a move out of blocked ends the owner lease", function()
     -- Claim the card and wait for the loop to renew
     local root, home = sandbox({ export = PLANNED_EXPORT })
