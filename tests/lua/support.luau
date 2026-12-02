@@ -1321,6 +1321,13 @@ local function pomb_routes_at(root, ids, att_step, sub_step)
     add("*/tasks?limit=1000*", '{"items":[' .. table.concat(page, ",") .. '],"next_cursor":null}')
     add("*/tasks?*", '{"items":[{"id":"' .. ids.first .. '"}],"next_cursor":null}')
 
+    -- Answer the open questions, or refuse them with the status of questions_status
+    add(
+        "/api/questions/open",
+        control("questions.json") or "[]",
+        tonumber((control("questions_status"))) or 200
+    )
+
     -- Answer attachment calls, refusing the first uploads as busy
     local attachments = control("attachments.json") or ""
     local busy = tonumber((control("busy"))) or 0

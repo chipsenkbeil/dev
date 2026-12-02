@@ -896,6 +896,16 @@ section, a filled Change, Out of scope or Problem, or a Done when outcome (exit
 on an unplanned card leaves you a question nobody can act on. Plan the card
 with `dev board size`, `dev board edit` and `dev board outcome`, then ask.
 
+`questions` lists the open questions that Pomb addresses to the calling token,
+oldest first, one line each with the card id prefix, the comment id prefix, the
+board, the column, the asker, the age and the card title, or `No question is
+open.` It spans every board and takes no argument. Pomb picks the rows from the
+token. The owner sees the questions with no addressee, the ones that name the
+owner and the ones whose addressee no longer resolves. A role token, or a child
+token issued with a role, sees its role's questions. dev sends no addressee, and
+an answered question never shows. A local board refuses it with `A local board
+holds no addressed questions.`
+
 Pomb refuses `note --kind question` without that shape, so `ask` is the only
 way to put a question to you. `add --label needs:human` still creates the card
 and its outcomes, then sets the label.
@@ -2654,6 +2664,21 @@ session responsible for a card.
   - A `child` entry for each `parent` link.
 - A missing or unknown card is exit 1.
 - Removing a link is `unlink`, below.
+
+### questions
+
+`dev board questions` lists the open questions addressed to the calling token.
+
+- It sends `GET /api/questions/open` with no query. Pomb filters by the token
+  and orders the rows oldest first, and dev keeps that order.
+- It prints one aligned line each: the card's 8-character id prefix, the
+  comment's 8-character id prefix, the board name, the column name, the asker,
+  the age (`45s`, `12m`, `3h` or `2d`, from `age_seconds`) and the card title.
+  With no row it prints `No question is open.` and exits 0.
+- A Pomb refusal, a Pomb without the route included, prints Pomb's message and
+  exits 1.
+- A 503 `busy` is retried twice after a 2 second nap.
+- A local board refuses it.
 
 ### unlink
 

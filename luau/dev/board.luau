@@ -336,6 +336,8 @@ export type Backend = {
     attachments: (self: Backend, id: string) -> ({ Attachment }?, string?),
     ---the file at that path uploaded to the card, or nil and the backend's refusal as it words it
     attach: (self: Backend, id: string, path: string) -> (Attachment?, string?),
+    ---the open questions addressed to the calling token, oldest first, or nil and a message
+    questions: (self: Backend) -> ({ OpenQuestion }?, string?),
     ---the attachment with that full id removed, or nil and a message
     detach: (self: Backend, id: string, attachment: string) -> (boolean?, string?),
     ---the card's responsible session set to that name, or cleared when the name is nil, checked
@@ -428,6 +430,25 @@ export type Attachment = {
     name: string,
     ---the size in bytes
     size: number,
+}
+
+export type OpenQuestion = {
+    ---the full id of the card that holds the question
+    card: string,
+    ---the card's title
+    title: string,
+    ---the name of the card's board
+    board: string,
+    ---the name of the card's column
+    column: string,
+    ---the full id of the question's comment
+    comment: string,
+    ---the question
+    text: string,
+    ---who asked it
+    asker: string,
+    ---whole seconds since it was asked
+    seconds: number,
 }
 
 export type Family = {

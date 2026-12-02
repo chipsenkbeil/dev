@@ -373,6 +373,106 @@ testing.test("attachments lists id prefix, size and name, or says there are none
     testing.eq(out, "No attachments.\n")
 end)
 
+local function open_question(card, board_name, column, comment, asker, age)
+    return (
+        '{"task_id":"%s-aaaa-4aaa-8aaa-aaaaaaaaaaaa","task_name":"Card %s",'
+        .. '"board_id":"board-1","board_name":"%s","column_id":"col-1","column_name":"%s",'
+        .. '"comment_id":"%s-0000-4000-8000-000000000001","question":"Back off?",'
+        .. '"asker":"%s","asked_at":"2026-12-02T10:00:00Z","age_seconds":%d}'
+    ):format(card, card, board_name, column, comment, asker, age)
+end
+
+local OPEN_QUESTIONS = "["
+    .. open_question(
+        "11111111",
+        "dev",
+        support.COLUMN_NAME.BLOCKED,
+        "c0ffee00",
+        "dev/implementer/11111111",
+        7380
+    )
+    .. ","
+    .. open_question("22222222", "ci", support.COLUMN_NAME.IN_REVIEW, "deadbeef", "ci/lead", 45)
+    .. "]"
+
+testing.test("questions lists each open question in Pomb's order, or says none is open", function()
+    -- Hold two open questions on two boards
+    local root, home = sandbox()
+    assert(fs.write(root .. "/questions.json", OPEN_QUESTIONS))
+
+    -- List them
+    local out, code = dev(root, home, { "board", "questions" })
+    testing.eq(code, 0, out)
+    testing.eq(
+        out,
+        table.concat({
+            "11111111  c0ffee00  dev  Blocked    dev/implementer/11111111  2h   Card 11111111",
+            "22222222  deadbeef  ci   In Review  ci/lead                   45s  Card 22222222",
+            "",
+        }, "\n")
+    )
+    testing.ok(requests(root):find("GET /api/questions/open", 1, true), requests(root))
+
+    -- List them again once none is open
+    assert(fs.write(root .. "/questions.json", "[]"))
+    out, code = dev(root, home, { "board", "questions" })
+    testing.eq(code, 0, out)
+    testing.eq(out, "No question is open.\n")
+end)
+
+testing.test("questions words each age in its largest whole unit", function()
+    -- Hold one question at each side of every unit boundary
+    local root, home = sandbox()
+    local ages = { 0, 59, 60, 720, 3599, 3600, 86399, 172800 }
+    local held = {}
+    for at, age in ipairs(ages) do
+        local card = ("%08d"):format(at)
+        held[at] = open_question(card, "dev", support.COLUMN_NAME.BLOCKED, card, "ci/lead", age)
+    end
+    assert(fs.write(root .. "/questions.json", "[" .. table.concat(held, ",") .. "]"))
+
+    -- Expect the age column to read as the unit table promises
+    local out, code = dev(root, home, { "board", "questions" })
+    testing.eq(code, 0, out)
+    local words = {}
+    for age in out:gmatch("ci/lead%s+(%S+)") do
+        words[#words + 1] = age
+    end
+    testing.eq(words, { "0s", "59s", "1m", "12m", "59m", "1h", "23h", "2d" })
+end)
+
+testing.test("questions gives up on a busy answer that stays", function()
+    -- Make Pomb answer busy on every try
+    local root, home = sandbox()
+    assert(fs.write(root .. "/questions_status", "503"))
+    assert(fs.write(root .. "/questions.json", '{"code":"busy","message":"the server is busy"}'))
+
+    -- Expect a failure after three tries
+    local out, code = dev(root, home, { "board", "questions" })
+    testing.eq(code, 1, out)
+    testing.ok(out:find("busy", 1, true), out)
+    testing.eq(occurrences(requests(root), "GET /api/questions/open"), 3)
+end)
+
+testing.test("questions prints Pomb's message and exits 1 when Pomb refuses", function()
+    -- Answer 404 as a Pomb without the route does
+    local root, home = sandbox()
+    assert(fs.write(root .. "/questions_status", "404"))
+    assert(fs.write(root .. "/questions.json", '{"message":"no such route"}'))
+
+    -- Expect the message and exit 1
+    local out, code = dev(root, home, { "board", "questions" })
+    testing.eq(code, 1, out)
+    testing.ok(out:find("no such route", 1, true), out)
+
+    -- Answer 403 as a token without the read permission does
+    assert(fs.write(root .. "/questions_status", "403"))
+    assert(fs.write(root .. "/questions.json", '{"message":"tasks.read is needed"}'))
+    out, code = dev(root, home, { "board", "questions" })
+    testing.eq(code, 1, out)
+    testing.ok(out:find("tasks.read is needed", 1, true), out)
+end)
+
 testing.test(
     "detach removes an attachment by id prefix and reports a missing permission",
     function()

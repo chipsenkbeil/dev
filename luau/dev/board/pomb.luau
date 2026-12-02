@@ -2287,6 +2287,27 @@ function Backend:detach(id, attachment)
     return true
 end
 
+function Backend:questions()
+    local list, message = self:__patient("GET", "/api/questions/open")
+    if not list then
+        return nil, message
+    end
+    local found = {}
+    for _, row in ipairs(list) do
+        found[#found + 1] = {
+            card = row.task_id,
+            title = row.task_name,
+            board = row.board_name,
+            column = row.column_name,
+            comment = row.comment_id,
+            text = row.question,
+            asker = row.asker,
+            seconds = row.age_seconds,
+        }
+    end
+    return found
+end
+
 function Backend:link(id, kind, other)
     local made, message =
         self:__request("POST", "/api/tasks/" .. id .. "/links", { kind = kind, target_id = other })

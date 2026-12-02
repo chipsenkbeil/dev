@@ -11,6 +11,7 @@ local COMMENT_ACTOR = board.ACTOR.AGENT
 local COMMENT_KIND = board.ACTOR.AGENT
 local NOT_YOURS = "That comment is not yours to change."
 local NO_ATTACHMENTS = "A local board holds no attachments."
+local NO_QUESTIONS = "A local board holds no addressed questions."
 local INVERSE = {
     [board.LinkKind.BLOCKED_BY] = board.LinkKind.BLOCKS,
     [board.LinkKind.PARENT] = board.LinkKind.CHILD,
@@ -510,6 +511,10 @@ end
 
 function Backend:attachments()
     return nil, NO_ATTACHMENTS
+end
+
+function Backend:questions()
+    return nil, NO_QUESTIONS
 end
 
 function Backend:attach()

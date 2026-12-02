@@ -552,6 +552,14 @@ testing.test("the board link, unlink and links help name the other two commands"
     testing.ok(links:find("`dev board unlink`", 1, true), links)
 end)
 
+testing.test("the board questions help names how a question is asked and answered", function()
+    local root = project({})
+    local questions = dev(root, { "board", "questions", "--help" })
+    fs.remove(root, { recursive = true })
+    testing.ok(questions:find("`dev board ask`", 1, true), questions)
+    testing.ok(questions:find("`dev board answer`", 1, true), questions)
+end)
+
 testing.test("-a lists a hidden command two levels down", function()
     local root = project({
         ["n/m/x.sh"] = described("Shown."),

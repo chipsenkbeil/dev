@@ -5369,6 +5369,44 @@ function commands.links(backend, _, args)
     return { output = link_rows(list, link_columns(backend, list)) }
 end
 
+---Suffix and seconds for each age unit, largest first
+local AGE_UNITS = { { "d", 86400 }, { "h", 3600 }, { "m", 60 } }
+
+---Word an age in whole seconds as its largest whole unit.
+---@param seconds number
+---@return string
+local function age_text(seconds)
+    for _, unit in ipairs(AGE_UNITS) do
+        if seconds >= unit[2] then
+            return `{seconds // unit[2]}{unit[1]}`
+        end
+    end
+    return `{seconds}s`
+end
+
+function commands.questions(backend)
+    local open, message = backend:questions()
+    if not open then
+        return failure(message)
+    end
+    if #open == 0 then
+        return { output = "No question is open." }
+    end
+    local rows = {}
+    for _, question in ipairs(open) do
+        rows[#rows + 1] = {
+            question.card:sub(1, board.MIN_PREFIX),
+            question.comment:sub(1, board.MIN_PREFIX),
+            question.board,
+            question.column,
+            question.asker,
+            age_text(question.seconds),
+            question.title,
+        }
+    end
+    return { output = table.concat(board.table_lines(rows), "\n") }
+end
+
 function commands.stale(backend, opts, _, now)
     return stale.stale(backend, opts, now)
 end

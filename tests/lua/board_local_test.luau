@@ -6596,6 +6596,16 @@ testing.test("attach, attachments and detach refuse plainly on a local board", f
     end
 end)
 
+testing.test("questions refuses plainly on a local board", function()
+    -- Ask a local board for its open questions
+    local root, home = local_board()
+    local out, code = dev(root, home, { "board", "questions" })
+
+    -- Expect the refusal
+    testing.eq(code, 1, out)
+    testing.ok(out:find("A local board holds no addressed questions.", 1, true), out)
+end)
+
 local function laned_board()
     -- Add three cards
     local root, home = local_board()
