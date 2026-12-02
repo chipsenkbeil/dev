@@ -60,10 +60,30 @@ local STUB = table.concat({
     "    printf '\\n' >>\"$STUB_LOG\"",
     '    printf \'%s\\n\' "${DEV_AGENT:-}" >>"$STUB_LOG.agent"',
     '    printf \'%s\\n\' "${CI_DEFAULT_TARGET:-}" >>"$STUB_LOG.target"',
+    '    if [ -n "${CI_STUB_KILL:-}" ]; then',
+    '        kill "-$CI_STUB_KILL" "$PPID"',
+    "        exec sleep 30",
+    "    fi",
     '    case " $* " in',
     '    *" --detach "*) [ "${CI_STUB_RC:-0}" = 0 ] && echo 123abc ;;',
     "    esac",
     '    exit "${CI_STUB_RC:-0}"',
+    "    ;;",
+    '"ps -a")',
+    '    case "${CI_STUB_PS:-}" in',
+    '    fail) echo "hub unreachable" >&2; exit 3 ;;',
+    '    junk) echo "not json"; exit 0 ;;',
+    "    esac",
+    "    now=$(date +%s)",
+    '    listed() { printf \'{"run":"%s","created_by":"%s","created_at":%s},\' "$1" "${CI_STUB_BY:-p/remote}" "$2"; }',
+    '    printf \'{"protocol":1,"runs":[\'',
+    '    case "${CI_STUB_PS:-}" in',
+    "    none) ;;",
+    '    stale) listed 5a1e00 "$((now - 3600))" ;;',
+    '    many) listed 9f2c10 "$now"; listed a0b1c2 "$((now - 5))" ;;',
+    '    *) listed 9f2c10 "$now" ;;',
+    "    esac",
+    '    printf \'{"run":"old001","created_by":"other","created_at":%s}]}\\n\' "$now"',
     "    ;;",
     '"ps 123abc")',
     '    printf \'ci -C %s [ps] [%s]\\n\' "$root" "$3" >>"$STUB_LOG"',
@@ -1311,3 +1331,83 @@ testing.test("--remote hands over the words after the command with or without a 
     testing.ok(out:find("takes arguments on one side of --", 1, true), out)
     testing.eq(log, "")
 end)
+
+testing.test("a signal during the ci run names the signal and the run id", function()
+    -- Stop dev with each signal the harness may send while ci is watching
+    local root, base = setup()
+    for _, case in ipairs({ { "HUP", 129 }, { "INT", 130 }, { "TERM", 143 } }) do
+        local signal, status = case[1], case[2]
+        local out, code = dev(root, base, { "--remote", "test" }, { CI_STUB_KILL = signal })
+        testing.eq(code, status, signal)
+        testing.eq(
+            out,
+            `Dev stopped on SIG{signal} before ci reported a result. `
+                .. "The ci run 9f2c10 may still be going. Watch it with `ci ps 9f2c10 -w`.\n"
+        )
+    end
+end)
+
+testing.test("a signal during the ci run names the newest run of several", function()
+    -- List the newer run first and an older one after it
+    local root, base = setup()
+    local out, code = dev(
+        root,
+        base,
+        { "--remote", "test" },
+        { CI_STUB_KILL = "TERM", CI_STUB_PS = "many" }
+    )
+    testing.eq(code, 143)
+    testing.ok(out:find("The ci run 9f2c10 may still be going.", 1, true), out)
+end)
+
+testing.test("a signal during the ci run says so when no listed run is from this start", function()
+    -- Stop dev with no run by the caller, an old run by the caller, or an unusable listing
+    local root, base = setup()
+    for _, mode in ipairs({ "none", "stale", "fail", "junk" }) do
+        local out, code = dev(
+            root,
+            base,
+            { "--remote", "test" },
+            { CI_STUB_KILL = "TERM", CI_STUB_PS = mode }
+        )
+        testing.eq(code, 143, mode)
+        testing.eq(
+            out,
+            "Dev stopped on SIGTERM before ci reported a result. "
+                .. "No ci run by p/remote is listed from this start, so there is no run id.\n",
+            mode
+        )
+    end
+end)
+
+testing.test("a signal during the ci run names the run of the caller's DEV_AGENT", function()
+    -- Look the run up under DEV_AGENT, which ci records as the creator
+    local root, base = setup()
+    local agent = "dev/implementer/e97e5e37"
+    local out, code = dev(
+        root,
+        base,
+        { "--remote", "test" },
+        { CI_STUB_KILL = "TERM", DEV_AGENT = agent, CI_STUB_BY = agent }
+    )
+    testing.eq(code, 143)
+    testing.ok(out:find("The ci run 9f2c10 may still be going.", 1, true), out)
+end)
+
+testing.test(
+    "a signal during a custom remote helper exits quietly with the signal's status",
+    function()
+        -- Stop dev from inside a helper that runs its own command
+        local helper = table.concat({
+            'local dev_os = require("@dev/os")',
+            "return function()",
+            '    return dev_os.run({ "sh", "-c", "kill -TERM $PPID; exec sleep 30" })',
+            "end",
+            "",
+        }, "\n")
+        local root, base = setup({ ["helpers/remote.luau"] = helper })
+        local out, code = dev(root, base, { "--remote", "test" })
+        testing.eq(code, 143)
+        testing.eq(out, "")
+    end
+)

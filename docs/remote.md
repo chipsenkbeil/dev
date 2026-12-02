@@ -32,6 +32,13 @@ with every argument after the `--`.
 
 The runner inherits the terminal, and its exit code is dev's.
 
+When SIGINT, SIGTERM or SIGHUP stops dev while ci is watching the run, as
+when a harness stops a background command, dev prints one line that names the
+signal and, when `ci ps` lists a run by the same caller from this start, the
+run id to watch with `ci ps RUN -w`. The run may still be going on the hub.
+dev exits with 128 plus the signal. A `.dev/helpers/remote.luau` that lets the
+interrupt escape ends the same way, with no message.
+
 The ci run starts on the ci target the user config names when the job names
 none: `ci.rust_target` for a project with a `Cargo.toml` and `ci.target` for
 any other. dev passes it as `CI_DEFAULT_TARGET`. With neither key set, or with

@@ -45,6 +45,10 @@ type Flags = {
     never_remote: boolean?,
 }
 
+local SIGNAL_NAMES = { [1] = "SIGHUP", [2] = "SIGINT", [15] = "SIGTERM" }
+
+local RUN_CLOCK_SLACK_SECS = 10
+
 local M = {}
 
 ---Path of the file ci writes into a dev box, which `DEV_BOX_MARKER` overrides.
@@ -236,6 +240,63 @@ function M.default_target(root)
     return pipelines.target(project.detect_type(root) == project.Kind.RUST)
 end
 
+local function is_interrupt(err)
+    return tostring(err):find("interrupted!", 1, true) ~= nil
+end
+
+---Name the caller as ci labels its runs: `DEV_AGENT`, else `human:USER`.
+---@return string
+local function caller_name()
+    local agent = dev_os.getenv("DEV_AGENT")
+    if agent ~= nil and agent ~= "" then
+        return agent
+    end
+    return "human:" .. (dev_os.getenv("USER") or dev_os.getenv("LOGNAME") or "")
+end
+
+---Find the newest ci run a caller started since a time.
+---@param root the project root
+---@param by who ci recorded as the run's creator
+---@param since the epoch second the remote run began
+---@return the run id, nil when ci lists none
+local function newest_run(root, by, since)
+    local out, code = dev_os.capture(
+        { "ci", "-C", root, "ps", "-a", "--json", "-n", "50" },
+        { stderr = "null" }
+    )
+    local doc = code == 0 and json.decode(out)
+    if type(doc) ~= "table" or type(doc.runs) ~= "table" then
+        return nil
+    end
+    local found, newest = nil, since - RUN_CLOCK_SLACK_SECS
+    for _, entry in ipairs(doc.runs) do
+        if type(entry) == "table" and entry.created_by == by then
+            local at = entry.created_at
+            if type(at) == "number" and at >= newest then
+                found, newest = entry.run, at
+            end
+        end
+    end
+    return found
+end
+
+---Say why an interrupted ci run has no result, and name its run id when ci has one.
+---@param root the project root
+---@param by who ci recorded as the run's creator
+---@param started the epoch second the remote run began
+---@return 128 plus the signal that interrupted dev
+local function report_interrupt(root, by, started)
+    local code = dev_os.interrupt_code()
+    local number = code - dev_os.SIGNAL_EXIT_BASE
+    local signal = SIGNAL_NAMES[number] or `signal {number}`
+    local run = newest_run(root, by, started)
+    local tail = if run
+        then `The ci run {run} may still be going. Watch it with \`ci ps {run} -w\`.`
+        else `No ci run by {by} is listed from this start, so there is no run id.`
+    stderr:write(`Dev stopped on {signal} before ci reported a result. {tail}\n`)
+    return code
+end
+
 ---Run a job on ci and return its exit code.
 ---@param run Run
 ---@param opts CiRunnerOpts
@@ -293,7 +354,14 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
         env = env or {}
         env.CI_DEFAULT_TARGET = target
     end
-    local code = dev_os.run(argv, { env = env })
+    local started = os.time()
+    local ran, code = pcall(dev_os.run, argv, { env = env })
+    if not ran then
+        if is_interrupt(code) then
+            return report_interrupt(run.root, name or caller_name(), started)
+        end
+        error(code, 0)
+    end
     if code == nil then
         dev_command.die("The command `ci` could not run.")
     end
@@ -318,6 +386,9 @@ local function file_runner(path, run)
     end
     local done, code = pcall(runner, run)
     if not done then
+        if is_interrupt(code) then
+            return dev_os.interrupt_code()
+        end
         dev_command.die(tostring(code))
     end
     if code == nil then
