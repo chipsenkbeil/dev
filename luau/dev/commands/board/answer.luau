@@ -13,6 +13,11 @@ return dev_command({
             kind = "string",
             help = "The owner's words, required only for an owner question",
         },
+        {
+            name = "other",
+            kind = "string",
+            help = "An answer outside the choices, in place of --choice",
+        },
         { name = "question", kind = "string", help = "An open question's id prefix" },
     },
     args = {

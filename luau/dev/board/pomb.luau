@@ -1731,7 +1731,7 @@ local function listed_questions(open)
     return table.concat(texts, ", ")
 end
 
-function Backend:answer(id, choice, quote, fence, question)
+function Backend:answer(id, answer, quote, fence, question)
     local comments, message = self:comments(id)
     if not comments then
         return nil, message
@@ -1774,7 +1774,7 @@ function Backend:answer(id, choice, quote, fence, question)
         done, message = self:__request(
             "POST",
             "/api/tasks/" .. id .. "/comments/" .. comment.id .. "/answer",
-            { choice = choice, quote = quote },
+            { choice = answer.choice, other = answer.other, quote = quote },
             fence
         )
         if not done then

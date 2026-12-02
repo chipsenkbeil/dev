@@ -3105,12 +3105,18 @@ local function answerable(comments, prefix)
 end
 
 function commands.answer(backend, opts, args)
-    local choice = opts.choice
-    if not args.card or not choice then
-        return usage("Needs a card and --choice N.")
+    local choice, other = opts.choice, opts.other
+    if not args.card or (not choice and not other) then
+        return usage("Needs a card and --choice N or --other TEXT.")
     end
-    if not choice:match("^%d+$") or tonumber(choice) < 1 then
+    if choice and other then
+        return usage("Pass --choice or --other, not both.")
+    end
+    if choice and (not choice:match("^%d+$") or tonumber(choice) < 1) then
         return usage("The --choice flag counts from 1, not " .. choice .. ".")
+    end
+    if other and not other:find("%S") then
+        return usage("The --other flag needs the answer's words.")
     end
     local quote
     if opts.quote then
@@ -3149,12 +3155,13 @@ function commands.answer(backend, opts, args)
         return usage("Needs --quote TEXT with the owner's words for a question to the owner.")
     end
     local held = claims.read(card.id)
-    local ok, message =
-        backend:answer(card.id, tonumber(choice), quote, held and held.fence, opts.question)
+    local answer = if choice then { choice = tonumber(choice) } else { other = other }
+    local ok, message = backend:answer(card.id, answer, quote, held and held.fence, opts.question)
     if not ok then
         return failure(message)
     end
-    return { output = "answered " .. prefix .. " with choice " .. choice }
+    local how = if choice then `choice {choice}` else "other text"
+    return { output = `answered {prefix} with {how}` }
 end
 
 function commands.escalate(backend, opts, args)

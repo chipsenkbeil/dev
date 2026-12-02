@@ -105,7 +105,7 @@ testing.test("answer ignores an answered owner question beside an open role ques
 
     -- Expect the answer sent with no quote
     testing.eq(result.output, "answered 11111111 with choice 1")
-    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, 1, nil, nil })
+    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 1 }, nil, nil })
 end)
 
 testing.test("answer --question narrows the quote rule to the named question", function()
@@ -143,7 +143,7 @@ testing.test("answer to a question with an addressee needs no quote and no label
 
     -- Expect the answer sent with no quote
     testing.eq(result.output, "answered 11111111 with choice 2")
-    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, 2, nil, nil })
+    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 2 }, nil, nil })
 end)
 
 testing.test("answer to an owner question still needs a quote, label or not", function()
@@ -162,7 +162,7 @@ testing.test("answer to an owner question still needs a quote, label or not", fu
     -- Answer it with a quote and expect the answer sent
     result = cmd_board.run("answer", { "11111111-a", "--choice", "2", "--quote", "go" }, backend)
     testing.eq(result.output, "answered 11111111 with choice 2")
-    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, 2, "go", nil })
+    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 2 }, "go", nil })
 end)
 
 testing.test("answer needs a quote when one of several open questions asks the owner", function()
@@ -190,12 +190,49 @@ testing.test("answer refuses an empty quote, a bad choice and missing flags", fu
         { "11111111-a", "--choice", "0", "--quote", "yes" },
         { "11111111-a", "--choice", "x", "--quote", "yes" },
         { "11111111-a", "--quote", "yes" },
+        { "11111111-a", "--choice", "1", "--other", "x", "--quote", "yes" },
+        { "11111111-a", "--other", "  ", "--quote", "yes" },
         { "11111111-a" },
     }) do
         testing.eq(cmd_board.run("answer", args, backend).code, 2, table.concat(args, " "))
     end
 
     -- Expect no write
+    for _, call in ipairs(backend.calls) do
+        testing.eq(call[1], "comments")
+    end
+end)
+
+testing.test("answer --other sends the other text to the backend and no choice", function()
+    -- Give a card with an open role question
+    local backend = fake(sample())
+    backend.listed = { question_comment(ROLE, "bbbbbbbb-1111-4111-8111-111111111111") }
+
+    -- Answer with other text and a quote
+    local result = cmd_board.run(
+        "answer",
+        { "11111111-a", "--other", "see b1f24406", "--quote", "go" },
+        backend
+    )
+
+    -- Expect an answer table that holds other and no choice
+    testing.eq(result.output, "answered 11111111 with other text")
+    testing.eq(
+        backend.calls[#backend.calls],
+        { "answer", ID_A, { other = "see b1f24406" }, "go", nil }
+    )
+end)
+
+testing.test("answer --other on an owner question needs a quote and sends nothing", function()
+    -- Give a blocked card and no comments, which asks the owner
+    local backend = fake(blocked_cards())
+
+    -- Answer with other text and no quote
+    local result = cmd_board.run("answer", { "11111111-a", "--other", "see b1f24406" }, backend)
+
+    -- Expect a usage refusal and no answer sent
+    testing.eq(result.code, 2)
+    testing.ok(result.message:find("--quote", 1, true), result.message)
     for _, call in ipairs(backend.calls) do
         testing.eq(call[1], "comments")
     end

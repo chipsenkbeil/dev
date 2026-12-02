@@ -936,6 +936,13 @@ Pomb's answer API. It needs an open question on the card and does not look at
 `needs:human`, so a card whose label was removed after a relayed answer still
 takes it. A card with no open question is refused (exit 1).
 
+`--other TEXT` answers in words outside the choices, in place of `--choice`.
+dev posts `other` and the quote with no `choice`, which Pomb accepts for a
+question whose choices point at another board's columns. A local board records
+the text in its decision note. Passing both flags, or neither, or an empty
+`--other`, is a usage error (exit 2) and calls no backend. The quote rules
+below hold for `--other` too.
+
 Who answers depends on whom the question asks:
 
 - An owner question has no addressee. It needs `--quote` with your own words,

@@ -916,7 +916,7 @@ function Backend:log_time()
     return nil, "A local board holds no time entries. Log time on a Pomb board."
 end
 
-function Backend:answer(id, choice, quote, fence, question)
+function Backend:answer(id, answer, quote, fence, question)
     if question then
         return nil, "A local board holds no structured questions to pick from."
     end
@@ -932,14 +932,12 @@ function Backend:answer(id, choice, quote, fence, question)
             end
         end
         card.labels = labels
+        local how = if answer.choice then `choice {answer.choice}` else `other: {answer.other}`
         card.comments[#card.comments + 1] = {
             id = store.id(),
             who = COMMENT_ACTOR,
             at = store.stamp(),
-            body = "Owner's answer, typed in this session: choice "
-                .. choice
-                .. ", quote: "
-                .. quote,
+            body = `Owner's answer, typed in this session: {how}, quote: {quote}`,
             kind = board.NoteKind.DECISION,
         }
         return true

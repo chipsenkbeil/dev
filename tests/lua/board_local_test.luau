@@ -594,6 +594,26 @@ testing.test("answer posts the quote and frees a local needs:human card", functi
     testing.eq(code, 1, out)
 end)
 
+testing.test("answer --other records the other text in a local decision note", function()
+    -- Hold a card for the owner
+    local root, home = local_board()
+    local a = prefix_of((dev(root, home, { "board", "add", "First", "--column", Column.ICEBOX })))
+    hold_for_owner(home, a)
+
+    -- Answer it with other text and a quote
+    local out, code =
+        dev(root, home, { "board", "answer", a, "--other", "see b1f24406", "--quote", "go ahead" })
+    testing.eq(code, 0, out)
+    testing.eq(out, "answered " .. a .. " with other text\n")
+
+    -- Expect the other text and quote in the note
+    out = dev(root, home, { "board", "notes", a })
+    testing.ok(
+        out:find("typed in this session: other: see b1f24406, quote: go ahead", 1, true),
+        out
+    )
+end)
+
 testing.test("next --column backlog skips a needs:human card", function()
     -- Add two cards and hold the first for the owner
     local root, home = local_board()

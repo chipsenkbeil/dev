@@ -313,7 +313,7 @@ testing.test(
         testing.eq(result.output, "answered 11111111 with choice 2")
         testing.eq(
             backend.calls,
-            { { "comments", ID_A }, { "answer", ID_A, 2, "go with two", nil } }
+            { { "comments", ID_A }, { "answer", ID_A, { choice = 2 }, "go with two", nil } }
         )
     end
 )

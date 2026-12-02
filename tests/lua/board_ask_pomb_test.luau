@@ -121,6 +121,47 @@ testing.test("answer records the choice through Pomb", function()
     testing.ok(calls:find('"quote":"go with two"', 1, true), calls)
 end)
 
+testing.test("answer --other posts the other text and the quote with no choice", function()
+    -- Seed an open owner question
+    local root, home = owner_card_sandbox()
+    assert(fs.write(root .. "/comments.json", QUESTION_COMMENT:format("null")))
+
+    -- Answer it with other text and a quote
+    local out, code = dev(
+        root,
+        home,
+        { "board", "answer", "11111111-a", "--other", "see b1f24406", "--quote", "go with it" }
+    )
+    testing.eq(out, "answered 11111111 with other text\n")
+    testing.eq(code, 0)
+
+    -- Check the posted body has other and quote and no choice
+    local calls = requests(root)
+    testing.ok(calls:find("/comments/qqqqqqqq-1111-4111-8111-111111111111/answer", 1, true), calls)
+    testing.ok(calls:find('"other":"see b1f24406"', 1, true), calls)
+    testing.ok(calls:find('"quote":"go with it"', 1, true), calls)
+    testing.ok(not calls:find('"choice"', 1, true), calls)
+end)
+
+testing.test("answer with both --choice and --other, or neither, calls Pomb not at all", function()
+    -- Seed an open owner question
+    local root, home = owner_card_sandbox()
+    assert(fs.write(root .. "/comments.json", QUESTION_COMMENT:format("null")))
+
+    -- Answer with both flags and then with neither
+    local _, code = dev(
+        root,
+        home,
+        { "board", "answer", "11111111-a", "--choice", "1", "--other", "x", "--quote", "y" }
+    )
+    testing.eq(code, 2)
+    _, code = dev(root, home, { "board", "answer", "11111111-a", "--quote", "y" })
+    testing.eq(code, 2)
+
+    -- Check nothing was posted
+    testing.ok(not requests(root):find("/answer", 1, true), requests(root))
+end)
+
 local ROLE = "reviewer"
 local NOT_ADDRESSEE = "this question asks " .. ROLE .. ", and only " .. ROLE .. " answers it"
 local ADDRESSED_COMMENT =

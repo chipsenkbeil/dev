@@ -215,8 +215,8 @@ local function fake(cards, times, finished): any
         calls[#calls + 1] = { "escalate", id, tier, reason, fence }
         return backend.refusal == nil, backend.refusal
     end
-    function backend:answer(id, choice, quote, fence)
-        calls[#calls + 1] = { "answer", id, choice, quote, fence }
+    function backend:answer(id, answer, quote, fence)
+        calls[#calls + 1] = { "answer", id, answer, quote, fence }
         return backend.refusal == nil, backend.refusal
     end
     function backend:comments(id)
