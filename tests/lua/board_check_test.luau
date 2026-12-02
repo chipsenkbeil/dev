@@ -1629,6 +1629,111 @@ testing.test("a timeout row says when the ci state is unreadable", function()
     testing.ok(body:find("The ci run state could not be read at the limit.", 1, true), body)
 end)
 
+local QUEUED_DOC =
+    '{"status":"running","jobs":[{"name":"test","state":"queued","exit_code":null,"started_at":null,"elapsed_secs":null}]}'
+local RUNNING_DOC =
+    '{"status":"running","jobs":[{"name":"test","state":"running","exit_code":null,"started_at":1796182084,"elapsed_secs":%d}]}'
+local ENDED_DOC =
+    '{"status":"passed","jobs":[{"name":"test","state":"passed","exit_code":0,"started_at":1796182084,"elapsed_secs":3}]}'
+
+local FINISHED_AND_QUEUED_DOC =
+    '{"status":"running","jobs":[{"name":"lint","state":"passed","exit_code":0,"started_at":1796182084,"elapsed_secs":1},{"name":"test","state":"queued","exit_code":null,"started_at":null,"elapsed_secs":null}]}'
+local FAILED_DOC =
+    '{"status":"failed","jobs":[{"name":"test","state":"failed","exit_code":3,"started_at":1796182084,"elapsed_secs":3}]}'
+
+type LimitRowOpts = {
+    ---the `ci ps --json` document while the run goes
+    doc: string,
+    ---the document once the run ended, ENDED_DOC when nil
+    ended: string?,
+    ---the queue limit, which `check.QUEUE_SECONDS` keeps when nil
+    cap: number?,
+    ---the watch that ends the run, which is the first one when nil
+    ends_on: number?,
+}
+
+local function limit_row(opts: LimitRowOpts)
+    local root = setup({ ["slow.sh"] = table.concat({ "echo run 8cb600", "sleep 30", "" }, "\n") })
+    local dir = support.tempdir()
+    local flag, count = dir .. "/ended", dir .. "/watches"
+    local env = fake_ci(table.concat({
+        'case "$*" in',
+        "*--watch*)",
+        "    n=$(cat '"
+            .. count
+            .. "' 2>/dev/null || echo 0); n=$((n + 1)); echo $n > '"
+            .. count
+            .. "'",
+        "    if [ $n -ge "
+            .. (opts.ends_on or 1)
+            .. " ]; then touch '"
+            .. flag
+            .. "'; else sleep 5; fi ;;",
+        "*--json*) if [ -f '" .. flag .. "' ]; then",
+        "echo '" .. (opts.ended or ENDED_DOC) .. "'; else echo '" .. opts.doc .. "'; fi ;;",
+        "esac",
+    }, "\n"))
+    local path, queue = dev_os.getenv("PATH"), check.QUEUE_SECONDS
+    dev_os.setenv("PATH", env.PATH)
+    check.QUEUE_SECONDS = opts.cap or queue
+    local ok, row = pcall(check.run, {
+        root = root,
+        run = "sh slow.sh",
+        argv = { "sh", "slow.sh" },
+        seconds = 2,
+    })
+    dev_os.setenv("PATH", path)
+    check.QUEUE_SECONDS = queue
+    assert(ok, row)
+    return row, tonumber((fs.read(count) or "0"):match("%d+"))
+end
+
+testing.test(
+    "a row whose run sits queued past the limit records the result once it ends",
+    function()
+        local row = limit_row({ doc = QUEUED_DOC })
+        testing.eq(row.result, "pass")
+        testing.eq(row.run_id, "8cb600")
+    end
+)
+
+testing.test("a row whose job has run under the limit keeps waiting through two watches", function()
+    local row, watches = limit_row({ doc = RUNNING_DOC:format(1), ends_on = 2 })
+    testing.eq(row.result, "pass")
+    testing.eq(watches, 2)
+end)
+
+testing.test("a row whose job ran past the limit records a timeout", function()
+    local row, watches = limit_row({ doc = RUNNING_DOC:format(5) })
+    testing.eq(row.result, "timeout")
+    testing.eq(row.reason, "The ci run was running at the limit and may still finish.")
+    testing.eq(watches, 0)
+end)
+
+testing.test("a row whose job never starts records a timeout naming the queue limit", function()
+    local row = limit_row({ doc = QUEUED_DOC, cap = 1 })
+    testing.eq(row.result, "timeout")
+    testing.eq(
+        row.reason,
+        "The job of ci run 8cb600 never started in the queue limit of 1 seconds."
+    )
+end)
+
+testing.test("a row with one job finished and another queued ends at the queue limit", function()
+    local row = limit_row({ doc = FINISHED_AND_QUEUED_DOC, cap = 1, ends_on = 99 })
+    testing.eq(row.result, "timeout")
+    testing.eq(
+        row.reason,
+        "The job of ci run 8cb600 never started in the queue limit of 1 seconds."
+    )
+end)
+
+testing.test("a row whose run ends failed while it waited records a fail", function()
+    local row = limit_row({ doc = QUEUED_DOC, ended = FAILED_DOC })
+    testing.eq(row.result, "fail")
+    testing.eq(row.run_id, "8cb600")
+end)
+
 local function quick_row(ci_body)
     local root, home = git_root({ ["quick.sh"] = "echo run 8cb600\n" })
     local id = card_with(root, home, { "sh quick.sh" })
@@ -1657,7 +1762,7 @@ testing.test("a zero-exit row with an unreadable ci state records error naming t
 end)
 
 local PASSED =
-    '{"name":"lint","state":"passed","exit_code":0},{"name":"test","state":"passed","exit_code":0}'
+    '{"name":"lint","state":"passed","exit_code":0,"started_at":1796182084,"elapsed_secs":100},{"name":"test","state":"passed","exit_code":0,"started_at":1796182084,"elapsed_secs":100}'
 local TEST_FAILED =
     '{"name":"lint","state":"passed","exit_code":0},{"name":"test","state":"failed","exit_code":3}'
 
@@ -1675,6 +1780,17 @@ local function group_ci(opts, head)
             opts.source or head:sub(1, 12),
             opts.jobs
         )
+    if opts.queued_until_watched then
+        local queued =
+            '{"name":"%s","state":"queued","exit_code":null,"started_at":null,"elapsed_secs":null}'
+        local jobs = queued:format("lint") .. "," .. queued:format("test")
+        local waiting = string.format(
+            [[echo '{"status":"running","source":"local@%s","jobs":[%s]}']],
+            head:sub(1, 12),
+            jobs
+        )
+        ps = 'if [ -f "$CI_LOG.ended" ]; then ' .. ps .. "; else " .. waiting .. "; fi"
+    end
     local script = table.concat({
         'case "$1" in',
         "-C)",
@@ -1726,6 +1842,8 @@ type GroupCheckOpts = {
     emptied: boolean?,
     ---the shell the fake `ci ps --watch` runs
     watch: string?,
+    ---whether `ci ps` reports every job queued until a watch touches `$CI_LOG.ended`
+    queued_until_watched: boolean?,
     ---the shell the fake `ci logs` runs, which also notes its call in the ci log
     logs: string?,
     ---a suite the working copy's commit adds alone, which narrows a plain test row
@@ -2127,6 +2245,7 @@ end)
 testing.test("a folded row of a host that timed out records timeout without a log read", function()
     local out, code, body, log = group_check({
         jobs = PASSED,
+        status = "running",
         rows = FOLD_ROWS,
         logs = FOLD_PASSED,
         timeout = "2",
@@ -2262,9 +2381,28 @@ testing.test("a shared run that outlasts the limit records every row as a timeou
     testing.ok(body:find("2 timeout 8cb600\n  " .. reason, 1, true), body)
 end)
 
+testing.test(
+    "a shared run that sits queued past the limit records its rows once it ends",
+    function()
+        local out, code, body = group_check({
+            jobs = PASSED,
+            queued_until_watched = true,
+            run = 'echo "run 8cb600"; sleep 30',
+            watch = 'touch "$CI_LOG.ended"',
+            timeout = "2",
+        })
+        testing.eq(code, 0, out)
+        testing.eq(check.parse(body).rows, {
+            { result = "pass", run_id = "8cb600" },
+            { result = "pass", run_id = "8cb600" },
+        })
+    end
+)
+
 testing.test("a row whose wait ends early names its run and the command that records it", function()
     local out, code = group_check({
         jobs = PASSED,
+        status = "running",
         run = 'echo "run 8cb600"; sleep 30',
         timeout = "2",
     })
@@ -2454,6 +2592,7 @@ local TIMED_OUT = 'echo "run 8cb600"; sleep 30'
 testing.test("check --run --row replaces only the timed-out row of the earlier record", function()
     local out, code, body, log = group_check({
         jobs = PASSED,
+        status = "running",
         run = TIMED_OUT,
         timeout = "2",
         again = { jobs = PASSED, attach = "8cb600", row = "2" },
@@ -2470,9 +2609,17 @@ end)
 testing.test("a --row run that times out again names --row in its hint", function()
     local out, code = group_check({
         jobs = PASSED,
+        status = "running",
         run = TIMED_OUT,
         timeout = "2",
-        again = { jobs = PASSED, attach = "8cb600", row = "2", watch = "sleep 30", timeout = "2" },
+        again = {
+            jobs = PASSED,
+            status = "running",
+            attach = "8cb600",
+            row = "2",
+            watch = "sleep 30",
+            timeout = "2",
+        },
     })
     testing.eq(code, 1, out)
     testing.ok(out:find("`dev board check %x+ %-%-run 8cb600 %-%-row 2`"), out)
@@ -3180,7 +3327,7 @@ local function detach_check(opts)
             .. state
             .. [[","exit_code":]]
             .. code
-            .. [[}]}' ;;]],
+            .. [[,"started_at":1796182084,"elapsed_secs":100}]}' ;;]],
         "    esac ;;",
         'logs) echo "logs $*" >> "$CI_LOG"; echo "output of $4" ;;',
         "esac",
@@ -3271,6 +3418,7 @@ end)
 testing.test("a row wait keeps time limit and a started row that outlives it times out", function()
     local out, code, body = detach_check({
         timeout = "2",
+        test_state = "running",
         watch = [[case "$4" in 1f2e3d) sleep 30 ;; esac]],
     })
     testing.eq(code, 1, out)

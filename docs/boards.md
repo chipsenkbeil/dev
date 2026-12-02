@@ -1656,9 +1656,11 @@ bare_rows = ["dev --remote test"]
 ```
 
 A `[board.check]` table sets the check timeout setting, the seconds one checks
-row may take, ci queue included. `dev board check`, the land recheck and
+row may run, which for a ci run counts its jobs' run time and not the ci queue.
+A run that gains no job run time over 86400 seconds of waiting records a
+timeout, a limit no setting changes. `dev board check`, the land recheck and
 `dev board ship` use it, and `--timeout` still overrides it for
-`dev board check`. With no setting the wait is 7200 seconds. A `seconds` that
+`dev board check`. With no setting the limit is 7200 seconds. A `seconds` that
 is not a whole number from 1 to 86400 makes them exit 1 and name
 `board.check.seconds`:
 
@@ -3124,10 +3126,13 @@ How a row runs:
 - Under a set `DEV_AGENT`, dev refuses a local run of a command that has a ci
   job, so a row reads `dev --remote lint` (not `dev lint`).
 - Each row may run for `--timeout` seconds (7200 by default, at most 86400,
-  anything else is exit 2), counted from the row's start to its end. The wait
-  in the ci queue and a job that ci restarts count too.
-- The default covers a remote test of about five minutes that waits behind a
-  long queue.
+  anything else is exit 2). A row that is not a ci run counts from its start to
+  its end. For a ci run the limit measures how long its jobs run, from the
+  job's own start in `ci ps RUN --json`, and the time the run waits in the ci
+  queue does not count. When the limit passes while the jobs have run for less,
+  dev keeps waiting with `ci ps RUN --watch`. A run that
+  gains no job run time over 86400 seconds of waiting records `timeout` with
+  a reason that names the run and says its job never started.
 - A row that outlasts it is killed and recorded as `timeout`, as is a row that
   exits 124 or is killed from outside.
 - When a timed-out row printed a ci run id, dev reads the run's state with

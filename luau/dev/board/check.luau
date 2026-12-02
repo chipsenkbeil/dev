@@ -13,8 +13,11 @@ local dev_command = require("@dev/command")
 local M = {}
 
 ---The seconds a checks row may take, from its start to its end, when `--timeout` is not given.
----The row is one `dev --remote` command, so the wait in the ci queue counts.
+---A ci row counts the time its jobs run, and the wait in the ci queue does not.
 M.DEFAULT_SECONDS = 7200
+
+---The most seconds a ci run may sit with no job started before its row ends as a timeout.
+M.QUEUE_SECONDS = 86400
 
 ---The most seconds `--timeout` accepts.
 M.MAX_SECONDS = 86400
@@ -767,6 +770,87 @@ local function timeout_reason(run_id)
     return "The ci run was " .. status .. " at the limit and may still finish."
 end
 
+---Read the document `ci ps RUN --json` prints.
+---@param run_id the ci run id
+---@return doc the document, nil when ci cannot say
+local function run_document(run_id: string): { [string]: any }?
+    local out, code = dev_os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
+    local doc = code == 0 and json.decode(out) or nil
+    return type(doc) == "table" and doc or nil
+end
+
+---Read how long the jobs of a run have run, from the start of the one that ran longest.
+---@param doc the run's `ci ps --json` document
+---@return seconds the longest run time, 0 while no job started, nil when the run lists no jobs
+local function longest_job_run(doc: { [string]: any }): number?
+    if type(doc.jobs) ~= "table" or #doc.jobs == 0 then
+        return nil
+    end
+    local longest = 0
+    for _, job in ipairs(doc.jobs) do
+        if type(job) == "table" and type(job.started_at) == "number" then
+            local elapsed = type(job.elapsed_secs) == "number" and job.elapsed_secs or 0
+            longest = math.max(longest, elapsed)
+        end
+    end
+    return longest
+end
+
+type Waited = {
+    ---what the wait printed
+    output: string,
+    ---0 for a run that passed, 1 for any other end
+    code: number,
+}
+
+---Keep waiting on a run that hit the row limit while its jobs had run for less than the limit.
+---
+---The limit counts a job's run time, so the time a job sat in the ci queue is not spent. The wait
+---ends when the run ends, when its jobs have run for the limit, or after `QUEUE_SECONDS` in
+---which no job advanced.
+---@param root the project root
+---@param run_id the ci run id the row printed
+---@param seconds the row's limit on a job's run time
+---@return ended the output and exit 0 or 1 of a run that ended, nil when the row is a timeout
+---@return reason why the row is a timeout, set when no job advanced in `QUEUE_SECONDS`
+local function wait_out_queue(root: string, run_id: string, seconds: number): (Waited?, string?)
+    local text, queued, settled, last = "", 0, false, 0
+    while true do
+        local doc = run_document(run_id)
+        local ran = doc and longest_job_run(doc)
+        if not doc or not ran then
+            return nil
+        end
+        if doc.status == PASSED_STATE then
+            return { output = text, code = 0 }
+        elseif ENDED_STATES[doc.status] then
+            return { output = text, code = 1 }
+        elseif settled or ran >= seconds then
+            return nil
+        end
+        local left = seconds - ran
+        if ran <= last then
+            queued = queued + left
+            if queued > M.QUEUE_SECONDS then
+                return nil,
+                    string.format(
+                        "The job of ci run %s never started in the queue limit of %d seconds.",
+                        run_id,
+                        M.QUEUE_SECONDS
+                    )
+            end
+        end
+        local out, code = dev_os.capture_timed(
+            { CI_COMMAND, "-C", root, "ps", run_id, "--watch" },
+            left,
+            { merge = true }
+        )
+        text = text .. out
+        settled = code ~= TIMEOUT_EXIT
+        last = ran
+    end
+end
+
 ---Make the `on_text` callback that hands the first `run <id>` line to `on_run_id`.
 ---@param on_run_id fun(run_id: string)? called once with the id, nil to watch nothing
 ---@return (fun(text: string))? watch the callback, nil when nothing is watched
@@ -803,6 +887,15 @@ function M.run(opts)
         on_text = run_id_watcher(opts.on_run_id),
     })
     local negated = opts.run:match(NEGATED) ~= nil
+    local queue_reason
+    local started = code == TIMEOUT_EXIT and not negated and M.run_id(output)
+    if started then
+        local ended
+        ended, queue_reason = wait_out_queue(opts.root, started, opts.seconds)
+        if ended then
+            output, code = output .. ended.output, ended.code
+        end
+    end
     local passed = code == 0
     local note
     if negated then
@@ -826,7 +919,7 @@ function M.run(opts)
         reason = last_line(output)
     end
     if result == M.Result.TIMEOUT and run_id then
-        reason = timeout_reason(run_id)
+        reason = queue_reason or timeout_reason(run_id)
         note = note or reason
     end
     if result == M.Result.PASS and run_id and not negated then
@@ -1405,7 +1498,16 @@ function M.run_group(opts)
     local run_id = opts.attach or M.run_id(output)
     local refused = not run_id and code ~= 0 and hub_refusal(output, code) or nil
     local timed_out = code == TIMEOUT_EXIT
-    local reason = timed_out and run_id and timeout_reason(run_id) or nil
+    local reason
+    if timed_out and run_id then
+        local ended
+        ended, reason = wait_out_queue(opts.root, run_id, opts.seconds)
+        if ended then
+            output, code, timed_out = output .. ended.output, ended.code, false
+        else
+            reason = reason or timeout_reason(run_id)
+        end
+    end
     local results, status
     if run_id and not timed_out then
         results, status = job_results(run_id)
