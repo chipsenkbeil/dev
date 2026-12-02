@@ -106,12 +106,19 @@ local function start(root, spec, opts)
         run_env = run_env or {}
         run_env.CI_DEFAULT_TARGET = default
     end
+    local errfile = fs.mktemp({ prefix = "dev-fetch" })
     local listing, listed = dev_os.capture(
         { "ci", "-C", root, "run", "--list", "--all", "--json" },
-        { stderr = "null", env = list_env }
+        { stderr = errfile, env = list_env }
     )
+    local detail = errfile and fs.read(errfile) or ""
+    if errfile then
+        fs.remove(errfile)
+    end
     if listed ~= 0 then
-        dev_command.die("The command `ci run --list --all` failed. " .. LOCAL_HINT)
+        detail = detail:gsub("%s+$", "")
+        local reason = if detail ~= "" then ` The error was: {detail}.` else ""
+        dev_command.die(`The command \`ci run --list --all\` failed.{reason} {LOCAL_HINT}`)
     end
     local pipeline, target, arch, platform
     if opts.patch then

@@ -18,6 +18,13 @@ local STUB = table.concat({
     '        printf \'"pipeline":"%s/.ci/client.lua"}\\n\' "$root"',
     "        exit 0",
     "    fi",
+    '    if [ "$3" = --all ] && [ "${CI_STUB_ALL:-}" = fail ]; then',
+    '        echo "error: job nix has unknown key single_flight" >&2',
+    "        exit 4",
+    "    fi",
+    '    if [ "$3" = --all ] && [ "${CI_STUB_ALL:-}" = silent ]; then',
+    "        exit 5",
+    "    fi",
     '    if [ "$3" = --all ]; then',
     '        printf \'{"jobs":[{"name":"client","targets":["macos-vm-rust","linux-x86-rust"]}],\'',
     '        printf \'"pipeline":"%s/.ci/client.lua"}\\n\' "$root"',
@@ -1057,6 +1064,22 @@ testing.test("a fetch command on a platform with no target names it and hints --
     testing.ok(not log:find("[--detach]", 1, true), log)
 end)
 
+testing.test("a fetch command whose ci listing fails shows ci's error and exits 1", function()
+    local root, base = fetch_setup()
+    local out, code, log = dev(root, base, { "show" }, { CI_STUB_ALL = "fail" })
+    testing.eq(code, 1)
+    testing.eq(
+        out,
+        "The command `ci run --list --all` failed. The error was: error: job nix has unknown key single_flight. Pass `--local` to build it here.\n"
+    )
+    testing.ok(not log:find("[--detach]", 1, true), log)
+
+    -- Leave out the error clause when ci printed nothing
+    out, code = dev(root, base, { "show" }, { CI_STUB_ALL = "silent" })
+    testing.eq(code, 1)
+    testing.eq(out, "The command `ci run --list --all` failed. Pass `--local` to build it here.\n")
+end)
+
 testing.test("a fetch command fails and names the run when the job does not pass", function()
     local root, base = fetch_setup()
     local out, code = dev(root, base, { "show" }, { CI_STUB_STATUS = "failed" })
@@ -1114,6 +1137,19 @@ testing.test(
 
 local PATCH_TARGET_CONFIG =
     table.concat({ 'target = "plain-box"', 'rust_target = "rust-box"' }, "\n")
+
+testing.test("a patch command whose ci listing fails shows ci's error and exits 1", function()
+    local root, base, env = patch_setup(PATCH_TEXT)
+    env.CI_STUB_ALL = "fail"
+    local out, code, log = dev(root, base, { "fmt" }, env)
+    testing.eq(code, 1)
+    testing.ok(
+        out:find("The error was: error: job nix has unknown key single_flight.", 1, true),
+        out
+    )
+    testing.ok(not out:find("ran-here", 1, true), out)
+    testing.eq(log, "")
+end)
 
 testing.test("a patch command in a Rust project runs on ci.rust_target", function()
     local root, base, env = patch_setup(PATCH_TEXT)
