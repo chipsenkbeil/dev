@@ -213,6 +213,7 @@ fi
         },
         lint = {
             name = "lint on ${target}",
+            reuse = true,
             run = function()
                 prepare()
                 ci.sh(CARGO .. NIGHTLY_RUSTFMT, { name = "Find a nightly rustfmt" })
@@ -222,6 +223,7 @@ fi
         },
         test = {
             name = "test on ${target}",
+            reuse = true,
             run = function()
                 prepare()
                 ci.sh(CARGO .. "cargo build --locked --bins --examples", { name = "build" })

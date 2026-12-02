@@ -1921,6 +1921,39 @@ testing.test("a named test row starts no ci run of its own beside a plain test r
     })
 end)
 
+testing.test("a folded row reads the test log of the run a reused test job names", function()
+    local reused = '{"name":"lint","state":"passed","exit_code":0},'
+        .. '{"name":"test","state":"passed","exit_code":0,"reused_from":"5ea111"}'
+    local out, code, body, log = group_check({
+        jobs = reused,
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = '[ "$2" = 5ea111 ] && { ' .. FOLD_PASSED .. '; } || echo "nothing"',
+    })
+    testing.eq(code, 0, out)
+    testing.ok(log:find("logs 5ea111 --job test", 1, true), log)
+    testing.ok(not log:find("logs 8cb600", 1, true), log)
+    testing.eq(select(2, log:gsub("mine/check/", "")), 1, log)
+    testing.eq(check.parse(body).rows[3], { result = "pass", run_id = "8cb600" })
+    testing.eq(check.parse(body).rows[4], { result = "pass", run_id = "8cb600" })
+end)
+
+testing.test("a folded row reads the host run log when only the lint job was reused", function()
+    local reused = '{"name":"lint","state":"passed","exit_code":0,"reused_from":"5ea111"},'
+        .. '{"name":"test","state":"passed","exit_code":0}'
+    local out, code, body, log = group_check({
+        jobs = reused,
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = '[ "$2" = 8cb600 ] && { ' .. FOLD_PASSED .. '; } || echo "nothing"',
+    })
+    testing.eq(code, 0, out)
+    testing.ok(log:find("logs 8cb600 --job test", 1, true), log)
+    testing.ok(not log:find("logs 5ea111", 1, true), log)
+    testing.eq(check.parse(body).rows[3], { result = "pass", run_id = "8cb600" })
+    testing.eq(check.parse(body).rows[4], { result = "pass", run_id = "8cb600" })
+end)
+
 testing.test("a folded row records its own result from the test log", function()
     local out, code, body = group_check({
         jobs = PASSED,

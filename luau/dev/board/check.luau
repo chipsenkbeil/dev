@@ -1123,13 +1123,21 @@ function M.fold(commands, argvs, apart)
     return { host = host, guests = guests, argv = merged }
 end
 
+export type JobResult = {
+    ---whether every job of that name passed
+    passed: boolean,
+    ---the exit code of the first job that failed, 0 when none did
+    code: number,
+    ---the state of the first job that failed, nil when none did
+    state: string?,
+    ---the run whose passed result a job of that name took, nil when it ran itself
+    reused: string?,
+}
+
 ---Read how each job of a ci run ended, and the state ci reports for the whole run.
 ---
 ---The jobs come back by job name, or nil when ci cannot say. The state is nil when ci names none.
-local function job_results(run_id: string): (
-    { [string]: { passed: boolean, code: number, state: string? } }?,
-    string?
-)
+local function job_results(run_id: string): ({ [string]: JobResult }?, string?)
     local out, code = dev_os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
     local doc = code == 0 and json.decode(out) or nil
     if type(doc) ~= "table" or type(doc.jobs) ~= "table" then
@@ -1140,6 +1148,9 @@ local function job_results(run_id: string): (
         if type(entry) == "table" and type(entry.name) == "string" then
             local seen = results[entry.name] or { passed = true, code = 0 }
             local failed = entry.state ~= PASSED_STATE
+            if type(entry.reused_from) == "string" then
+                seen.reused = entry.reused_from
+            end
             seen.passed = seen.passed and not failed
             if failed and not seen.state then
                 seen.state = tostring(entry.state)
@@ -1186,8 +1197,13 @@ function M.folded(host, guests, expect_fail)
     local timed_out = host.result == M.Result.TIMEOUT
     local log = ""
     local broken
+    local log_run = host.run_id
     if not timed_out and host.run_id ~= NO_RUN then
         local results, status = job_results(host.run_id)
+        local test_job = results and results[STANDARD_TEST]
+        if test_job and test_job.reused then
+            log_run = test_job.reused
+        end
         local stray = results and unclaimed_failures(results, { [STANDARD_TEST] = true }) or {}
         if #stray > 0 then
             broken = `The ci run {host.run_id} failed on job {table.concat(stray, ", ")}.`
@@ -1203,7 +1219,7 @@ function M.folded(host, guests, expect_fail)
         end
     end
     if not timed_out and not broken then
-        local argv = { CI_COMMAND, "logs", host.run_id, "--job", STANDARD_TEST }
+        local argv = { CI_COMMAND, "logs", log_run, "--job", STANDARD_TEST }
         log = dev_os.capture_timed(argv, LOGS_SECONDS, { merge = true })
     end
     local rows = {}

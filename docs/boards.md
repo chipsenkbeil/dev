@@ -3049,6 +3049,14 @@ on the card. A rerun at the same commit skips every row an earlier run
 recorded as passed, whatever its place, and a partial record holds every row up
 to the last one that passed (see the partial record below).
 
+A row can reuse a passed result at the same tree, and the ci `lint` and `test`
+jobs set `reuse = true` to allow it, though a `dev --remote test -- FILTER` row
+never reuses. A `dev --remote lint` or `dev --remote test` row at a tree that an
+earlier run already passed ends `passed` at once, with the log line
+`reused from run ID` and `ci ps RUN --json` naming that run as the job's
+`reused_from`. `check` records the row's own run id as passed and reads the
+test log of the `reused_from` run for the named test rows that fold into it.
+
 Before its rows start, `check` posts a plain status note, `Check started at
 commit C on N rows, by NAME.`, so a card whose rows still wait in ci shows a
 check in progress. A reader takes a start note newer than the last
