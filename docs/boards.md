@@ -870,6 +870,17 @@ Pomb moves the card to the column marked blocked, which `dev board init` sets,
 and adds `needs:human`. It refuses a part that is missing in its own words,
 which dev prints as they come (exit 1).
 
+`--to NAME` asks someone else instead of you, as in `--to lead`. NAME is a Pomb
+role (`planner`, `implementer`, `reviewer`, `verifier`, `release` or `lead`) or
+a board member's username, with no prefix, and a dev token name such as
+`dev/lead` is not a role. dev trims NAME and sends it as `question.addressee`,
+checks nothing else and prints Pomb's refusal of a name as it comes (exit 1). A
+blank NAME or `owner` is the default and sends no addressee. A question to
+someone else adds no `needs:human` label and makes no Blocked move, so the card
+stays where it is, and `ask` prints that no label was added. It also skips the
+`needs:human` pre-check below and keeps the claim, so the asking agent carries
+on. It still needs `--list` or `--searched` and a planned card.
+
 `ask` adds `needs:human` itself, so an agent never labels the card first. A
 card that already carries the label is locked, and dev refuses the question
 before it posts anything, unless the newest comment on the card is the owner's.

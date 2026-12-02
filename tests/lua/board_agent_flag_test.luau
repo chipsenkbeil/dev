@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
+local claims = require("@dev/board/claims")
 local support = require("./support")
 local board_support = require("./board_support")
 local ASK_TASTE = board_support.ASK_TASTE
@@ -401,6 +402,7 @@ testing.test("ask lists its five --list choices in help and refuses any other", 
     -- Read the help
     local out = support.dev(root, { "board", "ask", "--help" }, env)
     testing.ok(out:find("one of secrets, destroy, spend, restart, taste", 1, true) ~= nil, out)
+    testing.ok(out:find("--to", 1, true) ~= nil, out)
 
     -- Ask with a list the spec does not declare
     local refused, code = support.dev(root, { "board", "ask", "x", "--list", "mood" }, env)
@@ -563,3 +565,119 @@ testing.test("ask posts the question on a planned Backlog card", function()
     testing.eq(backend.calls[1][1], "ask")
     testing.eq(backend.calls[1][2], ID_B)
 end)
+
+local function planned_blocked_backend()
+    local cards = blocked_cards()
+    cards[1].size = "2 Pomodori"
+    cards[1].color = "green"
+    cards[1].description = V2
+    cards[1].outcomes = { { id = "o1", name = "a " .. board.JUDGEMENT, done = false } }
+    local backend = fake(cards)
+    backend.listed = {}
+    return backend
+end
+
+local function ask_to(backend, to)
+    local args = { table.unpack(ASK_ARGS) }
+    if to then
+        args[#args + 1] = "--to"
+        args[#args + 1] = to
+    end
+    return cmd_board.run("ask", args, backend)
+end
+
+testing.test("ask --to sends the trimmed addressee and says no label was added", function()
+    -- Ask a role on a needs:human card whose newest comment is not the owner's
+    local backend = planned_blocked_backend()
+    local result = ask_to(backend, "  reviewer  ")
+
+    -- Expect the question to carry the name and the output to say no label was added
+    testing.eq(
+        result.output,
+        "asked 11111111 of reviewer\nNo "
+            .. board.NEEDS_HUMAN
+            .. " label was added, and the card stays where it is."
+    )
+    testing.eq(backend.calls[#backend.calls][3].addressee, "reviewer")
+    testing.eq(#backend.calls[#backend.calls][3].choices, 1)
+    testing.eq(backend.calls[#backend.calls][1], "ask")
+end)
+
+testing.test("ask --to keeps the claim and releases nothing", function()
+    -- Use a temporary state home
+    local backend = planned_blocked_backend()
+    local state = support.tempdir()
+    support.with_env("XDG_STATE_HOME", state, function()
+        -- Hold a claim on the card
+        assert(claims.write({ card = ID_A, fence = 7 }))
+
+        -- Ask a role
+        local result = ask_to(backend, "reviewer")
+
+        -- Expect the question sent under the fence, no release and the claim file kept
+        testing.eq(result.code, nil)
+        testing.eq(backend.calls[#backend.calls][1], "ask")
+        testing.eq(backend.calls[#backend.calls][4], 7)
+        for _, call in ipairs(backend.calls) do
+            testing.ok(call[1] ~= "release", call[1])
+        end
+        testing.eq(claims.read(ID_A).fence, 7)
+        claims.stop(ID_A)
+    end)
+end)
+
+testing.test("ask --to owner or blank sends no addressee", function()
+    for _, to in ipairs({ "owner", " Owner ", "   ", false }) do
+        -- Ask the owner on a card that carries no label
+        local cards = sample()
+        cards[1].outcomes = { { id = "o1", name = "a " .. board.JUDGEMENT, done = false } }
+        local backend = fake(cards)
+        local result = ask_to(backend, to)
+
+        -- Expect today's output and a question without an addressee
+        testing.eq(result.output, "asked 11111111", tostring(to))
+        testing.eq(backend.calls[1][3].addressee, nil, tostring(to))
+    end
+end)
+
+testing.test("ask --to still refuses a question with no --list or --searched", function()
+    -- Ask a role with neither flag
+    local backend = planned_blocked_backend()
+    local result = cmd_board.run(
+        "ask",
+        { "11111111-a", "--question", "Which?", "--choice", "Ready=Ship it", "--to", "reviewer" },
+        backend
+    )
+
+    -- Expect the usage refusal and no write
+    testing.eq(result.code, 2)
+    testing.eq(ask_was_sent(backend), false)
+end)
+
+testing.test("ask --to still refuses an unplanned card", function()
+    -- Ask a role on a card that lacks its outcomes
+    local backend = fake(sample())
+    local result = ask_to(backend, "reviewer")
+
+    -- Expect the refusal and no write
+    testing.eq(result.code, 1)
+    testing.ok(result.message:find("is not planned", 1, true), result.message)
+    testing.eq(ask_was_sent(backend), false)
+end)
+
+testing.test(
+    "ask without --to still refuses a needs:human card the owner has not answered",
+    function()
+        -- Ask the owner on a labelled card
+        local backend = planned_blocked_backend()
+        local result = ask_to(backend, nil)
+
+        -- Expect the refusal naming the label removal
+        testing.eq(result.code, 1)
+        testing.ok(
+            result.message:find("dev board label 11111111 --remove " .. board.NEEDS_HUMAN, 1, true),
+            result.message
+        )
+        testing.eq(ask_was_sent(backend), false)
+    end
+)

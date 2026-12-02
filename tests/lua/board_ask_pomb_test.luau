@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local board = require("@dev/board")
 local fs = require("@dev/fs")
 local support = require("./support")
 local board_support = require("./board_support")
@@ -727,4 +728,64 @@ testing.test("flow prints the landed count and the median and p90 minutes", func
     -- Refuse a stray argument
     out, code = dev(root, home, { "board", "flow", "extra" })
     testing.eq(code, 2, out)
+end)
+
+local function ask_args(to)
+    local args = with_taste({
+        "board",
+        "ask",
+        "11111111-a",
+        "--question",
+        "Which way?",
+        "--choice",
+        "Ready=Ship it",
+        "--recommend",
+        "1",
+        "--why",
+        "w",
+    })
+    if to then
+        args[#args + 1] = "--to"
+        args[#args + 1] = to
+    end
+    return args
+end
+
+testing.test("ask --to puts the trimmed addressee in the question body", function()
+    -- Ask a role on a planned card
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    local out, code = dev(root, home, ask_args("  reviewer "))
+
+    -- Check the body names the role and the verb says no label was added
+    testing.eq(code, 0, out)
+    testing.ok(out:find("No " .. board.NEEDS_HUMAN .. " label was added", 1, true), out)
+    testing.ok(requests(root):find('"addressee":"reviewer"', 1, true), requests(root))
+end)
+
+testing.test("ask without --to and with a blank --to sends no addressee", function()
+    for _, to in ipairs({ false, "  " }) do
+        -- Ask the owner
+        local root, home = sandbox({ export = PLANNED_EXPORT })
+        local out, code = dev(root, home, ask_args(to))
+
+        -- Check today's output and a body with no addressee
+        testing.eq(code, 0, out)
+        testing.eq(out, "asked 11111111\n", tostring(to))
+        testing.ok(requests(root):find("POST /", 1, true), requests(root))
+        testing.ok(not requests(root):find("addressee", 1, true), requests(root))
+    end
+end)
+
+testing.test("ask --to prints Pomb's refusal of the addressee as worded", function()
+    -- Make Pomb refuse the name
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    local refusal = "question.addressee is too long (max 100 bytes)"
+    assert(fs.write(root .. "/ask_refusal", '{"message":"' .. refusal .. '"}'))
+
+    -- Ask a name
+    local out, code = dev(root, home, ask_args("somebody"))
+
+    -- Check the refusal reaches the user as worded
+    testing.eq(code, 1)
+    testing.ok(out:find(refusal, 1, true), out)
 end)

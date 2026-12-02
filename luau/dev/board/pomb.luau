@@ -1695,6 +1695,7 @@ function Backend:ask(id, question, fence)
             choices = choices,
             recommended = question.recommended,
             why = question.why,
+            addressee = question.addressee,
         },
     }, fence)
     if not made then

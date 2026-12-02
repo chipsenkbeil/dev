@@ -2996,6 +2996,11 @@ function commands.ask(backend, opts, args)
     end
     question.text = opts.question
     question.why = opts.why
+    local addressee = opts.to and opts.to:match("^%s*(.-)%s*$")
+    if addressee and (addressee == "" or addressee:lower() == "owner") then
+        addressee = nil
+    end
+    question.addressee = addressee
     local listed_key, searched
     if opts.list then
         listed_key = opts.list
@@ -3013,7 +3018,7 @@ function commands.ask(backend, opts, args)
     if not card then
         return err
     end
-    if index_of(card.labels, board.NEEDS_HUMAN) then
+    if not addressee and index_of(card.labels, board.NEEDS_HUMAN) then
         local answered, why = board_wait.commented(backend, card)
         if answered == nil then
             return failure(why)
@@ -3057,6 +3062,11 @@ function commands.ask(backend, opts, args)
     local ok, message = backend:ask(card.id, question, held and held.fence)
     if not ok then
         return failure(message)
+    end
+    if addressee then
+        return {
+            output = `asked {card.id:sub(1, board.MIN_PREFIX)} of {addressee}\nNo {board.NEEDS_HUMAN} label was added, and the card stays where it is.`,
+        }
     end
     if held then
         claims.stop(card.id)
