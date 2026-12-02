@@ -116,6 +116,26 @@ On jj, `dev push` sends the trunk bookmark to the remote through jj's own
 push, where trunk is the `master` or `main` bookmark. `dev push` refuses a
 detached HEAD on git.
 
+## The pushed commit
+
+A push on jj can leave trunk at another commit id than the one before it.
+The step that does it is jj's own signing at push. The shared jj config sets
+`git-sign-on-push` to `~signed() & mine()`, so `jj git push` (which `dev push`
+and `jj land` run) signs each unsigned commit you authored first. A signature is
+part of the commit, so the commit gets a new id. The change id, the tree and
+the description stay the same, so `jj interdiff` between the two is empty.
+Neither Gerrit nor the Change-Id derivation rewrites it. Gerrit stores the
+pushed id as it is, and a push to a branch adds no trailer.
+
+The rewrite happens only where signing is on. The fleet box's config sets
+`git-sign-on-push` to `none()`, so a push there keeps the commit id.
+
+A deploy that records the commit it ships records it after the push, by
+reading the commit that holds its change id on trunk. Before the push the
+record can name a commit that trunk never holds, which reads as a rollback.
+`dev board land` does the same: it fetches and reads the change on trunk after
+`jj land`.
+
 ## dev pull
 
 On jj, `dev pull` runs `jj sync` when that alias exists. Otherwise it runs
