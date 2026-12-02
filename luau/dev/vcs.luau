@@ -81,10 +81,10 @@ end
 ---
 ---A project with `.jj` uses jj when jj is installed or `.git` is missing. Otherwise a project with
 ---`.git` uses git.
----@param root string absolute path of the project root
----@return Backend? backend nil when the project has neither
----@return Reason? err `Reason.NO_CHECKOUT` when there is no backend
-function M.backend(root)
+---@param root absolute path of the project root
+---@return backend nil when the project has neither
+---@return err `Reason.NO_CHECKOUT` when there is no backend
+function M.backend(root: string): (Backend?, Reason?)
     local git = fs.exists(root .. "/.git")
     if fs.is_dir(root .. "/.jj") and (dev_os.which("jj") or not git) then
         return M.JJ
