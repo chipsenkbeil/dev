@@ -9,6 +9,8 @@ local board_sandbox_support = require("./board_sandbox_support")
 local ID_A = board_support.ID_A
 local ID_B = board_support.ID_B
 local ID_C = board_support.ID_C
+local LEAD = board_support.LEAD
+local LEAD_USER = board_support.LEAD_USER
 local READY_COLUMN = board_support.READY_COLUMN
 local ICEBOX_COLUMN = board_support.ICEBOX_COLUMN
 local PROGRESS_NAME = board_support.PROGRESS_NAME
@@ -136,6 +138,71 @@ testing.test("answer to a role question sends no quote and needs no label", func
     testing.ok(calls:find("/comments/qqqqqqqq-1111-4111-8111-111111111111/answer", 1, true), calls)
     testing.ok(calls:find('"choice":2', 1, true), calls)
     testing.ok(not calls:find('"quote"', 1, true), calls)
+end)
+
+local WORKER_SECRET = "pomb_WORKERsecret0123456789"
+local LEAD_SECRET = "pomb_LEADsecret9876543210"
+
+local function answer_as(agent)
+    local root, home = sandbox({ user = LEAD_USER })
+    assert(fs.write(root .. "/comments.json", ADDRESSED_COMMENT:format("null")))
+    assert(fs.write(
+        root .. "/bin/pass",
+        table.concat({
+            "#!/bin/sh",
+            'case "$*" in',
+            `  *lead*) echo "{LEAD_SECRET}" ;;`,
+            `  *) echo "{WORKER_SECRET}" ;;`,
+            "esac",
+            "",
+        }, "\n")
+    ))
+    local out, code = dev(
+        root,
+        home,
+        { "board", "answer", "11111111-a", "--choice", "2" },
+        { agent = agent }
+    )
+    return root, out, code
+end
+
+testing.test("answer sends the lead token on the wire for a lead name", function()
+    -- Answer a question to lead as a lead name
+    local root, out, code = answer_as(LEAD)
+
+    -- Expect the lead secret on the wire and the worker secret nowhere
+    testing.eq(code, 0, out)
+    local sent = requests(root)
+    testing.ok(sent:find("Bearer " .. LEAD_SECRET, 1, true), sent)
+    testing.eq(sent:find(WORKER_SECRET, 1, true), nil)
+end)
+
+testing.test("answer sends the worker token on the wire for an implementer name", function()
+    -- Answer the same question as an implementer name
+    local root, out, code = answer_as("dotfiles/implementer/82f0e002")
+
+    -- Expect the worker secret on the wire and the lead secret nowhere
+    testing.eq(code, 0, out)
+    local sent = requests(root)
+    testing.ok(sent:find("Bearer " .. WORKER_SECRET, 1, true), sent)
+    testing.eq(sent:find(LEAD_SECRET, 1, true), nil)
+end)
+
+testing.test("answer as a lead with no lead_token says how to set it and sends nothing", function()
+    -- Answer as a lead name on a board with the worker token only
+    local root, home = sandbox()
+    assert(fs.write(root .. "/comments.json", ADDRESSED_COMMENT:format("null")))
+    local out, code = dev(
+        root,
+        home,
+        { "board", "answer", "11111111-a", "--choice", "2" },
+        { agent = LEAD }
+    )
+
+    -- Expect exit 1 naming the setting and no request
+    testing.eq(code, 1, out)
+    testing.ok(out:find("Set `lead_token` in `[board.pomb]`", 1, true), out)
+    testing.eq(requests(root), "")
 end)
 
 testing.test("answer to an owner question on a card without needs:human needs a quote", function()

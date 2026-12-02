@@ -6632,6 +6632,17 @@ local function backend_for(sub, ctx, opts, argv)
     end
     if sub == "delete" then
         return open_lead(ctx)
+    elseif
+        sub == "answer"
+        and pomb_board()
+        and guards.is_lead(dev_os.getenv("DEV_AGENT") or "", false)
+    then
+        if config.user("board.pomb." .. LEAD_TOKEN_KEY) == nil then
+            dev_command.die(
+                "A lead answers with the lead token. Set `lead_token` in `[board.pomb]` in `~/.config/dev/config.toml`."
+            )
+        end
+        return open_lead(ctx, "answers a question")
     elseif sub == "outcome" and opts.delete ~= nil and pomb_board() then
         return open_lead(ctx, "deletes an outcome", "subtasks.delete")
     elseif sub == "limits" and opts.set ~= nil and pomb_board() then

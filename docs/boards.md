@@ -936,7 +936,11 @@ Who answers depends on whom the question asks:
   Pomb's 400 comes back as worded.
 - A role question, asked with `ask --to ROLE`, is answered by a token issued
   as that role. It needs no `--quote`, and dev sends none when the flag is
-  absent.
+  absent. A question to `lead` is answered with `lead_token`, the one token
+  Pomb sees as role lead. dev sends it for `answer` when `DEV_AGENT` names a
+  lead, whatever the question asks, and a missing `lead_token` exits 1 naming
+  the setting. An owner question still takes that token with a `--quote`. Every
+  other name sends its own token.
 - A member question, asked with `ask --to USERNAME`, is answered by that
   member. It needs no `--quote` either.
 
