@@ -3962,6 +3962,10 @@ if has_jj then
         end
         testing.ok(not land.edits_check_definition({ "docs/a.md", "luau/dev/board/land.luau" }))
         testing.ok(not land.edits_check_definition({ ".dev/projects/x.luau", "crates/deny.toml" }))
+        testing.ok(
+            not land.edits_check_definition({ ".dev/commands/fmt.luau", ".dev/commands/tests.luau" })
+        )
+        testing.ok(not land.edits_check_definition({ "crates/.luaurc", ".luaurc.json" }))
         testing.ok(land.edits_check_definition(nil))
     end)
 

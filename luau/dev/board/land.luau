@@ -1463,6 +1463,8 @@ end
 ---The globs of the files that define what a check or a lint holds every file to.
 M.CHECK_DEFINITIONS = {
     ".dev/commands/lint.luau",
+    ".dev/commands/test.luau",
+    ".luaurc",
     ".dev/project/**",
     ".dev/ast-grep/**",
     ".dev/lint-ignore",

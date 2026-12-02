@@ -3883,15 +3883,16 @@ The settings:
   its context lines and without hunk headers and blob ids. When they are equal,
   whatever files trunk touched, `land` keeps the check and the reviews and runs
   no row, unless the change edits a check definition: `.dev/commands/lint.luau`,
-  anything under `.dev/project`, `.dev/ast-grep` or `.ci`, `.dev/lint-ignore`,
-  `deny.toml`, `clippy.toml`, `rustfmt.toml`, `selene.toml`, `stylua.toml` or
-  `sgconfig.yml`. Such a change sets what every file must pass, so the rows run
-  at the rebased commit even when the patch is unchanged, and when the files
-  could not be read. When the patches differ, `land` runs each row on the
-  landing commit before it takes the landing turn, in order. A row that fails
-  refuses the land with the row, its run id and the end of its output, and
-  nothing is pushed. A rebase that leaves a conflict still voids the check, and
-  an empty list lands as before.
+  `.dev/commands/test.luau`, `.luaurc`, anything under `.dev/project`,
+  `.dev/ast-grep` or `.ci`, `.dev/lint-ignore`, `deny.toml`, `clippy.toml`,
+  `rustfmt.toml`, `selene.toml`, `stylua.toml` or `sgconfig.yml`. Such a
+  change sets what every file must pass, so the rows run at the rebased commit
+  even when the patch is unchanged, and when the files could not be read. When
+  the patches differ, `land` runs each row on the landing commit before it
+  takes the landing turn, in order. A row that fails refuses the land with the
+  row, its run id and the end of its output, and nothing is pushed. A rebase
+  that leaves a conflict still voids the check, and an empty list lands as
+  before.
   `land` reads the rows from the project config as trunk holds it, then from
   the user config, so the landing change cannot edit the rows that guard it. A
   trunk or a file `land` cannot read refuses the land. This repo sets it to
