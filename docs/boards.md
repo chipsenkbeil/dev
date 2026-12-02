@@ -824,6 +824,7 @@ The other two exceptions both end with an agent removing the label:
 
 - An agent that you answered directly in its own session removes the label
   through `dev board answer CARD --choice N --quote TEXT` and carries on.
+  It also records the answer on a card that no longer carries the label.
 - Once you move a card out of Blocked or Icebox, the first agent to see it
   elsewhere removes the label and follows that column. `stale` lists such a
   card under `moved by the owner`.
@@ -904,9 +905,28 @@ stops its keep-alive loop, when this machine holds the claim. The card waits in
 Blocked with no lease held by the asking agent, so your answer does not depend
 on that agent's loop.
 
-`dev board answer CARD --choice N --quote TEXT` records your answer through
-Pomb's answer API. The quote must hold your own words and may not be empty. dev
-refuses an empty one before it calls Pomb.
+`dev board answer CARD --choice N [--quote TEXT]` records an answer through
+Pomb's answer API. It needs an open question on the card and does not look at
+`needs:human`, so a card whose label was removed after a relayed answer still
+takes it. A card with no open question is refused (exit 1).
+
+Who answers depends on whom the question asks:
+
+- An owner question has no addressee. It needs `--quote` with your own words,
+  which may not be empty. dev refuses a missing or empty one before it calls
+  Pomb (exit 2). dev cannot tell whether an addressee still resolves, so a
+  question whose addressee left the board goes to Pomb without a quote, and
+  Pomb's 400 comes back as worded.
+- A role question, asked with `ask --to ROLE`, is answered by a token issued
+  as that role. It needs no `--quote`, and dev sends none when the flag is
+  absent.
+- A member question, asked with `ask --to USERNAME`, is answered by that
+  member. It needs no `--quote` either.
+
+When one of the open questions asks the owner, `--quote` is required for the
+whole call. Pomb refuses a caller who is not the addressee with 403 and a
+message that names the addressee, and dev prints that message as it comes (exit
+1).
 
 On Pomb, dev answers every open question on the card with choice N and the
 quote, in the order Pomb lists them. Before it writes anything, dev checks that

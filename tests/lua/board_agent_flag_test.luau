@@ -308,9 +308,12 @@ testing.test(
             backend
         )
 
-        -- Expect one answer call and nothing else
+        -- Expect one comments read, one answer call and nothing else
         testing.eq(result.output, "answered 11111111 with choice 2")
-        testing.eq(backend.calls, { { "answer", ID_A, 2, "go with two", nil } })
+        testing.eq(
+            backend.calls,
+            { { "comments", ID_A }, { "answer", ID_A, 2, "go with two", nil } }
+        )
     end
 )
 

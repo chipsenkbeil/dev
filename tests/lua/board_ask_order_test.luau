@@ -49,8 +49,8 @@ testing.test("ask refuses an unplanned card, naming what it lacks, and posts not
     end
 end)
 
-testing.test("answer refuses a card without needs:human and writes nothing", function()
-    -- Give a plain backend with no needs:human card
+testing.test("answer refuses a card with no open question and writes nothing", function()
+    -- Give a plain backend with no needs:human label and no question
     local cards = sample()
     local backend = fake(cards)
 
@@ -60,8 +60,123 @@ testing.test("answer refuses a card without needs:human and writes nothing", fun
 
     -- Expect a refusal and no write
     testing.eq(result.code, 1)
-    testing.ok(result.message:find("is not needs:human", 1, true), result.message)
-    testing.eq(#backend.calls, 0)
+    testing.ok(result.message:find("holds no open question", 1, true), result.message)
+    testing.eq(#backend.calls, 1)
+    testing.eq(backend.calls[1][1], "comments")
+end)
+
+local ROLE = "reviewer"
+
+local function question_comment(addressee, id, answer)
+    return {
+        id = id or "qqqqqqqq-1111-4111-8111-111111111111",
+        who = "worker",
+        actor = "agent",
+        at = "2026-10-27T09:30:12Z",
+        body = "Which way?",
+        kind = board.NoteKind.QUESTION,
+        question = { text = "Which way?", choices = {}, addressee = addressee, answer = answer },
+    }
+end
+
+testing.test("answer needs a quote on a needs:human card with no open question", function()
+    -- Give a blocked card and no comments
+    local backend = fake(blocked_cards())
+
+    -- Answer it without a quote
+    local result = cmd_board.run("answer", { "11111111-a", "--choice", "1" }, backend)
+
+    -- Expect a usage refusal and no answer sent
+    testing.eq(result.code, 2)
+    testing.eq(#backend.calls, 1)
+    testing.eq(backend.calls[1][1], "comments")
+end)
+
+testing.test("answer ignores an answered owner question beside an open role question", function()
+    -- Give a card with an answered owner question and an open role question
+    local backend = fake(sample())
+    backend.listed = {
+        question_comment(nil, "aaaaaaaa-1111-4111-8111-111111111111", { choice = 1 }),
+        question_comment(ROLE, "bbbbbbbb-1111-4111-8111-111111111111"),
+    }
+
+    -- Answer with no quote
+    local result = cmd_board.run("answer", { "11111111-a", "--choice", "1" }, backend)
+
+    -- Expect the answer sent with no quote
+    testing.eq(result.output, "answered 11111111 with choice 1")
+    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, 1, nil, nil })
+end)
+
+testing.test("answer --question narrows the quote rule to the named question", function()
+    -- Give a card with an open owner question and an open role question
+    local backend = fake(sample())
+    backend.listed = {
+        question_comment(nil, "aaaaaaaa-1111-4111-8111-111111111111"),
+        question_comment(ROLE, "bbbbbbbb-1111-4111-8111-111111111111"),
+    }
+
+    -- Answer only the role question with no quote
+    local result = cmd_board.run(
+        "answer",
+        { "11111111-a", "--choice", "1", "--question", "bbbbbbbb" },
+        backend
+    )
+    testing.eq(result.output, "answered 11111111 with choice 1")
+
+    -- Answer only the owner question with no quote and expect a usage refusal
+    result = cmd_board.run(
+        "answer",
+        { "11111111-a", "--choice", "1", "--question", "aaaaaaaa" },
+        backend
+    )
+    testing.eq(result.code, 2)
+end)
+
+testing.test("answer to a question with an addressee needs no quote and no label", function()
+    -- Give a card with no needs:human label and an open question to a role
+    local backend = fake(sample())
+    backend.listed = { question_comment(ROLE) }
+
+    -- Answer it with a choice alone
+    local result = cmd_board.run("answer", { "11111111-a", "--choice", "2" }, backend)
+
+    -- Expect the answer sent with no quote
+    testing.eq(result.output, "answered 11111111 with choice 2")
+    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, 2, nil, nil })
+end)
+
+testing.test("answer to an owner question still needs a quote, label or not", function()
+    -- Give a card with no label and an open question that has no addressee
+    local backend = fake(sample())
+    backend.listed = { question_comment(nil) }
+
+    -- Answer it without a quote
+    local result = cmd_board.run("answer", { "11111111-a", "--choice", "2" }, backend)
+
+    -- Expect a usage refusal and no answer sent
+    testing.eq(result.code, 2)
+    testing.ok(result.message:find("--quote", 1, true), result.message)
+    testing.eq(#backend.calls, 1)
+
+    -- Answer it with a quote and expect the answer sent
+    result = cmd_board.run("answer", { "11111111-a", "--choice", "2", "--quote", "go" }, backend)
+    testing.eq(result.output, "answered 11111111 with choice 2")
+    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, 2, "go", nil })
+end)
+
+testing.test("answer needs a quote when one of several open questions asks the owner", function()
+    -- Give a card with an open question to a role and one to the owner
+    local backend = fake(sample())
+    backend.listed = { question_comment(ROLE), question_comment(nil) }
+
+    -- Answer both with no quote
+    local result = cmd_board.run("answer", { "11111111-a", "--choice", "1" }, backend)
+
+    -- Expect a usage refusal and no answer sent
+    testing.eq(result.code, 2)
+    testing.ok(result.message:find("--quote", 1, true), result.message)
+    testing.eq(#backend.calls, 1)
 end)
 
 testing.test("answer refuses an empty quote, a bad choice and missing flags", function()
@@ -81,7 +196,9 @@ testing.test("answer refuses an empty quote, a bad choice and missing flags", fu
     end
 
     -- Expect no write
-    testing.eq(#backend.calls, 0)
+    for _, call in ipairs(backend.calls) do
+        testing.eq(call[1], "comments")
+    end
 end)
 
 testing.test("a needs:human card moves within its own column and not out of it", function()

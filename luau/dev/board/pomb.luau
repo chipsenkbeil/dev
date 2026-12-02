@@ -1898,6 +1898,7 @@ function Backend:__question(question)
     end
     named.answer = present(question.answer)
     named.recommended = present(question.recommended)
+    named.addressee = present(question.addressee)
     named.choices = {}
     if type(question.choices) == "table" then
         for index, choice in ipairs(question.choices) do

@@ -116,6 +116,73 @@ testing.test("answer records the choice through Pomb", function()
     testing.ok(calls:find('"quote":"go with two"', 1, true), calls)
 end)
 
+local ROLE = "reviewer"
+local NOT_ADDRESSEE = "this question asks " .. ROLE .. ", and only " .. ROLE .. " answers it"
+local ADDRESSED_COMMENT =
+    QUESTION_COMMENT:gsub('"why":"w",', '"why":"w","addressee":"' .. ROLE .. '",')
+
+testing.test("answer to a role question sends no quote and needs no label", function()
+    -- Seed an open question to a role on a card without needs:human
+    local root, home = sandbox()
+    assert(fs.write(root .. "/comments.json", ADDRESSED_COMMENT:format("null")))
+
+    -- Answer it with a choice alone
+    local out, code = dev(root, home, { "board", "answer", "11111111-a", "--choice", "2" })
+
+    -- Check the answer was posted with no quote
+    testing.eq(out, "answered 11111111 with choice 2\n")
+    testing.eq(code, 0)
+    local calls = requests(root)
+    testing.ok(calls:find("/comments/qqqqqqqq-1111-4111-8111-111111111111/answer", 1, true), calls)
+    testing.ok(calls:find('"choice":2', 1, true), calls)
+    testing.ok(not calls:find('"quote"', 1, true), calls)
+end)
+
+testing.test("answer to an owner question on a card without needs:human needs a quote", function()
+    -- Seed an open owner question on a card without needs:human, as after a relayed answer
+    local root, home = sandbox()
+    assert(fs.write(root .. "/comments.json", QUESTION_COMMENT:format("null")))
+
+    -- Answer it with no quote
+    local _, code = dev(root, home, { "board", "answer", "11111111-a", "--choice", "1" })
+
+    -- Check the refusal sent nothing
+    testing.eq(code, 2)
+    testing.ok(not requests(root):find("/answer", 1, true), requests(root))
+
+    -- Answer it with a quote
+    local out
+    out, code =
+        dev(root, home, { "board", "answer", "11111111-a", "--choice", "1", "--quote", "yes" })
+
+    -- Check the answer was posted with the quote
+    testing.eq(out, "answered 11111111 with choice 1\n")
+    testing.eq(code, 0)
+    testing.ok(requests(root):find('"quote":"yes"', 1, true), requests(root))
+end)
+
+testing.test(
+    "answer prints Pomb's 403 for a caller who is not the addressee as it comes",
+    function()
+        -- Seed a question to a role and make Pomb refuse the answer
+        local root, home = sandbox()
+        assert(fs.write(root .. "/comments.json", ADDRESSED_COMMENT:format("null")))
+        assert(
+            fs.write(
+                root .. "/answer_refusal",
+                '{"code":"forbidden","message":"' .. NOT_ADDRESSEE .. '"}'
+            )
+        )
+
+        -- Answer it as a caller that is not the addressee
+        local out, code = dev(root, home, { "board", "answer", "11111111-a", "--choice", "2" })
+
+        -- Check the message comes back verbatim with exit 1
+        testing.eq(code, 1)
+        testing.ok(out:find(NOT_ADDRESSEE, 1, true), out)
+    end
+)
+
 local SHIP_OR_PARK = '[{"label":"Ship it","column_id":"'
     .. READY_COLUMN
     .. '"},{"label":"Park it","column_id":"'

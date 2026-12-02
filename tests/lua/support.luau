@@ -1037,6 +1037,9 @@ function M.pomb_routes(root, first_id, second_id, links_id)
         body = '{"live":true,"fence":7}',
     })
     add({ path = "*/owner/release", body = "" })
+    if has("answer_refusal") then
+        add({ method = "POST", path = "*/answer", status = 403, body = file("answer_refusal") })
+    end
     add({
         path = "*/comments/dddddddd*",
         status = 403,
@@ -1371,6 +1374,9 @@ local function pomb_routes_at(root, ids, att_step, sub_step)
     end
     add("*/owner/renew", '{"live":true,"fence":7}', tonumber((control("hb_status"))) or 200)
     add("*/owner/release", "")
+    if has("answer_refusal") then
+        add("*/answer", control("answer_refusal"), 403, "POST")
+    end
     add(
         "*/comments/dddddddd*",
         has("locked") and '{"code":"card_locked","message":"locked"}' or '{"message":"not yours"}',

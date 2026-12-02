@@ -3085,17 +3085,37 @@ function commands.ask(backend, opts, args)
     }
 end
 
+---List the questions a structured answer settles: the open ones, narrowed to an id prefix.
+---@param comments the card's comments
+---@param prefix the `--question` prefix, nil for every open question
+---@return the open questions, oldest first
+local function answerable(comments, prefix)
+    local open = {}
+    for _, comment in ipairs(comments) do
+        local wanted = prefix and prefix:lower()
+        local named = not wanted or comment.id:lower():sub(1, #wanted) == wanted
+        if comment.question and not comment.question.answer and named then
+            open[#open + 1] = comment
+        end
+    end
+    return open
+end
+
 function commands.answer(backend, opts, args)
     local choice = opts.choice
-    if not args.card or not choice or not opts.quote then
-        return usage("Needs a card, --choice N and --quote TEXT.")
+    if not args.card or not choice then
+        return usage("Needs a card and --choice N.")
     end
     if not choice:match("^%d+$") or tonumber(choice) < 1 then
         return usage("The --choice flag counts from 1, not " .. choice .. ".")
     end
-    local quote = table.concat({ opts.quote, table.unpack(args.rest or {}) }, " ")
-    if not quote:find("%S") then
-        return usage("The --quote flag needs the owner's words.")
+    local quote
+    if opts.quote then
+        quote = table.concat({ opts.quote, table.unpack(args.rest or {}) }, " ")
+        if not quote:find("%S") then
+            return usage("The --quote flag needs the owner's words.")
+        end
+        quote = quote:match("^%s*(.-)%s*$")
     end
     if opts.question and #opts.question < board.MIN_PREFIX then
         return usage(
@@ -3107,19 +3127,27 @@ function commands.answer(backend, opts, args)
         return err
     end
     local prefix = card.id:sub(1, board.MIN_PREFIX)
-    if not index_of(card.labels, board.NEEDS_HUMAN) then
-        return failure(
-            "Card " .. prefix .. " is not " .. board.NEEDS_HUMAN .. ". Nothing waits on an answer."
-        )
+    local comments, why = backend:comments(card.id)
+    if not comments then
+        return failure(why)
+    end
+    local open = answerable(comments, opts.question)
+    if #open == 0 and not index_of(card.labels, board.NEEDS_HUMAN) then
+        return failure(`Card {prefix} holds no open question. Nothing waits on an answer.`)
+    end
+    local owner_asked = #open == 0
+    for _, comment in ipairs(open) do
+        local addressee = comment.question.addressee
+        if type(addressee) ~= "string" or addressee == "" then
+            owner_asked = true
+        end
+    end
+    if owner_asked and not quote then
+        return usage("Needs --quote TEXT with the owner's words for a question to the owner.")
     end
     local held = claims.read(card.id)
-    local ok, message = backend:answer(
-        card.id,
-        tonumber(choice),
-        quote:match("^%s*(.-)%s*$"),
-        held and held.fence,
-        opts.question
-    )
+    local ok, message =
+        backend:answer(card.id, tonumber(choice), quote, held and held.fence, opts.question)
     if not ok then
         return failure(message)
     end
