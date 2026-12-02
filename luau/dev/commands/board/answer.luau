@@ -5,10 +5,14 @@ local dev_command = require("@dev/command")
 return dev_command({
     group = "Share it",
     remote = false,
-    summary = "Record the owner's answer on a needs:human card",
+    summary = "Record an answer to the card's open question",
     flags = {
         { name = "choice", kind = "string", help = "The number of the chosen choice" },
-        { name = "quote", kind = "string", help = "The owner words" },
+        {
+            name = "quote",
+            kind = "string",
+            help = "The owner's words, required only for an owner question",
+        },
         { name = "question", kind = "string", help = "An open question's id prefix" },
     },
     args = {
