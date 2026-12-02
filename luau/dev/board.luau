@@ -1308,8 +1308,17 @@ M.CLAIM_PREFIX = "dev-claim:"
 ---The prefix of the comment a tick writes, which no note may begin with.
 M.TICK_PREFIX = "dev-tick:"
 
-local RESERVED_PREFIXES =
-    { M.CHECK_PREFIX, M.REVIEW_PREFIX, M.TURN_PREFIX, M.CLAIM_PREFIX, M.TICK_PREFIX }
+---The prefix of the comment a landing hold writes, which no note may begin with.
+M.HOLD_PREFIX = "dev-hold:"
+
+local RESERVED_PREFIXES = {
+    M.CHECK_PREFIX,
+    M.REVIEW_PREFIX,
+    M.TURN_PREFIX,
+    M.CLAIM_PREFIX,
+    M.TICK_PREFIX,
+    M.HOLD_PREFIX,
+}
 
 ---The body of the comment that keeps who ticked an outcome.
 ---@param name string the ticker's name

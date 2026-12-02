@@ -8,6 +8,7 @@ local dev_os = require("@dev/os")
 local dev_text = require("@dev/text")
 local guards = require("@dev/board/guards")
 local land = require("@dev/board/land")
+local landing_hold = require("@dev/board/hold")
 local remote = require("@dev/remote")
 local runner = require("@dev/board/runner")
 local board_select = require("@dev/board/select")
@@ -26,6 +27,7 @@ local failure = guards.failure
 local TIMEOUT_FLAG = "--timeout"
 local RUN_FLAG = "--run"
 local ROW_FLAG = "--row"
+local HOLD_USAGE = "The --hold flag takes neither --expect-fail nor --run."
 local MIN_RUN_COMMIT = 7
 local REQUIRE_CHANGE_RUN = "board.land.require_change_run"
 local REQUIRE_RECHECK = "board.land.require_recheck"
@@ -38,7 +40,14 @@ local REVIEWER_TOKEN_SETTING = "board.pomb.reviewer_token"
 ---@return CheckFlags? opts the checked flags, nil on a usage error
 ---@return dev.cmd.board.Result? err the usage error
 local function check_options(root, given, card)
-    local opts = { expect_fail = given.expect_fail == true, card = card }
+    local opts = {
+        expect_fail = given.expect_fail == true,
+        hold = given.hold == true,
+        card = card,
+    }
+    if opts.hold and (opts.expect_fail or given.run ~= nil) then
+        return nil, usage(HOLD_USAGE)
+    end
     if given.timeout ~= nil then
         local value = given.timeout:match("^%d+$")
         local seconds = value and tonumber(value)
@@ -99,6 +108,8 @@ end
 type CheckFlags = {
     ---whether every row should fail
     expect_fail: boolean,
+    ---whether the card holds the next landing while the rows run
+    hold: boolean,
     ---the longest each row may run
     seconds: number,
     ---the ci run to record the rows from instead of starting one
@@ -112,6 +123,8 @@ type CheckFlags = {
 type CheckGiven = {
     ---whether `--expect-fail` was given
     expect_fail: boolean?,
+    ---whether `--hold` was given
+    hold: boolean?,
     ---the `--timeout` value
     timeout: string?,
     ---the `--run` value
@@ -1539,6 +1552,12 @@ local function land_held(opts)
     local on_trunk = land.trunk_commit(backend.root, state.change)
     local commit = land.short(on_trunk or state.commit)
     local held = claims.read(card.id)
+    local freed, unfreed = landing_hold.release(backend, card)
+    if not freed then
+        dev_command.note(
+            `The landing hold on card {short} was not released. {dev_text.sentence(unfreed)}`
+        )
+    end
     local text
     if in_git then
         text = string.format("Landed commit %s on trunk, run by %s.", commit, name)

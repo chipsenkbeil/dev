@@ -12,6 +12,7 @@ local dev_os = require("@dev/os")
 local follow = require("@dev/cmd/follow")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
+local landing_hold = require("@dev/board/hold")
 local init = require("@dev/board/init")
 local json = require("@dev/json")
 local land = require("@dev/board/land")
@@ -114,9 +115,11 @@ local RESERVED_NOTE = "A note cannot begin with "
     .. board.REVIEW_PREFIX
     .. ", which `dev board review` writes, "
     .. board.CLAIM_PREFIX
-    .. ", which taking a card writes, or "
+    .. ", which taking a card writes, "
     .. board.TICK_PREFIX
-    .. ", which ticking an outcome writes."
+    .. ", which ticking an outcome writes, or "
+    .. board.HOLD_PREFIX
+    .. ", which `dev board check --hold` writes."
 local LINK_HELP = table.concat(board.LINK_KINDS, ", ")
 local EDIT_FLAG = "--edit"
 local DELETE_FLAG = "--delete"
@@ -3889,14 +3892,27 @@ function commands.check(backend, given, args)
             )
         end
     end
-    return wiring.check_rows({
-        name = name,
-        backend = backend,
-        card = card,
-        before = before,
-        argvs = argvs,
-        options = opts,
-    })
+    local function rows(): Result
+        return wiring.check_rows({
+            name = name,
+            backend = backend,
+            card = card,
+            before = before,
+            argvs = argvs,
+            options = opts,
+        })
+    end
+    if not opts.hold then
+        local result = rows()
+        if result.code then
+            landing_hold.give_back(backend, card)
+        end
+        return result
+    end
+    if not name then
+        return usage("Set `DEV_AGENT` to the name that holds the next landing.")
+    end
+    return landing_hold.during(backend, card, name, before.commit, rows)
 end
 
 function commands.review(backend, opts, args)
@@ -4243,6 +4259,14 @@ local function companion_cards(opts)
     return cards
 end
 
+local function hold_refusal(backend: board.Backend, landing: { string }, short: string): Result?
+    local keeping, unread = landing_hold.blocking(backend, landing)
+    if unread then
+        dev_command.note(`The landing holds were not read. {dev_text.sentence(unread)}`)
+    end
+    return keeping and failure(landing_hold.refusal(keeping, short))
+end
+
 function commands.land(backend, opts, args)
     if not args.card then
         return usage("Needs a card.")
@@ -4347,6 +4371,10 @@ function commands.land(backend, opts, args)
     if not companions then
         return companion_err
     end
+    local landing = { card.id }
+    for _, other in ipairs(companions) do
+        landing[#landing + 1] = other.id
+    end
     local hold, lost
     hold, message, lost = turn.held(backend, name, short)
     if lost then
@@ -4365,6 +4393,10 @@ function commands.land(backend, opts, args)
         return failure("Card " .. short .. " cannot land. " .. message)
     end
     local held_early = hold
+    local waiting = not held_early and hold_refusal(backend, landing, short)
+    if waiting then
+        return waiting
+    end
     local main = config.get(backend.root, "board.land.deploys") ~= true
         and follow.main(backend.root)
     for _ = 1, MAX_LAND_ATTEMPTS do
@@ -4403,6 +4435,15 @@ function commands.land(backend, opts, args)
         end
         if not hold then
             return failure("Card " .. short .. " cannot land. " .. message)
+        end
+        local keeping = hold_refusal(backend, landing, short)
+        if keeping then
+            if hold.hold then
+                keeping.message = keeping.message .. wiring.kept_note(short)
+            else
+                turn.release(backend, hold)
+            end
+            return keeping
         end
         current, message = find_card(backend, words[1])
         if not current then

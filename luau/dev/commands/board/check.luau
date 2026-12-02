@@ -8,6 +8,7 @@ return dev_command({
     summary = "Run a card's checks rows, print each ci run id and record the results",
     flags = {
         { name = "expect-fail", kind = "boolean", help = "Expect the checks to fail" },
+        { name = "hold", kind = "boolean", help = "Hold the next landing while the checks run" },
         { name = "timeout", kind = "string", help = "Seconds to wait for each row" },
         { name = "run", kind = "string", help = "A ci run id to record" },
         { name = "row", kind = "string", help = "The timed-out row that --run replaces" },

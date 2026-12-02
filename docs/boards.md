@@ -2033,8 +2033,8 @@ is any later comment posted by the same Pomb token as the latest such record for
 the claimant.
 
 A comment does not count when its body begins with a prefix a dev command writes
-(`dev-check:`, `dev-review:`, `dev-turn:`, `dev-claim:`, `dev-tick:`). A comment
-whose kind is decision does not count either.
+(`dev-check:`, `dev-review:`, `dev-turn:`, `dev-claim:`, `dev-tick:`,
+`dev-hold:`). A comment whose kind is decision does not count either.
 
 A client that posts through the claim's token, such as a dispatcher, satisfies
 the check with any text. A card with no claim record for its claimant is not
@@ -3118,7 +3118,8 @@ command and prints `set checks <id prefix>, N rows`, or `1 row` for one.
 
 ### check
 
-`dev board check CARD [--expect-fail] [--timeout SECONDS] [--run ID [--row N]]`
+`dev board check CARD [--expect-fail] [--hold] [--timeout SECONDS]
+[--run ID [--row N]]`
 runs every checks row of the card and records the result as one comment
 on the card. A rerun at the same commit skips every row an earlier run
 recorded as passed, whatever its place, and a partial record holds every row up
@@ -3760,6 +3761,40 @@ When the newest `dev-check:` record at the commit does not parse and its mode is
 not `expect-fail` (as with one whose head lacks the `rows` or `sum` field),
 `land` refuses it as unreadable and says to run `dev board check` again, not
 that no record exists.
+
+The landing hold:
+
+- `dev board check CARD --hold` reserves the next landing for the card while
+  its check runs. It needs `DEV_AGENT` (usage error, exit 2, without it) and
+  takes neither `--expect-fail` nor `--run`. A card outside the review and
+  verify columns is refused (exit 1). No land reads its hold there.
+- Use `--hold` on a long check whose files overlap most of what trunk changes,
+  such as a change that rewrites every `require`. Each trunk move during its
+  run would otherwise make the carried check stale at land. A short check, or
+  one on files no other change touches, needs no hold. Its check carries
+  across a rebase.
+- Only the oldest holder may land past a hold. A card refused by a hold lands
+  after the holder lands or the hold lapses, and runs its own check with
+  `--hold` to queue behind it.
+- The hold is a status note on the card that starts with `dev-hold:` and names
+  the holder, the card, the checked commit and the stamps it was posted and
+  lapses at. No note may begin with that prefix. It needs no Pomb change, so it
+  works across sessions and machines.
+- `land` reads the hold notes of the cards in the review and verify columns
+  before it asks for the turn, and again once it has the turn. The oldest live
+  hold wins, and it refuses the land (exit 1) unless its card is one of the
+  cards that land. The sentence names the holder card, its commit and when the
+  hold lapses. When two cards hold, the older lands first. A turn taken for
+  the refused land is given back (a hold from `turn` stays, as for any
+  refusal). `land` never waits on a hold, whatever `--wait` says.
+- A hold lapses 7200 seconds after it was posted. A check that failed, timed out
+  or could not record its result posts a release note, with or without
+  `--hold` on that run, and so does the land of the card that holds. The
+  newest `dev-hold:` note of a card decides, so a card that holds again after
+  a release holds anew.
+- A card that lands together with the holder is not refused by its hold.
+- When the holds cannot be read, `land` prints that on standard error and goes
+  on.
 
 The landing turn:
 

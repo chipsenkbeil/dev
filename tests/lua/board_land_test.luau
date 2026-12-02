@@ -109,6 +109,7 @@ local LAND_STUB = table.concat({
 local LAND_TRUNK_KEEP = "keep"
 local LAND_TRUNK_REWRITE = "rewrite"
 local KIND_DONE = "done"
+local HOLD_NOTE = board.HOLD_PREFIX
 local COMMIT = ("a"):rep(40)
 local OTHER = ("b"):rep(40)
 local SHORT_CLAIM_SECONDS = 60
@@ -2212,6 +2213,224 @@ if has_jj then
         -- Leave the card in Verify with nothing landed
         testing.eq(landed_calls(project.log), "")
         testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
+    end)
+
+    local function holding_pair(project, row)
+        -- Hold the next landing for a card in Review while its check runs
+        local first = new_card(project)
+        if row then
+            must(dev(project, { "board", "checks", first, row }))
+        end
+        to_review(project, first)
+        local out, code = dev(project, { "board", "check", first, "--hold" })
+
+        -- Bring a second card to Verify in its own workspace
+        local second = second_card(project)
+        to_verify(project, second)
+        jj(project.root, "workspace", "rename", second)
+        approve(project, second)
+        return first, second, out, code
+    end
+
+    local function hold_notes(project, id)
+        local found = {}
+        for _, comment in ipairs(comments(project.home, id)) do
+            if comment.body:find(HOLD_NOTE, 1, true) == 1 then
+                found[#found + 1] = comment
+            end
+        end
+        return found
+    end
+
+    testing.test("land refuses while another card holds the next landing", function()
+        -- Let a first card hold the landing and a second card come to land
+        local project = jj_project()
+        local first, second, out, code = holding_pair(project)
+        testing.eq(code, 0, out)
+
+        -- Refuse the second card with a sentence naming the holder
+        local landed, landed_code = dev(project, { "board", "land", second })
+        testing.eq(landed_code, 1, landed)
+        testing.ok(landed:find(`Card {second} cannot land.`, 1, true), landed)
+        testing.ok(landed:find(`Card {first} holds the next landing`, 1, true), landed)
+
+        -- Push nothing and leave the card in Verify
+        testing.eq(landed_calls(project.log), "")
+        testing.eq(column_of(project.home, second), board.DEFAULT_NAMES.verify)
+    end)
+
+    testing.test("land goes through once the hold on another card has lapsed", function()
+        -- Let a first card hold the landing
+        local project = jj_project()
+        local first, second = holding_pair(project)
+
+        -- Move the hold's expiry into the past
+        local doc = board_doc(project.home)
+        for _, card in ipairs(doc.cards) do
+            for _, comment in ipairs(card.comments or {}) do
+                if comment.body:find(`{HOLD_NOTE} holder=`, 1, true) == 1 then
+                    local past = store.stamp(store.now() - SHORT_CLAIM_SECONDS)
+                    comment.body = comment.body:gsub("expires=%S+", `expires={past}`)
+                end
+            end
+        end
+        assert(fs.write(support.board_file(project.home, "mine"), json.encode(doc)), "write failed")
+        testing.eq(#hold_notes(project, first), 1)
+
+        -- Land the second card past the lapsed hold
+        local out, code = dev(
+            project,
+            { "board", "land", second },
+            { LAND_TRUNK = LAND_TRUNK_KEEP }
+        )
+        testing.eq(code, 0, out)
+        testing.eq(column_of(project.home, second), support.COLUMN_NAME.DONE)
+    end)
+
+    testing.test("a failed check gives the hold back so another card lands", function()
+        -- Hold the landing for a card whose check fails
+        local project = jj_project()
+        local first, second, out, code = holding_pair(project, "false")
+        testing.eq(code, 1, out)
+
+        -- Find the release note after the hold
+        local notes = hold_notes(project, first)
+        testing.eq(#notes, 2)
+        testing.ok(notes[2].body:find(`{HOLD_NOTE} released`, 1, true) == 1, notes[2].body)
+
+        -- Land the second card
+        local landed, landed_code = dev(
+            project,
+            { "board", "land", second },
+            { LAND_TRUNK = LAND_TRUNK_KEEP }
+        )
+        testing.eq(landed_code, 0, landed)
+    end)
+
+    testing.test("a card that lands gives its own hold back", function()
+        -- Hold the landing for a card that is ready to land
+        local project = jj_project()
+        local id = verified_card(project)
+        must(dev(project, { "board", "check", id, "--hold" }))
+        testing.eq(#hold_notes(project, id), 1)
+
+        -- Land it past its own hold and find the release written
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        testing.eq(code, 0, out)
+        local notes = hold_notes(project, id)
+        testing.eq(#notes, 2)
+        testing.ok(notes[2].body:find(`{HOLD_NOTE} released`, 1, true) == 1, notes[2].body)
+    end)
+
+    testing.test("a card that lands with the holder is not refused by its hold", function()
+        -- Hold the landing for a first card and bring a second card to Verify
+        local project = jj_project()
+        local first = verified_card(project)
+        must(dev(project, { "board", "check", first, "--hold" }))
+        local second = second_card(project)
+        to_verify(project, second)
+        jj(project.root, "workspace", "rename", second)
+        approve(project, second)
+
+        -- Land both in one call past the hold
+        jj(project.root, "workspace", "rename", first)
+        local out, code = dev(
+            project,
+            { "board", "land", first, second },
+            { LAND_TRUNK = LAND_TRUNK_KEEP }
+        )
+        testing.eq(code, 0, out)
+        testing.eq(column_of(project.home, second), support.COLUMN_NAME.DONE)
+    end)
+
+    testing.test("check refuses hold on a card that is not in Review or Verify", function()
+        -- Ask a card still in Ready to hold
+        local project = jj_project()
+        local id = new_card(project)
+        local out, code = dev(project, { "board", "check", id, "--hold" })
+
+        -- Refuse it and post no hold
+        testing.eq(code, 1, out)
+        testing.ok(out:find("A hold counts only in", 1, true), out)
+        testing.eq(#hold_notes(project, id), 0)
+    end)
+
+    testing.test("a land refused by a hold keeps the turn a caller took with turn", function()
+        -- Hold the landing for a first card and take the turn for the second
+        local project = jj_project()
+        local first, second = holding_pair(project)
+        must(dev(project, { "board", "turn", second }))
+
+        -- Refuse the second card and say the turn stays held
+        local out, code = dev(project, { "board", "land", second })
+        testing.eq(code, 1, out)
+        testing.ok(out:find(`Card {first} holds the next landing`, 1, true), out)
+        testing.ok(out:find("stays held", 1, true), out)
+
+        -- Find the turn still held to give back
+        out, code = dev(project, { "board", "turn", second, "--release" })
+        testing.eq(code, 0, out)
+        testing.ok(out:find("Gave back the landing turn", 1, true), out)
+    end)
+
+    testing.test("a later check without hold that fails gives the hold back", function()
+        -- Give the card a row that passes while a marker file exists
+        local project = jj_project()
+        local id = new_card(project)
+        local marker = support.tempdir() .. "/marker"
+        assert(fs.write(marker, "x"), "write failed")
+        must(dev(project, { "board", "checks", id, "test -f " .. marker }))
+        to_review(project, id)
+
+        -- Hold the landing through a passing check
+        must(dev(project, { "board", "check", id, "--hold" }))
+        testing.eq(#hold_notes(project, id), 1)
+
+        -- Fail a plain check at a new commit once the marker is gone and find the hold given back
+        must(dev_os.run({ "rm", marker }))
+        assert(fs.write(project.root .. "/later.txt", "later\n"), "write failed")
+        local out, code = dev(project, { "board", "check", id })
+        testing.eq(code, 1, out)
+        local notes = hold_notes(project, id)
+        testing.eq(#notes, 2)
+        testing.ok(notes[2].body:find(`{HOLD_NOTE} released`, 1, true) == 1, notes[2].body)
+    end)
+
+    testing.test("check refuses hold without DEV_AGENT", function()
+        -- Ask for a hold with no caller name
+        local project = jj_project()
+        local id = new_card(project)
+        to_review(project, id)
+        local out, code = dev(project, { "board", "check", id, "--hold" }, { DEV_AGENT = "" })
+
+        -- Refuse it as a usage error and post no hold
+        testing.eq(code, 2, out)
+        testing.ok(out:find("DEV_AGENT", 1, true), out)
+        testing.eq(#hold_notes(project, id), 0)
+    end)
+
+    testing.test("check refuses hold with run", function()
+        -- Ask for a hold on a recording of an earlier run
+        local project = jj_project()
+        local id = new_card(project)
+        local out, code = dev(project, { "board", "check", id, "--hold", "--run", "abc123" })
+
+        -- Refuse it as a usage error and post no hold
+        testing.eq(code, 2, out)
+        testing.ok(out:find("--hold", 1, true), out)
+        testing.eq(#hold_notes(project, id), 0)
+    end)
+
+    testing.test("check refuses hold with expect-fail", function()
+        -- Ask for a hold on a baseline run
+        local project = jj_project()
+        local id = new_card(project)
+        local out, code = dev(project, { "board", "check", id, "--hold", "--expect-fail" })
+
+        -- Refuse it as a usage error and post no hold
+        testing.eq(code, 2, out)
+        testing.ok(out:find("--hold", 1, true), out)
+        testing.eq(#hold_notes(project, id), 0)
     end)
 
     testing.test(
