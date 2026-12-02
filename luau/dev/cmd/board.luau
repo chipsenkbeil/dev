@@ -6660,6 +6660,11 @@ local function env_ticker(argv, opts)
     return with
 end
 
+local LEAD_TOKEN_READS = {
+    answer = "answers",
+    questions = "lists questions",
+}
+
 ---Choose the backend a subcommand runs against, the lead's for the ones that need its token.
 ---@param sub string the subcommand
 ---@param ctx dev_command.Ctx the command context
@@ -6668,22 +6673,22 @@ end
 ---@return board.Backend backend the board
 ---@return queue.Queue? pending the queue of changes to replay, nil on the lead's board
 local function backend_for(sub, ctx, opts, argv)
+    local lead_agent = function()
+        return guards.is_lead(dev_os.getenv("DEV_AGENT") or "", false)
+    end
+    local verb = LEAD_TOKEN_READS[sub]
     local pomb_board = function()
         return settings(ctx).backend == board.Backend.POMB
     end
     if sub == "delete" then
         return open_lead(ctx)
-    elseif
-        sub == "answer"
-        and pomb_board()
-        and guards.is_lead(dev_os.getenv("DEV_AGENT") or "", false)
-    then
+    elseif verb and pomb_board() and lead_agent() then
         if config.user("board.pomb." .. LEAD_TOKEN_KEY) == nil then
             dev_command.die(
-                "A lead answers with the lead token. Set `lead_token` in `[board.pomb]` in `~/.config/dev/config.toml`."
+                `A lead {verb} with the lead token. Set \`lead_token\` in \`[board.pomb]\` in \`~/.config/dev/config.toml\`.`
             )
         end
-        return open_lead(ctx, "answers a question")
+        return open_lead(ctx, verb)
     elseif sub == "outcome" and opts.delete ~= nil and pomb_board() then
         return open_lead(ctx, "deletes an outcome", "subtasks.delete")
     elseif sub == "limits" and opts.set ~= nil and pomb_board() then

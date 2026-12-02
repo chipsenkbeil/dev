@@ -909,8 +909,11 @@ board, the column, the asker, the age and the card title, or `No question is
 open.` It spans every board and takes no argument. Pomb picks the rows from the
 token. The owner sees the questions with no addressee, the ones that name the
 owner and the ones whose addressee no longer resolves. A role token, or a child
-token issued with a role, sees its role's questions. dev sends no addressee, and
-an answered question never shows. A local board refuses it with `A local board
+token issued with a role, sees its role's questions. The questions asked to
+`lead` show only for `lead_token`, which dev sends when `DEV_AGENT` names a
+lead, and a missing `lead_token` exits 1 naming the setting. Every other name
+sends its own token. dev sends no addressee, and an answered question never
+shows. A local board refuses it with `A local board
 holds no addressed questions.`
 
 Pomb refuses `note --kind question` without that shape, so `ask` is the only

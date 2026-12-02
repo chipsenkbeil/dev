@@ -20,6 +20,9 @@ local shell = board_sandbox_support.shell
 local with_security = board_sandbox_support.with_security
 local keepalive = board_sandbox_support.keepalive
 local waiter = board_sandbox_support.waiter
+local WORK_SECRET = board_sandbox_support.WORK_SECRET
+local LEAD_SECRET = board_sandbox_support.LEAD_SECRET
+local two_tokens = board_sandbox_support.two_tokens
 
 ---How many POST requests a log holds.
 local function post_count(log)
@@ -419,6 +422,50 @@ testing.test("questions lists each open question in Pomb's order, or says none i
     testing.eq(code, 0, out)
     testing.eq(out, "No question is open.\n")
 end)
+
+local function questions_as(agent)
+    local root, home = sandbox({ user = board_support.LEAD_USER })
+    assert(fs.write(root .. "/questions.json", OPEN_QUESTIONS))
+    two_tokens(root)
+    local out, code = dev(root, home, { "board", "questions" }, { agent = agent })
+    return root, out, code
+end
+
+testing.test("questions sends the lead token on the wire for a lead name", function()
+    -- List the questions as a lead name
+    local root, out, code = questions_as(board_support.LEAD)
+
+    -- Expect the lead secret on the wire and the worker secret nowhere
+    testing.eq(code, 0, out)
+    local sent = requests(root)
+    testing.ok(sent:find("Bearer " .. LEAD_SECRET, 1, true), sent)
+    testing.eq(sent:find(WORK_SECRET, 1, true), nil)
+end)
+
+testing.test("questions sends the worker token on the wire for an implementer name", function()
+    -- List the questions as an implementer name
+    local root, out, code = questions_as("dotfiles/implementer/82f0e002")
+
+    -- Expect the worker secret on the wire and the lead secret nowhere
+    testing.eq(code, 0, out)
+    local sent = requests(root)
+    testing.ok(sent:find("Bearer " .. WORK_SECRET, 1, true), sent)
+    testing.eq(sent:find(LEAD_SECRET, 1, true), nil)
+end)
+
+testing.test(
+    "questions as a lead with no lead_token says how to set it and sends nothing",
+    function()
+        -- List the questions as a lead name on a board with the worker token only
+        local root, home = sandbox()
+        local out, code = dev(root, home, { "board", "questions" }, { agent = board_support.LEAD })
+
+        -- Expect exit 1 naming the setting and no request
+        testing.eq(code, 1, out)
+        testing.ok(out:find("Set `lead_token` in `[board.pomb]`", 1, true), out)
+        testing.eq(requests(root), "")
+    end
+)
 
 testing.test("questions words each age in its largest whole unit", function()
     -- Hold one question at each side of every unit boundary

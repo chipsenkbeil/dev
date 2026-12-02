@@ -10,6 +10,9 @@ local ID_A = board_support.ID_A
 local ID_B = board_support.ID_B
 local ID_C = board_support.ID_C
 local LEAD = board_support.LEAD
+local WORK_SECRET = board_sandbox_support.WORK_SECRET
+local LEAD_SECRET = board_sandbox_support.LEAD_SECRET
+local two_tokens = board_sandbox_support.two_tokens
 local LEAD_USER = board_support.LEAD_USER
 local READY_COLUMN = board_support.READY_COLUMN
 local ICEBOX_COLUMN = board_support.ICEBOX_COLUMN
@@ -140,23 +143,10 @@ testing.test("answer to a role question sends no quote and needs no label", func
     testing.ok(not calls:find('"quote"', 1, true), calls)
 end)
 
-local WORKER_SECRET = "pomb_WORKERsecret0123456789"
-local LEAD_SECRET = "pomb_LEADsecret9876543210"
-
 local function answer_as(agent)
     local root, home = sandbox({ user = LEAD_USER })
     assert(fs.write(root .. "/comments.json", ADDRESSED_COMMENT:format("null")))
-    assert(fs.write(
-        root .. "/bin/pass",
-        table.concat({
-            "#!/bin/sh",
-            'case "$*" in',
-            `  *lead*) echo "{LEAD_SECRET}" ;;`,
-            `  *) echo "{WORKER_SECRET}" ;;`,
-            "esac",
-            "",
-        }, "\n")
-    ))
+    two_tokens(root)
     local out, code = dev(
         root,
         home,
@@ -174,7 +164,7 @@ testing.test("answer sends the lead token on the wire for a lead name", function
     testing.eq(code, 0, out)
     local sent = requests(root)
     testing.ok(sent:find("Bearer " .. LEAD_SECRET, 1, true), sent)
-    testing.eq(sent:find(WORKER_SECRET, 1, true), nil)
+    testing.eq(sent:find(WORK_SECRET, 1, true), nil)
 end)
 
 testing.test("answer sends the worker token on the wire for an implementer name", function()
@@ -184,7 +174,7 @@ testing.test("answer sends the worker token on the wire for an implementer name"
     -- Expect the worker secret on the wire and the lead secret nowhere
     testing.eq(code, 0, out)
     local sent = requests(root)
-    testing.ok(sent:find("Bearer " .. WORKER_SECRET, 1, true), sent)
+    testing.ok(sent:find("Bearer " .. WORK_SECRET, 1, true), sent)
     testing.eq(sent:find(LEAD_SECRET, 1, true), nil)
 end)
 
