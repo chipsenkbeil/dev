@@ -179,6 +179,51 @@ testing.test(
     end
 )
 
+testing.test("show prints an Other answer's text and a bare answer's quote only", function()
+    -- Answer with Other, with only a quote, with an empty Other and with both
+    local backend = fake(sample())
+    local choices = { { label = "left" }, { label = "right" } }
+    local function asked(id, text, answer)
+        return {
+            id = id,
+            who = "worker",
+            at = "2026-10-27T09:30:12Z",
+            body = text,
+            kind = "question",
+            question = { text = text, choices = choices, answer = answer },
+        }
+    end
+    backend.listed = {
+        asked(COMMENT_1, "Which way?", { other = "up instead", quote = "go up" }),
+        asked(COMMENT_2, "And now?", { quote = "no pick" }),
+        asked("dddddddd-3333-4333-8333-333333333333", "Last?", { other = "", quote = "blank" }),
+        asked("eeeeeeee-4444-4444-8444-444444444444", "Both?", { choice = 1, other = "x" }),
+    }
+
+    -- Expect the Other text before its quote and no answered line for the other two
+    local lines = {}
+    for line in cmd_board.run("show", { "cccccccc" }, backend).output:gmatch("[^\n]+") do
+        lines[#lines + 1] = line:match("^%s*(.-)$")
+    end
+    local at = {}
+    for i, line in ipairs(lines) do
+        at[line] = i
+    end
+    testing.ok(at["answered: other: up instead"], table.concat(lines, "\n"))
+    testing.eq(at["answered: other: up instead"] + 1, at["quote: go up"])
+    testing.ok(at["answered: 1. left"], "the choice wins over other")
+    testing.ok(at["quote: no pick"], "quote kept without an answered line")
+    testing.ok(at["quote: blank"], "quote kept for an empty other")
+    for line in pairs(at) do
+        testing.ok(
+            not line:find("^answered:")
+                or line == "answered: other: up instead"
+                or line == "answered: 1. left",
+            line
+        )
+    end
+end)
+
 testing.test("note --edit and --delete resolve the comment by prefix", function()
     local backend = with_comments()
     local result =

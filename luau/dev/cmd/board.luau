@@ -1200,10 +1200,10 @@ local function named_rows(lines, body, checks)
     return named
 end
 
----List what the owner chose and quoted under an answered question.
+---List what the owner chose, wrote and quoted under an answered question.
 ---Each line is returned only when the answer names it.
 local function answer_lines(question: {
-    answer: any,
+    answer: { choice: number?, other: string?, quote: string? }?,
     choices: { { label: string, column: string? } }?,
 }): { string }
     local answer = question.answer
@@ -1218,6 +1218,8 @@ local function answer_lines(question: {
         lines[1] = `answered: {index}. {choice.label}{suffix}`
     elseif index then
         lines[1] = `answered: {index}`
+    elseif type(answer.other) == "string" and answer.other ~= "" then
+        lines[1] = `answered: other: {answer.other}`
     end
     if type(answer.quote) == "string" and answer.quote ~= "" then
         lines[#lines + 1] = "quote: " .. answer.quote
