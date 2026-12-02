@@ -37,11 +37,18 @@ also count after it.
 - `--agent NAME`: export `DEV_AGENT=NAME` to the command. dev sets it
   before any Luau runs, so a plain `dev -C DIR --agent NAME board land CARD`
   names its claimant with no `export` or env prefix in the call.
-- `--version` or `-V`: print the word dev and the version, such as
-  dev 0.1.0, and exit 0, whatever words follow. The version is the release
-  tag a release build was made from, else the crate version in `Cargo.toml`.
-  A build reads the tag from `DEV_RELEASE_TAG` at compile time, and an empty
-  or unset variable leaves the crate version.
+- `--version` or `-V`: print the word dev and the version, such as dev
+  0.1.0, and exit 0, whatever words follow. The version is the release
+  tag a release build was made from. A build reads the tag from
+  `DEV_RELEASE_TAG` at compile time. With it empty or unset, the build takes
+  the newest `v*` tag its commit descends from and adds the commit as build
+  metadata, so the version 0.1.29+3.gabc1234 is 3 commits past `v0.1.29`. It
+  reads the tags from git, or from the git store of a jj repo. With no tag, no
+  repository or no `git`, it prints the crate version in `Cargo.toml` and
+  `+untagged`, as in 0.1.0+untagged. A new tag or a new commit on the
+  checked out branch rebuilds it. In a jj repo that is not colocated only a
+  new tag does, so run `cargo clean -p dev` to refresh the commit after other
+  changes.
 
 A missing `DIR` or an empty word after `-C` is a usage error (exit 2), and so is
 a missing or empty `NAME` after `--agent`. dev takes the word after
@@ -331,8 +338,8 @@ with ``The `dev.min_version` setting must be MAJOR.MINOR.PATCH, not X.``
 
 `dev upgrade` replaces the running binary with the latest release that is not
 a pre-release, and says so when this version is current. A pre-release of the
-latest version counts as older. `dev help upgrade` lists the checks it makes
-before the swap.
+latest version counts as older, and build metadata after a `+` is ignored.
+`dev help upgrade` lists the checks it makes before the swap.
 
 ```
 dev upgrade

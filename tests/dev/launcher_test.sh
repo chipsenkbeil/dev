@@ -75,13 +75,15 @@ got="$("$DEV" --agent 2>&1)"
 assert_eq "--agent with no word after it exits 2" "$?" "2"
 assert_eq "--agent with no word after it says it needs a name" "$got" "The --agent flag needs a name."
 
-crate_version="$(grep -m1 '^version = ' "$REPO/Cargo.toml" | cut -d'"' -f2)"
+version_shape='^dev [0-9]+\.[0-9]+\.[0-9]+\+.+$'
 got="$("$DEV" --version 2>&1)"
 assert_eq "--version exits 0" "$?" "0"
-assert_eq "--version prints dev and the version" "$got" "dev $crate_version"
+shape="$([[ $got =~ $version_shape ]] && echo match || echo "$got")"
+assert_eq "--version prints dev, a core version and a build suffix" "$shape" "match"
 got="$("$DEV" -V lint 2>&1)"
 assert_eq "-V before a command exits 0" "$?" "0"
-assert_eq "-V before a command prints the version and runs nothing" "$got" "dev $crate_version"
+shape="$([[ $got =~ $version_shape ]] && echo match || echo "$got")"
+assert_eq "-V before a command prints the version and runs nothing" "$shape" "match"
 
 got="$("$DEV" --nope lint 2>&1)"
 assert_eq "an unknown flag before the command word exits 2" "$?" "2"

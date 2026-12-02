@@ -39,12 +39,12 @@ end
 ---@return string? reason why `current` is nil
 function M.is_current(printed, latest)
     local installed = printed:gsub("^dev%s+", ""):gsub("^v", "")
-    local core = installed:gsub("%-.*$", "")
+    local core = installed:gsub("[%-+].*$", "")
     local order, _, detail = version.compare(core, latest)
     if not order then
         return nil, `Could not compare the version {detail} with {latest}.`
     end
-    if order == 0 and installed ~= core then
+    if order == 0 and installed:gsub("%+.*$", "") ~= core then
         return false
     end
     return order >= 0

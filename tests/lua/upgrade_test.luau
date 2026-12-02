@@ -57,7 +57,7 @@ end
 
 local function runs_as_before(path, before)
     testing.eq(hash.sha256_file(path), before)
-    testing.eq((dev_os.capture({ path, "--version" }):gsub("%s+$", "")), "dev " .. runtime.version)
+    testing.eq(dev_os.capture({ path, "--version" }), dev_os.capture({ runtime.exe, "--version" }))
 end
 
 testing.test("upgrade replaces an older install with the latest release", function()
@@ -117,6 +117,13 @@ testing.test("is_current counts a pre-release of the latest release as older", f
     local current, reason = upgrade_cmd.is_current("dev unknown", "0.2.0")
     testing.eq(current, nil)
     testing.ok(reason:find("Could not compare the version unknown", 1, true), reason)
+end)
+
+-- A source build names its commit after a plus, which says nothing about its age
+testing.test("is_current compares only the core of a version with build metadata", function()
+    testing.eq(upgrade_cmd.is_current("dev 0.2.0+3.gabc1234", "0.2.0"), true)
+    testing.eq(upgrade_cmd.is_current("dev 0.2.0+3.gabc1234", "0.3.0"), false)
+    testing.eq(upgrade_cmd.is_current("dev 0.1.0+untagged", "0.1.9"), false)
 end)
 
 testing.test("upgrade leaves the install alone when the download fails", function()

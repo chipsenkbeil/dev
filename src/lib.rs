@@ -19,5 +19,7 @@ pub mod overlay;
 pub mod resolve;
 /// The Luau state: `require`, chunks, output, interrupts, cleanups and exit.
 pub mod runtime;
+/// The version a build reports, from its release tag or its nearest `v*` tag.
+pub mod version;
 
 pub use error::{Error, Result};

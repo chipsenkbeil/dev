@@ -168,8 +168,9 @@ fn global_flags_should_enter_each_folder_and_reach_a_script_through_dev_globals(
         "globals.luau",
         "a",
     ]);
-    let version = env!("CARGO_PKG_VERSION");
-    assert_eq!(text(&output.stdout), format!("3\t0\tfalse\t{version}\n"));
+    let version = dev::flags::VERSION.trim_start_matches('v');
+    let core = version.split(['-', '+']).next().unwrap_or_default();
+    assert_eq!(text(&output.stdout), format!("3\t0\tfalse\t{core}\n"));
     assert_eq!(text(&output.stderr), "+ dev.runtime.assets\n");
     assert!(output.status.success());
 }

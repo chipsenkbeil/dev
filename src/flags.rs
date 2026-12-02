@@ -17,7 +17,8 @@ const ROOT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin
 /// Variables dev drops as root, since each can steer the shells and programs it starts.
 const ROOT_UNSET: [&str; 4] = ["DEV_UID", "DEV_OS", "BASH_ENV", "ENV"];
 
-/// Version dev prints for `--version`: the release tag of a release build, else the crate's.
+/// Version dev prints for `--version`: the release tag of a release build, else the nearest
+/// `v*` tag with a commit suffix, else the crate's version marked untagged.
 pub const VERSION: &str = env!("DEV_VERSION");
 
 /// What a global flag does, and so what it takes from the words after it.
@@ -577,9 +578,17 @@ mod tests {
     }
 
     #[test]
-    fn version_should_name_the_crate_without_a_release_tag() {
+    fn version_should_carry_a_build_suffix_without_a_release_tag() {
         assert!(!VERSION.is_empty());
-        assert!(option_env!("DEV_RELEASE_TAG").is_some() || VERSION == env!("CARGO_PKG_VERSION"));
+        if option_env!("DEV_RELEASE_TAG").is_none() {
+            let (core, suffix) = VERSION.split_once('+').expect("a suffix after the core");
+            assert_eq!(core.split('.').count(), 3, "{VERSION}");
+            assert!(
+                core.split('.').all(|part| part.parse::<u32>().is_ok()),
+                "{VERSION}"
+            );
+            assert!(!suffix.is_empty(), "{VERSION}");
+        }
     }
 
     #[test]

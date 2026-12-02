@@ -223,7 +223,7 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
         NAME,
         "version",
         "string".to_owned(),
-        "Version of this dev, from the crate version.",
+        "MAJOR.MINOR.PATCH of this dev, from its release tag or nearest v* tag.",
     );
     table.set("loaded", runtime::loaded(lua)?)?;
     luau::value(
@@ -281,6 +281,8 @@ mod tests {
         assert_eq!(release_core("0.1.2"), "0.1.2");
         assert_eq!(release_core("v0.1.0-pre.9"), "0.1.0");
         assert_eq!(release_core("v0.1.0+build.5"), "0.1.0");
+        assert_eq!(release_core("0.1.29+3.gabc1234"), "0.1.29");
+        assert_eq!(release_core("0.1.0+untagged"), "0.1.0");
     }
 
     #[test]
