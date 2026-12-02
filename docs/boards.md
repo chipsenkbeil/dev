@@ -206,6 +206,13 @@ which counts a `DEV_AGENT` as the lead when its role segment (the second) is
 terminal. Any other role is refused. On a Pomb board init runs only for a lead
 too, and `--admin` is not held to that guard.
 
+The guard reads a name that any process can set, so the
+name is a label and not a credential. A process that sets `DEV_AGENT` to a
+lead name passes it. A name with no slash counts as the lead only at a
+terminal, and a name with a slash counts by its role segment alone. Pomb
+checks the role token on every call, so the
+token permissions are the real limit on what a non-lead process can do.
+
 Pomb refuses a name that a live token holds with a 409, and a name frees once
 its token expires. dev shows that, an `unknown_role` and an `exceeds_grant`
 in plain words.
