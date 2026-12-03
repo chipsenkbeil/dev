@@ -3930,12 +3930,9 @@ Carrying a check and reviews across a rebase:
   comparison runs `git merge-tree --write-tree --merge-base`, which needs
   git 2.40 or newer, and an older git falls back to a recheck. A root commit
   compares against the empty tree.
-- A trunk commit that the rebase passed and that touched one of the change's
-  files stops the carry. The refusal names that trunk commit and file and asks
-  for a new `dev board check`. An empty interdiff cannot show that the other
-  commit's edit still compiles or passes beside this one, as when it removed a
-  helper this change calls. A rebase past trunk commits that touched other
-  files still carries, and the release run tests the batch.
+- A rebase past any trunk commit carries when the patch is identical, whether
+  or not that commit touched the change's files. The run on trunk after the
+  landing tests the combined tree.
 - The carry is tried whenever reviews or the check are lacking, even when
   another refusal stands (an unticked outcome, the wrong column), to list in
   the refusal only what still blocks the landing. It carries the check too when
@@ -4027,19 +4024,19 @@ The settings:
   trunk or a file `land` cannot read refuses the land. This repo sets it to
   `dev --remote lint` and `dev --remote test`.
 - `[board.land] compile` lists the commands that prove the build, in the same
-  form as `recheck`, and defaults to `dev --remote lint` when unset.
-  An equal patch can still break the build on a moved trunk, as when one side
-  removes a helper that the other calls from another file, so a build that
-  nobody ran on the combined tree reaches trunk. When the landing commit sits
-  on another trunk commit than the checked commit and the `recheck` rows did
-  not run, `land` runs each `compile` row on the rebased commit before it takes
-  the landing turn. The first row that fails refuses the land with the row, its
-  run id and the end of its output. When every row passes, the output and the
-  done note name the rows it reran and say the rest of the check carried over.
-  A project whose lint does not build its tests sets its own rows. Only an
-  explicit `compile = []` turns the rerun off. `land` reads the setting like
-  `recheck`, and a value that is not a list of runnable commands refuses the
-  land naming `board.land.compile`.
+  form as `recheck`, and defaults to no rows when unset, so `land` reruns
+  nothing on a moved trunk. By default the run on trunk after the landing is
+  what catches a build break that an equal patch can cause on a moved trunk, as
+  when one side removes a helper that the other calls from another file. A
+  project that wants that caught before the merge sets its own rows. When the
+  landing commit sits on another trunk commit than the checked commit and the
+  `recheck` rows did not run, `land` runs each `compile` row on the rebased
+  commit before it takes the landing turn. The first row that fails refuses the
+  land with the row, its run id and the end of its output. When every row
+  passes, the output and the done note name the rows it reran and say the rest
+  of the check carried over. `land` reads the setting like `recheck`, and a
+  value that is not a list of runnable commands refuses the land naming
+  `board.land.compile`.
 - `[board.land] always` lists commands that `land` runs on the landing commit
   at every land, in the same form as `recheck`. Unset or empty, it runs
   nothing. The other two settings rerun rows only when the patch changed or

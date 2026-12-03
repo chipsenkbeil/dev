@@ -140,8 +140,6 @@ local NARROWED = table.concat({
     "",
 }, "\n")
 
-local USER_CONFIG = table.concat({ "[board.land]", "compile = []", "" }, "\n")
-
 local function setup(extra)
     -- Build a sandbox whose board is a local one
     local root = support.sandbox({
@@ -153,10 +151,9 @@ local function setup(extra)
         }, "\n") .. (extra or ""),
     }, {})
 
-    -- Give the run a home whose user config turns the compile rerun off
+    -- Give the run a home with an empty user config folder
     local home = support.tempdir()
     assert(fs.mkdir(home .. "/.config/dev", { parents = true }), "mkdir failed")
-    assert(fs.write(home .. "/.config/dev/config.toml", USER_CONFIG), "write failed")
 
     -- Hand back the paths a test works with
     return { root = root, home = home, log = support.tempdir() .. "/land.log" }
@@ -3620,25 +3617,28 @@ if has_jj then
     )
 
     testing.test(
-        "land refuses to carry the check past a trunk commit that touched the change's file",
+        "land carries the check past a trunk commit that touched the change's file",
         function()
             -- Verify a card that edits the shared file's last line
             local project = jj_project()
             local id = review_ready(project)
+            local before = head(project.root)
 
             -- Move trunk with an edit to the shared file's first line, and rebase onto it
             trunk_moves(project, { ["shared.txt"] = FIRST_EDIT })
-            local trunk = support.rev(project.bare, "master")
             rebase_onto_trunk(project.root)
+            testing.ok(head(project.root) ~= before, "the rebase must rewrite the commit")
 
-            -- Refuse, naming the trunk commit and the file, and ask for a new check
-            local out = refused(
+            -- Land it and note the carry in the done comment
+            local out, code = dev(
                 project,
-                id,
-                { trunk:sub(1, 12) .. " touched shared.txt", "Run `dev board check` again" },
+                { "board", "land", id },
                 { LAND_TRUNK = LAND_TRUNK_KEEP }
             )
-            testing.eq(out:find("carried over", 1, true), nil, out)
+            testing.eq(code, 0, out)
+            local list = comments(project.home)
+            carried_note(list[#list].body, before)
+            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
         end
     )
 
@@ -4349,30 +4349,10 @@ if has_jj then
         testing.eq(out:find("Land reran", 1, true), nil, out)
     end)
 
-    testing.test("land runs dev --remote lint when compile is unset", function()
+    testing.test("land reruns no compile row when compile is unset", function()
         -- Leave the setting unset and stand a dev stub that records its arguments
         local mark = support.tempdir() .. "/args"
         local project = jj_project()
-        assert(fs.write(project.home .. "/.config/dev/config.toml", ""), "write failed")
-        stub_dev(project)
-        local id = review_ready(project)
-        trunk_moves(project, { ["docs.txt"] = "docs\n" })
-        rebase_onto_trunk(project.root)
-
-        -- Land it and read what the stub saw
-        local out, code = dev(
-            project,
-            { "board", "land", id },
-            { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
-        )
-        testing.eq(code, 0, out)
-        testing.eq(fs.read(mark), "--remote lint")
-    end)
-
-    testing.test("land reruns no compile row when compile is an explicit empty list", function()
-        -- Set the list empty in the project and stand a dev stub that records its arguments
-        local mark = support.tempdir() .. "/args"
-        local project = compile_project("compile = []")
         assert(fs.write(project.home .. "/.config/dev/config.toml", ""), "write failed")
         stub_dev(project)
         local id = review_ready(project)
@@ -4386,7 +4366,29 @@ if has_jj then
             { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
         )
         testing.eq(code, 0, out)
-        testing.ok(not fs.is_file(mark), "the default row ran")
+        testing.ok(not fs.is_file(mark), "a default row ran")
+        testing.eq(out:find("Land reran", 1, true), nil, out)
+    end)
+
+    testing.test("land reruns no compile row when compile is an explicit empty list", function()
+        -- Set the list empty in the project, a row in the user config, and stand a dev stub
+        local mark = support.tempdir() .. "/args"
+        local project = compile_project("compile = []")
+        local user = table.concat({ "[board.land]", 'compile = ["dev --remote lint"]', "" }, "\n")
+        assert(fs.write(project.home .. "/.config/dev/config.toml", user), "write failed")
+        stub_dev(project)
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Land it and expect the stub never ran
+        local out, code = dev(
+            project,
+            { "board", "land", id },
+            { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
+        )
+        testing.eq(code, 0, out)
+        testing.ok(not fs.is_file(mark), "the user config row ran")
         testing.eq(out:find("Land reran", 1, true), nil, out)
     end)
 
@@ -5048,7 +5050,7 @@ if has_jj then
     )
 
     testing.test(
-        "land refuses a child's carry past a trunk commit that its parent landed over",
+        "land carries a child's check past a trunk commit that its parent landed over",
         function()
             -- Put the shared file on trunk and verify a child that edits it over a parent
             local project = jj_project()
@@ -5056,21 +5058,24 @@ if has_jj then
             stack_on_parent(project, { args = { "-m", "feat: parent" }, body = "mid\n" })
             assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
             local id = verified_card(project)
+            local before = head(project.root)
 
             -- Land the parent on a trunk that edited the shared file's first line
             trunk_moves(project, { ["shared.txt"] = FIRST_EDIT })
-            local trunk = support.rev(project.bare, "master")
             jj(project.root, "rebase", "-s", "@-", "-d", "master")
             jj(project.root, "bookmark", "set", "master", "-r", "@-")
             jj(project.root, "git", "push", "--remote", "origin", "--bookmark", "master")
 
-            -- Refuse the child's carry, naming the trunk commit and the file
-            refused(
+            -- Land the child and note the carry in the done comment
+            local out, code = dev(
                 project,
-                id,
-                { trunk:sub(1, 12) .. " touched shared.txt", "Run `dev board check` again" },
+                { "board", "land", id },
                 { LAND_TRUNK = LAND_TRUNK_KEEP }
             )
+            testing.eq(code, 0, out)
+            local list = comments(project.home)
+            carried_note(list[#list].body, before)
+            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
         end
     )
 

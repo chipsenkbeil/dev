@@ -623,19 +623,16 @@ testing.test("git carry keeps a check across a rebase with an unchanged patch", 
     testing.eq(problem, nil)
 end)
 
-testing.test("git carry refuses a trunk commit that touched the change's file", function()
+testing.test("git carry keeps a check past a trunk edit of the same file", function()
     -- Check in an edit, then move trunk beneath it through the same file
     local root, checked = checked_then_trunk_moves()
     git(root, "checkout", "-q", "-b", "moved")
     git(root, "cherry-pick", checked)
-    local trunk = dev_os.capture({ "git", "-C", root, "rev-parse", "main" }):match("%x+")
 
-    -- Expect the refusal to name the trunk commit and the file
+    -- Expect the check to carry to the replayed commit
     local commit, problem = land.carry(carry_opts(root, checked))
-    local named = trunk:sub(1, 12) .. " touched f.txt"
-    testing.eq(commit, nil)
-    testing.ok(problem and problem:find(named, 1, true), tostring(problem))
-    testing.ok(problem:find("Run `dev board check` again", 1, true), problem)
+    testing.eq(commit, checked)
+    testing.eq(problem, nil)
 end)
 
 testing.test("git carry refuses a changed patch or a moved parent", function()

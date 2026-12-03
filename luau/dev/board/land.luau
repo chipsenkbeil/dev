@@ -1235,79 +1235,6 @@ local function checked_commits(root, comments, state, rows)
     return found, partial, why
 end
 
----Find the trunk commit and file that stop a check from carrying over a rebase.
----@param root the project root
----@param checked the checked commit the carry starts from
----@param range the revset or git range of the trunk commits the rebase passed
----@return the refusal naming the trunk commit and file, nil when no passed commit touched the change's files
----@return true when a read failed
-local function trunk_overlap_problem(
-    root: string,
-    checked: string,
-    range: string
-): (string?, boolean?)
-    -- Name the tool that reads for the refusals
-    local git = vcs.backend(root) == vcs.GIT
-    local reader = if git then "Git" else "The `jj` command"
-    local label = M.short(checked)
-
-    -- Read the files this change touches
-    local mine = M.card_touched(root)
-    if mine == nil then
-        return `{reader} could not read the files this change touches.`, true
-    end
-    if #mine == 0 then
-        return nil
-    end
-
-    -- List the passed trunk commits that touched them, newest first
-    local out
-    if git then
-        local argv = { "rev-list", "--full-history", range, "--" }
-        for _, path in ipairs(mine) do
-            argv[#argv + 1] = ":(literal)" .. path
-        end
-        out = git_out(root, table.unpack(argv))
-    else
-        local filesets = {}
-        for _, path in ipairs(mine) do
-            filesets[#filesets + 1] = 'root-file:"' .. path:gsub('[\\"]', "\\%0") .. '"'
-        end
-        out = jj_out(
-            root,
-            "log",
-            "-r",
-            string.format("(%s) & files(%s)", range, table.concat(filesets, " | ")),
-            "--no-graph",
-            "-T",
-            COMMIT_TEMPLATE
-        )
-    end
-    if out == nil then
-        return `{reader} could not read the trunk commits that the checked commit {label} passed.`,
-            true
-    end
-    local trunk = out:match("%S+")
-    if not trunk then
-        return nil
-    end
-
-    -- Name the first file both share
-    local theirs = M.touched_with_sources(root, trunk)
-    if theirs == nil then
-        return `{reader} could not read the files of the trunk commit {M.short(trunk)}.`, true
-    end
-    local shared = file_set(table.concat(mine, "\n"))
-    local file
-    for _, path in ipairs(theirs) do
-        if shared[path] then
-            file = path
-            break
-        end
-    end
-    return `The trunk commit {M.short(trunk)} touched {file or mine[1]}, which this change also touches, so the check at commit {label} cannot carry over to this commit. Run \`dev board check\` again.`
-end
-
 local function git_carry_problem(root, state, commit)
     local label = M.short(commit)
     local parents = git_parents(root, commit)
@@ -1344,7 +1271,7 @@ local function git_carry_problem(root, state, commit)
             label
         )
     end
-    return trunk_overlap_problem(root, commit, parents[1] .. ".." .. state.commit .. "^")
+    return nil
 end
 
 local function parent_landed(root, base_rev)
@@ -1395,15 +1322,12 @@ local function carry_problem(root, state, commit)
     end
     local ancestor = count_lines(base) == 1
         and jj_out(root, "log", "-r", base_rev .. " & ::@-", "--no-graph", "-T", COMMIT_TEMPLATE)
-    local lower = base:match("%S+") or "none()"
-    local passed = `(::@-) ~ (::{lower})`
     if ancestor ~= nil and ancestor ~= base and count_lines(base) == 1 then
         local landed = parent_landed(root, base_rev)
         if landed == nil then
             ancestor = nil
         elseif landed ~= "" then
             ancestor = base
-            passed = `{passed} ~ {landed}`
         end
     end
     if ancestor == nil then
@@ -1433,7 +1357,7 @@ local function carry_problem(root, state, commit)
             label
         )
     end
-    return trunk_overlap_problem(root, commit, passed)
+    return nil
 end
 
 local function sorted_set(set)
@@ -2134,7 +2058,7 @@ function M.recheck_problem(opts)
 end
 
 ---The default `[board.land] compile` rows.
-M.COMPILE_DEFAULT = { "dev --remote lint" }
+M.COMPILE_DEFAULT = {}
 
 ---Read the parent of a commit.
 ---@param root the project root
