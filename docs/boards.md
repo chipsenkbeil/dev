@@ -2113,10 +2113,11 @@ It is machine-local. `--remote` refuses it, as does the root refusal.
 
 ### status
 
-`dev board status` prints the board the config names, with no network unless
-`--all` is given.
+`dev board status` prints the board the config names, with no board network
+unless `--all` is given.
 
 - It prints `backend: pomb` and `board: <name>` from the config.
+- It then prints the trunk verdict, if any (below).
 
 `dev board status --all` then asks Pomb for every card labelled `needs:human`
 on the boards the token sees, the one inbox across boards.
@@ -2131,6 +2132,28 @@ on the boards the token sees, the one inbox across boards.
   and one more line `unreadable: <board>, <board>` names the boards the token
   could not read, in name order.
 - A local board has no other boards and prints `No cards.`
+
+#### The trunk verdict
+
+`dev board status` and `dev board next` read the repo's newest trunk run
+through ci, to surface a broken trunk to the agents that work the board for a
+fix forward. They run `ci -C ROOT ps -a --repo BOARD --pipeline trunk --json
+-n 1`, which names the repo by the board's name, with a 20 second limit. dev
+holds no credential for it.
+
+- When that run failed, they file one Icebox card titled `Trunk run RUN failed
+  at SHA`, with the run id and the first 8 characters of the commit, unless a
+  card with that title exists. Both print `trunk: run RUN failed at SHA, card
+  ID` after their usual output, the same line each time the run stays the
+  newest.
+- When the newest run passed, is still going or was interrupted, the repo has
+  no trunk run, or ci is not installed on the machine, they print nothing.
+- When ci cannot be reached, exits non-zero or prints what dev cannot read,
+  they print `trunk: verdict unknown, ci could not be read` and carry on.
+- When the board cannot be read or the card cannot be filed, they print `trunk:
+  run RUN failed at SHA, no card filed: REASON`. The exit code never changes.
+- `next` reads the verdict only after it has printed its card, and not when its
+  own read of the board failed.
 
 ### init
 

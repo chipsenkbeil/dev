@@ -285,6 +285,18 @@ local function sandbox(opts)
             "",
         }, "\n")
     )
+
+    -- Stub ci with no trunk run, or the runs a test writes to ci.json
+    executable(
+        root .. "/bin/ci",
+        table.concat({
+            "#!/bin/sh",
+            'echo "$*" >>"$ROOT/ci_calls"',
+            '[ ! -e "$ROOT/ci_down" ] || exit 1',
+            'cat "$ROOT/ci.json" 2>/dev/null || echo \'{"runs":[]}\'',
+            "",
+        }, "\n")
+    )
     return root, home
 end
 
@@ -336,6 +348,38 @@ end
 
 local function read(root, name)
     return fs.read(root .. "/" .. name) or ""
+end
+
+---The states ci reports for a run.
+local TRUNK = {
+    FAILED = "failed",
+    PASSED = "passed",
+    RUNNING = "running",
+    INTERRUPTED = "interrupted",
+}
+
+---Make the stub ci list one trunk run with a state.
+---@param root string the sandbox root
+---@param state string the state ci reports, such as `failed` or `passed`
+local function trunk_run(root, state)
+    assert(
+        fs.write(
+            `{root}/ci.json`,
+            `\{"runs":[\{"run":"f52f00","commit":"bfc5286929de46def983313c3f7376d351a3ed1a","pipeline":"trunk","status":"{state}"}]}`
+        )
+    )
+end
+
+---Make a sandbox with an initialised local board, which needs no server.
+---@return string root the sandbox root
+---@return string home the home directory
+local function local_sandbox()
+    local root, home = sandbox({
+        project = table.concat({ "[board]", 'backend = "local"', 'name = "mine"', "" }, "\n"),
+    })
+    local out, code = dev(root, home, { "board", "init" })
+    assert(code == 0, out)
+    return root, home
 end
 
 local BOARD = dev_os.quote(runtime.exe) .. " __board "
@@ -752,6 +796,9 @@ return {
     sandbox = sandbox,
     dev = dev,
     read = read,
+    TRUNK = TRUNK,
+    trunk_run = trunk_run,
+    local_sandbox = local_sandbox,
     BOARD = BOARD,
     occurrences = occurrences,
     shell = shell,

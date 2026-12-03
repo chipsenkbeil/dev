@@ -6355,6 +6355,19 @@ function Owner.print_needs_human(found)
     end
 end
 
+---Print the line about the repo's newest trunk run, filing a card when it failed.
+---@param ctx the command context
+---@param found the board settings
+---@param open opens the board when a card is to be filed
+function M.say_trunk(ctx: dev_command.Ctx, found: any, open: () -> (any, string?))
+    local line = require("@dev/board/trunk").report(ctx.root, found.name, open, function(on, argv)
+        return M.run("add", argv, on)
+    end)
+    if line then
+        dev_command.say(line)
+    end
+end
+
 local function run_status(ctx, opts)
     local found = settings(ctx)
     dev_command.say("backend: " .. found.backend)
@@ -6386,6 +6399,9 @@ local function run_status(ctx, opts)
     if opts.all then
         Owner.print_needs_human(found)
     end
+    M.say_trunk(ctx, found, function()
+        return board_open.open(found)
+    end)
     return 0
 end
 
@@ -6639,6 +6655,11 @@ function M.invoke(sub, ctx)
     dev_os.stdout:flush()
     for _, line in ipairs(result.warnings or {}) do
         stderr_line(line)
+    end
+    if sub == "next" then
+        M.say_trunk(ctx, settings(ctx), function()
+            return backend
+        end)
     end
     return result.code or 0
 end

@@ -1,7 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
+local trunk = require("@dev/board/trunk")
 local support = require("./support")
 local board_support = require("./board_support")
 local board_sandbox_support = require("./board_sandbox_support")
@@ -243,4 +245,134 @@ testing.test("the token reaches the server in a header and nowhere else", functi
     -- Expect no token in the output of a move either
     out = dev(root, home, { "-v", "board", "move", "11111111-a", support.Column.DONE })
     testing.eq(out:find(TOKEN, 1, true), nil)
+end)
+
+testing.test("status files one Icebox card for a failed trunk run and never a second", function()
+    -- Fail the newest trunk run on ci
+    local root, home = board_sandbox_support.local_sandbox()
+    board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
+
+    -- Run status twice
+    local first, code = dev(root, home, { "board", "status" })
+    testing.eq(code, 0, first)
+    local second = dev(root, home, { "board", "status" })
+
+    -- Expect the same card named both times, with the run and the short commit
+    local id = first:match("card (%x+)\n$")
+    testing.ok(id, first)
+    testing.eq(
+        first,
+        `backend: local\nboard: mine\ntrunk: run f52f00 failed at bfc52869, card {id}\n`
+    )
+    testing.eq(second, first)
+
+    -- Expect one card in Icebox and ci asked only for the newest trunk run of the board
+    local listed = dev(root, home, { "board", "ls" })
+    testing.eq(select(2, listed:gsub("Trunk run", "")), 1, listed)
+    testing.ok(
+        listed:find(support.COLUMN_NAME.ICEBOX, 1, true)
+            and listed:find("Trunk run f52f00 failed at bfc52869", 1, true),
+        listed
+    )
+    testing.ok(
+        read(root, "ci_calls"):find("ps -a --repo mine --pipeline trunk --json -n 1", 1, true)
+    )
+end)
+
+testing.test(
+    "status prints nothing for a passed, running, interrupted or missing trunk run",
+    function()
+        -- Pass the newest trunk run
+        local root, home = board_sandbox_support.local_sandbox()
+        board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.PASSED)
+        testing.eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
+
+        -- Keep the newest run going
+        board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.RUNNING)
+        testing.eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
+
+        -- Interrupt the newest run
+        board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.INTERRUPTED)
+        testing.eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
+
+        -- List no run at all
+        assert(fs.remove(root .. "/ci.json"))
+        testing.eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
+        testing.eq(dev(root, home, { "board", "ls" }):find("Trunk run", 1, true), nil)
+    end
+)
+
+testing.test("status says the trunk verdict is unknown when ci cannot be read", function()
+    -- Make ci fail
+    local root, home = board_sandbox_support.local_sandbox()
+    assert(fs.write(root .. "/ci_down", ""))
+    local out, code = dev(root, home, { "board", "status" })
+    testing.eq(code, 0, out)
+    testing.eq(out, "backend: local\nboard: mine\ntrunk: verdict unknown, ci could not be read\n")
+
+    -- Make ci print what is not JSON
+    assert(fs.remove(root .. "/ci_down"))
+    assert(fs.write(root .. "/ci.json", "not json"))
+    out, code = dev(root, home, { "board", "status" })
+    testing.eq(code, 0, out)
+    testing.eq(out, "backend: local\nboard: mine\ntrunk: verdict unknown, ci could not be read\n")
+
+    -- Make ci list a run with no commit
+    assert(fs.write(root .. "/ci.json", '{"runs":[{"status":"failed"}]}'))
+    out, code = dev(root, home, { "board", "status" })
+    testing.eq(code, 0, out)
+    testing.eq(out, "backend: local\nboard: mine\ntrunk: verdict unknown, ci could not be read\n")
+end)
+
+testing.test(
+    "status names the failed trunk run and files no card when the board cannot be read",
+    function()
+        -- Fail the newest trunk run and take the board server down
+        local root, home = sandbox()
+        board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
+        board_sandbox_support.refuse_connections(root)
+
+        -- Expect the failure named without a card and the exit code unchanged
+        local out, code = dev(root, home, { "board", "status" })
+        testing.eq(code, 0, out)
+        testing.ok(
+            out:find("\ntrunk: run f52f00 failed at bfc52869, no card filed: ", 1, true),
+            out
+        )
+    end
+)
+
+testing.test("trunk report names the failed run when the card cannot be filed", function()
+    -- Fail the newest trunk run and give a board that lists no card and refuses an add
+    local root = board_sandbox_support.sandbox()
+    board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
+    local backend = {
+        stages = { icebox = support.COLUMN_NAME.ICEBOX },
+        cards = function()
+            return {}
+        end,
+    }
+    local line
+    support.with_env("ROOT", root, function()
+        support.with_env("PATH", `{root}/bin:{dev_os.getenv("PATH")}`, function()
+            line = trunk.report(root, "mine", function()
+                return backend
+            end, function()
+                return { message = "Board refused." }
+            end)
+        end)
+    end)
+
+    -- Expect the refusal in the line
+    testing.eq(line, "trunk: run f52f00 failed at bfc52869, no card filed: Board refused.")
+end)
+
+testing.test("status prints nothing about trunk on a machine without ci", function()
+    -- Hide ci from the command's PATH
+    local root, home = board_sandbox_support.local_sandbox()
+    local out, code = dev(root, home, { "board", "status" }, { env = { PATH = root .. "/none" } })
+
+    -- Expect only the usual lines
+    testing.eq(code, 0, out)
+    testing.eq(out, "backend: local\nboard: mine\n")
 end)

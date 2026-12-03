@@ -3,9 +3,12 @@
 local testing = require("@dev/testing")
 local box = require("@dev/cmd/box")
 local cmd_board = require("@dev/cmd/board")
+local fs = require("@dev/fs")
 local pomb = require("@dev/board/pomb")
 local support = require("./support")
 local board_support = require("./board_support")
+local board_sandbox_support = require("./board_sandbox_support")
+local dev = board_sandbox_support.dev
 local ID_A = board_support.ID_A
 local ID_B = board_support.ID_B
 local ID_C = board_support.ID_C
@@ -256,4 +259,66 @@ testing.test("stale counts a card entered just under the limit as fresh", functi
     local cards, times = aged({ support.COLUMN_NAME.READY }, { 7 })
     times[cards[1].id] = os.date("!%Y-%m-%dT%H:%M:%SZ", NOW - 7 * box.SECONDS_PER_DAY + 1)
     testing.eq(cmd_board.run("stale", {}, fake(cards, times), NOW).output, "No stale cards.")
+end)
+
+testing.test("next files one Icebox card for a failed trunk run and never a second", function()
+    -- Fail the newest trunk run on ci
+    local root, home = board_sandbox_support.local_sandbox()
+    board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
+
+    -- Run next twice
+    local first, code = dev(root, home, { "board", "next" })
+    testing.eq(code, 0, first)
+    local second = dev(root, home, { "board", "next" })
+
+    -- Expect the card named both times after the usual answer
+    local id = first:match("card (%x+)\n$")
+    testing.ok(id, first)
+    testing.eq(first, `No ready cards.\ntrunk: run f52f00 failed at bfc52869, card {id}\n`)
+    testing.eq(second, first)
+
+    -- Expect one card on the board
+    local listed = dev(root, home, { "board", "ls" })
+    testing.eq(select(2, listed:gsub("Trunk run", "")), 1, listed)
+end)
+
+testing.test("next prints nothing for a passed trunk run and one line when ci is down", function()
+    -- Pass the newest trunk run
+    local root, home = board_sandbox_support.local_sandbox()
+    board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.PASSED)
+    testing.eq(dev(root, home, { "board", "next" }), "No ready cards.\n")
+
+    -- Make ci fail and expect the command to carry on
+    assert(fs.write(root .. "/ci_down", ""))
+    local out, code = dev(root, home, { "board", "next" })
+    testing.eq(code, 0, out)
+    testing.eq(out, "No ready cards.\ntrunk: verdict unknown, ci could not be read\n")
+end)
+
+testing.test("next prints its card before the trunk line", function()
+    -- Fail the newest trunk run on a board whose Icebox holds a card
+    local root, home = board_sandbox_support.local_sandbox()
+    board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
+
+    -- Take the top Icebox card and expect it first
+    local added, added_code =
+        dev(root, home, { "board", "add", "An idea", "--column", support.Column.ICEBOX })
+    testing.eq(added_code, 0, added)
+    local out, code = dev(root, home, { "board", "next", "--column", support.Column.ICEBOX })
+    testing.eq(code, 0, out)
+    testing.ok(out:find("^%x+  " .. support.COLUMN_NAME.ICEBOX), out)
+    testing.ok(out:find("\ntrunk: run f52f00 failed at bfc52869, card %x+\n$"), out)
+end)
+
+testing.test("next reads no trunk verdict when its own read of the board failed", function()
+    -- Fail the newest trunk run and take the board server down
+    local root, home = board_sandbox_support.sandbox()
+    board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
+    board_sandbox_support.refuse_connections(root)
+
+    -- Expect the refusal and no call to ci
+    local out, code = dev(root, home, { "board", "next" })
+    testing.eq(code, 1, out)
+    testing.eq(out:find("trunk:", 1, true), nil)
+    testing.eq(board_sandbox_support.read(root, "ci_calls"), "")
 end)

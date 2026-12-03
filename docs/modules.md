@@ -254,6 +254,8 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   `@dev/board/runcard`, `@dev/board/setup`: the `board wait`, `ship`, `stale`
   and `run` subcommands and the board setup helpers, split out of
   `@dev/cmd/board` to keep it below the local-variable limit of one chunk.
+- `@dev/board/trunk`: the trunk verdict `board status` and `board next` read
+  through ci, and the Icebox card they file for a failed run.
 - `@dev/board/wiring`: the flag parsing and rows behind `board check`, and the
   landing problems, turn wait and held landing behind `board land`.
 - `@dev/board/pomb`: that interface over curl. The token comes from
