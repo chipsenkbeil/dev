@@ -124,7 +124,6 @@ local PAST_CAP_SECONDS = 2
 local CHECK_WAIT_SECONDS = 60
 local CHECK_STOP_SECONDS = 300
 local SHARED = table.concat({ "a", "b", "c", "d", "e", "f", "g", "" }, "\n")
-local NEAR_EDIT = table.concat({ "a", "b", "c", "D", "e", "f", "g", "" }, "\n")
 local FIRST_EDIT = table.concat({ "A", "b", "c", "d", "e", "f", "g", "" }, "\n")
 local LAST_EDIT = table.concat({ "a", "b", "c", "d", "e", "f", "G", "" }, "\n")
 local LAST_OTHER = table.concat({ "a", "b", "c", "d", "e", "f", "H", "" }, "\n")
@@ -3261,6 +3260,11 @@ if has_jj then
         trunk_moves(project, { ["shared.txt"] = SHARED })
         rebase_onto_trunk(project.root)
 
+        -- Edit a check definition when the project asks for a recheck
+        if project.edits_definition then
+            assert(fs.write(project.root .. "/.luaurc", "{}\n"), "write failed")
+        end
+
         -- Change the shared file's last line
         assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
 
@@ -3610,6 +3614,29 @@ if has_jj then
             testing.eq(last.kind, KIND_DONE)
             carried_note(last.body, before)
             testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        end
+    )
+
+    testing.test(
+        "land refuses to carry the check past a trunk commit that touched the change's file",
+        function()
+            -- Verify a card that edits the shared file's last line
+            local project = jj_project()
+            local id = review_ready(project)
+
+            -- Move trunk with an edit to the shared file's first line, and rebase onto it
+            trunk_moves(project, { ["shared.txt"] = FIRST_EDIT })
+            local trunk = support.rev(project.bare, "master")
+            rebase_onto_trunk(project.root)
+
+            -- Refuse, naming the trunk commit and the file, and ask for a new check
+            local out = refused(
+                project,
+                id,
+                { trunk:sub(1, 12) .. " touched shared.txt", "Run `dev board check` again" },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            testing.eq(out:find("carried over", 1, true), nil, out)
         end
     )
 
@@ -4066,23 +4093,25 @@ if has_jj then
         )
     end)
 
-    local function recheck_project(row)
-        return jj_project(table.concat({
+    local function recheck_project(row, plain)
+        local project = jj_project(table.concat({
             "",
             "[board.land]",
             'recheck = ["' .. row .. '"]',
             "",
         }, "\n"))
+        project.edits_definition = not plain
+        return project
     end
 
-    testing.test("land reruns the recheck rows when trunk changes the patch's context", function()
+    testing.test("land reruns the recheck rows when the change edits a check definition", function()
         -- Set up a recheck row that leaves a marker
         local marker = support.tempdir() .. "/rechecked"
         local project = recheck_project("touch " .. marker)
 
-        -- Move trunk near the patch and rebase onto it
+        -- Move trunk through an unrelated file and rebase onto it
         local id = review_ready(project)
-        trunk_moves(project, { ["shared.txt"] = NEAR_EDIT })
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
 
         -- Land it and look for the marker
@@ -4200,9 +4229,9 @@ if has_jj then
         assert(fs.write(project.root .. "/bin/snap", script), "write failed")
         must(dev_os.run({ "chmod", "755", project.root .. "/bin/snap" }))
 
-        -- Move trunk near the patch and land onto it
+        -- Move trunk through an unrelated file and land onto it
         local id = review_ready(project)
-        trunk_moves(project, { ["shared.txt"] = NEAR_EDIT })
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
         local out, code = dev(
             project,
@@ -4233,9 +4262,9 @@ if has_jj then
         assert(fs.write(project.root .. "/bin/prio", body), "write failed")
         must(dev_os.run({ "chmod", "755", project.root .. "/bin/prio" }))
 
-        -- Move trunk near the patch and land onto it
+        -- Move trunk through an unrelated file and land onto it
         local id = review_ready(project)
-        trunk_moves(project, { ["shared.txt"] = NEAR_EDIT })
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
         local out, code = dev(
             project,
@@ -4288,7 +4317,7 @@ if has_jj then
 
         -- Hold the turn, then land onto a moved trunk
         local id = review_ready(project)
-        trunk_moves(project, { ["shared.txt"] = NEAR_EDIT })
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
         must(dev(project, { "board", "turn", id }))
         local out, code = dev(
@@ -4318,7 +4347,7 @@ if has_jj then
         local runs = support.tempdir() .. "/runs"
         local project = counting_project(runs, "always")
         local id = review_ready(project)
-        trunk_moves(project, { ["shared.txt"] = NEAR_EDIT })
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
 
         -- Land and expect the refusal
@@ -4337,7 +4366,7 @@ if has_jj then
         local runs = support.tempdir() .. "/runs"
         local project = counting_project(runs, "once")
         local id = review_ready(project)
-        trunk_moves(project, { ["shared.txt"] = NEAR_EDIT })
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
 
         -- Land and expect two runs
@@ -4357,7 +4386,7 @@ if has_jj then
         local runs = support.tempdir() .. "/runs"
         local project = counting_project(runs, false)
         local id = review_ready(project)
-        trunk_moves(project, { ["shared.txt"] = NEAR_EDIT })
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
 
         -- Land and expect one run
@@ -4370,10 +4399,10 @@ if has_jj then
     end)
 
     testing.test("a failed recheck row refuses the land and leaves trunk alone", function()
-        -- Set up a recheck row that fails and move trunk near the patch
+        -- Set up a recheck row that fails and move trunk through an unrelated file
         local project = recheck_project("false")
         local id = review_ready(project)
-        trunk_moves(project, { ["shared.txt"] = NEAR_EDIT })
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
 
         -- Land and expect the refusal naming the row
@@ -4391,7 +4420,7 @@ if has_jj then
         -- Hold the turn, then land onto a moved trunk with a failing recheck row
         local project = recheck_project("false")
         local id = review_ready(project)
-        trunk_moves(project, { ["shared.txt"] = NEAR_EDIT })
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
         must(dev(project, { "board", "turn", id }))
         local out, code = dev(project, { "board", "land", id })
@@ -4418,9 +4447,9 @@ if has_jj then
     testing.test("land skips the recheck rows over unrelated trunk files", function()
         -- Set up a recheck row that leaves a marker and move trunk far from the patch
         local marker = support.tempdir() .. "/rechecked"
-        local project = recheck_project("touch " .. marker)
+        local project = recheck_project("touch " .. marker, true)
         local id = review_ready(project)
-        trunk_moves(project, { ["docs.txt"] = "docs\n", ["shared.txt"] = FIRST_EDIT })
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
 
         -- Land it
@@ -4452,9 +4481,9 @@ if has_jj then
         local project = recheck_project("touch " .. marker)
         assert(fs.write(project.root .. "/.dev/config.toml", NARROWED), "write failed")
 
-        -- Move trunk near the patch and rebase onto it
+        -- Move trunk through an unrelated file and rebase onto it
         local id = review_ready(project)
-        trunk_moves(project, { ["shared.txt"] = NEAR_EDIT })
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
 
         -- Land it and look for the marker
@@ -4559,27 +4588,6 @@ if has_jj then
 
         -- Refuse the land and ask for a fresh check
         refused(project, id, { "could not be read", "Run `dev board check` again." })
-    end)
-
-    testing.test("clean rebase carries the check", function()
-        -- Verify a card and note its commit
-        local project = jj_project()
-        local id = review_ready(project)
-        local before = head(project.root)
-
-        -- Move trunk over the shared file's first line and rebase cleanly
-        trunk_moves(project, { ["shared.txt"] = FIRST_EDIT })
-        rebase_onto_trunk(project.root)
-        testing.ok(head(project.root) ~= before, "the rebase must rewrite the commit")
-
-        -- Land it through the stub
-        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-
-        -- Note the carry in the done comment and reach Done
-        local list = comments(project.home)
-        carried_note(list[#list].body, before)
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
     local function child_workspace(project, name, files)
@@ -4741,6 +4749,33 @@ if has_jj then
             local list = comments(project.home)
             carried_note(list[#list].body, before)
             testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        end
+    )
+
+    testing.test(
+        "land refuses a child's carry past a trunk commit that its parent landed over",
+        function()
+            -- Put the shared file on trunk and verify a child that edits it over a parent
+            local project = jj_project()
+            trunk_moves(project, { ["shared.txt"] = SHARED })
+            stack_on_parent(project, { args = { "-m", "feat: parent" }, body = "mid\n" })
+            assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
+            local id = verified_card(project)
+
+            -- Land the parent on a trunk that edited the shared file's first line
+            trunk_moves(project, { ["shared.txt"] = FIRST_EDIT })
+            local trunk = support.rev(project.bare, "master")
+            jj(project.root, "rebase", "-s", "@-", "-d", "master")
+            jj(project.root, "bookmark", "set", "master", "-r", "@-")
+            jj(project.root, "git", "push", "--remote", "origin", "--bookmark", "master")
+
+            -- Refuse the child's carry, naming the trunk commit and the file
+            refused(
+                project,
+                id,
+                { trunk:sub(1, 12) .. " touched shared.txt", "Run `dev board check` again" },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
         end
     )
 
@@ -7516,24 +7551,13 @@ testing.test("land.git.recheck reruns trunk's rows when the change empties its o
     }, "\n"))
     local id = project.id
     assert(fs.write(project.root .. "/.dev/config.toml", NARROWED), "write failed")
+    assert(fs.write(project.root .. "/.luaurc", "{}\n"), "write failed")
     support.git(project.root, "add", "-A")
     support.git(project.root, "commit", "-q", "--amend", "--no-edit")
     git_approve(project)
 
-    -- Move trunk to a config that holds the recheck row
-    git_trunk_moves(
-        project,
-        ".dev/config.toml",
-        table.concat({
-            "[board]",
-            'backend = "local"',
-            'name = "mine"',
-            "# t",
-            "[board.land]",
-            'recheck = ["touch ' .. marker .. '"]',
-            "",
-        }, "\n")
-    )
+    -- Move trunk through a file the change leaves alone
+    git_trunk_moves(project, "docs.txt", "docs\n")
 
     -- Land and check trunk's row ran
     local out, code = git_dev(project, { "board", "land", id })

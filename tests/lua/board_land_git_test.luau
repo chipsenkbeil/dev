@@ -562,7 +562,7 @@ local function carry_opts(root, checked)
     }
 end
 
-local function checked_then_trunk_moves()
+local function checked_then_trunk_moves(other)
     -- Start from a repo with an origin
     local root = with_origin({ ["f.txt"] = BODY })
 
@@ -574,7 +574,12 @@ local function checked_then_trunk_moves()
 
     -- Move trunk ahead of the work branch and push it
     git(root, "checkout", "-q", "main")
-    write(root, "f.txt", "top\n" .. BODY)
+    if other then
+        write(root, other, "other\n")
+        git(root, "add", other)
+    else
+        write(root, "f.txt", "top\n" .. BODY)
+    end
     git(root, "commit", "-q", "-a", "-m", "trunk moves")
     git(root, "push", "-q", "origin", "main")
     return root, checked
@@ -605,8 +610,8 @@ testing.test("git trunk problem names a moved trunk", function()
 end)
 
 testing.test("git carry keeps a check across a rebase with an unchanged patch", function()
-    -- Check in an edit, then move trunk beneath it
-    local root, checked = checked_then_trunk_moves()
+    -- Check in an edit, then move trunk beneath it through another file
+    local root, checked = checked_then_trunk_moves("g.txt")
 
     -- Replay the checked edit onto the moved trunk unchanged
     git(root, "checkout", "-q", "-b", "moved")
@@ -618,9 +623,24 @@ testing.test("git carry keeps a check across a rebase with an unchanged patch", 
     testing.eq(problem, nil)
 end)
 
+testing.test("git carry refuses a trunk commit that touched the change's file", function()
+    -- Check in an edit, then move trunk beneath it through the same file
+    local root, checked = checked_then_trunk_moves()
+    git(root, "checkout", "-q", "-b", "moved")
+    git(root, "cherry-pick", checked)
+    local trunk = dev_os.capture({ "git", "-C", root, "rev-parse", "main" }):match("%x+")
+
+    -- Expect the refusal to name the trunk commit and the file
+    local commit, problem = land.carry(carry_opts(root, checked))
+    local named = trunk:sub(1, 12) .. " touched f.txt"
+    testing.eq(commit, nil)
+    testing.ok(problem and problem:find(named, 1, true), tostring(problem))
+    testing.ok(problem:find("Run `dev board check` again", 1, true), problem)
+end)
+
 testing.test("git carry refuses a changed patch or a moved parent", function()
     -- Check in an edit, then move trunk beneath it
-    local root, checked = checked_then_trunk_moves()
+    local root, checked = checked_then_trunk_moves("g.txt")
 
     -- Replay the edit with an extra change to its patch
     git(root, "checkout", "-q", "-b", "moved")

@@ -3928,8 +3928,12 @@ Carrying a check and reviews across a rebase:
   comparison runs `git merge-tree --write-tree --merge-base`, which needs
   git 2.40 or newer, and an older git falls back to a recheck. A root commit
   compares against the empty tree.
-- A trunk commit that touched the same files does not stop the carry. The
-  release run tests the whole batch and catches a clash the rebase cannot see.
+- A trunk commit that the rebase passed and that touched one of the change's
+  files stops the carry. The refusal names that trunk commit and file and asks
+  for a new `dev board check`. An empty interdiff cannot show that the other
+  commit's edit still compiles or passes beside this one, as when it removed a
+  helper this change calls. A rebase past trunk commits that touched other
+  files still carries, and the release run tests the batch.
 - The carry is tried whenever reviews or the check are lacking, even when
   another refusal stands (an unticked outcome, the wrong column), to list in
   the refusal only what still blocks the landing. It carries the check too when
