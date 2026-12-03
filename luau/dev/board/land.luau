@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local abandon = require("@dev/cmd/abandon")
-local board = require("@dev/board")
+local board = require("@dev/board/core")
 local check = require("@dev/board/check")
 local config = require("@dev/config")
 local dev_command = require("@dev/command")

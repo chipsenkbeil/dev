@@ -73,7 +73,7 @@ testing.test("an embedded function takes the types its doc lines state", functio
         "sentence is not typed"
     )
     testing.ok(
-        assert(files["board/init.luau"]):find(
+        assert(files["board/core.luau"]):find(
             "function M.curl_exit(kind: string?): number",
             1,
             true
@@ -801,6 +801,100 @@ if dev_os.which("luau-analyze") then
         end
     )
 
+    testing.test("a strict file requires @dev/board and calls land and check functions", function()
+        -- Write a strict file that calls one function of each board module
+        local root = project()
+        local source = table.concat({
+            "--!strict",
+            'local board = require("@dev/board")',
+            'local check = require("@dev/board/check")',
+            'local land = require("@dev/board/land")',
+            "local prefix: number = board.MIN_PREFIX",
+            'local named: boolean = board.is_card_prefix("7a328dc3")',
+            'local sum: string = check.fingerprint({ "dev lint" })',
+            'local short: string = land.short("0123456789abcdef")',
+            "return { prefix, named, sum, short }",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/ok.luau`, source))
+
+        -- Expect no finding
+        local out, code = analyze(root, "ok.luau")
+        testing.eq({ out, code }, { "", 0 })
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
+
+    testing.test("a strict project command calls board, land and check functions", function()
+        -- Write a strict command body that calls a sample of each with correct arguments
+        local root = project()
+        local source = table.concat({
+            "--!strict",
+            'local board = require("@dev/board")',
+            'local check = require("@dev/board/check")',
+            'local command = require("@dev/command")',
+            'local land = require("@dev/board/land")',
+            "",
+            "local function run(ctx: command.Ctx): number",
+            '    local reserved: boolean = board.reserved("a note")',
+            "    local card: board.Card = {",
+            '        id = "7a328dc3",',
+            '        name = "a card",',
+            '        column = "Ready",',
+            '        size = "yellow",',
+            '        labels = { "needs:lead" },',
+            "        checks = {},",
+            "        allow = {},",
+            "        tests = {},",
+            "        files = {},",
+            "        outcomes = {},",
+            "    }",
+            '    local held: boolean = board.labelled(card, "needs:lead")',
+            '    local sum: string = check.fingerprint({ "dev lint" })',
+            "    local record = check.parse(sum)",
+            "    local short: string = land.short(card.id)",
+            "    return #short + (if reserved or held or record then 1 else 0)",
+            "end",
+            "return run",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/command.luau`, source))
+
+        -- Expect no finding
+        local out, code = analyze(root, "command.luau")
+        testing.eq({ out, code }, { "", 0 })
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
+
+    testing.test("luau-analyze reports a wrong argument to a board land function", function()
+        -- Write a strict file that passes a number where each call takes text
+        local root = project()
+        local source = table.concat({
+            "--!strict",
+            'local board = require("@dev/board")',
+            'local land = require("@dev/board/land")',
+            "land.short(42)",
+            "board.is_card_prefix(1)",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/bad.luau`, source))
+
+        -- Expect each call named as a type error
+        local out, code = analyze(root, "bad.luau")
+        testing.eq(code, 1)
+        for line = 4, 5 do
+            testing.ok(out:find(`bad.luau({line},`, 1, true), out)
+        end
+        testing.ok(out:find("TypeError", 1, true), out)
+        testing.ok(out:find("'string'", 1, true), out)
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
+
     testing.test("luau-analyze reports a wrong argument to a dev Luau function", function()
         -- Write a strict file that passes a number where each function takes text
         local root = project()
@@ -841,13 +935,10 @@ if dev_os.which("luau-analyze") then
         testing.ok(#argv > 0, "no embedded module was written")
         local out, code = analyze(root, table.unpack(argv))
 
-        -- Expect no finding but the cycle of the board modules and the types it leaves unknown
+        -- Expect no finding
         local found: { string } = {}
         for line in out:gmatch("[^\n]+") do
-            local cycle = line:find("Cyclic", 1, true)
-            local board = line:find("/types/board/", 1, true)
-                or line:find("/types/cmd/board.luau", 1, true)
-            if not cycle and not board and not line:find("^%s") then
+            if not line:find("^%s") then
                 found[#found + 1] = line
             end
         end

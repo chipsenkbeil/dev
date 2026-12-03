@@ -1,12 +1,12 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board")
+local board = require("@dev/board/core")
+local board_open = require("@dev/board/open")
 local board_setup = require("@dev/board/setup")
 local check = require("@dev/board/check")
 local claims = require("@dev/board/claims")
 local role_clock = require("@dev/board/clock")
 local config = require("@dev/config")
-local dev_config = require("@dev/cmd/config")
 local device = require("@dev/board/device")
 local dev_os = require("@dev/os")
 local follow = require("@dev/cmd/follow")
@@ -17,7 +17,6 @@ local init = require("@dev/board/init")
 local json = require("@dev/json")
 local land = require("@dev/board/land")
 local lint = require("@dev/board/lint")
-local localboard = require("@dev/board/localboard")
 local pomb = require("@dev/board/pomb")
 local queue = require("@dev/board/queue")
 local render = require("@dev/board/render")
@@ -39,7 +38,6 @@ local runtime = require("@dev/runtime")
 local board_wait = require("@dev/board/wait")
 local wiring = require("@dev/board/wiring")
 
-local NO_BOARD = "This project has no board."
 local UNKNOWN_COLUMN = "?"
 local USAGE = guards.USAGE
 local FAILURE = guards.FAILURE
@@ -60,12 +58,6 @@ local function queue_unreadable(path, reason, message)
     end
     return dev_text.sentence(message)
 end
-
----The sentence for each reason `pomb.new` refuses with
-local POMB_REFUSALS = {
-    [pomb.Reason.BAD_URL] = "The `url` setting of `[board.pomb]` must be an http or "
-        .. "https address in ~/.config/dev/config.toml. Run `dev config` to set it.",
-}
 
 ---Write the refusal of a command that only a lead runs.
 ---@param action string? what the lead does, nil for deleting a card
@@ -102,9 +94,9 @@ local WAIT_FLAG = "--wait"
 local FROM_FLAG = "--from"
 local ON_FLAG = "--on"
 local IGNORE_CHANGE_RUN_FLAG = "--ignore-change-run"
-local LEAD_TOKEN_KEY = "lead_token"
-local REVIEWER_TOKEN_KEY = "reviewer_token"
-local VERIFIER_TOKEN_KEY = "verifier_token"
+local LEAD_TOKEN_KEY = board_open.LEAD_TOKEN_KEY
+local REVIEWER_TOKEN_KEY = board_open.REVIEWER_TOKEN_KEY
+local VERIFIER_TOKEN_KEY = board_open.VERIFIER_TOKEN_KEY
 local CLEARS_BLOCKERS_FLAG = "--clears-blockers"
 local BLOCKED_FLAG = "--blocked"
 local MAX_WAIT_SECONDS = 86400
@@ -131,8 +123,6 @@ local REV_FLAG = "--rev"
 local AS_FLAG = guards.AS_FLAG
 local REASON_FLAG = "--reason"
 local HUMAN_ACTOR = "human"
-local LOCAL_NAME_PATTERN = "^[%w][%w._-]*$"
-local PATH_PATTERN = "^[%w._][%w._/-]*$"
 local QUEUED_NOTICE = "queued: Pomb unreachable, will sync"
 ---Replay idempotency for each queued subcommand
 local QUEUE_RULES = {
@@ -167,26 +157,6 @@ local OUTCOME_FLAGS = {
 local CONVERT_FLAG = "--convert"
 local MULTI_TEXT_USAGE = "The outcome text is more than one argument. "
     .. "Quote the outcome as one argument and run outcome once per outcome."
-
-type Settings = {
-    ---`pomb` or `local`
-    backend: string,
-    ---the board's name
-    name: string,
-    ---the file of a local board, in the state directory when nil
-    path: string?,
-    ---the project's root, which a tracked path is under
-    root: string?,
-    ---the `[board.columns]` map, keyed by stage
-    columns: { [string]: string }?,
-}
-
-type OpenOpts = {
-    ---the `[board.pomb]` key that names the token, `token` when nil
-    token_key: string?,
-    ---true to send that key's token whatever the agent's name, and never an issued or filed one
-    named: boolean?,
-}
 
 export type Result = {
     ---what to print on success
@@ -5752,8 +5722,9 @@ local function take_once(backend, opts, args, clock)
     end
     local result, fence = claim_card(backend, card, name)
     if not fence then
-        if rival and result.message and result.message:find("owned by", 1, true) then
-            result.message = result.message
+        local refusal = result.message
+        if rival and refusal and refusal:find("owned by", 1, true) then
+            result.message = refusal
                 .. " To take it over, run dev board take "
                 .. short
                 .. " "
@@ -5931,148 +5902,8 @@ function M.run(sub, argv, backend, now, screen)
     )
 end
 
----The standing `[board.pomb]` token key a name sends in place of its own token.
----@param token_key string the token key the caller asked for
----@param agent string the agent name
----@return string? key the standing key, nil when the name sends none
-local function standing_key(token_key, agent)
-    if token_key == LEAD_TOKEN_KEY then
-        return nil
-    end
-    if guards.is_verifier(agent) then
-        return VERIFIER_TOKEN_KEY
-    end
-    if guards.is_reviewer(agent) then
-        return REVIEWER_TOKEN_KEY
-    end
-    return nil
-end
-
-local function open_backend(settings, token_key, named)
-    if settings.backend == board.Backend.LOCAL then
-        if settings.path then
-            return localboard.new({ name = settings.name, path = settings.path })
-        end
-        if
-            not settings.name:find(LOCAL_NAME_PATTERN)
-            or #settings.name > board_setup.NAME_CHARS
-        then
-            return nil,
-                "A local board's name must be letters, digits, dots, dashes and underscores to name its file. Otherwise set the `path` setting of `[board]`."
-        end
-        return localboard.new({
-            name = settings.name,
-            path = store.dir() .. "/" .. settings.name .. ".json",
-            private = true,
-        })
-    end
-    local key = standing_key(token_key, dev_os.getenv("DEV_AGENT") or "")
-    if named and token_key ~= LEAD_TOKEN_KEY then
-        key = token_key
-    end
-    local standing = key ~= nil and config.user("board.pomb." .. key) ~= nil
-    local url = config.user("board.pomb.url")
-    if url == nil then
-        url = dev_config.prompt("board.pomb.url")
-    end
-    local backend, reason = pomb.new({
-        url = url,
-        token = config.user("board.pomb." .. (standing and key or token_key)),
-        name = settings.name,
-        lead = token_key == LEAD_TOKEN_KEY,
-        standing = standing,
-        setting = if standing then key else token_key,
-    })
-    if not backend then
-        return nil, POMB_REFUSALS[reason]
-    end
-    return backend
-end
-
----Build the backend a project's board uses.
----@param settings Settings the board's backend and name
----@param opts OpenOpts? the token key to read, token when nil
----@return board.Backend? backend the backend
----@return string? message why there is none
-function M.open(settings, opts)
-    local TOKEN_KEY = "token"
-    local token_key = opts and opts.token_key or TOKEN_KEY
-    local backend, message = open_backend(settings, token_key, opts and opts.named)
-    if backend then
-        board.retarget(backend, settings.columns, settings.root)
-    end
-    return backend, message
-end
-
-local function column_map(root)
-    local columns = {}
-    for _, stage in ipairs(board.STAGES) do
-        columns[stage] = config.get(root, "board.columns." .. stage)
-    end
-    columns.done = config.get(root, "board.columns.done")
-    return columns
-end
-
-local function settings(ctx)
-    local backend = config.get(ctx.root, "board.backend")
-    if backend == nil then
-        dev_command.die(NO_BOARD)
-    end
-    if backend ~= board.Backend.POMB and backend ~= board.Backend.LOCAL then
-        dev_command.die(
-            'The `backend` setting of `[board]` must be "pomb" or "local" in `.dev/config.toml`.'
-        )
-    end
-    local name = config.get(ctx.root, "board.name")
-    if name == nil then
-        name = fs.basename(ctx.root)
-    end
-    if type(name) ~= "string" or name == "" then
-        dev_command.die(
-            "The `name` setting of `[board]` must be a non-empty string in `.dev/config.toml`."
-        )
-    end
-    local path = config.get(ctx.root, "board.path")
-    if path ~= nil then
-        if backend ~= board.Backend.LOCAL then
-            dev_command.die('The `path` setting of `[board]` only applies to `backend = "local"`.')
-        end
-        if
-            type(path) ~= "string"
-            or not path:find(PATH_PATTERN)
-            or path:find("..", 1, true)
-            or path:find("//", 1, true)
-        then
-            dev_command.die(
-                "The `path` setting of `[board]` must be a relative path inside the project, such as `.dev/board.json`."
-            )
-        end
-        path = ctx.root .. "/" .. path
-    end
-    local columns = column_map(ctx.root)
-    local collision = board.column_collision(columns)
-    if collision then
-        dev_command.die(collision)
-    end
-    return {
-        backend = backend,
-        name = name,
-        path = path,
-        root = ctx.root,
-        columns = columns,
-    }
-end
-
----Build the backend of the board a project root configures.
----@param root string the project root
----@return board.Backend? backend the board's backend
----@return string? message why there is none
-function M.backend_at(root)
-    if config.get(root, "board.backend") == nil then
-        return nil, "The project at " .. root .. " has no `[board]` section."
-    end
-    return M.open(settings({ root = root }))
-end
+local column_map = board_open.column_map
+local settings = board_open.settings
 
 ---Write why the layout change stopped.
 ---@param message string the backend's message
@@ -6108,7 +5939,7 @@ local function init_local(ctx, flags, admin)
             "--name " .. flags["--name"] .. " is not the [board] name " .. found.name
         )
     end
-    local backend, message = M.open(found)
+    local backend, message = board_open.open(found)
     if not backend then
         dev_command.die(message)
     end
@@ -6197,7 +6028,7 @@ local function run_init(ctx, init_opts)
     end
     local backend, reason = pomb.new(opts)
     if not backend then
-        dev_command.die(POMB_REFUSALS[reason])
+        dev_command.die(board_open.POMB_REFUSALS[reason])
     end
     backend.stages = board.stages(column_map(ctx.root))
     local message
@@ -6328,34 +6159,9 @@ local function stderr_news(line)
     end
 end
 
----List the cards of a project's board that sit in a done column.
----@param root string absolute path of the project root
----@return table<string, boolean>? finished the short ids of the done cards, nil when unread
----@return string? why why the board was not read
-function M.finished(root)
-    if config.get(root, "board.backend") == nil then
-        return nil, "This project has no board."
-    end
-    local backend, message = M.open(settings({ root = root }))
-    if not backend then
-        return nil, message
-    end
-    local cards, why = backend:cards()
-    if not cards then
-        return nil, why
-    end
-    local finished = {}
-    for _, card in ipairs(cards) do
-        if card.done then
-            finished[card.id:sub(1, board.MIN_PREFIX)] = true
-        end
-    end
-    return finished
-end
-
 local function open_board(ctx)
     local found = settings(ctx)
-    local backend, message = M.open(found)
+    local backend, message = board_open.open(found)
     if not backend then
         dev_command.die(message)
     end
@@ -6392,7 +6198,7 @@ local function open_lead(ctx, action, permission)
                 )
         )
     end
-    local backend, message = M.open(found, { token_key = LEAD_TOKEN_KEY })
+    local backend, message = board_open.open(found, { token_key = LEAD_TOKEN_KEY })
     if not backend then
         dev_command.die(message)
     end
@@ -6422,7 +6228,7 @@ local function open_credential(ctx, key: string): board.Backend
                 .. "` setting of `[board.pomb]` is not set in `~/.config/dev/config.toml`."
         )
     end
-    local backend, message = M.open(settings(ctx), { token_key = key, named = true })
+    local backend, message = board_open.open(settings(ctx), { token_key = key, named = true })
     if not backend then
         dev_command.die(message)
     end
@@ -6527,7 +6333,7 @@ local function run_seat_reset(ctx, _, args)
 end
 
 function Owner.print_needs_human(found)
-    local backend, message = M.open(found)
+    local backend, message = board_open.open(found)
     if not backend then
         dev_command.die(message)
     end
@@ -6561,7 +6367,7 @@ local function run_status(ctx, opts)
                 queue_unreadable(pending.path, reason, why) .. " The queue is left in place."
             )
         elseif waiting > 0 then
-            local backend = M.open(found)
+            local backend = board_open.open(found)
             if backend then
                 replay(backend, pending, stderr_line)
             end
@@ -6619,7 +6425,7 @@ local function run_sync(ctx)
         return 0
     end
     local backend
-    backend, message = M.open(found)
+    backend, message = board_open.open(found)
     if not backend then
         dev_command.die(message)
     end

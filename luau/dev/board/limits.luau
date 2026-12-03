@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board")
+local board = require("@dev/board/core")
 
 ---The in-flight limits Pomb holds, and the refusal an agent gets at one.
 local M = {

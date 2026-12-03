@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local cmd_board = require("@dev/cmd/board")
+local board_open = require("@dev/board/open")
 local dev_os = require("@dev/os")
 local forge = require("@dev/forge")
 local fs = require("@dev/fs")
@@ -1727,7 +1727,7 @@ local function delete_merged_branches(ctx, opts)
 end
 
 local function finished_cards(root)
-    local finished, why = cmd_board.finished(root)
+    local finished, why = board_open.finished(root)
     if not finished then
         dev_command.say(string.format("Skipped the card test. %s", sentence(why)))
     end

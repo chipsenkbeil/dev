@@ -223,9 +223,14 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 
 - `@dev/cmd/board`: the `board` subcommands and the one place that turns a
   result into output and an exit code.
-- `@dev/board`: the column names and short forms, the card-id prefix match, the
-  size label, the table lines and the `dev.board.Backend` interface the
-  commands call. It is also the board half of dev's public API for commands.
+- `@dev/board/core`: the column names and short forms, the card-id prefix
+  match, the size label, the table lines and the `dev.board.Backend` interface
+  the commands call. Every board module requires it, and it requires none of
+  them.
+- `@dev/board/open`: how a project's board is configured and opened, and
+  `finished(root)`, which lists the short ids of its Done cards.
+- `@dev/board`: the board half of dev's public API for commands. It re-exports
+  the core's members and types.
   `board.find(workspace)` returns a board with `find_card`, `release_column`
   and `done_column`, and a card found on it has `land_problem`, `carry_proof`,
   `move_to`, `move_to_release` and `move_to_done`. `land_problem` returns why
@@ -445,7 +450,7 @@ folder is elsewhere gets the same line, with the reason
 `Its folder is not where ws new puts it.` Ignored files do not count as
 changes, as with `ws rm`. A project with no board, or a board that cannot be
 read, skips the card test and says so. A board setting that is invalid stops
-prune with exit 1 before any change. `dev.cmd.board.finished(root)` lists the
+prune with exit 1 before any change. `dev.board.open.finished(root)` lists the
 Done short ids.
 
 A forget, removal or abandon that fails gets a line saying so, and prune goes

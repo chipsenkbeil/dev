@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board")
+local board = require("@dev/board/core")
 local dev_lock = require("@dev/lock")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")

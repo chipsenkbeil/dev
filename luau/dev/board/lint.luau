@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board")
+local board = require("@dev/board/core")
 local review = require("@dev/board/review")
 
 ---The rules `dev board lint` holds every card to, with no read of the board of its own.
