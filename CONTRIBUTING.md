@@ -45,6 +45,8 @@ strict directive checks, and the standalone shell check.
   the repo's `stylua.toml`, which sets the syntax to Luau
 - the comment checks over the Luau files: no run of three or more consecutive
   prose comment lines, and no comment wider than the limit
+- the fixture check over the `tests/**/*_test.luau` files: no `table.concat`
+  entry ends in a newline (the `"\n"` joiner supplies every break)
 - selene and ast-grep over the `.ci` Lua files, with the repo's `selene.toml`
   and `sgconfig.yml`
 
