@@ -1194,6 +1194,8 @@ type Prepared = {
     companions: { board.Card },
     ---the compile rows that reran on the rebased commit, nil when none did
     compiled: { string }?,
+    ---the always rows that ran on the landing commit, nil when none did
+    always: { string }?,
     ---the reason the failed change run was ignored
     ignore_change_run: string?,
 }
@@ -1418,7 +1420,7 @@ local function land_prepare(opts)
         check_only = carried ~= nil and not full
         others[#others + 1] = other
     end
-    if carried and hold then
+    if (carried or config.get(backend.root, "board.land.always") ~= nil) and hold then
         local stretched = turn.stretch(backend, hold, turn.RECHECK_LEASE_SECONDS)
         if not stretched.ok then
             local lost = failure("Card " .. short .. " cannot land. " .. stretched.message)
@@ -1434,16 +1436,21 @@ local function land_prepare(opts)
             return failure("Card " .. short .. " cannot land. " .. dev_text.sentence(read_why))
         end
     end
-    local unchecked, compiled
+    local unchecked, compiled, always
+    local ran = {}
     if carried then
         local rechecked
+        local recheck_rows = config.get_text(backend.root, "board.land.recheck", trunk_text)
         unchecked, rechecked = land.recheck_problem({
             root = backend.root,
             commit = carried,
             card = short,
-            rows = config.get_text(backend.root, "board.land.recheck", trunk_text),
+            rows = recheck_rows,
             note = dev_command.note,
         })
+        if rechecked then
+            ran = recheck_rows
+        end
         if not unchecked and not rechecked then
             unchecked, compiled = land.compile_problem({
                 root = backend.root,
@@ -1452,7 +1459,24 @@ local function land_prepare(opts)
                 rows = config.get_text(backend.root, "board.land.compile", trunk_text),
                 note = dev_command.note,
             })
+            ran = compiled or ran
         end
+    end
+    if not unchecked then
+        local always_rows
+        if carried then
+            always_rows = config.get_text(backend.root, "board.land.always", trunk_text)
+        else
+            always_rows = config.get(backend.root, "board.land.always")
+        end
+        unchecked, always = land.always_problem({
+            root = backend.root,
+            commit = state.commit,
+            card = short,
+            rows = always_rows,
+            skip = ran,
+            note = dev_command.note,
+        })
     end
     renew_claim(backend, card, name)
     if unchecked then
@@ -1470,6 +1494,7 @@ local function land_prepare(opts)
             check_only = check_only,
             companions = others,
             compiled = compiled,
+            always = always,
             ignore_change_run = opts.ignore_change_run,
         }
 end
@@ -1612,17 +1637,29 @@ local function land_held(opts)
             land.short(carried)
         )
     end
-    local compiled = opts.prepared.compiled
-    local reran = ""
-    if compiled then
+    local function quoted(listed: { string }): string
         local rows = {}
-        for i, row in ipairs(compiled) do
+        for i, row in ipairs(listed) do
             rows[i] = `\`{row}\``
         end
+        return table.concat(rows, " and ")
+    end
+    local compiled, always = opts.prepared.compiled, opts.prepared.always
+    local reran = ""
+    if compiled then
         reran = string.format(
             "Land reran %s on the rebased commit, and the rest of the check carried over.",
-            table.concat(rows, " and ")
+            quoted(compiled)
         )
+    end
+    if always then
+        reran ..= string.format(
+            "%sLand ran the always rows %s on the landing commit.",
+            reran == "" and "" or " ",
+            quoted(always)
+        )
+    end
+    if reran ~= "" then
         text ..= " " .. reran
     end
     text = land.ignored_run_note(text, opts.prepared.ignore_change_run)

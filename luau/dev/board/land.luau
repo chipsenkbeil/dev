@@ -2051,7 +2051,7 @@ local function run_rows(
     opts: RecheckProblemOpts,
     rows: { string },
     argvs: { { string } },
-    label: { verb: string, name: string }
+    label: { verb: string, name: string, lead: string? }
 ): string?
     local ran = {}
     for i, argv in ipairs(argvs) do
@@ -2075,9 +2075,8 @@ local function run_rows(
         })
         if ran[i].result ~= check.Result.PASS then
             return string.format(
-                "Trunk moved since the check at %s. "
-                    .. "The %s row failed. Nothing was pushed.\n%s\n%s",
-                M.short(opts.commit),
+                "%s The %s row failed. Nothing was pushed.\n%s\n%s",
+                label.lead or `Trunk moved since the check at {M.short(opts.commit)}.`,
                 label.name,
                 check.line(i, ran[i]),
                 ran[i].tail
@@ -2182,6 +2181,48 @@ function M.compile_problem(opts)
         return failed
     end
     return nil, rows
+end
+
+---Run the configured always rows on the landing commit at every land.
+---
+---The rows run whatever the patch and the trunk base, so a check that changed after the run still
+---holds the commit. A row that the recheck or compile rows ran in this land does not run again,
+---matched by its text. Unset or an empty list runs none. The first row that fails stops the run.
+---@param opts the project, the landing commit, the configured rows and the rows that already ran
+---@return the refusal naming the failing row and its run id, nil when none ran or every row passed
+---@return the rows that ran and passed
+function M.always_problem(opts: RecheckProblemOpts & { skip: { string } })
+    local rows = opts.rows
+    if rows == nil or (type(rows) == "table" and #rows == 0 and next(rows) == nil) then
+        return nil
+    end
+    local argvs, invalid = row_argvs("The `board.land.always` setting", rows)
+    if not argvs then
+        return invalid
+    end
+    local skipped = {}
+    for _, row in ipairs(opts.skip) do
+        skipped[row] = true
+    end
+    local kept, kept_argvs = {}, {}
+    for i, row in ipairs(rows) do
+        if not skipped[row] then
+            kept[#kept + 1] = row
+            kept_argvs[#kept_argvs + 1] = argvs[i]
+        end
+    end
+    if #kept == 0 then
+        return nil
+    end
+    local failed = run_rows(opts, kept, kept_argvs, {
+        verb = "Running",
+        name = "always",
+        lead = `Land runs the always rows on commit {M.short(opts.commit)}.`,
+    })
+    if failed then
+        return failed
+    end
+    return nil, kept
 end
 
 ---Read the commit a card's newest land note names.

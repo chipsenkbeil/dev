@@ -4040,6 +4040,19 @@ The settings:
   explicit `compile = []` turns the rerun off. `land` reads the setting like
   `recheck`, and a value that is not a list of runnable commands refuses the
   land naming `board.land.compile`.
+- `[board.land] always` lists commands that `land` runs on the landing commit
+  at every land, in the same form as `recheck`. Unset or empty, it runs
+  nothing. The other two settings rerun rows only when the patch changed or
+  trunk moved, so a check that changed after the run, with trunk unmoved since,
+  would reach trunk unrun. A project that must never land behind a template
+  release sets `always = ["dev sync --check --strict"]`. `land` runs the rows
+  before it takes the landing turn, and again after each new rebase. A row that
+  the `recheck` or `compile` rows already ran in the same land, matched by its
+  text, does not run twice. The first row that fails refuses the land with the
+  row, its run id and the end of its output. The output and the done note name
+  the rows that ran. `land` reads the setting like `recheck`, and a value that
+  is not a list of runnable commands refuses the land naming
+  `board.land.always`.
 - In a repo whose `.dev/config.toml` has a `[board]` section, a bare `jj land`
   exits 1 and names `dev board land`.
 - `dev board land` sets `DEV_BOARD_LAND=1` for the `jj land` it runs, and

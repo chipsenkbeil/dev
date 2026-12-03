@@ -4437,10 +4437,130 @@ if has_jj then
         end
     end)
 
-    local function counting_project(runs, moves)
-        -- Start a row script that logs each run
+    testing.test("land runs an always row on an unmoved trunk and an unchanged patch", function()
+        -- Set an always row that leaves a marker and land the checked commit as it is
+        local marker = support.tempdir() .. "/always"
+        local project = compile_project(`always = ["touch {marker}"]`)
+        local id = review_ready(project)
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+
+        -- Expect the marker and the row named in the output and the done note
+        testing.eq(code, 0, out)
+        testing.ok(fs.is_file(marker), "the always row never ran")
+        local named = `Land ran the always rows \`touch {marker}\``
+        testing.ok(out:find(named, 1, true), out)
+        local list = comments(project.home)
+        testing.ok(list[#list].body:find(named, 1, true), list[#list].body)
+    end)
+
+    testing.test("land refuses when an always row fails", function()
+        -- Set a failing always row on an unmoved trunk
+        local project = compile_project('always = ["false"]')
+        local id = review_ready(project)
+
+        -- Refuse the land naming the always row and its failure
+        refused(project, id, {
+            "Running row 1 of 1 with `false`",
+            "The always row failed. Nothing was pushed.",
+        }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+    end)
+
+    local function logging_row(runs)
+        -- Write a script that logs each run and name it as a row
+        local script = support.tempdir() .. "/log.sh"
+        local body = table.concat({ "#!/bin/sh", `echo run >>{runs}`, "" }, "\n")
+        assert(fs.write(script, body), "write failed")
+        return "sh " .. script
+    end
+
+    testing.test("land runs an always row once when a compile row names it too", function()
+        -- Set the same command as a compile row and an always row, each logging a run
+        local runs = support.tempdir() .. "/runs"
+        local row = logging_row(runs)
+        local project =
+            compile_project(table.concat({ `compile = ["{row}"]`, `always = ["{row}"]` }, "\n"))
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Land past the moved trunk and count one run, with no always sentence
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        testing.eq(code, 0, out)
+        testing.eq(fs.read(runs), "run\n")
+        testing.eq(out:find("always rows", 1, true), nil, out)
+    end)
+
+    testing.test("land runs an always row once when a recheck row names it too", function()
+        -- Set the same command as a recheck row and an always row, each logging a run
+        local runs = support.tempdir() .. "/runs"
+        local row = logging_row(runs)
+        local project = jj_project(table.concat({
+            "",
+            "[board.land]",
+            `recheck = ["{row}"]`,
+            `always = ["{row}"]`,
+            "",
+        }, "\n"))
+        project.edits_definition = true
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Land and count one run
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        testing.eq(code, 0, out)
+        testing.eq(fs.read(runs), "run\n")
+        testing.eq(out:find("always rows", 1, true), nil, out)
+    end)
+
+    testing.test("land runs no always row when always is unset or an empty list", function()
+        -- Land the checked commit with the setting unset and then empty
+        for _, setting in ipairs({ "", "always = []" }) do
+            local project = compile_project(setting)
+            local id = review_ready(project)
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+
+            -- Expect no always sentence in the output or the done note
+            testing.eq(code, 0, out)
+            testing.eq(out:find("always rows", 1, true), nil, out)
+            local list = comments(project.home)
+            testing.eq(list[#list].body:find("always rows", 1, true), nil, list[#list].body)
+        end
+    end)
+
+    testing.test("land refuses an always value that is not a list of commands", function()
+        local cases = {
+            { 'always = "dev sync --check"', "The `board.land.always` setting must be a list" },
+            {
+                'always = { sync = "dev sync --check" }',
+                "The `board.land.always` setting must be a list",
+            },
+            { "always = [1]", "The `board.land.always` setting has a row 1 that is not a string." },
+            {
+                'always = [""]',
+                "The `board.land.always` setting has a row 1 that cannot be run.",
+            },
+        }
+        for _, case in ipairs(cases) do
+            local project = compile_project(case[1])
+            local id = review_ready(project)
+            refused(project, id, { case[2] }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        end
+    end)
+
+    local function counting_project(runs, moves, setting)
+        -- Start a row script that logs each run, set as a recheck row unless told otherwise
         local script = support.tempdir() .. "/rows.sh"
-        local project = recheck_project("sh " .. script)
+        local project
+        if setting == "always" then
+            project = compile_project(`always = ["sh {script}"]`)
+        else
+            project = recheck_project("sh " .. script)
+        end
         local lines = { "#!/bin/sh", "echo run >>" .. runs }
 
         -- Make the script move trunk when asked to
@@ -4500,6 +4620,21 @@ if has_jj then
             claim.expires_at > store.stamp(os.time() + turn.LEASE_SECONDS + 60),
             claim.expires_at
         )
+    end)
+
+    testing.test("land runs the always rows again after trunk moves during them", function()
+        -- Set up an always row that logs each run and moves trunk on its first run only
+        local runs = support.tempdir() .. "/runs"
+        local project = counting_project(runs, "once", "always")
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Land and expect two runs and the change on trunk
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        testing.eq(code, 0, out)
+        testing.eq(fs.read(runs), table.concat({ "run", "run", "" }, "\n"))
+        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
     testing.test("land refuses after trunk moves in every recheck", function()
