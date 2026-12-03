@@ -140,6 +140,8 @@ local NARROWED = table.concat({
     "",
 }, "\n")
 
+local USER_CONFIG = table.concat({ "[board.land]", "compile = []", "" }, "\n")
+
 local function setup(extra)
     -- Build a sandbox whose board is a local one
     local root = support.sandbox({
@@ -151,10 +153,10 @@ local function setup(extra)
         }, "\n") .. (extra or ""),
     }, {})
 
-    -- Give the run a home with an empty user config
+    -- Give the run a home whose user config turns the compile rerun off
     local home = support.tempdir()
     assert(fs.mkdir(home .. "/.config/dev", { parents = true }), "mkdir failed")
-    assert(fs.write(home .. "/.config/dev/config.toml", ""), "write failed")
+    assert(fs.write(home .. "/.config/dev/config.toml", USER_CONFIG), "write failed")
 
     -- Hand back the paths a test works with
     return { root = root, home = home, log = support.tempdir() .. "/land.log" }
@@ -4277,6 +4279,164 @@ if has_jj then
         testing.eq(fs.read(mark), "1")
     end)
 
+    local function compile_project(setting)
+        return jj_project(table.concat({ "", "[board.land]", setting, "" }, "\n"))
+    end
+
+    local function stub_dev(project)
+        local body = table.concat({ "#!/bin/sh", 'printf %s "$*" >"$MARK"', "" }, "\n")
+        assert(fs.write(project.root .. "/bin/dev", body), "write failed")
+        must(dev_os.run({ "chmod", "755", project.root .. "/bin/dev" }))
+    end
+
+    testing.test("land refuses when a compile row fails past a moved trunk", function()
+        -- Move trunk through an unrelated file, so the patch stays equal
+        local project = compile_project('compile = ["false"]')
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Refuse the land naming the compile row and its failure
+        refused(project, id, {
+            "Rerunning row 1 of 1 with `false`",
+            "The compile row failed. Nothing was pushed.",
+        }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+    end)
+
+    testing.test(
+        "land reruns the compile rows past a moved trunk and says the rest carried",
+        function()
+            -- Set up two compile rows that leave markers
+            local marks = support.tempdir()
+            local project = compile_project(
+                'compile = ["touch ' .. marks .. '/one", "touch ' .. marks .. '/two"]'
+            )
+            local id = review_ready(project)
+            local before = head(project.root)
+            trunk_moves(project, { ["docs.txt"] = "docs\n" })
+            rebase_onto_trunk(project.root)
+
+            -- Land it and look for both markers
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            testing.eq(code, 0, out)
+            testing.ok(fs.is_file(marks .. "/one") and fs.is_file(marks .. "/two"), out)
+
+            -- Name the rows and the carry in the output and the done note
+            local rows = "`touch " .. marks .. "/one` and `touch " .. marks .. "/two`"
+            testing.ok(out:find("Land reran " .. rows, 1, true), out)
+            testing.ok(out:find("the rest of the check carried over", 1, true), out)
+            local list = comments(project.home)
+            carried_note(list[#list].body, before)
+            testing.ok(list[#list].body:find("Land reran `touch", 1, true), list[#list].body)
+        end
+    )
+
+    testing.test("land runs no compile row when the trunk base did not move", function()
+        -- Reword the checked commit over the same base, so the check carries
+        local marker = support.tempdir() .. "/compiled"
+        local project = compile_project('compile = ["touch ' .. marker .. '"]')
+        local id = review_ready(project)
+        jj(project.root, "describe", "-m", "feat: reworded")
+
+        -- Land it and expect no marker and no rerun line
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        testing.eq(code, 0, out)
+        testing.ok(not fs.is_file(marker), "the compile row ran")
+        testing.eq(out:find("Land reran", 1, true), nil, out)
+    end)
+
+    testing.test("land runs dev --remote lint when compile is unset", function()
+        -- Leave the setting unset and stand a dev stub that records its arguments
+        local mark = support.tempdir() .. "/args"
+        local project = jj_project()
+        assert(fs.write(project.home .. "/.config/dev/config.toml", ""), "write failed")
+        stub_dev(project)
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Land it and read what the stub saw
+        local out, code = dev(
+            project,
+            { "board", "land", id },
+            { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
+        )
+        testing.eq(code, 0, out)
+        testing.eq(fs.read(mark), "--remote lint")
+    end)
+
+    testing.test("land reruns no compile row when compile is an explicit empty list", function()
+        -- Set the list empty in the project and stand a dev stub that records its arguments
+        local mark = support.tempdir() .. "/args"
+        local project = compile_project("compile = []")
+        assert(fs.write(project.home .. "/.config/dev/config.toml", ""), "write failed")
+        stub_dev(project)
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Land it and expect the stub never ran
+        local out, code = dev(
+            project,
+            { "board", "land", id },
+            { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
+        )
+        testing.eq(code, 0, out)
+        testing.ok(not fs.is_file(mark), "the default row ran")
+        testing.eq(out:find("Land reran", 1, true), nil, out)
+    end)
+
+    testing.test("land runs the compile rows only when the recheck rows did not run", function()
+        -- Set a recheck row and a compile row that each leave a marker
+        local marks = support.tempdir()
+        local project = jj_project(table.concat({
+            "",
+            "[board.land]",
+            'recheck = ["touch ' .. marks .. '/recheck"]',
+            'compile = ["touch ' .. marks .. '/compile"]',
+            "",
+        }, "\n"))
+        project.edits_definition = true
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Land it and expect only the recheck marker
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        testing.eq(code, 0, out)
+        testing.ok(fs.is_file(marks .. "/recheck"), "the recheck row never ran")
+        testing.ok(not fs.is_file(marks .. "/compile"), "the compile row ran")
+    end)
+
+    testing.test("land refuses a compile value that is not a list of commands", function()
+        local cases = {
+            { 'compile = "dev --remote lint"', "The `board.land.compile` setting must be a list" },
+            {
+                'compile = { lint = "dev --remote lint" }',
+                "The `board.land.compile` setting must be a list",
+            },
+            {
+                "compile = [1]",
+                "The `board.land.compile` setting has a row 1 that is not a string.",
+            },
+            {
+                'compile = [""]',
+                "The `board.land.compile` setting has a row 1 that cannot be run.",
+            },
+        }
+        for _, case in ipairs(cases) do
+            local project = compile_project(case[1])
+            local id = review_ready(project)
+            trunk_moves(project, { ["docs.txt"] = "docs\n" })
+            rebase_onto_trunk(project.root)
+            refused(project, id, { case[2] }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        end
+    end)
+
     local function counting_project(runs, moves)
         -- Start a row script that logs each run
         local script = support.tempdir() .. "/rows.sh"
@@ -5783,7 +5943,7 @@ if has_jj then
 
     testing.test("land retries after trunk moved and closes both cards", function()
         -- Verify two cards and move trunk during the first attempt
-        local project = jj_project()
+        local project = jj_project("\n[board.land]\ncompile = []\n")
         local first, second = two_cards(project)
         local held = wiring.land_held
         local attempts = 0

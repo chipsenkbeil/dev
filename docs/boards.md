@@ -3592,10 +3592,12 @@ In order, it:
 
 - rebases the working-copy change onto trunk and reruns the `recheck` rows on
   the rebased commit when its patch differs from the checked one, with no turn
-  held
+  held. When trunk's base moved and no `recheck` row ran, it runs the `compile`
+  rows instead
 - takes the landing turn, and fetches trunk again. When trunk moved or the
-  working copy changed since the recheck, it gives the turn back and starts
-  over with a new rebase and recheck, up to 5 times, and pushes nothing
+  working copy changed since the recheck or compile rows, it gives the turn
+  back and starts over with a new rebase and rows, up to 5 times, and pushes
+  nothing
 - lands the change with `jj land --yes -r @`, run in the project root, or in a
   git project pushes the HEAD commit to the trunk branch of the remote of
   record through the guarded push `dev push` uses
@@ -4024,6 +4026,20 @@ The settings:
   the user config, so the landing change cannot edit the rows that guard it. A
   trunk or a file `land` cannot read refuses the land. This repo sets it to
   `dev --remote lint` and `dev --remote test`.
+- `[board.land] compile` lists the commands that prove the build, in the same
+  form as `recheck`, and defaults to `dev --remote lint` when unset.
+  An equal patch can still break the build on a moved trunk, as when one side
+  removes a helper that the other calls from another file, so a build that
+  nobody ran on the combined tree reaches trunk. When the landing commit sits
+  on another trunk commit than the checked commit and the `recheck` rows did
+  not run, `land` runs each `compile` row on the rebased commit before it takes
+  the landing turn. The first row that fails refuses the land with the row, its
+  run id and the end of its output. When every row passes, the output and the
+  done note name the rows it reran and say the rest of the check carried over.
+  A project whose lint does not build its tests sets its own rows. Only an
+  explicit `compile = []` turns the rerun off. `land` reads the setting like
+  `recheck`, and a value that is not a list of runnable commands refuses the
+  land naming `board.land.compile`.
 - In a repo whose `.dev/config.toml` has a `[board]` section, a bare `jj land`
   exits 1 and names `dev board land`.
 - `dev board land` sets `DEV_BOARD_LAND=1` for the `jj land` it runs, and

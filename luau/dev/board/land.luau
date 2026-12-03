@@ -2018,64 +2018,41 @@ local function patch_text(root, commit)
     return table.concat(lines)
 end
 
-export type RecheckProblemOpts = {
-    ---the project root, a jj project
-    root: string,
-    ---the checked commit the landing commit carries from
-    commit: string,
-    ---the short id of the card that lands
-    card: string,
-    ---the `[board.land] recheck` value
-    rows: any,
-    ---says which row is about to run
-    note: (text: string) -> (),
-}
-
----Rerun the configured recheck rows on the landing commit when its patch is not the checked one,
----or when it edits a check definition.
----
----The patch is the commit's diff with its context lines, read without the hunk headers and blob
----ids, except the blob ids of a binary file, so a rebase that moves the lines or lets trunk touch
----other files leaves it equal and runs no row. A change that edits a file of `CHECK_DEFINITIONS`
----runs the rows whatever its patch, so the files trunk holds are held to what they must now pass.
----A row fails the landing when it does not pass, and the first failure stops the run.
----@param opts RecheckProblemOpts the project, the carried commit and the configured rows
----@return string? problem the refusal naming the failing row and its run id, nil when none ran or every row passed
-function M.recheck_problem(opts)
-    local rows = opts.rows
-    if rows == nil or (type(rows) == "table" and #rows == 0) then
-        return nil
-    end
-    if type(rows) ~= "table" then
-        return "The `recheck` setting of `[board.land]` must be a list of commands."
+---Turn a configured row list into the argv of each row.
+---@param subject the setting as a refusal names it
+---@param rows the configured value
+---@return one argv per row
+---@return why the value is not a list of runnable commands
+local function row_argvs(subject: string, rows: any): ({ { string } }?, string?)
+    if type(rows) ~= "table" or (#rows == 0 and next(rows) ~= nil) then
+        return nil, `{subject} must be a list of commands.`
     end
     local argvs = {}
     for i, row in ipairs(rows) do
         if type(row) ~= "string" then
-            return "The `recheck` setting of `[board.land]` has a row "
-                .. i
-                .. " that is not a string."
+            return nil, `{subject} has a row {i} that is not a string.`
         end
         local argv, why = check.argv(row)
         if not argv then
-            return "The `recheck` setting of `[board.land]` has a row "
-                .. i
-                .. " that cannot be run. "
-                .. sentence(why)
+            return nil, `{subject} has a row {i} that cannot be run. {sentence(why)}`
         end
         argvs[i] = argv
     end
-    local old, new = patch_text(opts.root, opts.commit), patch_text(opts.root, nil)
-    if old == nil or new == nil then
-        return string.format(
-            "%s could not read the patch of the checked commit %s.",
-            tool_name(opts.root),
-            M.short(opts.commit)
-        )
-    end
-    if old == new and not M.edits_check_definition(M.card_touched(opts.root)) then
-        return nil
-    end
+    return argvs
+end
+
+---Run each row on the landing commit in order, and stop at the first that does not pass.
+---@param opts the project, the carried commit and the note
+---@param rows the configured rows
+---@param argvs the argv of each row
+---@param label how the notes and the refusal call the rows
+---@return the refusal naming the failing row and its run id, nil when every row passed
+local function run_rows(
+    opts: RecheckProblemOpts,
+    rows: { string },
+    argvs: { { string } },
+    label: { verb: string, name: string }
+): string?
     local ran = {}
     for i, argv in ipairs(argvs) do
         local narrowed, count = board_select.narrow(opts.root, argv, function()
@@ -2083,7 +2060,7 @@ function M.recheck_problem(opts)
         end)
         local narrowing = count > 0 and string.format(", narrowed to %d suites", count) or ""
         opts.note(
-            string.format("Rechecking row %d of %d with `%s`%s.", i, #argvs, rows[i], narrowing)
+            string.format("%s row %d of %d with `%s`%s.", label.verb, i, #argvs, rows[i], narrowing)
         )
         ran[i] = check.run({
             root = opts.root,
@@ -2099,13 +2076,112 @@ function M.recheck_problem(opts)
         if ran[i].result ~= check.Result.PASS then
             return string.format(
                 "Trunk moved since the check at %s. "
-                    .. "The recheck row failed. Nothing was pushed.\n%s\n%s",
+                    .. "The %s row failed. Nothing was pushed.\n%s\n%s",
                 M.short(opts.commit),
+                label.name,
                 check.line(i, ran[i]),
                 ran[i].tail
             )
         end
     end
+end
+
+export type RecheckProblemOpts = {
+    ---the project root, a jj project
+    root: string,
+    ---the checked commit the landing commit carries from
+    commit: string,
+    ---the short id of the card that lands
+    card: string,
+    ---the configured rows of the setting being run
+    rows: any,
+    ---says which row is about to run
+    note: (text: string) -> (),
+}
+
+---Rerun the configured recheck rows on the landing commit when its patch is not the checked one,
+---or when it edits a check definition.
+---
+---The patch is the commit's diff with its context lines, read without the hunk headers and blob
+---ids, except the blob ids of a binary file, so a rebase that moves the lines or lets trunk touch
+---other files leaves it equal and runs no row. A change that edits a file of `CHECK_DEFINITIONS`
+---runs the rows whatever its patch, so the files trunk holds are held to what they must now pass.
+---A row fails the landing when it does not pass, and the first failure stops the run.
+---@param opts the project, the carried commit and the configured rows
+---@return the refusal naming the failing row and its run id, nil when none ran or every row passed
+---@return true when the rows ran and every one passed
+function M.recheck_problem(opts)
+    local rows = opts.rows
+    if rows == nil or (type(rows) == "table" and #rows == 0) then
+        return nil
+    end
+    local argvs, invalid = row_argvs("The `recheck` setting of `[board.land]`", rows)
+    if not argvs then
+        return invalid
+    end
+    local old, new = patch_text(opts.root, opts.commit), patch_text(opts.root, nil)
+    if old == nil or new == nil then
+        return string.format(
+            "%s could not read the patch of the checked commit %s.",
+            tool_name(opts.root),
+            M.short(opts.commit)
+        )
+    end
+    if old == new and not M.edits_check_definition(M.card_touched(opts.root)) then
+        return nil
+    end
+    local failed = run_rows(opts, rows, argvs, { verb = "Rechecking", name = "recheck" })
+    return failed, failed == nil or nil
+end
+
+---The default `[board.land] compile` rows.
+M.COMPILE_DEFAULT = { "dev --remote lint" }
+
+---Read the parent of a commit.
+---@param root the project root
+---@param commit the commit to read
+---@return the full commit id, nil when it cannot be read or is not one commit
+local function parent_commit(root, commit)
+    local out
+    if vcs.backend(root) == vcs.GIT then
+        out = git_out(root, "rev-parse", commit .. "^")
+    else
+        out = jj_out(root, "log", "-r", commit .. "-", "--no-graph", "-T", COMMIT_TEMPLATE)
+    end
+    return out and out:match("^(%x+)\n$")
+end
+
+---Rerun the configured compile rows on the landing commit when it sits on another trunk commit
+---than the checked one.
+---
+---The rows run whatever the patch, to catch a trunk commit in another file that breaks the build
+---of a patch that stayed equal. A base that cannot be read counts as moved. The rows default to
+---`COMPILE_DEFAULT` when the setting is unset, and an empty list runs none. The first row that
+---fails stops the run. The caller skips this when the recheck rows ran.
+---@param opts the project, the carried commit and the configured rows
+---@return the refusal naming the failing row and its run id, nil when none ran or every row passed
+---@return the rows that ran and passed
+function M.compile_problem(opts)
+    local rows = opts.rows
+    if rows == nil then
+        rows = M.COMPILE_DEFAULT
+    end
+    if type(rows) == "table" and #rows == 0 and next(rows) == nil then
+        return nil
+    end
+    local argvs, invalid = row_argvs("The `board.land.compile` setting", rows)
+    if not argvs then
+        return invalid
+    end
+    local was, now = parent_commit(opts.root, opts.commit), M.base_commit(opts.root)
+    if was ~= nil and was == now then
+        return nil
+    end
+    local failed = run_rows(opts, rows, argvs, { verb = "Rerunning", name = "compile" })
+    if failed then
+        return failed
+    end
+    return nil, rows
 end
 
 ---Read the commit a card's newest land note names.

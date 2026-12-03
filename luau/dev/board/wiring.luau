@@ -1192,6 +1192,8 @@ type Prepared = {
     check_only: boolean?,
     ---the other cards that land with it, each read after the rebase
     companions: { board.Card },
+    ---the compile rows that reran on the rebased commit, nil when none did
+    compiled: { string }?,
     ---the reason the failed change run was ignored
     ignore_change_run: string?,
 }
@@ -1432,14 +1434,26 @@ local function land_prepare(opts)
             return failure("Card " .. short .. " cannot land. " .. dev_text.sentence(read_why))
         end
     end
-    local unchecked = carried
-        and land.recheck_problem({
+    local unchecked, compiled
+    if carried then
+        local rechecked
+        unchecked, rechecked = land.recheck_problem({
             root = backend.root,
             commit = carried,
             card = short,
             rows = config.get_text(backend.root, "board.land.recheck", trunk_text),
             note = dev_command.note,
         })
+        if not unchecked and not rechecked then
+            unchecked, compiled = land.compile_problem({
+                root = backend.root,
+                commit = carried,
+                card = short,
+                rows = config.get_text(backend.root, "board.land.compile", trunk_text),
+                note = dev_command.note,
+            })
+        end
+    end
     renew_claim(backend, card, name)
     if unchecked then
         if hold then
@@ -1455,6 +1469,7 @@ local function land_prepare(opts)
             carried = carried,
             check_only = check_only,
             companions = others,
+            compiled = compiled,
             ignore_change_run = opts.ignore_change_run,
         }
 end
@@ -1597,6 +1612,19 @@ local function land_held(opts)
             land.short(carried)
         )
     end
+    local compiled = opts.prepared.compiled
+    local reran = ""
+    if compiled then
+        local rows = {}
+        for i, row in ipairs(compiled) do
+            rows[i] = `\`{row}\``
+        end
+        reran = string.format(
+            "Land reran %s on the rebased commit, and the rest of the check carried over.",
+            table.concat(rows, " and ")
+        )
+        text ..= " " .. reran
+    end
     text = land.ignored_run_note(text, opts.prepared.ignore_change_run)
     local deploys = config.get(backend.root, "board.land.deploys") == true
     local deployed = config.get(backend.root, "board.land.deployed")
@@ -1674,6 +1702,7 @@ local function land_held(opts)
             together == "" and "it" or "them",
             target
         )
+            .. (reran == "" and "" or ". " .. reran)
             .. dropped_text
             .. opts.clean_up(backend.root, short),
     }
