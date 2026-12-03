@@ -120,6 +120,113 @@ testing.test("a bare package in the darwin-x86_64 column is an error naming the 
     fs.remove(dir, { recursive = true })
 end)
 
+local TAP_MANIFEST = table.concat({
+    "name binary brew groups",
+    "tapped tapped-zzz tap:tapped-pkg,repo:owner/formulae base",
+    "bare bare-zzz bare-pkg base",
+    "casked casked-zzz cask:casked-pkg base",
+    "",
+}, "\n")
+
+local function tap_sandbox(present, trust_fails)
+    -- Stub a brew that logs the commands that change state with the ask setting
+    local dir = sandbox(TAP_MANIFEST)
+    executable(
+        dir .. "/stubs/brew",
+        table.concat({
+            "#!/bin/sh",
+            'case "$1" in',
+            '  list) [ -e "$BREW_LOG.present" ]; exit $? ;;',
+            "  info) exit 1 ;;",
+            "esac",
+            'echo "$* ask=$HOMEBREW_NO_ASK" >>"$BREW_LOG"',
+            '[ "$1" = trust ] && [ -e "$BREW_LOG.trustfail" ] && exit 1',
+            "exit 0",
+            "",
+        }, "\n")
+    )
+    if present then
+        assert(fs.write(dir .. "/brew.log.present", ""))
+    end
+    if trust_fails then
+        assert(fs.write(dir .. "/brew.log.trustfail", ""))
+    end
+    return dir
+end
+
+testing.test("a tap row trusts its formula between the tap and the install", function()
+    -- Install the three rows with brew listing nothing
+    local dir = tap_sandbox(false)
+    local _, code = run(dir, "Darwin", "arm64", { "install" })
+    testing.eq(code, 0)
+
+    -- Check only the tap row runs a trust and every spawn carries the ask setting
+    testing.eq(
+        fs.read(dir .. "/brew.log"),
+        table.concat({
+            "tap owner/formulae ask=1",
+            "trust --formula owner/formulae/tapped-pkg ask=1",
+            "install tapped-pkg ask=1",
+            "install bare-pkg ask=1",
+            "install --cask casked-pkg ask=1",
+            "",
+        }, "\n")
+    )
+    fs.remove(dir, { recursive = true })
+end)
+
+testing.test("a forced reinstall of a tap row trusts before it reinstalls", function()
+    -- Reinstall the three rows with brew listing every package
+    local dir = tap_sandbox(true)
+    local _, code =
+        run(dir, "Darwin", "arm64", { "install", "--force", "tapped", "bare", "casked" })
+    testing.eq(code, 0)
+
+    -- Check the trust still follows the tap and precedes the reinstall
+    testing.eq(
+        fs.read(dir .. "/brew.log"),
+        table.concat({
+            "tap owner/formulae ask=1",
+            "trust --formula owner/formulae/tapped-pkg ask=1",
+            "reinstall tapped-pkg ask=1",
+            "reinstall bare-pkg ask=1",
+            "reinstall --cask casked-pkg ask=1",
+            "",
+        }, "\n")
+    )
+    fs.remove(dir, { recursive = true })
+end)
+
+testing.test("a failed trust stops the tap row before its install", function()
+    -- Install the tap row with a brew that refuses the trust
+    local dir = tap_sandbox(false, true)
+    local out, code = run(dir, "Darwin", "arm64", { "install", "tapped" })
+    testing.eq(code, 1)
+
+    -- Check the row is reported failed and the install never ran
+    testing.ok(out:find("brew trust --formula owner/formulae/tapped-pkg", 1, true), out)
+    testing.eq(
+        fs.read(dir .. "/brew.log"),
+        "tap owner/formulae ask=1\ntrust --formula owner/formulae/tapped-pkg ask=1\n"
+    )
+    fs.remove(dir, { recursive = true })
+end)
+
+testing.test("a dry run lists the trust line between the tap and the install", function()
+    -- Dry run the tap row only
+    local dir = tap_sandbox(false)
+    local out, code = run(dir, "Darwin", "arm64", { "install", "--dry-run", "tapped" })
+    testing.eq(code, 0)
+
+    -- Check the order of the printed lines and that brew never ran
+    local tap = assert(out:find("brew tap owner/formulae", 1, true), out)
+    local trust = assert(out:find("brew trust --formula owner/formulae/tapped-pkg", 1, true), out)
+    local install = assert(out:find("brew install tapped-pkg", 1, true), out)
+    testing.ok(tap < trust and trust < install, out)
+    testing.ok(not fs.exists(dir .. "/brew.log"), "brew must not run")
+    fs.remove(dir, { recursive = true })
+end)
+
 testing.test("Apple Silicon still reads the brew column", function()
     local dir = sandbox()
     local out, code = run(dir, "Darwin", "arm64", { "check" })

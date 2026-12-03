@@ -43,6 +43,11 @@ so `--group` on it is an unknown group.
 
 `--system` and `--user` together are a usage error.
 
+A `tap:` row runs `brew tap REPO`, then `brew trust --formula REPO/PACKAGE`,
+then the install. Homebrew 6 refuses a formula from an untrusted tap, and dev
+trusts only the formula it installs, never the whole tap. Every brew install
+and reinstall runs with `HOMEBREW_NO_ASK=1`, so brew never stops to ask.
+
 `--system` skips `aur:`, `copr:` and `luarocks:` rows and names them in one
 line. They run code from a repo outside the distribution, so a box image bakes
 them in and an agent never gets root through an AUR build.

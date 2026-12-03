@@ -86,7 +86,11 @@ local function plan(row, step)
     if row.channel == Channel.CASK then
         return { { "brew", step.verb, "--cask", row.package } }
     elseif row.channel == Channel.TAP then
-        return { { "brew", "tap", row.repo }, { "brew", step.verb, row.package } }
+        return {
+            { "brew", "tap", row.repo },
+            { "brew", "trust", "--formula", `{row.repo}/{row.package}` },
+            { "brew", step.verb, row.package },
+        }
     elseif row.channel == Channel.BARE then
         return { { "brew", step.verb, row.package } }
     end
@@ -132,8 +136,9 @@ function M.install(row, opts)
         return lib.dry_run(row, lines)
     end
     stdout:write("  + installing ", row.name, "...\n")
+    local run_opts = { log_file = opts.log_file, env = { HOMEBREW_NO_ASK = "1" } }
     for _, cmd in ipairs(cmds) do
-        if lib.run(cmd, opts) ~= 0 then
+        if lib.run(cmd, run_opts) ~= 0 then
             return lib.failed(row, lib.line(cmd))
         end
     end
