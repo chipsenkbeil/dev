@@ -39,6 +39,8 @@ for _, flag in ipairs({
     "--partition",
     "-E",
     "--filterset",
+    "--filter-expr",
+    "--run-id",
     "-j",
     "--test-threads",
     "--jobs",
