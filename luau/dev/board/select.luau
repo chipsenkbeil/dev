@@ -1,5 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
+local config = require("@dev/config")
+local dev_command = require("@dev/command")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 
@@ -202,6 +204,24 @@ function M.sources(root)
     return sources
 end
 
+---Say whether the project lets check and the land recheck narrow a test row.
+---
+---A `[board.check]` table with `narrow = false` turns narrowing off, and a value that is not a
+---boolean ends the process with exit 1.
+---@param root the project root
+---@return enabled true unless the setting is false
+function M.enabled(root)
+    local key = "board.check.narrow"
+    local value: unknown = config.get(root, key)
+    if value == nil then
+        return true
+    end
+    if type(value) ~= "boolean" then
+        dev_command.die("The `" .. key .. "` setting must be true or false.")
+    end
+    return value
+end
+
 ---Narrow a plain `dev --remote test` row to the suites a change covers.
 ---@param root string the project root
 ---@param argv string[] the row's words
@@ -216,6 +236,9 @@ function M.narrow(root, argv, touched)
         if argv[i] ~= word then
             return argv, 0
         end
+    end
+    if not M.enabled(root) then
+        return argv, 0
     end
     local paths = touched()
     local sources = paths and M.sources(root)

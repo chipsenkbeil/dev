@@ -1848,6 +1848,8 @@ type GroupCheckOpts = {
     logs: string?,
     ---a suite the working copy's commit adds alone, which narrows a plain test row
     touch: string?,
+    ---the value of `narrow` under `[board.check]`, as TOML text, unset when nil
+    narrow: string?,
     ---the shell a fake `dev` runs for a row that runs on its own, which notes its call in the
     ---ci log
     own: string?,
@@ -1857,11 +1859,23 @@ type GroupCheckOpts = {
 
 local function group_check(opts)
     -- Make a repo holding three suites
-    local root, home, head = git_root({
+    local files = {
         ["tests/a_test.lua"] = "x\n",
         ["tests/x_test.lua"] = "x\n",
         ["tests/y_test.lua"] = "x\n",
-    })
+    }
+    if opts.narrow then
+        files[".dev/config.toml"] = table.concat({
+            "[board]",
+            'backend = "local"',
+            'name = "mine"',
+            "",
+            "[board.check]",
+            "narrow = " .. opts.narrow,
+            "",
+        }, "\n")
+    end
+    local root, home, head = git_root(files)
 
     -- Commit a suite that only the working copy adds
     if opts.touch then
@@ -2304,6 +2318,54 @@ testing.test("a narrowed test run also runs the files of the named rows", functi
     testing.ok(shown:find("2 pass 8cb600 dev --remote test -- tests/b_test.lua", 1, true), shown)
     testing.ok(log:find("-- tests/b_test.lua tests/x_test.lua", 1, true), log)
     testing.ok(out:find("3 pass 8cb600 dev --remote test -- tests/x_test.lua", 1, true), out)
+end)
+
+testing.test("narrow = false runs a plain test row whole and records no ran field", function()
+    -- Check a change that touches one suite with narrowing off
+    local out, code, body, log, _, shown = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        touch = "tests/b_test.lua",
+        narrow = "false",
+        show = true,
+    })
+
+    -- Expect the row as written and no suites on it
+    testing.eq(code, 0, out)
+    testing.eq(check.parse(body).rows[2].ran, nil)
+    testing.ok(not body:find("ran=", 1, true), body)
+    testing.ok(not out:find("narrowed", 1, true), out)
+    testing.ok(not log:find("tests/b_test.lua", 1, true), log)
+    testing.ok(shown:find("2 pass 8cb600 dev --remote test", 1, true), shown)
+    testing.ok(not shown:find("dev --remote test --", 1, true), shown)
+end)
+
+testing.test("narrow = true narrows a plain test row like an unset setting", function()
+    -- Check the same change with narrowing on
+    local out, code, body = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        touch = "tests/b_test.lua",
+        narrow = "true",
+    })
+
+    -- Expect the row narrowed to the touched suite
+    testing.eq(code, 0, out)
+    testing.ok(body:find("2 pass 8cb600 ran=tests/b_test.lua", 1, true), body)
+end)
+
+testing.test("a narrow setting that is no boolean is refused", function()
+    -- Check under a text value
+    local out, code = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        touch = "tests/b_test.lua",
+        narrow = '"no"',
+    })
+
+    -- Expect exit 1 naming the setting
+    testing.eq(code, 1, out)
+    testing.ok(out:find("board.check.narrow", 1, true), out)
 end)
 
 testing.test("a zero-exit shared run records error for a row whose job is unfinished", function()

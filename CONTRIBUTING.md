@@ -100,27 +100,8 @@ tests fails.
 
 `dev board check` and the `dev board land` recheck narrow a plain
 `dev --remote test` row, one with no words after it, to the suites that cover
-the working-copy change (`dev.board.select`). This is the selection rule:
-
-- A touched suite is picked itself.
-- A touched Lua module picks every Lua suite that requires it, directly,
-  through the modules that require it, or through a concatenated require such
-  as `require("dev.pkg." .. name)`, and no other suite. A bats or shell suite,
-  a suite that requires `support` or `dev.testenv`, and a suite that names a
-  fixture or reads the source are not picked, and `dev board ship` runs the
-  whole suite as the backstop.
-- A touched file that is not a Lua module or a suite, a touched test helper,
-  or a touched module that no Lua suite reaches leaves the whole suite running.
-- A touched module that a command file loads, directly or through other
-  modules, leaves the whole suite running. A command file is a Lua file under
-  `.dev` that is not a module, not a suite and not under `tests/`. Its parity
-  suites run it as a subprocess and never require the module, so the map
-  cannot name them.
-- A moved or copied file counts at both its old and its new path.
-
-The recorded row stays the card's own plain row, so the checks fingerprint does
-not change. A row that names suites and every other row run as written, and
-`dev board ship` runs its release rows whole.
+the working-copy change (`dev.board.select`). `docs/boards.md` holds the
+selection rule and the `[board.check] narrow` setting that turns it off.
 
 The suites run in parallel:
 

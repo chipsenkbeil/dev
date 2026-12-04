@@ -189,6 +189,29 @@ testing.test("a plain row stays whole when the change cannot be read or placed",
     testing.eq(count, 0)
 end)
 
+testing.test("a plain row stays whole when the project turns narrowing off", function()
+    -- Turn narrowing off in a project config
+    local config = table.concat({ "[board.check]", "narrow = false", "" }, "\n")
+    local root = support.sandbox({ [".dev/config.toml"] = config }, {})
+    testing.eq(board_select.enabled(root), false)
+
+    -- Leave the change unread and the row whole
+    local called = false
+    local row = { "dev", "--remote", "test" }
+    local argv, count = board_select.narrow(root, row, function()
+        called = true
+        return { "tests/lua/text_test.lua" }
+    end)
+    testing.eq(argv, row)
+    testing.eq(count, 0)
+    testing.eq(called, false)
+end)
+
+testing.test("narrowing is on when the setting is unset", function()
+    local root = support.sandbox({ [".dev/config.toml"] = "" }, {})
+    testing.eq(board_select.enabled(root), true)
+end)
+
 testing.test("narrow_rows narrows each plain test row and reports it", function()
     -- Stand in for the source reader
     local all = sources()

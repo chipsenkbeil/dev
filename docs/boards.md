@@ -1739,6 +1739,41 @@ neither passed nor failed. A `mac_only` that is not a list of file paths makes
 mac_only = ["tests/lua/mac_only_test.luau"]
 ```
 
+`dev board check` and the `dev board land` recheck narrow a plain
+`dev --remote test` row, one with no words after it, to the suites that cover
+the working-copy change. This is the selection rule:
+
+- A touched suite is picked itself.
+- A touched Lua module picks every Lua suite that requires it, directly,
+  through the modules that require it, or through a concatenated require such
+  as `require("dev.pkg." .. name)`, and no other suite. A bats or shell suite,
+  a suite that requires `support` or `dev.testenv`, and a suite that names a
+  fixture or reads the source are not picked, and `dev board ship` runs the
+  whole suite as the backstop.
+- A touched file that is not a Lua module or a suite, a touched test helper,
+  or a touched module that no Lua suite reaches leaves the whole suite running.
+- A touched module that a command file loads, directly or through other
+  modules, leaves the whole suite running. A command file is a Lua file under
+  `.dev` that is not a module, not a suite and not under `tests/`. Its parity
+  suites run it as a subprocess and never require the module, so the map
+  cannot name them.
+- A moved or copied file counts at both its old and its new path.
+
+The recorded row stays the card's own plain row, so the checks fingerprint does
+not change. A row that names suites and every other row run as written, and
+`dev board ship` runs its release rows whole.
+
+Every repo on a board gets this. A repo that wants the whole suite before each
+land sets `narrow` to `false` in `[board.check]`. Then `check` and the land
+recheck run every row as written and record no `ran=` field. With no setting,
+or `true`, narrowing is on. A `narrow` that is not a boolean makes them exit 1
+and name `board.check.narrow`:
+
+```toml
+[board.check]
+narrow = false
+```
+
 ### landing before starting
 
 A runner lands what passed before it takes a new card. `take` and `move CARD
