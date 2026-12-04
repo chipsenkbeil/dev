@@ -31,9 +31,14 @@ end
 ---
 ---The file is a copy of the `.luaurc` at dev's project root, so `@lib` requires resolve in the
 ---tree. When the root has none, the file holds the `lib` alias for `.dev/lib`.
----@return dir the new directory
-function M.project()
-    local dir = M.tempdir()
+---@param opts `dir` names an existing directory to lay the file into
+---@return the directory holding the file
+function M.project(opts: { dir: string? }?)
+    local given = opts and opts.dir
+    if given then
+        assert(fs.is_dir(given), `No such directory: {given}.`)
+    end
+    local dir = given or M.tempdir()
     local text = fs.read(project.root() .. "/.luaurc") or '{ "aliases": { "lib": "./.dev/lib" } }\n'
     assert(fs.write(dir .. "/.luaurc", text))
     return dir

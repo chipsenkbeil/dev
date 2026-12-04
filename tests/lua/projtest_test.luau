@@ -150,6 +150,19 @@ testing.test("testenv.project copies the project root's .luaurc", function()
     testing.eq(fs.read(root .. "/.luaurc"), expected)
 end)
 
+testing.test("testenv.project with a dir lays the .luaurc into it and returns it", function()
+    local dir = testenv.tempdir()
+    testing.eq(testenv.project({ dir = dir }), dir)
+    testing.eq(fs.read(dir .. "/.luaurc"), fs.read(dev_project.root() .. "/.luaurc"))
+end)
+
+testing.test("testenv.project with a missing dir fails and names the path", function()
+    local missing = testenv.tempdir() .. "/absent"
+    testing.raises(function()
+        testenv.project({ dir = missing })
+    end, (missing:gsub("%W", "%%%0")))
+end)
+
 testing.test("a dev -l script that ran its own cases is not run a second time", function()
     -- Write a script that registers a case and runs its own cases
     local dir = assert(fs.realpath(testenv.tempdir()))

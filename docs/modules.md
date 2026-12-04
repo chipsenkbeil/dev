@@ -658,7 +658,8 @@ fails when a listed module or function goes away.
 - `@dev/runtime`: `asset`, `assets`, `dofile`, `load`,
   `parse_globals`, `signatures`.
 - `@dev/standalone`: `problems`.
-- `@dev/testenv`: `calls`, `command`, `fake`, `tempdir`.
+- `@dev/testenv`: `calls`, `command`, `fake`, `project` (`{ dir = path }`
+  lays the `.luaurc` into an existing directory), `tempdir`.
 - `@dev/testing`: `eq`, `ok`, `raises`, `test`.
 - `@dev/testrun`: `execute`, `run`.
 - `@dev/text`: `fit`, `trim`, `words`, `wrap`.
