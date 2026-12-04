@@ -27,7 +27,9 @@ export type Reason = "no_checkout" | "no_jj"
 ---The reasons a project has no usable backend
 local Reason = { NO_CHECKOUT = "no_checkout", NO_JJ = "no_jj" }
 
-local M = { JJ = "jj", GIT = "git", LABEL = { jj = "jj", git = "Git" }, Reason = Reason }
+local LABEL: { [Backend]: string } = { jj = "jj", git = "Git" }
+
+local M = { JJ = "jj", GIT = "git", LABEL = LABEL, Reason = Reason }
 
 local IGNORE_WORKING_COPY = "--ignore-working-copy"
 

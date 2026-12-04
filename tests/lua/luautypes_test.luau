@@ -927,6 +927,30 @@ if dev_os.which("luau-analyze") then
         fs.remove(root, { recursive = true })
     end)
 
+    testing.test("a strict file indexes vcs.LABEL with a Backend and no cast", function()
+        -- Write a strict file that reads the label of a narrowed backend
+        local root = project()
+        local source = table.concat({
+            "--!strict",
+            'local vcs = require("@dev/vcs")',
+            "",
+            "local function label_of(path: string): string",
+            '    local backend: vcs.Backend = vcs.backend(path) or "jj"',
+            "    return vcs.LABEL[backend]",
+            "end",
+            "return label_of",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/consumer.luau`, source))
+
+        -- Expect no finding
+        local out, code = analyze(root, "consumer.luau")
+        testing.eq({ out, code }, { "", 0 })
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
+
     testing.test("a strict file builds a remote.Run with job_timeout left out or set", function()
         -- Write a strict file that builds a Run both ways
         local root = project()
