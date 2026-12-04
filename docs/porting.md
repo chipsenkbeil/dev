@@ -240,8 +240,22 @@ it is missing or was written by an older dev, so an editor's luau-lsp and
 own. A current folder costs one small read. dev skips a project with no alias
 and a folder that holds files of its own, and a failed write prints one line
 to standard error and leaves the command's exit code alone. `dev luautypes`
-still writes the folder on demand. dev ignores the `dev` alias when it runs a
-file, as `@dev/NAME` is always built in.
+still writes the folder on demand.
+
+dev writes the declarations once per dev version, to
+`$XDG_DATA_HOME/dev/types/VERSION/` (`~/.local/share` when the variable is
+unset), and builds each project's folder as real folders holding a hard link
+per file into that copy. luau-analyze reads a folder of hard links but
+rejects a symlinked folder or a symlink per file, so dev never links with a
+symlink. A file is replaced by removing it and linking again, so the shared
+copy is never edited through a project. Where a link cannot be made (another
+filesystem, or a system with no hard links), the project gets its own copy as
+before, and the exit code is the same. dev keeps the copy of the running
+version and the one before it and removes the rest. A project's links keep
+their data after the removal, and the next version change relinks it.
+
+dev ignores the `dev` alias when it runs a file, as `@dev/NAME` is always
+built in.
 
 `runtime.add_path` is gone, and a `.luaurc` alias replaces it. A command
 that called `runtime.add_path(root .. "/.dev/lib")` before a dotted

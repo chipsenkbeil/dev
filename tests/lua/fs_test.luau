@@ -199,3 +199,22 @@ testing.test("an empty path is never the current directory", function()
     testing.eq(fs.list(""), nil)
     testing.eq(fs.stat(""), nil)
 end)
+
+testing.test("hardlink shares the file and names the link when it fails", function()
+    -- Link a file and read it through the link
+    local dir = scratch()
+    assert(fs.write(`{dir}/target`, "x"))
+    testing.eq(fs.hardlink(`{dir}/target`, `{dir}/link`), true)
+    testing.eq(fs.is_link(`{dir}/link`), false)
+    assert(fs.write(`{dir}/target`, "y"))
+    testing.eq(fs.read(`{dir}/link`), "y")
+
+    -- A link that exists, and a target that does not, give a reason naming the link
+    local made, reason = fs.hardlink(`{dir}/target`, `{dir}/link`)
+    testing.eq(made, nil)
+    testing.ok(tostring(reason):find(`{dir}/link`, 1, true), tostring(reason))
+    made, reason = fs.hardlink(`{dir}/missing`, `{dir}/other`)
+    testing.eq(made, nil)
+    testing.ok(tostring(reason):find(`{dir}/other`, 1, true), tostring(reason))
+    fs.remove(dir, { recursive = true })
+end)

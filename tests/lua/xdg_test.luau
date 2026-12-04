@@ -35,6 +35,18 @@ testing.test("config_home takes an absolute XDG_CONFIG_HOME, else HOME/.config",
     end
 end)
 
+testing.test("data_home takes an absolute XDG_DATA_HOME, else HOME/.local/share", function()
+    support.with_env("XDG_DATA_HOME", "/srv/data", function()
+        testing.eq(xdg.data_home(), "/srv/data")
+    end)
+    local home = dev_os.getenv("HOME") or ""
+    for _, value in ipairs({ "data", "" }) do
+        support.with_env("XDG_DATA_HOME", value, function()
+            testing.eq(xdg.data_home(), home .. "/.local/share", value)
+        end)
+    end
+end)
+
 testing.test("state-dir-absolute uses an absolute XDG_STATE_HOME as given", function()
     with_state("/srv/state", function()
         testing.eq(xdg.state_home(), "/srv/state")

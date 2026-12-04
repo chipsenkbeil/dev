@@ -8,6 +8,9 @@ local runtime = require("@dev/runtime")
 local luautypes = require("@dev/luautypes")
 local support = require("./support")
 
+---The `.luaurc` of a project that sets the `dev` alias
+local ALIAS_RC = '{ "aliases": { "dev": "./.dev/types" } }\n'
+
 ---The native modules a declaration file is written for, by name
 local MODULES = {
     runtime = runtime,
@@ -256,7 +259,18 @@ testing.test("the declarations write a missing folder, then change nothing", fun
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("refresh writes a missing folder for a project that sets the dev alias", function()
+---Run a test with `XDG_DATA_HOME` in a temporary folder, so no shared copy lands in the real one.
+local function refresh_test(name: string, body: (data: string) -> ())
+    testing.test(name, function()
+        local data = support.tempdir()
+        support.with_env("XDG_DATA_HOME", data, function()
+            body(data)
+        end)
+        fs.remove(data, { recursive = true })
+    end)
+end
+
+refresh_test("refresh writes a missing folder for a project that sets the dev alias", function()
     local root = support.tempdir()
     assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }\n'))
     testing.eq(luautypes.refresh(root), nil)
@@ -295,14 +309,14 @@ testing.test(
     end
 )
 
-testing.test("refresh skips a project with no alias", function()
+refresh_test("refresh skips a project with no alias", function()
     local root = support.tempdir()
     testing.eq(luautypes.refresh(root), nil)
     testing.eq(fs.exists(`{root}/.dev`), false)
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("refresh skips a folder holding files of its own", function()
+refresh_test("refresh skips a folder holding files of its own", function()
     local root = support.tempdir()
     assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./types" } }\n'))
     assert(fs.mkdir(`{root}/types`))
@@ -312,7 +326,7 @@ testing.test("refresh skips a folder holding files of its own", function()
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("refresh retries a write that failed part way", function()
+refresh_test("refresh retries a write that failed part way", function()
     local root = support.tempdir()
     local dest = `{root}/types`
     assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./types" } }\n'))
@@ -329,7 +343,7 @@ testing.test("refresh retries a write that failed part way", function()
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("refresh names the reason when the folder cannot be written", function()
+refresh_test("refresh names the reason when the folder cannot be written", function()
     local root = support.tempdir()
     assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }\n'))
     assert(fs.write(`{root}/.dev`, "a file where the folder should go\n"))
@@ -338,6 +352,102 @@ testing.test("refresh names the reason when the folder cannot be written", funct
     testing.eq(reason, tostring(want))
     testing.ok(reason ~= "nil", tostring(reason))
     testing.eq(fs.read(`{root}/.dev`), "a file where the folder should go\n")
+    fs.remove(root, { recursive = true })
+end)
+
+refresh_test("refresh builds real folders of hard links into one shared copy", function(data)
+    -- Refresh a project that sets the alias
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+    testing.eq(luautypes.refresh(root), nil)
+
+    -- The shared copy sits under the data home, named for the running dev
+    local shared = `{data}/dev/types/{runtime.version}`
+    testing.eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+    testing.eq(fs.read(`{shared}/{luautypes.STAMP}`), `{runtime.version}\n`)
+
+    -- The project holds real folders and files, never a link
+    local dest = `{root}/.dev/types`
+    testing.eq(fs.is_link(dest), false)
+    testing.eq(fs.is_link(`{dest}/os.luau`), false)
+    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    for path in pairs(luautypes.files()) do
+        testing.eq(fs.read(`{dest}/{path}`), fs.read(`{shared}/{path}`), path)
+    end
+
+    -- A write to a shared file shows in the project, so the files are one
+    assert(fs.write(`{shared}/os.luau`, "return {}\n"))
+    testing.eq(fs.read(`{dest}/os.luau`), "return {}\n")
+
+    -- A project refresh under an older stamp replaces the file, never writing through the link
+    assert(fs.remove(`{dest}/{luautypes.STAMP}`))
+    assert(fs.write(`{shared}/{luautypes.STAMP}`, "0.0.0\n"))
+    testing.eq(luautypes.refresh(root), nil)
+    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    testing.eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+    fs.remove(root, { recursive = true })
+end)
+
+refresh_test("write replaces a hard-linked file without writing through the link", function(data)
+    -- Link a project's folder to the shared copy, then change the file both name
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+    testing.eq(luautypes.refresh(root), nil)
+    local shared = `{data}/dev/types/{runtime.version}`
+    local dest = `{root}/.dev/types`
+    assert(fs.write(`{shared}/os.luau`, "return {}\n"))
+
+    -- A write to the project folder puts the declaration back in the project only
+    testing.eq(luautypes.write(dest), 1)
+    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    testing.eq(fs.read(`{shared}/os.luau`), "return {}\n")
+    fs.remove(root, { recursive = true })
+end)
+
+refresh_test(
+    "refresh gives the project its own copy when the shared copy cannot be written",
+    function(data)
+        -- Make the data home a file, so no shared copy can be written
+        assert(fs.remove(data, { recursive = true }))
+        assert(fs.write(data, "a file where the data home should go\n"))
+        local root = support.tempdir()
+        assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+
+        -- The project still gets a whole folder and the call gives no reason
+        testing.eq(luautypes.refresh(root), nil)
+        testing.eq(fs.read(`{root}/.dev/types/os.luau`), luautypes.files()["os.luau"])
+        testing.eq(fs.read(`{root}/.dev/types/{luautypes.STAMP}`), `{runtime.version}\n`)
+        testing.eq(fs.read(data), "a file where the data home should go\n")
+        fs.remove(root, { recursive = true })
+    end
+)
+
+refresh_test(
+    "refresh prunes every shared version but the running one and the one before",
+    function(data)
+        -- Hold three older versions, a newer one and a folder that is no version
+        local shared = `{data}/dev/types`
+        for _, name in ipairs({ "0.0.1", "0.0.2", "0.0.3", "9999.0.0", "notes" }) do
+            assert(fs.mkdir(`{shared}/{name}`, { parents = true }))
+        end
+        local root = support.tempdir()
+        assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+
+        -- Keep the running version, the newest older one and the other folder, in byte order
+        testing.eq(luautypes.refresh(root), nil)
+        testing.eq(fs.list(shared), { "0.0.3", runtime.version, "notes" })
+        fs.remove(root, { recursive = true })
+    end
+)
+
+refresh_test("refresh leaves the alias and a folder it did not write alone", function()
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+    assert(fs.mkdir(`{root}/.dev/types`, { parents = true }))
+    assert(fs.write(`{root}/.dev/types/mine.luau`, "return {}\n"))
+    testing.eq(luautypes.refresh(root), nil)
+    testing.eq(fs.list(`{root}/.dev/types`), { "mine.luau" })
+    testing.eq(fs.read(`{root}/.luaurc`), ALIAS_RC)
     fs.remove(root, { recursive = true })
 end)
 
@@ -486,6 +596,33 @@ if dev_os.which("luau-analyze") then
             testing.eq({ out, code }, { "", 0 })
 
             -- Remove the directory
+            fs.remove(root, { recursive = true })
+        end
+    )
+
+    refresh_test(
+        "luau-analyze reads a hard-linked .dev/types, also after the shared copy is pruned",
+        function(data)
+            -- Link a project's folder to the shared copy
+            local root = support.tempdir()
+            assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+            testing.eq(luautypes.refresh(root), nil)
+            local source = table.concat({
+                "--!strict",
+                'local dev_os = require("@dev/os")',
+                'local dev_command = require("@dev/command")',
+                'local code: number = dev_os.run({ "true" })',
+                "return { code, dev_command }",
+                "",
+            }, "\n")
+            assert(fs.write(`{root}/ok.luau`, source))
+
+            -- The linked folder analyzes clean
+            testing.eq({ analyze(root, "ok.luau") }, { "", 0 })
+
+            -- Pruning the shared copy leaves the project's links reading as before
+            assert(fs.remove(`{data}/dev/types`, { recursive = true }))
+            testing.eq({ analyze(root, "ok.luau") }, { "", 0 })
             fs.remove(root, { recursive = true })
         end
     )

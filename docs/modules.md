@@ -113,7 +113,7 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   applies to the new file) and
   `append(path, text)`.
 - `mkdir`, `remove`, `move`, `list`, `stat`, `realpath`, `readlink`, `mktemp`,
-  `symlink` and `chmod(path, mode)`.
+  `symlink`, `hardlink(target, link)` and `chmod(path, mode)`.
 - `join`, `dirname` and `basename` build and split paths.
 - `open_nofollow`, `fstat`, `read_fd` and `close` read a file without
   following a link.
@@ -520,7 +520,8 @@ card's bookmark.
 - `@dev/xdg`: `state_home`, the one place that resolves `XDG_STATE_HOME`. It
   falls back to `$HOME/.local/state` when the variable is unset or not
   absolute. The board claims, the board store, `dev.board.tokenfile` and
-  `connect` append their own subpath.
+  `connect` append their own subpath. `data_home` resolves `XDG_DATA_HOME`
+  the same way, with `$HOME/.local/share` as the fallback.
 
 ### Help and completion
 

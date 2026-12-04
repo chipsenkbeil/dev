@@ -185,6 +185,7 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
     readlink::register(lua, NAME, &table)?;
     mktemp::register(lua, NAME, &table)?;
     symlink::register(lua, NAME, &table)?;
+    hardlink::register(lua, NAME, &table)?;
     chmod::register(lua, NAME, &table)?;
     join::register(lua, NAME, &table)?;
     dirname::register(lua, NAME, &table)?;
@@ -629,6 +630,18 @@ native_fn! {
     }
 }
 
+native_fn! {
+    /// Makes a hard link at `link` to the existing file `target`.
+    pub fn hardlink(
+        _lua: &Lua,
+        target: String,
+        link: String,
+    ) -> mlua::Result<Result<bool, String>> {
+        let outcome = fs::hard_link(&target, &link);
+        Ok(outcome.map(|()| true).map_err(|error| reason(&link, &error)))
+    }
+}
+
 /// Returns the folder `mktemp` uses when `TMPDIR` is unset.
 #[must_use]
 #[cfg(unix)]
@@ -1022,6 +1035,51 @@ mod tests {
             Path::new("sub/file")
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn hardlink_should_share_the_file_with_its_target() {
+        let dir = scratch("hardlink-share");
+        let target = dir.join("target");
+        fs::write(&target, "x").unwrap();
+        let link = dir.join("link");
+        let made = hardlink(&Lua::new(), path_text(&target), path_text(&link)).unwrap();
+        assert_eq!(made, Ok(true));
+        fs::write(&target, "y").unwrap();
+        assert_eq!(fs::read_to_string(&link).unwrap(), "y");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn hardlink_should_name_the_link_when_it_cannot_make_one() {
+        // Make a link to fail against
+        let dir = scratch("hardlink-fail");
+        let target = dir.join("target");
+        fs::write(&target, "x").unwrap();
+        let link = dir.join("link");
+        let lua = Lua::new();
+        hardlink(&lua, path_text(&target), path_text(&link))
+            .unwrap()
+            .unwrap();
+
+        // A link that exists already
+        let again = hardlink(&lua, path_text(&target), path_text(&link))
+            .unwrap()
+            .unwrap_err();
+        assert!(again.starts_with(&path_text(&link)), "{again}");
+
+        // A target that does not exist
+        let other = dir.join("other");
+        let missing = hardlink(&lua, path_text(&dir.join("missing")), path_text(&other))
+            .unwrap()
+            .unwrap_err();
+        assert!(missing.starts_with(&path_text(&other)), "{missing}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Returns `path` as the text a native function takes.
+    fn path_text(path: &Path) -> String {
+        path.to_string_lossy().into_owned()
     }
 
     #[test]

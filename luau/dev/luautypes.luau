@@ -3,6 +3,8 @@
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local runtime = require("@dev/runtime")
+local version = require("@dev/version")
+local xdg = require("@dev/xdg")
 
 type Signature = {
     module: string,
@@ -473,6 +475,9 @@ local function synced(dest: string, path: string, text: string): (boolean?, stri
         return false
     end
     local made, why = fs.mkdir(fs.dirname(target), { parents = true })
+    if made and fs.stat(target) then
+        made, why = fs.remove(target)
+    end
     if made then
         made, why = fs.write(target, text)
     end
@@ -540,10 +545,110 @@ function M.write(dest: string): (number?, string?)
     return changed + (stamped and 1 or 0)
 end
 
+---Find the folder that holds one shared copy of the declarations for each dev version.
+---@return the folder, `dev/types` under the data home
+function M.shared_root(): string
+    return `{xdg.data_home()}/dev/types`
+end
+
+---Write the shared copy for the running dev unless its stamp says it is whole.
+---@return the shared copy's folder, nil when it cannot be written
+local function shared_copy(): string?
+    local dir = `{M.shared_root()}/{runtime.version}`
+    if fs.read(`{dir}/{STAMP}`) == `{runtime.version}\n` then
+        return dir
+    end
+    return M.write(dir) and dir or nil
+end
+
+---Make a project's declarations folder from hard links to the files of a shared copy.
+---
+---A file is replaced by removing it and linking again, so the shared copy is never written through
+---a link. The stamp is linked last, so an interrupted build is tried again.
+---@param source the shared copy's folder
+---@param dest the project's declarations folder, made when it is missing
+---@return true when the folder is linked, nil when a link could not be made
+---@return why the link failed
+local function linked(source: string, dest: string): (boolean?, string?)
+    -- Make the folder before linking into it
+    local ok, reason = fs.mkdir(dest, { parents = true })
+    if not ok then
+        return nil, reason
+    end
+
+    -- Link each file of the shared copy, the stamp apart
+    local files = {}
+    listed(source, "", files)
+    table.sort(files)
+    local wanted = {}
+    for _, path in ipairs(files) do
+        wanted[path] = true
+        if path ~= STAMP then
+            local target = `{dest}/{path}`
+            ok, reason = fs.mkdir(fs.dirname(target), { parents = true })
+            if ok and fs.stat(target) then
+                ok, reason = fs.remove(target)
+            end
+            if ok then
+                ok, reason = fs.hardlink(`{source}/{path}`, target)
+            end
+            if not ok then
+                return nil, reason
+            end
+        end
+    end
+
+    -- Remove each file the shared copy does not hold
+    local present = {}
+    listed(dest, "", present)
+    for _, path in ipairs(present) do
+        if not wanted[path] then
+            ok, reason = fs.remove(`{dest}/{path}`)
+            if not ok then
+                return nil, reason
+            end
+        end
+    end
+
+    -- Stamp the folder last
+    local stamp = `{dest}/{STAMP}`
+    if fs.stat(stamp) then
+        ok, reason = fs.remove(stamp)
+    end
+    if ok then
+        ok, reason = fs.hardlink(`{source}/{STAMP}`, stamp)
+    end
+    return ok or nil, reason
+end
+
+---Remove the shared copies of every dev version but the running one and the one before it.
+---
+---A project's links keep their data after a prune, and a folder whose name is no version is left.
+local function prune()
+    local root = M.shared_root()
+    local older = {}
+    for _, name in ipairs(fs.list(root) or {}) do
+        local order = version.compare(name, runtime.version)
+        if order == -1 then
+            older[#older + 1] = name
+        elseif order == 1 then
+            fs.remove(`{root}/{name}`, { recursive = true })
+        end
+    end
+    table.sort(older, function(a: string, b: string)
+        return version.compare(a, b) == 1
+    end)
+    for index = 2, #older do
+        fs.remove(`{root}/{older[index]}`, { recursive = true })
+    end
+end
+
 ---Bring a project's declarations folder up to date when its `.luaurc` sets the `dev` alias.
 ---
 ---A folder whose stamp names the running dev is left alone after one small read. A project with no
----alias and a folder that holds files dev did not write are skipped.
+---alias and a folder that holds files dev did not write are skipped. The folder is built from hard
+---links to one shared copy per dev version, and a link that cannot be made gives the project its
+---own copy.
 ---@param root the project root
 ---@return why the write failed, nil when the folder is current or was skipped
 function M.refresh(root: string): string?
@@ -554,6 +659,13 @@ function M.refresh(root: string): string?
     local dest = `{root}/{folder}`
     if fs.read(`{dest}/{STAMP}`) == `{runtime.version}\n` or foreign(dest) then
         return nil
+    end
+    local source = shared_copy()
+    if source then
+        prune()
+        if linked(source, dest) then
+            return nil
+        end
     end
     local changed, reason = M.write(dest)
     return not changed and tostring(reason) or nil
