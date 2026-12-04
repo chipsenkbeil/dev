@@ -1081,7 +1081,8 @@ local function land_problems(backend, card, who)
     if template_problem then
         problems[#problems + 1] = template_problem
     end
-    local lacking = land.missing_reviews(who.comments, state)
+    local waiver = land.review_waiver(backend.root, card.checks)
+    local lacking = land.missing_reviews(who.comments, state, nil, waiver)
     local unproven = land.checks_problem(who.comments, state, card.checks)
     local carried, carry_why, check_only
     if #lacking > 0 or unproven then
@@ -1090,13 +1091,14 @@ local function land_problems(backend, card, who)
             comments = who.comments,
             state = state,
             rows = card.checks,
+            waiver = waiver,
         })
         if check_only and not unproven then
             carried, carry_why, check_only = nil, nil, nil
         end
         if carried and check_only then
             unproven = nil
-            lacking = land.missing_reviews(who.comments, state, backend.root)
+            lacking = land.missing_reviews(who.comments, state, backend.root, waiver)
             if #lacking > 0 then
                 problems[#problems + 1] = string.format(
                     "The check at commit %s carries over to this commit. Its reviews do not carry over.",
@@ -1106,7 +1108,7 @@ local function land_problems(backend, card, who)
         elseif carried then
             lacking, unproven = {}, nil
         elseif #lacking > 0 then
-            lacking = land.missing_reviews(who.comments, state, backend.root)
+            lacking = land.missing_reviews(who.comments, state, backend.root, waiver)
             if carry_why then
                 problems[#problems + 1] = carry_why
             end
@@ -1132,15 +1134,25 @@ local function land_problems(backend, card, who)
     for _, line in ipairs(credential_problems(who.comments, state)) do
         problems[#problems + 1] = line
     end
+    local waived = land.reviews_waived(who.comments, state, waiver)
+        or (
+            carried ~= nil
+            and land.reviews_waived(
+                who.comments,
+                { commit = carried, change = state.change },
+                waiver
+            )
+        )
     local seat_lines = seat_problems(backend, card, state, {
         carried = not check_only and carried or nil,
         comments = who.comments,
         root = backend.root,
+        waived = waived,
     })
     for _, line in ipairs(seat_lines) do
         problems[#problems + 1] = line
     end
-    if config.get(backend.root, REQUIRE_RECHECK) == true then
+    if not waived and config.get(backend.root, REQUIRE_RECHECK) == true then
         for _, line in ipairs(land.required_rechecks(who.comments, state, backend.root, problems)) do
             problems[#problems + 1] = line
         end
@@ -1849,7 +1861,8 @@ local function settle(opts)
         return nil
     end
     local state = { commit = record.commit, change = record.change }
-    local problems = land.missing_reviews(opts.comments, state)
+    local waiver = land.review_waiver(backend.root, card.checks)
+    local problems = land.missing_reviews(opts.comments, state, nil, waiver)
     for _, line in ipairs(land.refused_reviews(opts.comments, state)) do
         problems[#problems + 1] = line
     end

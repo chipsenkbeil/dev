@@ -222,17 +222,19 @@ function CardHandle:carry_proof()
     end
     state = land.resolved(comments, state, root)
     local rows = self.card.checks or {}
+    local waiver = land.review_waiver(root, rows)
     local carried, carry_why, check_only = land.carry({
         root = root,
         comments = comments,
         state = state,
         rows = rows,
+        waiver = waiver,
     })
     if not carried then
         if carry_why then
             return nil, carry_why
         end
-        local lacking = land.missing_reviews(comments, state, root)
+        local lacking = land.missing_reviews(comments, state, root, waiver)
         local unproven = land.checks_problem(comments, state, rows)
         if #lacking == 0 and not unproven then
             return true
@@ -256,7 +258,7 @@ function CardHandle:carry_proof()
         return nil, failed
     end
     if check_only then
-        local lacking = land.missing_reviews(comments, state, root)
+        local lacking = land.missing_reviews(comments, state, root, waiver)
         return #lacking == 0 or nil, lacking[1]
     end
     for _, body in ipairs(copied_reviews(comments, carried, state)) do

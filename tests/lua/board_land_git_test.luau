@@ -1090,6 +1090,33 @@ testing.test("trunk-config-ref-refusal names the remote without a trunk branch",
     end)
 end)
 
+testing.test("review_waiver reads the exempt row from trunk and never from the change", function()
+    landing_env(function()
+        -- Name the card's rows and the config that sets the key
+        local rows = { "dev --remote lint", "dev bump check x" }
+        local waiver_config = '[board.land]\nreview_exempt_check = "dev bump check"\n'
+
+        -- Read the prefix that trunk holds
+        local held = with_origin({ [".dev/config.toml"] = waiver_config })
+        testing.eq(land.review_waiver(held, rows), { prefix = "dev bump check", rows = rows })
+
+        -- Ignore a key that only the working copy sets
+        local own = with_origin({})
+        write(own, ".dev/config.toml", waiver_config)
+        testing.eq(land.review_waiver(own, rows), nil)
+
+        -- Ignore an empty value and a value that is not a string
+        for _, value in ipairs({ '""', "3" }) do
+            local text = "[board.land]\nreview_exempt_check = " .. value .. "\n"
+            local odd = with_origin({ [".dev/config.toml"] = text })
+            testing.eq(land.review_waiver(odd, rows), nil)
+        end
+
+        -- Ignore the key when trunk cannot be read
+        testing.eq(land.review_waiver(repo({}), rows), nil)
+    end)
+end)
+
 testing.test("land.git.settled_commit names a checked commit only once trunk holds it", function()
     landing_env(function()
         -- Rebase a work branch onto trunk and record its commit

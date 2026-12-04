@@ -425,7 +425,8 @@ local function proof_refusal(backend, card, column, opts)
     if state then
         local comments = backend:comments(card.id) or {}
         state = land.resolved(comments, state, root)
-        for _, line in ipairs(land.missing_reviews(comments, state, root)) do
+        local waiver = land.review_waiver(root, card.checks or {})
+        for _, line in ipairs(land.missing_reviews(comments, state, root, waiver)) do
             problems[#problems + 1] = line
         end
         for _, line in ipairs(land.refused_reviews(comments, state, root)) do

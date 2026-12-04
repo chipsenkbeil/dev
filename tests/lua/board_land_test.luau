@@ -328,6 +328,118 @@ testing.test("missing_reviews wants a code and a style review of the change", fu
     )
 end)
 
+local EXEMPT_ROWS = { "dev --remote lint", "dev bump check foo", "dev --remote test" }
+local EXEMPT = { prefix = "dev bump check", rows = EXEMPT_ROWS }
+
+local function exempt_check(commit, mode, bump)
+    return checked(commit, mode or check.Mode.RUN, {
+        "pass 8cb600 dev --remote lint",
+        (bump or "pass 1f2e3d") .. " dev bump check foo",
+        "pass 2a3b4c dev --remote test",
+    })
+end
+
+testing.test("a passed exempt row waives the code and style reviews and nothing else", function()
+    -- Waive both required reviews when the row passed at the commit
+    testing.eq(land.missing_reviews({ exempt_check(COMMIT) }, STATE, nil, EXEMPT), {})
+
+    -- Keep the test kind required once a test review sits at another commit
+    local old_test = reviewed(review.Kind.TEST, OTHER)
+    local missing = land.missing_reviews({ exempt_check(COMMIT), old_test }, STATE, nil, EXEMPT)
+    testing.eq(#missing, 1)
+    testing.ok(missing[1]:find("test review is of an earlier commit", 1, true), missing[1])
+
+    -- Keep the test review rule for a change that edits a test
+    local edits = { touched = { "tests/lua/x_test.luau" } }
+    local problem = land.missing_test_review({ exempt_check(COMMIT) }, STATE, edits)
+    testing.ok(problem:find("no test review is recorded", 1, true), problem)
+
+    -- Keep refusing a recorded non-clean review, which refused_reviews names
+    local minor = {
+        body = review.record(review.Kind.CODE, "t1", STATE, review.Verdict.MINOR),
+    }
+    testing.eq(#land.refused_reviews({ exempt_check(COMMIT), minor }, STATE), 1)
+end)
+
+testing.test("a union check's per-card record waives the reviews like a single check", function()
+    -- Write the record a union check leaves on a card that owns two of the rows
+    local own = { "dev bump check foo", "dev --remote test" }
+    local record = checked(COMMIT, check.Mode.RUN, {
+        "pass 1f2e3d dev bump check foo",
+        "pass 2a3b4c dev --remote test",
+    })
+    testing.eq(
+        land.missing_reviews({ record }, STATE, nil, { prefix = "dev bump check", rows = own }),
+        {}
+    )
+end)
+
+testing.test("the exempt row never waives a review unless its record proves it", function()
+    -- Count the reviews a waiver leaves missing
+    local function lacking(comments, waiver)
+        return #land.missing_reviews(comments, STATE, nil, waiver)
+    end
+
+    -- Refuse when the key is unset
+    testing.eq(lacking({ exempt_check(COMMIT) }, nil), 2)
+
+    -- Refuse when no check is recorded
+    testing.eq(lacking({}, EXEMPT), 2)
+
+    -- Refuse when the card has no row that starts with the prefix
+    local other = { prefix = "dev other", rows = EXEMPT_ROWS }
+    testing.eq(lacking({ exempt_check(COMMIT) }, other), 2)
+
+    -- Refuse a row that failed, timed out or never ran
+    for _, result in ipairs({ "fail 1f2e3d", "timeout 1f2e3d", "not-run -" }) do
+        local record = exempt_check(COMMIT, nil, result)
+        testing.eq(lacking({ record }, EXEMPT), 2, result)
+    end
+
+    -- Refuse when any row that starts with the prefix failed
+    local two = { "dev bump check a", "dev bump check b" }
+    local half = checked(COMMIT, check.Mode.RUN, {
+        "pass 1f2e3d dev bump check a",
+        "fail 2a3b4c dev bump check b",
+    })
+    testing.eq(lacking({ half }, { prefix = "dev bump check", rows = two }), 2)
+
+    -- Refuse a check at another commit
+    testing.eq(lacking({ exempt_check(OTHER) }, EXEMPT), 2)
+
+    -- Refuse a record made with --expect-fail
+    testing.eq(lacking({ exempt_check(COMMIT, check.Mode.EXPECT_FAIL) }, EXEMPT), 2)
+
+    -- Refuse a record made before the card's rows changed
+    local fewer = { "dev --remote lint", "dev bump check foo" }
+    testing.eq(lacking({ exempt_check(COMMIT) }, { prefix = "dev bump check", rows = fewer }), 2)
+
+    -- Refuse a record made for other commands when the row count is the same
+    local renamed = { "dev --remote lint", "dev bump check bar", "dev --remote test" }
+    testing.eq(lacking({ exempt_check(COMMIT) }, { prefix = "dev bump check", rows = renamed }), 2)
+
+    -- Keep the waiver when a newer expect-fail record or its unreadable head sits over a pass
+    local trial = exempt_check(COMMIT, check.Mode.EXPECT_FAIL, "fail 1f2e3d")
+    testing.eq(lacking({ exempt_check(COMMIT), trial }, EXEMPT), 0)
+    local trial_head = { body = `dev-check: commit={COMMIT} change=chg mode=expect-fail` }
+    testing.eq(lacking({ exempt_check(COMMIT), trial_head }, EXEMPT), 0)
+
+    -- Refuse once a newer record fails the row after an older one passed it
+    local failed = exempt_check(COMMIT, nil, "fail 1f2e3d")
+    testing.eq(lacking({ exempt_check(COMMIT), failed }, EXEMPT), 2)
+
+    -- Refuse when the newest record at the commit cannot be read
+    local broken = { body = "dev-check: commit=" .. COMMIT .. " change=chg mode=run" }
+    testing.eq(lacking({ exempt_check(COMMIT), broken }, EXEMPT), 2)
+
+    -- Refuse a row that only contains the prefix and does not start with it
+    local inside = { prefix = "bump check", rows = EXEMPT_ROWS }
+    testing.eq(lacking({ exempt_check(COMMIT) }, inside), 2)
+
+    -- Refuse an empty prefix
+    testing.eq(lacking({ exempt_check(COMMIT) }, { prefix = "", rows = EXEMPT_ROWS }), 2)
+end)
+
 testing.test(
     "missing_test_review wants a test review only of a change that edits a test",
     function()
@@ -698,6 +810,7 @@ end)
 
 local RECHECK_CODE = review.seat(review.Kind.RECHECK, review.Kind.CODE)
 local RECHECK_STYLE = review.seat(review.Kind.RECHECK, review.Kind.STYLE)
+local RECHECK_TEST = review.seat(review.Kind.RECHECK, review.Kind.TEST)
 
 local function seat(name, verdict, revision, holder)
     return {
@@ -720,6 +833,24 @@ end
 local function seat_opts(carried, comments)
     return { carried = carried, comments = comments or {} }
 end
+
+testing.test("a waived card skips the code and style seats and keeps the test seats", function()
+    local seats = {
+        seat(review.Kind.CODE, nil, nil, "r"),
+        seat(review.Kind.STYLE, nil, nil, "r"),
+        seat(review.Kind.RECHECK, nil, nil, "r"),
+        seat(RECHECK_CODE, nil, nil, "r"),
+        seat(RECHECK_STYLE, nil, nil, "r"),
+        seat(review.Kind.TEST, nil, nil, "r"),
+        seat(RECHECK_TEST, nil, nil, "r"),
+    }
+    local opts = { comments = {}, waived = true }
+    testing.eq(land.seats_problem(seats, COMMIT, opts), {
+        "The reviewer seat test has not answered.",
+        "The reviewer seat recheck-test has not answered.",
+    })
+    testing.eq(#land.seats_problem(seats, COMMIT, seat_opts()), 7)
+end)
 
 testing.test("a seat that is still waiting refuses land", function()
     local problems = land.seats_problem({ seat("code", nil, nil, "r") }, COMMIT, seat_opts())
@@ -4334,6 +4465,71 @@ if has_jj then
             testing.ok(list[#list].body:find("Land reran `touch", 1, true), list[#list].body)
         end
     )
+
+    local EXEMPT_SETTING = 'review_exempt_check = "true"'
+
+    local function checked_card(project)
+        -- Bring a card to Verify with a recorded check and its outcomes ticked, and no review
+        local id = new_card(project)
+        to_verify(project, id)
+        must(dev(project, { "board", "check", id }))
+        tick_all(project, id)
+        return id
+    end
+
+    testing.test("land accepts an exempt card with no code or style review", function()
+        -- Set the key on trunk and check a card whose row starts with it
+        local project = compile_project(EXEMPT_SETTING)
+        local id = checked_card(project)
+
+        -- Land it with no review recorded
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        testing.eq(code, 0, out)
+    end)
+
+    testing.test("land accepts an exempt card past require_recheck", function()
+        -- Require a recheck of every kind and land an exempt card that has none
+        local project = compile_project(EXEMPT_SETTING .. "\nrequire_recheck = true")
+        local id = checked_card(project)
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        testing.eq(code, 0, out)
+    end)
+
+    testing.test("land accepts an exempt card after a reword that keeps the patch", function()
+        -- Reword the checked commit so the check carries to a new commit id
+        local project = compile_project(EXEMPT_SETTING)
+        local id = checked_card(project)
+        jj(project.root, "describe", "-m", "feat: reworded")
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        testing.eq(code, 0, out)
+    end)
+
+    testing.test("land still wants the reviews when review_exempt_check is unset", function()
+        -- Check a card under a project that sets no key and expect both reviews wanted
+        local project = jj_project()
+        local id = checked_card(project)
+        refused(project, id, { "No code review", "No style review" })
+    end)
+
+    testing.test("land ignores a review_exempt_check that only the change sets", function()
+        -- Leave trunk without the key and add it in the card's own working copy
+        local project = jj_project()
+        local path = project.root .. "/.dev/config.toml"
+        local text = assert(fs.read(path), "read failed")
+        assert(fs.write(path, `{text}\n[board.land]\n{EXEMPT_SETTING}\n`), "write failed")
+        local id = checked_card(project)
+        refused(project, id, { "No code review", "No style review" })
+    end)
+
+    testing.test("land wants a test review of an exempt card that edits a test", function()
+        -- Edit a test file in the card's change under the exemption
+        local project = compile_project(EXEMPT_SETTING)
+        assert(fs.mkdir(project.root .. "/tests/lua", { parents = true }), "mkdir failed")
+        assert(fs.write(project.root .. "/tests/lua/x_test.luau", "return 1\n"), "write failed")
+        local id = checked_card(project)
+        local out = refused(project, id, { "no test review is recorded" })
+        testing.eq(out:find("No code review", 1, true), nil, out)
+    end)
 
     testing.test("land runs no compile row when the trunk base did not move", function()
         -- Reword the checked commit over the same base, so the check carries

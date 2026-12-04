@@ -89,7 +89,11 @@ end)
 testing.test("a parameter whose doc type does not translate is any", function()
     local text = assert(luautypes.files()["board/land.luau"])
     testing.ok(
-        text:find("function M.missing_reviews(comments: any, state: any, root: string?)", 1, true),
+        text:find(
+            "function M.missing_reviews(comments: any, state: any, root: string?, waiver: any)",
+            1,
+            true
+        ),
         "missing_reviews is not typed"
     )
 end)

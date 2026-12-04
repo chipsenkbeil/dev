@@ -287,6 +287,71 @@ function M.resolved(comments: { { body: string } }, state: check.State, root: st
     return state
 end
 
+local REVIEW_EXEMPT_KEY = "board.land.review_exempt_check"
+
+---Read the `[board.land] review_exempt_check` setting as trunk holds it.
+---
+---The landing change cannot set the key that waives its own reviews. A trunk config that cannot
+---be read, a value that is no non-empty string and an unset key all give nil, so the reviews stay
+---required.
+---@param root string the project root
+---@param rows string[] the card's checks rows
+---@return {prefix: string, rows: string[]}? waiver the row prefix and the rows, nil when unset
+function M.review_waiver(root, rows)
+    local text = M.trunk_config(root)
+    if not text then
+        return nil
+    end
+    local prefix = config.get_text(root, REVIEW_EXEMPT_KEY, text)
+    if type(prefix) ~= "string" or prefix == "" then
+        return nil
+    end
+    return { prefix = prefix, rows = rows }
+end
+
+---Say whether the recorded check at a commit passed every row that starts with the waiver prefix.
+---
+---Only the newest run record at the commit counts, as `checks_problem` reads it. The record must
+---hold one row for each of the card's rows, with the fingerprint of the card's rows, and every
+---row that starts with the prefix must have passed. A card with no such row, a failed, timed out
+---or skipped one, a stale record, and a record at another commit or made with `--expect-fail`
+---give false. A per-card record written by a union check reads the same as a single-card one.
+---@param comments {body: string}[] the card's comments, oldest first
+---@param state check.State the commit that would land
+---@param waiver {prefix: string, rows: string[]}? the waiver, nil when the key is unset
+---@return boolean exempt true when the code and style reviews are waived
+function M.reviews_waived(comments, state, waiver)
+    if not waiver or waiver.prefix == "" then
+        return false
+    end
+    local latest
+    for _, comment in ipairs(comments) do
+        local record = check.parse(comment.body)
+        if record and record.commit == state.commit and record.mode == check.Mode.RUN then
+            latest = record
+        elseif not record then
+            local commit, mode = check.unreadable(comment.body)
+            if commit == state.commit and mode ~= check.Mode.EXPECT_FAIL then
+                latest = nil
+            end
+        end
+    end
+    local rows = waiver.rows
+    if not latest or #latest.rows ~= #rows or latest.sum ~= check.fingerprint(rows) then
+        return false
+    end
+    local matched = false
+    for i, row in ipairs(rows) do
+        if row:sub(1, #waiver.prefix) == waiver.prefix then
+            if latest.rows[i].result ~= check.Result.PASS then
+                return false
+            end
+            matched = true
+        end
+    end
+    return matched
+end
+
 ---List what the recorded reviews still lack for a commit.
 ---
 ---A kind is met by a review of that kind at the commit, by one at an earlier commit of the
@@ -295,12 +360,16 @@ end
 ---
 ---A git state that names no change is resolved against the card's records first, as `resolved`
 ---does, when `root` is given, and a state already resolved comes back as it was.
+---
+---A waiver that `reviews_waived` accepts drops the code and style kinds, and nothing else.
 ---@param comments {body: string}[] the card's comments, oldest first
 ---@param state check.State the commit that would land
 ---@param root string? the project root, which lets an identical earlier patch count
+---@param waiver any the row prefix and the card's rows from `review_waiver`, nil when unset
 ---@return string[] missing one line per review that is absent
-function M.missing_reviews(comments, state, root)
+function M.missing_reviews(comments, state, root, waiver)
     state = M.resolved(comments, state, root)
+    local waived = M.reviews_waived(comments, state, waiver)
     local same = same_patch(root, state)
     local reviews = {}
     for _, comment in ipairs(comments) do
@@ -328,6 +397,9 @@ function M.missing_reviews(comments, state, root)
     local missing = {}
     for _, kind in ipairs(review.OF_KINDS) do
         local required = table.find(review.REQUIRED_KINDS, kind) ~= nil
+        if waived and required then
+            continue
+        end
         if not has_here(kind) and (required or has_any(kind)) then
             if not has_any(kind) then
                 local subject = if state.change == review.NO_CHANGE
@@ -582,7 +654,21 @@ export type SeatsProblemOpts = {
     comments: { { body: string } },
     ---the project root, which lets an identical earlier patch count
     root: string?,
+    ---true when the code and style reviews are waived
+    waived: boolean?,
 }
+
+---Say whether a seat belongs to a review kind that a waiver drops.
+---@param name string? the seat's name
+---@return boolean waivable true for the code, style and recheck seats of those kinds
+local function waivable_seat(name: string?): boolean
+    for _, kind in ipairs(review.REQUIRED_KINDS) do
+        if name == kind or name == review.seat(review.Kind.RECHECK, kind) then
+            return true
+        end
+    end
+    return name == review.Kind.RECHECK
+end
 
 ---List the seats that do not approve the commit that would land.
 ---
@@ -594,6 +680,9 @@ export type SeatsProblemOpts = {
 ---A recheck seat of a kind, named `recheck-` and the kind, is met by a recheck of that kind in the
 ---same way. A seat named `recheck`, which a board made before the per-kind seats still copies onto
 ---each card, is met when the newest recheck of every kind is clean.
+---
+---With `opts.waived` the code and style seats and their recheck seats are skipped, and the test
+---seats stay.
 ---@param seats Seat[] the card's seats
 ---@param commit string the full commit id that would land
 ---@param opts SeatsProblemOpts the carried commit, the card's comments and the project root
@@ -603,6 +692,9 @@ function M.seats_problem(seats, commit, opts)
     local rechecked = rechecked_kinds(opts.comments, same)
     local problems = {}
     for _, seat in ipairs(seats) do
+        if opts.waived and waivable_seat(seat.name) then
+            continue
+        end
         local label = "reviewer seat " .. (seat.name or "?")
         local revision = seat.revision
         local stale = revision ~= nil and revision ~= opts.carried and not same(revision)
@@ -1179,6 +1271,8 @@ export type UncarriedProblemOpts = {
     at: { commit: string, change: string },
     ---the card's checks rows
     rows: { string },
+    ---the row prefix and rows of `review_waiver`, nil when the key is unset
+    waiver: { prefix: string, rows: { string } }?,
 }
 
 ---@param opts UncarriedProblemOpts the checked commit and the card's records
@@ -1188,7 +1282,7 @@ local function uncarried_problem(opts)
     if problem then
         return problem
     end
-    local lacking = M.missing_reviews(opts.comments, opts.at, opts.root)
+    local lacking = M.missing_reviews(opts.comments, opts.at, opts.root, opts.waiver)
     if #lacking > 0 then
         return table.concat(lacking, " ")
     end
@@ -1198,7 +1292,7 @@ local function uncarried_problem(opts)
     end
 end
 
-local function checked_commits(root, comments, state, rows)
+local function checked_commits(root, comments, state, rows, waiver)
     local found, partial, seen, why = {}, {}, {}, nil
     for i = #comments, 1, -1 do
         local record = check.parse(comments[i].body)
@@ -1216,6 +1310,7 @@ local function checked_commits(root, comments, state, rows)
                 comments = comments,
                 at = at,
                 rows = rows,
+                waiver = waiver,
             })
             if problem then
                 why = why
@@ -1715,11 +1810,13 @@ export type LandOpts = {
     state: check.State,
     ---the card's checks rows
     rows: { string },
+    ---the row prefix and rows of `review_waiver`, nil when the key is unset
+    waiver: { prefix: string, rows: { string } }?,
 }
 
 local function rebase_carry(opts)
     local root, comments, state, rows = opts.root, opts.comments, opts.state, opts.rows
-    local candidates, partial, unmet = checked_commits(root, comments, state, rows)
+    local candidates, partial, unmet = checked_commits(root, comments, state, rows, opts.waiver)
     if #candidates == 0 and #partial == 0 then
         return nil, unmet
     end

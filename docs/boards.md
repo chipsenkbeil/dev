@@ -4059,6 +4059,23 @@ The settings:
   recheck --of KIND --rev @`. It is off by default, and then a recheck is asked
   for only when a review is of a commit whose patch differs from the landing
   commit's.
+- `review_exempt_check` under `[board.land]` is a string, unset by default. It
+  serves the owner's ruling of 2026-11-29 that a card which only bumps a ci pin
+  skips the code and style reviews and keeps its lint and test rows. When it is
+  set, `land` waives the code and style reviews, and the recheck of each, for a
+  card whose checks hold a row that starts with that string, when the newest
+  `dev board check` record at the landing commit passed every such row. The
+  repo's exempt check carries the proof that the diff is bump-only, and `land`
+  trusts that row and nothing else. A label, a note, a row the card lacks, a
+  failed, timed out or skipped row, a record made with `--expect-fail` or
+  before the rows changed, and a record at another commit all leave the
+  reviews required. A per-card record that `dev board check A B` wrote reads
+  the same as a single-card one. The test review rule, the other checks rows
+  and the `recheck` rows stay as they are, so a waived card that edits a test
+  still needs its test review, and a recorded review that is not clean still
+  refuses. `land` reads the key as trunk holds it, then from the user config,
+  so the landing change cannot set the key that waives its own reviews, and a
+  trunk it cannot read leaves the reviews required.
 - `board.land.command` names the repo's own land command, as the words to type.
   When it is a non-empty string, `dev board land` and `dev land`
   refuse before any turn, push or move and print that command, to keep a
