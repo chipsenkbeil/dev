@@ -2,6 +2,7 @@ dev: rust project at <root>
 
 Check your work
   build                    Build the project
+  check                    Type-check the project's Luau files with luau-lsp
   fetch                    Download the crates and advisory data for offline lint and test
   fmt                      Format the source for the project type
   lint         (override)  Lint the fixture.

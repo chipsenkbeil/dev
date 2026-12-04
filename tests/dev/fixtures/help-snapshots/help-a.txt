@@ -2,6 +2,7 @@ dev: rust project at <root>
 
 Check your work
   build              builtin               Build the project
+  check              builtin               Type-check the project's Luau files with luau-lsp
   fetch              builtin               Download the crates and advisory data for offline lint and test
   fmt                builtin               Format the source for the project type
   lint               project over builtin  Lint the fixture.

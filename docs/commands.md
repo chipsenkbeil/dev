@@ -173,6 +173,23 @@ for that project, as the three layers above describe, and the built-in no
 longer runs there. dev's own repo does this, so its checks differ from the
 sequence above. `CONTRIBUTING.md` describes them.
 
+## dev check
+
+`dev check` type-checks the project's `.luau` files with `luau-lsp analyze`,
+which reads each file's `--!strict` or `--!nonstrict` line and the project's
+`.luaurc`. It lists the files the way `dev lint` does, so a path in
+`.dev/lint-ignore` stays out. The `dev` alias of the `.luaurc` gives the files
+their declarations of the dev modules (`dev help porting`).
+
+luau-lsp prints its findings as `FILE(LINE,COL): TypeError: MESSAGE`. dev
+passes them through without luau-lsp's own log lines, and exits with
+luau-lsp's code, 1 when a file has a type error. A project with no `.luau`
+file says so and exits 0.
+
+A machine with no luau-lsp on PATH gets a sentence that names luau-lsp and
+`dev tools install luau-lsp`, and exit 1. The tools manifest
+(`dev help manifest`) holds the luau-lsp row.
+
 ## The dev.command spec
 
 A `.luau` command file returns `dev_command({...})`, where
