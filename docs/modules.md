@@ -565,7 +565,11 @@ card's bookmark.
   - `tempdir`: a temporary directory for one test.
   - `fake(root, name, {code, out, err})`: writes an executable
     `root/bin/NAME` that prints `out` and `err`, appends its arguments to
-    `root/bin/NAME.log` and exits `code`.
+    `root/bin/NAME.log` and exits `code`. Each of `out`, `err` and `code` also
+    takes a list: the Nth call uses the Nth entry and the last entry repeats,
+    so `out = { "running", "finished" }` answers `running` once and then
+    `finished`. The script counts its call from the lines in its own log, so
+    `calls` stays the record. A plain value answers every call alike.
   - `calls(root, name)`: the logged lines.
   - the launcher helper, called with `(root, words, opts)`: runs the dev
     launcher in `root` with `root/bin` first on PATH and `opts.env`. It

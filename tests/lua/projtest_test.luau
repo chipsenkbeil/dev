@@ -115,6 +115,83 @@ testing.test(
     end
 )
 
+local function probe_tool(root, words, calls)
+    local probe = table.concat({
+        'local dev_command = require("@dev/command")',
+        "return dev_command({",
+        '    summary = "Run the tool",',
+        "    run = function()",
+        '        return require("@dev/os").run({ "tool" })',
+        "    end,",
+        "})",
+        "",
+    }, "\n")
+    assert(fs.write(root .. "/.dev/commands/probe.luau", probe))
+    local seen = {}
+    for _ = 1, calls or 3 do
+        local out, code, err = testenv.command(root, words, { env = ENV })
+        seen[#seen + 1] = { out = out, code = code, err = err }
+    end
+    return seen
+end
+
+testing.test("testenv.fake with an out list prints each entry then repeats the last", function()
+    -- Fake a tool that reports running, then finished
+    local root = project()
+    testenv.fake(root, "tool", { out = { "running", "finished" } })
+
+    -- Call it three times
+    local seen = probe_tool(root, { "probe" })
+
+    -- Check the Nth call printed the Nth entry and the last repeated
+    testing.eq({ seen[1].out, seen[2].out, seen[3].out }, { "running", "finished", "finished" })
+    testing.eq(#testenv.calls(root, "tool"), 3)
+end)
+
+testing.test("testenv.fake with a code list exits with each entry then repeats the last", function()
+    local root = project()
+
+    -- Fake a tool that fails once, then succeeds
+    testenv.fake(root, "tool", { code = { 1, 0 } })
+    local seen = probe_tool(root, { "probe" })
+    testing.eq({ seen[1].code, seen[2].code, seen[3].code }, { 1, 0, 0 })
+end)
+
+testing.test("testenv.fake with an err list prints each entry on standard error", function()
+    local root = project()
+
+    -- Fake a tool that complains differently on each call
+    testenv.fake(root, "tool", { err = { "first", "second" } })
+    local seen = probe_tool(root, { "probe" })
+    testing.eq({ seen[1].err, seen[2].err, seen[3].err }, { "first", "second", "second" })
+end)
+
+testing.test("testenv.fake with a three-entry list answers each call in turn", function()
+    local root = project()
+
+    -- Fake a tool that answers three different texts
+    testenv.fake(root, "tool", { out = { "a", "b", "c" } })
+    local seen = probe_tool(root, { "probe" }, 4)
+    testing.eq({ seen[1].out, seen[2].out, seen[3].out, seen[4].out }, { "a", "b", "c", "c" })
+end)
+
+testing.test("testenv.fake with a one-entry list answers like a plain value", function()
+    local root = project()
+
+    -- Fake a tool with one-entry lists
+    testenv.fake(root, "tool", { out = { "same" }, code = { 2 } })
+    local seen = probe_tool(root, { "probe" })
+    testing.eq({ seen[1].out, seen[3].out }, { "same", "same" })
+    testing.eq({ seen[1].code, seen[3].code }, { 2, 2 })
+end)
+
+testing.test("testenv.fake with an empty list fails", function()
+    testing.raises(function()
+        -- Fake a tool with an empty list
+        testenv.fake(project(), "tool", { out = {} })
+    end, "at least one entry")
+end)
+
 testing.test("testenv.command returns a number code for a passing and a failing run", function()
     local _, passed = run(project())
     local _, failed =

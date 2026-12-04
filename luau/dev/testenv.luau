@@ -9,11 +9,11 @@ local M = {}
 
 type Fake = {
     ---exit status
-    code: number?,
+    code: (number | { number })?,
     ---text written to standard output
-    out: string?,
+    out: (string | { string })?,
     ---text written to standard error
-    err: string?,
+    err: (string | { string })?,
 }
 
 type CommandOpts = {
@@ -44,10 +44,25 @@ function M.project(opts: { dir: string? }?)
     return dir
 end
 
+local function answer(value, render: (any) -> string): { string }
+    if type(value) ~= "table" then
+        return { render(value) }
+    end
+    assert(#value > 0, "A fake answer list needs at least one entry.")
+    local lines = { 'case "$n" in' }
+    for i, entry in ipairs(value) do
+        local label = i < #value and tostring(i) or "*"
+        lines[#lines + 1] = `{label}) {render(entry)};;`
+    end
+    lines[#lines + 1] = "esac"
+    return lines
+end
+
 ---Put an executable named `name` in `root/bin`.
 ---
 ---The command prints `out` and `err`, appends its arguments as one line to
----`root/bin/<name>.log` and exits with `code`.
+---`root/bin/<name>.log` and exits with `code`. Each of the three also takes a list: the
+---Nth call uses the Nth entry and the last entry repeats.
 ---@param root string project directory
 ---@param name string command name
 ---@param spec Fake? what the command prints and returns, `code` 0 and empty text when nil
@@ -59,14 +74,30 @@ function M.fake(root: string, name: string, spec: Fake?)
     local bin = root .. "/bin"
     assert(fs.mkdir(bin, { parents = true }))
     local path = bin .. "/" .. name
-    local script = table.concat({
+    local log = dev_os.quote(path .. ".log")
+    local lines = {
         "#!/bin/sh",
-        "printf '%s\\n' \"$*\" >> " .. dev_os.quote(path .. ".log"),
-        "printf '%s' " .. dev_os.quote(fields.out),
-        "printf '%s' " .. dev_os.quote(fields.err) .. " >&2",
-        "exit " .. tostring(fields.code),
-        "",
-    }, "\n")
+        "printf '%s\\n' \"$*\" >> " .. log,
+        `n=$(( $(wc -l < {log}) ))`,
+    }
+    local parts = {
+        answer(fields.out, function(text)
+            return "printf '%s' " .. dev_os.quote(text)
+        end),
+        answer(fields.err, function(text)
+            return `printf '%s' {dev_os.quote(text)} >&2`
+        end),
+        answer(fields.code, function(code)
+            return "exit " .. tostring(code)
+        end),
+    }
+    for _, part in ipairs(parts) do
+        for _, line in ipairs(part) do
+            lines[#lines + 1] = line
+        end
+    end
+    lines[#lines + 1] = ""
+    local script = table.concat(lines, "\n")
     assert(fs.write(path, script))
     assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
 end
