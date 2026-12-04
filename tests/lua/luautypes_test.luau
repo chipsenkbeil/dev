@@ -20,6 +20,7 @@ local MODULES = {
     fs = fs,
     lock = require("@dev/lock"),
     hash = require("@dev/hash"),
+    secret = require("@dev/secret"),
     http = require("@dev/http"),
     json = json,
     toml = require("@dev/toml"),

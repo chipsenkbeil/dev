@@ -24,6 +24,8 @@ pub mod pager;
 pub mod process;
 /// `dev.runtime`: chunk loading, the module path and the embedded files.
 pub mod runtime;
+/// `dev.secret`: prefixed secret references.
+pub mod secret;
 /// Signal handlers that turn a signal into a Luau interrupt.
 pub mod signals;
 /// `dev.spec`: command spec validation and argument parsing.

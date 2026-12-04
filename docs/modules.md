@@ -135,6 +135,17 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `sha256(text)` returns the hex digest.
 - `sha256_file(path)` returns it for a file, or `nil, reason`.
 
+### @dev/secret
+
+- `get(ref)` returns the secret a reference names, or `nil, reason`.
+- `set(ref, value)` stores a secret, or returns `nil, reason`.
+- A reference is `PREFIX:REST`, and the prefix names the store: `pass:`,
+  `keychain:`, `age:` or `env:`. Only `env:NAME` works so far. It reads the
+  variable `NAME`, and `set` refuses on it. The other three prefixes return a
+  reason that the backend is not available yet.
+- A reason never holds a secret value or the text of a reference with an
+  unknown prefix.
+
 ### @dev/http
 
 - `request{ method, url, headers?, body?, file?, timeout?, connect_timeout? }`
