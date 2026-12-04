@@ -3186,12 +3186,23 @@ command and prints `set checks <id prefix>, N rows`, or `1 row` for one.
 
 ### check
 
-`dev board check CARD [--expect-fail] [--hold] [--timeout SECONDS]
+`dev board check CARD [CARD...] [--expect-fail] [--hold] [--timeout SECONDS]
 [--run ID [--row N]]`
 runs every checks row of the card and records the result as one comment
 on the card. A rerun at the same commit skips every row an earlier run
 recorded as passed, whatever its place, and a partial record holds every row up
 to the last one that passed (see the partial record below).
+
+When one change carries several cards, name them all, as `dev board land` does.
+The first card names the workspace. Each other card must be claimed by the
+caller and must have no workspace of its own, and the call refuses before any
+row runs when one is not or does. `check` runs the union of the cards' rows
+once each at the working-copy commit, then writes every card a `dev-check:`
+record of its own rows with its own `sum`, so `dev board land` reads each card's
+record as it does for a single card. A row two cards share runs once and
+counts in both records. The form takes no `--expect-fail`, `--run` or `--hold`.
+A bare `dev board check B` from another card's workspace still refuses, and the
+refusal names this form.
 
 A row can reuse a passed result at the same tree, and the ci `lint` and `test`
 jobs set `reuse = true` to allow it, though a `dev --remote test -- FILTER` row
@@ -3644,7 +3655,9 @@ it sits in Verify, the caller claims it, its outcomes are ticked, and it has its
 reviews and check at the commit. A card that fails them refuses the landing
 before anything lands. After the landing each other card gets its own `done`
 note naming the landed commit, moves to the same column and loses its claim.
-Only the first card's workspace and bookmark are removed.
+Only the first card's workspace and bookmark are removed. Check the cards
+together with `dev board check A B` from the first card's workspace, which
+gives each card its own record (see check above).
 
 In order, it:
 

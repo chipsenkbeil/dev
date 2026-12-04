@@ -75,27 +75,42 @@ local function must(first, second)
     assert(code == 0, tostring(first))
 end
 
-local function card_with(root, home, rows)
+local function outcome_args(args, ready)
+    if not ready then
+        args[#args + 1] = "--done-when"
+        args[#args + 1] = "a"
+        return args
+    end
+    for _, outcome in ipairs(support.READY_OUTCOMES) do
+        args[#args + 1] = "--done-when"
+        args[#args + 1] = (outcome.name:gsub("%(check: .*%)$", board.JUDGEMENT))
+    end
+    return args
+end
+
+local function card_with(root, home, rows, ready)
     -- Start an empty board without the turn card
     must(dev(root, home, { "board", "init" }))
     support.drop_turn_card(support.board_file(home, "mine"))
 
     -- Add a one-Pomodoro card
-    local out = dev(root, home, {
-        "board",
-        "add",
-        "Card",
-        "--problem",
-        "x",
-        "--change",
-        "x",
-        "--out-of-scope",
-        "y",
-        "--size",
-        "1",
-        "--done-when",
-        "a",
-    })
+    local out = dev(
+        root,
+        home,
+        outcome_args({
+            "board",
+            "add",
+            "Card",
+            "--problem",
+            "x",
+            "--change",
+            "x",
+            "--out-of-scope",
+            "y",
+            "--size",
+            "1",
+        }, ready)
+    )
     local id = assert(out:match("added (%x+)"), out)
 
     -- Give the card its checks rows
@@ -3031,6 +3046,57 @@ testing.test("a result that cannot be written is never reported as recorded", fu
     testing.eq(result.unqueued, nil)
 end)
 
+testing.test("a second card's record that cannot be written names the cards recorded", function()
+    -- Make a repo and two claimed cards that share one row
+    local root = git_root()
+    local function claimed(id)
+        return {
+            id = id,
+            name = "Card",
+            column = support.COLUMN_NAME.PROGRESS,
+            size = "unsized",
+            labels = {},
+            checks = { "true" },
+            outcomes = {},
+            claimant = "t/runner/a",
+        }
+    end
+    local first = claimed("11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    local second = claimed("22222222-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+
+    -- Fake a backend whose note write fails for the second card only
+    local backend = { root = root }
+    function backend:done_columns()
+        return { support.COLUMN_NAME.DONE }
+    end
+    function backend:cards()
+        return { first, second }
+    end
+    function backend:card(id)
+        return support.listed_card(self, id)
+    end
+    function backend:comments()
+        return {}
+    end
+    function backend:note(id)
+        if id == second.id then
+            return nil, "curl exit 28"
+        end
+        return true
+    end
+
+    -- Check both cards as their claimant
+    local previous = dev_os.getenv("DEV_AGENT")
+    dev_os.setenv("DEV_AGENT", "t/runner/a")
+    local result = cmd_board.run("check", { "11111111", "22222222" }, backend)
+    dev_os.setenv("DEV_AGENT", previous or "")
+
+    -- Check the failure names the second card and says the first was recorded
+    testing.eq(result.code, 1)
+    testing.ok(result.message:find("NOT recorded on card 22222222", 1, true), result.message)
+    testing.ok(result.message:find("were recorded: 11111111.", 1, true), result.message)
+end)
+
 testing.test("a partial record that cannot be written does not stop the check", function()
     -- Make a repo and a card with two rows
     local root = git_root()
@@ -3092,6 +3158,223 @@ testing.test("check posts a status note when it starts its rows", function()
         started[1].body,
         "Check started at commit " .. head:sub(1, 12) .. " on 2 rows, by t/runner/a."
     )
+end)
+
+local function second_card(root, home, rows)
+    -- Add a second one-Pomodoro card
+    local out = dev(
+        root,
+        home,
+        outcome_args({
+            "board",
+            "add",
+            "Other",
+            "--problem",
+            "x",
+            "--change",
+            "x",
+            "--out-of-scope",
+            "y",
+            "--size",
+            "1",
+        }, true)
+    )
+    local id = assert(out:match("added (%x+)"), out)
+
+    -- Give it its checks rows
+    local args = { "board", "checks", id }
+    for _, row in ipairs(rows) do
+        args[#args + 1] = row
+    end
+    if #rows > 0 then
+        must(dev(root, home, args))
+    end
+    return id
+end
+
+local function claim(root, home, id, name)
+    must(
+        dev(root, home, { "board", "move", id, support.Column.PROGRESS }, nil, { DEV_AGENT = name })
+    )
+end
+
+local function records_of(home, id)
+    local doc = assert(json.decode(assert(fs.read(support.board_file(home, "mine")))))
+    local found = {}
+    for _, card in ipairs(doc.cards) do
+        if card.id:sub(1, #id) == id then
+            for _, comment in ipairs(card.comments or {}) do
+                if comment.body:sub(1, #board.CHECK_PREFIX) == board.CHECK_PREFIX then
+                    local record = check.parse(comment.body)
+                    if record.mode ~= check.Mode.PARTIAL then
+                        found[#found + 1] = record
+                    end
+                end
+            end
+        end
+    end
+    return found
+end
+
+local function start_note_bodies(home)
+    local bodies = {}
+    for _, card in
+        ipairs(assert(json.decode(assert(fs.read(support.board_file(home, "mine"))))).cards)
+    do
+        for _, comment in ipairs(card.comments or {}) do
+            if comment.body:sub(1, #START_NOTE) == START_NOTE then
+                bodies[#bodies + 1] = comment.body
+            end
+        end
+    end
+    return bodies
+end
+
+local function start_note_count(home)
+    return #start_note_bodies(home)
+end
+
+testing.test("check with two cards runs a shared row once and records each its own rows", function()
+    -- Claim two cards that share the first row
+    local root, home, head = git_root()
+    local first = card_with(root, home, { "true", "echo one" }, true)
+    local second = second_card(root, home, { "true", "echo two" })
+    claim(root, home, first, "t/runner/a")
+    claim(root, home, second, "t/runner/a")
+
+    -- Check both cards in one call
+    local out, code = dev(
+        root,
+        home,
+        { "board", "check", first, second },
+        nil,
+        { DEV_AGENT = "t/runner/a" }
+    )
+    testing.eq(code, 0, out)
+
+    -- Check the rows ran as three, once for the shared one
+    testing.eq(start_note_count(home), 1)
+    testing.ok(start_note_bodies(home)[1]:find(" on 3 rows, ", 1, true), start_note_bodies(home)[1])
+
+    -- Check each card holds one passing record of its own two rows and their sum
+    for id, commands in pairs({
+        [first] = { "true", "echo one" },
+        [second] = { "true", "echo two" },
+    }) do
+        local records = records_of(home, id)
+        testing.eq(#records, 1, id)
+        testing.eq(#records[1].rows, 2, id)
+        testing.eq(records[1].rows[1].result, "pass", id)
+        testing.eq(records[1].rows[2].result, "pass", id)
+        testing.eq(records[1].sum, check.fingerprint(commands), id)
+        testing.eq(records[1].commit, head, id)
+    end
+end)
+
+testing.test(
+    "check with a second card its caller has not claimed refuses before any row runs",
+    function()
+        -- Claim only the first of two cards
+        local root, home = git_root()
+        local first = card_with(root, home, { "true" }, true)
+        local second = second_card(root, home, { "true" })
+        claim(root, home, first, "t/runner/a")
+
+        -- Check both cards in one call
+        local out, code = dev(
+            root,
+            home,
+            { "board", "check", first, second },
+            nil,
+            { DEV_AGENT = "t/runner/a" }
+        )
+
+        -- Check the refusal names the card and nothing ran or was recorded
+        testing.eq(code, 1, out)
+        testing.ok(out:find("only its claimant checks it", 1, true), out)
+        testing.eq(start_note_count(home), 0)
+        testing.eq(#records_of(home, first), 0)
+        testing.eq(#records_of(home, second), 0)
+    end
+)
+
+testing.test("check with several cards takes no --expect-fail, --run or --hold", function()
+    -- Name two cards
+    local root, home = git_root()
+    local first = card_with(root, home, { "true" }, true)
+    local second = second_card(root, home, { "true" })
+
+    -- Check each flag makes the call a usage error
+    for _, flag in ipairs({ { "--expect-fail" }, { "--run", "8cb600" }, { "--hold" } }) do
+        local argv = { "board", "check", first, second, table.unpack(flag) }
+        local out, code = dev(root, home, argv, nil, { DEV_AGENT = "t/runner/a" })
+        testing.eq(code, 2, out)
+        testing.ok(out:find("Several cards take a plain check", 1, true), out)
+    end
+end)
+
+testing.test(
+    "check with several cards refuses a card named twice, one with no rows and no caller",
+    function()
+        -- Claim a first card and add a second with no checks rows
+        local root, home = git_root()
+        local first = card_with(root, home, { "true" }, true)
+        local second = second_card(root, home, {})
+        claim(root, home, first, "t/runner/a")
+        local env = { DEV_AGENT = "t/runner/a" }
+
+        -- Name the first card twice
+        local out, code = dev(root, home, { "board", "check", first, first }, nil, env)
+        testing.eq(code, 2, out)
+        testing.ok(out:find("twice", 1, true), out)
+
+        -- Name a card that has no rows
+        out, code = dev(root, home, { "board", "check", first, second }, nil, env)
+        testing.eq(code, 1, out)
+        testing.ok(out:find("has no checks rows", 1, true), out)
+
+        -- Name two cards with no caller name
+        out, code = dev(root, home, { "board", "check", first, second }, nil, { DEV_AGENT = "" })
+        testing.eq(code, 2, out)
+        testing.ok(out:find("Needs DEV_AGENT", 1, true), out)
+
+        -- Check nothing ran or was recorded
+        testing.eq(start_note_count(home), 0)
+        testing.eq(#records_of(home, first), 0)
+    end
+)
+
+testing.test("check with two cards records a failing shared row in each card's own rows", function()
+    -- Claim two cards whose shared row fails
+    local root, home = git_root()
+    local first = card_with(root, home, { "true", "false" }, true)
+    local second = second_card(root, home, { "false", "echo two" })
+    claim(root, home, first, "t/runner/a")
+    claim(root, home, second, "t/runner/a")
+
+    -- Check both cards in one call
+    local out, code = dev(
+        root,
+        home,
+        { "board", "check", first, second },
+        nil,
+        { DEV_AGENT = "t/runner/a" }
+    )
+    testing.eq(code, 1, out)
+
+    -- Check each card records the failure at its own place with its own sum
+    local wanted = {
+        [first] = { commands = { "true", "false" }, shared = 2 },
+        [second] = { commands = { "false", "echo two" }, shared = 1 },
+    }
+    for id, want in pairs(wanted) do
+        local records = records_of(home, id)
+        testing.eq(#records, 1, id)
+        testing.eq(#records[1].rows, 2, id)
+        testing.eq(records[1].rows[want.shared].result, "fail", id)
+        testing.eq(records[1].rows[3 - want.shared].result, "pass", id)
+        testing.eq(records[1].sum, check.fingerprint(want.commands), id)
+    end
 end)
 
 testing.test("a check start note that cannot be written is told and the check goes on", function()
@@ -3201,8 +3484,43 @@ if has_jj then
         testing.eq(code, 1, out)
         testing.ok(out:find("w2", 1, true), out)
         testing.ok(out:find("dev ws new " .. id, 1, true), out)
+        testing.ok(out:find("dev board check FIRST " .. id, 1, true), out)
         testing.eq(#comments(home), 0)
     end)
+
+    testing.test(
+        "check with a second card that has its own workspace refuses before any row",
+        function()
+            -- Claim two cards, name one workspace for the first and another for the second
+            local root, home, ws = workspace()
+            local first = card_with(root, home, { "true" }, true)
+            local second = second_card(root, home, { "true" })
+            claim(root, home, first, "t/runner/a")
+            claim(root, home, second, "t/runner/a")
+            jj(ws, "workspace", "rename", first)
+            local named = home .. "/.local/share/workspaces/" .. fs.basename(root)
+            assert(fs.mkdir(named, { parents = true }))
+            local other = named .. "/" .. second
+            jj(root, "workspace", "add", "--name", second, "-r", "@-", other)
+            assert(fs.write(ws .. "/work.txt", "work\n"))
+
+            -- Check both cards from the first card's workspace
+            local out, code = dev(
+                root,
+                home,
+                { "board", "check", first, second },
+                ws,
+                { DEV_AGENT = "t/runner/a" }
+            )
+
+            -- Check the refusal names the other workspace and nothing ran or was recorded
+            testing.eq(code, 1, out)
+            testing.ok(out:find("has its own workspace", 1, true), out)
+            testing.eq(start_note_count(home), 0)
+            testing.eq(#records_of(home, first), 0)
+            testing.eq(#records_of(home, second), 0)
+        end
+    )
 
     testing.test("check --expect-fail records in a workspace not named for the card", function()
         -- Give a failing card a workspace not named for it

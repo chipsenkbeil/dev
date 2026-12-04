@@ -3882,10 +3882,154 @@ function commands.checks(backend, _, args)
     return { output = "set checks " .. short .. ", " .. dev_text.count(#runs, "row") }
 end
 
+type CheckUnion = {
+    ---the first card with the rows of every card, each once
+    card: board.Card,
+    ---one command line per row
+    argvs: { { string } },
+    ---each card with its places among the rows
+    members: { { card: board.Card, places: { number } } },
+}
+
+---Read each card after the first that a call names, once each and free of an owner's hold.
+---@param backend the board
+---@param words the card words, the first of which names the workspace's card
+---@param primary the card the first word names
+---@param each the rule each card must meet, which returns a refusal or nil
+---@return cards the other cards, nil on a refusal
+---@return err the refusal
+local function extra_cards(
+    backend: board.Backend,
+    words: { string },
+    primary: board.Card,
+    each: (board.Card, string) -> Result?
+): ({ board.Card }?, Result?)
+    local cards = {}
+    local seen = { [primary.id] = true }
+    for i = 2, #words do
+        local card, err = find_card(backend, words[i])
+        if not card then
+            return nil, err
+        end
+        local short = card.id:sub(1, board.MIN_PREFIX)
+        if seen[card.id] then
+            return nil, usage("Names card " .. short .. " twice.")
+        end
+        seen[card.id] = true
+        local held_back = owner_holds(card)
+        if held_back then
+            return nil, held_back
+        end
+        local refused = each(card, short)
+        if refused then
+            return nil, refused
+        end
+        cards[#cards + 1] = card
+    end
+    return cards
+end
+
+---Refuse a card that cannot be checked along with the first one.
+---@param backend the board
+---@param card the card
+---@param short the card's short id
+---@param name the caller's agent name
+---@return refused the refusal, nil when the card may join
+local function check_joiner_refusal(
+    backend: board.Backend,
+    card: board.Card,
+    short: string,
+    name: string
+): Result?
+    if #card.checks == 0 then
+        return failure(`Card {short} has no checks rows. Set them with \`dev board checks\`.`)
+    end
+    if card.claimant ~= name then
+        local who = if card.claimant then `is claimed by {card.claimant}` else "is not claimed"
+        return failure(
+            `Card {short} {who}, and only its claimant checks it with the others, not {name}.`
+        )
+    end
+    local own = backend.root and M.workspace_of(backend.root, short)
+    if own then
+        return failure(
+            `Card {short} has its own workspace at {own}. Check it from there, or end that workspace first.`
+        )
+    end
+    if card.epic == nil and card.kind ~= board.Kind.EPIC then
+        return bare_refusal(backend, card, "be checked")
+    end
+    return nil
+end
+
+---Join the rows of the cards into one list, each distinct row once.
+---@param primary the card whose fields the joined card keeps
+---@param cards every card the check carries, the first card included
+---@return union the rows and where each card's rows sit among them, nil on a refusal
+---@return err the refusal
+local function join_check_rows(primary: board.Card, cards: { board.Card }): (CheckUnion?, Result?)
+    local commands, argvs, at, members = {}, {}, {}, {}
+    for _, card in ipairs(cards) do
+        local short = card.id:sub(1, board.MIN_PREFIX)
+        local places = {}
+        for i, run in ipairs(card.checks) do
+            local place = at[run]
+            if not place then
+                local argv, why = check.argv(run)
+                if not argv then
+                    return nil, failure(`Row {i} of the checks of card {short} cannot run. {why}`)
+                end
+                place = #commands + 1
+                commands[place], argvs[place], at[run] = run, argv, place
+            end
+            places[i] = place
+        end
+        members[#members + 1] = { card = card, places = places }
+    end
+    local merged = {}
+    for key, value in pairs(primary) do
+        merged[key] = value
+    end
+    merged.checks = commands
+    return { card = merged, argvs = argvs, members = members }
+end
+
+---Join the rows of every card one check carries, each distinct row once.
+---
+---Each card after the first must be claimed by the caller and must not have a workspace named
+---for it, which would check it on its own.
+---@param backend the board
+---@param words the card words, the first of which names the workspace's card
+---@param primary the card the first word names
+---@param name the caller's agent name, nil when none is set
+---@return union the rows and where each card's rows sit among them, nil on a refusal
+---@return err the refusal
+local function check_union(
+    backend: board.Backend,
+    words: { string },
+    primary: board.Card,
+    name: string?
+): (CheckUnion?, Result?)
+    if not name then
+        return nil, usage("Needs DEV_AGENT, the name that claims the cards.")
+    end
+    local others, refused = extra_cards(backend, words, primary, function(card, short)
+        return check_joiner_refusal(backend, card, short, name)
+    end)
+    if not others then
+        return nil, refused
+    end
+    return join_check_rows(primary, { primary, table.unpack(others) })
+end
+
 function commands.check(backend, given, args)
     local opts, err = wiring.check_options(backend.root, given, args.card)
     if not opts then
         return err
+    end
+    local words = { args.card, table.unpack(listed(args.rest) or {}) }
+    if #words > 1 and (opts.expect_fail or opts.run or opts.hold) then
+        return usage("Several cards take a plain check, with no --expect-fail, --run or --hold.")
     end
     local card
     card, err = find_card(backend, opts.card)
@@ -3895,8 +4039,16 @@ function commands.check(backend, given, args)
     local short = card.id:sub(1, board.MIN_PREFIX)
     if not opts.expect_fail then
         local elsewhere = guards.workspace_refusal(backend, short)
-        if elsewhere then
+        if elsewhere and #words > 1 then
             return elsewhere
+        end
+        if elsewhere then
+            return failure(
+                elsewhere.message
+                    .. " To check it with the card whose workspace this is, run `dev board check FIRST "
+                    .. short
+                    .. "` from here."
+            )
         end
     end
     if #card.checks == 0 then
@@ -3935,6 +4087,14 @@ function commands.check(backend, given, args)
         return failure(empty)
     end
     local name = agent_name()
+    local members
+    if #words > 1 then
+        local union, refused = check_union(backend, words, card, name)
+        if not union then
+            return refused
+        end
+        card, argvs, members = union.card, union.argvs, union.members
+    end
     if name then
         local hold, held_why = turn.held(backend, name, short)
         if not hold and held_why then
@@ -3958,6 +4118,7 @@ function commands.check(backend, given, args)
             before = before,
             argvs = argvs,
             options = opts,
+            members = members,
         })
     end
     if not opts.hold then
@@ -4282,39 +4443,20 @@ type CompanionCardsOpts = {
 ---@return Result? err the refusal
 local function companion_cards(opts)
     local backend, words, primary, name = opts.backend, opts.words, opts.primary, opts.name
-    local cards = {}
-    local seen = { [primary.id] = true }
-    for i = 2, #words do
-        local card, err = find_card(backend, words[i])
-        if not card then
-            return nil, err
-        end
-        local short = card.id:sub(1, board.MIN_PREFIX)
-        if seen[card.id] then
-            return nil, usage("Names card " .. short .. " twice.")
-        end
-        seen[card.id] = true
-        local held_back = owner_holds(card)
-        if held_back then
-            return nil, held_back
-        end
+    return extra_cards(backend, words, primary, function(card, short)
         local list, message = backend:comments(card.id)
         if not list then
-            return nil, failure(message)
+            return failure(message)
         end
         local early = wiring.card_problems(backend, card, { name = name, comments = list })
         if #early > 0 then
-            return nil,
-                failure(
-                    "Card "
-                        .. short
-                        .. " cannot land with the others for these reasons.\n  - "
-                        .. table.concat(early, "\n  - ")
-                )
+            local reasons = table.concat(early, "\n  - ")
+            return failure(
+                `Card {short} cannot land with the others for these reasons.\n  - {reasons}`
+            )
         end
-        cards[#cards + 1] = card
-    end
-    return cards
+        return nil
+    end)
 end
 
 local function hold_refusal(backend: board.Backend, landing: { string }, short: string): Result?

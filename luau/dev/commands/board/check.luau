@@ -15,6 +15,12 @@ return dev_command({
     },
     args = {
         { name = "card", help = "The card", complete = "board-card" },
+        {
+            name = "rest",
+            list = true,
+            help = "More cards the same change carries",
+            complete = "board-card",
+        },
     },
     run = function(_opts, _args, ctx)
         return require("@dev/cmd/board").invoke("check", ctx)

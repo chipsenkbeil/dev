@@ -165,7 +165,21 @@ type CheckRowsOpts = {
     argvs: { { string } },
     ---the parsed flags
     options: CheckFlags,
+    ---the cards the rows belong to with each one's places among the rows, nil for the card alone
+    members: { { card: board.Card, places: { number }? } }?,
 }
+
+---Renew the claim of every card a check carries.
+---@param opts the check's card, caller and members
+---@param seconds the seconds each claim must outlast
+local function renew_check_claims(opts: CheckRowsOpts, seconds: number?)
+    renew_claim(opts.backend, opts.card, opts.name, seconds)
+    for _, member in ipairs(opts.members or {}) do
+        if member.card.id ~= opts.card.id then
+            renew_claim(opts.backend, member.card, opts.name, seconds)
+        end
+    end
+end
 
 ---Run the rows of a plan as one ci run.
 ---
@@ -340,7 +354,7 @@ local function start_rows(opts)
             apart = apart or set[i]
         end
         if not rows[i] and not apart and check.detachable(commands[i], argv) then
-            renew_claim(backend, opts.check.card, opts.check.name, flags.seconds)
+            renew_check_claims(opts.check, flags.seconds)
             local run_id, ended = check.start({
                 root = backend.root,
                 run = commands[i],
@@ -412,7 +426,7 @@ local function settle_guests(settle)
 
     -- Run a guest on its own and say whether the hub refused it
     local function run_alone(place)
-        renew_claim(backend, opts.card, opts.name, flags.seconds)
+        renew_check_claims(opts, flags.seconds)
         dev_command.note(string.format("running %d of %d: %s", place, #argvs, commands[place]))
         rows[place] = check.run({
             root = backend.root,
@@ -705,14 +719,14 @@ local function check_rows(opts)
             end
         elseif plan and shared[i] then
             if not rows[i] then
-                renew_claim(backend, card, opts.name, flags.seconds)
+                renew_check_claims(opts, flags.seconds)
                 local done = run_shared(opts, plan, env)
                 for _, entry in ipairs(plan.rows) do
                     rows[entry.index] = done[entry.index]
                 end
             end
         elseif not rows[i] and not pending[i] then
-            renew_claim(backend, card, opts.name, flags.seconds)
+            renew_check_claims(opts, flags.seconds)
             dev_command.note(string.format("running %d of %d: %s", i, #argvs, commands[i]))
             rows[i] = check.run({
                 root = backend.root,
@@ -750,7 +764,7 @@ local function check_rows(opts)
         end
     end
     for k, i in ipairs(waiting) do
-        renew_claim(backend, card, opts.name, flags.seconds)
+        renew_check_claims(opts, flags.seconds)
         dev_command.note(string.format("waiting on row %d of %d, ci run %s", i, #argvs, pending[i]))
         local job = check.job_row(argvs[i])
         rows[i] = check.run_group({
@@ -819,7 +833,6 @@ local function check_rows(opts)
             )
         )
     end
-    local held = claims.read(card.id)
     local mode = flags.expect_fail
     if gaps then
         rows = { table.unpack(rows, 1, last) }
@@ -831,27 +844,47 @@ local function check_rows(opts)
             row.ran = row.ran or ran[i]
         end
     end
+    local members = opts.members or { { card = card } }
+    local shorts = {}
     local ok
-    ok, message = backend:note(
-        card.id,
-        check.record(stamped, rows, mode),
-        held and held.fence,
-        { kind = board.NoteKind.STATUS }
-    )
-    if not ok then
-        return failure(
-            string.format(
-                "The result was NOT recorded on card %s. %s The board may or may not hold it. Read `dev board notes` before trusting or repeating it.\n%s",
-                short,
-                dev_text.sentence(message),
-                table.concat(lines, "\n")
-            )
+    for n, member in ipairs(members) do
+        local own = rows
+        if member.places then
+            own = {}
+            for place_n, place in ipairs(member.places) do
+                own[place_n] = rows[place]
+            end
+        end
+        local member_short = member.card.id:sub(1, board.MIN_PREFIX)
+        local held = claims.read(member.card.id)
+        ok, message = backend:note(
+            member.card.id,
+            check.record(stamped, own, mode),
+            held and held.fence,
+            { kind = board.NoteKind.STATUS }
         )
+        if not ok then
+            return failure(
+                string.format(
+                    "The result was NOT recorded on card %s. %s The board may or may not hold it. Read `dev board notes` before trusting or repeating it.%s\n%s",
+                    member_short,
+                    dev_text.sentence(message),
+                    n > 1
+                            and string.format(
+                                " The cards named before it in the call were recorded: %s.",
+                                table.concat(shorts, ", ")
+                            )
+                        or "",
+                    table.concat(lines, "\n")
+                )
+            )
+        end
+        shorts[#shorts + 1] = member_short
     end
     local summary = check.summarize(rows, flags.expect_fail)
     local verdict = string.format(
         "recorded on %s at commit %s: %d of %s passed",
-        short,
+        table.concat(shorts, ", "),
         land.short(before.commit),
         summary.passed,
         dev_text.count(#rows, "row")
