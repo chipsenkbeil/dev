@@ -158,7 +158,7 @@ end
 ---Print `dev <name>: <msg>` and exit 2, with the context's `usage` line under it when it has one.
 ---@param ctx Ctx the command's context
 ---@param msg string what is wrong with the arguments
-function M.usage_error(ctx: Ctx, msg: string)
+function M.usage_error(ctx: Ctx, msg: string): never
     stderr:write("dev ", ctx.name, ": ", msg, "\n")
     if ctx.usage then
         stderr:write(ctx.usage, "\n")

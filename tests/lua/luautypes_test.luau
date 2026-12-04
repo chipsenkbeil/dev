@@ -760,6 +760,35 @@ if dev_os.which("luau-analyze") then
     )
 
     testing.test(
+        "a strict path ending in return command.usage_error needs no extra exit",
+        function()
+            -- Write a strict file whose last path returns the usage error and no number
+            local root = project()
+            local source = table.concat({
+                "--!strict",
+                'local command = require("@dev/command")',
+                "local function count(ctx: command.Ctx, word: string): number",
+                "    local value = tonumber(word)",
+                "    if value then",
+                "        return value",
+                "    end",
+                '    return command.usage_error(ctx, "not a number")',
+                "end",
+                "return count",
+                "",
+            }, "\n")
+            assert(fs.write(`{root}/never.luau`, source))
+
+            -- Expect no finding
+            local out, code = analyze(root, "never.luau")
+            testing.eq({ out, code }, { "", 0 })
+
+            -- Remove the directory
+            fs.remove(root, { recursive = true })
+        end
+    )
+
+    testing.test(
         "a strict file calls the named dev functions and types a session as release.Session",
         function()
             -- Write a strict file that calls each named function without a cast
