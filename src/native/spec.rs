@@ -63,8 +63,42 @@ enum Kind {
     String,
     /// A finite number.
     Number,
+    /// A span of time such as `1h30m`, handed over as whole seconds.
+    Duration,
     /// No value: present or not.
     Boolean,
+}
+
+/// The sentence tail that names the accepted duration form.
+const DURATION_FORM: &str = "a duration such as 90s, 5m, 3h, 2d or 1h30m";
+
+/// Largest second count a Lua number holds exactly.
+const MAX_DURATION_SECS: u64 = 1 << 53;
+
+/// Reads a duration word as whole seconds, or `None` when it is not one.
+fn parse_duration(word: &str) -> Option<f64> {
+    let mut total: u64 = 0;
+    let mut rest = word;
+    if rest.is_empty() {
+        return None;
+    }
+    while !rest.is_empty() {
+        let digits = rest.find(|c: char| !c.is_ascii_digit())?;
+        if digits == 0 {
+            return None;
+        }
+        let count: u64 = rest[..digits].parse().ok()?;
+        let unit: u64 = match rest[digits..].chars().next()? {
+            's' => 1,
+            'm' => 60,
+            'h' => 3600,
+            'd' => 86400,
+            _ => return None,
+        };
+        total = total.checked_add(count.checked_mul(unit)?)?;
+        rest = &rest[digits + 1..];
+    }
+    (total <= MAX_DURATION_SECS).then_some(total as f64)
 }
 
 /// One flag of a spec, read and checked.
@@ -255,6 +289,26 @@ fn read_default(table: &Table, what: &str, kind: Kind, repeatable: bool) -> Resu
         Ok(value) => value,
         Err(error) => return fail(error.to_string()),
     };
+    if let (Value::String(text), Kind::Duration, false) = (&value, kind, repeatable) {
+        let seconds = text.to_str().ok().and_then(|text| parse_duration(&text));
+        return match seconds {
+            Some(seconds) => Ok(Some(Value::Number(seconds))),
+            None => fail(format!(
+                "The {what} field `default` must be {DURATION_FORM}."
+            )),
+        };
+    }
+    if let (Value::Table(list), Kind::Duration, true) = (&value, kind, repeatable) {
+        for item in list.sequence_values::<Value>() {
+            let valid = matches!(item, Ok(Value::String(ref text))
+                if text.to_str().is_ok_and(|text| parse_duration(&text).is_some()));
+            if !valid {
+                return fail(format!(
+                    "The {what} field `default` must hold only strings that are {DURATION_FORM}."
+                ));
+            }
+        }
+    }
     let fits = matches!(
         (&value, kind, repeatable),
         (Value::Table(_), _, true)
@@ -292,10 +346,11 @@ fn read_flag(table: &Table, index: usize) -> Result<FlagDef> {
     let kind = match string_field(table, "kind", &what)?.as_deref() {
         None | Some("string") => Kind::String,
         Some("number") => Kind::Number,
+        Some("duration") => Kind::Duration,
         Some("boolean") => Kind::Boolean,
         Some(other) => {
             return fail(format!(
-                "The {what} field `kind` must be string, number or boolean, not `{other}`."
+                "The {what} field `kind` must be string, number, duration or boolean, not `{other}`."
             ));
         }
     };
@@ -505,6 +560,14 @@ fn flag_value(
             _ => Err(format!("The flag `{shown}` needs a number, not {word}.")),
         });
     }
+    if flag.kind == Kind::Duration {
+        return Ok(match parse_duration(word) {
+            Some(seconds) => Ok(Value::Number(seconds)),
+            None => Err(format!(
+                "The flag `{shown}` needs {DURATION_FORM}, not {word}."
+            )),
+        });
+    }
     if let Some(choices) = &flag.choices
         && !choices.iter().any(|choice| choice == word)
     {
@@ -559,10 +622,16 @@ fn collect(
 }
 
 /// Copies a list default, so a command that edits its opts never edits the spec.
-fn copy_list(lua: &Lua, list: &Table) -> mlua::Result<Value> {
+fn copy_list(lua: &Lua, list: &Table, kind: Kind) -> mlua::Result<Value> {
     let copy = lua.create_table()?;
     for item in list.sequence_values::<Value>() {
-        copy.push(item?)?;
+        match (item?, kind) {
+            (Value::String(text), Kind::Duration) => {
+                let seconds = parse_duration(&text.to_str()?).unwrap_or_default();
+                copy.push(Value::Number(seconds))?;
+            }
+            (item, _) => copy.push(item)?,
+        }
     }
     Ok(Value::Table(copy))
 }
@@ -583,7 +652,7 @@ fn build_opts(
                 return Ok(Err(format!("The flag `--{}` is required.", flag.name)));
             }
             None => match (&flag.default, flag.kind, flag.repeatable) {
-                (Some(Value::Table(list)), _, true) => copy_list(lua, list)?,
+                (Some(Value::Table(list)), kind, true) => copy_list(lua, list, kind)?,
                 (Some(value), _, _) => value.clone(),
                 (None, Kind::Boolean, _) => Value::Boolean(false),
                 (None, _, true) => Value::Table(lua.create_table()?),
@@ -1232,5 +1301,110 @@ mod tests {
             out,
             Err("The flag `--wait` needs a number, not soon.".to_owned())
         );
+    }
+
+    #[test]
+    fn parse_should_hand_a_duration_over_as_whole_seconds() {
+        let source = "{ flags = { { name = 'wait', kind = 'duration' } } }";
+        for (word, seconds) in [
+            ("90s", 90),
+            ("5m", 300),
+            ("3h", 10800),
+            ("2d", 172_800),
+            ("1h30m", 5400),
+            ("1d1h1m1s", 90_061),
+        ] {
+            assert_eq!(
+                parsed(source, &format!("--wait {word}")),
+                Ok(format!("wait={seconds} |  | nil")),
+                "{word}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_should_refuse_a_duration_with_no_unit_or_an_unknown_one() {
+        let source = "{ flags = { { name = 'wait', kind = 'duration' } } }";
+        for word in [
+            "90",
+            "5w",
+            "h",
+            "1h30",
+            "1.5h",
+            "-5m",
+            "1h 30m",
+            "1m1m1",
+            "99999999999999999999s",
+            "9999999999999999999d",
+            "104249991375d",
+        ] {
+            let out = parsed_words(source, &["--wait".to_owned(), word.to_owned()]);
+            assert_eq!(
+                out,
+                Err(format!(
+                    "The flag `--wait` needs a duration such as 90s, 5m, 3h, 2d or 1h30m, \
+                     not {word}."
+                )),
+                "{word}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_should_turn_a_duration_default_into_seconds() {
+        let source = "{ flags = { { name = 'wait', kind = 'duration', default = '1h30m' } } }";
+        assert_eq!(parsed(source, ""), Ok("wait=5400 |  | nil".to_owned()));
+        assert_eq!(
+            parsed(source, "--wait 10s"),
+            Ok("wait=10 |  | nil".to_owned())
+        );
+    }
+
+    #[test]
+    fn parse_should_turn_a_repeatable_duration_default_into_seconds() {
+        let source = "{ flags = { { name = 'wait', kind = 'duration', repeatable = true, \
+                      default = { '1m', '1h30m' } } } }";
+        assert_eq!(parsed(source, ""), Ok("wait=60,5400 |  | nil".to_owned()));
+        assert_eq!(
+            parsed(source, "--wait 2m"),
+            Ok("wait=120 |  | nil".to_owned())
+        );
+        assert_eq!(
+            parsed(source, "--wait 1h --wait 30m"),
+            Ok("wait=3600,1800 |  | nil".to_owned())
+        );
+    }
+
+    #[test]
+    fn validate_should_refuse_a_repeatable_duration_default_with_a_bad_item() {
+        let lua = Lua::new();
+        let source = "{ flags = { { name = 'wait', kind = 'duration', repeatable = true, \
+                      default = { '1m', 'banana' } } } }";
+        let message = read(&spec(&lua, source)).expect_err("default");
+        assert_eq!(
+            message.to_string(),
+            "The flag `wait` field `default` must hold only strings that are a duration such as 90s, 5m, 3h, 2d or 1h30m."
+        );
+    }
+
+    #[test]
+    fn validate_should_refuse_a_duration_default_that_is_no_duration() {
+        let lua = Lua::new();
+        for (default, sentence) in [
+            (
+                "'90'",
+                "The flag `wait` field `default` must be a duration such as 90s, 5m, 3h, 2d or 1h30m.",
+            ),
+            (
+                "90",
+                "The flag `wait` field `default` does not match the flag's kind.",
+            ),
+        ] {
+            let source = format!(
+                "{{ flags = {{ {{ name = 'wait', kind = 'duration', default = {default} }} }} }}"
+            );
+            let message = read(&spec(&lua, &source)).expect_err("default");
+            assert_eq!(message.to_string(), sentence);
+        }
     }
 }

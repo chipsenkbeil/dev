@@ -252,11 +252,18 @@ The fields:
 - `fetch = { job, file }` and `patch = { job, file }`: fetch a ci file or run
   a patch job, as `dev help remote` describes.
 - `flags`: each has a `name`, an optional one-letter `short`, a `kind` of
-  `string`, `number` or `boolean`, `default`, `choices` (strings only),
-  `repeatable`, `required`, `hidden`, `help` and `complete`. A `string` or
-  `number` flag without `repeatable` that appears twice is a usage error, exit
-  2 with a sentence naming the flag and then the usage line. A `boolean` flag
-  given twice is accepted.
+  `string`, `number`, `duration` or `boolean`, `default`, `choices` (strings
+  only), `repeatable`, `required`, `hidden`, `help` and `complete`. A flag
+  that is not `boolean` and not `repeatable` and appears twice is a usage
+  error, exit 2 with a sentence naming the flag and then the usage line. A
+  `boolean` flag given twice is accepted.
+- A `duration` flag takes one or more parts of a whole number and a unit,
+  `s`, `m`, `h` or `d`, such as `90s`, `5m`, `3h` or `1h30m`, and the command
+  gets the total as whole seconds in a number: `1h30m` arrives as `5400`. A
+  plain number has no unit, so `90` is refused, as is an unknown unit, with a
+  usage error that names the flag and the accepted form. Write a `default`
+  as a duration string, `default = "30m"`, and the command gets `1800`. A
+  `repeatable` default is a list of such strings.
 - `args`: each has a `name`, `required`, `list` (the last one only), `rest`,
   `help` and `complete`. `rest` needs `list`: from its first word on, the arg
   takes every word verbatim, so a word that starts with `-` stays text.
@@ -307,7 +314,7 @@ end the block, and shellcheck lines are skipped.
 - `# group: TEXT`
 - `# see_also: NAME [NAME...]`
 - `# hidden`
-- `# flag: NAME [short=S] [kind=string|number|boolean] [choices=a,b]
+- `# flag: NAME [short=S] [kind=string|number|duration|boolean] [choices=a,b]
   [repeatable] [required] [hidden] [default=V] -- HELP` declares one flag, on
   one line. `kind` defaults to `string`.
 - `# arg: NAME [required] [list] -- HELP` declares one argument. A `.sh`

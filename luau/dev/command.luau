@@ -48,7 +48,7 @@ export type Flag = {
     ---the one letter after `-`
     short: string?,
     ---what the flag takes, `string` when nil
-    kind: ("string" | "number" | "boolean")?,
+    kind: ("string" | "number" | "duration" | "boolean")?,
     ---the line `dev help` shows
     help: string?,
     ---the value when the flag is absent
