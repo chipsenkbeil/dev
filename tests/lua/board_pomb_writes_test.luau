@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local pomb = require("@dev/board/pomb")
 local support = require("./support")
 local board_support = require("./board_support")
 local board_sandbox_support = require("./board_sandbox_support")
@@ -14,6 +15,7 @@ local WORKING_EXPORT = board_sandbox_support.WORKING_EXPORT
 local requests = board_sandbox_support.requests
 local block_with = board_sandbox_support.block_with
 local sandbox = board_sandbox_support.sandbox
+local override = board_sandbox_support.override
 local dev = board_sandbox_support.dev
 
 ---Pick the first request of a log that starts with `start`, with the header lines below it.
@@ -386,4 +388,81 @@ testing.test("ask posts a structured question", function()
     testing.ok(calls:find('"column_id":"col-icebox"', 1, true), calls)
     testing.ok(calls:find('"recommended":2', 1, true), calls)
     testing.ok(calls:find('"why":"Only he can choose"', 1, true), calls)
+end)
+
+testing.test("time --day reads the board's log pages and counts only the UTC day", function()
+    -- Answer two log pages with entries of the day, of its neighbours, and odd ones
+    local root, home = sandbox()
+    local reviewer = pomb.STANDARD_ROLE_KEYS[3]
+    local lead = pomb.STANDARD_ROLE_KEYS[6]
+    local base = "/api/timer/log?board_id=board-1&from=2026-11-23&to=2026-11-25&limit=200&offset="
+    override(root, {
+        {
+            method = "GET",
+            path = base .. "0",
+            body = '{"has_more":true,"total":8,"entries":['
+                .. '{"started_at":"2026-11-23T23:59:59Z","minutes":1,"role":"'
+                .. reviewer
+                .. '"},'
+                .. '{"started_at":"2026-11-24T00:00:00Z","minutes":1,"role":"'
+                .. reviewer
+                .. '"},'
+                .. '{"started_at":"2026-11-24T23:30:00-05:00","minutes":2,"role":"'
+                .. lead
+                .. '"},'
+                .. '{"started_at":"2026-11-23T20:00:00-05:00","minutes":3,"role":"'
+                .. lead
+                .. '"}]}',
+        },
+        {
+            method = "GET",
+            path = base .. "200",
+            body = '{"has_more":false,"total":8,"entries":['
+                .. '{"started_at":"2026-11-24T23:59:59Z","minutes":12,"role":null},'
+                .. '{"minutes":5,"role":"'
+                .. reviewer
+                .. '"},'
+                .. '{"started_at":"2026-11-24T10:00:00.123+00:00","minutes":4,"role":7},'
+                .. '{"started_at":"2026-11-25T00:00:00Z","minutes":3,"role":"'
+                .. lead
+                .. '"}]}',
+        },
+    })
+
+    -- Count the day, which an offset entry joins and leaves by its UTC date
+    local out, code = dev(root, home, { "board", "time", "--day", "2026-11-24" })
+    testing.eq(code, 0, out)
+    testing.eq(
+        out,
+        table.concat({
+            "2026-11-24: 4 entries",
+            "by length:",
+            "  1 minute or less: 1",
+            "  2 to 9 minutes: 2",
+            "  10 minutes or more: 1",
+            "by role:",
+            "  none: 2",
+            "  " .. lead .. ": 1",
+            "  " .. reviewer .. ": 1",
+            "",
+        }, "\n")
+    )
+end)
+
+testing.test("time --day exits 1 with Pomb's refusal when a log page fails", function()
+    -- Fail the first log page
+    local root, home = sandbox()
+    override(root, {
+        {
+            method = "GET",
+            path = "/api/timer/log?*",
+            status = 500,
+            body = '{"message":"log is down"}',
+        },
+    })
+
+    -- Run the count and read the refusal
+    local out, code = dev(root, home, { "board", "time", "--day", "2026-11-24" })
+    testing.eq(code, 1, out)
+    testing.ok(out:find("log is down", 1, true), out)
 end)

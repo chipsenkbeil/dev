@@ -2838,11 +2838,90 @@ function commands.size(backend, _, args)
     return { output = "sized " .. card.id:sub(1, board.MIN_PREFIX) .. " " .. args.size:lower() }
 end
 
+---Tell whether a word is a real calendar date written `YYYY-MM-DD`.
+---@param word string the word to test
+---@return boolean valid whether the word names a date that exists
+local function calendar_date(word)
+    local year, month, day = word:match("^(%d%d%d%d)-(%d%d)-(%d%d)$")
+    if not year then
+        return false
+    end
+    local at =
+        os.time({ year = tonumber(year), month = tonumber(month), day = tonumber(day), hour = 12 })
+    return at ~= nil and os.date("%Y-%m-%d", at) == word
+end
+
+---The length buckets of `time --day`, each holding the entries under its `below_minutes`.
+local LENGTH_BUCKETS = {
+    { label = "1 minute or less", below_minutes = 2 },
+    { label = "2 to 9 minutes", below_minutes = 10 },
+    { label = "10 minutes or more", below_minutes = math.huge },
+}
+
+---Print one UTC day's time entries as a total and counts by length and by role.
+---@param backend the board
+---@param day the UTC day, written `YYYY-MM-DD`
+local function time_report(backend: board.Backend, day: string): Result
+    -- Fetch the day's entries
+    local entries, message = backend:time_entries(day)
+    if not entries then
+        return failure(message)
+    end
+
+    -- Count each entry into its length bucket and its role
+    local lengths = {}
+    local roles = {}
+    for _, entry in ipairs(entries) do
+        for index, bucket in ipairs(LENGTH_BUCKETS) do
+            if entry.minutes < bucket.below_minutes then
+                lengths[index] = (lengths[index] or 0) + 1
+                break
+            end
+        end
+        local role = entry.role or "none"
+        roles[role] = (roles[role] or 0) + 1
+    end
+
+    -- Print the total and the length counts
+    local lines = { `{day}: {#entries} entries`, "by length:" }
+    for index, bucket in ipairs(LENGTH_BUCKETS) do
+        lines[#lines + 1] = `  {bucket.label}: {lengths[index] or 0}`
+    end
+
+    -- Order the roles by count, then name
+    local names = {}
+    for role in pairs(roles) do
+        names[#names + 1] = role
+    end
+    table.sort(names, function(left, right)
+        if roles[left] ~= roles[right] then
+            return roles[left] > roles[right]
+        end
+        return left < right
+    end)
+
+    -- Print the role counts
+    lines[#lines + 1] = "by role:"
+    for _, role in ipairs(names) do
+        lines[#lines + 1] = `  {role}: {roles[role]}`
+    end
+    return { output = table.concat(lines, "\n") }
+end
+
 function commands.time(backend, opts, args)
     local clock = require("@dev/board/clock")
     local positional = {}
     for _, word in ipairs({ args.first, args.second }) do
         positional[#positional + 1] = word
+    end
+    if opts.day then
+        if #positional > 0 or opts.as or opts.note then
+            return usage("The --day flag takes no card, minutes, " .. AS_FLAG .. " or --note.")
+        end
+        if not calendar_date(opts.day) then
+            return usage("The day is written YYYY-MM-DD and must exist.")
+        end
+        return time_report(backend, opts.day)
     end
     if clock.WORDS[positional[1]] then
         return clock.run(backend, positional, opts.as, opts.note, function(word)
@@ -4844,19 +4923,6 @@ function commands.responsible(backend, opts, args)
         return { output = "set " .. short .. " responsible " .. name }
     end
     return { output = "cleared " .. short .. " responsible" }
-end
-
----Tell whether a word is a real calendar date written `YYYY-MM-DD`.
----@param word string the word to test
----@return boolean valid whether the word names a date that exists
-local function calendar_date(word)
-    local year, month, day = word:match("^(%d%d%d%d)-(%d%d)-(%d%d)$")
-    if not year then
-        return false
-    end
-    local at =
-        os.time({ year = tonumber(year), month = tonumber(month), day = tonumber(day), hour = 12 })
-    return at ~= nil and os.date("%Y-%m-%d", at) == word
 end
 
 function commands.due(backend, opts, args)

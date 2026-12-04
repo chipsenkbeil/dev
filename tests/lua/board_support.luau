@@ -207,6 +207,14 @@ local function fake(cards, times, finished): any
         local refusal = backend.time_refusal or backend.refusal
         return refusal == nil, refusal
     end
+    function backend:time_entries(day)
+        calls[#calls + 1] = { "time_entries", day }
+        local refusal = backend.time_refusal or backend.refusal
+        if refusal then
+            return nil, refusal
+        end
+        return backend.time_rows or {}
+    end
     function backend:ask(id, question, fence)
         calls[#calls + 1] = { "ask", id, question, fence }
         return backend.refusal == nil, backend.refusal

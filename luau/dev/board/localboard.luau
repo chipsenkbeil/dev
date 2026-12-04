@@ -916,6 +916,10 @@ function Backend:log_time()
     return nil, "A local board holds no time entries. Log time on a Pomb board."
 end
 
+function Backend:time_entries()
+    return nil, "A local board holds no time entries. Read them on a Pomb board."
+end
+
 function Backend:answer(id, answer, quote, fence, question)
     if question then
         return nil, "A local board holds no structured questions to pick from."

@@ -1246,6 +1246,17 @@ testing.test("local time refuses with a message and writes nothing", function()
     testing.eq(#document(file_of(home)).cards[1].comments, 0)
 end)
 
+testing.test("local time --day refuses with the documented message", function()
+    -- Count a day on a local board
+    local root, home = local_board()
+    local out, code = dev(root, home, { "board", "time", "--day", "2026-11-24" })
+    testing.eq(code, 1, out)
+    testing.ok(
+        out:find("A local board holds no time entries. Read them on a Pomb board.", 1, true),
+        out
+    )
+end)
+
 testing.test("local escalate swaps the label in one write", function()
     -- Add a card
     local root, home = local_board()

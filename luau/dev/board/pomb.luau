@@ -61,6 +61,9 @@ local TEMPLATE = "agent project"
 local UTC_STAMP = "!%Y-%m-%dT%H:%M:%S"
 local STAMP_CHARS = 19
 local PAGE_LIMIT = 500
+local TIME_PAGE = 200
+local SECONDS_PER_DAY = 86400
+local MINUTES_PER_DAY = 1440
 local SUMMARY_LIMIT = 1000
 local FORBIDDEN = 403
 local NO_SEAT = "the task has no such seat"
@@ -1554,6 +1557,75 @@ function Backend:log_time(id, minutes, role, note)
         return nil, message
     end
     return true
+end
+
+---Name the date `days` away from a calendar date, counted from noon to survive a change of clocks.
+---@param year the year
+---@param month the month
+---@param date the day of the month
+---@param days how many days to move, negative for earlier
+local function shifted_date(year: number, month: number, date: number, days: number): string
+    local noon = os.time({ year = year, month = month, day = date, hour = 12 })
+    return os.date("%Y-%m-%d", noon + days * SECONDS_PER_DAY) :: string
+end
+
+---Name the UTC date of an RFC 3339 stamp, whatever offset it was written with.
+---@param stamp the entry's start
+---@return the date `YYYY-MM-DD`, or nil when the stamp is not RFC 3339
+local function utc_date(stamp: string): string?
+    local year, month, date, hour, minute, tail =
+        stamp:match("^(%d%d%d%d)-(%d%d)-(%d%d)[Tt](%d%d):(%d%d)[%d:%.]*(.*)$")
+    if not year then
+        return nil
+    end
+    local shift = 0
+    if tail ~= "" and tail ~= "Z" and tail ~= "z" then
+        local sign, offset_hour, offset_minute = tail:match("^([+-])(%d%d):(%d%d)$")
+        if not sign then
+            return nil
+        end
+        local offset = tonumber(offset_hour) * 60 + tonumber(offset_minute)
+        local utc = tonumber(hour) * 60 + tonumber(minute) - (sign == "+" and offset or -offset)
+        shift = math.floor(utc / MINUTES_PER_DAY)
+    end
+    return shifted_date(tonumber(year), tonumber(month), tonumber(date), shift)
+end
+
+function Backend:time_entries(day)
+    -- Resolve the board
+    local id, message = self:__board_id()
+    if not id then
+        return nil, message
+    end
+
+    -- Widen the window by a day each side so the server's local dates never cut the UTC day
+    local year, month, date = day:match("^(%d%d%d%d)-(%d%d)-(%d%d)$")
+    local from = shifted_date(tonumber(year), tonumber(month), tonumber(date), -1)
+    local to = shifted_date(tonumber(year), tonumber(month), tonumber(date), 1)
+
+    -- Read the log page by page and keep the entries that started on the UTC day
+    local found = {}
+    local offset = 0
+    repeat
+        local page
+        page, message = self:__request(
+            "GET",
+            `/api/timer/log?board_id={id}&from={from}&to={to}&limit={TIME_PAGE}&offset={offset}`
+        )
+        if not page then
+            return nil, message
+        end
+        for _, entry in ipairs(page.entries or {}) do
+            if type(entry.started_at) == "string" and utc_date(entry.started_at) == day then
+                found[#found + 1] = {
+                    minutes = entry.minutes,
+                    role = type(entry.role) == "string" and entry.role or nil,
+                }
+            end
+        end
+        offset = offset + TIME_PAGE
+    until not page.has_more
+    return found
 end
 
 function Backend:seat_verdict(id, seat, name, verdict, revision)

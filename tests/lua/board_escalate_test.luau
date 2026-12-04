@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local role_clock = require("@dev/board/clock")
 local box = require("@dev/cmd/box")
+local pomb = require("@dev/board/pomb")
 local cmd_board = require("@dev/cmd/board")
 local dev_os = require("@dev/os")
 local support = require("./support")
@@ -17,6 +18,8 @@ local outcomes = board_support.outcomes
 local as_agent = board_support.as_agent
 local blocked_cards = board_support.blocked_cards
 local NOW = board_support.NOW
+local IMPLEMENTER = pomb.STANDARD_ROLE_KEYS[2]
+local REVIEWER = pomb.STANDARD_ROLE_KEYS[3]
 local aged = board_support.aged
 
 testing.test("next --column blocked asks the backend for a needs:lead card", function()
@@ -198,6 +201,75 @@ testing.test("time refuses bad minutes and a missing role with a usage error", f
         testing.eq(cmd_board.run("time", words, backend).code, 2, table.concat(words, " "))
     end
     testing.eq(#backend.calls, 0)
+end)
+
+testing.test("time --day prints the total, the counts by length and the counts by role", function()
+    -- Hold entries across the three lengths, two roles and one with no role
+    local backend = fake(sample())
+    backend.time_rows = {
+        { minutes = 1, role = REVIEWER },
+        { minutes = 1, role = IMPLEMENTER },
+        { minutes = 1, role = REVIEWER },
+        { minutes = 2, role = IMPLEMENTER },
+        { minutes = 9, role = REVIEWER },
+        { minutes = 10, role = IMPLEMENTER },
+        { minutes = 90 },
+    }
+
+    -- Count the day
+    local result = cmd_board.run("time", { "--day", "2026-11-24" }, backend)
+    testing.eq(backend.calls, { { "time_entries", "2026-11-24" } })
+    testing.eq(
+        result.output,
+        table.concat({
+            "2026-11-24: 7 entries",
+            "by length:",
+            "  1 minute or less: 3",
+            "  2 to 9 minutes: 2",
+            "  10 minutes or more: 2",
+            "by role:",
+            "  " .. IMPLEMENTER .. ": 3",
+            "  " .. REVIEWER .. ": 3",
+            "  none: 1",
+        }, "\n")
+    )
+end)
+
+testing.test("time --day prints zero counts for a day with no entries", function()
+    -- Count a day on a board that holds no entries
+    local result = cmd_board.run("time", { "--day", "2026-11-24" }, fake(sample()))
+    testing.eq(
+        result.output,
+        table.concat({
+            "2026-11-24: 0 entries",
+            "by length:",
+            "  1 minute or less: 0",
+            "  2 to 9 minutes: 0",
+            "  10 minutes or more: 0",
+            "by role:",
+        }, "\n")
+    )
+end)
+
+testing.test("time --day refuses a bad day or a card and prints the board's refusal", function()
+    -- Refuse a day that does not exist, a malformed one and words that belong to a log
+    local backend = fake(sample())
+    for _, words in ipairs({
+        { "--day", "2026-02-30" },
+        { "--day", "yesterday" },
+        { "--day", "2026-11-24", "11111111-a" },
+        { "--day", "2026-11-24", "--as", "planner" },
+        { "--day", "2026-11-24", "--note", "x" },
+    }) do
+        testing.eq(cmd_board.run("time", words, backend).code, 2, table.concat(words, " "))
+    end
+    testing.eq(#backend.calls, 0)
+
+    -- Print the refusal of a board that cannot list entries
+    backend.refusal = "Pomb said no"
+    local result = cmd_board.run("time", { "--day", "2026-11-24" }, backend)
+    testing.eq(result.code, 1)
+    testing.ok(result.message:find("Pomb said no", 1, true), result.message)
 end)
 
 testing.test("time start refuses a needs:human card and a second clock on one card", function()

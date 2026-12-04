@@ -4505,6 +4505,30 @@ The write:
 - A local board refuses with `A local board holds no time entries. Log time on
   a Pomb board.` (exit 1).
 
+`dev board time --day YYYY-MM-DD` counts the entries the board's account
+logged on one UTC day, to show how close the account is to Pomb's daily entry
+cap. It reads `GET /api/timer/log` filtered to the board and prints no entry
+contents:
+
+```
+2026-11-24: 412 entries
+by length:
+  1 minute or less: 300
+  2 to 9 minutes: 80
+  10 minutes or more: 32
+by role:
+  implementer: 200
+  reviewer: 150
+  none: 62
+```
+
+- The day must be a real date, and a card, minutes, `--as` or `--note` beside
+  it is exit 2.
+- The roles are listed by count, largest first, and an entry logged with no
+  role counts under `none`.
+- A local board refuses with `A local board holds no time entries. Read them
+  on a Pomb board.` (exit 1).
+
 `dev board time start CARD --as ROLE` starts a clock on this machine and
 prints `started the <role> clock on <id prefix>`. dev keeps the card, the role
 and the start time in a `<card>.clock` file beside the claim state. Models

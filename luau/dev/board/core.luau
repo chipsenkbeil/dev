@@ -239,6 +239,11 @@ export type Backend = {
         role: string,
         note: string?
     ) -> (boolean?, string?),
+    ---the minutes and role of each time entry that started on a UTC day, or nil and why not
+    time_entries: (
+        self: Backend,
+        day: string
+    ) -> ({ { minutes: number, role: string? } }?, string?),
     ---the seat named SEAT taken by NAME and answered with `approved` or `changes_needed` at the
     ---revision, or nil, Pomb's refusal and `no_seat` when the card has no such seat and the token
     ---cannot add it, nil on a board with no seats
