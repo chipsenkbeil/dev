@@ -247,8 +247,11 @@ dev writes the declarations once per dev version, to
 unset), and builds each project's folder as real folders holding a hard link
 per file into that copy. luau-analyze reads a folder of hard links but
 rejects a symlinked folder or a symlink per file, so dev never links with a
-symlink. A file is replaced by removing it and linking again, so the shared
-copy is never edited through a project. Where a link cannot be made (another
+symlink. dev writes the shared files read-only, so a write through a
+project's link fails and the shared copy stays as dev wrote it. A file is
+replaced by removing it and linking again. A shared copy whose file differs
+from dev's declarations is written again the next time a stale project
+refreshes, even under a current stamp. Where a link cannot be made (another
 filesystem, or a system with no hard links), the project gets its own copy as
 before, and the exit code is the same. dev keeps the copy of the running
 version and the one before it and removes the rest. A project's links keep

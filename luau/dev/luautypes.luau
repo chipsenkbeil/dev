@@ -551,14 +551,41 @@ function M.shared_root(): string
     return `{xdg.data_home()}/dev/types`
 end
 
----Write the shared copy for the running dev unless its stamp says it is whole.
+---Tell whether a shared copy holds every file as dev declares it.
+local function whole(dir: string): boolean
+    if fs.read(`{dir}/{STAMP}`) ~= `{runtime.version}\n` then
+        return false
+    end
+    for path, text in pairs(M.files()) do
+        if fs.read(`{dir}/{path}`) ~= text then
+            return false
+        end
+    end
+    return true
+end
+
+---Write the shared copy for the running dev unless it is whole, and make its files read-only.
+---
+---A project's hard link shares the file, so a read-only file turns a write through the link into
+---an error and keeps the shared copy as dev wrote it. A copy whose stamp is current but whose
+---file was edited is written again.
 ---@return the shared copy's folder, nil when it cannot be written
 local function shared_copy(): string?
     local dir = `{M.shared_root()}/{runtime.version}`
-    if fs.read(`{dir}/{STAMP}`) == `{runtime.version}\n` then
+    if whole(dir) then
         return dir
     end
-    return M.write(dir) and dir or nil
+    if not M.write(dir) then
+        return nil
+    end
+
+    local READ_ONLY_MODE = 292
+    local files = {}
+    listed(dir, "", files)
+    for _, path in ipairs(files) do
+        fs.chmod(`{dir}/{path}`, READ_ONLY_MODE)
+    end
+    return dir
 end
 
 ---Make a project's declarations folder from hard links to the files of a shared copy.

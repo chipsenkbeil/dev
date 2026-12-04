@@ -260,6 +260,21 @@ testing.test("the declarations write a missing folder, then change nothing", fun
     fs.remove(root, { recursive = true })
 end)
 
+---The mode of a shared copy's file, 0444, and of one made writable, 0644
+local READ_ONLY = 292
+local WRITABLE = 420
+
+---Read the permission bits of a path.
+local function permissions(path: string): number
+    return bit32.band(assert(fs.stat(path)).mode, 511)
+end
+
+---Replace a file by removing it and writing it again, as an older dev's own folder would hold it.
+local function replace(path: string, text: string)
+    assert(fs.remove(path))
+    assert(fs.write(path, text))
+end
+
 ---Run a test with `XDG_DATA_HOME` in a temporary folder, so no shared copy lands in the real one.
 local function refresh_test(name: string, body: (data: string) -> ())
     testing.test(name, function()
@@ -279,7 +294,7 @@ refresh_test("refresh writes a missing folder for a project that sets the dev al
     fs.remove(root, { recursive = true })
 end)
 
-testing.test(
+refresh_test(
     "refresh rewrites a folder an older dev wrote and leaves a current one alone",
     function()
         -- Make a project whose alias points at the folder
@@ -290,19 +305,19 @@ testing.test(
         -- Write the folder for a project that sets the alias
         testing.eq(luautypes.refresh(root), nil)
 
-        -- A file changed under a current stamp is left as it is
-        assert(fs.write(`{dest}/os.luau`, "return {}\n"))
+        -- A file replaced under a current stamp is left as it is
+        replace(`{dest}/os.luau`, "return {}\n")
         testing.eq(luautypes.refresh(root), nil)
         testing.eq(fs.read(`{dest}/os.luau`), "return {}\n")
 
         -- An older stamp brings the whole folder back
-        assert(fs.write(`{dest}/{luautypes.STAMP}`, "0.0.0\n"))
+        replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
         testing.eq(luautypes.refresh(root), nil)
         testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
         testing.eq(fs.read(`{dest}/{luautypes.STAMP}`), `{runtime.version}\n`)
 
         -- A folder with no stamp is written again
-        assert(fs.write(`{dest}/os.luau`, "return {}\n"))
+        replace(`{dest}/os.luau`, "return {}\n")
         assert(fs.remove(`{dest}/{luautypes.STAMP}`))
         testing.eq(luautypes.refresh(root), nil)
         testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
@@ -376,16 +391,62 @@ refresh_test("refresh builds real folders of hard links into one shared copy", f
         testing.eq(fs.read(`{dest}/{path}`), fs.read(`{shared}/{path}`), path)
     end
 
-    -- A write to a shared file shows in the project, so the files are one
-    assert(fs.write(`{shared}/os.luau`, "return {}\n"))
-    testing.eq(fs.read(`{dest}/os.luau`), "return {}\n")
+    -- The shared files are read-only, so a write through the project's link fails
+    testing.eq(permissions(`{shared}/os.luau`), READ_ONLY)
+    testing.eq((fs.write(`{dest}/os.luau`, "return {}\n")), nil)
+    testing.eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+
+    -- The project's file and the shared file are one, so a mode change shows in both
+    assert(fs.chmod(`{dest}/os.luau`, WRITABLE))
+    testing.eq(permissions(`{shared}/os.luau`), WRITABLE)
+    assert(fs.chmod(`{dest}/os.luau`, READ_ONLY))
 
     -- A project refresh under an older stamp replaces the file, never writing through the link
-    assert(fs.remove(`{dest}/{luautypes.STAMP}`))
-    assert(fs.write(`{shared}/{luautypes.STAMP}`, "0.0.0\n"))
+    replace(`{dest}/os.luau`, "return {}\n")
+    replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
     testing.eq(luautypes.refresh(root), nil)
     testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
     testing.eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+    fs.remove(root, { recursive = true })
+end)
+
+refresh_test("refresh writes an edited shared copy again under a current stamp", function(data)
+    -- Link a project's folder to the shared copy
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+    testing.eq(luautypes.refresh(root), nil)
+    local shared = `{data}/dev/types/{runtime.version}`
+    local dest = `{root}/.dev/types`
+
+    -- Edit a shared file the way a tool that saved through a link would, the stamp left current
+    replace(`{shared}/os.luau`, "return {}\n")
+    replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
+
+    -- The next refresh of the stale project heals the shared copy and the project
+    testing.eq(luautypes.refresh(root), nil)
+    testing.eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    testing.eq(permissions(`{shared}/os.luau`), READ_ONLY)
+    fs.remove(root, { recursive = true })
+end)
+
+refresh_test("refresh writes a missing shared file again under a current stamp", function(data)
+    -- Link a project's folder to the shared copy
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+    testing.eq(luautypes.refresh(root), nil)
+    local shared = `{data}/dev/types/{runtime.version}`
+    local dest = `{root}/.dev/types`
+
+    -- Lose a shared file, the stamp left current
+    assert(fs.remove(`{shared}/os.luau`))
+    replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
+
+    -- The next refresh of the stale project writes it again
+    testing.eq(luautypes.refresh(root), nil)
+    testing.eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
     fs.remove(root, { recursive = true })
 end)
 
@@ -396,6 +457,7 @@ refresh_test("write replaces a hard-linked file without writing through the link
     testing.eq(luautypes.refresh(root), nil)
     local shared = `{data}/dev/types/{runtime.version}`
     local dest = `{root}/.dev/types`
+    assert(fs.chmod(`{shared}/os.luau`, WRITABLE))
     assert(fs.write(`{shared}/os.luau`, "return {}\n"))
 
     -- A write to the project folder puts the declaration back in the project only
