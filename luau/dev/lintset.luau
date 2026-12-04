@@ -90,6 +90,8 @@ local CHECK_SPACING = "comment spacing"
 local CHECK_RUNS = "comment runs"
 local CHECK_WIDTH = "comment width"
 local CHECK_STANZAS = "stanza headers"
+local CHECK_CONCAT = "concat fixtures"
+local CONCAT_OPEN = "table.concat({"
 local Kind = {
     NONE = "none",
     BLANK = "blank",
@@ -927,6 +929,69 @@ function M.analyze_findings(text: string, root: string, generated: string?): { s
     return found
 end
 
+local function ends_in_newline(body: string): boolean
+    local slashes = body:match("(\\*)n$")
+    return slashes ~= nil and #slashes % 2 == 1
+end
+
+---Find the string entries of a `table.concat` fixture that end in a newline.
+---
+---Only an entry that is a whole string literal counts, so a piece joined with `..` into a longer
+---entry passes, and so does a string that is the argument of a call.
+---@param text contents of a Luau file
+---@return line numbers of the findings
+function M.newline_entries(text: string): { number }
+    local found: { number } = {}
+    local from = 1
+    while true do
+        local open = text:find(CONCAT_OPEN, from, true)
+        if not open then
+            break
+        end
+        local pos = open + #CONCAT_OPEN
+        local depth = 1
+        local calls = 0
+        while depth > 0 and pos <= #text do
+            local char = text:sub(pos, pos)
+            if char == '"' or char == "'" then
+                local close = pos + 1
+                while close <= #text and text:sub(close, close) ~= char do
+                    if text:sub(close, close) == "\\" then
+                        close += 1
+                    end
+                    close += 1
+                end
+                local after = text:match("^%s*(.)", close + 1)
+                if
+                    depth == 1
+                    and calls == 0
+                    and (after == "," or after == "}")
+                    and ends_in_newline(text:sub(pos + 1, close - 1))
+                then
+                    local _, breaks = text:sub(1, pos):gsub("\n", "")
+                    found[#found + 1] = breaks + 1
+                end
+                pos = close + 1
+            elseif char == "-" and text:sub(pos + 1, pos + 1) == "-" then
+                pos = text:find("\n", pos, true) or #text + 1
+            else
+                if char == "{" then
+                    depth += 1
+                elseif char == "}" then
+                    depth -= 1
+                elseif char == "(" then
+                    calls += 1
+                elseif char == ")" then
+                    calls -= 1
+                end
+                pos += 1
+            end
+        end
+        from = open + #CONCAT_OPEN
+    end
+    return found
+end
+
 ---Read the folder the project's `.luaurc` gives the `dev` alias, or nil when it sets none.
 ---@param root the project root
 ---@return the alias value relative to the root, or nil
@@ -1099,6 +1164,9 @@ function LintImpl.comment_width(self: Lint, file: string)
 end
 
 ---Fail on each stanza with no `--` comment first, in a function of three or more stanzas.
+---
+---A `_test.luau` file anywhere, `.dev/tests` included, also fails on a `table.concat` fixture
+---entry that ends in a newline.
 ---@param file the path relative to the root
 function LintImpl.stanza_headers(self: Lint, file: string)
     local text = read_or_fail(self, CHECK_STANZAS, file)
@@ -1107,6 +1175,14 @@ function LintImpl.stanza_headers(self: Lint, file: string)
     end
     for _, number in ipairs(M.unheaded(text)) do
         self:fail(CHECK_STANZAS, `{file}:{number}: stanza with no intent comment above it, add one`)
+    end
+    if file:find("_test%.luau$") then
+        for _, number in ipairs(M.newline_entries(text)) do
+            self:fail(
+                CHECK_CONCAT,
+                `{file}:{number}: a table.concat fixture entry ends in a newline, drop it and pass "\\n" as the joiner`
+            )
+        end
     end
 end
 

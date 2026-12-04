@@ -754,6 +754,55 @@ testing.test("stanza headers flags the unheaded stanza of a three-stanza functio
     fs.remove(root, { recursive = true })
 end)
 
+testing.test(
+    "newline_entries flags a whole-literal entry and leaves joined or called ones",
+    function()
+        local fixture = table.concat({
+            "return table.concat({",
+            '    "a\\n",',
+            '    "b\\\\n",',
+            "    'c\\n',",
+            '    "d\\n" .. "e",',
+            '    f("g\\n", "h"),',
+            '    -- "i\\n", it\'s {',
+            '    "j\\n"',
+            '}, "\\n")',
+            "",
+        }, "\n")
+        testing.eq(lintset.newline_entries(fixture), { 2, 4, 8 })
+        testing.eq(lintset.newline_entries('x = table.concat({ "d", "e\\n" }, "\\n")'), { 1 })
+        testing.eq(lintset.newline_entries('x = table.concat({ "d", "e", "" }, "\\n")'), {})
+    end
+)
+
+testing.test("stanza headers fails a newline entry in a _test.luau file only", function()
+    local root = support.tempdir()
+    local fixture = 'return table.concat({\n    "a\\n",\n}, "\\n")\n'
+    assert(fs.mkdir(root .. "/tests", { parents = true }))
+    assert(fs.mkdir(root .. "/.dev/tests", { parents = true }))
+    assert(fs.write(root .. "/tests/x_test.luau", fixture))
+    assert(fs.write(root .. "/tests/x.luau", fixture))
+    assert(fs.write(root .. "/.dev/tests/z_test.luau", fixture))
+    local lint = lint_for(root)
+    local original = dev_command.note
+    local notes = {}
+    dev_command.note = function(text)
+        notes[#notes + 1] = text
+    end
+    for _, file in ipairs({ "tests/x_test.luau", "tests/x.luau", ".dev/tests/z_test.luau" }) do
+        local ok, err = pcall(lint.stanza_headers, lint, file)
+        assert(ok, err)
+    end
+    dev_command.note = original
+
+    -- Expect a finding from each _test.luau file and none from the plain file
+    local tail =
+        ' a table.concat fixture entry ends in a newline, drop it and pass "\\n" as the joiner'
+    testing.eq(lint.failed, { "concat fixtures" })
+    testing.eq(notes, { "tests/x_test.luau:2:" .. tail, ".dev/tests/z_test.luau:2:" .. tail })
+    fs.remove(root, { recursive = true })
+end)
+
 testing.test("stanza headers passes a three-stanza function with every stanza headed", function()
     local headed = table.concat({
         "local function f()",

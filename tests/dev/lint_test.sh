@@ -110,26 +110,6 @@ assert_eq "a [[ ]] assertion ending in || false passes" "$rc" "0" "$out"
 assert_not_contains "a [[ ]] inside a command string passes" "$out" "tests/bare.bats"
 rm "$TMP/tests/bare.bats"
 
-mkdir -p "$TMP/tests/lua"
-printf 'return table.concat({\n    "a\\n",\n    "b",\n}, "\\n")\n' >"$TMP/tests/lua/concat_test.luau"
-out="$(lint)"
-rc=$?
-assert_eq "a table.concat entry ending in a newline exits non-zero" "$((rc != 0))" "1"
-assert_contains "a table.concat entry ending in a newline names file and line" "$out" 'tests/lua/concat_test.luau:2: a table.concat fixture entry ends in a newline, drop it and pass "\n" as the joiner'
-printf 'return table.concat({\n    "a",\n    '"'b\\\\n'"',\n    "c\\n",\n}, "\\n") .. table.concat({ "d", "e\\n" }, "\\n")\n' >"$TMP/tests/lua/concat_test.luau"
-out="$(lint)"
-assert_contains "a single-quoted entry is flagged" "$out" "tests/lua/concat_test.luau:3:"
-assert_contains "the last entry of a one-line table is flagged" "$out" "tests/lua/concat_test.luau:5:"
-assert_contains "an entry after a single-quoted one is flagged" "$out" "tests/lua/concat_test.luau:4:"
-printf 'local function f(a, b)\n    return a\nend\n\nreturn table.concat({\n    "a",\n    "b\\n" .. "c",\n    "d\\\\n",\n    f("e\\n", "g"),\n    -- "i\\n", it'"'"'s {\n    "",\n}, "\\n")\n' >"$TMP/tests/lua/concat_test.luau"
-out="$(lint)"
-rc=$?
-assert_eq "bare entries and a trailing empty entry pass" "$rc" "0" "$out"
-printf 'return table.concat({\n    "a\\n",\n}, "\\n")\n' >"$TMP/tests/lua/concat.luau"
-out="$(lint)"
-assert_not_contains "a newline entry outside a test file is left alone" "$out" "concat.luau:"
-rm -r "$TMP/tests/lua"
-
 if command -v luau-analyze >/dev/null 2>&1; then
     mkdir -p "$TMP/tests/lua"
     printf 'local unused = 1\nreturn arg\n' >"$TMP/tests/lua/ok.luau"

@@ -125,17 +125,6 @@ local function check_lua(lint: Lint, root: string)
         end
         lint:comment_width(file)
     end
-
-    -- Fail a fixture entry that ends in a newline, since the joiner supplies the break
-    lint:step("concat fixtures")
-    for _, file in ipairs(checks.test_files(root)) do
-        for _, number in ipairs(checks.newline_entries(read(root, file))) do
-            lint:fail(
-                "concat fixtures",
-                `{file}:{number}: a table.concat fixture entry ends in a newline, drop it and pass "\\n" as the joiner`
-            )
-        end
-    end
 end
 
 return function(lint: Lint, ctx: Ctx)

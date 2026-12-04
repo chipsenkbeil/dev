@@ -34,7 +34,11 @@ The template half of `dev lint` is the dotfiles Rust set: nightly rustfmt,
 clippy, ast-grep and its rule tests, cargo-sort, cargo-deny, the manifest and
 source checks, the comment checks on `.rs`, `.lua`, `.luau` and `.sh` files,
 stylua and luau-analyze over the `.dev` and `.ci` Lua, the stanza header and
-strict directive checks, and the standalone shell check.
+strict directive checks, the fixture check over every `*_test.luau`
+file, `.dev/tests` included (the `"\n"` joiner supplies every break, so no
+`table.concat` entry ends in a newline), and the standalone shell check.
+The fixture check runs inside `lint:stanza_headers`, which every synced
+template calls.
 
 `.dev/project/lint.luau` adds:
 
@@ -45,8 +49,6 @@ strict directive checks, and the standalone shell check.
   the repo's `stylua.toml`, which sets the syntax to Luau
 - the comment checks over the Luau files: no run of three or more consecutive
   prose comment lines, and no comment wider than the limit
-- the fixture check over the `tests/**/*_test.luau` files: no `table.concat`
-  entry ends in a newline (the `"\n"` joiner supplies every break)
 - selene and ast-grep over the `.ci` Lua files, with the repo's `selene.toml`
   and `sgconfig.yml`
 
