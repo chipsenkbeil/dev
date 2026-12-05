@@ -230,6 +230,70 @@ testing.test("stdin refuses any other value", function()
     testing.raises(function()
         dev_os.run({ "true" }, { stdin = "tty" })
     end, "stdin")
+    testing.raises(function()
+        dev_os.run({ "true" }, { stdin = {} })
+    end, "stdin")
+end)
+
+testing.test("stdin file feeds the file to capture and run", function()
+    -- Write a file to read
+    local dir = assert(fs.mktemp({ prefix = "stdin", dir = true }))
+    local path = dir .. "/input"
+    assert(fs.write(path, "from a file\n"))
+
+    -- Read it through capture, and through run into a file
+    local out, code = dev_os.capture({ "cat" }, { stdin = { file = path } })
+    local copy = dir .. "/copy"
+    local status = dev_os.run({ "cat" }, { stdin = { file = path }, stdout = copy })
+
+    -- Check both children saw the text
+    testing.eq({ out, code }, { "from a file\n", 0 })
+    testing.eq(status, 0)
+    testing.eq(fs.read(copy), "from a file\n")
+    fs.remove(dir, { recursive = true })
+end)
+
+testing.test("stdin file feeds the file to a spawned child", function()
+    -- Spawn a child that copies its input
+    local dir = assert(fs.mktemp({ prefix = "stdin", dir = true }))
+    local path = dir .. "/input"
+    assert(fs.write(path, "spawned\n"))
+    local child =
+        assert(dev_os.spawn({ "cat" }, { stdin = { file = path }, stdout = dir .. "/copy" }))
+
+    -- Wait for it and check the copy
+    testing.eq(child:wait(), 0)
+    testing.eq(fs.read(dir .. "/copy"), "spawned\n")
+    fs.remove(dir, { recursive = true })
+end)
+
+testing.test("stdin file feeds the file to a detached child", function()
+    -- Spawn a detached child that copies its input
+    local dir = assert(fs.mktemp({ prefix = "stdin", dir = true }))
+    local path = dir .. "/input"
+    assert(fs.write(path, "detached\n"))
+    local child = assert(
+        dev_os.spawn({ "cat" }, { detach = true, stdin = { file = path }, stdout = dir .. "/copy" })
+    )
+
+    -- Wait until the copy holds the text
+    local copy = nil
+    for _ = 1, WAIT_TICKS do
+        copy = fs.read(dir .. "/copy")
+        if copy == "detached\n" then
+            break
+        end
+        dev_os.nap(COMMAND_POLL_SECS)
+    end
+    testing.eq(copy, "detached\n")
+    testing.eq(child:wait(), 0)
+    fs.remove(dir, { recursive = true })
+end)
+
+testing.test("stdin file that is missing gives the not-started status", function()
+    local missing = { file = "/no/such/input" }
+    local out, code = dev_os.capture({ "cat" }, { stdin = missing, stderr = "null" })
+    testing.eq({ out, code }, { "", 127 })
 end)
 
 testing.test("stderr stdout merges the streams into capture", function()

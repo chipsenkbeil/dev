@@ -113,6 +113,8 @@ pub struct Spec {
     pub group: Group,
     /// Whether standard input is /dev/null.
     pub null_stdin: bool,
+    /// A file standard input reads from, when dev's own is not inherited.
+    pub stdin_file: Option<PathBuf>,
 }
 
 impl Spec {
@@ -145,7 +147,10 @@ impl Spec {
             command.current_dir(cwd);
         }
         command.stdin(match input {
-            Input::Inherit => Stdio::inherit(),
+            Input::Inherit => match &self.stdin_file {
+                Some(path) => Stdio::from(open_read(path)?),
+                None => Stdio::inherit(),
+            },
             Input::Null => Stdio::null(),
             Input::Pipe => Stdio::piped(),
         });
@@ -209,6 +214,15 @@ fn open_null() -> Result<Owned> {
         .open(DEV_NULL)
         .map(Owned::from)
         .map_err(|error| Error::io("open the null device", error))
+}
+
+/// Opens `path` for reading.
+fn open_read(path: &PathBuf) -> Result<Owned> {
+    OpenOptions::new()
+        .read(true)
+        .open(path)
+        .map(Owned::from)
+        .map_err(|error| Error::io(format!("open {}", path.display()), error))
 }
 
 /// Opens `path` for appending, creating it when missing.

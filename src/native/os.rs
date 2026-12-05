@@ -674,21 +674,32 @@ fn spec_of(
     if !streams {
         return Ok(spec);
     }
-    let stdin: Option<String> = opts.get("stdin")?;
     let stdout: Option<String> = opts.get("stdout")?;
     let stderr: Option<String> = opts.get("stderr")?;
-    if stdin.as_deref().is_some_and(|word| word != NULL) {
-        return Err(mlua::Error::runtime(r#"stdin must be "null" or unset"#));
+    match opts.get::<Value>("stdin")? {
+        Value::Nil => {}
+        Value::String(word) if word.as_bytes() == NULL.as_bytes() => spec.null_stdin = true,
+        Value::Table(table) => match table.get::<Value>("file")? {
+            Value::String(path) => {
+                spec.stdin_file = Some(PathBuf::from(os_string(path.as_bytes().to_vec())));
+            }
+            _ => return Err(bad_stdin()),
+        },
+        _ => return Err(bad_stdin()),
     }
     if matches!(stdout.as_deref(), Some(STDOUT | STDERR)) || stderr.as_deref() == Some(STDERR) {
         return Err(mlua::Error::runtime(
             "only stderr can merge, and only into stdout",
         ));
     }
-    spec.null_stdin = stdin.is_some();
     spec.stdout = sink_of(stdout, None);
     spec.stderr = sink_of(stderr, Some(STDOUT));
     Ok(spec)
+}
+
+/// Returns the error for a `stdin` option that is neither "null" nor `{ file = path }`.
+fn bad_stdin() -> mlua::Error {
+    mlua::Error::runtime(r#"stdin must be "null", { file = path } or unset"#)
 }
 
 /// Returns argv from a Luau list.
@@ -760,7 +771,7 @@ native_fn! {
     /// # Errors
     ///
     /// Raises on a bad option or a NUL byte in a word.
-    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, stdin: \"null\"?, stdout: string?, stderr: string? }?) -> number"]
+    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, stdin: (\"null\" | { file: string })?, stdout: string?, stderr: string? }?) -> number"]
     pub fn run(lua: &Lua, argv: Table, opts: Option<Table>) -> mlua::Result<i32> {
         let spec = spec_of(lua, "run", &argv_of(&argv)?, opts.as_ref(), true)?;
         prepare(lua, &spec)?;
@@ -788,7 +799,7 @@ native_fn! {
     /// # Errors
     ///
     /// Raises on a bad option or a NUL byte in a word.
-    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, stdin: \"null\"?, stdout: string?, stderr: string? }?) -> (string, number)"]
+    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, stdin: (\"null\" | { file: string })?, stdout: string?, stderr: string? }?) -> (string, number)"]
     pub fn capture(lua: &Lua, argv: Table, opts: Option<Table>) -> mlua::Result<(LuaString, i32)> {
         let spec = spec_of(lua, "capture", &argv_of(&argv)?, opts.as_ref(), true)?;
         collect(lua, &spec, None)
@@ -882,7 +893,7 @@ native_fn! {
     /// # Errors
     ///
     /// Raises on a bad option or a NUL byte in a word.
-    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, stdin: \"null\"?, stdout: string?, stderr: string? }?) -> (nil, string)"]
+    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, stdin: (\"null\" | { file: string })?, stdout: string?, stderr: string? }?) -> (nil, string)"]
     pub fn exec(lua: &Lua, argv: Table, opts: Option<Table>) -> mlua::Result<(Option<bool>, String)> {
         let spec = spec_of(lua, "exec", &argv_of(&argv)?, opts.as_ref(), true)?;
         prepare(lua, &spec)?;
@@ -936,7 +947,7 @@ native_fn! {
     /// # Errors
     ///
     /// Raises on a bad option or a NUL byte in a word.
-    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, detach: boolean?, stdin: \"null\"?, stdout: string?, stderr: string? }?) -> (Process?, string?)"]
+    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, detach: boolean?, stdin: (\"null\" | { file: string })?, stdout: string?, stderr: string? }?) -> (Process?, string?)"]
     pub fn spawn(
         lua: &Lua,
         argv: Table,
@@ -949,7 +960,7 @@ native_fn! {
         };
         spec.group = Group::Own;
         if detach {
-            spec.null_stdin = true;
+            spec.null_stdin = spec.stdin_file.is_none();
             if spec.stdout == Sink::Inherit {
                 spec.stdout = Sink::Null;
             }

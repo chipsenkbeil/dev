@@ -62,13 +62,15 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - The `opts` table of `run`, `capture`, `capture_input`, `capture_timed`, `exec`
   and `spawn` takes these fields: `env` (variables to set over dev's own),
   `unset` (variable names to remove), `cwd` (the folder to run in), `stdin`
-  (`"null"` for /dev/null, the only value), `stdout` and `stderr` (`"null"`,
-  `"inherit"` or a file path). `capture_input` and `capture_timed` take neither
-  `stdin` nor `stdout`, and `capture_timed` adds `input` (text for its standard
-  input) and `merge`. `stderr = "stdout"` merges standard error into standard
-  output. A path in `stdout` or `stderr` is opened for append and created when
-  missing, so an existing file keeps its content, and a caller that wants a
-  fresh file makes it first with `dev.fs.mktemp`.
+  (`"null"` for /dev/null, or `{ file = path }` to read that file), `stdout`
+  and `stderr` (`"null"`, `"inherit"` or a file path). A `stdin` file that
+  cannot be opened ends the run like a command that cannot start.
+  `capture_input` and `capture_timed` take neither `stdin` nor `stdout`, and
+  `capture_timed` adds `input` (text for its standard input) and `merge`.
+  `stderr = "stdout"` merges standard error into standard output. A path in
+  `stdout` or `stderr` is opened for append and created when missing, so an
+  existing file keeps its content, and a caller that wants a fresh file makes
+  it first with `dev.fs.mktemp`.
 - `exec(argv, opts)` replaces dev and returns only on failure. Once a call has
   failed, later calls run the command as a child and exit with its status.
 - `spawn(argv, opts)` starts a child without waiting and returns a process
@@ -662,8 +664,11 @@ fails when a listed module or function goes away.
 - `@dev/runtime`: `asset`, `assets`, `dofile`, `load`,
   `parse_globals`, `signatures`.
 - `@dev/standalone`: `problems`.
-- `@dev/testenv`: `calls`, `command`, `fake`, `project` (`{ dir = path }`
-  lays the `.luaurc` into an existing directory), `tempdir`.
+- `@dev/testenv`: `calls`, `command` (`opts.stdin` is text or
+  `{ file = path }`, `opts.unset` lists names to remove and
+  `opts.clean_env = true` starts from an empty environment plus PATH and
+  `opts.env`), `fake`, `project` (`{ dir = path }` lays the `.luaurc` into an
+  existing directory), `tempdir`.
 - `@dev/testing`: `eq`, `ok`, `raises`, `test`.
 - `@dev/testrun`: `execute`, `run`.
 - `@dev/text`: `fit`, `trim`, `words`, `wrap`.

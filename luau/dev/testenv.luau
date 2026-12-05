@@ -18,7 +18,13 @@ type Fake = {
 
 type CommandOpts = {
     ---more environment variables
-    env: { [string]: string },
+    env: { [string]: string }?,
+    ---text for dev's standard input, or `{ file = path }` for a file to read
+    stdin: (string | { file: string })?,
+    ---variable names to remove from the environment
+    unset: { string }?,
+    ---start from an empty environment plus PATH, in place of dev's own
+    clean_env: boolean?,
 }
 
 ---Make a temporary directory for one test.
@@ -118,24 +124,58 @@ end
 ---Run dev in `root` with `root/bin` first on PATH.
 ---@param root string project directory
 ---@param words string[] command line after `dev`
----@param opts CommandOpts? more environment, none when nil
+---
+---With `clean_env`, dev sees only PATH and `env`, and every other variable in dev's own
+---environment and in `dev_os.defaults.env` is removed. `unset` removes more names.
+---@param opts `env`, `stdin`, `unset` and `clean_env`, all optional
 ---@return string out standard output
 ---@return code dev's exit code
 ---@return string err standard error alone
 function M.command(root: string, words: { string }, opts: CommandOpts?): (string, number, string)
-    opts = opts or { env = {} }
+    opts = opts or {}
     local argv = { runtime.exe }
     for _, word in ipairs(words) do
         argv[#argv + 1] = word
     end
     local env = { PATH = root .. "/bin:" .. dev_os.getenv("PATH") }
-    for name, value in pairs(opts.env) do
+    for name, value in pairs(opts.env or {}) do
         env[name] = value
     end
+    local unset = {}
+    for _, name in ipairs(opts.unset or {}) do
+        unset[#unset + 1] = name
+    end
+    if opts.clean_env then
+        local names = {}
+        for name in pairs(dev_os.vars()) do
+            names[name] = true
+        end
+        for name in pairs(dev_os.defaults.env) do
+            names[name] = true
+        end
+        for name in pairs(names) do
+            if env[name] == nil then
+                unset[#unset + 1] = name
+            end
+        end
+    end
     local errfile = assert(fs.mktemp({ prefix = "stderr" }))
-    local out, code = dev_os.capture(argv, { cwd = root, env = env, stderr = errfile })
+    local infile = nil
+    local stdin = opts.stdin
+    if type(stdin) == "string" then
+        infile = assert(fs.mktemp({ prefix = "stdin" }))
+        assert(fs.write(infile, stdin))
+        stdin = { file = infile }
+    end
+    local out, code = dev_os.capture(
+        argv,
+        { cwd = root, env = env, unset = unset, stdin = stdin, stderr = errfile }
+    )
     local err = fs.read(errfile) or ""
     fs.remove(errfile)
+    if infile then
+        fs.remove(infile)
+    end
     return out, code, err
 end
 

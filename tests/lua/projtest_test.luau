@@ -8,6 +8,15 @@ local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
 
 local ENV = { CI = "true", DEV_REMOTE = "0" }
+local VARS_PROBE = table.concat({
+    "        local names = {}",
+    '        for name in pairs(require("@dev/os").vars()) do',
+    "            names[#names + 1] = name",
+    "        end",
+    "        table.sort(names)",
+    '        print(table.concat(names, " "))',
+    "        return 0",
+}, "\n")
 local TEST_COMMAND = table.concat({
     'local dev_command = require("@dev/command")',
     "return dev_command({",
@@ -260,4 +269,114 @@ testing.test("a dev -l script that ran its own cases is not run a second time", 
 
     -- Check the case body ran once
     testing.eq(out, table.concat({ "body ran", "ok - once", "" }, "\n"))
+end)
+
+local function write_probe(root, body)
+    local probe = table.concat({
+        'local dev_command = require("@dev/command")',
+        "return dev_command({",
+        '    summary = "Probe",',
+        "    run = function()",
+        body,
+        "    end,",
+        "})",
+        "",
+    }, "\n")
+    assert(fs.write(root .. "/.dev/commands/probe.luau", probe))
+end
+
+local function write_reader(root)
+    assert(fs.mkdir(root .. "/bin", { parents = true }))
+    assert(fs.write(root .. "/bin/reader", table.concat({ "#!/bin/sh", "cat", "" }, "\n")))
+    assert(dev_os.run({ "chmod", "755", root .. "/bin/reader" }) == 0)
+end
+
+testing.test("testenv.command passes stdin text to dev and the tool it runs", function()
+    -- Write a tool that echoes its input and a command that runs it
+    local root = project()
+    write_reader(root)
+    write_probe(root, '        return require("@dev/os").run({ "reader" })')
+
+    -- Run it with stdin text
+    local out, code, err = testenv.command(
+        root,
+        { "probe" },
+        { env = ENV, stdin = "hello\nthere\n" }
+    )
+
+    -- Check the tool read the text
+    testing.eq(code, 0, err)
+    testing.eq(out, "hello\nthere\n")
+end)
+
+testing.test("testenv.command takes a stdin file", function()
+    -- Write the input file beside a tool that echoes it
+    local root = project()
+    write_reader(root)
+    write_probe(root, '        return require("@dev/os").run({ "reader" })')
+    assert(fs.write(root .. "/input", "from a file\n"))
+
+    -- Run it with that file
+    local out, code, err = testenv.command(
+        root,
+        { "probe" },
+        { env = ENV, stdin = { file = root .. "/input" } }
+    )
+
+    -- Check the tool read the file
+    testing.eq(code, 0, err)
+    testing.eq(out, "from a file\n")
+end)
+
+local function names_of(out)
+    local names = {}
+    for name in out:gmatch("%S+") do
+        names[name] = true
+    end
+    return names
+end
+
+testing.test("testenv.command with clean_env drops every variable but PATH and env", function()
+    -- Set a variable in dev's own environment and in the defaults
+    local root = project()
+    write_probe(root, VARS_PROBE)
+    dev_os.setenv("TESTENV_OWN", "1")
+    dev_os.defaults.env.TESTENV_DEFAULT = "1"
+
+    -- Run clean and not clean
+    local ok, clean, clean_code, clean_err, plain = pcall(function()
+        local out, code, err = testenv.command(root, { "probe" }, { env = ENV, clean_env = true })
+        return out, code, err, testenv.command(root, { "probe" }, { env = ENV })
+    end)
+    dev_os.setenv("TESTENV_OWN", nil)
+    dev_os.defaults.env.TESTENV_DEFAULT = nil
+    assert(ok, clean)
+
+    -- Check the clean run saw the given variables and none of the others
+    testing.eq(clean_code, 0, clean_err)
+    local seen = names_of(clean)
+    testing.ok(seen.PATH and seen.CI and seen.DEV_REMOTE, clean)
+    testing.ok(not seen.TESTENV_OWN and not seen.TESTENV_DEFAULT and not seen.HOME, clean)
+    testing.ok(names_of(plain).TESTENV_OWN, plain)
+end)
+
+testing.test("testenv.command with unset removes the named variables", function()
+    -- Set a variable in dev's own environment
+    local root = project()
+    write_probe(root, VARS_PROBE)
+    dev_os.setenv("TESTENV_OWN", "1")
+
+    -- Run with it unset
+    local ok, out = pcall(
+        testenv.command,
+        root,
+        { "probe" },
+        { env = ENV, unset = { "TESTENV_OWN" } }
+    )
+    dev_os.setenv("TESTENV_OWN", nil)
+    assert(ok, out)
+
+    -- Check it is gone and PATH stays
+    local seen = names_of(out)
+    testing.ok(seen.PATH and not seen.TESTENV_OWN, out)
 end)

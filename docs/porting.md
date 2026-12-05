@@ -410,7 +410,9 @@ A project with no `.dev/tests` prints `SKIP .dev/tests (none)` and returns 0.
 - `calls(root, name)` returns the logged lines
 - `command(root, words, opts)` runs the dev binary in
   `root` with `root/bin` first on PATH and `opts.env`, and returns
-  `out, code, err`
+  `out, code, err`. `opts.stdin` feeds dev text or a `{ file = path }`,
+  `opts.unset` removes variables, and `opts.clean_env = true` leaves only PATH
+  and `opts.env`
 
 `dev.http` does the fetching, so a test cannot stub a download with a fake
 `curl`. A `release:` pin or a `script:` source takes a `file://` url with an
@@ -420,11 +422,10 @@ the archive under its temp directory and points the pin at it.
 
 ### A golden-output harness
 
-dev has no golden or snapshot helper, and `command` takes only `env` in its
-`opts`, so it cannot set a working folder or feed standard input. A project that
-compares a command's output with stored files keeps that harness as its own
-library under `.dev/lib`, which a test loads with `require("@lib/...")`. The
-harness runs the program through `@dev/os`:
+dev has no golden or snapshot helper, and `command` cannot set a working
+folder. A project that compares a command's output with stored files keeps
+that harness as its own library under `.dev/lib`, which a test loads with
+`require("@lib/...")`. The harness runs the program through `@dev/os`:
 
 - `capture(argv, opts)` returns `out, code`
 - `capture_input(argv, input, opts)` adds standard input
