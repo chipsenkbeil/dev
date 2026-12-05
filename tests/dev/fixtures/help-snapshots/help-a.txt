@@ -25,6 +25,7 @@ Set up a machine or project
   init               builtin               Set up a project's version control and remotes
   luautypes          builtin               Write the declarations luau-analyze reads for the dev modules
   upgrade            builtin               Replace this dev with the latest release
+  jj                 builtin               Run the jj helpers that the jj aliases call
   tools              builtin               Install and check the tools in .dev/tools.tsv
   ws                 builtin               Make, list and remove workspaces under one central root
 
