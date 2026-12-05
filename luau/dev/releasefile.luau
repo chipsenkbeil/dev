@@ -19,7 +19,7 @@ local TRIPLES: { [string]: { [string]: string } } = {
     Windows = { x86_64 = "x86_64-pc-windows-msvc" },
 }
 
-local M = { EXECUTABLE_MODE = EXECUTABLE_MODE }
+local M = { EXECUTABLE_MODE = EXECUTABLE_MODE, REPO = REPO }
 
 local function set(name: string): string?
     local value = dev_os.getenv(name)

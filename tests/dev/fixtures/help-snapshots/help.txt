@@ -21,6 +21,7 @@ Share it
 Set up a machine or project
   completion               Print the shell completion script for bash, zsh, fish or powershell
   config                   Ask for the user config keys that are unset and write them
+  embed                    Give a repo a launcher that fetches a pinned dev release
   init                     Set up a project's version control and remotes
   luautypes                Write the declarations luau-analyze reads for the dev modules
   upgrade                  Replace this dev with the latest release

@@ -72,6 +72,17 @@ replace itself.
 dev upgrade
 ```
 
+## Embed in a repo
+
+`dev embed DIR` writes `DIR/vendor/dev/bin/dev`, a launcher that fetches the
+pinned release, checks it against `SHA256SUMS`, caches it and runs it, and
+`DIR/vendor/dev/VERSION`, which holds the pin. A repo can then run dev where
+none is installed. See `dev help embed` and `docs/commands.md`.
+
+```sh
+dev embed .
+```
+
 ## Build from source
 
 `rust-toolchain.toml` pins the Rust toolchain, and `rustup` installs it on

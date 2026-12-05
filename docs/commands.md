@@ -173,6 +173,38 @@ for that project, as the three layers above describe, and the built-in no
 longer runs there. dev's own repo does this, so its checks differ from the
 sequence above. `CONTRIBUTING.md` describes them.
 
+## dev embed
+
+`dev embed DIR` gives a repo its own way to run a pinned dev where dev is not
+installed, such as a fresh checkout or a generated ci workflow. It writes
+`DIR/vendor/dev/VERSION`, which holds a release tag, and
+`DIR/vendor/dev/bin/dev`, a POSIX sh launcher. The tag is the running dev's
+release, or the `--tag` value, which a dev built from source needs. A second
+run rewrites both files, and a `DIR` that is not a directory exits 1.
+
+The launcher reads `VERSION` and downloads the binary for its machine and
+`SHA256SUMS` from the GitHub release of that tag, the same assets `dev upgrade`
+reads. It checks the digest, keeps the binary in the user's cache folder
+(`XDG_CACHE_HOME`, else `~/.cache`) under `dev/embed/TAG`, and runs it with its
+arguments. A cached binary is not downloaded again.
+
+- A download that fails, is cut short or does not match `SHA256SUMS` exits 1
+  and runs nothing. The launcher caches a binary only after the check.
+- A cache folder or binary that another user owns, or that the group or others
+  can write, exits 1, as does a link in its place. The check covers `dev/`,
+  `dev/embed`, the tag folder and the binary on every run.
+- `DEV_RELEASE_URL` replaces the folder that holds the assets, and
+  `XDG_CACHE_HOME` the cache folder. The launcher needs `curl`. It reads no
+  `GITHUB_REPOSITORY`, which ci sets to the project's own repository.
+- Windows and updating a pin on its own are not supported.
+
+Embed a repo and run its launcher:
+
+```
+dev embed .
+vendor/dev/bin/dev help
+```
+
 ## dev check
 
 `dev check` type-checks the project's `.luau` files with `luau-lsp analyze`,
