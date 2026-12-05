@@ -1,11 +1,11 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local release = require("@dev/release")
-local pins = require("@dev/pkg/release")
+local pkg_release = require("@dev/pkg/release")
 
-local stdout = dev_os.stdout
+local stdout = os.stdout
 
 local DEFAULT_PINS = ".dev/releases.tsv"
 
@@ -27,7 +27,7 @@ local function prefix()
     if given ~= "" then
         return given
     end
-    local home = dev_os.getenv("HOME")
+    local home = os.getenv("HOME")
     if home == nil or home == "" then
         return nil
     end
@@ -39,7 +39,7 @@ local function installed(spec, dir)
     if fs.is_exec(path) then
         return path
     end
-    return dev_os.which(spec.binary)
+    return os.which(spec.binary)
 end
 
 local function install(spec, session)
@@ -56,7 +56,7 @@ local function install(spec, session)
     end
     session:need("tar", table.unpack(spec.needs))
     local file = release.env("PKG_RELEASES", DEFAULT_PINS)
-    local all, err = pins.read(file)
+    local all, err = pkg_release.read(file)
     if not all then
         session:die(err)
     end
@@ -66,16 +66,16 @@ local function install(spec, session)
     end
     local root
     if session.dry_run then
-        local lines, source = pins.plan(pin)
+        local lines, source = pkg_release.plan(pin)
         for _, line in ipairs(lines) do
             stdout:write("  + (dry-run): ", line, "\n")
         end
         root = fs.dirname(source)
     else
         stdout:write("  + building ", spec.tool, " ", pin.version, " into ", dir, "\n")
-        local found, _, reason, detail = pins.fetch(pin, session:tmp())
+        local found, _, reason, detail = pkg_release.fetch(pin, session:tmp())
         if not found then
-            session:die(pins.refusal(pin, reason, detail))
+            session:die(pkg_release.refusal(pin, reason, detail))
         end
         root = fs.dirname(found)
     end
@@ -97,7 +97,7 @@ end
 function M.main(spec, args)
     if args[1] == "--check" then
         local dir = prefix()
-        local found = (if dir then installed(spec, dir) else nil) or dev_os.which(spec.binary)
+        local found = (if dir then installed(spec, dir) else nil) or os.which(spec.binary)
         return if found then 0 else 1
     end
     return release.main(spec.tool, args, function(session)

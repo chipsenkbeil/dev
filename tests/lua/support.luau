@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local runtime = require("@dev/runtime")
@@ -111,7 +111,7 @@ end
 ---Stop the server and remove its directory.
 function FakeHttp:stop()
     if self.pid ~= "" then
-        dev_os.run({
+        os.run({
             "sh",
             "-c",
             'kill "$1" 2>/dev/null; i=0; while kill -0 "$1" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.02; i=$((i + 1)); done',
@@ -145,7 +145,7 @@ function M.fake_http(routes)
     server:set(routes)
 
     -- Start it in the background and keep its process id
-    local code = dev_os.run({
+    local code = os.run({
         "sh",
         "-c",
         '"$1" "$2/routes.tsv" --log "$2/requests.log" >"$2/port" & echo $! >"$2/pid"',
@@ -162,12 +162,12 @@ function M.fake_http(routes)
         if port then
             server.port = port
             server.url = "http://127.0.0.1:" .. port
-            dev_os.on_exit(function()
+            os.on_exit(function()
                 server:stop()
             end)
             return server
         end
-        dev_os.nap(0.05)
+        os.nap(0.05)
     end
     server:stop()
     error("fake_http printed no port")
@@ -421,10 +421,10 @@ end
 ---@param value string? the value, empty when nil
 ---@param run fun() the body to run
 function M.with_env(name, value, run)
-    local previous = dev_os.getenv(name)
-    dev_os.setenv(name, value or "")
+    local previous = os.getenv(name)
+    os.setenv(name, value or "")
     local ok, err = pcall(run)
-    dev_os.setenv(name, previous or "")
+    os.setenv(name, previous or "")
     assert(ok, err)
 end
 
@@ -438,12 +438,12 @@ function M.with_user_config(text, run)
     assert(fs.write(home .. "/.config/dev/config.toml", text), "write failed")
 
     -- Point HOME at it while the body runs
-    local previous = dev_os.getenv("HOME")
-    dev_os.setenv("HOME", home)
+    local previous = os.getenv("HOME")
+    os.setenv("HOME", home)
     local ok, err = pcall(run)
 
     -- Put HOME back and surface a failure of the body
-    dev_os.setenv("HOME", previous)
+    os.setenv("HOME", previous)
     assert(ok, err)
 end
 
@@ -460,7 +460,7 @@ M.GIT_IDENT = {
 ---@param ... string the git arguments
 function M.git(dir, ...)
     local argv = { "git", "-C", dir, "-c", "commit.gpgsign=false", ... }
-    local code = dev_os.run(argv, { stdout = "null", stderr = "null", env = M.GIT_IDENT })
+    local code = os.run(argv, { stdout = "null", stderr = "null", env = M.GIT_IDENT })
     assert(code == 0, "git failed: " .. table.concat({ ... }, " "))
 end
 
@@ -469,7 +469,7 @@ end
 ---@param name string a ref or revision
 ---@return string sha the full commit id
 function M.rev(dir, name)
-    return (dev_os.capture({ "git", "-C", dir, "rev-parse", name }):match("^(%x+)"))
+    return (os.capture({ "git", "-C", dir, "rev-parse", name }):match("^(%x+)"))
 end
 
 local STUB = table.concat({
@@ -500,7 +500,7 @@ function M.sandbox(files, tools)
     -- Make each stub tool executable
     for _, tool in ipairs(tools or { "make", "npm", "cargo", "ast-grep" }) do
         assert(fs.write(root .. "/bin/" .. tool, STUB))
-        assert(dev_os.run({ "chmod", "755", root .. "/bin/" .. tool }) == 0, "chmod failed")
+        assert(os.run({ "chmod", "755", root .. "/bin/" .. tool }) == 0, "chmod failed")
     end
     return root
 end
@@ -523,7 +523,7 @@ function M.fake_ci(root)
         }, "\n")
         :format(root, root, root, root, root)
     assert(fs.write(root .. "/bin/ci", body))
-    assert(dev_os.run({ "chmod", "755", root .. "/bin/ci" }) == 0, "chmod failed")
+    assert(os.run({ "chmod", "755", root .. "/bin/ci" }) == 0, "chmod failed")
 end
 
 export type DevOpts = {
@@ -546,7 +546,7 @@ local function invocation(root, args, opts)
     local env = {
         DEV_SELF = runtime.exe,
         DEV_BOARD_TOKEN = "",
-        PATH = root .. "/bin:" .. dev_os.getenv("PATH"),
+        PATH = root .. "/bin:" .. os.getenv("PATH"),
         XDG_CONFIG_HOME = M.tempdir(),
     }
     env.STUB_CODE = opts.code
@@ -577,9 +577,9 @@ function M.dev(root, args, opts)
     -- Run it with or without input
     local out, code
     if opts.input then
-        out, code = dev_os.capture_input(argv, opts.input, run)
+        out, code = os.capture_input(argv, opts.input, run)
     else
-        out, code = dev_os.capture(argv, run)
+        out, code = os.capture(argv, run)
     end
 
     -- Return standard error as a third value when kept apart
@@ -608,7 +608,7 @@ function M.dev_async(root, args, opts)
     local argv, run = invocation(root, args, opts or {})
     local dir = M.tempdir()
     local out, status = dir .. "/out", dir .. "/status"
-    local line = dev_os.command(argv)
+    local line = os.command(argv)
         .. " >"
         .. out
         .. " 2>&1; echo $? >"
@@ -620,7 +620,7 @@ function M.dev_async(root, args, opts)
 
     -- Start it in the background
     assert(
-        dev_os.run({ "sh", "-c", "(" .. line .. ") &" }, { cwd = run.cwd, env = run.env }) == 0,
+        os.run({ "sh", "-c", "(" .. line .. ") &" }, { cwd = run.cwd, env = run.env }) == 0,
         "start failed"
     )
 
@@ -633,7 +633,7 @@ function M.dev_async(root, args, opts)
         wait = function()
             local waited = 0
             while not finished() and waited < ASYNC_WAIT_SECONDS * 10 do
-                dev_os.nap(0.1)
+                os.nap(0.1)
                 waited = waited + 1
             end
             return fs.read(out) or "", tonumber((fs.read(status) or ""):match("%d+"))
@@ -1568,6 +1568,6 @@ function M.start_aged(
     end, started
 end
 
-dev_os.setenv("XDG_CONFIG_HOME", M.tempdir())
+os.setenv("XDG_CONFIG_HOME", M.tempdir())
 
 return M

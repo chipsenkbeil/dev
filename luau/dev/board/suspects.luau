@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local config = require("@dev/config")
 local fs = require("@dev/fs")
 local land = require("@dev/board/land")
@@ -17,7 +17,7 @@ export type Entry = {
     ---the card's landed commit
     landed: string,
     ---the card
-    card: board.Card,
+    card: core.Card,
 }
 
 ---Read the folder prefixes a required module is searched under.

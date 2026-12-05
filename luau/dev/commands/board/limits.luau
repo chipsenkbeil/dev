@@ -1,7 +1,7 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     group = "Share it",
     remote = false,
     summary = "Show the limits of a board and the cards in flight, or set the group limit",

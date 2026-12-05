@@ -1,8 +1,8 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local types = require("@dev/cmd/types")
 
-return dev_command({
+return command({
     summary = "Format the source for the project type",
     group = "Check your work",
     remote = false,

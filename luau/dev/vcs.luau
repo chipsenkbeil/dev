@@ -1,5 +1,5 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 
 export type Backend = "jj" | "git"
@@ -61,7 +61,7 @@ function M.read(argv: { string }, opts: ReadOpts?): (string, number?, string)
         return "", nil, "standard error could not be captured"
     end
     local out, code =
-        dev_os.capture(argv, { cwd = opts and opts.cwd, env = opts and opts.env, stderr = errfile })
+        os.capture(argv, { cwd = opts and opts.cwd, env = opts and opts.env, stderr = errfile })
     local err = fs.read(errfile) or ""
     fs.remove(errfile)
     return out, code, err
@@ -91,7 +91,7 @@ end
 ---@return err `Reason.NO_CHECKOUT` when there is no backend
 function M.backend(root: string): (Backend?, Reason?)
     local git = fs.exists(root .. "/.git")
-    if fs.is_dir(root .. "/.jj") and (dev_os.which("jj") or not git) then
+    if fs.is_dir(root .. "/.jj") and (os.which("jj") or not git) then
         return M.JJ, nil
     end
     if git then
@@ -106,7 +106,7 @@ end
 ---@return a reason when no usable backend exists
 function M.require(root: string): (Backend?, Reason?)
     local backend, err = M.backend(root)
-    if backend == M.JJ and not dev_os.which("jj") then
+    if backend == M.JJ and not os.which("jj") then
         return nil, Reason.NO_JJ
     end
     return backend, err
@@ -164,7 +164,7 @@ function M.remotes(root: string, backend: Backend): { string }
     local base = M.base(root, backend, { quiet = true })
     local argv = backend == M.JJ and M.with(base, IGNORE_WORKING_COPY, "git", "remote", "list")
         or M.with(base, "remote")
-    local out, code = dev_os.capture(argv)
+    local out, code = os.capture(argv)
     if code ~= 0 then
         return {}
     end
@@ -190,7 +190,7 @@ function M.branches(root: string, backend: Backend): { string }
     else
         argv = M.with(base, "for-each-ref", "--format=%(refname:short)", "refs/heads")
     end
-    local out, code = dev_os.capture(argv)
+    local out, code = os.capture(argv)
     if code ~= 0 then
         return {}
     end
@@ -218,7 +218,7 @@ function M.delete_branch(root: string, backend: Backend, name: string): (boolean
     else
         argv = M.with(base, "branch", "-D", name)
     end
-    local out, code = dev_os.capture(argv, { stderr = "stdout" })
+    local out, code = os.capture(argv, { stderr = "stdout" })
     if code ~= 0 then
         return nil, (out:gsub("\n$", ""))
     end
@@ -235,7 +235,7 @@ function M.files(root: string, backend: Backend): (string?, string?)
     if backend == M.JJ then
         argv = { "jj", "file", "list", "-T", [[path.display() ++ "\0"]] }
     end
-    local out, code = dev_os.capture(argv, { cwd = root })
+    local out, code = os.capture(argv, { cwd = root })
     if code ~= 0 then
         return nil, "Cannot list the tracked files with " .. backend .. "."
     end
@@ -269,7 +269,7 @@ function M.remote_trunk(root: string, remote: string): (string?, string?)
         "--format=%(refname:short)",
         "refs/remotes/" .. remote
     )
-    local out, code = dev_os.capture(argv, { stderr = "null" })
+    local out, code = os.capture(argv, { stderr = "null" })
     local names: { string } = {}
     for line in (code == 0 and out or ""):gmatch("[^\n]+") do
         if line:sub(1, #prefix) == prefix then
@@ -293,13 +293,12 @@ end
 function M.config(root: string, backend: Backend, key: string): string
     local argv: { string }
     if backend == M.JJ then
-        local dir =
-            dev_os.capture(M.with(M.base(root, backend), IGNORE_WORKING_COPY, "git", "root"))
+        local dir = os.capture(M.with(M.base(root, backend), IGNORE_WORKING_COPY, "git", "root"))
         argv = { "git", "--git-dir=" .. dir:gsub("\n$", ""), "config", "--get", key }
     else
         argv = { "git", "-C", root, "config", "--get", key }
     end
-    local out, code = dev_os.capture(argv, { stderr = "null" })
+    local out, code = os.capture(argv, { stderr = "null" })
     if code ~= 0 then
         return ""
     end
@@ -319,7 +318,7 @@ function M.main_root(root: string, backend: Backend): string
     elseif backend == M.GIT then
         local argv =
             M.with(M.base(root, M.GIT), "rev-parse", "--path-format=absolute", "--git-common-dir")
-        local out, code = dev_os.capture(argv, { stderr = "null" })
+        local out, code = os.capture(argv, { stderr = "null" })
         if code == 0 then
             return (out:gsub("\n$", ""):gsub("/%.git$", ""))
         end

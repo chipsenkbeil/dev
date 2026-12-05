@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local check = require("@dev/board/check")
 local claims = require("@dev/board/claims")
@@ -78,10 +79,10 @@ local function waiting(run)
     end
 
     -- The run, with both patches undone before a failure surfaces
-    local ok, err = pcall(run)
+    local passed, err = pcall(run)
     dev_os.nap = nap
     turn.LEASE_SECONDS = lease
-    assert(ok, err)
+    assert(passed, err)
     return naps
 end
 
@@ -104,7 +105,7 @@ local function waiter(backend, seconds)
     }
 end
 
-testing.test("await_turn sleeps no longer than its wait and looks once at the deadline", function()
+test("await_turn sleeps no longer than its wait and looks once at the deadline", function()
     -- A waiter whose card reads are counted
     local backend = backend_at(board_home())
     local opts = waiter(backend, WAIT_SECONDS)
@@ -125,13 +126,13 @@ testing.test("await_turn sleeps no longer than its wait and looks once at the de
     end)
 
     -- The naps fill the wait and no more, with one look per nap and one at the deadline
-    testing.eq(hold, nil)
-    testing.ok(message:find("held by alpha", 1, true), message)
-    testing.ok(math.abs(total(naps) - WAIT_SECONDS) < TOLERANCE_SECONDS, total(naps))
-    testing.eq(looks, #naps + 1)
+    eq(hold, nil)
+    ok(message:find("held by alpha", 1, true), message)
+    ok(math.abs(total(naps) - WAIT_SECONDS) < TOLERANCE_SECONDS, total(naps))
+    eq(looks, #naps + 1)
 end)
 
-testing.test("await_turn leaves the queue when its wait ends", function()
+test("await_turn leaves the queue when its wait ends", function()
     -- A waiter that gives up on a held turn
     local backend = backend_at(board_home())
     local opts = waiter(backend, WAIT_SECONDS)
@@ -144,10 +145,10 @@ testing.test("await_turn leaves the queue when its wait ends", function()
     -- The next asker takes the freed turn, so the waiter left the line
     turn.release(backend, first)
     local third = turn.take(backend, "gamma", "cccc3333")
-    testing.ok(third, "the waiter that gave up kept its place in the line")
+    ok(third, "the waiter that gave up kept its place in the line")
 end)
 
-testing.test("await_turn with a wait of 0 asks once and never sleeps", function()
+test("await_turn with a wait of 0 asks once and never sleeps", function()
     -- A waiter that asks for no wait on a held turn
     local backend = backend_at(board_home())
     local opts = waiter(backend, 0)
@@ -159,16 +160,16 @@ testing.test("await_turn with a wait of 0 asks once and never sleeps", function(
     end)
 
     -- It is refused at once and sleeps never
-    testing.eq(hold, nil)
-    testing.ok(message:find("held by alpha", 1, true), message)
-    testing.eq(naps, {})
+    eq(hold, nil)
+    ok(message:find("held by alpha", 1, true), message)
+    eq(naps, {})
 
     -- It joined no line, so the next asker takes the freed turn
     turn.release(backend, first)
-    testing.ok(turn.take(backend, "gamma", "cccc3333"), "a wait of 0 joined the line")
+    ok(turn.take(backend, "gamma", "cccc3333"), "a wait of 0 joined the line")
 end)
 
-testing.test("a renewal keeps the loop for the longer of the cap and the row's seconds", function()
+test("a renewal keeps the loop for the longer of the cap and the row's seconds", function()
     -- A card claimed by the caller on a local board
     local home = board_home()
     backend_at(home)
@@ -197,8 +198,8 @@ testing.test("a renewal keeps the loop for the longer of the cap and the row's s
     -- Renew the claim for each row length and check the ticks
     for _, case in ipairs(cases) do
         assert(claims.write({ card = card.id, fence = 3 }))
-        testing.eq(runner.renew_claim(stub, card, "dotfiles/a", case.seconds), nil)
-        testing.eq(ticks, case.ticks, tostring(case.seconds))
+        eq(runner.renew_claim(stub, card, "dotfiles/a", case.seconds), nil)
+        eq(ticks, case.ticks, tostring(case.seconds))
     end
 end)
 
@@ -232,7 +233,7 @@ local function claim_stub(fails)
     return stub
 end
 
-testing.test("take keeps a renewed claim when the comments cannot be read", function()
+test("take keeps a renewed claim when the comments cannot be read", function()
     -- A card whose claim is already held with a fence
     backend_at(board_home())
     local card = { id = "cccc3333", size = "1 Pomodoro", claimant = "dotfiles/a" }
@@ -243,10 +244,10 @@ testing.test("take keeps a renewed claim when the comments cannot be read", func
     local result, fence = runner.claim_card(stub, card, "dotfiles/a")
 
     -- Check the claim is kept, not released, and the output says why
-    testing.eq(result.code, nil)
-    testing.eq(fence, 3)
-    testing.eq(stub.released, 0)
-    testing.ok(
+    eq(result.code, nil)
+    eq(fence, 3)
+    eq(stub.released, 0)
+    ok(
         result.output:find(
             "The claim is kept. Its comments could not be read. Pomb is down.",
             1,
@@ -256,46 +257,46 @@ testing.test("take keeps a renewed claim when the comments cannot be read", func
     )
 end)
 
-testing.test("single_plan.records the one row of a one-row card", function()
+test("single_plan.records the one row of a one-row card", function()
     local plan = check.single_plan(
         { "dev --remote test -- tests/a_test.lua" },
         { { "dev", "--remote", "test", "--", "tests/a_test.lua" } }
     )
-    testing.eq(plan, {
+    eq(plan, {
         rows = { { index = 1, job = "test", run = "dev --remote test -- tests/a_test.lua" } },
         args = { "tests/a_test.lua" },
     })
 end)
 
-testing.test("single_plan.refuses several rows and a row that is no ci job", function()
+test("single_plan.refuses several rows and a row that is no ci job", function()
     local lint = { "dev", "--remote", "lint" }
-    local test = { "dev", "--remote", "test" }
-    testing.eq(check.single_plan({ "dev --remote lint", "dev --remote test" }, { lint, test }), nil)
-    testing.eq(check.single_plan({ "true" }, { { "true" } }), nil)
-    testing.eq(check.single_plan({ "! dev --remote lint" }, { lint }), nil)
+    local test_argv = { "dev", "--remote", "test" }
+    eq(check.single_plan({ "dev --remote lint", "dev --remote test" }, { lint, test_argv }), nil)
+    eq(check.single_plan({ "true" }, { { "true" } }), nil)
+    eq(check.single_plan({ "! dev --remote lint" }, { lint }), nil)
 end)
 
-testing.test("row_plan.picks one row of a card of several rows", function()
+test("row_plan.picks one row of a card of several rows", function()
     local lint = { "dev", "--remote", "lint" }
-    local test = { "dev", "--remote", "test", "--", "tests/a_test.lua" }
+    local test_argv = { "dev", "--remote", "test", "--", "tests/a_test.lua" }
     local commands = { "dev --remote lint", "dev --remote test -- tests/a_test.lua", "true" }
-    local argvs = { lint, test, { "true" } }
-    testing.eq(check.row_plan(commands, argvs, 2), {
+    local argvs = { lint, test_argv, { "true" } }
+    eq(check.row_plan(commands, argvs, 2), {
         rows = { { index = 2, job = "test", run = commands[2] } },
         args = { "tests/a_test.lua" },
     })
     local plan, why = check.row_plan(commands, argvs, 3)
-    testing.eq(plan, nil)
-    testing.eq(why, check.Refusal.NOT_JOB)
+    eq(plan, nil)
+    eq(why, check.Refusal.NOT_JOB)
     plan, why = check.row_plan(commands, argvs, 4)
-    testing.eq(plan, nil)
-    testing.eq(why, check.Refusal.NO_ROW)
+    eq(plan, nil)
+    eq(why, check.Refusal.NO_ROW)
     plan, why = check.row_plan({ "! dev --remote lint" }, { lint }, 1)
-    testing.eq(plan, nil)
-    testing.eq(why, check.Refusal.NEGATED)
+    eq(plan, nil)
+    eq(why, check.Refusal.NEGATED)
 end)
 
-testing.test("earlier_rows refuses a record made for other checks rows", function()
+test("earlier_rows refuses a record made for other checks rows", function()
     local state = { commit = string.rep("a", 40), change = "-" }
     local made = { "dev --remote lint", "dev --remote test" }
     local body = check.record(state, {
@@ -303,48 +304,45 @@ testing.test("earlier_rows refuses a record made for other checks rows", functio
         { run = made[2], run_id = "8cb600", result = "timeout" },
     }, check.Mode.RUN)
     local rows, why = check.earlier_rows({ { body = body } }, state.commit, made, 2)
-    testing.eq(why, nil)
-    testing.eq(rows[1].result, "pass")
-    testing.eq(rows[2], nil)
+    eq(why, nil)
+    eq(rows[1].result, "pass")
+    eq(rows[2], nil)
     rows, why = check.earlier_rows(
         { { body = body } },
         state.commit,
         { "dev --remote lint", "true" },
         2
     )
-    testing.eq(rows, nil)
-    testing.eq(why, check.Refusal.OTHER_ROWS)
+    eq(rows, nil)
+    eq(why, check.Refusal.OTHER_ROWS)
     rows, why = check.earlier_rows({ { body = body } }, state.commit, made, 1)
-    testing.eq(rows, nil)
-    testing.eq(why, check.Refusal.NOT_TIMEOUT)
+    eq(rows, nil)
+    eq(why, check.Refusal.NOT_TIMEOUT)
 end)
 
-testing.test(
-    "earlier_rows reads a partial prefix and gives no rows when no record exists",
-    function()
-        local state = { commit = string.rep("a", 40), change = "-" }
-        local made = { "dev --remote lint", "dev --remote test", "true" }
-        local body = check.record(state, {
-            { run = made[1], run_id = "8cb600", result = "pass" },
-            { run = made[2], run_id = "-", result = "not-run" },
-        }, check.Mode.PARTIAL)
-        local rows, why = check.earlier_rows({ { body = body } }, state.commit, made, 2)
-        testing.eq(why, nil)
-        testing.eq(rows[1].result, "pass")
-        testing.eq(rows[2], nil)
-        rows, why = check.earlier_rows({ { body = body } }, state.commit, made, 3)
-        testing.eq(why, nil)
-        testing.eq(rows[2].result, "not-run")
-        rows, why = check.earlier_rows({}, state.commit, made, 2)
-        testing.eq(why, nil)
-        testing.eq(rows, {})
-    end
-)
+test("earlier_rows reads a partial prefix and gives no rows when no record exists", function()
+    local state = { commit = string.rep("a", 40), change = "-" }
+    local made = { "dev --remote lint", "dev --remote test", "true" }
+    local body = check.record(state, {
+        { run = made[1], run_id = "8cb600", result = "pass" },
+        { run = made[2], run_id = "-", result = "not-run" },
+    }, check.Mode.PARTIAL)
+    local rows, why = check.earlier_rows({ { body = body } }, state.commit, made, 2)
+    eq(why, nil)
+    eq(rows[1].result, "pass")
+    eq(rows[2], nil)
+    rows, why = check.earlier_rows({ { body = body } }, state.commit, made, 3)
+    eq(why, nil)
+    eq(rows[2].result, "not-run")
+    rows, why = check.earlier_rows({}, state.commit, made, 2)
+    eq(why, nil)
+    eq(rows, {})
+end)
 
-testing.test("check_options reads the row flag and needs a run with it", function()
+test("check_options reads the row flag and needs a run with it", function()
     local root = support.sandbox({}, {})
     local opts = wiring.check_options(root, { run = "8cb600", row = "2" }, "abc")
-    testing.eq(opts.row, 2)
+    eq(opts.row, 2)
     for _, given in ipairs({
         { run = "8cb600", row = "0" },
         { run = "8cb600", row = "x" },
@@ -352,28 +350,28 @@ testing.test("check_options reads the row flag and needs a run with it", functio
         { run = "8cb600", row = "2", expect_fail = true },
     }) do
         local refused, err = wiring.check_options(root, given, "abc")
-        testing.eq(refused, nil)
-        testing.eq(err.code, 2)
+        eq(refused, nil)
+        eq(err.code, 2)
     end
 end)
 
-testing.test("a land with a claim left elsewhere sends no release", function()
+test("a land with a claim left elsewhere sends no release", function()
     backend_at(board_home())
     local stub = claim_stub()
-    testing.eq(claims.finish(stub, "dddd4444", nil), nil)
-    testing.eq(stub.released, 0)
+    eq(claims.finish(stub, "dddd4444", nil), nil)
+    eq(stub.released, 0)
 end)
 
-testing.test("a land with a local claim sends the release with its fence", function()
+test("a land with a local claim sends the release with its fence", function()
     backend_at(board_home())
     local stub = claim_stub()
-    testing.eq(claims.finish(stub, "dddd4444", { card = "dddd4444", fence = 3 }), true)
-    testing.eq(stub.released, 1)
+    eq(claims.finish(stub, "dddd4444", { card = "dddd4444", fence = 3 }), true)
+    eq(stub.released, 1)
 end)
 
-testing.test("a land whose release is refused with a reason prints the sentence", function()
+test("a land whose release is refused with a reason prints the sentence", function()
     -- A backend that refuses the release with a reason
-    local dev_command = require("@dev/command")
+    local command = require("@dev/command")
     local stub = {
         release = function()
             return nil, nil, board.ReleaseReason.NOT_HELD, "dddd4444"
@@ -382,34 +380,34 @@ testing.test("a land whose release is refused with a reason prints the sentence"
 
     -- A note that records its text instead of printing
     local notes = {}
-    local original = dev_command.note
-    dev_command.note = function(text)
+    local original = command.note
+    command.note = function(text)
         notes[#notes + 1] = text
     end
 
     -- Land the card, then restore the note
     wiring.release_landed(stub, { id = "dddd4444" }, { card = "dddd4444", fence = 3 })
-    dev_command.note = original
+    command.note = original
 
     -- Check the note prints the sentence with the card and fence
-    testing.eq(notes, {
+    eq(notes, {
         "Landed, but the claim was not released. "
             .. "The claim on dddd4444 is not held with fence 3.",
     })
 end)
 
-testing.test("a dropped first claim names the card in its own sentence", function()
+test("a dropped first claim names the card in its own sentence", function()
     backend_at(board_home())
     for _, case in ipairs({ { "note", "Note refused." }, { "comments", "Pomb is down." } }) do
         local fails, why = case[1], case[2]
         local stub = claim_stub(fails)
         local result =
             runner.claim_card(stub, { id = "cccc3333", size = "1 Pomodoro" }, "dotfiles/a")
-        testing.eq(result.message, "The claim on cccc3333 was dropped. " .. why)
+        eq(result.message, "The claim on cccc3333 was dropped. " .. why)
     end
 end)
 
-testing.test("take releases a first claim when the note or the comments fail", function()
+test("take releases a first claim when the note or the comments fail", function()
     backend_at(board_home())
     for _, fails in ipairs({ "note", "comments" }) do
         -- Claim a card through a backend whose note or comments fail
@@ -418,14 +416,14 @@ testing.test("take releases a first claim when the note or the comments fail", f
         local result, fence = runner.claim_card(stub, card, "dotfiles/a")
 
         -- Check the claim is dropped and released
-        testing.eq(result.code, 1)
-        testing.eq(fence, nil)
-        testing.eq(stub.released, 1)
-        testing.ok(result.message:find("was dropped", 1, true), result.message)
+        eq(result.code, 1)
+        eq(fence, nil)
+        eq(stub.released, 1)
+        ok(result.message:find("was dropped", 1, true), result.message)
     end
 end)
 
-testing.test("take releases the claim when the keepalive cannot start", function()
+test("take releases the claim when the keepalive cannot start", function()
     -- A card to claim on a local board
     backend_at(board_home())
     local card = { id = "cccc3333", size = "1 Pomodoro" }
@@ -435,8 +433,8 @@ testing.test("take releases the claim when the keepalive cannot start", function
     local result, fence = runner.claim_card(stub, card, "dotfiles/a")
 
     -- Check the claim fails with the reason and is released
-    testing.eq(result.code, 1)
-    testing.eq(result.message, "Keepalive refused.")
-    testing.eq(fence, nil)
-    testing.eq(stub.released, 1)
+    eq(result.code, 1)
+    eq(result.message, "Keepalive refused.")
+    eq(fence, nil)
+    eq(stub.released, 1)
 end)

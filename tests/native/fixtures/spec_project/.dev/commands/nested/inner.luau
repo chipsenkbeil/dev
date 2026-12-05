@@ -1,6 +1,6 @@
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Inner command",
     group = "Nested group",
     run = function() end,

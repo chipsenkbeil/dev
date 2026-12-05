@@ -1,8 +1,8 @@
 --!strict
 local config = require("@dev/cmd/config")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Ask for the user config keys that are unset and write them",
     group = "Set up a machine or project",
     remote = false,

@@ -2,8 +2,8 @@
 -- Strict typing is adopted folder by folder.
 local fs = require("@dev/fs")
 local registry = require("@dev/registry")
-local spec_check = require("@dev/spec")
-local SEE_ALSO_FIELD = spec_check.SEE_ALSO_FIELD
+local spec = require("@dev/spec")
+local SEE_ALSO_FIELD = spec.SEE_ALSO_FIELD
 local runtime = require("@dev/runtime")
 local text_width = require("@dev/text").width
 
@@ -225,7 +225,7 @@ local function check_file(reg, file, out)
 end
 
 local function declares_help(code)
-    return code == spec_check.Reason.RESERVED_FLAG
+    return code == spec.Reason.RESERVED_FLAG
 end
 
 ---Check the topics and every project command's spec against the real commands and flags.
@@ -266,12 +266,12 @@ function M.check(reg)
     for _, script in ipairs(reg:scripts()) do
         if script.source == registry.Source.PROJECT then
             local row = { name = script.name, script = script.path, lang = script.lang }
-            local ok, spec, _, code = pcall(reg.spec, reg, row)
+            local ok, row_spec, _, code = pcall(reg.spec, reg, row)
             local file = shown_path(reg.root, script.path)
             if ok and declares_help(code) then
                 out[#out + 1] = { file = file, line = 1, message = RESERVED_FLAGS_MESSAGE }
             end
-            for _, page in ipairs(ok and spec and spec[SEE_ALSO_FIELD] or {}) do
+            for _, page in ipairs(ok and row_spec and row_spec[SEE_ALSO_FIELD] or {}) do
                 if not pages[page] then
                     out[#out + 1] = {
                         file = file,

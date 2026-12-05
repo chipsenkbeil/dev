@@ -1,6 +1,6 @@
 --!strict
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local runtime = require("@dev/runtime")
@@ -704,17 +704,17 @@ end
 
 ---Load the function a project's own file for a command returns.
 ---@param root the project root
----@param command the command name, which names `.dev/project/COMMAND.luau`
+---@param command_name the command name, which names `.dev/project/COMMAND.luau`
 ---@return the function, nil when the file is absent
-function M.project_module(root: string, command: string): any
-    local file = fs.join(root, `.dev/project/{command}.luau`)
+function M.project_module(root: string, command_name: string): any
+    local file = fs.join(root, `.dev/project/{command_name}.luau`)
     if not fs.is_file(file) then
         return nil
     end
     local value = runtime.dofile(file)
     if type(value) ~= "function" then
         error(
-            `The file .dev/project/{command}.luau must return a function, not a {type(value)}.`,
+            `The file .dev/project/{command_name}.luau must return a function, not a {type(value)}.`,
             0
         )
     end
@@ -741,7 +741,7 @@ end
 ---Print the name of the check that starts.
 ---@param name the check's name
 function LintImpl.step(self: Lint, name: string)
-    dev_command.say(`> {name}`)
+    command.say(`> {name}`)
 end
 
 ---Add a failed check's name to the list unless it is already there.
@@ -760,7 +760,7 @@ end
 ---@param name the check's name
 ---@param message what is wrong, written to standard error
 function LintImpl.fail(self: Lint, name: string, message: string)
-    dev_command.note(message)
+    command.note(message)
     record(self.failed, name)
 end
 
@@ -769,11 +769,11 @@ end
 ---@param argv the command and its arguments
 function LintImpl.check(self: Lint, name: string, argv: { string })
     if self.verbose >= 1 then
-        dev_command.say(`> {name}: {table.concat(argv, " ")}`)
+        command.say(`> {name}: {table.concat(argv, " ")}`)
     else
         self:step(name)
     end
-    if dev_os.run(argv, { cwd = self.root }) ~= 0 then
+    if os.run(argv, { cwd = self.root }) ~= 0 then
         record(self.failed, name)
     end
 end
@@ -783,7 +783,7 @@ end
 ---@param install how to install it
 ---@param name the check it would have run
 function LintImpl.missing(self: Lint, binary: string, install: string, name: string)
-    local ci = dev_os.getenv("CI")
+    local ci = os.getenv("CI")
     local strict = ci ~= nil and ci ~= ""
     local outcome = if strict then "cannot run. CI never skips a check." else "is skipped."
     local text = `Tool {binary} not found. The {name} check {outcome} Install it with {install}.`
@@ -791,7 +791,7 @@ function LintImpl.missing(self: Lint, binary: string, install: string, name: str
         self:fail(name, text)
         return
     end
-    dev_command.note(text)
+    command.note(text)
 end
 
 ---Say whether a tool exists, and report it as missing when it does not.
@@ -799,7 +799,7 @@ end
 ---@param install how to install it
 ---@param name the check it serves, the binary when nil
 function LintImpl.have(self: Lint, binary: string, install: string, name: string?): boolean
-    if dev_os.which(binary) then
+    if os.which(binary) then
         return true
     end
     self:missing(binary, install, name or binary)
@@ -837,7 +837,7 @@ end
 local function files_jj(lint: LintFields, query: Query): { string }?
     local globs, ignored = query.globs, query.ignored
     local root = lint.root
-    if not (fs.exists(`{root}/.jj`) and dev_os.which("jj")) then
+    if not (fs.exists(`{root}/.jj`) and os.which("jj")) then
         return nil
     end
     local include: { string } = {}
@@ -849,12 +849,9 @@ local function files_jj(lint: LintFields, query: Query): { string }?
         fileset ..= ` ~ glob:"{glob}"`
     end
     fileset ..= ' ~ glob:"**/target/**"'
-    local out, code = dev_os.capture(
-        { "jj", "file", "list", fileset },
-        { cwd = root, stderr = "null" }
-    )
+    local out, code = os.capture({ "jj", "file", "list", fileset }, { cwd = root, stderr = "null" })
     if code ~= 0 then
-        dev_command.note(
+        command.note(
             `The jj file list command failed with exit {code}. A bad glob in .dev/lint-ignore is the usual cause. Lint falls back to git or rg.`
         )
         return nil
@@ -871,7 +868,7 @@ end
 local function files_git(lint: LintFields, query: Query): { string }?
     local globs, ignored = query.globs, query.ignored
     local root = lint.root
-    local _, inside = dev_os.capture(
+    local _, inside = os.capture(
         { "git", "rev-parse", "--is-inside-work-tree" },
         { cwd = root, stderr = "null" }
     )
@@ -886,7 +883,7 @@ local function files_git(lint: LintFields, query: Query): { string }?
         argv[#argv + 1] = `:(exclude,glob){glob}`
     end
     argv[#argv + 1] = ":(exclude,glob)**/target/**"
-    local out = dev_os.capture(argv, { cwd = root })
+    local out = os.capture(argv, { cwd = root })
     local files: { string } = {}
     for file in out:gmatch("([^\0]+)") do
         if
@@ -923,7 +920,7 @@ local function files_rg(lint: LintFields, query: Query): { string }
         lua_pattern = lua_pattern:gsub("%*", "[^/]*"):gsub("%?", "[^/]")
         patterns[#patterns + 1] = `^{lua_pattern}$`
     end
-    local out = dev_os.capture(argv, { cwd = lint.root })
+    local out = os.capture(argv, { cwd = lint.root })
     local files: { string } = {}
     for file in out:gmatch("[^\n]+") do
         local name: string = file:match("[^/]*$") or ""
@@ -1117,7 +1114,7 @@ function LintImpl.luau_analyze(self: Lint, files: { string })
         end
     end
     local argv = M.with_files({ "luau-analyze" }, luau)
-    local out, code = dev_os.capture(argv, { cwd = self.root, stderr = "stdout" })
+    local out, code = os.capture(argv, { cwd = self.root, stderr = "stdout" })
     if code ~= 0 and not out:find("%(%d+,%d+%): ") then
         self:fail("luau-analyze", out)
         return
@@ -1181,7 +1178,7 @@ function LintImpl.grep(self: Lint, pattern: string, files: { string }): { Hit }
         "::",
         pattern,
     }, files)
-    local out = dev_os.capture(argv, { cwd = self.root })
+    local out = os.capture(argv, { cwd = self.root })
     local hits: { Hit } = {}
     for row in out:gmatch("[^\n]+") do
         local file, number, text = row:match("^(.-)::(%d+)::(.*)$")
@@ -1236,7 +1233,7 @@ function LintImpl.comment_runs(self: Lint, file: string, marker: Marker)
         if run.count >= FAIL_RUN then
             self:fail(CHECK_RUNS, message)
         else
-            dev_command.note(message)
+            command.note(message)
         end
     end
 end
@@ -1292,7 +1289,7 @@ function LintImpl.finish(self: Lint): number
     if #self.failed == 0 then
         return 0
     end
-    dev_command.note(`These checks failed: {table.concat(self.failed, ", ")}.`)
+    command.note(`These checks failed: {table.concat(self.failed, ", ")}.`)
     return 1
 end
 

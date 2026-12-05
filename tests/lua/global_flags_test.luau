@@ -1,7 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local registry = require("@dev/registry")
 local support = require("./support")
@@ -36,7 +37,7 @@ local function run(root, args)
     for _, word in ipairs(args) do
         argv[#argv + 1] = word
     end
-    return dev_os.capture(argv, {
+    return os.capture(argv, {
         cwd = root,
         stderr = "stdout",
         env = { CI = "", DEV_REMOTE = "0", XDG_CONFIG_HOME = root .. "/config" },
@@ -44,56 +45,56 @@ local function run(root, args)
     })
 end
 
-testing.test("--local exports DEV_LOCAL to a command and no flag leaves it unset", function()
+test("--local exports DEV_LOCAL to a command and no flag leaves it unset", function()
     -- Make a command that prints DEV_LOCAL
     local root = project({
         ["probe.luau"] = table.concat({
-            'local dev_command = require("@dev/command")',
-            'local dev_os = require("@dev/os")',
-            'return dev_command({ summary = "Probe", run = function()',
-            '    print("DEV_LOCAL=" .. tostring(dev_os.getenv("DEV_LOCAL")))',
+            'local command = require("@dev/command")',
+            'local os = require("@dev/os")',
+            'return command({ summary = "Probe", run = function()',
+            '    print("DEV_LOCAL=" .. tostring(os.getenv("DEV_LOCAL")))',
             "end })",
             "",
         }, "\n"),
     })
 
     -- Run it with and without the flag
-    testing.eq(run(root, { "--local", "probe" }), "DEV_LOCAL=1\n")
-    testing.eq(run(root, { "probe" }), "DEV_LOCAL=nil\n")
+    eq(run(root, { "--local", "probe" }), "DEV_LOCAL=1\n")
+    eq(run(root, { "probe" }), "DEV_LOCAL=nil\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("the binary takes each global flag the registry lists before the command", function()
+test("the binary takes each global flag the registry lists before the command", function()
     -- Try each flag that takes no value
     local root = project({})
     local skip = { ["-C"] = true, ["--agent"] = true, ["--job-timeout"] = true }
     for _, flag in ipairs(without(registry.GLOBAL_FLAGS, skip)) do
         local out = run(root, { flag, "help" })
-        testing.ok(not out:find("is not a global flag", 1, true), flag .. ": " .. out)
+        ok(not out:find("is not a global flag", 1, true), flag .. ": " .. out)
     end
 
     -- Try the flags that take a value
     local out = run(root, { "--agent", "x/y", "help" })
-    testing.ok(not out:find("is not a global flag", 1, true), out)
+    ok(not out:find("is not a global flag", 1, true), out)
     out = run(root, { "-C", root, "help" })
-    testing.ok(not out:find("is not a global flag", 1, true), out)
+    ok(not out:find("is not a global flag", 1, true), out)
     out = run(root, { "--job-timeout", "5m", "help" })
-    testing.ok(not out:find("is not a global flag", 1, true), out)
+    ok(not out:find("is not a global flag", 1, true), out)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a word that is not a global flag before the command is a usage error", function()
+test("a word that is not a global flag before the command is a usage error", function()
     -- Run help with an unknown flag before it
     local root = project({})
     local out, code = run(root, { "--nope", "help" })
 
     -- Refuse the flag by name
-    testing.eq(code, 2)
-    testing.ok(out:find("The flag `--nope` is not a global flag of dev.", 1, true), out)
+    eq(code, 2)
+    ok(out:find("The flag `--nope` is not a global flag of dev.", 1, true), out)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -113,13 +114,13 @@ local function unmatched(text, flags, before, after)
     return out
 end
 
-testing.test("help names each global flag as a table row", function()
+test("help names each global flag as a table row", function()
     local help = source(REPO .. "/luau/dev/help.luau")
     local flags = without(registry.GLOBAL_FLAGS, { ["--verbose"] = true })
-    testing.eq(unmatched(help, flags, '{%s*"', '[ "]'), {})
+    eq(unmatched(help, flags, '{%s*"', '[ "]'), {})
 end)
 
-testing.test("flags.md lists each global flag as a bullet", function()
+test("flags.md lists each global flag as a bullet", function()
     -- Collect the flags the doc lists as bullets
     local docs = source(REPO .. "/docs/flags.md")
     local listed = {}
@@ -138,5 +139,5 @@ testing.test("flags.md lists each global flag as a bullet", function()
     end
 
     -- Miss none
-    testing.eq(out, {})
+    eq(out, {})
 end)

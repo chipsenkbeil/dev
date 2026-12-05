@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder
 local checks = require("@lib/devrepo/checks")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local fs = require("@dev/fs")
 local lintset = require("@dev/lintset")
 
@@ -30,7 +30,7 @@ local function check_shell(lint: Lint, root: string)
     for _, file in ipairs(checks.shell_files(root)) do
         local head = checks.first_line(root, file)
         if head:find("zsh", 1, true) then
-            dev_command.say(`  skip {file} (zsh)`)
+            command.say(`  skip {file} (zsh)`)
         else
             if shellcheck then
                 local argv = { "shellcheck", "-x", "-P", "SCRIPTDIR" }

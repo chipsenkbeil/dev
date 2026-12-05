@@ -1,8 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local box = require("@dev/cmd/box")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
 
@@ -93,15 +94,15 @@ local COMMANDS = {
 
 for _, case in ipairs(COMMANDS) do
     local words = case[1]
-    testing.test("dev " .. table.concat(words, " ") .. " picks a box on a terminal", function()
+    test("dev " .. table.concat(words, " ") .. " picks a box on a terminal", function()
         -- Run the command and answer the picker
         local root = sandbox()
         local pick = case[3]:match("^%S+ (%S+)")
         local _, code = support.dev(root, words, env(root, { FAKE_PICK = pick }))
-        testing.eq(code, 0)
+        eq(code, 0)
 
         -- Show the one picker with its question
-        testing.eq(titles(root), {
+        eq(titles(root), {
             "picker title="
                 .. case[2]
                 .. " auto="
@@ -109,27 +110,27 @@ for _, case in ipairs(COMMANDS) do
         })
 
         -- Run the command on the picked box
-        testing.eq(read(root, "log"), "box ls --json\nbox " .. case[3] .. "\n")
+        eq(read(root, "log"), "box ls --json\nbox " .. case[3] .. "\n")
 
         -- Remove the project
         fs.remove(root, { recursive = true })
     end)
 end
 
-testing.test("resume lists only stopped boxes and stop only running ones", function()
+test("resume lists only stopped boxes and stop only running ones", function()
     local root = sandbox()
     support.dev(root, { "box", "resume" }, env(root, { FAKE_PICK = "stop-a" }))
     local picks = read(root, "picks")
-    testing.ok(picks:find("stop-a", 1, true) and not picks:find("run-a", 1, true), picks)
+    ok(picks:find("stop-a", 1, true) and not picks:find("run-a", 1, true), picks)
     fs.remove(root, { recursive = true })
     root = sandbox()
     support.dev(root, { "box", "stop" }, env(root, { FAKE_PICK = "run-a" }))
     picks = read(root, "picks")
-    testing.ok(picks:find("run-a", 1, true) and not picks:find("stop-a", 1, true), picks)
+    ok(picks:find("run-a", 1, true) and not picks:find("stop-a", 1, true), picks)
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a missing name without a terminal is exit 2 with a hint", function()
+test("a missing name without a terminal is exit 2 with a hint", function()
     for _, case in ipairs({
         {
             { "box", "show" },
@@ -146,14 +147,14 @@ testing.test("a missing name without a terminal is exit 2 with a hint", function
     }) do
         local root = sandbox()
         local out, code = support.dev(root, case[1], env(root, { FAKE_TTY = "0" }))
-        testing.eq(code, 2)
-        testing.eq(out, case[2])
-        testing.eq(read(root, "log"), "")
+        eq(code, 2)
+        eq(out, case[2])
+        eq(read(root, "log"), "")
         fs.remove(root, { recursive = true })
     end
 end)
 
-testing.test("a command with no box it can act on says so", function()
+test("a command with no box it can act on says so", function()
     -- List no boxes
     local root = sandbox()
     assert(fs.write(root .. "/ls.json", '{"ok":true,"boxes":[]}'))
@@ -162,61 +163,61 @@ testing.test("a command with no box it can act on says so", function()
     local out, code = support.dev(root, { "box", "resume" }, env(root))
 
     -- Say that no stopped box exists
-    testing.eq(code, 1)
-    testing.eq(out, "There are no stopped boxes to resume.\n")
+    eq(code, 1)
+    eq(out, "There are no stopped boxes to resume.\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("the delete question names what would be lost", function()
+test("the delete question names what would be lost", function()
     local question, consequence = box.delete_prompt("b", false, false)
-    testing.eq({ question, consequence }, { "Delete b?", "Its projects are archived first." })
+    eq({ question, consequence }, { "Delete b?", "Its projects are archived first." })
     question, consequence = box.delete_prompt("b", true, false)
-    testing.eq(
+    eq(
         { question, consequence },
         { "Delete b without an archive?", "Anything not pushed is lost." }
     )
     question, consequence = box.delete_prompt("b", false, true)
-    testing.eq(consequence, "You're attached to it. Its projects are archived first.")
+    eq(consequence, "You're attached to it. Its projects are archived first.")
     question, consequence = box.delete_prompt("b", true, true)
-    testing.eq({ question, consequence }, {
+    eq({ question, consequence }, {
         "Delete b without an archive?",
         "You're attached to it. Anything not pushed is lost.",
     })
 end)
 
-testing.test("delete prints the final line with the archive", function()
+test("delete prints the final line with the archive", function()
     -- Delete a box
     local root = sandbox()
     local out, code = support.dev(root, { "box", "delete", "run-a", "-y" }, env(root))
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Print the box with its archive
-    testing.eq(out, "Deleted run-a · archive /var/x.tar.gz\n")
+    eq(out, "Deleted run-a · archive /var/x.tar.gz\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("retag runs ci box retag with the target and prints the move", function()
+test("retag runs ci box retag with the target and prints the move", function()
     -- Retag a box
     local root = sandbox()
     local out, code =
         support.dev(root, { "box", "retag", "run-a", "--target", "linux-dev" }, env(root))
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Print the move
-    testing.eq(out, "retagged run-a to linux-dev\n")
+    eq(out, "retagged run-a to linux-dev\n")
 
     -- Pass the target to ci
-    testing.eq(read(root, "log"), "box retag run-a --target linux-dev --json\n")
+    eq(read(root, "log"), "box retag run-a --target linux-dev --json\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("retag prints the box's own error and exits with ci's code", function()
+test("retag prints the box's own error and exits with ci's code", function()
     -- Make ci fail the retag
     local root = sandbox()
     assert(fs.write(root .. "/retag.json", FAILED_RETAG))
@@ -227,31 +228,31 @@ testing.test("retag prints the box's own error and exits with ci's code", functi
         support.dev(root, { "box", "retag", "run-a", "--target", "linux-dev" }, env(root))
 
     -- Exit with ci's code and print the box's error
-    testing.eq(code, 1)
-    testing.eq(out, "dev box retag: no instance\n")
+    eq(code, 1)
+    eq(out, "dev box retag: no instance\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("retag without a box name or a target is a usage error before ci runs", function()
+test("retag without a box name or a target is a usage error before ci runs", function()
     -- Retag with no box name
     local root = sandbox()
     local _, code = support.dev(root, { "box", "retag", "--target", "linux-dev" }, env(root))
-    testing.eq(code, 2)
+    eq(code, 2)
 
     -- Retag with no target
     _, code = support.dev(root, { "box", "retag", "run-a" }, env(root))
-    testing.eq(code, 2)
+    eq(code, 2)
 
     -- Leave ci unrun
-    testing.eq(read(root, "log"), "")
+    eq(read(root, "log"), "")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("connect runs the two create pickers when it makes a box", function()
+test("connect runs the two create pickers when it makes a box", function()
     -- Offer one target and one shape
     local root = sandbox()
     local TARGETS =
@@ -270,7 +271,7 @@ testing.test("connect runs the two create pickers when it makes a box", function
     local log = read(root, "log")
     local want = "box create --target linux-dev --shape medium --by human:tester --json -- "
         .. project
-    testing.ok(log:find(want, 1, true), log)
+    ok(log:find(want, 1, true), log)
 
     -- Remove the project
     fs.remove(root, { recursive = true })

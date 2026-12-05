@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local board_limits = require("@dev/board/limits")
+local core = require("@dev/board/core")
+local limits = require("@dev/board/limits")
 local box = require("@dev/cmd/box")
 local claims = require("@dev/board/claims")
 local dev_os = require("@dev/os")
@@ -53,9 +53,9 @@ local URL_PATTERN = "^https?://[%w%.%-]+:?%d*[%w%._~/%-]*$"
 local CHILD_UNSET = { "BASH_ENV", "ENV", "PS4", "VERBOSE" }
 local HTTP_ERROR = 400
 local TOP = 0
-local COMMENT_KIND = board.ACTOR.AGENT
+local COMMENT_KIND = core.ACTOR.AGENT
 local DEFAULT_AUTHOR = "api-token"
-local ACTORS = { user = board.ACTOR.HUMAN, api_token = board.ACTOR.AGENT }
+local ACTORS = { user = core.ACTOR.HUMAN, api_token = core.ACTOR.AGENT }
 local BAD_REF = "The token must be pass:<entry> in [board.pomb] of ~/.config/dev/config.toml."
 local TEMPLATE = "agent project"
 local UTC_STAMP = "!%Y-%m-%dT%H:%M:%S"
@@ -88,12 +88,12 @@ local NEEDS_LEAD_LANE = "Making a lane needs swimlanes.create, which only the le
     .. "then run `dev board init` without `--admin`."
 local function checks_definition()
     return {
-        key = board.field_key(board.CHECKS_FIELD),
+        key = core.field_key(core.CHECKS_FIELD),
         label = "Checks",
         kind = "table",
         required = true,
         columns = {
-            { key = board.CHECKS_RUN, label = "Run", kind = "text", options = {}, required = true },
+            { key = core.CHECKS_RUN, label = "Run", kind = "text", options = {}, required = true },
             {
                 key = "on",
                 label = "On",
@@ -107,9 +107,9 @@ end
 
 ---The definitions of the allow, tests and files card fields, by name
 local CARD_FIELDS = {
-    [board.ALLOW_FIELD] = { label = "Allow", kind = "multiselect", options = board.ALLOW_WORDS },
-    [board.TESTS_FIELD] = { label = "Tests", kind = "multiline", options = {} },
-    [board.FILES_FIELD] = { label = "Files", kind = "multiline", options = {} },
+    [core.ALLOW_FIELD] = { label = "Allow", kind = "multiselect", options = core.ALLOW_WORDS },
+    [core.TESTS_FIELD] = { label = "Tests", kind = "multiline", options = {} },
+    [core.FILES_FIELD] = { label = "Files", kind = "multiline", options = {} },
 }
 
 ---Pomb over its HTTP API, through `dev.http`.
@@ -152,7 +152,7 @@ type Detail = {
 
 export type Failure = {
     ---why the request failed
-    reason: board.TransportReason,
+    reason: core.TransportReason,
     ---what the reason names: url and code, or status
     detail: { [string]: any },
     ---the refusal text it wrote, without its closing period
@@ -224,8 +224,8 @@ local function denied(doc, role)
     local permission = present(doc.permission) or "needed"
     local board_id = present(doc.board_id)
     local detail = { permission = permission, board_id = board_id, role = role }
-    local reason = board_id and board.TransportReason.UNASSIGNED or board.TransportReason.DENIED
-    return board.transport_refusal(reason, detail), reason, detail
+    local reason = board_id and core.TransportReason.UNASSIGNED or core.TransportReason.DENIED
+    return core.transport_refusal(reason, detail), reason, detail
 end
 
 ---Curl exit codes that mean the host could not be reached
@@ -250,7 +250,7 @@ function M.unreachable(failure, idempotent)
     if type(failure) ~= "table" then
         return false
     end
-    local Reason = board.TransportReason
+    local Reason = core.TransportReason
     local reason, detail = failure.reason, failure.detail or {}
     if reason == Reason.PASS_TIMEOUT or reason == Reason.PASS_ENTRY then
         return true
@@ -285,7 +285,7 @@ local function filed()
     end
     local found, _, reason, detail = tokenfile.read(name)
     if not found then
-        return nil, reason and board.file_refusal(reason, nil, detail)
+        return nil, reason and core.file_refusal(reason, nil, detail)
     end
     if found.expires > 0 and found.expires <= os.time() then
         return nil, FILE_EXPIRED
@@ -329,20 +329,20 @@ function M.token(ref)
         return tokens[entry]
     end
     local token, code, source = passlock.read(entry)
-    local Reason = board.TransportReason
+    local Reason = core.TransportReason
     if code == TIMED_OUT then
         return nil,
-            board.transport_refusal(Reason.PASS_TIMEOUT),
+            core.transport_refusal(Reason.PASS_TIMEOUT),
             { reason = Reason.PASS_TIMEOUT, detail = {} }
     elseif code ~= 0 then
         local detail = { entry = entry }
         return nil,
-            board.transport_refusal(Reason.PASS_ENTRY, detail),
+            core.transport_refusal(Reason.PASS_ENTRY, detail),
             { reason = Reason.PASS_ENTRY, detail = detail }
     end
     if not token or not token:find(TOKEN_PATTERN) then
         return nil,
-            board.transport_refusal(Reason.PASS_EMPTY),
+            core.transport_refusal(Reason.PASS_EMPTY),
             { reason = Reason.PASS_EMPTY, detail = {} }
     end
     tokens[entry] = token
@@ -368,7 +368,7 @@ end
 
 ---Build a Pomb backend.
 ---@param opts Opts the server, the token reference and the board
----@return board.Backend? backend the backend
+---@return core.Backend? backend the backend
 ---@return Reason? reason one of `Reason` when the options are not usable
 function M.new(opts)
     if type(opts.url) ~= "string" or not opts.url:find(URL_PATTERN) then
@@ -455,8 +455,8 @@ function Backend:__request(method, path, body, fence, seconds, file, save)
         self.__limited = nil
         return nil,
             self:__refuse(
-                board.TransportReason.UNREACHABLE,
-                { url = self.__opts.url, code = board.curl_exit(kind) }
+                core.TransportReason.UNREACHABLE,
+                { url = self.__opts.url, code = core.curl_exit(kind) }
             )
     end
     local status, text = answer.status, answer.body
@@ -465,7 +465,7 @@ function Backend:__request(method, path, body, fence, seconds, file, save)
             self.__limited = nil
             return nil,
                 self:__refuse(
-                    board.TransportReason.UNREACHABLE,
+                    core.TransportReason.UNREACHABLE,
                     { url = self.__opts.url, code = CURL_WRITE_FAILED }
                 )
         end
@@ -480,7 +480,7 @@ function Backend:__request(method, path, body, fence, seconds, file, save)
     end
     if doc == nil then
         self.__limited = nil
-        return nil, self:__refuse(board.TransportReason.UNREADABLE)
+        return nil, self:__refuse(core.TransportReason.UNREADABLE)
     end
     if status ~= TOO_MANY_REQUESTS then
         self.__limited = nil
@@ -506,7 +506,7 @@ function Backend:__request(method, path, body, fence, seconds, file, save)
     if status == UNAUTHORIZED and self.__issued then
         local message = self.__issued
         if expired then
-            message = self:__refuse(board.TransportReason.EXPIRED, { status = status })
+            message = self:__refuse(core.TransportReason.EXPIRED, { status = status })
         end
         return nil, message, status, doc
     end
@@ -516,7 +516,7 @@ function Backend:__request(method, path, body, fence, seconds, file, save)
         return self:__request(method, path, body, fence, seconds, file, save)
     end
     if expired then
-        return nil, self:__refuse(board.TransportReason.EXPIRED, { status = status }), status, doc
+        return nil, self:__refuse(core.TransportReason.EXPIRED, { status = status }), status, doc
     end
     if status == FORBIDDEN and type(doc) == "table" and doc.code == PERMISSION_DENIED then
         local message, reason, detail = denied(doc, self:__role())
@@ -533,7 +533,7 @@ function Backend:__request(method, path, body, fence, seconds, file, save)
                 or "that"
             return nil,
                 self:__refuse(
-                    board.TransportReason.EXCEEDS,
+                    core.TransportReason.EXCEEDS,
                     { role = role, action = action, status = status }
                 ),
                 status,
@@ -543,7 +543,7 @@ function Backend:__request(method, path, body, fence, seconds, file, save)
     if status == FORBIDDEN and type(doc) == "table" and doc.code == CARD_LOCKED then
         return nil,
             self:__refuse(
-                board.TransportReason.LOCKED,
+                core.TransportReason.LOCKED,
                 { message = present(doc.message), status = status }
             ),
             status,
@@ -553,7 +553,7 @@ function Backend:__request(method, path, body, fence, seconds, file, save)
         local detail = type(doc) == "table" and present(doc.message) or "no message"
         return nil,
             self:__refuse(
-                board.TransportReason.REFUSED,
+                core.TransportReason.REFUSED,
                 { status = status, message = tostring(detail) }
             ),
             status,
@@ -587,7 +587,7 @@ end
 
 ---Remember why a request failed, so a later request cannot erase it.
 ---@private
----@param reason board.TransportReason the fixed reason
+---@param reason core.TransportReason the fixed reason
 ---@param detail table<string, any>? what the reason names
 ---@param message string the refusal text written for it
 function Backend:__record(reason, detail, message)
@@ -602,11 +602,11 @@ end
 
 ---Record why a request failed and write the refusal text for it.
 ---@private
----@param reason board.TransportReason the fixed reason
+---@param reason core.TransportReason the fixed reason
 ---@param detail table<string, any>? what the reason names
 ---@return string message the refusal text
 function Backend:__refuse(reason, detail)
-    local message = board.transport_refusal(reason, detail)
+    local message = core.transport_refusal(reason, detail)
     self:__record(reason, detail, message)
     return message
 end
@@ -684,7 +684,7 @@ function Backend:whoami()
         return nil, message
     end
     if type(doc) ~= "table" then
-        return nil, board.transport_refusal(board.TransportReason.UNREADABLE)
+        return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
     end
     local boards = {}
     if type(doc.boards) == "table" then
@@ -745,7 +745,7 @@ function Backend:permissions()
         return nil, message
     end
     if type(doc) ~= "table" or #doc == 0 then
-        return nil, board.transport_refusal(board.TransportReason.UNREADABLE)
+        return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
     end
     local catalog = {}
     for _, entry in ipairs(doc) do
@@ -763,7 +763,7 @@ function Backend:permissions()
 end
 
 function Backend:__stages()
-    return self.stages or board.stages()
+    return self.stages or core.stages()
 end
 
 function Backend:__load()
@@ -775,7 +775,7 @@ function Backend:__load()
         return nil, message
     end
     if type(boards) ~= "table" then
-        return nil, self:__refuse(board.TransportReason.UNREADABLE)
+        return nil, self:__refuse(core.TransportReason.UNREADABLE)
     end
     local id
     for _, entry in ipairs(boards) do
@@ -792,7 +792,7 @@ function Backend:__load()
         return nil, message
     end
     if type(detail) ~= "table" then
-        return nil, self:__refuse(board.TransportReason.UNREADABLE)
+        return nil, self:__refuse(core.TransportReason.UNREADABLE)
     end
     local palette
     palette, message = self:__request("GET", "/api/boards/" .. id .. "/colors")
@@ -800,7 +800,7 @@ function Backend:__load()
         return nil, message
     end
     if type(palette) ~= "table" then
-        return nil, self:__refuse(board.TransportReason.UNREADABLE)
+        return nil, self:__refuse(core.TransportReason.UNREADABLE)
     end
     self.__colors, self.__values, self.__ids = {}, {}, {}
     for _, color in ipairs(palette) do
@@ -914,8 +914,8 @@ local function actor_name(who)
     if type(who) ~= "table" then
         return nil
     end
-    local name = who.kind == board.ACTOR.AGENT and who.name
-        or who.kind == board.ACTOR.HUMAN and "member " .. tostring(who.id)
+    local name = who.kind == core.ACTOR.AGENT and who.name
+        or who.kind == core.ACTOR.HUMAN and "member " .. tostring(who.id)
     if type(name) ~= "string" then
         return nil
     end
@@ -946,7 +946,7 @@ local function runs_of(task, key)
     local runs = {}
     if type(rows) == "table" then
         for _, row in ipairs(rows) do
-            local run = type(row) == "table" and row[board.CHECKS_RUN]
+            local run = type(row) == "table" and row[core.CHECKS_RUN]
             if type(run) == "string" then
                 runs[#runs + 1] = run
             end
@@ -956,13 +956,13 @@ local function runs_of(task, key)
 end
 
 local function field_names(task, key)
-    return board.names(type(task.fields) == "table" and task.fields[key])
+    return core.names(type(task.fields) == "table" and task.fields[key])
 end
 
 local function table_rows(runs)
     local rows = {}
     for index, run in ipairs(runs) do
-        rows[index] = { [board.CHECKS_RUN] = run }
+        rows[index] = { [core.CHECKS_RUN] = run }
     end
     return rows
 end
@@ -992,14 +992,14 @@ function Backend:has_field(key)
         end
         self.__field_keys = keys
     end
-    return self.__field_keys[board.field_key(key)] == true
+    return self.__field_keys[core.field_key(key)] == true
 end
 
 ---Read the outcomes of a task row.
 ---
 ---A missing or null `subtasks` is a card with none.
 ---@param task table<string, any> the task row of the export
----@return board.Outcome[] outcomes the outcomes dev could read
+---@return core.Outcome[] outcomes the outcomes dev could read
 ---@return boolean readable false when `subtasks` is not a list or one of its entries is not an outcome
 local function outcomes_of(task)
     local outcomes = {}
@@ -1027,7 +1027,7 @@ end
 
 local function epic_counts(task)
     local total = type(task.children_total) == "number" and task.children_total or 0
-    if task.kind ~= board.Kind.EPIC and total == 0 then
+    if task.kind ~= core.Kind.EPIC and total == 0 then
         return nil
     end
     return { done = task.children_done or 0, total = total }
@@ -1054,7 +1054,7 @@ function Backend:__field_key(name)
     self.__keys = self.__keys or {}
     local key = self.__keys[name]
     if not key then
-        key = board.field_key(name)
+        key = core.field_key(name)
         self.__keys[name] = key
     end
     return key
@@ -1066,11 +1066,11 @@ function Backend:__card(task)
         epic = epic_counts(task),
         responsible = responsible_of(task),
         due = type(task.due_at) == "string" and task.due_at:match("^%d%d%d%d%-%d%d%-%d%d") or nil,
-        kind = task.kind == board.Kind.EPIC and board.Kind.EPIC or board.Kind.TASK,
-        checks = runs_of(task, self:__field_key(board.CHECKS_FIELD)),
-        allow = field_names(task, self:__field_key(board.ALLOW_FIELD)),
-        tests = field_names(task, self:__field_key(board.TESTS_FIELD)),
-        files = field_names(task, self:__field_key(board.FILES_FIELD)),
+        kind = task.kind == core.Kind.EPIC and core.Kind.EPIC or core.Kind.TASK,
+        checks = runs_of(task, self:__field_key(core.CHECKS_FIELD)),
+        allow = field_names(task, self:__field_key(core.ALLOW_FIELD)),
+        tests = field_names(task, self:__field_key(core.TESTS_FIELD)),
+        files = field_names(task, self:__field_key(core.FILES_FIELD)),
         outcomes = outcomes,
         outcomes_unreadable = not readable,
         claimant = holder(task),
@@ -1081,7 +1081,7 @@ function Backend:__card(task)
         column = self:__column_name(task.column_id),
         lane = self:__lane_name(present(task.swimlane_id)),
         done = self:__column_done(task.column_id),
-        size = board.size(self.__colors[present(task.color_id)]),
+        size = core.size(self.__colors[present(task.color_id)]),
         color = present(task.color_id) and (self.__values[task.color_id] or "unknown") or nil,
         labels = task.labels or {},
         description = present(task.description),
@@ -1227,7 +1227,7 @@ function Backend:entered()
 end
 
 ---@param column string the column's name
----@param opts board.NextOpts? the options `next` was given
+---@param opts core.NextOpts? the options `next` was given
 function Backend:next(column, opts)
     local ok, message = self:__load()
     if not ok then
@@ -1235,14 +1235,14 @@ function Backend:next(column, opts)
     end
     local id = self:__column_id(column)
     if not id then
-        return nil, board.transport_refusal(board.TransportReason.NO_COLUMN, { name = column })
+        return nil, core.transport_refusal(core.TransportReason.NO_COLUMN, { name = column })
     end
     local ready_filter = column == self:__stages().ready and "&ready=true" or ""
     local filters = { "" }
     if opts and opts.lane then
         local lane_id = self:__lane_id(opts.lane)
         if not lane_id then
-            return nil, board.transport_refusal(board.TransportReason.NO_LANE, { name = opts.lane })
+            return nil, core.transport_refusal(core.TransportReason.NO_LANE, { name = opts.lane })
         end
         filters[1] = "&swimlane_id=" .. lane_id
     elseif #self.__detail.swimlanes > 1 then
@@ -1268,8 +1268,8 @@ end
 ---@private
 ---@param id string the column's id
 ---@param scope {filter: string, ready: boolean} the query filters to add, and whether the column is Ready, where an unanswered question skips a card
----@param opts board.NextOpts? the options `next` was given
----@return board.Card? card the first card that may be taken
+---@param opts core.NextOpts? the options `next` was given
+---@return core.Card? card the first card that may be taken
 ---@return dev.cmd.board.Result|string? message why the board could not be read
 function Backend:__next_in(id, scope, opts)
     local filter, ready = scope.filter, scope.ready
@@ -1312,12 +1312,12 @@ function Backend:__next_in(id, scope, opts)
                 not self:__archived(present(task.swimlane_id))
                 and not card.claimant
                 and not blocked
-                and board.open_children(card.epic) == 0
-                and not board.labelled(card, board.NEEDS_HUMAN)
-                and not board.labelled(card, board.RUN)
-                and not board.is_turn_card(card)
-                and (not label or board.labelled(card, label))
-                and board.fits(card, opts and opts.max_size)
+                and core.open_children(card.epic) == 0
+                and not core.labelled(card, core.NEEDS_HUMAN)
+                and not core.labelled(card, core.RUN)
+                and not core.is_turn_card(card)
+                and (not label or core.labelled(card, label))
+                and core.fits(card, opts and opts.max_size)
             then
                 local comments
                 if not ready then
@@ -1327,7 +1327,7 @@ function Backend:__next_in(id, scope, opts)
                 if not comments then
                     return nil, message
                 end
-                if not board.open_question(comments) then
+                if not core.open_question(comments) then
                     return card
                 end
             end
@@ -1351,7 +1351,7 @@ end
 
 ---Report whether `blocked_by` links hold a card: a linked card holds it unless it is in Done or
 ---Release, where it is already on trunk, and a card that cannot be read holds it too.
----@param links board.Link[] the links the card holds
+---@param links core.Link[] the links the card holds
 ---@param except string? nil when unset, the id of a blocker to leave out
 ---@return boolean? blocked, string? blocker the open blocker's id, or with nil the message
 function Backend:__blocked(links, except)
@@ -1362,7 +1362,7 @@ function Backend:__blocked(links, except)
             if link.board then
                 local home = self:other_board(link.board)
                 target = home:card(link.id)
-                stages = board.stages(self.column_map, home:done_columns() or {})
+                stages = core.stages(self.column_map, home:done_columns() or {})
             else
                 local cards, message = self:cards()
                 if not cards then
@@ -1385,14 +1385,14 @@ end
 function Backend:__color_id(color)
     local id = self.__ids[color]
     if not id then
-        return nil, board.transport_refusal(board.TransportReason.NO_COLOUR, { name = color })
+        return nil, core.transport_refusal(core.TransportReason.NO_COLOUR, { name = color })
     end
     return id
 end
 
 ---Find the open card named `name`.
 ---@param name string the name of the card
----@return board.Card? card the open card of that name, nil when there is none
+---@return core.Card? card the open card of that name, nil when there is none
 ---@return string? message why the cards could not be read
 ---@private
 function Backend:__open_named(name)
@@ -1424,7 +1424,7 @@ function Backend:add(name, column, opts)
     end
     local id = self:__column_id(column)
     if not id then
-        return nil, board.transport_refusal(board.TransportReason.NO_COLUMN, { name = column })
+        return nil, core.transport_refusal(core.TransportReason.NO_COLUMN, { name = column })
     end
     local outcomes = opts and opts.outcomes or {}
     local final = id
@@ -1433,18 +1433,18 @@ function Backend:add(name, column, opts)
         id = self:__column_id(stages.backlog)
         if not id then
             return nil,
-                board.transport_refusal(board.TransportReason.NO_COLUMN, { name = stages.backlog })
+                core.transport_refusal(core.TransportReason.NO_COLUMN, { name = stages.backlog })
         end
     end
     local body = { name = name, column_id = id }
     if opts and opts.lane then
         body.swimlane_id = self:__lane_id(opts.lane)
         if not body.swimlane_id then
-            return nil, board.transport_refusal(board.TransportReason.NO_LANE, { name = opts.lane })
+            return nil, core.transport_refusal(core.TransportReason.NO_LANE, { name = opts.lane })
         end
     end
     if opts and opts.epic then
-        body.kind = board.Kind.EPIC
+        body.kind = core.Kind.EPIC
     end
     if opts and opts.color then
         body.color_id, message = self:__color_id(opts.color)
@@ -1455,12 +1455,12 @@ function Backend:add(name, column, opts)
     if opts and opts.description then
         body.description = opts.description
     end
-    local locking = opts and opts.labels and listed(opts.labels, board.NEEDS_HUMAN)
+    local locking = opts and opts.labels and listed(opts.labels, core.NEEDS_HUMAN)
     if opts and opts.labels and not locking then
         body.labels = opts.labels
     end
     if opts and opts.checks and #opts.checks > 0 then
-        body.fields = { [board.field_key(board.CHECKS_FIELD)] = table_rows(opts.checks) }
+        body.fields = { [core.field_key(core.CHECKS_FIELD)] = table_rows(opts.checks) }
     end
     local task
     task, message = self:__request("POST", "/api/tasks", body)
@@ -1478,7 +1478,7 @@ function Backend:add(name, column, opts)
                 unlabelled = ". Its labels were not set either. Run `dev board label` on it."
             end
             return nil,
-                task.id:sub(1, board.MIN_PREFIX)
+                task.id:sub(1, core.MIN_PREFIX)
                     .. " was added to "
                     .. column
                     .. " but outcome "
@@ -1496,7 +1496,7 @@ function Backend:add(name, column, opts)
         moved, message = self:move(task.id, column)
         if not moved then
             return nil,
-                task.id:sub(1, board.MIN_PREFIX)
+                task.id:sub(1, core.MIN_PREFIX)
                     .. " was added to "
                     .. stages.backlog
                     .. " with its outcomes but the move to "
@@ -1512,7 +1512,7 @@ function Backend:add(name, column, opts)
         labelled, message = self:set_labels(task.id, opts.labels)
         if not labelled then
             return nil,
-                task.id:sub(1, board.MIN_PREFIX)
+                task.id:sub(1, core.MIN_PREFIX)
                     .. " was added to "
                     .. column
                     .. " but its labels were not set. Run `dev board label` on it. "
@@ -1649,7 +1649,7 @@ function Backend:seat_verdict(id, seat, name, verdict, revision)
         end
     end
     if add_refused then
-        return nil, message, board.SeatReason.NO_SEAT
+        return nil, message, core.SeatReason.NO_SEAT
     end
     if not taken then
         if type(doc) == "table" and doc.code then
@@ -1761,7 +1761,7 @@ function Backend:ask(id, question, fence)
     end
     local made
     made, message = self:__request("POST", "/api/tasks/" .. id .. "/comments", {
-        kind = board.NoteKind.QUESTION,
+        kind = core.NoteKind.QUESTION,
         question = {
             text = question.text,
             choices = choices,
@@ -1790,12 +1790,12 @@ local function same_menu(first, other)
 end
 
 ---List each open question's id prefix and text.
----@param open board.Comment[] the open question comments
+---@param open core.Comment[] the open question comments
 ---@return string listed the entries, comma separated
 local function listed_questions(open)
     local texts = {}
     for index, comment in ipairs(open) do
-        texts[index] = comment.id:sub(1, board.MIN_PREFIX)
+        texts[index] = comment.id:sub(1, core.MIN_PREFIX)
             .. ' "'
             .. tostring(comment.question.text)
             .. '"'
@@ -1914,7 +1914,7 @@ function Backend:dwell()
     local verify = self:__stages().verify
     local found = {}
     for _, task in ipairs(doc.tasks) do
-        if self:__column_done(task.column_id) and not board.labelled(task, board.DISCARDED) then
+        if self:__column_done(task.column_id) and not core.labelled(task, core.DISCARDED) then
             local landed = self:__column_name(task.column_id)
             local entered, finished
             for _, event in ipairs(task.history or {}) do
@@ -1986,7 +1986,7 @@ end
 
 local function refused_comment(message, status, doc)
     if status == FORBIDDEN and not (type(doc) == "table" and doc.code == CARD_LOCKED) then
-        return board.transport_refusal(board.TransportReason.NOT_YOURS)
+        return core.transport_refusal(core.TransportReason.NOT_YOURS)
     end
     return message
 end
@@ -2010,7 +2010,7 @@ function Backend:delete_note(id, comment)
 end
 
 ---The palette of a loaded board as a set of `label (value)` entries.
----@param backend board.Backend a board whose detail and palette are loaded
+---@param backend core.Backend a board whose detail and palette are loaded
 ---@return table<string, boolean> entries
 local function palette_entries(backend)
     local entries = {}
@@ -2036,7 +2036,7 @@ local function lacking(have, want)
 end
 
 ---Read the keys of a loaded board's custom fields as a set.
----@param backend board.Backend a board whose detail is loaded
+---@param backend core.Backend a board whose detail is loaded
 ---@return table<string, boolean>? keys
 ---@return string? message
 local function field_key_set(backend)
@@ -2067,7 +2067,7 @@ function Backend:move_to_board(id, name, column, opts)
         differs[#differs + 1] = entry
     end
     if #differs > 0 then
-        return nil, nil, board.CrossMoveReason.PALETTE, table.concat(differs, ", ")
+        return nil, nil, core.CrossMoveReason.PALETTE, table.concat(differs, ", ")
     end
     local have, want
     have, message = field_key_set(self)
@@ -2080,14 +2080,14 @@ function Backend:move_to_board(id, name, column, opts)
     end
     local absent = lacking(have, want)
     if #absent > 0 then
-        return nil, nil, board.CrossMoveReason.FIELDS, table.concat(absent, ", ")
+        return nil, nil, core.CrossMoveReason.FIELDS, table.concat(absent, ", ")
     end
     local column_id = target:__column_id(column)
     if not column_id then
-        return nil, nil, board.CrossMoveReason.NO_COLUMN
+        return nil, nil, core.CrossMoveReason.NO_COLUMN
     end
     if target:__column_done(column_id) and not (opts and opts.closed) then
-        return nil, nil, board.CrossMoveReason.DONE
+        return nil, nil, core.CrossMoveReason.DONE
     end
     local moved
     moved, message = self:__request(
@@ -2109,14 +2109,14 @@ function Backend:move(id, column, opts)
     end
     local target = self:__column_id(column)
     if not target then
-        return nil, nil, board.MoveReason.NO_COLUMN
+        return nil, nil, core.MoveReason.NO_COLUMN
     end
     opts = opts or {}
     local body = { column_id = target, position = opts.position or TOP }
     if opts.lane then
         body.swimlane_id = self:__lane_id(opts.lane)
         if not body.swimlane_id then
-            return nil, nil, board.MoveReason.NO_LANE
+            return nil, nil, core.MoveReason.NO_LANE
         end
     end
     local moved, status, doc
@@ -2128,7 +2128,7 @@ function Backend:move(id, column, opts)
     )
     if not moved then
         if status == CONFLICT and type(doc) == "table" and doc.code == LIMIT_REACHED then
-            return nil, present(doc.message) or message, board.MoveReason.FULL
+            return nil, present(doc.message) or message, core.MoveReason.FULL
         end
         return nil, message
     end
@@ -2189,7 +2189,7 @@ function Backend:set_name(id, name, fence)
 end
 
 function Backend:set_checks(id, runs, fence)
-    return self:set_field(id, board.CHECKS_FIELD, table_rows(runs), fence)
+    return self:set_field(id, core.CHECKS_FIELD, table_rows(runs), fence)
 end
 
 function Backend:set_field(id, key, value, fence)
@@ -2201,7 +2201,7 @@ function Backend:set_field(id, key, value, fence)
     done, message = self:__request(
         "PATCH",
         "/api/tasks/" .. id,
-        { fields = { [board.field_key(key)] = value } },
+        { fields = { [core.field_key(key)] = value } },
         fence
     )
     if not done then
@@ -2235,7 +2235,7 @@ end
 
 function Backend:make_epic(id, fence)
     local made, message =
-        self:__request("PATCH", "/api/tasks/" .. id, { kind = board.Kind.EPIC }, fence)
+        self:__request("PATCH", "/api/tasks/" .. id, { kind = core.Kind.EPIC }, fence)
     if not made then
         return nil, message
     end
@@ -2269,7 +2269,7 @@ function Backend:delete_outcome(id, outcome, fence)
             and doc.code == PERMISSION_DENIED
             and doc.permission == SUBTASKS_DELETE
         if needs_lead then
-            return nil, board.transport_refusal(board.TransportReason.NEEDS_LEAD)
+            return nil, core.transport_refusal(core.TransportReason.NEEDS_LEAD)
         end
         return nil, message
     end
@@ -2337,7 +2337,7 @@ function Backend:attach(id, path)
     end
     local result = type(doc) == "table" and type(doc.results) == "table" and doc.results[1]
     if type(result) ~= "table" then
-        return nil, board.transport_refusal(board.TransportReason.UNREADABLE)
+        return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
     end
     if type(result.error) == "table" then
         return nil,
@@ -2345,7 +2345,7 @@ function Backend:attach(id, path)
     end
     local made = result.attachment
     if type(made) ~= "table" then
-        return nil, board.transport_refusal(board.TransportReason.UNREADABLE)
+        return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
     end
     return { id = made.id, name = made.name, size = made.size }
 end
@@ -2617,10 +2617,10 @@ function Backend:columns(name)
 end
 
 local function limit_mode_of(detail)
-    if detail.limit_mode == board.LimitMode.REFUSE then
-        return board.LimitMode.REFUSE
+    if detail.limit_mode == core.LimitMode.REFUSE then
+        return core.LimitMode.REFUSE
     end
-    return board.LimitMode.WARN
+    return core.LimitMode.WARN
 end
 
 function Backend:limits(name)
@@ -2640,14 +2640,15 @@ function Backend:limits(name)
     end
 
     -- Pomb names columns by id, so keep each column's name and board position to read the groups
-    local limits, names, order = { columns = {}, units = {}, groups = {} }, {}, {}
+    local found_limits, names, order = { columns = {}, units = {}, groups = {} }, {}, {}
     for index, column in ipairs(detail.columns) do
         names[column.id] = column.name
         order[column.id] = index
         if type(column.wip_limit) == "number" then
-            limits.columns[column.name] = column.wip_limit
-            limits.units[column.name] = type(column.limit_unit) == "string" and column.limit_unit
-                or board_limits.COUNT
+            found_limits.columns[column.name] = column.wip_limit
+            found_limits.units[column.name] = type(column.limit_unit) == "string"
+                    and column.limit_unit
+                or limits.COUNT
         end
     end
 
@@ -2668,15 +2669,15 @@ function Backend:limits(name)
             columns[#columns + 1] = names[column_id]
         end
         if #columns > 0 and type(group.limit) == "number" then
-            limits.groups[#limits.groups + 1] = {
+            found_limits.groups[#found_limits.groups + 1] = {
                 columns = columns,
                 limit = group.limit,
                 count = type(group.count) == "number" and group.count or nil,
             }
         end
     end
-    limits.mode = limit_mode_of(detail)
-    return limits
+    found_limits.mode = limit_mode_of(detail)
+    return found_limits
 end
 
 function Backend:limit_groups()
@@ -2921,7 +2922,7 @@ end
 function Backend:claim(id, claimant, opts)
     local path = "/api/tasks/" .. id .. "/owner"
     local owner, message, status
-    local unfinished = board.open_children(opts.epic)
+    local unfinished = core.open_children(opts.epic)
     if unfinished > 0 then
         return nil,
             string.format(
@@ -2930,7 +2931,7 @@ function Backend:claim(id, claimant, opts)
                 opts.epic.total
             )
     end
-    local grab = { name = claimant, ttl_seconds = opts.ttl, role = board.agent_role(claimant) }
+    local grab = { name = claimant, ttl_seconds = opts.ttl, role = core.agent_role(claimant) }
     if opts.fence then
         owner, message, status = self:__request("POST", path .. "/renew", grab, opts.fence)
         if not owner and status ~= CONFLICT then
@@ -2946,7 +2947,7 @@ function Backend:claim(id, claimant, opts)
     end
     local taken = present(owner.fence)
     if type(taken) ~= "number" then
-        return nil, board.transport_refusal(board.TransportReason.NO_FENCE)
+        return nil, core.transport_refusal(core.TransportReason.NO_FENCE)
     end
     if fresh and not opts.lease then
         for _, seat in ipairs(review.SEATS) do
@@ -2979,8 +2980,8 @@ function Backend:release(id, fence, expected)
                 .. expected
                 .. ". Nothing was released."
     end
-    if task.owner.holder.kind == board.ACTOR.HUMAN then
-        return nil, nil, board.ReleaseReason.HELD_BY_MEMBER, name
+    if task.owner.holder.kind == core.ACTOR.HUMAN then
+        return nil, nil, core.ReleaseReason.HELD_BY_MEMBER, name
     end
     local done
     done, message = self:__request(
@@ -3120,7 +3121,7 @@ function Backend:mint(role, name, opts)
     end
     local raw = type(reply) == "table" and present(reply.raw_token)
     if not raw or not raw:find(TOKEN_PATTERN) then
-        return nil, board.transport_refusal(board.TransportReason.NO_TOKEN)
+        return nil, core.transport_refusal(core.TransportReason.NO_TOKEN)
     end
     local expires = tonumber(reply.expires_at) or 0
     tokenfile.sweep(os.time())
@@ -3128,7 +3129,7 @@ function Backend:mint(role, name, opts)
     local reason, detail
     ok, message, reason, detail = tokenfile.write(name, raw, expires)
     if not ok then
-        return self:__undo_mint(name, board.file_refusal(reason, message, detail))
+        return self:__undo_mint(name, core.file_refusal(reason, message, detail))
     end
     return {
         role = present(reply.role_name) or role,
@@ -3208,7 +3209,7 @@ function Backend:revoke(name)
     ok, message, reason, detail = tokenfile.remove(name)
     if not ok then
         local lead = revoked and "Revoked the token. " or "Pomb listed no token to revoke. "
-        return nil, lead .. board.file_refusal(reason, message, detail), true
+        return nil, lead .. core.file_refusal(reason, message, detail), true
     end
     return { revoked = revoked }
 end
@@ -3286,12 +3287,12 @@ function Backend:__missing()
         for _, entry in ipairs(who.boards) do
             names[#names + 1] = tostring(present(entry.name) or present(entry.id))
         end
-        return board.transport_refusal(
-            board.TransportReason.UNLISTED_BOARD,
+        return core.transport_refusal(
+            core.TransportReason.UNLISTED_BOARD,
             { name = name, names = names }
         )
     end
-    return board.transport_refusal(board.TransportReason.NO_BOARD, { name = name })
+    return core.transport_refusal(core.TransportReason.NO_BOARD, { name = name })
 end
 ---Find the board's id by name, asking once.
 ---@private
@@ -3380,9 +3381,9 @@ function Backend:read()
     local has_checks = false
     local card_fields = {}
     for _, field in ipairs(fields) do
-        has_checks = has_checks or field.key == board.field_key(board.CHECKS_FIELD)
+        has_checks = has_checks or field.key == core.field_key(core.CHECKS_FIELD)
         for name in pairs(CARD_FIELDS) do
-            if field.key == board.field_key(name) then
+            if field.key == core.field_key(name) then
                 card_fields[name] = true
             end
         end
@@ -3483,7 +3484,7 @@ function Backend:add_card_field(name)
     end
     local made
     made, message = self:__request("POST", "/api/boards/" .. id .. "/fields", {
-        key = board.field_key(name),
+        key = core.field_key(name),
         label = definition.label,
         kind = definition.kind,
         options = definition.options,
@@ -3570,23 +3571,23 @@ function Backend:add_roles()
         if status == FORBIDDEN and type(doc) == "table" and doc.code == EXCEEDS_GRANT then
             local role = self:__role()
             return nil,
-                board.transport_refusal(
-                    board.TransportReason.ROLES_NOT_HELD,
+                core.transport_refusal(
+                    core.TransportReason.ROLES_NOT_HELD,
                     { role = role, name = self.__opts.name, id = id }
                 )
         end
         local detail = type(doc) == "table" and present(doc.message) or "no message"
         if status == NOT_FOUND then
             return nil,
-                board.transport_refusal(
-                    board.TransportReason.ROLES_NO_BOARD,
+                core.transport_refusal(
+                    core.TransportReason.ROLES_NO_BOARD,
                     { name = self.__opts.name, message = tostring(detail) }
                 )
         end
         if status == CONFLICT and type(doc) == "table" and doc.code == QUOTA_EXCEEDED then
             return nil,
-                board.transport_refusal(
-                    board.TransportReason.ROLES_QUOTA,
+                core.transport_refusal(
+                    core.TransportReason.ROLES_QUOTA,
                     { message = tostring(detail) }
                 )
         end

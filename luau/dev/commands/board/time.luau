@@ -1,7 +1,7 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     group = "Share it",
     remote = false,
     summary = "Log a role's minutes on a card to Pomb, or count one day's entries",

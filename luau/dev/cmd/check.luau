@@ -1,6 +1,6 @@
 --!strict
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local lintset = require("@dev/lintset")
 
 local M = {}
@@ -19,24 +19,24 @@ end
 ---The `dev` alias of the project's `.luaurc` gives the files their declarations of the dev modules.
 ---A project with no `.luau` file passes, and a machine with no luau-lsp is refused.
 ---@param ctx the command's context
-function M.run(ctx: dev_command.Ctx): number
-    dev_command.need(BINARY, INSTALL)
+function M.run(ctx: command.Ctx): number
+    command.need(BINARY, INSTALL)
     local files = lintset.new(ctx):files({ "*.luau" }, { hidden = true })
     if #files == 0 then
-        dev_command.say("No .luau file lies under the project root. Nothing to check.")
+        command.say("No .luau file lies under the project root. Nothing to check.")
         return 0
     end
     table.sort(files)
     local argv = lintset.with_files({ BINARY, "analyze", "--platform=standard" }, files)
-    dev_command.show(ctx, argv)
-    local out, code = dev_os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
+    command.show(ctx, argv)
+    local out, code = os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
     local findings: { string } = {}
     for line in out:gmatch("[^\n]+") do
         if not is_log(line) then
             findings[#findings + 1] = line
         end
     end
-    dev_command.relay(table.concat(findings, "\n"))
+    command.relay(table.concat(findings, "\n"))
     return code or 1
 end
 

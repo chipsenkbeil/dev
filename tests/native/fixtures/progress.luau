@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local http = require("@dev/http")
 local progress = require("@dev/progress")
@@ -15,7 +15,7 @@ if mode == "steps" then
     step:finish("done")
 elseif mode == "say" then
     local step = progress.start("copy", { total = 3, unit = "bytes" })
-    dev_os.stdout:write("hello\n")
+    os.stdout:write("hello\n")
     step:update(3)
     step:finish()
 elseif mode == "download" then

@@ -1,16 +1,17 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local tokenfile = require("@dev/board/tokenfile")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local pomb = require("@dev/board/pomb")
 local review = require("@dev/board/review")
 local support = require("./support")
 
-local has_jj = dev_os.which("jj") ~= nil
+local has_jj = os.which("jj") ~= nil
 local IDENT = { JJ_USER = "t", JJ_EMAIL = "t@example.com" }
 
 local function setup()
@@ -84,16 +85,16 @@ local function git_root()
     local function git(...)
         local argv =
             { "git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ... }
-        must(dev_os.run(argv, { stdout = "null" }))
+        must(os.run(argv, { stdout = "null" }))
     end
 
     -- Commit the sandbox as the base
-    must(dev_os.run({ "git", "init", "-q", root }, { stdout = "null" }))
+    must(os.run({ "git", "init", "-q", root }, { stdout = "null" }))
     git("add", "-A")
     git("commit", "-q", "-m", "base")
 
     -- Name the commit the reviews will point at
-    local head = dev_os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):gsub("\n$", "")
+    local head = os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):gsub("\n$", "")
     return root, home, head
 end
 
@@ -102,7 +103,7 @@ local function comments(home)
     return doc.cards[1].comments or {}
 end
 
-testing.test("review records the kind, the name and the commit in git", function()
+test("review records the kind, the name and the commit in git", function()
     -- Make a card in a git repo
     local root, home, head = git_root()
     local id = card_in(root, home)
@@ -123,8 +124,8 @@ testing.test("review records the kind, the name and the commit in git", function
     })
 
     -- Say what was recorded and write the record on the card
-    testing.eq(code, 0, out)
-    testing.ok(
+    eq(code, 0, out)
+    ok(
         out:find(
             "recorded code review by rev1 on " .. id .. " at commit " .. head:sub(1, 12),
             1,
@@ -132,14 +133,14 @@ testing.test("review records the kind, the name and the commit in git", function
         ),
         out
     )
-    testing.eq(
+    eq(
         comments(home)[1].body,
         "dev-review: kind=code by=rev1 commit=" .. head .. " change=- verdict=clean"
     )
-    testing.eq(comments(home)[1].kind, "status")
+    eq(comments(home)[1].kind, "status")
 end)
 
-testing.test("review in git ignores an expect-fail check record from a jj change", function()
+test("review in git ignores an expect-fail check record from a jj change", function()
     -- Make a card in a git repo and review it once
     local root, home = git_root()
     local id = card_in(root, home)
@@ -159,7 +160,7 @@ testing.test("review in git ignores an expect-fail check record from a jj change
         })
     end
     local out, code = review()
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Append an expect-fail check record that carries a jj change id
     local file = support.board_file(home, "mine")
@@ -180,11 +181,11 @@ testing.test("review in git ignores an expect-fail check record from a jj change
 
     -- Review again and expect git to ignore that record
     out, code = review()
-    testing.eq(code, 0, out)
-    testing.eq(#comments(home), 3)
+    eq(code, 0, out)
+    eq(#comments(home), 3)
 end)
 
-testing.test("review in git accepts a run check record from a jj change", function()
+test("review in git accepts a run check record from a jj change", function()
     -- Make a repo with a card and a way to review it
     local root, home = git_root()
     local id = card_in(root, home)
@@ -206,7 +207,7 @@ testing.test("review in git accepts a run check record from a jj change", functi
 
     -- Record a first review so the card holds a comment to copy
     local out, code = review()
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Append a run check record that carries a jj change id
     local file = support.board_file(home, "mine")
@@ -227,17 +228,17 @@ testing.test("review in git accepts a run check record from a jj change", functi
 
     -- Review again and expect git to accept the jj change id
     out, code = review()
-    testing.eq(code, 0, out)
-    testing.eq(#comments(home), 3)
+    eq(code, 0, out)
+    eq(#comments(home), 3)
 end)
 
-testing.test("review verdict is required, must be known and is written on the record", function()
+test("review verdict is required, must be known and is written on the record", function()
     -- Refuse a review that has no verdict
     local root, home, head = git_root()
     local id = card_in(root, home)
     local out, code =
         dev(root, home, { "board", "review", id, "--kind", "code", "--by", "r", "--rev", "HEAD" })
-    testing.eq(code, 2, out)
+    eq(code, 2, out)
 
     -- Refuse an unknown verdict and name the known ones
     out, code = dev(root, home, {
@@ -253,9 +254,9 @@ testing.test("review verdict is required, must be known and is written on the re
         "--verdict",
         "bad",
     })
-    testing.eq(code, 2, out)
-    testing.ok(out:find("The verdicts are clean, minor, needs-work", 1, true), out)
-    testing.eq(#comments(home), 0)
+    eq(code, 2, out)
+    ok(out:find("The verdicts are clean, minor, needs-work", 1, true), out)
+    eq(#comments(home), 0)
 
     -- Write each known verdict on the record
     for i, verdict in ipairs({ "clean", "minor", "needs-work" }) do
@@ -272,15 +273,15 @@ testing.test("review verdict is required, must be known and is written on the re
             "--verdict",
             verdict,
         })
-        testing.eq(code, 0, out)
-        testing.eq(
+        eq(code, 0, out)
+        eq(
             comments(home)[i].body,
             "dev-review: kind=code by=r commit=" .. head .. " change=- verdict=" .. verdict
         )
     end
 end)
 
-testing.test("review refuses the claimant as the reviewer", function()
+test("review refuses the claimant as the reviewer", function()
     -- Take the card as the builder
     local root, home = git_root()
     local id = card_in(root, home)
@@ -300,9 +301,9 @@ testing.test("review refuses the claimant as the reviewer", function()
         "--verdict",
         "clean",
     })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("cannot review its own change", 1, true), out)
-    testing.eq(#comments(home), 1)
+    eq(code, 1, out)
+    ok(out:find("cannot review its own change", 1, true), out)
+    eq(#comments(home), 1)
 
     -- Accept another reviewer
     out, code = dev(root, home, {
@@ -318,82 +319,79 @@ testing.test("review refuses the claimant as the reviewer", function()
         "--verdict",
         "clean",
     })
-    testing.eq(code, 0, out)
-    testing.eq(#comments(home), 2)
+    eq(code, 0, out)
+    eq(#comments(home), 2)
 end)
 
-testing.test(
-    "review refuses a claimant whose claim lapsed, and a take writes one claim note",
-    function()
-        -- Take the card twice and expect one claim note
-        local root, home = git_root()
-        local id = card_in(root, home)
-        must(dev(root, home, { "board", "take", id, "--as", "dotfiles/builder" }))
-        must(dev(root, home, { "board", "take", id, "--as", "dotfiles/builder" }))
-        testing.eq(#comments(home), 1)
-        testing.eq(comments(home)[1].body, "dev-claim: by=dotfiles/builder")
+test("review refuses a claimant whose claim lapsed, and a take writes one claim note", function()
+    -- Take the card twice and expect one claim note
+    local root, home = git_root()
+    local id = card_in(root, home)
+    must(dev(root, home, { "board", "take", id, "--as", "dotfiles/builder" }))
+    must(dev(root, home, { "board", "take", id, "--as", "dotfiles/builder" }))
+    eq(#comments(home), 1)
+    eq(comments(home)[1].body, "dev-claim: by=dotfiles/builder")
 
-        -- Let the claim lapse
-        local file = support.board_file(home, "mine")
-        local doc = assert(json.decode(assert(fs.read(file))))
-        doc.cards[1].claim.expires_at = "2000-01-01T00:00:00Z"
-        assert(fs.write(file, assert(json.encode(doc))))
+    -- Let the claim lapse
+    local file = support.board_file(home, "mine")
+    local doc = assert(json.decode(assert(fs.read(file))))
+    doc.cards[1].claim.expires_at = "2000-01-01T00:00:00Z"
+    assert(fs.write(file, assert(json.encode(doc))))
 
-        -- Refuse the lapsed claimant as the reviewer of every kind
-        for _, kind in ipairs({ "code", "style", "test", "recheck" }) do
-            local out, code = dev(
-                root,
-                home,
-                support.with_of(kind, {
-                    "board",
-                    "review",
-                    id,
-                    "--kind",
-                    kind,
-                    "--by",
-                    "dotfiles/builder",
-                    "--rev",
-                    "HEAD",
-                    "--verdict",
-                    "clean",
-                })
-            )
-            testing.eq(code, 1, out)
-            testing.ok(
-                out:find(
-                    "was claimed by dotfiles/builder. dotfiles/builder cannot review its own change",
-                    1,
-                    true
-                ),
-                out
-            )
-        end
-        testing.eq(#comments(home), 1)
-
-        -- Accept another reviewer
-        local out, code = dev(root, home, {
-            "board",
-            "review",
-            id,
-            "--kind",
-            "code",
-            "--by",
-            "dotfiles/other",
-            "--rev",
-            "HEAD",
-            "--verdict",
-            "clean",
-        })
-        testing.eq(code, 0, out)
-
-        -- Refuse a note that forges a claim record
-        out, code = dev(root, home, { "board", "note", id, "dev-claim: by=other" })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("dev-claim:", 1, true), out)
+    -- Refuse the lapsed claimant as the reviewer of every kind
+    for _, kind in ipairs({ "code", "style", "test", "recheck" }) do
+        local out, code = dev(
+            root,
+            home,
+            support.with_of(kind, {
+                "board",
+                "review",
+                id,
+                "--kind",
+                kind,
+                "--by",
+                "dotfiles/builder",
+                "--rev",
+                "HEAD",
+                "--verdict",
+                "clean",
+            })
+        )
+        eq(code, 1, out)
+        ok(
+            out:find(
+                "was claimed by dotfiles/builder. dotfiles/builder cannot review its own change",
+                1,
+                true
+            ),
+            out
+        )
     end
-)
+    eq(#comments(home), 1)
 
-testing.test("review does not renew the claimants claim", function()
+    -- Accept another reviewer
+    local out, code = dev(root, home, {
+        "board",
+        "review",
+        id,
+        "--kind",
+        "code",
+        "--by",
+        "dotfiles/other",
+        "--rev",
+        "HEAD",
+        "--verdict",
+        "clean",
+    })
+    eq(code, 0, out)
+
+    -- Refuse a note that forges a claim record
+    out, code = dev(root, home, { "board", "note", id, "dev-claim: by=other" })
+    eq(code, 1, out)
+    ok(out:find("dev-claim:", 1, true), out)
+end)
+
+test("review does not renew the claimants claim", function()
     -- Take the card as the builder
     local root, home = git_root()
     local id = card_in(root, home)
@@ -420,31 +418,31 @@ testing.test("review does not renew the claimants claim", function()
         "--verdict",
         "clean",
     })
-    testing.eq(code, 0, out)
-    testing.ok(not out:find("not renewed", 1, true), out)
+    eq(code, 0, out)
+    ok(not out:find("not renewed", 1, true), out)
 
     -- Leave the claim's expiry as it was
     doc = assert(json.decode(assert(fs.read(file))))
-    testing.eq(doc.cards[1].claim.expires_at, expires_at)
+    eq(doc.cards[1].claim.expires_at, expires_at)
 end)
 
-testing.test("note refuses a body that begins with the dev-tick prefix", function()
+test("note refuses a body that begins with the dev-tick prefix", function()
     local root, home = git_root()
     local id = card_in(root, home)
     local out, code = dev(root, home, { "board", "note", id, "dev-tick: by=other outcome=1" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("dev-tick:", 1, true), out)
-    testing.eq(#comments(home), 0)
+    eq(code, 1, out)
+    ok(out:find("dev-tick:", 1, true), out)
+    eq(#comments(home), 0)
 end)
 
-testing.test("a tick writes a dev-tick record naming who ticked", function()
+test("a tick writes a dev-tick record naming who ticked", function()
     local root, home = git_root()
     local id = card_in(root, home)
     must(dev(root, home, { "board", "outcome", id, "--tick", "1", "--as", "dotfiles/verifier" }))
-    testing.eq(comments(home)[1].body, "dev-tick: by=dotfiles/verifier outcome=1")
+    eq(comments(home)[1].body, "dev-tick: by=dotfiles/verifier outcome=1")
 end)
 
-testing.test("a take with DEV_AGENT unset claims nothing, so no claimant reviews itself", function()
+test("a take with DEV_AGENT unset claims nothing, so no claimant reviews itself", function()
     -- Make a card in a git repo
     local root, home = git_root()
     local id = card_in(root, home)
@@ -462,12 +460,12 @@ testing.test("a take with DEV_AGENT unset claims nothing, so no claimant reviews
     })
 
     -- Refuse the take and leave the card unclaimed
-    testing.eq(code, 2, out)
-    testing.ok(out:find("Set DEV_AGENT to <repo>/<role>[/<card>]", 1, true), out)
-    testing.eq(#comments(home), 0)
+    eq(code, 2, out)
+    ok(out:find("Set DEV_AGENT to <repo>/<role>[/<card>]", 1, true), out)
+    eq(#comments(home), 0)
 end)
 
-testing.test("review refuses an older default-named claimant when DEV_AGENT is unset", function()
+test("review refuses an older default-named claimant when DEV_AGENT is unset", function()
     -- Make a card and a way to run dev as a named session
     local root, home = git_root()
     local id = card_in(root, home)
@@ -496,7 +494,7 @@ testing.test("review refuses an older default-named claimant when DEV_AGENT is u
     }))
 
     -- Rewrite the claimant to the older default name
-    local host = dev_os.capture({ "hostname", "-s" }):gsub("%s+$", "")
+    local host = os.capture({ "hostname", "-s" }):gsub("%s+$", "")
     local old = "dev@" .. host .. ":builder"
     local path = support.board_file(home, "mine")
     local doc = assert(json.decode(assert(fs.read(path))))
@@ -522,8 +520,8 @@ testing.test("review refuses an older default-named claimant when DEV_AGENT is u
                 "clean",
             })
         )
-        testing.eq(code, 1, out)
-        testing.ok(out:find("cannot review its own change", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("cannot review its own change", 1, true), out)
     end
 
     -- Accept another session as the reviewer
@@ -540,75 +538,72 @@ testing.test("review refuses an older default-named claimant when DEV_AGENT is u
         "--verdict",
         "clean",
     })
-    testing.eq(code, 0, out)
-    testing.eq(#comments(home), 2)
+    eq(code, 0, out)
+    eq(#comments(home), 2)
 end)
 
-testing.test(
-    "review recheck needs of code, style or test, and of goes with no other kind",
-    function()
-        -- Make a card and a way to spell a review with or without --of
-        local root, home = git_root()
-        local id = card_in(root, home)
-        local function review_args(kind, of)
-            local args = {
-                "board",
-                "review",
-                id,
-                "--kind",
-                kind,
-                "--by",
-                "r",
-                "--rev",
-                "HEAD",
-                "--verdict",
-                "clean",
-            }
-            if of then
-                args[#args + 1] = "--of"
-                args[#args + 1] = of
-            end
-            return args
+test("review recheck needs of code, style or test, and of goes with no other kind", function()
+    -- Make a card and a way to spell a review with or without --of
+    local root, home = git_root()
+    local id = card_in(root, home)
+    local function review_args(kind, of)
+        local args = {
+            "board",
+            "review",
+            id,
+            "--kind",
+            kind,
+            "--by",
+            "r",
+            "--rev",
+            "HEAD",
+            "--verdict",
+            "clean",
+        }
+        if of then
+            args[#args + 1] = "--of"
+            args[#args + 1] = of
         end
-
-        -- Refuse a recheck that names no kind or the wrong one to recheck
-        local out, code = dev(root, home, review_args("recheck"))
-        testing.eq(code, 2, out)
-        testing.ok(out:find("A recheck needs --of code|style|test", 1, true), out)
-        out, code = dev(root, home, review_args("recheck", "recheck"))
-        testing.eq(code, 2, out)
-
-        -- Refuse --of on any other kind
-        out, code = dev(root, home, review_args("code", "code"))
-        testing.eq(code, 2, out)
-        testing.ok(out:find("The --of flag goes only with --kind recheck", 1, true), out)
-        testing.eq(#comments(home), 0)
-
-        -- Accept a recheck of style
-        out, code = dev(root, home, review_args("recheck", "style"))
-        testing.eq(code, 0, out)
-        testing.eq(#comments(home), 1)
-
-        -- Accept a test review and a recheck of test, and record each as its own kind
-        out, code = dev(root, home, review_args("test"))
-        testing.eq(code, 0, out)
-        out, code = dev(root, home, review_args("recheck", "test"))
-        testing.eq(code, 0, out)
-        local bodies = comments(home)
-        testing.eq(#bodies, 3)
-        testing.ok(bodies[2].body:find("kind=test by=r", 1, true), bodies[2].body)
-        testing.ok(bodies[3].body:find("kind=recheck by=r", 1, true), bodies[3].body)
-        testing.ok(bodies[3].body:find("of=test", 1, true), bodies[3].body)
+        return args
     end
-)
 
-testing.test("the test kind takes the test seat and a test recheck its own seat", function()
+    -- Refuse a recheck that names no kind or the wrong one to recheck
+    local out, code = dev(root, home, review_args("recheck"))
+    eq(code, 2, out)
+    ok(out:find("A recheck needs --of code|style|test", 1, true), out)
+    out, code = dev(root, home, review_args("recheck", "recheck"))
+    eq(code, 2, out)
+
+    -- Refuse --of on any other kind
+    out, code = dev(root, home, review_args("code", "code"))
+    eq(code, 2, out)
+    ok(out:find("The --of flag goes only with --kind recheck", 1, true), out)
+    eq(#comments(home), 0)
+
+    -- Accept a recheck of style
+    out, code = dev(root, home, review_args("recheck", "style"))
+    eq(code, 0, out)
+    eq(#comments(home), 1)
+
+    -- Accept a test review and a recheck of test, and record each as its own kind
+    out, code = dev(root, home, review_args("test"))
+    eq(code, 0, out)
+    out, code = dev(root, home, review_args("recheck", "test"))
+    eq(code, 0, out)
+    local bodies = comments(home)
+    eq(#bodies, 3)
+    ok(bodies[2].body:find("kind=test by=r", 1, true), bodies[2].body)
+    ok(bodies[3].body:find("kind=recheck by=r", 1, true), bodies[3].body)
+    ok(bodies[3].body:find("of=test", 1, true), bodies[3].body)
+end)
+
+test("the test kind takes the test seat and a test recheck its own seat", function()
     -- Name the seat of each review a test reviewer records
-    testing.eq(review.seat("test"), "test")
-    testing.eq(review.seat("recheck", "test"), "recheck-test")
+    eq(review.seat("test"), "test")
+    eq(review.seat("recheck", "test"), "recheck-test")
 
     -- Hold both seats on every card beside the code and style ones
-    testing.eq(review.SEATS, {
+    eq(review.SEATS, {
         "code",
         "style",
         "test",
@@ -618,51 +613,63 @@ testing.test("the test kind takes the test seat and a test recheck its own seat"
     })
 end)
 
-testing.test("review recheck record carries of and parse reads it back", function()
+test("review recheck record carries of and parse reads it back", function()
     -- Write a recheck record that names what it rechecks
     local review = require("@dev/board/review")
     local rev = { commit = "abc123", change = "chg" }
     local body = review.record("recheck", "r", rev, "clean", "style")
-    testing.eq(
-        body,
-        "dev-review: kind=recheck by=r commit=abc123 change=chg of=style verdict=clean"
-    )
+    eq(body, "dev-review: kind=recheck by=r commit=abc123 change=chg of=style verdict=clean")
 
     -- Read the record back
     local record = review.parse(body)
-    testing.eq(record.of, "style")
-    testing.eq(record.kind, "recheck")
-    testing.eq(record.verdict, "clean")
+    eq(record.of, "style")
+    eq(record.kind, "recheck")
+    eq(record.verdict, "clean")
 
     -- Read no target from a record that has none
-    testing.eq(review.parse(review.record("code", "r", rev, "clean")).of, nil)
+    eq(review.parse(review.record("code", "r", rev, "clean")).of, nil)
 end)
 
-testing.test(
-    "review refuses an unknown kind, a missing flag and a rev that is not a commit",
-    function()
-        -- Refuse an unknown kind and name the known ones
-        local root, home = git_root()
-        local id = card_in(root, home)
-        local out, code = dev(root, home, {
-            "board",
-            "review",
-            id,
-            "--kind",
-            "lint",
-            "--by",
-            "r",
-            "--rev",
-            "HEAD",
-            "--verdict",
-            "clean",
-        })
-        testing.eq(code, 2, out)
-        testing.ok(out:find("The kinds are code, style, test, recheck", 1, true), out)
+test("review refuses an unknown kind, a missing flag and a rev that is not a commit", function()
+    -- Refuse an unknown kind and name the known ones
+    local root, home = git_root()
+    local id = card_in(root, home)
+    local out, code = dev(root, home, {
+        "board",
+        "review",
+        id,
+        "--kind",
+        "lint",
+        "--by",
+        "r",
+        "--rev",
+        "HEAD",
+        "--verdict",
+        "clean",
+    })
+    eq(code, 2, out)
+    ok(out:find("The kinds are code, style, test, recheck", 1, true), out)
 
-        -- Refuse a missing flag and a reviewer name with a space
-        out, code = dev(root, home, { "board", "review", id, "--kind", "code", "--by", "r" })
-        testing.eq(code, 2, out)
+    -- Refuse a missing flag and a reviewer name with a space
+    out, code = dev(root, home, { "board", "review", id, "--kind", "code", "--by", "r" })
+    eq(code, 2, out)
+    out, code = dev(root, home, {
+        "board",
+        "review",
+        id,
+        "--kind",
+        "code",
+        "--by",
+        "a b",
+        "--rev",
+        "HEAD",
+        "--verdict",
+        "clean",
+    })
+    eq(code, 2, out)
+
+    -- Refuse a rev that is not a commit and write nothing
+    for _, rev in ipairs({ "nosuchrev", "--all", "", "HEAD^{tree}" }) do
         out, code = dev(root, home, {
             "board",
             "review",
@@ -670,42 +677,24 @@ testing.test(
             "--kind",
             "code",
             "--by",
-            "a b",
+            "r",
             "--rev",
-            "HEAD",
+            rev,
             "--verdict",
             "clean",
         })
-        testing.eq(code, 2, out)
-
-        -- Refuse a rev that is not a commit and write nothing
-        for _, rev in ipairs({ "nosuchrev", "--all", "", "HEAD^{tree}" }) do
-            out, code = dev(root, home, {
-                "board",
-                "review",
-                id,
-                "--kind",
-                "code",
-                "--by",
-                "r",
-                "--rev",
-                rev,
-                "--verdict",
-                "clean",
-            })
-            testing.eq(code, 1, out)
-        end
-        testing.eq(#comments(home), 0)
+        eq(code, 1, out)
     end
-)
+    eq(#comments(home), 0)
+end)
 
-testing.test("note cannot write, edit or delete the review prefix", function()
+test("note cannot write, edit or delete the review prefix", function()
     -- Refuse a note that writes the review prefix
     local root, home = git_root()
     local id = card_in(root, home)
     local out, code = dev(root, home, { "board", "note", id, "  DEV-REVIEW: kind=code" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("`dev board review` writes", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("`dev board review` writes", 1, true), out)
 
     -- Record a review and refuse to edit or delete its note
     must(dev(root, home, {
@@ -724,20 +713,20 @@ testing.test("note cannot write, edit or delete the review prefix", function()
     local listing = dev(root, home, { "board", "notes", id })
     local first = assert(listing:match("^(%x+)"), listing)
     out, code = dev(root, home, { "board", "note", id, "--edit", first, "fine" })
-    testing.eq(code, 1, out)
+    eq(code, 1, out)
     out, code = dev(root, home, { "board", "note", id, "--delete", first })
-    testing.eq(code, 1, out)
+    eq(code, 1, out)
 
     -- Refuse to edit a plain note into a review record
     must(dev(root, home, { "board", "note", id, "plain" }))
     listing = dev(root, home, { "board", "notes", id })
     local second = assert(listing:match("\n(%x+)"), listing)
     out, code = dev(root, home, { "board", "note", id, "--edit", second, "dev-review: forged" })
-    testing.eq(code, 1, out)
-    testing.eq(#comments(home), 2)
+    eq(code, 1, out)
+    eq(#comments(home), 2)
 end)
 
-testing.test("a review that cannot be written is never reported as recorded", function()
+test("a review that cannot be written is never reported as recorded", function()
     -- Fake a backend whose note write fails
     local root = git_root()
     local card = {
@@ -774,10 +763,10 @@ testing.test("a review that cannot be written is never reported as recorded", fu
     )
 
     -- Report the failure with no sign of a recorded review
-    testing.eq(result.output, nil)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("was NOT recorded", 1, true), result.message)
-    testing.ok(result.message:find("Curl exit 28", 1, true), result.message)
+    eq(result.output, nil)
+    eq(result.code, 1)
+    ok(result.message:find("was NOT recorded", 1, true), result.message)
+    ok(result.message:find("Curl exit 28", 1, true), result.message)
 end)
 
 local function seat_backend(root, refusal, reason)
@@ -829,7 +818,7 @@ local function review_as(backend, kind, verdict, by)
     )
 end
 
-testing.test("a clean review sets the seat approved and a minor one changes needed", function()
+test("a clean review sets the seat approved and a minor one changes needed", function()
     local root, _, head = git_root()
     local seat_for = {
         [review.Verdict.CLEAN] = review.SeatVerdict.APPROVED,
@@ -838,16 +827,16 @@ testing.test("a clean review sets the seat approved and a minor one changes need
     for _, verdict in ipairs({ review.Verdict.CLEAN, review.Verdict.MINOR }) do
         local backend = seat_backend(root)
         local result = review_as(backend, "style", verdict)
-        testing.eq(result.code, nil, result.message)
-        testing.eq(#backend.seats, 1)
-        testing.eq(backend.seats[1].seat, "style")
-        testing.eq(backend.seats[1].name, "r")
-        testing.eq(backend.seats[1].verdict, seat_for[verdict])
-        testing.eq(backend.seats[1].revision, head)
+        eq(result.code, nil, result.message)
+        eq(#backend.seats, 1)
+        eq(backend.seats[1].seat, "style")
+        eq(backend.seats[1].name, "r")
+        eq(backend.seats[1].verdict, seat_for[verdict])
+        eq(backend.seats[1].revision, head)
     end
 end)
 
-testing.test("a needs-work review sets the seat to changes needed", function()
+test("a needs-work review sets the seat to changes needed", function()
     -- Fake a backend that accepts every seat verdict
     local root = git_root()
     local backend = seat_backend(root)
@@ -856,12 +845,12 @@ testing.test("a needs-work review sets the seat to changes needed", function()
     local result = review_as(backend, "code", "needs-work")
 
     -- Set the seat to changes needed
-    testing.eq(result.code, nil, result.message)
-    testing.eq(backend.seats[1].seat, "code")
-    testing.eq(backend.seats[1].verdict, "changes_needed")
+    eq(result.code, nil, result.message)
+    eq(backend.seats[1].seat, "code")
+    eq(backend.seats[1].verdict, "changes_needed")
 end)
 
-testing.test("a review reports a seat that Pomb refused", function()
+test("a review reports a seat that Pomb refused", function()
     -- Fake a backend that refuses the seat as the owner's
     local root = git_root()
     local backend = seat_backend(
@@ -873,12 +862,12 @@ testing.test("a review reports a seat that Pomb refused", function()
     local result = review_as(backend, "code", "clean")
 
     -- Record the review, warn once and write the note
-    testing.eq(result.code, nil)
-    testing.ok(result.output:find("recorded code review by r", 1, true), result.output)
-    testing.eq(#result.warnings, 1)
-    testing.ok(result.warnings[1]:find("owner_seat", 1, true), result.warnings[1])
-    testing.ok(result.warnings[1]:find("seat of card", 1, true), result.warnings[1])
-    testing.eq(#backend.notes, 1)
+    eq(result.code, nil)
+    ok(result.output:find("recorded code review by r", 1, true), result.output)
+    eq(#result.warnings, 1)
+    ok(result.warnings[1]:find("owner_seat", 1, true), result.warnings[1])
+    ok(result.warnings[1]:find("seat of card", 1, true), result.warnings[1])
+    eq(#backend.notes, 1)
 end)
 
 local OWNER_SEAT = "pomb answered 409: the task's owner cannot take a seat on it (owner_seat)"
@@ -886,10 +875,10 @@ local MINT_HINT = "dev board token mint --role reviewer --as r"
 
 local function owner_seat_warning(with_token, by)
     -- Point the token store at an empty state directory
-    local previous_state = dev_os.getenv("XDG_STATE_HOME") or ""
-    local previous_runtime = dev_os.getenv("XDG_RUNTIME_DIR") or ""
-    dev_os.setenv("XDG_RUNTIME_DIR", "")
-    dev_os.setenv("XDG_STATE_HOME", support.tempdir())
+    local previous_state = os.getenv("XDG_STATE_HOME") or ""
+    local previous_runtime = os.getenv("XDG_RUNTIME_DIR") or ""
+    os.setenv("XDG_RUNTIME_DIR", "")
+    os.setenv("XDG_STATE_HOME", support.tempdir())
     local written = true
     if with_token then
         written = tokenfile.write(by or "r", "pomb_token0123456789", 0)
@@ -899,41 +888,38 @@ local function owner_seat_warning(with_token, by)
     local root = git_root()
     local backend = seat_backend(root, OWNER_SEAT)
     local ran, result = pcall(review_as, backend, "code", "clean", by)
-    dev_os.setenv("XDG_STATE_HOME", previous_state)
-    dev_os.setenv("XDG_RUNTIME_DIR", previous_runtime)
+    os.setenv("XDG_STATE_HOME", previous_state)
+    os.setenv("XDG_RUNTIME_DIR", previous_runtime)
 
     -- Hand back the single warning the review printed
     assert(written, "token file was not written")
     assert(ran, result)
-    testing.eq(result.code, nil, result.message)
-    testing.eq(#backend.notes, 1)
-    testing.eq(#result.warnings, 1)
+    eq(result.code, nil, result.message)
+    eq(#backend.notes, 1)
+    eq(#result.warnings, 1)
     return result.warnings[1]
 end
 
-testing.test("review names the missing reviewer token on an owner_seat refusal", function()
+test("review names the missing reviewer token on an owner_seat refusal", function()
     local warning = owner_seat_warning(false)
-    testing.ok(warning:find("No minted reviewer token file was found for r.", 1, true), warning)
-    testing.ok(warning:find(MINT_HINT, 1, true), warning)
-    testing.ok(warning:find("reviewer_token", 1, true), warning)
+    ok(warning:find("No minted reviewer token file was found for r.", 1, true), warning)
+    ok(warning:find(MINT_HINT, 1, true), warning)
+    ok(warning:find("reviewer_token", 1, true), warning)
 end)
 
-testing.test("review names verifier_token in the missing token sentence for a verifier", function()
+test("review names verifier_token in the missing token sentence for a verifier", function()
     local name = "dotfiles/verifier/bff0e010"
     local warning = owner_seat_warning(false, name)
-    testing.ok(
-        warning:find("No minted reviewer token file was found for " .. name, 1, true),
-        warning
-    )
-    testing.ok(warning:find("`verifier_token`", 1, true), warning)
-    testing.eq(warning:find("`reviewer_token`", 1, true), nil, warning)
+    ok(warning:find("No minted reviewer token file was found for " .. name, 1, true), warning)
+    ok(warning:find("`verifier_token`", 1, true), warning)
+    eq(warning:find("`reviewer_token`", 1, true), nil, warning)
 end)
 
-testing.test("review with a live token file adds no missing token sentence", function()
+test("review with a live token file adds no missing token sentence", function()
     local warning = owner_seat_warning(true)
-    testing.ok(warning:find("owner_seat", 1, true), warning)
-    testing.eq(warning:find("No minted reviewer token", 1, true), nil)
-    testing.eq(warning:find(MINT_HINT, 1, true), nil)
+    ok(warning:find("owner_seat", 1, true), warning)
+    eq(warning:find("No minted reviewer token", 1, true), nil)
+    eq(warning:find(MINT_HINT, 1, true), nil)
 end)
 
 local function recheck_of(backend, of)
@@ -952,20 +938,20 @@ local function recheck_of(backend, of)
     }, backend)
 end
 
-testing.test("a code and a style recheck each take their own seat", function()
+test("a code and a style recheck each take their own seat", function()
     -- Take a seat per review kind
     local root = git_root()
     local backend = seat_backend(root)
-    testing.eq(recheck_of(backend, "code").code, nil)
-    testing.eq(recheck_of(backend, "style").code, nil)
+    eq(recheck_of(backend, "code").code, nil)
+    eq(recheck_of(backend, "style").code, nil)
 
     -- Each recheck holds its own seat, never a shared one
-    testing.eq(#backend.seats, 2)
-    testing.eq(backend.seats[1].seat, review.seat(review.Kind.RECHECK, review.Kind.CODE))
-    testing.eq(backend.seats[2].seat, review.seat(review.Kind.RECHECK, review.Kind.STYLE))
+    eq(#backend.seats, 2)
+    eq(backend.seats[1].seat, review.seat(review.Kind.RECHECK, review.Kind.CODE))
+    eq(backend.seats[2].seat, review.seat(review.Kind.RECHECK, review.Kind.STYLE))
 end)
 
-testing.test("a refused recheck with the seat held prints no warning", function()
+test("a refused recheck with the seat held prints no warning", function()
     for _, of in ipairs(review.OF_KINDS) do
         -- Fake a backend that refuses the seat as held
         local root = git_root()
@@ -975,10 +961,10 @@ testing.test("a refused recheck with the seat held prints no warning", function(
         local result = recheck_of(backend, of)
 
         -- Print no warning and name the seat of that kind
-        testing.eq(result.code, nil, result.message)
-        testing.eq(result.warnings, nil)
+        eq(result.code, nil, result.message)
+        eq(result.warnings, nil)
         local seat = review.seat(review.Kind.RECHECK, of)
-        testing.ok(
+        ok(
             result.output:find(
                 "The " .. seat .. " seat is already held, so only the card records this review.",
                 1,
@@ -986,11 +972,11 @@ testing.test("a refused recheck with the seat held prints no warning", function(
             ),
             result.output
         )
-        testing.eq(#backend.notes, 1)
+        eq(#backend.notes, 1)
     end
 end)
 
-testing.test("a code review refused with the seat held warns", function()
+test("a code review refused with the seat held warns", function()
     -- Fake a backend that refuses the seat as held
     local root = git_root()
     local backend = seat_backend(root, "pomb answered 409: the seat is taken (seat_held)")
@@ -999,14 +985,14 @@ testing.test("a code review refused with the seat held warns", function()
     local result = review_as(backend, "code", "clean")
 
     -- Warn with the reset command and leave out the recheck sentence
-    testing.eq(result.code, nil)
-    testing.eq(#result.warnings, 1)
-    testing.ok(result.warnings[1]:find("seat_held", 1, true), result.warnings[1])
-    testing.ok(result.warnings[1]:find("dev board seat reset", 1, true), result.warnings[1])
-    testing.eq(result.output:find("already held", 1, true), nil)
+    eq(result.code, nil)
+    eq(#result.warnings, 1)
+    ok(result.warnings[1]:find("seat_held", 1, true), result.warnings[1])
+    ok(result.warnings[1]:find("dev board seat reset", 1, true), result.warnings[1])
+    eq(result.output:find("already held", 1, true), nil)
 end)
 
-testing.test("a refused recheck with the owner seat still warns", function()
+test("a refused recheck with the owner seat still warns", function()
     -- Fake a backend that refuses the seat as the owner's
     local root = git_root()
     local backend = seat_backend(
@@ -1018,12 +1004,12 @@ testing.test("a refused recheck with the owner seat still warns", function()
     local result = recheck_of(backend, "code")
 
     -- Warn once with the refusal's code
-    testing.eq(result.code, nil, result.message)
-    testing.eq(#result.warnings, 1)
-    testing.ok(result.warnings[1]:find("owner_seat", 1, true), result.warnings[1])
+    eq(result.code, nil, result.message)
+    eq(#result.warnings, 1)
+    ok(result.warnings[1]:find("owner_seat", 1, true), result.warnings[1])
 end)
 
-testing.test("a review writes the missing seat warning from its reason", function()
+test("a review writes the missing seat warning from its reason", function()
     -- Fake a backend that cannot add the missing seat
     local root = git_root()
     local backend = seat_backend(root, "add refused", board.SeatReason.NO_SEAT)
@@ -1032,9 +1018,9 @@ testing.test("a review writes the missing seat warning from its reason", functio
     local result = review_as(backend, "code", "clean")
 
     -- Warn that the card has no seat and say how to take one
-    testing.eq(result.code, nil)
-    testing.eq(#result.warnings, 1)
-    testing.ok(
+    eq(result.code, nil)
+    eq(#result.warnings, 1)
+    ok(
         result.warnings[1]:find(
             "The card has no code seat and this token cannot add one (add refused).",
             1,
@@ -1042,10 +1028,10 @@ testing.test("a review writes the missing seat warning from its reason", functio
         ),
         result.warnings[1]
     )
-    testing.ok(result.warnings[1]:find("dev board take first.", 1, true), result.warnings[1])
+    ok(result.warnings[1]:find("dev board take first.", 1, true), result.warnings[1])
 end)
 
-testing.test("a review still writes the dev-review comment", function()
+test("a review still writes the dev-review comment", function()
     -- Fake a backend that accepts every seat verdict
     local root, _, head = git_root()
     local backend = seat_backend(root)
@@ -1054,8 +1040,8 @@ testing.test("a review still writes the dev-review comment", function()
     local result = review_as(backend, "code", "clean")
 
     -- Write the review record as a note all the same
-    testing.eq(result.code, nil, result.message)
-    testing.eq(backend.notes, {
+    eq(result.code, nil, result.message)
+    eq(backend.notes, {
         "dev-review: kind=code by=r commit=" .. head .. " change=- verdict=clean",
     })
 end)
@@ -1080,10 +1066,10 @@ end
 
 local NO_SEAT = { nil, "pomb answered 404", 404, { message = "the task has no such seat" } }
 
-testing.test("seat_verdict takes the seat then posts the verdict and revision", function()
+test("seat_verdict takes the seat then posts the verdict and revision", function()
     local backend = pomb_seats({})
-    testing.eq(backend:seat_verdict("t1", "code", "r", "approved", "abc"), true)
-    testing.eq(backend.calls, {
+    eq(backend:seat_verdict("t1", "code", "r", "approved", "abc"), true)
+    eq(backend.calls, {
         { "POST", "/api/tasks/t1/seats/take", { seat = "code", name = "r" } },
         {
             "POST",
@@ -1093,63 +1079,63 @@ testing.test("seat_verdict takes the seat then posts the verdict and revision", 
     })
 end)
 
-testing.test("seat_verdict adds a missing seat and takes it again", function()
+test("seat_verdict adds a missing seat and takes it again", function()
     local backend = pomb_seats({ NO_SEAT })
-    testing.eq(backend:seat_verdict("t1", "style", "r", "changes_needed", "abc"), true)
-    testing.eq(#backend.calls, 4)
-    testing.eq(backend.calls[2], {
+    eq(backend:seat_verdict("t1", "style", "r", "changes_needed", "abc"), true)
+    eq(#backend.calls, 4)
+    eq(backend.calls[2], {
         "POST",
         "/api/tasks/t1/seats",
         { name = "style", role = "reviewer" },
     })
-    testing.eq(backend.calls[3][2], "/api/tasks/t1/seats/take")
-    testing.eq(backend.calls[4][3].verdict, "changes_needed")
+    eq(backend.calls[3][2], "/api/tasks/t1/seats/take")
+    eq(backend.calls[4][3].verdict, "changes_needed")
 end)
 
-testing.test("seat_verdict adds no seat for another 404 and stops at each refusal", function()
+test("seat_verdict adds no seat for another 404 and stops at each refusal", function()
     -- Add no seat when a 404 says the task is missing
     local other = { nil, "pomb answered 404", 404, { message = "task not found" } }
     local backend = pomb_seats({ other })
-    local ok, message = backend:seat_verdict("t1", "code", "r", "approved", "abc")
-    testing.eq(ok, nil)
-    testing.eq(message, "pomb answered 404")
-    testing.eq(#backend.calls, 1)
+    local seated, message = backend:seat_verdict("t1", "code", "r", "approved", "abc")
+    eq(seated, nil)
+    eq(message, "pomb answered 404")
+    eq(#backend.calls, 1)
 
     -- Stop at a refusal and name its code
     backend = pomb_seats({ { nil, "pomb answered 409", 409, { code = "owner_seat" } } })
-    ok, message = backend:seat_verdict("t1", "code", "r", "approved", "abc")
-    testing.eq({ ok, message, #backend.calls }, { nil, "pomb answered 409 (owner_seat)", 1 })
+    seated, message = backend:seat_verdict("t1", "code", "r", "approved", "abc")
+    eq({ seated, message, #backend.calls }, { nil, "pomb answered 409 (owner_seat)", 1 })
 
     -- Stop when adding the missing seat fails
     backend = pomb_seats({ NO_SEAT, { nil, "add refused" } })
     local reason
-    ok, message, reason = backend:seat_verdict("t1", "code", "r", "approved", "abc")
-    testing.eq(
-        { ok, message, reason, #backend.calls },
+    seated, message, reason = backend:seat_verdict("t1", "code", "r", "approved", "abc")
+    eq(
+        { seated, message, reason, #backend.calls },
         { nil, "add refused", board.SeatReason.NO_SEAT, 2 }
     )
 
     -- Stop when the verdict post fails
     backend = pomb_seats({ { true }, { nil, "verdict refused" } })
-    ok, message = backend:seat_verdict("t1", "code", "r", "approved", "abc")
-    testing.eq({ ok, message, #backend.calls }, { nil, "verdict refused", 2 })
+    seated, message = backend:seat_verdict("t1", "code", "r", "approved", "abc")
+    eq({ seated, message, #backend.calls }, { nil, "verdict refused", 2 })
 end)
 
 if has_jj then
     local function jj(root, ...)
         local argv = { "jj", "--no-pager", "--color", "never", "-R", root, ... }
-        local out, code = dev_os.capture(argv, { stderr = "null", env = IDENT })
+        local out, code = os.capture(argv, { stderr = "null", env = IDENT })
         assert(code == 0, out)
         return out
     end
 
-    testing.test(
+    test(
         "in jj review stores the change id and one commit, and refuses a revset of many",
         function()
             -- Make a jj repo with a base commit and a card
             local root, home = setup()
             must(
-                dev_os.run(
+                os.run(
                     { "jj", "git", "init", root },
                     { stdout = "null", stderr = "null", env = IDENT }
                 )
@@ -1178,8 +1164,8 @@ if has_jj then
                 "--verdict",
                 "clean",
             })
-            testing.eq(code, 0, out)
-            testing.eq(
+            eq(code, 0, out)
+            eq(
                 comments(home)[1].body,
                 "dev-review: kind=recheck by=r commit="
                     .. commit
@@ -1202,19 +1188,16 @@ if has_jj then
                 "--verdict",
                 "clean",
             })
-            testing.eq(code, 1, out)
-            testing.eq(#comments(home), 1)
+            eq(code, 1, out)
+            eq(#comments(home), 1)
         end
     )
 
-    testing.test("in jj review refuses another change than the recorded one", function()
+    test("in jj review refuses another change than the recorded one", function()
         -- Make two changes and record a first review of the older one
         local root, home = setup()
         must(
-            dev_os.run(
-                { "jj", "git", "init", root },
-                { stdout = "null", stderr = "null", env = IDENT }
-            )
+            os.run({ "jj", "git", "init", root }, { stdout = "null", stderr = "null", env = IDENT })
         )
         jj(root, "commit", "-m", "base")
         local id = card_in(root, home)
@@ -1238,20 +1221,20 @@ if has_jj then
             })
         end
         local out, code = review("@-")
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Review the other change and expect a refusal that names both
         out, code = review("@")
-        testing.eq(code, 1, out)
-        testing.ok(out:find(change_of("@-"), 1, true), out)
-        testing.ok(out:find(change_of("@"), 1, true), out)
-        testing.ok(out:find("from the change's workspace", 1, true), out)
-        testing.eq(#comments(home), 1)
+        eq(code, 1, out)
+        ok(out:find(change_of("@-"), 1, true), out)
+        ok(out:find(change_of("@"), 1, true), out)
+        ok(out:find("from the change's workspace", 1, true), out)
+        eq(#comments(home), 1)
 
         -- Review the recorded change again and expect it to record
         out, code = review("@-")
-        testing.eq(code, 0, out)
-        testing.eq(#comments(home), 2)
+        eq(code, 0, out)
+        eq(#comments(home), 2)
 
         -- Add a newer check record for the other change and expect it to rule
         local file = support.board_file(home, "mine")
@@ -1271,20 +1254,17 @@ if has_jj then
         table.insert(doc.cards[1].comments, record)
         assert(fs.write(file, assert(json.encode(doc))))
         out, code = review("@-")
-        testing.eq(code, 1, out)
-        testing.ok(out:find("is change " .. change_of("@-"), 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("is change " .. change_of("@-"), 1, true), out)
         out, code = review("@")
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
     end)
 
-    testing.test("review names dev board check when the card holds another change", function()
+    test("review names dev board check when the card holds another change", function()
         -- Make a jj repo with a base commit, a card and a way to review a rev
         local root, home = setup()
         must(
-            dev_os.run(
-                { "jj", "git", "init", root },
-                { stdout = "null", stderr = "null", env = IDENT }
-            )
+            os.run({ "jj", "git", "init", root }, { stdout = "null", stderr = "null", env = IDENT })
         )
         jj(root, "commit", "-m", "base")
         local id = card_in(root, home)
@@ -1306,12 +1286,12 @@ if has_jj then
 
         -- Record a review of the base
         local out, code = review("@-")
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Review the working change and expect a pointer to dev board check
         out, code = review("@")
-        testing.eq(code, 1, out)
-        testing.ok(out:find("`dev board check` at this commit", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("`dev board check` at this commit", 1, true), out)
     end)
 end
 
@@ -1347,13 +1327,13 @@ local function on_seats(root, run)
     local names = { "DEV_BOARD_TOKEN" }
     local previous = {}
     for _, name in ipairs(names) do
-        previous[name] = dev_os.getenv(name) or ""
+        previous[name] = os.getenv(name) or ""
     end
 
     -- Sync the server and run against a backend that holds a token
     support.pomb_sync(root)
-    dev_os.setenv("DEV_BOARD_TOKEN", SEAT_TOKEN)
-    local ok, err = pcall(function()
+    os.setenv("DEV_BOARD_TOKEN", SEAT_TOKEN)
+    local passed, err = pcall(function()
         run(assert(pomb.new({
             url = SERVERS[root].url,
             token = "pass:secrets/worker/token/pomb",
@@ -1363,12 +1343,12 @@ local function on_seats(root, run)
 
     -- Put the token variables back and surface any failure
     for _, name in ipairs(names) do
-        dev_os.setenv(name, previous[name])
+        os.setenv(name, previous[name])
     end
-    assert(ok, err)
+    assert(passed, err)
 end
 
-testing.test("seats returns the verdict and revision of each seat", function()
+test("seats returns the verdict and revision of each seat", function()
     -- Serve one decided seat and one idle seat
     local root = seats_root()
     assert(
@@ -1384,34 +1364,34 @@ testing.test("seats returns the verdict and revision of each seat", function()
     -- Read both seats and see each one's verdict and revision
     on_seats(root, function(backend)
         local seats = assert(backend:seats(SEATS_ID))
-        testing.eq(#seats, 2)
-        testing.eq(seats[1].name, "code")
-        testing.eq(seats[1].role, "reviewer")
-        testing.eq(seats[1].verdict, "approved")
-        testing.eq(seats[1].revision, "abc123")
-        testing.eq(seats[1].holder, "r")
-        testing.eq(seats[2].name, "style")
-        testing.eq(seats[2].verdict, nil)
-        testing.eq(seats[2].revision, nil)
-        testing.eq(seats[2].holder, nil)
+        eq(#seats, 2)
+        eq(seats[1].name, "code")
+        eq(seats[1].role, "reviewer")
+        eq(seats[1].verdict, "approved")
+        eq(seats[1].revision, "abc123")
+        eq(seats[1].holder, "r")
+        eq(seats[2].name, "style")
+        eq(seats[2].verdict, nil)
+        eq(seats[2].revision, nil)
+        eq(seats[2].holder, nil)
     end)
 end)
 
-testing.test("seats returns an empty list for a task with no seats key", function()
+test("seats returns an empty list for a task with no seats key", function()
     on_seats(seats_root(), function(backend)
         local seats = assert(backend:seats(SEATS_ID))
-        testing.eq(#seats, 0)
+        eq(#seats, 0)
     end)
 end)
 
-testing.test("seats returns the reason when the read fails", function()
+test("seats returns the reason when the read fails", function()
     local root = seats_root()
     assert(fs.write(root .. "/far.json", '{"message":"gone"}'))
     assert(fs.write(root .. "/far_gone", ""))
     on_seats(root, function(backend)
         local seats, message = backend:seats(SEATS_FAR_ID)
-        testing.eq(seats, nil)
-        testing.ok(message and message:find("gone", 1, true), tostring(message))
+        eq(seats, nil)
+        ok(message and message:find("gone", 1, true), tostring(message))
     end)
 end)
 
@@ -1422,17 +1402,17 @@ local HELD_BY_MEMBER_SEAT = '[{"name":"code","role":"reviewer",'
     .. '"holder":{"kind":"human","id":"u-7"},"idle":false,'
     .. '"verdict":"approved","revision":"abc123"}]'
 
-testing.test("seats names a member holder", function()
+test("seats names a member holder", function()
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_BY_MEMBER_SEAT))
 
     on_seats(root, function(backend)
         local seats = assert(backend:seats(SEATS_ID))
-        testing.eq(seats[1].holder, "member u-7")
+        eq(seats[1].holder, "member u-7")
     end)
 end)
 
-testing.test("seats drops a holder that is not an actor and a verdict that is not text", function()
+test("seats drops a holder that is not an actor and a verdict that is not text", function()
     local root = seats_root()
     assert(
         fs.write(
@@ -1444,8 +1424,8 @@ testing.test("seats drops a holder that is not an actor and a verdict that is no
 
     on_seats(root, function(backend)
         local seats = assert(backend:seats(SEATS_ID))
-        testing.eq(seats[1].holder, nil)
-        testing.eq(seats[1].verdict, nil)
+        eq(seats[1].holder, nil)
+        eq(seats[1].verdict, nil)
     end)
 end)
 
@@ -1470,7 +1450,7 @@ local function posted_to_seats(line)
     return line:sub(-#"/seats") == "/seats"
 end
 
-testing.test("a lead resets a held seat", function()
+test("a lead resets a held seat", function()
     -- Serve a held seat that asks for changes
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
@@ -1478,11 +1458,11 @@ testing.test("a lead resets a held seat", function()
     -- Reset the seat, report who held it, and let another reviewer take it
     on_seats(root, function(backend)
         local done, message, missing, previous = backend:reset_seat(SEATS_ID, "code")
-        testing.eq({ done, message, missing }, { true, nil, nil })
-        testing.eq(previous.holder, "r")
-        testing.eq(previous.verdict, "changes_needed")
+        eq({ done, message, missing }, { true, nil, nil })
+        eq(previous.holder, "r")
+        eq(previous.verdict, "changes_needed")
         local took, why = backend:seat_verdict(SEATS_ID, "code", "r2", "approved", "def456")
-        testing.eq(took, true, tostring(why))
+        eq(took, true, tostring(why))
     end)
 
     -- Check the calls dropped the seat, added it again and then took it
@@ -1494,20 +1474,17 @@ testing.test("a lead resets a held seat", function()
     local taken = first_index(lines, function(line)
         return line:sub(-#"/seats/take") == "/seats/take"
     end)
-    testing.ok(
-        dropped and added and taken and dropped < added and added < taken,
-        table.concat(lines, "\n")
-    )
+    ok(dropped and added and taken and dropped < added and added < taken, table.concat(lines, "\n"))
 
     -- Check the drop went out as a DELETE
     local deleted = false
     for _, entry in ipairs(support.pomb_requests(SERVERS[root])) do
         deleted = deleted or entry.method == "DELETE"
     end
-    testing.ok(deleted)
+    ok(deleted)
 end)
 
-testing.test("a reset without seats.manage is refused", function()
+test("a reset without seats.manage is refused", function()
     -- Serve a held seat and refuse every drop
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
@@ -1516,13 +1493,13 @@ testing.test("a reset without seats.manage is refused", function()
     -- Reset the seat and see the missing permission named
     on_seats(root, function(backend)
         local done, message, missing = backend:reset_seat(SEATS_ID, "code")
-        testing.eq(done, nil)
-        testing.ok(message ~= nil)
-        testing.eq(missing, "seats.manage")
+        eq(done, nil)
+        ok(message ~= nil)
+        eq(missing, "seats.manage")
     end)
 
     -- Add no seat after the refused drop
-    testing.eq(first_index(calls_of(root), posted_to_seats), nil)
+    eq(first_index(calls_of(root), posted_to_seats), nil)
 end)
 
 local SEAT_LEAD_TOKEN = "pomb_LEADtoken9876543210"
@@ -1568,7 +1545,7 @@ local function seat_reset_cli(
         pass = pass_script,
     }) do
         assert(fs.write(root .. "/bin/" .. name, body))
-        assert(dev_os.run({ "chmod", "755", root .. "/bin/" .. name }) == 0, "chmod failed")
+        assert(os.run({ "chmod", "755", root .. "/bin/" .. name }) == 0, "chmod failed")
     end
 
     -- Run the command as an agent with no leftover token state
@@ -1593,20 +1570,20 @@ local function seat_reset_requests(root: string): string
     return table.concat(lines, "\n")
 end
 
-testing.test("seat reset sends the lead token and never the worker token", function()
+test("seat reset sends the lead token and never the worker token", function()
     -- Give the card a held seat for the reset to drop
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
 
     -- Expect only the lead token on the wire
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     local sent = seat_reset_requests(root)
-    testing.ok(sent:find("Bearer " .. SEAT_LEAD_TOKEN, 1, true), sent)
-    testing.eq(sent:find(SEAT_TOKEN, 1, true), nil)
+    ok(sent:find("Bearer " .. SEAT_LEAD_TOKEN, 1, true), sent)
+    eq(sent:find(SEAT_TOKEN, 1, true), nil)
 end)
 
-testing.test("seat reset refuses an agent that is not a lead before any request", function()
+test("seat reset refuses an agent that is not a lead before any request", function()
     -- Give the card a held seat for the reset to drop
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
@@ -1617,12 +1594,12 @@ testing.test("seat reset refuses an agent that is not a lead before any request"
     )
 
     -- Expect a refusal of the non-lead agent with no request sent
-    testing.eq(code, 1, out)
-    testing.ok(out:find("Only the lead resets a seat.", 1, true), out)
-    testing.eq(seat_reset_requests(root), "")
+    eq(code, 1, out)
+    ok(out:find("Only the lead resets a seat.", 1, true), out)
+    eq(seat_reset_requests(root), "")
 end)
 
-testing.test("seat reset names seats.manage when lead_token is not set", function()
+test("seat reset names seats.manage when lead_token is not set", function()
     -- Give the card a held seat for the reset to drop
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
@@ -1633,21 +1610,21 @@ testing.test("seat reset names seats.manage when lead_token is not set", functio
     )
 
     -- Expect a message that names the missing setting and permission
-    testing.eq(code, 1, out)
-    testing.ok(out:find("The `lead_token` setting of `[board.pomb]` is not set", 1, true), out)
-    testing.ok(out:find("`seats.manage` permission needs the lead token", 1, true), out)
-    testing.eq(seat_reset_requests(root), "")
+    eq(code, 1, out)
+    ok(out:find("The `lead_token` setting of `[board.pomb]` is not set", 1, true), out)
+    ok(out:find("`seats.manage` permission needs the lead token", 1, true), out)
+    eq(seat_reset_requests(root), "")
 end)
 
-testing.test("seat reset says who held the seat and that it is open again", function()
+test("seat reset says who held the seat and that it is open again", function()
     -- Give the card a held seat for the reset to drop
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
 
     -- Expect the holder and the open seat in the message
-    testing.eq(code, 0, out)
-    testing.ok(
+    eq(code, 0, out)
+    ok(
         out:find(
             "Reset seat code on card 11111111. It was held by r with verdict changes_needed, "
                 .. "and is open again.",
@@ -1658,15 +1635,15 @@ testing.test("seat reset says who held the seat and that it is open again", func
     )
 end)
 
-testing.test("seat reset names a member who held the seat", function()
+test("seat reset names a member who held the seat", function()
     -- Give the card a seat held by a member for the reset to drop
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_BY_MEMBER_SEAT))
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
 
     -- Expect the member named as the holder
-    testing.eq(code, 0, out)
-    testing.ok(
+    eq(code, 0, out)
+    ok(
         out:find(
             "Reset seat code on card 11111111. It was held by member u-7 with verdict approved, "
                 .. "and is open again.",
@@ -1677,16 +1654,16 @@ testing.test("seat reset names a member who held the seat", function()
     )
 end)
 
-testing.test("seat reset adds a seat the card lacks", function()
+test("seat reset adds a seat the card lacks", function()
     local root = seats_root()
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
 
     -- Expect the seat added open
-    testing.eq(code, 0, out)
-    testing.ok(out:find("Added seat code to card 11111111, open.", 1, true), out)
+    eq(code, 0, out)
+    ok(out:find("Added seat code to card 11111111, open.", 1, true), out)
 end)
 
-testing.test("seat reset names the seats.manage permission when Pomb refuses", function()
+test("seat reset names the seats.manage permission when Pomb refuses", function()
     -- Have Pomb refuse the drop so the permission error surfaces
     local root = seats_root()
     assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
@@ -1694,27 +1671,24 @@ testing.test("seat reset names the seats.manage permission when Pomb refuses", f
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
 
     -- Expect a failure that names the permission
-    testing.ok(code ~= 0, out)
-    testing.ok(out:find("needs the seats.manage permission", 1, true), out)
+    ok(code ~= 0, out)
+    ok(out:find("needs the seats.manage permission", 1, true), out)
 end)
 
-testing.test("seat reset refuses a seat name outside the pattern with a usage error", function()
+test("seat reset refuses a seat name outside the pattern with a usage error", function()
     local root = seats_root()
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "bad seat" })
 
     -- Expect a usage error that shows the name pattern
-    testing.eq(code, 2, out)
-    testing.ok(
-        out:find("SEAT is a seat name such as code, style, test or recheck-code", 1, true),
-        out
-    )
+    eq(code, 2, out)
+    ok(out:find("SEAT is a seat name such as code, style, test or recheck-code", 1, true), out)
 end)
 
-testing.test("seat reset refuses a local board", function()
+test("seat reset refuses a local board", function()
     local root, home = setup()
     local out, code = dev(root, home, { "board", "seat", "reset", "11111111", "code" })
 
     -- Expect a refusal that says a local board has no seats
-    testing.ok(code ~= 0, out)
-    testing.ok(out:find("A local board has no seats to reset.", 1, true), out)
+    ok(code ~= 0, out)
+    ok(out:find("A local board has no seats to reset.", 1, true), out)
 end)

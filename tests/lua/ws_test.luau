@@ -1,11 +1,12 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local support = require("./support")
-local cmd_ws = require("@dev/cmd/ws")
+local ws = require("@dev/cmd/ws")
 
 local DONE_ID = "aaaaaaaa"
 local OPEN_ID = "bbbbbbbb"
@@ -55,8 +56,8 @@ end
 local function setup(kind)
     -- Make a project and a workspace root beside it
     local root = support.sandbox({}, {})
-    local ws = support.tempdir()
-    local log = ws .. "/log"
+    local ws_root = support.tempdir()
+    local log = ws_root .. "/log"
 
     -- Stub the version-control tools to match the kind of project
     if kind == "jj" then
@@ -74,14 +75,14 @@ local function setup(kind)
 
     -- Point the command at the workspace root, the log and one remote
     local env = {
-        env = { DEV_WS_ROOT = ws .. "/ws", LOG = log, JJ_FORGE = "", REMOTES = "origin\n" },
+        env = { DEV_WS_ROOT = ws_root .. "/ws", LOG = log, JJ_FORGE = "", REMOTES = "origin\n" },
     }
 
     -- Hand back the project, the workspace path, the env and the log
-    return root, ws .. "/ws/" .. fs.basename(root) .. "/feat", env, log
+    return root, ws_root .. "/ws/" .. fs.basename(root) .. "/feat", env, log
 end
 
-testing.test("new in a jj project fetches the remote of record first", function()
+test("new in a jj project fetches the remote of record first", function()
     -- Stub jj with one remote
     local root, path, env, log = setup("jj")
 
@@ -89,9 +90,9 @@ testing.test("new in a jj project fetches the remote of record first", function(
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect the path printed and the fetch logged before the workspace add
-    testing.eq(code, 0)
-    testing.eq(out, path .. "\n")
-    testing.eq(
+    eq(code, 0)
+    eq(out, path .. "\n")
+    eq(
         fs.read(log),
         table.concat({
             "jj --color never -R " .. root .. " --ignore-working-copy git fetch --remote origin",
@@ -102,7 +103,7 @@ testing.test("new in a jj project fetches the remote of record first", function(
     )
 end)
 
-testing.test("new in a jj project fetches the gerrit remote of record", function()
+test("new in a jj project fetches the gerrit remote of record", function()
     -- Make gerrit the remote of record
     local root, path, env, log = setup("jj")
     env.env.JJ_FORGE = "gerrit"
@@ -112,9 +113,9 @@ testing.test("new in a jj project fetches the gerrit remote of record", function
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect the fetch to name the gerrit remote
-    testing.eq(code, 0)
-    testing.eq(out, path .. "\n")
-    testing.eq(
+    eq(code, 0)
+    eq(out, path .. "\n")
+    eq(
         fs.read(log),
         table.concat({
             "jj --color never -R " .. root .. " --ignore-working-copy git fetch --remote gerrit",
@@ -125,7 +126,7 @@ testing.test("new in a jj project fetches the gerrit remote of record", function
     )
 end)
 
-testing.test("new in a jj project stops at a failed fetch with no workspace", function()
+test("new in a jj project stops at a failed fetch with no workspace", function()
     -- Make the fetch fail
     local root, path, env, log = setup("jj")
     env.env.FETCH_CODE = "1"
@@ -135,14 +136,14 @@ testing.test("new in a jj project stops at a failed fetch with no workspace", fu
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect the failure reported and no workspace folder left behind
-    testing.eq(code, 1)
-    testing.eq(out, "The fetch from origin failed: error: could not connect.\n")
-    testing.eq(
+    eq(code, 1)
+    eq(out, "The fetch from origin failed: error: could not connect.\n")
+    eq(
         fs.read(log),
         "jj --color never -R " .. root .. " --ignore-working-copy git fetch --remote origin\n"
     )
-    testing.eq(fs.exists(path), false)
-    testing.eq(fs.exists(fs.dirname(path)), false)
+    eq(fs.exists(path), false)
+    eq(fs.exists(fs.dirname(path)), false)
 end)
 
 local function real_jj(root, ...)
@@ -153,7 +154,7 @@ local function real_jj(root, ...)
 end
 
 if dev_os.which("jj") then
-    testing.test("new from a stale jj workspace makes the workspace and exits 0", function()
+    test("new from a stale jj workspace makes the workspace and exits 0", function()
         -- Make a real jj project with an empty remote
         local root = support.sandbox({}, {})
         local bare = support.tempdir()
@@ -166,30 +167,30 @@ if dev_os.which("jj") then
         -- Track a file, add a second workspace and note the operation before the project moves on
         assert(fs.write(root .. "/first", "1"))
         local _, code = real_jj(root, "status")
-        testing.eq(code, 0)
+        eq(code, 0)
         local other = support.tempdir() .. "/other"
         _, code = real_jj(root, "workspace", "add", other)
-        testing.eq(code, 0)
+        eq(code, 0)
         local before =
             real_jj(root, "--ignore-working-copy", "op", "log", "--no-graph", "-n", "1", "-T", "id")
 
         -- Move the project on with a second tracked file, then restore the earlier operation
         _, code = real_jj(root, "new")
-        testing.eq(code, 0)
+        eq(code, 0)
         assert(fs.write(root .. "/second", "2"))
         _, code = real_jj(root, "status")
-        testing.eq(code, 0)
+        eq(code, 0)
         _, code = real_jj(other, "--ignore-working-copy", "op", "restore", before)
-        testing.eq(code, 0)
+        eq(code, 0)
         local status, status_code = real_jj(root, "status")
-        testing.eq(status_code, 1, status)
-        testing.ok(status:find("The working copy is stale", 1, true) ~= nil, status)
+        eq(status_code, 1, status)
+        ok(status:find("The working copy is stale", 1, true) ~= nil, status)
 
         -- Create the workspace from the stale project
-        local ws = support.tempdir()
+        local ws_root = support.tempdir()
         local env = {
             env = {
-                DEV_WS_ROOT = ws,
+                DEV_WS_ROOT = ws_root,
                 JJ_FORGE = "",
                 JJ_USER = IDENT.JJ_USER,
                 JJ_EMAIL = IDENT.JJ_EMAIL,
@@ -198,13 +199,13 @@ if dev_os.which("jj") then
         local out, new_code = support.dev(root, { "ws", "new", "feat" }, env)
 
         -- Expect the workspace made at its path and exit 0
-        local path = ws .. "/" .. fs.basename(root) .. "/feat"
-        testing.eq(new_code, 0, out)
-        testing.ok(fs.exists(path .. "/.jj"), out)
+        local path = ws_root .. "/" .. fs.basename(root) .. "/feat"
+        eq(new_code, 0, out)
+        ok(fs.exists(path .. "/.jj"), out)
     end)
 end
 
-testing.test("new in a jj project refuses a missing remote of record", function()
+test("new in a jj project refuses a missing remote of record", function()
     -- Leave the project with no remotes
     local root, path, env, log = setup("jj")
     env.env.REMOTES = ""
@@ -213,13 +214,13 @@ testing.test("new in a jj project refuses a missing remote of record", function(
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect a refusal before jj runs or any folder appears
-    testing.eq(code, 1)
-    testing.eq(out, NO_REMOTE_MESSAGE)
-    testing.eq(fs.exists(log), false)
-    testing.eq(fs.exists(path), false)
+    eq(code, 1)
+    eq(out, NO_REMOTE_MESSAGE)
+    eq(fs.exists(log), false)
+    eq(fs.exists(path), false)
 end)
 
-testing.test("new in a git project adds a worktree on the fetched trunk", function()
+test("new in a git project adds a worktree on the fetched trunk", function()
     -- Offer main as the only trunk branch
     local root, path, env, log = setup("git")
     env.env.REFS = table.concat({ "origin/HEAD", "origin/feat", "origin/main", "" }, "\n")
@@ -228,9 +229,9 @@ testing.test("new in a git project adds a worktree on the fetched trunk", functi
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect a fetch, then a worktree branched from origin/main
-    testing.eq(code, 0)
-    testing.eq(out, path .. "\n")
-    testing.eq(
+    eq(code, 0)
+    eq(out, path .. "\n")
+    eq(
         fs.read(log),
         table.concat({
             "git -C " .. root .. " fetch origin",
@@ -240,7 +241,7 @@ testing.test("new in a git project adds a worktree on the fetched trunk", functi
     )
 end)
 
-testing.test("new in a git project stops at a failed fetch with no worktree", function()
+test("new in a git project stops at a failed fetch with no worktree", function()
     -- Make the fetch fail
     local root, path, env, log = setup("git")
     env.env.FETCH_CODE = "1"
@@ -250,14 +251,14 @@ testing.test("new in a git project stops at a failed fetch with no worktree", fu
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect the failure reported and no worktree folder left behind
-    testing.eq(code, 1)
-    testing.eq(out, "The fetch from origin failed: fatal: could not connect.\n")
-    testing.eq(fs.read(log), "git -C " .. root .. " fetch origin\n")
-    testing.eq(fs.exists(path), false)
-    testing.eq(fs.exists(fs.dirname(path)), false)
+    eq(code, 1)
+    eq(out, "The fetch from origin failed: fatal: could not connect.\n")
+    eq(fs.read(log), "git -C " .. root .. " fetch origin\n")
+    eq(fs.exists(path), false)
+    eq(fs.exists(fs.dirname(path)), false)
 end)
 
-testing.test("new in a git project refuses a remote with no trunk branch", function()
+test("new in a git project refuses a remote with no trunk branch", function()
     -- Offer only a branch that is not a trunk name
     local root, path, env, log = setup("git")
     env.env.REFS = "origin/dev\n"
@@ -266,16 +267,13 @@ testing.test("new in a git project refuses a remote with no trunk branch", funct
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect a refusal after the fetch and no worktree
-    testing.eq(code, 1)
-    testing.eq(
-        out,
-        'Could not name the trunk of the remote: "origin has no master or main branch".\n'
-    )
-    testing.eq(fs.read(log), "git -C " .. root .. " fetch origin\n")
-    testing.eq(fs.exists(path), false)
+    eq(code, 1)
+    eq(out, 'Could not name the trunk of the remote: "origin has no master or main branch".\n')
+    eq(fs.read(log), "git -C " .. root .. " fetch origin\n")
+    eq(fs.exists(path), false)
 end)
 
-testing.test("new in a git project refuses a missing remote of record", function()
+test("new in a git project refuses a missing remote of record", function()
     -- Leave the project with no remotes
     local root, path, env, log = setup("git")
     env.env.REMOTES = ""
@@ -284,13 +282,13 @@ testing.test("new in a git project refuses a missing remote of record", function
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect a refusal before git runs or any folder appears
-    testing.eq(code, 1)
-    testing.eq(out, NO_REMOTE_MESSAGE)
-    testing.eq(fs.exists(log), false)
-    testing.eq(fs.exists(path), false)
+    eq(code, 1)
+    eq(out, NO_REMOTE_MESSAGE)
+    eq(fs.exists(log), false)
+    eq(fs.exists(path), false)
 end)
 
-testing.test("new outside version control makes a plain folder", function()
+test("new outside version control makes a plain folder", function()
     -- Stub both tools to fail so no version control is found
     local root, path, env = setup("none")
 
@@ -298,12 +296,12 @@ testing.test("new outside version control makes a plain folder", function()
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect the path printed and a plain folder made
-    testing.eq(code, 0)
-    testing.eq(out, path .. "\n")
-    testing.eq(fs.is_dir(path), true)
+    eq(code, 0)
+    eq(out, path .. "\n")
+    eq(fs.is_dir(path), true)
 end)
 
-testing.test("new outside a project refuses and makes no workspace", function()
+test("new outside a project refuses and makes no workspace", function()
     -- Run from a folder that is no project
     local root, _, env = setup("none")
     local bare = assert(fs.realpath(support.tempdir()))
@@ -313,12 +311,12 @@ testing.test("new outside a project refuses and makes no workspace", function()
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect a refusal and no workspace root created
-    testing.eq(code, 1)
-    testing.eq(out, bare .. " is not inside a project.\n")
-    testing.eq(fs.exists(env.env.DEV_WS_ROOT), false)
+    eq(code, 1)
+    eq(out, bare .. " is not inside a project.\n")
+    eq(fs.exists(env.env.DEV_WS_ROOT), false)
 end)
 
-testing.test("ws new says it could not make the folder", function()
+test("ws new says it could not make the folder", function()
     -- Make the parent of the target a plain file
     local root, path, env, log = setup("jj")
     assert(fs.mkdir(fs.dirname(fs.dirname(path)), { parents = true }))
@@ -329,13 +327,13 @@ testing.test("ws new says it could not make the folder", function()
 
     -- Expect a sentence of ws that names the folder and quotes the mkdir message
     local prefix = "Could not make the folder " .. fs.dirname(path) .. '. The mkdir command said: "'
-    testing.eq(code, 1)
-    testing.eq(out:sub(1, #prefix), prefix)
-    testing.eq(out:sub(-3), '".\n')
-    testing.eq(fs.exists(log), true)
+    eq(code, 1)
+    eq(out:sub(1, #prefix), prefix)
+    eq(out:sub(-3), '".\n')
+    eq(fs.exists(log), true)
 end)
 
-testing.test("ws quotes a reason without a doubled period", function()
+test("ws quotes a reason without a doubled period", function()
     -- A root can write into a read-only folder, so the failure cannot happen
     if dev_os.getuid() == 0 then
         return
@@ -352,13 +350,13 @@ testing.test("ws quotes a reason without a doubled period", function()
     assert(dev_os.run({ "chmod", "755", parent }) == 0, "chmod failed")
 
     -- Expect the sentence to close the quote with one period only
-    testing.eq(code, 1)
-    testing.eq(out:sub(1, 26), "Could not make the folder ")
-    testing.eq(out:sub(-3), '".\n')
-    testing.ok(not out:find("..", 1, true), out)
+    eq(code, 1)
+    eq(out:sub(1, 26), "Could not make the folder ")
+    eq(out:sub(-3), '".\n')
+    ok(not out:find("..", 1, true), out)
 end)
 
-testing.test("new refuses a path that exists", function()
+test("new refuses a path that exists", function()
     -- Make the workspace folder before the command does
     local root, path, env, log = setup("jj")
     assert(fs.mkdir(path, { parents = true }))
@@ -367,9 +365,9 @@ testing.test("new refuses a path that exists", function()
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect a refusal before jj runs
-    testing.eq(code, 1)
-    testing.eq(out, path .. " already exists.\n")
-    testing.eq(fs.exists(log), false)
+    eq(code, 1)
+    eq(out, path .. " already exists.\n")
+    eq(fs.exists(log), false)
 end)
 
 local LIST_GIT_STUB = table.concat({
@@ -411,7 +409,7 @@ local function stale_setup(others)
     return root, path, env, log
 end
 
-testing.test("new prunes the stale git record of its own path", function()
+test("new prunes the stale git record of its own path", function()
     -- Leave the git record of a removed workspace behind
     local root, path, env, log = stale_setup({})
 
@@ -419,13 +417,13 @@ testing.test("new prunes the stale git record of its own path", function()
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect the prune before the workspace add
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     local prune = "git --git-dir " .. root .. "/.git worktree prune\n"
     local add = "jj -R " .. root .. " workspace add --name feat -r trunk() " .. path .. "\n"
-    testing.ok(fs.read(log):find(prune .. add, 1, true) ~= nil, fs.read(log))
+    ok(fs.read(log):find(prune .. add, 1, true) ~= nil, fs.read(log))
 end)
 
-testing.test("new keeps the record of another removed workspace", function()
+test("new keeps the record of another removed workspace", function()
     -- Leave a second gone record beside the one for the path
     local root, path, env, log = stale_setup({ "/gone/other" })
 
@@ -433,13 +431,13 @@ testing.test("new keeps the record of another removed workspace", function()
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect a refusal naming the other record and no prune or add
-    testing.eq(code, 1)
-    testing.ok(out:find("/gone/other", 1, true) ~= nil, out)
-    testing.ok(fs.read(log):find("worktree prune", 1, true) == nil, fs.read(log))
-    testing.eq(fs.exists(path), false)
+    eq(code, 1)
+    ok(out:find("/gone/other", 1, true) ~= nil, out)
+    ok(fs.read(log):find("worktree prune", 1, true) == nil, fs.read(log))
+    eq(fs.exists(path), false)
 end)
 
-testing.test("new runs no prune when git holds no record of its path", function()
+test("new runs no prune when git holds no record of its path", function()
     -- List only a live worktree
     local root, _, env, log = stale_setup({})
     env.env.WORKTREES = table.concat({ "worktree " .. root, "HEAD x", "", "" }, "\n")
@@ -448,11 +446,11 @@ testing.test("new runs no prune when git holds no record of its path", function(
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect no prune
-    testing.eq(code, 0, out)
-    testing.ok(fs.read(log):find("worktree prune", 1, true) == nil, fs.read(log))
+    eq(code, 0, out)
+    ok(fs.read(log):find("worktree prune", 1, true) == nil, fs.read(log))
 end)
 
-testing.test("DEV_WS_ROOT moves the root and the default is under HOME", function()
+test("DEV_WS_ROOT moves the root and the default is under HOME", function()
     -- Blank the override and point HOME at a fresh folder
     local root, _, env = setup("none")
     local home = support.tempdir()
@@ -463,11 +461,11 @@ testing.test("DEV_WS_ROOT moves the root and the default is under HOME", functio
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect the workspace under HOME's default root
-    testing.eq(code, 0)
-    testing.eq(out, home .. "/.local/share/workspaces/" .. fs.basename(root) .. "/feat\n")
+    eq(code, 0)
+    eq(out, home .. "/.local/share/workspaces/" .. fs.basename(root) .. "/feat\n")
 end)
 
-testing.test("new needs one plain NAME", function()
+test("new needs one plain NAME", function()
     local root, _, env = setup("none")
     for _, case in ipairs({
         {
@@ -489,33 +487,30 @@ testing.test("new needs one plain NAME", function()
         },
     }) do
         local out, code = support.dev(root, case[1], env)
-        testing.eq(code, 2)
-        testing.eq(out, case[2])
+        eq(code, 2)
+        eq(out, case[2])
     end
 end)
 
-testing.test(
-    "new from a workspace inside the root names the repo by the folder below the root",
-    function()
-        -- Build a workspace folder under the root with its own dev and bin
-        local root, _, env = setup("none")
-        local base = assert(fs.realpath(support.tempdir())) .. "/ws"
-        local inside = base .. "/proj/first"
-        assert(fs.mkdir(inside .. "/.dev", { parents = true }))
-        assert(fs.mkdir(inside .. "/bin"))
+test("new from a workspace inside the root names the repo by the folder below the root", function()
+    -- Build a workspace folder under the root with its own dev and bin
+    local root, _, env = setup("none")
+    local base = assert(fs.realpath(support.tempdir())) .. "/ws"
+    local inside = base .. "/proj/first"
+    assert(fs.mkdir(inside .. "/.dev", { parents = true }))
+    assert(fs.mkdir(inside .. "/bin"))
 
-        -- Point the root at it and the stubs onto PATH
-        env.env.DEV_WS_ROOT = base
-        env.env.PATH = root .. "/bin:" .. dev_os.getenv("PATH")
+    -- Point the root at it and the stubs onto PATH
+    env.env.DEV_WS_ROOT = base
+    env.env.PATH = root .. "/bin:" .. dev_os.getenv("PATH")
 
-        -- Create the workspace from inside the root to check the repo name
-        local out, code = support.dev(inside, { "ws", "new", "feat" }, env)
+    -- Create the workspace from inside the root to check the repo name
+    local out, code = support.dev(inside, { "ws", "new", "feat" }, env)
 
-        -- Expect the new folder beside the old one under the same repo
-        testing.eq(code, 0)
-        testing.eq(out, base .. "/proj/feat\n")
-    end
-)
+    -- Expect the new folder beside the old one under the same repo
+    eq(code, 0)
+    eq(out, base .. "/proj/feat\n")
+end)
 
 local RM_JJ_STUB = table.concat({
     "#!/bin/sh",
@@ -594,7 +589,7 @@ local function outside_caller(root, kind)
     return caller
 end
 
-testing.test("new from a secondary jj workspace outside the root names the main folder", function()
+test("new from a secondary jj workspace outside the root names the main folder", function()
     -- Call from a secondary workspace that sits outside the central root
     local root, path, env = setup("jj")
     env.cwd = outside_caller(root, "jj")
@@ -603,11 +598,11 @@ testing.test("new from a secondary jj workspace outside the root names the main 
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect the new folder under the main folder's name, not the caller's
-    testing.eq(code, 0, out)
-    testing.eq(out, path .. "\n")
+    eq(code, 0, out)
+    eq(out, path .. "\n")
 end)
 
-testing.test("new from a git worktree outside the root names the main checkout", function()
+test("new from a git worktree outside the root names the main checkout", function()
     -- Call from a worktree that sits outside the central root
     local root, path, env = setup("git")
     env.env.REFS = "origin/main\n"
@@ -618,27 +613,27 @@ testing.test("new from a git worktree outside the root names the main checkout",
     local out, code = support.dev(root, { "ws", "new", "feat" }, env)
 
     -- Expect the new folder under the main checkout's name, not the worktree's
-    testing.eq(code, 0, out)
-    testing.eq(out, path .. "\n")
+    eq(code, 0, out)
+    eq(out, path .. "\n")
 end)
 
-testing.test("ls and rm from a secondary jj workspace find the main folder's workspaces", function()
+test("ls and rm from a secondary jj workspace find the main folder's workspaces", function()
     -- Call from a secondary workspace outside the root, with one workspace made
     local root, path, env = rm_setup("jj")
     env.cwd = outside_caller(root, "jj")
 
     -- List the workspaces and expect the one under the main folder
     local out, code = support.dev(root, { "ws", "ls" }, env)
-    testing.eq(code, 0, out)
-    testing.eq(out, "feat\t" .. path .. "\n")
+    eq(code, 0, out)
+    eq(out, "feat\t" .. path .. "\n")
 
     -- Remove it and expect the folder gone from the main folder
     out, code = support.dev(root, { "ws", "rm", "feat" }, env)
-    testing.eq(code, 0, out)
-    testing.eq(fs.exists(path), false)
+    eq(code, 0, out)
+    eq(fs.exists(path), false)
 end)
 
-testing.test("ls prints each workspace folder with its path", function()
+test("ls prints each workspace folder with its path", function()
     -- Make one workspace, one other folder and one stray file
     local root, path, env = setup("none")
     assert(fs.mkdir(path, { parents = true }))
@@ -649,11 +644,11 @@ testing.test("ls prints each workspace folder with its path", function()
     local out, code = support.dev(root, { "ws", "ls" }, env)
 
     -- Expect the two folders listed and the stray file skipped
-    testing.eq(code, 0)
-    testing.eq(out, "feat\t" .. path .. "\nother\t" .. fs.dirname(path) .. "/other\n")
+    eq(code, 0)
+    eq(out, "feat\t" .. path .. "\nother\t" .. fs.dirname(path) .. "/other\n")
 end)
 
-testing.test("ls prints nothing when the project has no workspaces", function()
+test("ls prints nothing when the project has no workspaces", function()
     -- Leave the workspace root empty
     local root, _, env = setup("none")
 
@@ -661,11 +656,11 @@ testing.test("ls prints nothing when the project has no workspaces", function()
     local out, code = support.dev(root, { "ws", "ls" }, env)
 
     -- Expect no output
-    testing.eq(code, 0)
-    testing.eq(out, "")
+    eq(code, 0)
+    eq(out, "")
 end)
 
-testing.test("ls takes no arguments", function()
+test("ls takes no arguments", function()
     -- Pass a stray argument
     local root, _, env = setup("none")
 
@@ -673,8 +668,8 @@ testing.test("ls takes no arguments", function()
     local out, code = support.dev(root, { "ws", "ls", "x" }, env)
 
     -- Expect a usage error naming it
-    testing.eq(code, 2)
-    testing.eq(
+    eq(code, 2)
+    eq(
         out,
         "dev ws ls: Unknown argument x. This command takes no positional arguments.\nusage: dev ws ls\n"
     )
@@ -694,7 +689,7 @@ local function trashed(env, root, name)
     end
 
     -- Check exactly one entry matched
-    testing.eq(#found, 1)
+    eq(#found, 1)
 
     -- Hand back its path
     return trash_dir(env, root) .. "/" .. found[1]
@@ -719,7 +714,7 @@ local function seed_trash(root, env)
     return entries
 end
 
-testing.test("rm moves a jj folder to the trash with its ignored files", function()
+test("rm moves a jj folder to the trash with its ignored files", function()
     -- Add an ignored file to the workspace
     local root, path, env, log = rm_setup("jj")
     assert(fs.write(path .. "/.env", "secret"))
@@ -728,17 +723,17 @@ testing.test("rm moves a jj folder to the trash with its ignored files", functio
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the move reported and the workspace forgotten
-    testing.eq(code, 0)
+    eq(code, 0)
     local target = trashed(env, root, "feat")
-    testing.eq(out, "Moved " .. path .. " to " .. target .. ".\n")
-    testing.eq(fs.read(log), "jj -R " .. root .. " --ignore-working-copy workspace forget feat\n")
+    eq(out, "Moved " .. path .. " to " .. target .. ".\n")
+    eq(fs.read(log), "jj -R " .. root .. " --ignore-working-copy workspace forget feat\n")
 
     -- Expect the folder gone from its place with the ignored file in the trash
-    testing.eq(fs.exists(path), false)
-    testing.eq(fs.read(target .. "/.env"), "secret")
+    eq(fs.exists(path), false)
+    eq(fs.read(target .. "/.env"), "secret")
 end)
 
-testing.test("rm of a colocated jj workspace prunes the git record", function()
+test("rm of a colocated jj workspace prunes the git record", function()
     -- Colocate the jj repo with git and give git a stub that logs
     local root, path, env, log = rm_setup("jj")
     stub(root, "git", RM_GIT_STUB)
@@ -748,9 +743,9 @@ testing.test("rm of a colocated jj workspace prunes the git record", function()
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the workspace forgotten and then the git record pruned
-    testing.eq(code, 0, out)
-    testing.eq(fs.exists(path), false)
-    testing.eq(
+    eq(code, 0, out)
+    eq(fs.exists(path), false)
+    eq(
         fs.read(log),
         "jj -R "
             .. root
@@ -760,7 +755,7 @@ testing.test("rm of a colocated jj workspace prunes the git record", function()
     )
 end)
 
-testing.test("rm of a jj workspace that is not colocated runs no git", function()
+test("rm of a jj workspace that is not colocated runs no git", function()
     -- Point jj's git root at the store inside .jj
     local root, path, env, log = rm_setup("jj")
     stub(root, "git", RM_GIT_STUB)
@@ -770,12 +765,12 @@ testing.test("rm of a jj workspace that is not colocated runs no git", function(
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect only the forget in the log
-    testing.eq(code, 0, out)
-    testing.eq(fs.exists(path), false)
-    testing.eq(fs.read(log), "jj -R " .. root .. " --ignore-working-copy workspace forget feat\n")
+    eq(code, 0, out)
+    eq(fs.exists(path), false)
+    eq(fs.read(log), "jj -R " .. root .. " --ignore-working-copy workspace forget feat\n")
 end)
 
-testing.test("rm succeeds when the git prune of a colocated repo fails", function()
+test("rm succeeds when the git prune of a colocated repo fails", function()
     -- Make the git stub fail every command
     local root, path, env = rm_setup("jj")
     stub(root, "git", RM_GIT_STUB)
@@ -786,11 +781,11 @@ testing.test("rm succeeds when the git prune of a colocated repo fails", functio
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the removal to finish all the same
-    testing.eq(code, 0, out)
-    testing.eq(fs.exists(path), false)
+    eq(code, 0, out)
+    eq(fs.exists(path), false)
 end)
 
-testing.test("rm updates a stale jj workspace before it checks for changes", function()
+test("rm updates a stale jj workspace before it checks for changes", function()
     -- Make jj call the working copy stale until update-stale runs
     local root, path, env = rm_setup("jj")
     local flag = root .. "/stale-flag"
@@ -801,12 +796,12 @@ testing.test("rm updates a stale jj workspace before it checks for changes", fun
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the removal done and the stale flag cleared by update-stale
-    testing.eq(code, 0, out)
-    testing.eq(fs.exists(path), false)
-    testing.eq(fs.exists(flag), false)
+    eq(code, 0, out)
+    eq(fs.exists(path), false)
+    eq(fs.exists(flag), false)
 end)
 
-testing.test("rm removes a jj workspace whose commit is on trunk", function()
+test("rm removes a jj workspace whose commit is on trunk", function()
     -- Report changes yet say the working-copy commit is on trunk
     local root, path, env = rm_setup("jj")
     env.env.DIRTY = "changes"
@@ -816,11 +811,11 @@ testing.test("rm removes a jj workspace whose commit is on trunk", function()
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the removal done
-    testing.eq(code, 0, out)
-    testing.eq(fs.exists(path), false)
+    eq(code, 0, out)
+    eq(fs.exists(path), false)
 end)
 
-testing.test("rm reads the description when it checks a jj workspace", function()
+test("rm reads the description when it checks a jj workspace", function()
     -- Record the log template and answer clean as jj does for a described commit
     local root, path, env, log = rm_setup("jj")
     env.env.TEMPLATE_LOG = log .. ".template"
@@ -829,13 +824,13 @@ testing.test("rm reads the description when it checks a jj workspace", function(
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the removal done and the template to test the description
-    testing.eq(code, 0, out)
-    testing.eq(fs.exists(path), false)
+    eq(code, 0, out)
+    eq(fs.exists(path), false)
     local template = fs.read(log .. ".template")
-    testing.ok(template:find('if(empty || description != "", "", "changes")', 1, true), template)
+    ok(template:find('if(empty || description != "", "", "changes")', 1, true), template)
 end)
 
-testing.test("rm keeps a jj workspace whose update-stale fails", function()
+test("rm keeps a jj workspace whose update-stale fails", function()
     -- Make the refresh fail
     local root, path, env = rm_setup("jj")
     env.env.UPDATE_FAIL = "1"
@@ -844,12 +839,12 @@ testing.test("rm keeps a jj workspace whose update-stale fails", function()
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal naming the failure and the folder kept
-    testing.eq(code, 1)
-    testing.eq(out, "Cannot read the state of " .. path .. ": update failed.\n")
-    testing.eq(fs.exists(path .. "/file"), true)
+    eq(code, 1)
+    eq(out, "Cannot read the state of " .. path .. ": update failed.\n")
+    eq(fs.exists(path .. "/file"), true)
 end)
 
-testing.test("rm moves a git folder to the trash with its ignored files", function()
+test("rm moves a git folder to the trash with its ignored files", function()
     -- Add an ignored file to the worktree
     local root, path, env, log = rm_setup("git")
     assert(fs.write(path .. "/.env", "secret"))
@@ -858,17 +853,17 @@ testing.test("rm moves a git folder to the trash with its ignored files", functi
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the move reported and the worktree record pruned
-    testing.eq(code, 0)
+    eq(code, 0)
     local target = trashed(env, root, "feat")
-    testing.eq(out, "Moved " .. path .. " to " .. target .. ".\n")
-    testing.eq(fs.read(log), "git -C " .. root .. " worktree prune\n")
+    eq(out, "Moved " .. path .. " to " .. target .. ".\n")
+    eq(fs.read(log), "git -C " .. root .. " worktree prune\n")
 
     -- Expect the folder gone from its place with the ignored file in the trash
-    testing.eq(fs.exists(path), false)
-    testing.eq(fs.read(target .. "/.env"), "secret")
+    eq(fs.exists(path), false)
+    eq(fs.read(target .. "/.env"), "secret")
 end)
 
-testing.test("rm purges trash entries older than seven days and keeps newer ones", function()
+test("rm purges trash entries older than seven days and keeps newer ones", function()
     -- Fill the trash with an old, a recent and an unstamped entry
     local root, path, env = rm_setup("jj")
     local entries = seed_trash(root, env)
@@ -878,20 +873,17 @@ testing.test("rm purges trash entries older than seven days and keeps newer ones
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the move and the purge of the old entry reported
-    testing.eq(code, 0)
+    eq(code, 0)
     local target = trashed(env, root, "feat")
-    testing.eq(
-        out,
-        "Moved " .. path .. " to " .. target .. ".\nPurged " .. old .. " from the trash.\n"
-    )
+    eq(out, "Moved " .. path .. " to " .. target .. ".\nPurged " .. old .. " from the trash.\n")
 
     -- Expect only the old entry gone
-    testing.eq(fs.exists(old), false)
-    testing.eq(fs.exists(recent .. "/file"), true)
-    testing.eq(fs.exists(unstamped .. "/file"), true)
+    eq(fs.exists(old), false)
+    eq(fs.exists(recent .. "/file"), true)
+    eq(fs.exists(unstamped .. "/file"), true)
 end)
 
-testing.test("rm puts a folder back when the forget fails", function()
+test("rm puts a folder back when the forget fails", function()
     -- Make jj fail on the forget
     local root, path, env = rm_setup("jj")
     env.env.FAIL = "1"
@@ -901,12 +893,12 @@ testing.test("rm puts a folder back when the forget fails", function()
     local _, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect jj's code, the folder back in place and the trash empty
-    testing.eq(code, 3)
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(#fs.list(trash_dir(env, root)), 0)
+    eq(code, 3)
+    eq(fs.exists(path .. "/file"), true)
+    eq(#fs.list(trash_dir(env, root)), 0)
 end)
 
-testing.test("rm puts a folder back when the git prune fails", function()
+test("rm puts a folder back when the git prune fails", function()
     -- Make git fail on the prune
     local root, path, env = rm_setup("git")
     env.env.FAIL = "1"
@@ -915,9 +907,9 @@ testing.test("rm puts a folder back when the git prune fails", function()
     local _, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect git's code, the folder back in place and the trash empty
-    testing.eq(code, 3)
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(#fs.list(trash_dir(env, root)), 0)
+    eq(code, 3)
+    eq(fs.exists(path .. "/file"), true)
+    eq(#fs.list(trash_dir(env, root)), 0)
 end)
 
 local function worktrees(root, ...)
@@ -937,7 +929,7 @@ local function worktrees(root, ...)
     return table.concat(lines, "\n")
 end
 
-testing.test("rm refuses and says so when git worktree list fails", function()
+test("rm refuses and says so when git worktree list fails", function()
     -- Make the worktree list fail
     local root, path, env, log = rm_setup("git")
     env.env.LIST_FAIL = "1"
@@ -946,13 +938,13 @@ testing.test("rm refuses and says so when git worktree list fails", function()
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal naming git's code, with the folder kept and no git run
-    testing.eq(code, 1)
-    testing.eq(out, "The git worktree list command exited 128.\n")
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(code, 1)
+    eq(out, "The git worktree list command exited 128.\n")
+    eq(fs.exists(path .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("rm refuses a locked git worktree and leaves its folder", function()
+test("rm refuses a locked git worktree and leaves its folder", function()
     -- Mark the worktree locked
     local root, path, env, log = rm_setup("git")
     env.env.WORKTREES = worktrees(root, path) .. "locked on a usb stick\n"
@@ -961,13 +953,13 @@ testing.test("rm refuses a locked git worktree and leaves its folder", function(
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal naming the unlock, with the folder kept and no git run
-    testing.eq(code, 1)
-    testing.eq(out, path .. " is a locked git worktree. Run git worktree unlock first.\n")
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(code, 1)
+    eq(out, path .. " is a locked git worktree. Run git worktree unlock first.\n")
+    eq(fs.exists(path .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("rm keeps the record of another git worktree whose folder is gone", function()
+test("rm keeps the record of another git worktree whose folder is gone", function()
     -- List a second worktree that git marks prunable
     local root, path, env, log = rm_setup("git")
     local gone = fs.dirname(path) .. "/gone1"
@@ -985,8 +977,8 @@ testing.test("rm keeps the record of another git worktree whose folder is gone",
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal that names the other record
-    testing.eq(code, 1)
-    testing.eq(
+    eq(code, 1)
+    eq(
         out,
         "Git worktree prune would also drop the record of "
             .. gone
@@ -994,11 +986,11 @@ testing.test("rm keeps the record of another git worktree whose folder is gone",
     )
 
     -- Expect the folder kept and no git run
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(path .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("rm ignores another git worktree that is locked and gone", function()
+test("rm ignores another git worktree that is locked and gone", function()
     -- List a second worktree that is both locked and prunable
     local root, path, env, log = rm_setup("git")
     local gone = fs.dirname(path) .. "/gone1"
@@ -1017,27 +1009,27 @@ testing.test("rm ignores another git worktree that is locked and gone", function
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the move to go through and the prune to run
-    testing.eq(code, 0, out)
-    testing.eq(out, "Moved " .. path .. " to " .. trashed(env, root, "feat") .. ".\n")
-    testing.eq(fs.read(log), "git -C " .. root .. " worktree prune\n")
+    eq(code, 0, out)
+    eq(out, "Moved " .. path .. " to " .. trashed(env, root, "feat") .. ".\n")
+    eq(fs.read(log), "git -C " .. root .. " worktree prune\n")
 end)
 
-testing.test("ls does not list the trash", function()
+test("ls does not list the trash", function()
     -- Move a workspace to the trash
     local root, path, env = rm_setup("none")
     local _, code = support.dev(root, { "ws", "rm", "feat" }, env)
-    testing.eq(code, 0)
-    testing.eq(fs.exists(trashed(env, root, "feat")), true)
+    eq(code, 0)
+    eq(fs.exists(trashed(env, root, "feat")), true)
 
     -- List the workspaces after a move to check the trash is left out
     local out = support.dev(root, { "ws", "ls" }, env)
 
     -- Expect an empty list and the folder gone from its place
-    testing.eq(out, "")
-    testing.eq(fs.exists(path), false)
+    eq(out, "")
+    eq(fs.exists(path), false)
 end)
 
-testing.test("ws rm refuses a forgotten folder without --forgotten", function()
+test("ws rm refuses a forgotten folder without --forgotten", function()
     -- Make jj report no workspace for the folder
     local root, path, env, log = rm_setup("jj")
     env.env.WORKSPACES = "default"
@@ -1047,8 +1039,8 @@ testing.test("ws rm refuses a forgotten folder without --forgotten", function()
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal that names the flag
-    testing.eq(code, 1)
-    testing.eq(
+    eq(code, 1)
+    eq(
         out,
         path
             .. " is a jj folder that jj no longer tracks. Run `dev ws rm feat "
@@ -1056,11 +1048,11 @@ testing.test("ws rm refuses a forgotten folder without --forgotten", function()
     )
 
     -- Expect the folder kept and no jj run
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(path .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("ws rm --forgotten moves a forgotten folder to the trash", function()
+test("ws rm --forgotten moves a forgotten folder to the trash", function()
     -- Make jj report no workspace for the folder
     local root, path, env, log = rm_setup("jj")
     env.env.WORKSPACES = "default"
@@ -1070,15 +1062,15 @@ testing.test("ws rm --forgotten moves a forgotten folder to the trash", function
     local out, code = support.dev(root, { "ws", "rm", "feat", "--forgotten" }, env)
 
     -- Expect the move reported, with no jj run and the folder gone from its place
-    testing.eq(code, 0)
-    testing.eq(out, "Moved " .. path .. " to " .. trashed(env, root, "feat") .. ".\n")
-    testing.eq(fs.exists(log), false)
-    testing.eq(fs.exists(path), false)
+    eq(code, 0)
+    eq(out, "Moved " .. path .. " to " .. trashed(env, root, "feat") .. ".\n")
+    eq(fs.exists(log), false)
+    eq(fs.exists(path), false)
 end)
 
 local NOT_FORGOTTEN = " is not a jj folder jj no longer lists. --forgotten does not apply.\n"
 
-testing.test("ws rm --forgotten refuses a folder jj still lists", function()
+test("ws rm --forgotten refuses a folder jj still lists", function()
     -- Leave the workspace listed in jj
     local root, path, env, log = rm_setup("jj")
 
@@ -1086,13 +1078,13 @@ testing.test("ws rm --forgotten refuses a folder jj still lists", function()
     local out, code = support.dev(root, { "ws", "rm", "--forgotten", "feat" }, env)
 
     -- Expect a refusal with the folder kept and no jj run
-    testing.eq(code, 1)
-    testing.eq(out, path .. NOT_FORGOTTEN)
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(code, 1)
+    eq(out, path .. NOT_FORGOTTEN)
+    eq(fs.exists(path .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("ws rm --forgotten refuses a git worktree", function()
+test("ws rm --forgotten refuses a git worktree", function()
     -- Use a git worktree, which the flag never covers
     local root, path, env, log = rm_setup("git")
 
@@ -1100,13 +1092,13 @@ testing.test("ws rm --forgotten refuses a git worktree", function()
     local out, code = support.dev(root, { "ws", "rm", "feat", "--forgotten" }, env)
 
     -- Expect a refusal with the folder kept and no git run
-    testing.eq(code, 1)
-    testing.eq(out, path .. NOT_FORGOTTEN)
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(code, 1)
+    eq(out, path .. NOT_FORGOTTEN)
+    eq(fs.exists(path .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("ws rm moves a stray file to the trash", function()
+test("ws rm moves a stray file to the trash", function()
     -- Drop a stray file beside the workspace
     local root, path, env, log = rm_setup("jj")
     local stray = fs.dirname(path) .. "/check.log"
@@ -1116,16 +1108,16 @@ testing.test("ws rm moves a stray file to the trash", function()
     local out, code = support.dev(root, { "ws", "rm", "check.log" }, env)
 
     -- Expect the file moved
-    testing.eq(code, 0)
-    testing.eq(out, "Moved " .. stray .. " to " .. trashed(env, root, "check.log") .. ".\n")
-    testing.eq(fs.exists(stray), false)
+    eq(code, 0)
+    eq(out, "Moved " .. stray .. " to " .. trashed(env, root, "check.log") .. ".\n")
+    eq(fs.exists(stray), false)
 
     -- Expect no jj run and the workspace untouched
-    testing.eq(fs.exists(log), false)
-    testing.eq(fs.is_dir(path), true)
+    eq(fs.exists(log), false)
+    eq(fs.is_dir(path), true)
 end)
 
-testing.test("ws.remove refuses a stray file unless it is given stray = true", function()
+test("ws.remove refuses a stray file unless it is given stray = true", function()
     -- Drop a stray file under the repo's workspace folder
     local base = assert(fs.realpath(support.tempdir()))
     local root = assert(fs.realpath(support.tempdir()))
@@ -1136,20 +1128,20 @@ testing.test("ws.remove refuses a stray file unless it is given stray = true", f
     dev_os.setenv("DEV_WS_ROOT", base)
 
     -- Remove it without the option, then with it
-    local refused = cmd_ws.remove(root, "check.log")
+    local refused = ws.remove(root, "check.log")
     local kept = fs.exists(stray)
-    local moved = cmd_ws.remove(root, "check.log", { stray = true })
+    local moved = ws.remove(root, "check.log", { stray = true })
     dev_os.setenv("DEV_WS_ROOT", "")
 
     -- Expect the first refused with the file kept and the second to move it
-    testing.eq(refused.ok, false)
-    testing.eq(refused.reason, cmd_ws.Refusal.NOT_WORKSPACE)
-    testing.eq(kept, true)
-    testing.eq(moved.ok, true, moved.message)
-    testing.eq(fs.exists(stray), false)
+    eq(refused.ok, false)
+    eq(refused.reason, ws.Refusal.NOT_WORKSPACE)
+    eq(kept, true)
+    eq(moved.ok, true, moved.message)
+    eq(fs.exists(stray), false)
 end)
 
-testing.test("ws rm still refuses a folder with uncommitted changes", function()
+test("ws rm still refuses a folder with uncommitted changes", function()
     -- Make jj report changes
     local root, path, env, log = rm_setup("jj")
     env.env.DIRTY = "changes"
@@ -1158,13 +1150,13 @@ testing.test("ws rm still refuses a folder with uncommitted changes", function()
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the folder kept and no forget
-    testing.eq(code, 1)
-    testing.eq(out, path .. " holds changes not in a commit.\n")
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(code, 1)
+    eq(out, path .. " holds changes not in a commit.\n")
+    eq(fs.exists(path .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("rm moves a plain folder to the trash", function()
+test("rm moves a plain folder to the trash", function()
     -- Use a plain folder under no version control
     local root, path, env, log = rm_setup("none")
 
@@ -1172,13 +1164,13 @@ testing.test("rm moves a plain folder to the trash", function()
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the move reported, the folder gone from its place and no vcs run
-    testing.eq(code, 0)
-    testing.eq(out, "Moved " .. path .. " to " .. trashed(env, root, "feat") .. ".\n")
-    testing.eq(fs.exists(path), false)
-    testing.eq(fs.exists(log), false)
+    eq(code, 0)
+    eq(out, "Moved " .. path .. " to " .. trashed(env, root, "feat") .. ".\n")
+    eq(fs.exists(path), false)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("rm refuses a jj workspace with changes and leaves it in place", function()
+test("rm refuses a jj workspace with changes and leaves it in place", function()
     -- Make jj report changes
     local root, path, env, log = rm_setup("jj")
     env.env.DIRTY = "changes"
@@ -1187,13 +1179,13 @@ testing.test("rm refuses a jj workspace with changes and leaves it in place", fu
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the folder kept and no forget
-    testing.eq(code, 1)
-    testing.eq(out, path .. " holds changes not in a commit.\n")
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(code, 1)
+    eq(out, path .. " holds changes not in a commit.\n")
+    eq(fs.exists(path .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("rm refuses a git worktree with changes and leaves it in place", function()
+test("rm refuses a git worktree with changes and leaves it in place", function()
     -- Make git report a modified file
     local root, path, env, log = rm_setup("git")
     env.env.DIRTY = " M file\n"
@@ -1202,13 +1194,13 @@ testing.test("rm refuses a git worktree with changes and leaves it in place", fu
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the folder kept and no prune
-    testing.eq(code, 1)
-    testing.eq(out, path .. " holds changes not in a commit.\n")
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(code, 1)
+    eq(out, path .. " holds changes not in a commit.\n")
+    eq(fs.exists(path .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("rm removes an empty jj workspace while jj prints a warning on stderr", function()
+test("rm removes an empty jj workspace while jj prints a warning on stderr", function()
     -- Make jj warn on stderr and report a clean working copy
     local root, path, env = rm_setup("jj")
     env.env.NOISE = NOISE
@@ -1217,11 +1209,11 @@ testing.test("rm removes an empty jj workspace while jj prints a warning on stde
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the removal done, the warning read as no data
-    testing.eq(code, 0, out)
-    testing.eq(fs.exists(path), false)
+    eq(code, 0, out)
+    eq(fs.exists(path), false)
 end)
 
-testing.test("rm refuses a jj workspace with changes while jj prints a warning", function()
+test("rm refuses a jj workspace with changes while jj prints a warning", function()
     -- Make jj warn on stderr and report changes
     local root, path, env = rm_setup("jj")
     env.env.NOISE = NOISE
@@ -1231,12 +1223,12 @@ testing.test("rm refuses a jj workspace with changes while jj prints a warning",
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the folder kept
-    testing.eq(code, 1)
-    testing.eq(out, path .. " holds changes not in a commit.\n")
-    testing.eq(fs.exists(path .. "/file"), true)
+    eq(code, 1)
+    eq(out, path .. " holds changes not in a commit.\n")
+    eq(fs.exists(path .. "/file"), true)
 end)
 
-testing.test("rm names the first stderr line when the jj read fails", function()
+test("rm names the first stderr line when the jj read fails", function()
     -- Make the state query fail after a warning
     local root, path, env = rm_setup("jj")
     env.env.NOISE = NOISE
@@ -1246,12 +1238,12 @@ testing.test("rm names the first stderr line when the jj read fails", function()
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the refusal to name the first stderr line and the folder kept
-    testing.eq(code, 1)
-    testing.eq(out, "Cannot read the state of " .. path .. ": " .. NOISE .. ".\n")
-    testing.eq(fs.exists(path .. "/file"), true)
+    eq(code, 1)
+    eq(out, "Cannot read the state of " .. path .. ": " .. NOISE .. ".\n")
+    eq(fs.exists(path .. "/file"), true)
 end)
 
-testing.test("rm leaves a workspace whose state cannot be read", function()
+test("rm leaves a workspace whose state cannot be read", function()
     -- Make the jj state query fail
     local root, path, env, log = rm_setup("jj")
     env.env.LOG_CODE = "1"
@@ -1260,13 +1252,13 @@ testing.test("rm leaves a workspace whose state cannot be read", function()
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the folder kept and no forget
-    testing.eq(code, 1)
-    testing.eq(out, "Cannot read the state of " .. path .. ".\n")
-    testing.eq(fs.exists(path .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(code, 1)
+    eq(out, "Cannot read the state of " .. path .. ".\n")
+    eq(fs.exists(path .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("rm leaves the folder when the version control command fails", function()
+test("rm leaves the folder when the version control command fails", function()
     -- Replace git with a stub that fails every command but the probes
     local root, path, env = rm_setup("git")
     stub(
@@ -1284,11 +1276,11 @@ testing.test("rm leaves the folder when the version control command fails", func
     local _, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect git's code and the folder kept
-    testing.eq(code, 3)
-    testing.eq(fs.exists(path .. "/file"), true)
+    eq(code, 3)
+    eq(fs.exists(path .. "/file"), true)
 end)
 
-testing.test("rm refuses a missing workspace", function()
+test("rm refuses a missing workspace", function()
     -- Delete the folder
     local root, path, env = rm_setup("none")
     assert(fs.remove(path, { recursive = true }))
@@ -1297,11 +1289,11 @@ testing.test("rm refuses a missing workspace", function()
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal naming the path
-    testing.eq(code, 1)
-    testing.eq(out, path .. " is not a workspace folder.\n")
+    eq(code, 1)
+    eq(out, path .. " is not a workspace folder.\n")
 end)
 
-testing.test("rm refuses a link that points outside the root and deletes nothing", function()
+test("rm refuses a link that points outside the root and deletes nothing", function()
     -- Swap the folder for a link to a folder outside the root
     local root, path, env = rm_setup("none")
     local outside = assert(fs.realpath(support.tempdir()))
@@ -1313,13 +1305,13 @@ testing.test("rm refuses a link that points outside the root and deletes nothing
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the target and the link both intact
-    testing.eq(code, 1)
-    testing.eq(out, path .. " is a link, not removed.\n")
-    testing.eq(fs.exists(outside .. "/precious"), true)
-    testing.eq(fs.is_link(path), true)
+    eq(code, 1)
+    eq(out, path .. " is a link, not removed.\n")
+    eq(fs.exists(outside .. "/precious"), true)
+    eq(fs.is_link(path), true)
 end)
 
-testing.test("rm refuses a link inside the root as well", function()
+test("rm refuses a link inside the root as well", function()
     -- Add a link to a real folder inside the root
     local root, path, env = rm_setup("none")
     local target = fs.dirname(path) .. "/real"
@@ -1331,11 +1323,11 @@ testing.test("rm refuses a link inside the root as well", function()
     local _, code = support.dev(root, { "ws", "rm", "alias" }, env)
 
     -- Expect a refusal with the target kept
-    testing.eq(code, 1)
-    testing.eq(fs.exists(target .. "/keep"), true)
+    eq(code, 1)
+    eq(fs.exists(target .. "/keep"), true)
 end)
 
-testing.test("rm refuses a NAME that is not one folder name", function()
+test("rm refuses a NAME that is not one folder name", function()
     -- Use a plain folder under no version control
     local root, path, env = rm_setup("none")
 
@@ -1350,15 +1342,15 @@ testing.test("rm refuses a NAME that is not one folder name", function()
         { { "ws", "rm", "-x" }, "dev ws rm: Unknown flag -x.\n" },
     }) do
         local out, code = support.dev(root, case[1], env)
-        testing.eq(code, 2)
-        testing.eq(out, case[2] .. "usage: dev ws rm [--forgotten] <name>\n")
+        eq(code, 2)
+        eq(out, case[2] .. "usage: dev ws rm [--forgotten] <name>\n")
     end
 
     -- Expect the folder kept
-    testing.eq(fs.exists(path .. "/file"), true)
+    eq(fs.exists(path .. "/file"), true)
 end)
 
-testing.test("rm refuses the workspace it runs in", function()
+test("rm refuses the workspace it runs in", function()
     -- Build a workspace folder under the root with its own dev and bin
     local root, _, env = setup("none")
     local base = assert(fs.realpath(support.tempdir())) .. "/ws"
@@ -1374,12 +1366,12 @@ testing.test("rm refuses the workspace it runs in", function()
     local out, code = support.dev(inside, { "ws", "rm", "first" }, env)
 
     -- Expect a refusal with the folder kept
-    testing.eq(code, 1)
-    testing.eq(out, inside .. " is the workspace dev runs in.\n")
-    testing.eq(fs.is_dir(inside), true)
+    eq(code, 1)
+    eq(out, inside .. " is the workspace dev runs in.\n")
+    eq(fs.is_dir(inside), true)
 end)
 
-testing.test("rm refuses a repo folder that links outside the root", function()
+test("rm refuses a repo folder that links outside the root", function()
     -- Swap the repo folder for a link to a folder outside the root
     local root, path, env = rm_setup("none")
     local outside = assert(fs.realpath(support.tempdir()))
@@ -1392,9 +1384,9 @@ testing.test("rm refuses a repo folder that links outside the root", function()
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the outside file intact
-    testing.eq(code, 1)
-    testing.eq(out, path .. " is outside " .. env.env.DEV_WS_ROOT .. ".\n")
-    testing.eq(fs.exists(outside .. "/feat/precious"), true)
+    eq(code, 1)
+    eq(out, path .. " is outside " .. env.env.DEV_WS_ROOT .. ".\n")
+    eq(fs.exists(outside .. "/feat/precious"), true)
 end)
 
 local PRUNE_JJ_STUB = table.concat({
@@ -1478,7 +1470,7 @@ local function seed_board(root, env, cards)
 
     -- Create the board and read it back
     local out, code = support.dev(root, { "board", "init" }, env)
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     local doc = assert(json.decode(assert(fs.read(root .. "/.dev/board.json"))))
 
     -- Find the done column and the column of open cards
@@ -1547,7 +1539,7 @@ local function folder(dir, name)
     return path
 end
 
-testing.test("prune forgets a jj workspace whose folder is gone", function()
+test("prune forgets a jj workspace whose folder is gone", function()
     -- List a workspace whose folder does not exist
     local root, dir, env, log = prune_setup("jj")
     env.env.WORKSPACES = table.concat({ "default", "gone1" }, "\n")
@@ -1557,8 +1549,8 @@ testing.test("prune forgets a jj workspace whose folder is gone", function()
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the workspace reported forgotten
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Skipped the card test. This project has no board.",
@@ -1568,10 +1560,10 @@ testing.test("prune forgets a jj workspace whose folder is gone", function()
     )
 
     -- Expect one forget run in jj
-    testing.eq(fs.read(log), "jj -R " .. root .. " --ignore-working-copy workspace forget gone1\n")
+    eq(fs.read(log), "jj -R " .. root .. " --ignore-working-copy workspace forget gone1\n")
 end)
 
-testing.test("prune forgets a jj workspace named for a done card", function()
+test("prune forgets a jj workspace named for a done card", function()
     -- Seed a board with one done and one open card and a folder for each
     local root, dir, env, log = prune_setup("jj")
     seed_board(root, env, { { id = DONE_ID, done = true }, { id = OPEN_ID } })
@@ -1584,8 +1576,8 @@ testing.test("prune forgets a jj workspace named for a done card", function()
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect only the done card's workspace forgotten and trashed
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Forgot workspace "
@@ -1601,17 +1593,17 @@ testing.test("prune forgets a jj workspace named for a done card", function()
             "Pruned 1 workspace and 0 heads. Left 1 item alone."
         )
     )
-    testing.eq(
+    eq(
         fs.read(log),
         "jj -R " .. root .. " --ignore-working-copy workspace forget " .. DONE_ID .. "\n"
     )
 
     -- Expect the done folder gone and the open one kept
-    testing.eq(fs.exists(done), false)
-    testing.eq(fs.exists(open .. "/file"), true)
+    eq(fs.exists(done), false)
+    eq(fs.exists(open .. "/file"), true)
 end)
 
-testing.test("prune dry-run names a jj workspace that is not a done card as left alone", function()
+test("prune dry-run names a jj workspace that is not a done card as left alone", function()
     -- Seed a board with one open card and a folder for it
     local root, dir, env, log = prune_setup("jj")
     seed_board(root, env, { { id = OPEN_ID } })
@@ -1623,8 +1615,8 @@ testing.test("prune dry-run names a jj workspace that is not a done card as left
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect the workspace named as left alone and counted
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Left workspace "
@@ -1635,11 +1627,11 @@ testing.test("prune dry-run names a jj workspace that is not a done card as left
     )
 
     -- Expect no jj command and the folder kept
-    testing.eq(fs.read(log) or "", "")
-    testing.eq(fs.exists(open .. "/file"), true)
+    eq(fs.read(log) or "", "")
+    eq(fs.exists(open .. "/file"), true)
 end)
 
-testing.test("prune dry-run with --idle lists an idle jj workspace and removes nothing", function()
+test("prune dry-run with --idle lists an idle jj workspace and removes nothing", function()
     -- Seed an open card and one idle and one busy workspace that no done card names
     local root, dir, env, log = prune_setup("jj")
     seed_board(root, env, { { id = OPEN_ID } })
@@ -1653,8 +1645,8 @@ testing.test("prune dry-run with --idle lists an idle jj workspace and removes n
     local out, code = support.dev(root, { "ws", "prune", "--dry-run", "--idle" }, env)
 
     -- Expect the idle workspace listed, the busy one left alone and nothing changed
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Would forget workspace idle1. It is idle.",
@@ -1662,139 +1654,121 @@ testing.test("prune dry-run with --idle lists an idle jj workspace and removes n
             "Would prune 1 workspace and 0 heads. Left 1 item alone."
         )
     )
-    testing.eq(fs.read(log) or "", "")
-    testing.eq(fs.exists(idle .. "/file"), true)
-    testing.eq(fs.exists(busy .. "/file"), true)
+    eq(fs.read(log) or "", "")
+    eq(fs.exists(idle .. "/file"), true)
+    eq(fs.exists(busy .. "/file"), true)
 end)
 
-testing.test(
-    "prune --idle finds a jj workspace idle while jj prints a warning on stderr",
-    function()
-        -- Seed an open card and one idle workspace, with jj warning on every call
-        local root, dir, env = prune_setup("jj")
-        seed_board(root, env, { { id = OPEN_ID } })
-        local idle = folder(dir, "idle1")
-        env.env.WORKSPACES = table.concat({ "default", "idle1" }, "\n")
-        env.env.ROOTS = "idle1 " .. idle
-        env.env.NOISE = NOISE
+test("prune --idle finds a jj workspace idle while jj prints a warning on stderr", function()
+    -- Seed an open card and one idle workspace, with jj warning on every call
+    local root, dir, env = prune_setup("jj")
+    seed_board(root, env, { { id = OPEN_ID } })
+    local idle = folder(dir, "idle1")
+    env.env.WORKSPACES = table.concat({ "default", "idle1" }, "\n")
+    env.env.ROOTS = "idle1 " .. idle
+    env.env.NOISE = NOISE
 
-        -- Dry-run the prune with --idle
-        local out, code = support.dev(root, { "ws", "prune", "--dry-run", "--idle" }, env)
+    -- Dry-run the prune with --idle
+    local out, code = support.dev(root, { "ws", "prune", "--dry-run", "--idle" }, env)
 
-        -- Expect the workspace listed as idle
-        testing.eq(code, 0, out)
-        testing.eq(
-            out,
-            lines(
-                "Would forget workspace idle1. It is idle.",
-                "Would prune 1 workspace and 0 heads. Left 0 items alone."
-            )
+    -- Expect the workspace listed as idle
+    eq(code, 0, out)
+    eq(
+        out,
+        lines(
+            "Would forget workspace idle1. It is idle.",
+            "Would prune 1 workspace and 0 heads. Left 0 items alone."
         )
-    end
-)
+    )
+end)
 
-testing.test(
-    "prune --idle leaves a jj workspace alone when jj refused to snapshot a file",
-    function()
-        -- Seed an open card and one workspace whose read warns about a refused file
-        local root, dir, env = prune_setup("jj")
-        seed_board(root, env, { { id = OPEN_ID } })
-        local idle = folder(dir, "idle1")
-        env.env.WORKSPACES = table.concat({ "default", "idle1" }, "\n")
-        env.env.ROOTS = "idle1 " .. idle
-        env.env.WARN = "Warning: Refused to snapshot some files"
+test("prune --idle leaves a jj workspace alone when jj refused to snapshot a file", function()
+    -- Seed an open card and one workspace whose read warns about a refused file
+    local root, dir, env = prune_setup("jj")
+    seed_board(root, env, { { id = OPEN_ID } })
+    local idle = folder(dir, "idle1")
+    env.env.WORKSPACES = table.concat({ "default", "idle1" }, "\n")
+    env.env.ROOTS = "idle1 " .. idle
+    env.env.WARN = "Warning: Refused to snapshot some files"
 
-        -- Dry-run the prune with --idle
-        local out, code = support.dev(root, { "ws", "prune", "--dry-run", "--idle" }, env)
+    -- Dry-run the prune with --idle
+    local out, code = support.dev(root, { "ws", "prune", "--dry-run", "--idle" }, env)
 
-        -- Expect the workspace left alone, not listed as idle
-        testing.eq(code, 0, out)
-        testing.eq(
-            out,
-            lines(
-                "Left workspace idle1 alone. Its name is not the id of a done card.",
-                "Would prune 0 workspaces and 0 heads. Left 1 item alone."
-            )
+    -- Expect the workspace left alone, not listed as idle
+    eq(code, 0, out)
+    eq(
+        out,
+        lines(
+            "Left workspace idle1 alone. Its name is not the id of a done card.",
+            "Would prune 0 workspaces and 0 heads. Left 1 item alone."
         )
-    end
-)
+    )
+end)
 
-testing.test(
-    "prune with --idle trashes an idle jj workspace and leaves one with a change",
-    function()
-        -- Seed an open card and one idle and one busy workspace that no done card names
-        local root, dir, env, log = prune_setup("jj")
-        seed_board(root, env, { { id = OPEN_ID } })
-        local idle = folder(dir, "idle1")
-        local busy = folder(dir, "busy1")
-        env.env.WORKSPACES = table.concat({ "default", "idle1", "busy1" }, "\n")
-        env.env.ROOTS = table.concat({ "idle1 " .. idle, "busy1 " .. busy }, "\n")
-        env.env.BUSY = busy
+test("prune with --idle trashes an idle jj workspace and leaves one with a change", function()
+    -- Seed an open card and one idle and one busy workspace that no done card names
+    local root, dir, env, log = prune_setup("jj")
+    seed_board(root, env, { { id = OPEN_ID } })
+    local idle = folder(dir, "idle1")
+    local busy = folder(dir, "busy1")
+    env.env.WORKSPACES = table.concat({ "default", "idle1", "busy1" }, "\n")
+    env.env.ROOTS = table.concat({ "idle1 " .. idle, "busy1 " .. busy }, "\n")
+    env.env.BUSY = busy
 
-        -- Record the commands the fake jj reads
-        local reads = fs.dirname(log) .. "/reads"
-        env.env.READS = reads
+    -- Record the commands the fake jj reads
+    local reads = fs.dirname(log) .. "/reads"
+    env.env.READS = reads
 
-        -- Prune with --idle
-        local out, code = support.dev(root, { "ws", "prune", "--idle" }, env)
+    -- Prune with --idle
+    local out, code = support.dev(root, { "ws", "prune", "--idle" }, env)
 
-        -- Expect the idle test to read the working copy and its parent outside trunk
-        testing.ok(
-            fs.read(reads):find("log -r @ | (@- ~ ::trunk())", 1, true) ~= nil,
-            fs.read(reads)
+    -- Expect the idle test to read the working copy and its parent outside trunk
+    ok(fs.read(reads):find("log -r @ | (@- ~ ::trunk())", 1, true) ~= nil, fs.read(reads))
+
+    -- Expect the idle workspace forgotten and trashed and the busy one kept
+    eq(code, 0, out)
+    eq(
+        out,
+        lines(
+            "Forgot workspace idle1. It is idle. Moved "
+                .. idle
+                .. " to "
+                .. trashed(env, root, "idle1")
+                .. ".",
+            "Left workspace busy1 alone. Its name is not the id of a done card.",
+            "Pruned 1 workspace and 0 heads. Left 1 item alone."
         )
+    )
+    eq(fs.read(log), "jj -R " .. root .. " --ignore-working-copy workspace forget idle1\n")
+    eq(fs.exists(idle), false)
+    eq(fs.exists(busy .. "/file"), true)
+end)
 
-        -- Expect the idle workspace forgotten and trashed and the busy one kept
-        testing.eq(code, 0, out)
-        testing.eq(
-            out,
-            lines(
-                "Forgot workspace idle1. It is idle. Moved "
-                    .. idle
-                    .. " to "
-                    .. trashed(env, root, "idle1")
-                    .. ".",
-                "Left workspace busy1 alone. Its name is not the id of a done card.",
-                "Pruned 1 workspace and 0 heads. Left 1 item alone."
-            )
+test("prune without --idle leaves an idle jj workspace and says --idle would remove it", function()
+    -- Seed an open card and an idle workspace that no done card names
+    local root, dir, env, log = prune_setup("jj")
+    seed_board(root, env, { { id = OPEN_ID } })
+    local idle = folder(dir, "idle1")
+    env.env.WORKSPACES = table.concat({ "default", "idle1" }, "\n")
+    env.env.ROOTS = "idle1 " .. idle
+
+    -- Prune without the flag
+    local out, code = support.dev(root, { "ws", "prune" }, env)
+
+    -- Expect the workspace named with the hint and kept
+    eq(code, 0, out)
+    eq(
+        out,
+        lines(
+            "Left workspace idle1 alone. Its name is not the id of a done card, but --idle would remove it.",
+            "Pruned 0 workspaces and 0 heads. Left 1 item alone."
         )
-        testing.eq(
-            fs.read(log),
-            "jj -R " .. root .. " --ignore-working-copy workspace forget idle1\n"
-        )
-        testing.eq(fs.exists(idle), false)
-        testing.eq(fs.exists(busy .. "/file"), true)
-    end
-)
+    )
+    eq(fs.read(log) or "", "")
+    eq(fs.exists(idle .. "/file"), true)
+end)
 
-testing.test(
-    "prune without --idle leaves an idle jj workspace and says --idle would remove it",
-    function()
-        -- Seed an open card and an idle workspace that no done card names
-        local root, dir, env, log = prune_setup("jj")
-        seed_board(root, env, { { id = OPEN_ID } })
-        local idle = folder(dir, "idle1")
-        env.env.WORKSPACES = table.concat({ "default", "idle1" }, "\n")
-        env.env.ROOTS = "idle1 " .. idle
-
-        -- Prune without the flag
-        local out, code = support.dev(root, { "ws", "prune" }, env)
-
-        -- Expect the workspace named with the hint and kept
-        testing.eq(code, 0, out)
-        testing.eq(
-            out,
-            lines(
-                "Left workspace idle1 alone. Its name is not the id of a done card, but --idle would remove it.",
-                "Pruned 0 workspaces and 0 heads. Left 1 item alone."
-            )
-        )
-        testing.eq(fs.read(log) or "", "")
-        testing.eq(fs.exists(idle .. "/file"), true)
-    end
-)
-
-testing.test("prune leaves a git worktree that is not a done card alone", function()
+test("prune leaves a git worktree that is not a done card alone", function()
     -- Seed a board with one open card and a worktree folder for it
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = OPEN_ID } })
@@ -1807,8 +1781,8 @@ testing.test("prune leaves a git worktree that is not a done card alone", functi
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the worktree named as left alone and nothing removed
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Left worktree " .. OPEN_ID .. " alone. Its name is not the id of a done card.",
@@ -1816,11 +1790,11 @@ testing.test("prune leaves a git worktree that is not a done card alone", functi
             "Pruned 0 worktrees and 0 heads. Left 1 item alone."
         )
     )
-    testing.eq(fs.read(log) or "", "")
-    testing.eq(fs.exists(open .. "/.git"), true)
+    eq(fs.read(log) or "", "")
+    eq(fs.exists(open .. "/.git"), true)
 end)
 
-testing.test("prune with --idle removes a clean git worktree whose HEAD is in trunk", function()
+test("prune with --idle removes a clean git worktree whose HEAD is in trunk", function()
     -- Seed an open card and a clean worktree for it with master as trunk
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = OPEN_ID } })
@@ -1834,8 +1808,8 @@ testing.test("prune with --idle removes a clean git worktree whose HEAD is in tr
     local out, code = support.dev(root, { "ws", "prune", "--idle" }, env)
 
     -- Expect the worktree removed to the trash
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Removed worktree "
@@ -1849,17 +1823,17 @@ testing.test("prune with --idle removes a clean git worktree whose HEAD is in tr
             "Pruned 1 worktree and 0 heads. Left 0 items alone."
         )
     )
-    testing.eq(fs.exists(open), false)
+    eq(fs.exists(open), false)
 
     -- Expect the HEAD tested against trunk and the record pruned
-    testing.ok(
+    ok(
         fs.read(log):find("merge-base --is-ancestor HEAD refs/heads/master", 1, true) ~= nil,
         fs.read(log)
     )
-    testing.ok(fs.read(log):find("worktree prune", 1, true) ~= nil, fs.read(log))
+    ok(fs.read(log):find("worktree prune", 1, true) ~= nil, fs.read(log))
 end)
 
-testing.test("prune with --idle leaves a git worktree whose HEAD is not in trunk alone", function()
+test("prune with --idle leaves a git worktree whose HEAD is not in trunk alone", function()
     -- Seed an open card and a clean worktree whose HEAD is off trunk
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = OPEN_ID } })
@@ -1874,8 +1848,8 @@ testing.test("prune with --idle leaves a git worktree whose HEAD is not in trunk
     local out, code = support.dev(root, { "ws", "prune", "--idle" }, env)
 
     -- Expect the worktree left alone and the folder kept
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Left worktree " .. OPEN_ID .. " alone. Its name is not the id of a done card.",
@@ -1883,11 +1857,11 @@ testing.test("prune with --idle leaves a git worktree whose HEAD is not in trunk
             "Pruned 0 worktrees and 0 heads. Left 1 item alone."
         )
     )
-    testing.ok(fs.read(log):find("worktree remove", 1, true) == nil, fs.read(log))
-    testing.eq(fs.exists(open .. "/.git"), true)
+    ok(fs.read(log):find("worktree remove", 1, true) == nil, fs.read(log))
+    eq(fs.exists(open .. "/.git"), true)
 end)
 
-testing.test("prune with --idle keeps an idle workspace it runs in", function()
+test("prune with --idle keeps an idle workspace it runs in", function()
     -- Build an idle workspace folder that is not named for a card and run in it
     local root, _, env, log = prune_setup("jj")
     local base = assert(fs.realpath(support.tempdir())) .. "/ws"
@@ -1904,19 +1878,19 @@ testing.test("prune with --idle keeps an idle workspace it runs in", function()
     local out, code = support.dev(inside, { "ws", "prune", "--idle" }, env)
 
     -- Expect it kept as the workspace dev runs in and no forget
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Kept workspace idle1. It is the workspace dev runs in.",
             "Pruned 0 workspaces and 0 heads. Left 1 item alone."
         )
     )
-    testing.eq(fs.read(log) or "", "")
-    testing.eq(fs.exists(inside .. "/.dev"), true)
+    eq(fs.read(log) or "", "")
+    eq(fs.exists(inside .. "/.dev"), true)
 end)
 
-testing.test("prune with --idle leaves a dirty git worktree alone", function()
+test("prune with --idle leaves a dirty git worktree alone", function()
     -- Seed an open card and a dirty worktree for it
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = OPEN_ID } })
@@ -1931,8 +1905,8 @@ testing.test("prune with --idle leaves a dirty git worktree alone", function()
     local out, code = support.dev(root, { "ws", "prune", "--idle" }, env)
 
     -- Expect the worktree left alone
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Left worktree " .. OPEN_ID .. " alone. Its name is not the id of a done card.",
@@ -1940,11 +1914,11 @@ testing.test("prune with --idle leaves a dirty git worktree alone", function()
             "Pruned 0 worktrees and 0 heads. Left 1 item alone."
         )
     )
-    testing.eq(fs.read(log) or "", "")
-    testing.eq(fs.exists(open .. "/.git"), true)
+    eq(fs.read(log) or "", "")
+    eq(fs.exists(open .. "/.git"), true)
 end)
 
-testing.test("prune abandons an empty jj head no workspace or bookmark holds", function()
+test("prune abandons an empty jj head no workspace or bookmark holds", function()
     -- List two empty heads and no workspace but default
     local root, _, env, log = prune_setup("jj")
     local first = ("a1"):rep(20)
@@ -1956,8 +1930,8 @@ testing.test("prune abandons an empty jj head no workspace or bookmark holds", f
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect both heads reported abandoned
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Skipped the card test. This project has no board.",
@@ -1968,10 +1942,10 @@ testing.test("prune abandons an empty jj head no workspace or bookmark holds", f
     )
 
     -- Expect one abandon run in jj naming both
-    testing.eq(fs.read(log), "jj -R " .. root .. " abandon " .. first .. " 0123456789abcdef\n")
+    eq(fs.read(log), "jj -R " .. root .. " abandon " .. first .. " 0123456789abcdef\n")
 end)
 
-testing.test("prune lists a non-empty jj head and a stale bookmark and changes nothing", function()
+test("prune lists a non-empty jj head and a stale bookmark and changes nothing", function()
     -- List a non-empty head and two bookmarks off trunk
     local root, _, env, log = prune_setup("jj")
     env.env.WORKSPACES = "default"
@@ -1983,8 +1957,8 @@ testing.test("prune lists a non-empty jj head and a stale bookmark and changes n
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect all three items left alone
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Skipped the card test. This project has no board.",
@@ -1996,10 +1970,10 @@ testing.test("prune lists a non-empty jj head and a stale bookmark and changes n
     )
 
     -- Expect no jj run
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune never touches the default workspace or a dirty folder", function()
+test("prune never touches the default workspace or a dirty folder", function()
     -- Seed a done card whose folder is dirty and a default workspace with a gone folder
     local root, dir, env, log = prune_setup("jj")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2013,8 +1987,8 @@ testing.test("prune never touches the default workspace or a dirty folder", func
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the dirty folder kept and the default workspace unmentioned
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Kept workspace " .. DONE_ID .. ". " .. dirty .. " holds changes not in a commit.",
@@ -2023,11 +1997,11 @@ testing.test("prune never touches the default workspace or a dirty folder", func
     )
 
     -- Expect the folder intact and no jj run
-    testing.eq(fs.exists(dirty .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(dirty .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune dry-run keeps a dirty jj folder", function()
+test("prune dry-run keeps a dirty jj folder", function()
     -- Seed a done card whose folder is dirty
     local root, dir, env, log = prune_setup("jj")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2041,19 +2015,19 @@ testing.test("prune dry-run keeps a dirty jj folder", function()
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect the folder kept as in the real run, intact and with no jj run
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Kept workspace " .. DONE_ID .. ". " .. dirty .. " holds changes not in a commit.",
             "Would prune 0 workspaces and 0 heads. Left 1 item alone."
         )
     )
-    testing.eq(fs.exists(dirty .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(dirty .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune keeps a folder when jj refuses to snapshot a file", function()
+test("prune keeps a folder when jj refuses to snapshot a file", function()
     -- Seed a done card and make jj warn that it refused a file
     local root, dir, env, log = prune_setup("jj")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2066,8 +2040,8 @@ testing.test("prune keeps a folder when jj refuses to snapshot a file", function
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the folder kept as holding changes
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Kept workspace " .. DONE_ID .. ". " .. big .. " holds changes not in a commit.",
@@ -2076,11 +2050,11 @@ testing.test("prune keeps a folder when jj refuses to snapshot a file", function
     )
 
     -- Expect the folder intact and no jj run
-    testing.eq(fs.exists(big .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(big .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune keeps an unreadable jj workspace and names its error", function()
+test("prune keeps an unreadable jj workspace and names its error", function()
     -- Seed a done card and make the state query fail with a stale copy
     local root, dir, env, log = prune_setup("jj")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2096,20 +2070,20 @@ testing.test("prune keeps an unreadable jj workspace and names its error", funct
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the workspace kept with jj's first error line
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     local kept = "Kept workspace "
         .. DONE_ID
         .. ". Cannot read the state of "
         .. broken
         .. ": Error: The working copy is stale."
-    testing.eq(out, lines(kept, "Pruned 0 workspaces and 0 heads. Left 1 item alone."))
+    eq(out, lines(kept, "Pruned 0 workspaces and 0 heads. Left 1 item alone."))
 
     -- Expect the folder intact and no jj run
-    testing.eq(fs.exists(broken .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(broken .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune dry-run plans a stale jj workspace without refreshing it", function()
+test("prune dry-run plans a stale jj workspace without refreshing it", function()
     -- Seed a done card whose workspace is stale but readable without a refresh
     local root, dir, env = prune_setup("jj")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2125,18 +2099,18 @@ testing.test("prune dry-run plans a stale jj workspace without refreshing it", f
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect the removal planned and no update-stale run
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Would forget workspace " .. DONE_ID .. ". Its card is done.",
             "Would prune 1 workspace and 0 heads. Left 0 items alone."
         )
     )
-    testing.eq(fs.exists(updates), false)
+    eq(fs.exists(updates), false)
 end)
 
-testing.test("prune keeps a linked folder in a dry run and a real run", function()
+test("prune keeps a linked folder in a dry run and a real run", function()
     -- Seed a done card whose folder is a link to a folder outside the root
     local root, dir, env, log = prune_setup("jj")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2154,20 +2128,20 @@ testing.test("prune keeps a linked folder in a dry run and a real run", function
 
     -- Run a dry run and expect the link kept
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
-    testing.eq(code, 0, out)
-    testing.eq(out, lines(kept, "Would prune 0 workspaces and 0 heads. Left 1 item alone."))
+    eq(code, 0, out)
+    eq(out, lines(kept, "Would prune 0 workspaces and 0 heads. Left 1 item alone."))
 
     -- Run a real run and expect the link kept again
     out, code = support.dev(root, { "ws", "prune" }, env)
-    testing.eq(code, 0, out)
-    testing.eq(out, lines(kept, "Pruned 0 workspaces and 0 heads. Left 1 item alone."))
+    eq(code, 0, out)
+    eq(out, lines(kept, "Pruned 0 workspaces and 0 heads. Left 1 item alone."))
 
     -- Expect the target intact and no jj run
-    testing.eq(fs.exists(target .. "/file"), true)
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(target .. "/file"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune purges the old trash entries when it prunes no workspace", function()
+test("prune purges the old trash entries when it prunes no workspace", function()
     -- Seed the trash and a project with nothing to prune
     local root, _, env = prune_setup("jj")
     local entries = seed_trash(root, env)
@@ -2176,8 +2150,8 @@ testing.test("prune purges the old trash entries when it prunes no workspace", f
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the Purged line for the old entry and nothing else gone
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Skipped the card test. This project has no board.",
@@ -2185,12 +2159,12 @@ testing.test("prune purges the old trash entries when it prunes no workspace", f
             "Pruned 0 workspaces and 0 heads. Left 0 items alone."
         )
     )
-    testing.eq(fs.exists(entries.old), false)
-    testing.eq(fs.exists(entries.recent .. "/file"), true)
-    testing.eq(fs.exists(entries.unstamped .. "/file"), true)
+    eq(fs.exists(entries.old), false)
+    eq(fs.exists(entries.recent .. "/file"), true)
+    eq(fs.exists(entries.unstamped .. "/file"), true)
 end)
 
-testing.test("prune purges the trash after the workspace lines and before the count", function()
+test("prune purges the trash after the workspace lines and before the count", function()
     -- Seed the trash and a workspace whose folder is gone
     local root, dir, env = prune_setup("jj")
     local entries = seed_trash(root, env)
@@ -2201,8 +2175,8 @@ testing.test("prune purges the trash after the workspace lines and before the co
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the workspace line, then the Purged line, then the count
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Skipped the card test. This project has no board.",
@@ -2211,10 +2185,10 @@ testing.test("prune purges the trash after the workspace lines and before the co
             "Pruned 1 workspace and 0 heads. Left 0 items alone."
         )
     )
-    testing.eq(fs.exists(entries.old), false)
+    eq(fs.exists(entries.old), false)
 end)
 
-testing.test("prune purges the old trash entries of a git project", function()
+test("prune purges the old trash entries of a git project", function()
     -- Seed the trash and a worktree that stays
     local root, dir, env = prune_setup("git")
     seed_board(root, env, { { id = OPEN_ID } })
@@ -2228,8 +2202,8 @@ testing.test("prune purges the old trash entries of a git project", function()
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the Purged line after the worktree line and before the head lines
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Left worktree " .. OPEN_ID .. " alone. Its name is not the id of a done card.",
@@ -2238,11 +2212,11 @@ testing.test("prune purges the old trash entries of a git project", function()
             "Pruned 0 worktrees and 0 heads. Left 1 item alone."
         )
     )
-    testing.eq(fs.exists(entries.old), false)
-    testing.eq(fs.exists(entries.recent .. "/file"), true)
+    eq(fs.exists(entries.old), false)
+    eq(fs.exists(entries.recent .. "/file"), true)
 end)
 
-testing.test("prune reports an old trash entry it could not purge", function()
+test("prune reports an old trash entry it could not purge", function()
     -- A root can write into a read-only folder, so the failure cannot happen
     if dev_os.getuid() == 0 then
         return
@@ -2259,15 +2233,12 @@ testing.test("prune reports an old trash entry it could not purge", function()
     assert(dev_os.run({ "chmod", "755", dir }) == 0, "chmod failed")
 
     -- Expect the failure named and the entry kept
-    testing.eq(code, 0, out)
-    testing.ok(
-        out:find("Could not purge " .. entries.old .. ". The rm command said:", 1, true),
-        out
-    )
-    testing.eq(fs.exists(entries.old), true)
+    eq(code, 0, out)
+    ok(out:find("Could not purge " .. entries.old .. ". The rm command said:", 1, true), out)
+    eq(fs.exists(entries.old), true)
 end)
 
-testing.test("prune dry-run lists the old trash entries and deletes nothing", function()
+test("prune dry-run lists the old trash entries and deletes nothing", function()
     -- Seed the trash and a project with nothing to prune
     local root, _, env = prune_setup("jj")
     local entries = seed_trash(root, env)
@@ -2276,8 +2247,8 @@ testing.test("prune dry-run lists the old trash entries and deletes nothing", fu
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect a Would purge line and every entry still on disk
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Skipped the card test. This project has no board.",
@@ -2286,11 +2257,11 @@ testing.test("prune dry-run lists the old trash entries and deletes nothing", fu
         )
     )
     for _, entry in pairs(entries) do
-        testing.eq(fs.exists(entry .. "/file"), true)
+        eq(fs.exists(entry .. "/file"), true)
     end
 end)
 
-testing.test("prune dry-run changes nothing", function()
+test("prune dry-run changes nothing", function()
     -- Seed a gone workspace, a done card, an empty head and a stale bookmark
     local root, dir, env, log = prune_setup("jj")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2305,8 +2276,8 @@ testing.test("prune dry-run changes nothing", function()
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect every action worded as a plan
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Would forget workspace gone1. Its folder " .. dir .. "gone1 is gone.",
@@ -2318,11 +2289,11 @@ testing.test("prune dry-run changes nothing", function()
     )
 
     -- Expect no jj run and the done folder intact
-    testing.eq(fs.exists(log), false)
-    testing.eq(fs.exists(done .. "/file"), true)
+    eq(fs.exists(log), false)
+    eq(fs.exists(done .. "/file"), true)
 end)
 
-testing.test("prune dry-run abandons the empty head a forgotten jj workspace frees", function()
+test("prune dry-run abandons the empty head a forgotten jj workspace frees", function()
     -- List a gone workspace whose forget would free an empty head
     local root, dir, env, log = prune_setup("jj")
     env.env.WORKSPACES = table.concat({ "default", "gone1" }, "\n")
@@ -2333,8 +2304,8 @@ testing.test("prune dry-run abandons the empty head a forgotten jj workspace fre
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect both the forget and the abandon planned
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Skipped the card test. This project has no board.",
@@ -2345,10 +2316,10 @@ testing.test("prune dry-run abandons the empty head a forgotten jj workspace fre
     )
 
     -- Expect no jj run
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune dry-run lists the non-empty head a forgotten jj workspace frees", function()
+test("prune dry-run lists the non-empty head a forgotten jj workspace frees", function()
     -- List a gone workspace whose forget would free a non-empty head
     local root, dir, env, log = prune_setup("jj")
     env.env.WORKSPACES = table.concat({ "default", "gone1" }, "\n")
@@ -2359,8 +2330,8 @@ testing.test("prune dry-run lists the non-empty head a forgotten jj workspace fr
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect the forget planned and the head left alone
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Skipped the card test. This project has no board.",
@@ -2371,10 +2342,10 @@ testing.test("prune dry-run lists the non-empty head a forgotten jj workspace fr
     )
 
     -- Expect no jj run
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune dry-run holds the heads of a jj workspace it does not forget", function()
+test("prune dry-run holds the heads of a jj workspace it does not forget", function()
     -- Keep the gone1 folder so jj still has the workspace, with heads it holds
     local root, dir, env, log = prune_setup("jj")
     local path = folder(dir, "gone1")
@@ -2387,8 +2358,8 @@ testing.test("prune dry-run holds the heads of a jj workspace it does not forget
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect nothing planned for the held heads
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Skipped the card test. This project has no board.",
@@ -2397,10 +2368,10 @@ testing.test("prune dry-run holds the heads of a jj workspace it does not forget
     )
 
     -- Expect no jj run
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune removes git worktrees whose folder is gone or named for a done card", function()
+test("prune removes git worktrees whose folder is gone or named for a done card", function()
     -- Seed a done card with a worktree folder and list a second, gone worktree
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2414,8 +2385,8 @@ testing.test("prune removes git worktrees whose folder is gone or named for a do
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect both worktrees reported removed
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Removed worktree gone1. Its folder " .. gone .. " is gone.",
@@ -2432,17 +2403,17 @@ testing.test("prune removes git worktrees whose folder is gone or named for a do
     )
 
     -- Expect one remove for the gone worktree, then a prune, and the done folder trashed
-    testing.eq(
+    eq(
         fs.read(log),
         lines(
             "git -C " .. root .. " worktree remove " .. gone,
             "git -C " .. root .. " worktree prune"
         )
     )
-    testing.eq(fs.exists(done), false)
+    eq(fs.exists(done), false)
 end)
 
-testing.test("prune keeps a dirty git worktree of a done card", function()
+test("prune keeps a dirty git worktree of a done card", function()
     -- Seed a done card with a worktree folder and make git report changes
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2456,8 +2427,8 @@ testing.test("prune keeps a dirty git worktree of a done card", function()
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the worktree kept as holding changes
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Kept worktree " .. DONE_ID .. ". " .. done .. " holds changes not in a commit.",
@@ -2467,11 +2438,11 @@ testing.test("prune keeps a dirty git worktree of a done card", function()
     )
 
     -- Expect the folder intact and no git run
-    testing.eq(fs.exists(done .. "/.git"), true)
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(done .. "/.git"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune keeps a locked git worktree of a done card", function()
+test("prune keeps a locked git worktree of a done card", function()
     -- Seed a done card with a worktree folder and mark the worktree locked
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2484,8 +2455,8 @@ testing.test("prune keeps a locked git worktree of a done card", function()
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the worktree kept with the unlock hint
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Kept worktree "
@@ -2499,11 +2470,11 @@ testing.test("prune keeps a locked git worktree of a done card", function()
     )
 
     -- Expect the folder intact and no git run
-    testing.eq(fs.exists(done .. "/.git"), true)
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(done .. "/.git"), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune removes a gone worktree before a done one listed ahead of it", function()
+test("prune removes a gone worktree before a done one listed ahead of it", function()
     -- List the done worktree first and let git drop the gone record after its remove
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2518,8 +2489,8 @@ testing.test("prune removes a gone worktree before a done one listed ahead of it
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the gone worktree reported first
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Removed worktree gone1. Its folder " .. gone .. " is gone.",
@@ -2536,7 +2507,7 @@ testing.test("prune removes a gone worktree before a done one listed ahead of it
     )
 
     -- Expect the gone worktree removed before the final prune
-    testing.eq(
+    eq(
         fs.read(log),
         lines(
             "git -C " .. root .. " worktree remove " .. gone,
@@ -2545,7 +2516,7 @@ testing.test("prune removes a gone worktree before a done one listed ahead of it
     )
 end)
 
-testing.test("prune keeps the workspace it runs in", function()
+test("prune keeps the workspace it runs in", function()
     -- Build a workspace folder named for a done card
     local root, _, env, log = prune_setup("jj")
     local base = assert(fs.realpath(support.tempdir())) .. "/ws"
@@ -2564,8 +2535,8 @@ testing.test("prune keeps the workspace it runs in", function()
     local out, code = support.dev(inside, { "ws", "prune" }, env)
 
     -- Expect it kept as the workspace dev runs in
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Kept workspace " .. DONE_ID .. ". It is the workspace dev runs in.",
@@ -2574,11 +2545,11 @@ testing.test("prune keeps the workspace it runs in", function()
     )
 
     -- Expect the folder intact and no jj run
-    testing.eq(fs.is_dir(inside), true)
-    testing.eq(fs.exists(log), false)
+    eq(fs.is_dir(inside), true)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune dry-run changes no git worktree", function()
+test("prune dry-run changes no git worktree", function()
     -- Seed a done card with a worktree folder and list a second, gone worktree
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2592,8 +2563,8 @@ testing.test("prune dry-run changes no git worktree", function()
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect both removals worded as a plan
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Would remove worktree gone1. Its folder " .. gone .. " is gone.",
@@ -2604,11 +2575,11 @@ testing.test("prune dry-run changes no git worktree", function()
     )
 
     -- Expect no git run and the done folder intact
-    testing.eq(fs.exists(log), false)
-    testing.eq(fs.exists(done .. "/.git"), true)
+    eq(fs.exists(log), false)
+    eq(fs.exists(done .. "/.git"), true)
 end)
 
-testing.test("prune leaves a done card worktree outside the ws new folder alone", function()
+test("prune leaves a done card worktree outside the ws new folder alone", function()
     -- Seed a done card whose worktree sits in a folder other than the one ws new makes
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2621,8 +2592,8 @@ testing.test("prune leaves a done card worktree outside the ws new folder alone"
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect a Left line with the folder reason and nothing removed
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Left worktree " .. DONE_ID .. " alone. Its folder is not where ws new puts it.",
@@ -2630,11 +2601,11 @@ testing.test("prune leaves a done card worktree outside the ws new folder alone"
             "Would prune 0 worktrees and 0 heads. Left 1 item alone."
         )
     )
-    testing.eq(fs.exists(log), false)
-    testing.eq(fs.exists(moved .. "/.git"), true)
+    eq(fs.exists(log), false)
+    eq(fs.exists(moved .. "/.git"), true)
 end)
 
-testing.test("prune dry-run keeps a locked git worktree of a done card", function()
+test("prune dry-run keeps a locked git worktree of a done card", function()
     -- Seed a done card with a worktree folder and mark the worktree locked
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2647,8 +2618,8 @@ testing.test("prune dry-run keeps a locked git worktree of a done card", functio
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect the worktree kept with the unlock hint
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Kept worktree "
@@ -2662,47 +2633,44 @@ testing.test("prune dry-run keeps a locked git worktree of a done card", functio
     )
 
     -- Expect no git run
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(log), false)
 end)
 
-testing.test(
-    "prune dry-run keeps a done worktree beside a prunable sibling with a folder",
-    function()
-        -- Seed a done card and list a sibling worktree that git marks prunable but has a folder
-        local root, dir, env, log = prune_setup("git")
-        seed_board(root, env, { { id = DONE_ID, done = true } })
-        local done = dir .. DONE_ID
-        assert(fs.mkdir(done, { parents = true }))
-        assert(fs.write(done .. "/.git", "gitdir: elsewhere\n"))
-        local sibling = dir .. "sibling"
-        assert(fs.mkdir(sibling, { parents = true }))
-        env.env.WORKTREES = worktrees(root, done, sibling) .. "prunable gitdir file is missing\n"
+test("prune dry-run keeps a done worktree beside a prunable sibling with a folder", function()
+    -- Seed a done card and list a sibling worktree that git marks prunable but has a folder
+    local root, dir, env, log = prune_setup("git")
+    seed_board(root, env, { { id = DONE_ID, done = true } })
+    local done = dir .. DONE_ID
+    assert(fs.mkdir(done, { parents = true }))
+    assert(fs.write(done .. "/.git", "gitdir: elsewhere\n"))
+    local sibling = dir .. "sibling"
+    assert(fs.mkdir(sibling, { parents = true }))
+    env.env.WORKTREES = worktrees(root, done, sibling) .. "prunable gitdir file is missing\n"
 
-        -- Dry-run the prune to check the done worktree is kept beside its sibling
-        local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    -- Dry-run the prune to check the done worktree is kept beside its sibling
+    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
-        -- Expect the done worktree kept because a prune would drop the sibling's record
-        testing.eq(code, 0, out)
-        testing.eq(
-            out,
-            lines(
-                "Kept worktree "
-                    .. DONE_ID
-                    .. ". Git worktree prune would also drop the record of "
-                    .. sibling
-                    .. ", which git marks prunable. Run git worktree prune first.",
-                "Left worktree sibling alone. Its name is not the id of a done card.",
-                "Git keeps no empty heads.",
-                "Would prune 0 worktrees and 0 heads. Left 2 items alone."
-            )
+    -- Expect the done worktree kept because a prune would drop the sibling's record
+    eq(code, 0, out)
+    eq(
+        out,
+        lines(
+            "Kept worktree "
+                .. DONE_ID
+                .. ". Git worktree prune would also drop the record of "
+                .. sibling
+                .. ", which git marks prunable. Run git worktree prune first.",
+            "Left worktree sibling alone. Its name is not the id of a done card.",
+            "Git keeps no empty heads.",
+            "Would prune 0 worktrees and 0 heads. Left 2 items alone."
         )
+    )
 
-        -- Expect no git run
-        testing.eq(fs.exists(log), false)
-    end
-)
+    -- Expect no git run
+    eq(fs.exists(log), false)
+end)
 
-testing.test("prune dry-run removes a done worktree beside a prunable gone one", function()
+test("prune dry-run removes a done worktree beside a prunable gone one", function()
     -- Seed a done card and list a prunable worktree whose folder is gone
     local root, dir, env, log = prune_setup("git")
     seed_board(root, env, { { id = DONE_ID, done = true } })
@@ -2716,8 +2684,8 @@ testing.test("prune dry-run removes a done worktree beside a prunable gone one",
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect both removals worded as a plan
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         lines(
             "Would remove worktree gone1. Its folder " .. gone .. " is gone.",
@@ -2728,10 +2696,10 @@ testing.test("prune dry-run removes a done worktree beside a prunable gone one",
     )
 
     -- Expect no git run
-    testing.eq(fs.exists(log), false)
+    eq(fs.exists(log), false)
 end)
 
-testing.test("prune goes on after a failed removal and exits with its code", function()
+test("prune goes on after a failed removal and exits with its code", function()
     -- Make every git removal fail on two gone worktrees
     local root, dir, env = prune_setup("git")
     env.env.FAIL = "1"
@@ -2741,8 +2709,8 @@ testing.test("prune goes on after a failed removal and exits with its code", fun
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect git's code and both worktrees reported kept
-    testing.eq(code, 3, out)
-    testing.eq(
+    eq(code, 3, out)
+    eq(
         out,
         lines(
             "Skipped the card test. This project has no board.",
@@ -2754,7 +2722,7 @@ testing.test("prune goes on after a failed removal and exits with its code", fun
     )
 end)
 
-testing.test("prune leaves the empty heads when the abandon fails", function()
+test("prune leaves the empty heads when the abandon fails", function()
     -- List an empty head and make jj fail
     local root, _, env = prune_setup("jj")
     env.env.FAIL = "1"
@@ -2766,8 +2734,8 @@ testing.test("prune leaves the empty heads when the abandon fails", function()
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect jj's code and the heads reported left alone
-    testing.eq(code, 3, out)
-    testing.eq(
+    eq(code, 3, out)
+    eq(
         out,
         lines(
             "Skipped the card test. This project has no board.",
@@ -2824,7 +2792,7 @@ local function stop(pid)
     dev_os.run({ "kill", pid }, { stderr = "null" })
 end
 
-testing.test("rm prints the pid and command of a process inside the workspace", function()
+test("rm prints the pid and command of a process inside the workspace", function()
     -- Start a sleep in the workspace folder
     local root, path, env = rm_setup("jj")
     env.split = true
@@ -2836,13 +2804,13 @@ testing.test("rm prints the pid and command of a process inside the workspace", 
     stop(pid)
 
     -- Expect the warning, the removal and the sleep still running
-    testing.eq(code, 0, out)
-    testing.eq(errors, "Process " .. pid .. " (sleep) is still inside " .. path .. ".\n")
-    testing.eq(fs.exists(path), false)
-    testing.eq(running, true)
+    eq(code, 0, out)
+    eq(errors, "Process " .. pid .. " (sleep) is still inside " .. path .. ".\n")
+    eq(fs.exists(path), false)
+    eq(running, true)
 end)
 
-testing.test("rm prints no process line for an ssh inside the workspace", function()
+test("rm prints no process line for an ssh inside the workspace", function()
     -- Skip where the process name cannot be told from its link target
     if dev_os.name() == "Darwin" then
         testing.skip("macOS names a process after the binary a link resolves to, never the link")
@@ -2858,20 +2826,20 @@ testing.test("rm prints no process line for an ssh inside the workspace", functi
     stop(pid)
 
     -- Expect the removal and no warning
-    testing.eq(code, 0, out)
-    testing.eq(errors, "")
-    testing.eq(fs.exists(path), false)
+    eq(code, 0, out)
+    eq(errors, "")
+    eq(fs.exists(path), false)
 end)
 
-testing.test("rm prints no process line when no process is inside the workspace", function()
+test("rm prints no process line when no process is inside the workspace", function()
     -- Remove a workspace nothing runs in
     local root, _, env = rm_setup("jj")
     env.split = true
     local out, code, errors = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect no warning on standard error
-    testing.eq(code, 0, out)
-    testing.eq(errors, "")
+    eq(code, 0, out)
+    eq(errors, "")
 end)
 
 local function finds_the_sleep(find)
@@ -2882,17 +2850,17 @@ local function finds_the_sleep(find)
     stop(pid)
 
     -- Expect the sleep listed once
-    testing.eq(found, { { pid = pid, command = "sleep" } })
+    eq(found, { { pid = pid, command = "sleep" } })
 end
 
 local function adopt_env()
     -- Make a central workspace root
-    local ws = assert(fs.realpath(support.tempdir()))
+    local ws_root = assert(fs.realpath(support.tempdir()))
 
     -- Point the command at it with a jj identity
     local env = {
         env = {
-            DEV_WS_ROOT = ws,
+            DEV_WS_ROOT = ws_root,
             JJ_FORGE = "",
             JJ_USER = IDENT.JJ_USER,
             JJ_EMAIL = IDENT.JJ_EMAIL,
@@ -2900,7 +2868,7 @@ local function adopt_env()
     }
 
     -- Hand back the env and the root
-    return env, ws
+    return env, ws_root
 end
 
 if dev_os.which("jj") then
@@ -2911,16 +2879,16 @@ if dev_os.which("jj") then
         assert(dev_os.run({ "jj", "git", "init", root }, init) == 0, "jj git init failed")
         assert(fs.write(root .. "/base", "1"))
         local _, code = real_jj(root, "commit", "-m", "base")
-        testing.eq(code, 0)
+        eq(code, 0)
 
         -- Add a workspace outside the central root
         local old = assert(fs.realpath(support.tempdir())) .. "/feat"
         _, code = real_jj(root, "workspace", "add", "--name", "feat", old)
-        testing.eq(code, 0)
+        eq(code, 0)
 
         -- Hand back the project, the old folder, the target and the env
-        local env, ws = adopt_env()
-        return root, old, ws .. "/" .. fs.basename(root) .. "/feat", env
+        local env, ws_root = adopt_env()
+        return root, old, ws_root .. "/" .. fs.basename(root) .. "/feat", env
     end
 
     local function workspace_root(root, name)
@@ -2928,7 +2896,7 @@ if dev_os.which("jj") then
         return (out:gsub("\n$", ""))
     end
 
-    testing.test("adopt moves a clean jj workspace to the central root", function()
+    test("adopt moves a clean jj workspace to the central root", function()
         -- Make a jj project with a workspace outside the root and note its parent commit
         local root, old, target, env = adopt_jj_project()
         local parent = real_jj(root, "log", "-r", "feat@-", "--no-graph", "-T", "commit_id")
@@ -2937,25 +2905,25 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "adopt", old }, env)
 
         -- Expect the workspace forgotten and added at the target on the same parent
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Adopted feat at " .. target .. ". ", 1, true) ~= nil, out)
-        testing.eq(fs.exists(target .. "/.jj"), true)
-        testing.eq(workspace_root(root, "feat"), target)
-        testing.eq(real_jj(root, "log", "-r", "feat@-", "--no-graph", "-T", "commit_id"), parent)
+        eq(code, 0, out)
+        ok(out:find("Adopted feat at " .. target .. ". ", 1, true) ~= nil, out)
+        eq(fs.exists(target .. "/.jj"), true)
+        eq(workspace_root(root, "feat"), target)
+        eq(real_jj(root, "log", "-r", "feat@-", "--no-graph", "-T", "commit_id"), parent)
 
         -- Expect the old folder in the trash, not in its place
-        testing.eq(fs.exists(old), false)
-        testing.eq(fs.exists(trashed(env, root, "feat") .. "/.jj"), true)
+        eq(fs.exists(old), false)
+        eq(fs.exists(trashed(env, root, "feat") .. "/.jj"), true)
     end)
 
-    testing.test("adopt of a jj workspace on trunk adds it on its own commit", function()
+    test("adopt of a jj workspace on trunk adds it on its own commit", function()
         -- Commit a file in the workspace and make that commit the trunk
         local root, old, target, env = adopt_jj_project()
         assert(fs.write(old .. "/work", "1"))
         local _, code = real_jj(old, "bookmark", "create", "tip", "-r", "@")
-        testing.eq(code, 0)
+        eq(code, 0)
         _, code = real_jj(root, "config", "set", "--repo", 'revset-aliases."trunk()"', "tip")
-        testing.eq(code, 0)
+        eq(code, 0)
         local tip = real_jj(root, "log", "-r", "tip", "--no-graph", "-T", "commit_id")
 
         -- Adopt the workspace folder, with dev reading the config folder jj wrote the alias to
@@ -2963,12 +2931,12 @@ if dev_os.which("jj") then
         local out, adopt_code = support.dev(root, { "ws", "adopt", old }, env)
 
         -- Expect the new workspace on the trunk commit with the file checked out
-        testing.eq(adopt_code, 0, out)
-        testing.eq(real_jj(root, "log", "-r", "feat@-", "--no-graph", "-T", "commit_id"), tip)
-        testing.eq(fs.read(target .. "/work"), "1")
+        eq(adopt_code, 0, out)
+        eq(real_jj(root, "log", "-r", "feat@-", "--no-graph", "-T", "commit_id"), tip)
+        eq(fs.read(target .. "/work"), "1")
     end)
 
-    testing.test("adopt refuses a jj workspace with changes and moves nothing", function()
+    test("adopt refuses a jj workspace with changes and moves nothing", function()
         -- Leave a file in the workspace outside any commit
         local root, old, target, env = adopt_jj_project()
         assert(fs.write(old .. "/draft", "x"))
@@ -2977,34 +2945,31 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "adopt", old }, env)
 
         -- Expect the refusal, the folder in place and no workspace at the target
-        testing.eq(code, 1)
-        testing.eq(out, old .. " holds changes not in a commit.\n")
-        testing.eq(fs.read(old .. "/draft"), "x")
-        testing.eq(fs.exists(target), false)
-        testing.eq(workspace_root(root, "feat"), old)
+        eq(code, 1)
+        eq(out, old .. " holds changes not in a commit.\n")
+        eq(fs.read(old .. "/draft"), "x")
+        eq(fs.exists(target), false)
+        eq(workspace_root(root, "feat"), old)
     end)
 
-    testing.test(
-        "adopt refuses a jj workspace whose commit is described and moves nothing",
-        function()
-            -- Describe the working-copy commit that holds a file
-            local root, old, target, env = adopt_jj_project()
-            assert(fs.write(old .. "/draft", "x"))
-            local _, code = real_jj(old, "describe", "-m", "work")
-            testing.eq(code, 0)
+    test("adopt refuses a jj workspace whose commit is described and moves nothing", function()
+        -- Describe the working-copy commit that holds a file
+        local root, old, target, env = adopt_jj_project()
+        assert(fs.write(old .. "/draft", "x"))
+        local _, code = real_jj(old, "describe", "-m", "work")
+        eq(code, 0)
 
-            -- Adopt the workspace folder
-            local out, adopt_code = support.dev(root, { "ws", "adopt", old }, env)
+        -- Adopt the workspace folder
+        local out, adopt_code = support.dev(root, { "ws", "adopt", old }, env)
 
-            -- Expect the refusal, the folder in place and no workspace at the target
-            testing.eq(adopt_code, 1)
-            testing.eq(out, old .. " holds changes not in a commit.\n")
-            testing.eq(fs.read(old .. "/draft"), "x")
-            testing.eq(fs.exists(target), false)
-        end
-    )
+        -- Expect the refusal, the folder in place and no workspace at the target
+        eq(adopt_code, 1)
+        eq(out, old .. " holds changes not in a commit.\n")
+        eq(fs.read(old .. "/draft"), "x")
+        eq(fs.exists(target), false)
+    end)
 
-    testing.test("adopt refuses a target that exists and moves nothing", function()
+    test("adopt refuses a target that exists and moves nothing", function()
         -- Make the target folder before the adopt
         local root, old, target, env = adopt_jj_project()
         assert(fs.mkdir(target, { parents = true }))
@@ -3013,13 +2978,13 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "adopt", old }, env)
 
         -- Expect the refusal with the workspace still at its old folder
-        testing.eq(code, 1)
-        testing.eq(out, target .. " already exists.\n")
-        testing.eq(workspace_root(root, "feat"), old)
-        testing.eq(fs.exists(old .. "/.jj"), true)
+        eq(code, 1)
+        eq(out, target .. " already exists.\n")
+        eq(workspace_root(root, "feat"), old)
+        eq(fs.exists(old .. "/.jj"), true)
     end)
 
-    testing.test("adopt names the forgotten workspace when the add fails", function()
+    test("adopt names the forgotten workspace when the add fails", function()
         -- Put a jj on PATH that fails only for workspace add
         local root, old, _, env = adopt_jj_project()
         local bin = support.tempdir()
@@ -3044,12 +3009,12 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "adopt", old }, env)
 
         -- Expect the refusal naming the forgotten workspace and the old folder in place
-        testing.eq(code, 1, out)
-        testing.ok(out:find("workspace feat is forgotten", 1, true) ~= nil, out)
-        testing.eq(fs.exists(old .. "/.jj"), true)
+        eq(code, 1, out)
+        ok(out:find("workspace feat is forgotten", 1, true) ~= nil, out)
+        eq(fs.exists(old .. "/.jj"), true)
     end)
 
-    testing.test("adopt says where the workspace is when the trash move fails", function()
+    test("adopt says where the workspace is when the trash move fails", function()
         -- Make the trash folder of the repo a regular file
         local root, old, target, env = adopt_jj_project()
         assert(fs.mkdir(env.env.DEV_WS_ROOT .. "/.trash", { parents = true }))
@@ -3059,29 +3024,29 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "adopt", old }, env)
 
         -- Expect the new workspace at the target and the old folder kept
-        testing.eq(code, 1, out)
-        testing.ok(out:find("is now at " .. target, 1, true) ~= nil, out)
-        testing.ok(out:find("its old folder stays at " .. old, 1, true) ~= nil, out)
-        testing.eq(fs.exists(old .. "/.jj"), true)
-        testing.eq(workspace_root(root, "feat"), target)
+        eq(code, 1, out)
+        ok(out:find("is now at " .. target, 1, true) ~= nil, out)
+        ok(out:find("its old folder stays at " .. old, 1, true) ~= nil, out)
+        eq(fs.exists(old .. "/.jj"), true)
+        eq(workspace_root(root, "feat"), target)
     end)
 
-    testing.test("adopt refuses a workspace already under the root", function()
+    test("adopt refuses a workspace already under the root", function()
         -- Adopt the workspace once so it sits under the root
         local root, old, target, env = adopt_jj_project()
         local _, first = support.dev(root, { "ws", "adopt", old }, env)
-        testing.eq(first, 0)
+        eq(first, 0)
 
         -- Adopt it again
         local out, code = support.dev(root, { "ws", "adopt", target }, env)
 
         -- Expect the refusal and the workspace where it is
-        testing.eq(code, 1)
-        testing.eq(out, target .. " is already under " .. env.env.DEV_WS_ROOT .. ".\n")
-        testing.eq(workspace_root(root, "feat"), target)
+        eq(code, 1)
+        eq(out, target .. " is already under " .. env.env.DEV_WS_ROOT .. ".\n")
+        eq(workspace_root(root, "feat"), target)
     end)
 
-    testing.test("adopt refuses a folder that is not a workspace of the project", function()
+    test("adopt refuses a folder that is not a workspace of the project", function()
         -- Pick a folder that no workspace of the project holds
         local root, _, _, env = adopt_jj_project()
         local stray = assert(fs.realpath(support.tempdir()))
@@ -3091,16 +3056,16 @@ if dev_os.which("jj") then
         local gone, gone_code = support.dev(root, { "ws", "adopt", stray .. "/none" }, env)
 
         -- Expect both refused and the stray folder left in place
-        testing.eq(code, 1)
-        testing.eq(out, stray .. " is not a workspace folder.\n")
-        testing.eq(gone_code, 1)
-        testing.eq(gone, stray .. "/none is not a workspace folder.\n")
-        testing.eq(fs.is_dir(stray), true)
+        eq(code, 1)
+        eq(out, stray .. " is not a workspace folder.\n")
+        eq(gone_code, 1)
+        eq(gone, stray .. "/none is not a workspace folder.\n")
+        eq(fs.is_dir(stray), true)
     end)
 end
 
 if dev_os.which("git") then
-    testing.test("adopt moves a git worktree with git worktree move", function()
+    test("adopt moves a git worktree with git worktree move", function()
         -- Make a git project with a worktree outside the root and a change in it
         local root = support.sandbox({}, {})
         local quiet = { stdout = "null", stderr = "null" }
@@ -3119,28 +3084,28 @@ if dev_os.which("git") then
             "-m",
             "base",
         }, quiet)
-        testing.eq(made, 0)
+        eq(made, 0)
         local old = assert(fs.realpath(support.tempdir())) .. "/feat"
         local added = dev_os.run({ "git", "-C", root, "worktree", "add", "-q", "-b", "feat", old })
-        testing.eq(added, 0)
+        eq(added, 0)
         assert(fs.write(old .. "/draft", "x"))
-        local env, ws = adopt_env()
-        local target = ws .. "/" .. fs.basename(root) .. "/feat"
+        local env, ws_root = adopt_env()
+        local target = ws_root .. "/" .. fs.basename(root) .. "/feat"
 
         -- Adopt the worktree folder
         local out, code = support.dev(root, { "ws", "adopt", old }, env)
 
         -- Expect the folder moved with its change and git listing the new path
-        testing.eq(code, 0, out)
-        testing.eq(out, "Moved " .. old .. " to " .. target .. ".\n")
-        testing.eq(fs.read(target .. "/draft"), "x")
-        testing.eq(fs.exists(old), false)
+        eq(code, 0, out)
+        eq(out, "Moved " .. old .. " to " .. target .. ".\n")
+        eq(fs.read(target .. "/draft"), "x")
+        eq(fs.exists(old), false)
         local listed = dev_os.capture({ "git", "-C", root, "worktree", "list", "--porcelain" })
-        testing.ok(listed:find("worktree " .. target, 1, true) ~= nil, listed)
+        ok(listed:find("worktree " .. target, 1, true) ~= nil, listed)
     end)
 end
 
-testing.test("adopt needs one PATH", function()
+test("adopt needs one PATH", function()
     local root, _, env = setup("none")
     for _, case in ipairs({
         { { "ws", "adopt" }, "dev ws adopt: The argument path is required.\n" },
@@ -3148,12 +3113,12 @@ testing.test("adopt needs one PATH", function()
         { { "ws", "adopt", "-x" }, "dev ws adopt: Unknown flag -x.\n" },
     }) do
         local out, code = support.dev(root, case[1], env)
-        testing.eq(code, 2)
-        testing.eq(out, case[2] .. "usage: dev ws adopt <path>\n")
+        eq(code, 2)
+        eq(out, case[2] .. "usage: dev ws adopt <path>\n")
     end
 end)
 
-testing.test("describe writes a sentence for every refusal", function()
+test("describe writes a sentence for every refusal", function()
     -- Fill every field a refusal may name
     local why = {
         path = "/w/card",
@@ -3166,34 +3131,34 @@ testing.test("describe writes a sentence for every refusal", function()
 
     -- Describe each refusal as one capitalized sentence
     local seen = 0
-    for _, reason in pairs(cmd_ws.Refusal) do
+    for _, reason in pairs(ws.Refusal) do
         why.reason = reason
-        local text = cmd_ws.describe(why)
-        testing.ok(text:find("^[%u/]") and text:find("%.$"), reason .. ": " .. text)
+        local text = ws.describe(why)
+        ok(text:find("^[%u/]") and text:find("%.$"), reason .. ": " .. text)
         seen = seen + 1
     end
 
     -- Check the refusals counted and two sentences word for word
-    testing.eq(seen, 19)
-    testing.eq(
-        cmd_ws.describe({ reason = cmd_ws.Refusal.LINK, path = "/w/card" }),
+    eq(seen, 19)
+    eq(
+        ws.describe({ reason = ws.Refusal.LINK, path = "/w/card" }),
         "/w/card is a link, not removed."
     )
-    testing.eq(
-        cmd_ws.describe({ reason = cmd_ws.Refusal.COMMAND_FAILED, command = "git", code = 3 }),
+    eq(
+        ws.describe({ reason = ws.Refusal.COMMAND_FAILED, command = "git", code = 3 }),
         "The git command exited 3."
     )
 end)
 
 if fs.is_dir("/proc/self") then
-    testing.test("the proc lookup finds a process by its working directory", function()
-        finds_the_sleep(cmd_ws.__processes_proc)
+    test("the proc lookup finds a process by its working directory", function()
+        finds_the_sleep(ws.__processes_proc)
     end)
 end
 
 if dev_os.which("lsof") then
-    testing.test("the lsof lookup finds a process by its working directory", function()
-        finds_the_sleep(cmd_ws.__processes_lsof)
+    test("the lsof lookup finds a process by its working directory", function()
+        finds_the_sleep(ws.__processes_lsof)
     end)
 end
 
@@ -3206,19 +3171,19 @@ if dev_os.which("jj") then
         assert(dev_os.run({ "jj", "git", "init", root }, init) == 0, "jj git init failed")
         assert(fs.write(root .. "/base", "1"))
         local _, code = real_jj(root, "commit", "-m", "base")
-        testing.eq(code, 0)
+        eq(code, 0)
 
         -- Add a workspace under a repo folder named for something else
         local path = base .. "/elsewhere/feat"
         assert(fs.mkdir(base .. "/elsewhere", { parents = true }))
         _, code = real_jj(root, "workspace", "add", "--name", "feat", "-r", "@-", path)
-        testing.eq(code, 0)
+        eq(code, 0)
 
         -- Hand back the project, the workspace path, the env and the root
         return root, path, env, base
     end
 
-    testing.test("rm removes a jj workspace made under another repo folder name", function()
+    test("rm removes a jj workspace made under another repo folder name", function()
         -- Make a workspace under another repo folder name
         local root, path, env, base = foreign_workspace()
 
@@ -3226,13 +3191,10 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
         -- Expect the move to the trash and the workspace forgotten
-        testing.eq(code, 0, out)
-        testing.ok(
-            out:find("Moved " .. path .. " to " .. base .. "/.trash/elsewhere/feat-", 1, true),
-            out
-        )
-        testing.eq(fs.exists(path), false)
-        testing.eq(real_jj(root, "workspace", "list"):find("feat:", 1, true), nil)
+        eq(code, 0, out)
+        ok(out:find("Moved " .. path .. " to " .. base .. "/.trash/elsewhere/feat-", 1, true), out)
+        eq(fs.exists(path), false)
+        eq(real_jj(root, "workspace", "list"):find("feat:", 1, true), nil)
     end)
 
     local function sibling_workspace()
@@ -3244,34 +3206,34 @@ if dev_os.which("jj") then
         assert(dev_os.run({ "jj", "git", "init", main }, init) == 0, "jj git init failed")
         assert(fs.write(main .. "/base", "1"))
         local _, code = real_jj(main, "commit", "-m", "base")
-        testing.eq(code, 0)
+        eq(code, 0)
 
         -- Add a sibling workspace under the central root
         assert(fs.mkdir(base .. "/mine", { parents = true }))
         local sibling = base .. "/mine/lead"
         _, code = real_jj(main, "workspace", "add", "--name", "lead", "-r", "@-", sibling)
-        testing.eq(code, 0)
+        eq(code, 0)
 
         -- Hand back the main checkout, the sibling, the env and the root
         return main, sibling, env, base
     end
 
-    testing.test("rm by name from a sibling workspace finds another repo folder", function()
+    test("rm by name from a sibling workspace finds another repo folder", function()
         -- Add a workspace under another repo folder
         local main, sibling, env, base = sibling_workspace()
         local path = base .. "/elsewhere/feat"
         local _, code = real_jj(main, "workspace", "add", "--name", "feat", "-r", "@-", path)
-        testing.eq(code, 0)
+        eq(code, 0)
 
         -- Remove it by name from the sibling
         local out, rm_code = support.dev(sibling, { "ws", "rm", "feat" }, env)
 
         -- Expect the workspace removed
-        testing.eq(rm_code, 0, out)
-        testing.eq(fs.exists(path), false)
+        eq(rm_code, 0, out)
+        eq(fs.exists(path), false)
     end)
 
-    testing.test("rm by name from a sibling workspace refuses a name jj does not list", function()
+    test("rm by name from a sibling workspace refuses a name jj does not list", function()
         -- Work from a sibling workspace
         local _, sibling, env, base = sibling_workspace()
 
@@ -3279,34 +3241,34 @@ if dev_os.which("jj") then
         local out, rm_code = support.dev(sibling, { "ws", "rm", "nope" }, env)
 
         -- Expect a refusal naming the folder it would be
-        testing.eq(rm_code, 1, out)
-        testing.eq(out, base .. "/mine/nope is not a workspace folder.\n")
+        eq(rm_code, 1, out)
+        eq(out, base .. "/mine/nope is not a workspace folder.\n")
     end)
 
-    testing.test("rm forgets a jj workspace while the main checkout is stale", function()
+    test("rm forgets a jj workspace while the main checkout is stale", function()
         -- Make the main checkout stale by restoring an older operation from the workspace
         local root, path, env = foreign_workspace()
         local before =
             real_jj(root, "--ignore-working-copy", "op", "log", "--no-graph", "-n", "1", "-T", "id")
         local _, code = real_jj(root, "new")
-        testing.eq(code, 0)
+        eq(code, 0)
         assert(fs.write(root .. "/second", "2"))
         _, code = real_jj(root, "status")
-        testing.eq(code, 0)
+        eq(code, 0)
         _, code = real_jj(path, "--ignore-working-copy", "op", "restore", before)
-        testing.eq(code, 0)
+        eq(code, 0)
         local status = real_jj(root, "status")
-        testing.ok(status:find("The working copy is stale", 1, true) ~= nil, status)
+        ok(status:find("The working copy is stale", 1, true) ~= nil, status)
 
         -- Remove the workspace
         local out, rm_code = support.dev(root, { "ws", "rm", "feat" }, env)
 
         -- Expect the workspace removed all the same
-        testing.eq(rm_code, 0, out)
-        testing.eq(fs.exists(path), false)
+        eq(rm_code, 0, out)
+        eq(fs.exists(path), false)
     end)
 
-    testing.test("rm names the jj message and keeps the folder when the forget fails", function()
+    test("rm names the jj message and keeps the folder when the forget fails", function()
         -- Put a jj on PATH that refuses to forget
         local root, path, env = foreign_workspace()
         local bin = support.tempdir()
@@ -3329,9 +3291,9 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
         -- Expect jj's message named and the folder kept
-        testing.eq(code, 1, out)
-        testing.eq(out, "The jj command exited 1: forget refused.\n")
-        testing.eq(fs.is_dir(path), true)
+        eq(code, 1, out)
+        eq(out, "The jj command exited 1: forget refused.\n")
+        eq(fs.is_dir(path), true)
     end)
 
     local function refuses_listed(place)
@@ -3340,30 +3302,30 @@ if dev_os.which("jj") then
         local target = place(base) .. "/other"
         fs.mkdir(fs.dirname(target), { parents = true })
         local _, code = real_jj(root, "workspace", "add", "--name", "other", "-r", "@-", target)
-        testing.eq(code, 0)
+        eq(code, 0)
 
         -- Remove it by name
         local out, rm_code = support.dev(root, { "ws", "rm", "other" }, env)
 
         -- Expect a refusal with the folder kept and the workspace still listed
-        testing.eq(rm_code, 1, out)
-        testing.eq(fs.is_dir(target), true)
-        testing.ok(real_jj(root, "workspace", "list"):find("other:", 1, true) ~= nil)
+        eq(rm_code, 1, out)
+        eq(fs.is_dir(target), true)
+        ok(real_jj(root, "workspace", "list"):find("other:", 1, true) ~= nil)
     end
 
-    testing.test("rm refuses a listed jj workspace at the wrong depth", function()
+    test("rm refuses a listed jj workspace at the wrong depth", function()
         refuses_listed(function(base)
             return base .. "/deep/er"
         end)
     end)
 
-    testing.test("rm refuses a listed jj workspace outside the central root", function()
+    test("rm refuses a listed jj workspace outside the central root", function()
         refuses_listed(function()
             return assert(fs.realpath(support.tempdir())) .. "/x"
         end)
     end)
 
-    testing.test("rm refuses a listed jj workspace through a link to outside the root", function()
+    test("rm refuses a listed jj workspace through a link to outside the root", function()
         refuses_listed(function(base)
             local outside = assert(fs.realpath(support.tempdir()))
             assert(fs.symlink(outside, base .. "/linked"))
@@ -3414,7 +3376,7 @@ if dev_os.which("jj") then
         return root, env, { trailer = by_trailer, title = by_title, unlanded = unlanded }
     end
 
-    testing.test("prune abandons a head whose change id or title and diff is on trunk", function()
+    test("prune abandons a head whose change id or title and diff is on trunk", function()
         -- Hold a rewritten copy by Change-Id, one by title and diff, and one unlanded head
         local root, env, heads = landed_project()
 
@@ -3422,17 +3384,17 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "prune" }, env)
 
         -- Expect both landed heads abandoned and the unlanded head listed and kept
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Abandoned landed head " .. heads.trailer:sub(1, 12), 1, true), out)
-        testing.ok(out:find("Abandoned landed head " .. heads.title:sub(1, 12), 1, true), out)
-        testing.ok(out:find("Left non-empty head " .. heads.unlanded:sub(1, 12), 1, true), out)
-        testing.ok(out:find("Pruned 0 workspaces and 2 heads. Left 1 item alone.", 1, true), out)
-        testing.eq(head_ids(root, "all()"):find(heads.trailer, 1, true), nil)
-        testing.eq(head_ids(root, "all()"):find(heads.title, 1, true), nil)
-        testing.ok(head_ids(root, heads.unlanded):find(heads.unlanded, 1, true) ~= nil)
+        eq(code, 0, out)
+        ok(out:find("Abandoned landed head " .. heads.trailer:sub(1, 12), 1, true), out)
+        ok(out:find("Abandoned landed head " .. heads.title:sub(1, 12), 1, true), out)
+        ok(out:find("Left non-empty head " .. heads.unlanded:sub(1, 12), 1, true), out)
+        ok(out:find("Pruned 0 workspaces and 2 heads. Left 1 item alone.", 1, true), out)
+        eq(head_ids(root, "all()"):find(heads.trailer, 1, true), nil)
+        eq(head_ids(root, "all()"):find(heads.title, 1, true), nil)
+        ok(head_ids(root, heads.unlanded):find(heads.unlanded, 1, true) ~= nil)
     end)
 
-    testing.test("prune dry-run lists the landed heads and abandons none", function()
+    test("prune dry-run lists the landed heads and abandons none", function()
         -- Hold the same landed and unlanded heads
         local root, env, heads = landed_project()
 
@@ -3440,15 +3402,15 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
         -- Expect the plan to name the landed heads and the heads left in place
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Would abandon landed head " .. heads.trailer:sub(1, 12), 1, true), out)
-        testing.ok(out:find("Would abandon landed head " .. heads.title:sub(1, 12), 1, true), out)
-        testing.eq(out:find("Left non-empty head " .. heads.title:sub(1, 12), 1, true), nil)
-        testing.ok(head_ids(root, heads.trailer):find(heads.trailer, 1, true) ~= nil)
-        testing.ok(head_ids(root, heads.title):find(heads.title, 1, true) ~= nil)
+        eq(code, 0, out)
+        ok(out:find("Would abandon landed head " .. heads.trailer:sub(1, 12), 1, true), out)
+        ok(out:find("Would abandon landed head " .. heads.title:sub(1, 12), 1, true), out)
+        eq(out:find("Left non-empty head " .. heads.title:sub(1, 12), 1, true), nil)
+        ok(head_ids(root, heads.trailer):find(heads.trailer, 1, true) ~= nil)
+        ok(head_ids(root, heads.title):find(heads.title, 1, true) ~= nil)
     end)
 
-    testing.test("prune leaves the landed heads and exits 1 when the abandon fails", function()
+    test("prune leaves the landed heads and exits 1 when the abandon fails", function()
         -- Hold the landed heads and put a jj in front that refuses to abandon
         local root, env, heads = landed_project()
         local bin = support.tempdir()
@@ -3471,10 +3433,10 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "prune" }, env)
 
         -- Expect the failure code, the heads reported left alone and both still present
-        testing.eq(code, 1, out)
-        testing.ok(out:find("Left the landed heads alone.", 1, true), out)
-        testing.ok(head_ids(root, heads.trailer):find(heads.trailer, 1, true) ~= nil)
-        testing.ok(head_ids(root, heads.title):find(heads.title, 1, true) ~= nil)
+        eq(code, 1, out)
+        ok(out:find("Left the landed heads alone.", 1, true), out)
+        ok(head_ids(root, heads.trailer):find(heads.trailer, 1, true) ~= nil)
+        ok(head_ids(root, heads.title):find(heads.title, 1, true) ~= nil)
     end)
 end
 
@@ -3507,7 +3469,7 @@ local function has_branch(root, name)
     return out:match("%S") ~= nil
 end
 
-testing.test("prune deletes a git branch merged into trunk and keeps an unmerged one", function()
+test("prune deletes a git branch merged into trunk and keeps an unmerged one", function()
     -- Hold one branch on trunk and one with its own commit
     local root, env = branch_project()
 
@@ -3515,16 +3477,16 @@ testing.test("prune deletes a git branch merged into trunk and keeps an unmerged
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect the merged branch gone and the unmerged one listed and kept
-    testing.eq(code, 0, out)
-    testing.ok(out:find("Deleted merged branch merged.", 1, true), out)
-    testing.ok(out:find("Left branch unmerged alone. It is not on trunk.", 1, true), out)
-    testing.ok(out:find("Pruned 0 worktrees and 1 head. Left 1 item alone.", 1, true), out)
-    testing.eq(has_branch(root, "merged"), false)
-    testing.eq(has_branch(root, "unmerged"), true)
-    testing.eq(has_branch(root, "main"), true)
+    eq(code, 0, out)
+    ok(out:find("Deleted merged branch merged.", 1, true), out)
+    ok(out:find("Left branch unmerged alone. It is not on trunk.", 1, true), out)
+    ok(out:find("Pruned 0 worktrees and 1 head. Left 1 item alone.", 1, true), out)
+    eq(has_branch(root, "merged"), false)
+    eq(has_branch(root, "unmerged"), true)
+    eq(has_branch(root, "main"), true)
 end)
 
-testing.test("prune keeps a merged git branch a worktree has checked out", function()
+test("prune keeps a merged git branch a worktree has checked out", function()
     -- Hold a merged branch checked out in a live worktree
     local root, env = branch_project()
     local dir = support.tempdir() .. "/held"
@@ -3534,13 +3496,13 @@ testing.test("prune keeps a merged git branch a worktree has checked out", funct
     local out, code = support.dev(root, { "ws", "prune" }, env)
 
     -- Expect no failure and the held branch listed as left alone
-    testing.eq(code, 0, out)
-    testing.ok(out:find("Left branch held alone. A worktree has it checked out.", 1, true), out)
-    testing.eq(has_branch(root, "held"), true)
-    testing.eq(has_branch(root, "merged"), false)
+    eq(code, 0, out)
+    ok(out:find("Left branch held alone. A worktree has it checked out.", 1, true), out)
+    eq(has_branch(root, "held"), true)
+    eq(has_branch(root, "merged"), false)
 end)
 
-testing.test("prune dry-run names the merged git branch and deletes nothing", function()
+test("prune dry-run names the merged git branch and deletes nothing", function()
     -- Hold the same branches
     local root, env = branch_project()
 
@@ -3548,9 +3510,9 @@ testing.test("prune dry-run names the merged git branch and deletes nothing", fu
     local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
     -- Expect the plan to name the branch while it stays
-    testing.eq(code, 0, out)
-    testing.ok(out:find("Would delete merged branch merged.", 1, true), out)
-    testing.eq(has_branch(root, "merged"), true)
+    eq(code, 0, out)
+    ok(out:find("Would delete merged branch merged.", 1, true), out)
+    eq(has_branch(root, "merged"), true)
 end)
 
 if dev_os.which("jj") then
@@ -3562,13 +3524,13 @@ if dev_os.which("jj") then
         assert(dev_os.run({ "jj", "git", "init", root }, init) == 0, "jj git init failed")
         assert(fs.write(root .. "/base", "1"))
         local _, code = real_jj(root, "commit", "-m", "base")
-        testing.eq(code, 0)
+        eq(code, 0)
 
         -- Add a workspace under another repo folder
         local path = base .. "/elsewhere/gone"
         assert(fs.mkdir(base .. "/elsewhere", { parents = true }))
         _, code = real_jj(root, "workspace", "add", "--name", "gone", "-r", "@-", path)
-        testing.eq(code, 0)
+        eq(code, 0)
 
         -- Leave an undescribed change in it when asked
         if change then
@@ -3587,7 +3549,7 @@ if dev_os.which("jj") then
         return real_jj(root, "log", "-r", "all()", "--no-graph", "-T", 'commit_id ++ "\\n"')
     end
 
-    testing.test("prune keeps a gone jj workspace whose working copy holds changes", function()
+    test("prune keeps a gone jj workspace whose working copy holds changes", function()
         -- Lose the folder of a workspace that held an undescribed change
         local root, path, env, head = gone_workspace(true)
 
@@ -3595,14 +3557,14 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "prune" }, env)
 
         -- Expect the workspace named and kept, with its working copy still there
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
         local kept = "Kept workspace gone. " .. path .. " holds changes not in a commit"
-        testing.ok(out:find(kept, 1, true), out)
-        testing.ok(real_jj(root, "workspace", "list"):find("gone:", 1, true) ~= nil)
-        testing.ok(all_ids(root):find(head, 1, true) ~= nil)
+        ok(out:find(kept, 1, true), out)
+        ok(real_jj(root, "workspace", "list"):find("gone:", 1, true) ~= nil)
+        ok(all_ids(root):find(head, 1, true) ~= nil)
     end)
 
-    testing.test("prune dry-run keeps a gone jj workspace that holds changes", function()
+    test("prune dry-run keeps a gone jj workspace that holds changes", function()
         -- Lose the folder of a workspace that held an undescribed change
         local root, path, env = gone_workspace(true)
 
@@ -3610,13 +3572,13 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
 
         -- Expect the plan to name the workspace as kept
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
         local kept = "Kept workspace gone. " .. path .. " holds changes not in a commit"
-        testing.ok(out:find(kept, 1, true), out)
-        testing.ok(real_jj(root, "workspace", "list"):find("gone:", 1, true) ~= nil)
+        ok(out:find(kept, 1, true), out)
+        ok(real_jj(root, "workspace", "list"):find("gone:", 1, true) ~= nil)
     end)
 
-    testing.test("prune forgets an empty gone jj workspace and leaves no head", function()
+    test("prune forgets an empty gone jj workspace and leaves no head", function()
         -- Lose the folder of a workspace whose working copy is empty
         local root, _, env, head = gone_workspace(false)
 
@@ -3624,10 +3586,10 @@ if dev_os.which("jj") then
         local out, code = support.dev(root, { "ws", "prune" }, env)
 
         -- Expect the workspace forgotten and its working-copy commit gone
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Forgot workspace gone.", 1, true), out)
-        testing.eq(real_jj(root, "workspace", "list"):find("gone:", 1, true), nil)
-        testing.eq(all_ids(root):find(head, 1, true), nil)
+        eq(code, 0, out)
+        ok(out:find("Forgot workspace gone.", 1, true), out)
+        eq(real_jj(root, "workspace", "list"):find("gone:", 1, true), nil)
+        eq(all_ids(root):find(head, 1, true), nil)
     end)
 end
 
@@ -3640,7 +3602,7 @@ local function with_vars(vars, run)
     end
 
     -- Run the body and keep its outcome
-    local ok, err = pcall(run)
+    local passed, err = pcall(run)
 
     -- Restore the variables
     for name in pairs(vars) do
@@ -3648,7 +3610,7 @@ local function with_vars(vars, run)
     end
 
     -- Raise the body's failure after the restore
-    assert(ok, err)
+    assert(passed, err)
 end
 
 local function quietly(argv, env)
@@ -3688,49 +3650,49 @@ if dev_os.which("jj") and dev_os.which("git") then
             { DEV_WS_ROOT = base, JJ_FORGE = "", JJ_USER = "t", JJ_EMAIL = "t@example.com" }
         local path, message, code
         with_vars(vars, function()
-            path, message, code = cmd_ws.make(root, name, function() end)
+            path, message, code = ws.make(root, name, function() end)
         end)
 
         -- Check it raised no refusal
-        testing.eq(message, nil)
-        testing.eq(code, nil)
+        eq(message, nil)
+        eq(code, nil)
 
         -- Hand back its path
         return assert(path)
     end
 
-    testing.test("make builds a jj workspace that path finds and work reads as empty", function()
+    test("make builds a jj workspace that path finds and work reads as empty", function()
         -- Make a jj project and a workspace of it under a central root
         local root = jj_project()
         local base = assert(fs.realpath(support.tempdir()))
         local path = made_in(root, base, "feat")
 
         -- Expect the folder under the root, found by path and holding no work
-        testing.eq(path, base .. "/" .. fs.basename(root) .. "/feat")
-        testing.eq(fs.exists(path .. "/.jj"), true)
+        eq(path, base .. "/" .. fs.basename(root) .. "/feat")
+        eq(fs.exists(path .. "/.jj"), true)
         with_vars({ DEV_WS_ROOT = base }, function()
-            testing.eq(cmd_ws.path(root, "feat"), path)
-            testing.eq(cmd_ws.path(root, "other"), nil)
+            eq(ws.path(root, "feat"), path)
+            eq(ws.path(root, "other"), nil)
         end)
-        testing.eq(cmd_ws.work(path), {})
+        eq(ws.work(path), {})
     end)
 
-    testing.test("make refuses a workspace that exists and says why", function()
+    test("make refuses a workspace that exists and says why", function()
         -- Make the workspace twice
         local root = jj_project()
         local base = assert(fs.realpath(support.tempdir()))
         local path = made_in(root, base, "feat")
         local again, message
         with_vars({ DEV_WS_ROOT = base, JJ_FORGE = "" }, function()
-            again, message = cmd_ws.make(root, "feat", function() end)
+            again, message = ws.make(root, "feat", function() end)
         end)
 
         -- Expect the second make to name the folder and make nothing
-        testing.eq(again, nil)
-        testing.eq(message, path .. " already exists.")
+        eq(again, nil)
+        eq(message, path .. " already exists.")
     end)
 
-    testing.test("work lists a jj workspace's changes and commits above trunk", function()
+    test("work lists a jj workspace's changes and commits above trunk", function()
         -- Start with a file in the working copy and no commit
         local root = jj_project()
         local base = assert(fs.realpath(support.tempdir()))
@@ -3738,14 +3700,14 @@ if dev_os.which("jj") and dev_os.which("git") then
         assert(fs.write(path .. "/draft", "x"))
 
         -- Expect the working copy to count as one change
-        local work = assert(cmd_ws.work(path))
-        testing.eq(#work, 1)
+        local work = assert(ws.work(path))
+        eq(#work, 1)
 
         -- Commit it and expect the commit to count with its title, and the empty copy above it not
         quietly({ "jj", "-R", path, "commit", "-m", "feat: draft" }, IDENT)
-        work = assert(cmd_ws.work(path))
-        testing.eq(#work, 1)
-        testing.ok(work[1]:find("feat: draft", 1, true) ~= nil, work[1])
+        work = assert(ws.work(path))
+        eq(#work, 1)
+        ok(work[1]:find("feat: draft", 1, true) ~= nil, work[1])
 
         -- Land it on trunk and expect nothing left
         quietly({ "jj", "-R", path, "bookmark", "set", "master", "-r", "@-" }, IDENT)
@@ -3753,7 +3715,7 @@ if dev_os.which("jj") and dev_os.which("git") then
             { "jj", "-R", path, "git", "push", "--remote", "origin", "--bookmark", "master" },
             IDENT
         )
-        testing.eq(cmd_ws.work(path), {})
+        eq(ws.work(path), {})
     end)
 end
 
@@ -3774,36 +3736,36 @@ if dev_os.which("git") then
         return root
     end
 
-    testing.test("work lists a git worktree's changes and commits no branch reaches", function()
+    test("work lists a git worktree's changes and commits no branch reaches", function()
         -- Make a git project and a worktree of it under a central root
         local root = git_project()
         local base = assert(fs.realpath(support.tempdir()))
         local path, message
         with_vars({ DEV_WS_ROOT = base, JJ_FORGE = "" }, function()
-            path, message = cmd_ws.make(root, "feat", function() end)
+            path, message = ws.make(root, "feat", function() end)
         end)
-        testing.eq(message, nil)
-        testing.eq(path, base .. "/" .. fs.basename(root) .. "/feat")
-        testing.eq(cmd_ws.work(path), {})
+        eq(message, nil)
+        eq(path, base .. "/" .. fs.basename(root) .. "/feat")
+        eq(ws.work(path), {})
 
         -- Expect an untracked file to count as uncommitted changes
         assert(fs.write(path .. "/draft", "x"))
-        testing.eq(cmd_ws.work(path), { "uncommitted changes" })
+        eq(ws.work(path), { "uncommitted changes" })
 
         -- Commit it and expect the commit with its title
         support.git(path, "add", "-A")
         support.git(path, "commit", "-q", "-m", "feat: draft")
-        local work = assert(cmd_ws.work(path))
-        testing.eq(#work, 1)
-        testing.ok(work[1]:find("feat: draft", 1, true) ~= nil, work[1])
+        local work = assert(ws.work(path))
+        eq(#work, 1)
+        ok(work[1]:find("feat: draft", 1, true) ~= nil, work[1])
 
         -- Push the card branch and expect the commit to still count
         support.git(path, "push", "-q", "origin", "feat")
-        testing.eq(#assert(cmd_ws.work(path)), 1)
+        eq(#assert(ws.work(path)), 1)
 
         -- Land it on master and expect nothing left
         support.git(root, "merge", "-q", "--ff-only", "feat")
-        testing.eq(cmd_ws.work(path), {})
+        eq(ws.work(path), {})
     end)
 end
 
@@ -3827,51 +3789,51 @@ local function noisy_jj_workspace(vars)
     return path
 end
 
-testing.test("work ignores a jj warning on stderr", function()
+test("work ignores a jj warning on stderr", function()
     -- Make jj warn on stderr and list one commit
     local vars = { JJ_LOG = "abcdef123456 feat: draft\\n" }
     local path = noisy_jj_workspace(vars)
 
     -- Expect only the commit line, not the warning
     with_vars(vars, function()
-        testing.eq(cmd_ws.work(path), { "abcdef123456 feat: draft" })
+        eq(ws.work(path), { "abcdef123456 feat: draft" })
     end)
 end)
 
-testing.test("work names the first stderr line when the jj read fails", function()
+test("work names the first stderr line when the jj read fails", function()
     -- Make jj warn on stderr and fail
     local vars = { JJ_FAIL = "1" }
     local path = noisy_jj_workspace(vars)
 
     -- Expect the first stderr line as the reason
     with_vars(vars, function()
-        local work, why = cmd_ws.work(path)
-        testing.eq(work, nil)
-        testing.eq(why, NOISE)
-        testing.ok(why:find("second line", 1, true) == nil, why)
+        local work, why = ws.work(path)
+        eq(work, nil)
+        eq(why, NOISE)
+        ok(why:find("second line", 1, true) == nil, why)
     end)
 end)
 
-testing.test("adopt reads parent ids from stdout and ignores a jj warning on stderr", function()
+test("adopt reads parent ids from stdout and ignores a jj warning on stderr", function()
     -- Make jj warn with hex-looking words on stderr and list one parent
     local vars = { JJ_LOG = "0123456789abcdef\\n" }
     local path = noisy_jj_workspace(vars)
 
     -- Expect only the commit id, not the hex runs of the warning
     with_vars(vars, function()
-        testing.eq(cmd_ws.__adopt_parents(path), { "0123456789abcdef" })
+        eq(ws.__adopt_parents(path), { "0123456789abcdef" })
     end)
 end)
 
-testing.test("adopt names the first stderr line when the parent read fails", function()
+test("adopt names the first stderr line when the parent read fails", function()
     -- Make jj warn on stderr and fail
     local vars = { JJ_FAIL = "1" }
     local path = noisy_jj_workspace(vars)
 
     -- Expect the refusal to carry the first stderr line
     with_vars(vars, function()
-        local parents, why = cmd_ws.__adopt_parents(path)
-        testing.eq(parents, nil)
-        testing.eq(why.detail, NOISE)
+        local parents, why = ws.__adopt_parents(path)
+        eq(parents, nil)
+        eq(why.detail, NOISE)
     end)
 end)

@@ -1,9 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local embed = require("@dev/cmd/embed")
 
-return dev_command({
+return command({
     summary = "Give a repo a launcher that fetches a pinned dev release",
     group = "Set up a machine or project",
     remote = false,

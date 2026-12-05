@@ -11,18 +11,18 @@ shared Rust style guide, which every Rust project follows.
 
 ## Dev commands
 
-### Output goes through dev_command
+### Output goes through command
 
-A dev Lua command writes its standard output through `dev_command.say(msg)`,
-its standard error through `dev_command.note(msg)` and a usage line through
-`dev_command.usage_error`. It uses them in place of `print`, `io.write` and
+A dev Lua command writes its standard output through `command.say(msg)`,
+its standard error through `command.note(msg)` and a usage line through
+`command.usage_error`. It uses them in place of `print`, `io.write` and
 `io.stderr:write`. The output of a child process keeps its own path.
 
 Use the helpers:
 
 ```lua
-dev_command.say("Dev sync pulled two changes.")
-dev_command.note("Dev sync has nothing to pull.")
+command.say("Dev sync pulled two changes.")
+command.note("Dev sync has nothing to pull.")
 ```
 
 Do not write to the streams directly:
@@ -32,12 +32,30 @@ print("Dev sync pulled two changes.")
 io.stderr:write("Dev sync has nothing to pull.\n")
 ```
 
-### A command is a dev_command spec table
+### A require binds its module's last path segment
+
+A Luau file binds every `@dev` module to the last segment of its path, as in
+`local command = require("@dev/command")`,
+`local core = require("@dev/board/core")` and
+`local board = require("@dev/cmd/board")`. When the name collides with a
+local or a parameter of the file, rename that local (`command` to `cmdline`)
+and keep the require plain.
+
+The one exception is `@dev/os`. A file that also calls the built-in `os`
+(`os.time`, `os.getenv`) binds it as `dev_os`, and every other file binds it as
+`os`. A file that needs two modules with the same last segment binds the nested
+one as `parent_last` (`cmd_board` beside `@dev/board`).
+
+A test file binds `local testing = require("@dev/testing")`, picks its names on
+one line (`local test, eq, ok = testing.test, testing.eq, testing.ok`) and
+calls them bare.
+
+### A command is a spec table
 
 A `.luau` command file declares the command as a spec table and writes no
 header comment. The table carries a one-line `summary` and a `group` heading.
-The file returns `dev_command({...})`, where
-`dev_command = require("@dev/command")` validates the table.
+The file returns `command({...})`, where
+`command = require("@dev/command")` validates the table.
 
 `summary` is the line `dev help` shows and `group` is the heading it lists the
 command under. A command without a `group` lands in the project's group. The
@@ -54,10 +72,10 @@ Declare the command in the spec:
 
 ```luau
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local types = require("@lib/myproj/types")
 
-return dev_command({
+return command({
     summary = "Show how the live settings differ from the repo",
     group = "Set up a machine or project",
     run = function(_opts: types.Opts, _args: types.Args, ctx: types.Ctx): number
@@ -71,7 +89,7 @@ description, and `dev help` never reads a comment:
 
 ```luau
 -- Show how the live settings differ from the repo.
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 ```
 
 ### File names have no hyphen

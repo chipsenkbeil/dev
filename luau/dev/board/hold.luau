@@ -1,9 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local claims = require("@dev/board/claims")
-local dev_command = require("@dev/command")
-local dev_text = require("@dev/text")
+local command = require("@dev/command")
+local text = require("@dev/text")
 local guards = require("@dev/board/guards")
 local store = require("@dev/board/store")
 
@@ -45,11 +45,11 @@ export type Result = {
 local function record(holder: string, card: string, commit: string): string
     local start = store.now()
     local at, expires = store.stamp(start), store.stamp(start + M.SECONDS)
-    return `{board.HOLD_PREFIX} holder={holder} card={card} commit={commit} at={at} expires={expires}`
+    return `{core.HOLD_PREFIX} holder={holder} card={card} commit={commit} at={at} expires={expires}`
 end
 
 local function released(holder: string, card: string): string
-    return `{board.HOLD_PREFIX} released holder={holder} card={card}`
+    return `{core.HOLD_PREFIX} released holder={holder} card={card}`
 end
 
 local function parse(body: string): (Hold?, boolean)
@@ -94,7 +94,7 @@ end
 ---@param landing the full ids of the cards that land now
 ---@return hold the winning hold, nil when none or it belongs to a landing card
 ---@return message why the cards could not be read
-function M.blocking(backend: board.Backend, landing: { string }): (Hold?, string?)
+function M.blocking(backend: core.Backend, landing: { string }): (Hold?, string?)
     local cards, message = backend:cards({ summary = true })
     if not cards then
         return nil, message
@@ -132,13 +132,13 @@ function M.refusal(hold: Hold, short: string): string
     return `Card {short} cannot land. Card {hold.card} holds the next landing for its check at commit {commit} until {hold.expires}, set by {hold.holder}. Land after it lands, or when the hold lapses.`
 end
 
-local function fence_of(card: board.Card): number?
+local function fence_of(card: core.Card): number?
     local held = claims.read(card.id)
     return held and held.fence
 end
 
-local function write(backend: board.Backend, card: board.Card, body: string): (boolean?, string?)
-    return backend:note(card.id, body, fence_of(card), { kind = board.NoteKind.STATUS })
+local function write(backend: core.Backend, card: core.Card, body: string): (boolean?, string?)
+    return backend:note(card.id, body, fence_of(card), { kind = core.NoteKind.STATUS })
 end
 
 ---Release a card's hold when it has a live one.
@@ -146,7 +146,7 @@ end
 ---@param card the card that held
 ---@return ok true when nothing was held or the release note was written
 ---@return message why the note was not written
-function M.release(backend: board.Backend, card: board.Card): (boolean?, string?)
+function M.release(backend: core.Backend, card: core.Card): (boolean?, string?)
     local comments, message = backend:comments(card.id)
     if not comments then
         return nil, message
@@ -155,18 +155,18 @@ function M.release(backend: board.Backend, card: board.Card): (boolean?, string?
     if not hold then
         return true
     end
-    return write(backend, card, released(hold.holder, card.id:sub(1, board.MIN_PREFIX)))
+    return write(backend, card, released(hold.holder, card.id:sub(1, core.MIN_PREFIX)))
 end
 
 ---Release a card's hold after a failed check, and say so when the release could not be written.
 ---@param backend the board
 ---@param card the card whose check failed
-function M.give_back(backend: board.Backend, card: board.Card)
+function M.give_back(backend: core.Backend, card: core.Card)
     local freed, reason = M.release(backend, card)
     if not freed then
-        local short = card.id:sub(1, board.MIN_PREFIX)
-        dev_command.note(
-            `The landing hold on card {short} was not released. {dev_text.sentence(reason)} It lapses by itself.`
+        local short = card.id:sub(1, core.MIN_PREFIX)
+        command.note(
+            `The landing hold on card {short} was not released. {text.sentence(reason)} It lapses by itself.`
         )
     end
 end
@@ -179,13 +179,13 @@ end
 ---@param run the check, which returns a result that carries a `code` when it failed
 ---@return result the check's result, or the refusal to hold
 function M.during(
-    backend: board.Backend,
-    card: board.Card,
+    backend: core.Backend,
+    card: core.Card,
     who: string,
     commit: string,
     run: () -> Result
 ): Result
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     local stages = backend.stages
     if card.column ~= stages.review and card.column ~= stages.verify then
         return guards.failure(
@@ -195,10 +195,10 @@ function M.during(
     local posted, why = write(backend, card, record(who, short, commit))
     if not posted then
         return guards.failure(
-            `The landing hold was NOT posted on card {short}. {dev_text.sentence(why)} Nothing ran.`
+            `The landing hold was NOT posted on card {short}. {text.sentence(why)} Nothing ran.`
         )
     end
-    dev_command.note(
+    command.note(
         `Holding the next landing for card {short} for {M.SECONDS} seconds, until its land or a failed check gives it back.`
     )
     local result = run()

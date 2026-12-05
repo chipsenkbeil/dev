@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local json = require("@dev/json")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
@@ -14,12 +14,12 @@ local FOUND_SECONDS = 120
 local DONE = { success = true, skipped = true }
 
 local function repo()
-    local set = dev_os.getenv("GITHUB_REPOSITORY")
+    local set = os.getenv("GITHUB_REPOSITORY")
     return if set and set ~= "" then set else REPO
 end
 
 local function jj_target(root, base)
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         vcs.with(
             base,
             "log",
@@ -33,19 +33,19 @@ local function jj_target(root, base)
     )
     local sha, change = out:match("^(%x+) (%w+)")
     if code ~= 0 or not sha then
-        dev_command.die(`The jj client could not name the current change: {text.trim(out)}`)
+        command.die(`The jj client could not name the current change: {text.trim(out)}`)
     end
     return sha, BRANCH_PREFIX .. change
 end
 
 local function git_target(root)
-    local sha, code = dev_os.capture({ "git", "-C", root, "rev-parse", "HEAD" })
+    local sha, code = os.capture({ "git", "-C", root, "rev-parse", "HEAD" })
     if code ~= 0 then
-        dev_command.die(`The git client could not read HEAD in {root}.`)
+        command.die(`The git client could not read HEAD in {root}.`)
     end
     sha = text.trim(sha)
     local branch =
-        text.trim(dev_os.capture({ "git", "-C", root, "symbolic-ref", "--short", "-q", "HEAD" }))
+        text.trim(os.capture({ "git", "-C", root, "symbolic-ref", "--short", "-q", "HEAD" }))
     if branch == "" then
         branch = sha:sub(1, 12)
     end
@@ -53,10 +53,10 @@ local function git_target(root)
 end
 
 local function jj_step(ctx, argv, failure)
-    dev_command.show(ctx, argv)
-    local out, code = dev_os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
+    command.show(ctx, argv)
+    local out, code = os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
     if code ~= 0 then
-        dev_command.die(`{failure}: {text.trim(out)}`)
+        command.die(`{failure}: {text.trim(out)}`)
     end
 end
 
@@ -90,10 +90,10 @@ local function push(ctx, backend, sha, branch)
         return
     end
     local argv = vcs.git_push(REMOTE, { `+{sha}:refs/heads/{branch}` })
-    dev_command.show(ctx, argv)
-    local out, code = dev_os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
+    command.show(ctx, argv)
+    local out, code = os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
     if code ~= 0 then
-        dev_command.die(`The push of {branch} to {REMOTE} failed: {text.trim(out)}`)
+        command.die(`The push of {branch} to {REMOTE} failed: {text.trim(out)}`)
     end
 end
 
@@ -109,17 +109,17 @@ local function remove_branch(ctx, backend, branch)
         deletes = { vcs.git_push(REMOTE, { `:refs/heads/{branch}` }) }
     end
     for _, argv in ipairs(deletes) do
-        dev_command.show(ctx, argv)
-        local out, code = dev_os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
+        command.show(ctx, argv)
+        local out, code = os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
         if code ~= 0 then
-            dev_command.say(`The branch {branch} stays on {REMOTE}: {text.trim(out)}`)
+            command.say(`The branch {branch} stays on {REMOTE}: {text.trim(out)}`)
             return
         end
     end
 end
 
 local function run_ids(branch, sha)
-    local out, code = dev_os.capture({
+    local out, code = os.capture({
         "gh",
         "run",
         "list",
@@ -139,7 +139,7 @@ local function run_ids(branch, sha)
     local ids = {}
     local rows = code == 0 and json.decode(out) or nil
     if not rows then
-        dev_command.die("The gh client could not list the runs: " .. text.trim(out))
+        command.die("The gh client could not list the runs: " .. text.trim(out))
     end
     for _, row in ipairs(rows) do
         if row.headSha == sha then
@@ -150,22 +150,22 @@ local function run_ids(branch, sha)
 end
 
 local function find_run(branch, sha, known, nap, interval)
-    local started = dev_os.monotonic()
+    local started = os.monotonic()
     while true do
         for _, id in ipairs(run_ids(branch, sha)) do
             if not text.contains(known, id) then
                 return id
             end
         end
-        if dev_os.monotonic() - started >= FOUND_SECONDS then
-            dev_command.die(`No run of {WORKFLOW} appeared on {branch} within {FOUND_SECONDS}s.`)
+        if os.monotonic() - started >= FOUND_SECONDS then
+            command.die(`No run of {WORKFLOW} appeared on {branch} within {FOUND_SECONDS}s.`)
         end
         nap(interval)
     end
 end
 
 local function view(id)
-    local out, code = dev_os.capture({
+    local out, code = os.capture({
         "gh",
         "run",
         "view",
@@ -177,13 +177,13 @@ local function view(id)
     }, { stderr = "stdout" })
     local run = code == 0 and json.decode(out) or nil
     if not run then
-        dev_command.die(`The gh client could not read run {id}: {text.trim(out)}`)
+        command.die(`The gh client could not read run {id}: {text.trim(out)}`)
     end
     return run
 end
 
 local function failing_lines(job, limit)
-    local out = dev_os.capture({
+    local out = os.capture({
         "gh",
         "run",
         "view",
@@ -207,11 +207,11 @@ local function report(run, limit)
         if result == nil or result == "" then
             result = job.status
         end
-        dev_command.say(`job {job.name}: {result}`)
+        command.say(`job {job.name}: {result}`)
         if not DONE[result] then
             failed += 1
             for _, line in ipairs(failing_lines(job, limit)) do
-                dev_os.stdout:write("    ", line, "\n")
+                os.stdout:write("    ", line, "\n")
             end
         end
     end
@@ -220,12 +220,12 @@ end
 
 local function execute(opts, _, ctx)
     -- Fail early so nothing is pushed without a client to start the run
-    if not dev_os.which("gh") then
-        dev_command.die("The gh client is not on PATH. Install it with brew install gh.")
+    if not os.which("gh") then
+        command.die("The gh client is not on PATH. Install it with brew install gh.")
     end
     local backend, err = vcs.require(ctx.root)
     if not backend then
-        dev_command.die(err)
+        command.die(err)
     end
     local sha, branch
     if backend == vcs.JJ then
@@ -234,39 +234,39 @@ local function execute(opts, _, ctx)
         sha, branch = git_target(ctx.root)
     end
     push(ctx, backend, sha, branch)
-    dev_command.say(`Pushed {branch} at {sha:sub(1, 12)} to {REMOTE}.`)
+    command.say(`Pushed {branch} at {sha:sub(1, 12)} to {REMOTE}.`)
 
     -- Record existing runs so the new one can be told apart
     local known = run_ids(branch, sha)
     local argv = { "gh", "workflow", "run", WORKFLOW, "--repo", repo(), "--ref", branch }
-    dev_command.show(ctx, argv)
-    local out, code = dev_os.capture(argv, { stderr = "stdout" })
+    command.show(ctx, argv)
+    local out, code = os.capture(argv, { stderr = "stdout" })
     if code ~= 0 then
-        dev_command.die("The gh client could not start the run: " .. text.trim(out))
+        command.die("The gh client could not start the run: " .. text.trim(out))
     end
 
     -- Find the new run, then poll it until it completes or the timeout passes
-    local id = find_run(branch, sha, known, dev_os.nap, opts.interval)
-    dev_command.say(`Started run {id}.`)
-    local started = dev_os.monotonic()
+    local id = find_run(branch, sha, known, os.nap, opts.interval)
+    command.say(`Started run {id}.`)
+    local started = os.monotonic()
     local run = view(id)
     while run.status ~= "completed" do
-        if dev_os.monotonic() - started >= opts.timeout then
-            dev_command.say(`Run {id} was still {run.status} after {opts.timeout}s: {run.url}`)
+        if os.monotonic() - started >= opts.timeout then
+            command.say(`Run {id} was still {run.status} after {opts.timeout}s: {run.url}`)
             return 1
         end
-        dev_os.nap(opts.interval)
+        os.nap(opts.interval)
         run = view(id)
     end
     local failed = report(run, opts.lines)
     if not opts.keep then
         remove_branch(ctx, backend, branch)
     end
-    dev_command.say(`Run {id} ended {run.conclusion} with {failed} job(s) not green: {run.url}`)
+    command.say(`Run {id} ended {run.conclusion} with {failed} job(s) not green: {run.url}`)
     return if failed == 0 and run.conclusion == "success" then 0 else 1
 end
 
-return dev_command({
+return command({
     summary = "Run the release workflow on this change without publishing",
     group = "Release",
     remote = false,

@@ -1,7 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
 
@@ -107,7 +108,7 @@ local STUB = table.concat({
 local function write_exec(path, text)
     assert(fs.mkdir(fs.dirname(path), { parents = true }))
     assert(fs.write(path, text))
-    assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+    assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
 end
 
 local function setup(files)
@@ -134,17 +135,17 @@ local function write_config(base, body)
 end
 
 local function with_empty_home(body)
-    local previous = dev_os.getenv("HOME")
-    dev_os.setenv("HOME", support.tempdir())
-    local ok, err = pcall(body)
-    dev_os.setenv("HOME", previous or "")
-    assert(ok, err)
+    local previous = os.getenv("HOME")
+    os.setenv("HOME", support.tempdir())
+    local passed, err = pcall(body)
+    os.setenv("HOME", previous or "")
+    assert(passed, err)
 end
 
 local function dev_env(base, env)
     local merged = {
         STUB_LOG = base .. "/log",
-        PATH = base .. "/bin:" .. dev_os.getenv("PATH"),
+        PATH = base .. "/bin:" .. os.getenv("PATH"),
         HOME = base .. "/home",
         CI = "",
         CI_DEFAULT_TARGET = "",
@@ -171,7 +172,7 @@ local function dev(root, base, args, env)
     fs.remove(base .. "/log")
 
     -- Run dev from the project with the sandboxed environment
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         argv,
         { cwd = root, stderr = "stdout", stdin = "null", env = dev_env(base, env) }
     )
@@ -180,123 +181,111 @@ end
 
 local HELLO = table.concat({ "#!/usr/bin/env bash", "echo hi", "" }, "\n")
 
-testing.test("--remote runs ci with the arguments after -- as separate words", function()
+test("--remote runs ci with the arguments after -- as separate words", function()
     local root, base = setup()
     local _, code, log = dev(root, base, { "--remote", "test", "--", "a", "b c", "$(x)" })
-    testing.eq(code, 0)
-    testing.eq(
+    eq(code, 0)
+    eq(
         log,
         "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [a] [b c] [$(x)]\n"
     )
 end)
 
-testing.test("--detach replaces --follow and the flag order does not matter", function()
+test("--detach replaces --follow and the flag order does not matter", function()
     -- Detach with the flag ahead of the command
     local root, base = setup()
     local _, _, log = dev(root, base, { "--remote", "--detach", "test" })
-    testing.ok(log:find("[--detach] [--job] [test]", 1, true), log)
-    testing.ok(not log:find("--follow", 1, true), log)
+    ok(log:find("[--detach] [--job] [test]", 1, true), log)
+    ok(not log:find("--follow", 1, true), log)
 
     -- Follow when the flag is left out
     _, _, log = dev(root, base, { "--remote", "test" })
-    testing.ok(log:find("[--follow] [--job] [test]", 1, true), log)
+    ok(log:find("[--follow] [--job] [test]", 1, true), log)
 end)
 
-testing.test("--detach without --remote is a usage error", function()
+test("--detach without --remote is a usage error", function()
     local root, base = setup()
     local out, code, log = dev(root, base, { "--detach", "test" })
-    testing.eq(code, 2)
-    testing.eq(out, "The flag `--detach` needs `--remote`.\n")
-    testing.eq(log, "")
+    eq(code, 2)
+    eq(out, "The flag `--detach` needs `--remote`.\n")
+    eq(log, "")
 end)
 
-testing.test("--priority without --remote is a usage error", function()
+test("--priority without --remote is a usage error", function()
     local root, base = setup()
     local out, code, log = dev(root, base, { "--priority", "test" })
-    testing.eq(code, 2)
-    testing.eq(out, "The flag `--priority` needs `--remote`.\n")
-    testing.eq(log, "")
+    eq(code, 2)
+    eq(out, "The flag `--priority` needs `--remote`.\n")
+    eq(log, "")
 end)
 
-testing.test("--remote --priority puts --priority before the double dash", function()
+test("--remote --priority puts --priority before the double dash", function()
     -- Put the flag ahead of the double dash when it is given
     local root, base = setup()
     local _, code, log = dev(root, base, { "--remote", "--priority", "test", "--", "-k", "x" })
-    testing.eq(code, 0)
-    testing.ok(log:find("[--job] [test] [--priority] [--] [-k] [x]", 1, true), log)
+    eq(code, 0)
+    ok(log:find("[--job] [test] [--priority] [--] [-k] [x]", 1, true), log)
 
     -- Leave the flag out when it is not given
     _, code, log = dev(root, base, { "--remote", "test", "--", "-k", "x" })
-    testing.eq(code, 0)
-    testing.ok(not log:find("--priority", 1, true), log)
+    eq(code, 0)
+    ok(not log:find("--priority", 1, true), log)
 end)
 
-testing.test("a parent command and its subcommand are one job named with a hyphen", function()
+test("a parent command and its subcommand are one job named with a hyphen", function()
     local root, base = setup({
         ["widget/save.sh"] = table.concat({ "#!/usr/bin/env bash", "true", "" }, "\n"),
     })
     local _, _, log = dev(root, base, { "--remote", "widget", "save" })
-    testing.ok(log:find("[--job] [widget-save]", 1, true), log)
+    ok(log:find("[--job] [widget-save]", 1, true), log)
 end)
 
-testing.test("ci's exit code is dev's", function()
+test("ci's exit code is dev's", function()
     local root, base = setup()
     local _, code = dev(root, base, { "--remote", "test" }, { CI_STUB_RC = "7" })
-    testing.eq(code, 7)
+    eq(code, 7)
 end)
 
-testing.test("remote hands arguments given without -- to the job", function()
+test("remote hands arguments given without -- to the job", function()
     local root, base = setup()
     local _, code, log = dev(root, base, { "--remote", "test", "name", "other" })
-    testing.eq(code, 0)
-    testing.eq(
-        log,
-        "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [name] [other]\n"
-    )
+    eq(code, 0)
+    eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [name] [other]\n")
 end)
 
-testing.test(
-    "remote refuses arguments on both sides of -- and prints the working command",
-    function()
-        local root, base = setup()
-        local out, code, log = dev(root, base, { "--remote", "test", "a", "--", "b" })
-        testing.eq(code, 2)
-        testing.eq(
-            out,
-            "dev test: --remote takes arguments on one side of -- only. "
-                .. "Run `dev --remote test -- a b` instead.\n"
-        )
-        testing.eq(log, "")
-    end
-)
+test("remote refuses arguments on both sides of -- and prints the working command", function()
+    local root, base = setup()
+    local out, code, log = dev(root, base, { "--remote", "test", "a", "--", "b" })
+    eq(code, 2)
+    eq(
+        out,
+        "dev test: --remote takes arguments on one side of -- only. "
+            .. "Run `dev --remote test -- a b` instead.\n"
+    )
+    eq(log, "")
+end)
 
-testing.test(
-    "the both-sides refusal quotes a spaced argument and leaves a plain one bare",
-    function()
-        local root, base = setup()
-        local out, code, log = dev(root, base, { "--remote", "test", "a", "--", "b c", "it's" })
-        testing.eq(code, 2)
-        testing.eq(
-            out,
-            "dev test: --remote takes arguments on one side of -- only. "
-                .. "Run `dev --remote test -- a 'b c' 'it'\\''s'` instead.\n"
-        )
-        testing.eq(log, "")
-    end
-)
+test("the both-sides refusal quotes a spaced argument and leaves a plain one bare", function()
+    local root, base = setup()
+    local out, code, log = dev(root, base, { "--remote", "test", "a", "--", "b c", "it's" })
+    eq(code, 2)
+    eq(
+        out,
+        "dev test: --remote takes arguments on one side of -- only. "
+            .. "Run `dev --remote test -- a 'b c' 'it'\\''s'` instead.\n"
+    )
+    eq(log, "")
+end)
 
-testing.test("a command with no job exits 1 and runs nothing", function()
+test("a command with no job exits 1 and runs nothing", function()
     local root, base = setup()
     local out, code, log = dev(root, base, { "--remote", "build" })
-    testing.eq(code, 1)
-    testing.ok(
-        out:find("No job named build exists in the project's default pipeline", 1, true),
-        out
-    )
-    testing.eq(log, "")
+    eq(code, 1)
+    ok(out:find("No job named build exists in the project's default pipeline", 1, true), out)
+    eq(log, "")
 end)
 
-testing.test("a machine-local command is refused with the mockup text", function()
+test("a machine-local command is refused with the mockup text", function()
     local root, base = setup()
     for _, words in ipairs({ { "fetch" }, { "box", "ls" }, { "tools", "check" } }) do
         local args = { "--remote" }
@@ -304,59 +293,59 @@ testing.test("a machine-local command is refused with the mockup text", function
             args[#args + 1] = word
         end
         local out, code, log = dev(root, base, args)
-        testing.eq(code, 2)
-        testing.eq(
+        eq(code, 2)
+        eq(
             out,
             "dev "
                 .. table.concat(words, " ")
                 .. ": runs on this machine only, so --remote does not apply\n"
         )
-        testing.eq(log, "")
+        eq(log, "")
     end
 end)
 
-testing.test("DEV_REMOTE counts as --remote", function()
+test("DEV_REMOTE counts as --remote", function()
     -- Send the run to ci when the variable is 1
     local root, base = setup()
     local _, _, log = dev(root, base, { "test" }, { DEV_REMOTE = "1" })
-    testing.ok(log:find("[--job] [test]", 1, true), log)
+    ok(log:find("[--job] [test]", 1, true), log)
 
     -- Keep the run here when the variable is 0 under a local default
     write_config(base, 'default = "local"')
     _, _, log = dev(root, base, { "test" }, { DEV_REMOTE = "0" })
-    testing.eq(log, "")
+    eq(log, "")
 end)
 
-testing.test("with no setting a command with a job runs on ci and --local keeps it here", function()
+test("with no setting a command with a job runs on ci and --local keeps it here", function()
     -- Send a command with a job to ci by default
     local root, base = setup()
     local _, code, log = dev(root, base, { "test", "a", "--", "b" })
-    testing.eq(code, 0)
-    testing.eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [a] [b]\n")
+    eq(code, 0)
+    eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [a] [b]\n")
 
     -- Keep the run here under the local flag
     _, _, log = dev(root, base, { "--local", "test" })
-    testing.eq(log, "")
+    eq(log, "")
 
     -- Refuse the two flags together
     local out, code2 = dev(root, base, { "--local", "--remote", "test" })
-    testing.eq(code2, 2)
-    testing.eq(out, "The flags `--local` and `--remote` cannot be used together.\n")
+    eq(code2, 2)
+    eq(out, "The flags `--local` and `--remote` cannot be used together.\n")
 end)
 
-testing.test("remote.default local runs here and --remote still goes to ci", function()
+test("remote.default local runs here and --remote still goes to ci", function()
     -- Keep a plain run here under the local default
     local root, base = setup()
     write_config(base, 'default = "local"')
     local _, _, log = dev(root, base, { "test" })
-    testing.eq(log, "")
+    eq(log, "")
 
     -- Send the run to ci when the flag asks for it
     _, _, log = dev(root, base, { "--remote", "test" })
-    testing.ok(log:find("[--job] [test]", 1, true), log)
+    ok(log:find("[--job] [test]", 1, true), log)
 end)
 
-testing.test("remote: false keeps a command with a ci job here, under an agent too", function()
+test("remote: false keeps a command with a ci job here, under an agent too", function()
     -- Run here by default though ci lists a job named like the command
     local root, base = setup({
         ["test.sh"] = table.concat(
@@ -365,18 +354,18 @@ testing.test("remote: false keeps a command with a ci job here, under an agent t
         ),
     })
     local out, code, log = dev(root, base, { "test" })
-    testing.eq(code, 0)
-    testing.eq(out, "hi\n")
-    testing.eq(log, "")
+    eq(code, 0)
+    eq(out, "hi\n")
+    eq(log, "")
 
     -- Skip the agent refusal for the same command
     out, code, log = dev(root, base, { "test" }, { DEV_AGENT = "w" })
-    testing.eq(code, 0)
-    testing.eq(out, "hi\n")
-    testing.eq(log, "")
+    eq(code, 0)
+    eq(out, "hi\n")
+    eq(log, "")
 end)
 
-testing.test("the user file beats the project file for remote.default", function()
+test("the user file beats the project file for remote.default", function()
     -- Follow the project file while the user has no setting
     local root, base = setup()
     assert(fs.write(
@@ -388,115 +377,106 @@ testing.test("the user file beats the project file for remote.default", function
         }, "\n")
     ))
     local _, _, log = dev(root, base, { "test" })
-    testing.eq(log, "")
+    eq(log, "")
 
     -- Follow the user file once it sets the default
     write_config(base, 'default = "remote"')
     _, _, log = dev(root, base, { "test" })
-    testing.ok(log:find("[--job] [test]", 1, true), log)
+    ok(log:find("[--job] [test]", 1, true), log)
 end)
 
-testing.test("a bad remote.default is one line and exit 1", function()
+test("a bad remote.default is one line and exit 1", function()
     local root, base = setup()
     write_config(base, 'default = "far"')
     local out, code = dev(root, base, { "test" })
-    testing.eq(code, 1)
-    testing.ok(
-        out:find('The `remote.default` setting must be "remote" or "local", not far.', 1, true),
-        out
-    )
+    eq(code, 1)
+    ok(out:find('The `remote.default` setting must be "remote" or "local", not far.', 1, true), out)
 end)
 
-testing.test("CI=true or a box marker runs here, whatever the flags and default", function()
+test("CI=true or a box marker runs here, whatever the flags and default", function()
     -- Run here on a ci job without any flag
     local root, base = setup()
     local _, _, log = dev(root, base, { "test" }, { CI = "true" })
-    testing.eq(log, "")
+    eq(log, "")
 
     -- Run here on a ci job even under the remote flag
     _, _, log = dev(root, base, { "--remote", "test" }, { CI = "true" })
-    testing.eq(log, "")
+    eq(log, "")
 
     -- Run here in a box even under the remote flag
     assert(fs.write(base .. "/box", "name=x\n"))
     _, _, log = dev(root, base, { "--remote", "test" }, { DEV_BOX_MARKER = base .. "/box" })
-    testing.eq(log, "")
+    eq(log, "")
 end)
 
-testing.test(
-    "commands without a job and machine-local commands run here under the default",
-    function()
-        -- Run a command without a job here
-        local root, base = setup({ ["hello.sh"] = HELLO })
-        local out, code, log = dev(root, base, { "hello" })
-        testing.eq(out, "hi\n")
-        testing.eq(code, 0)
-        testing.eq(log, "")
+test("commands without a job and machine-local commands run here under the default", function()
+    -- Run a command without a job here
+    local root, base = setup({ ["hello.sh"] = HELLO })
+    local out, code, log = dev(root, base, { "hello" })
+    eq(out, "hi\n")
+    eq(code, 0)
+    eq(log, "")
 
-        -- Run a machine-local command here
-        out, code, log = dev(root, base, { "board", "status" })
-        testing.eq(log, "")
-        testing.eq(out, "This project has no board.\n")
-        testing.eq(code, 1)
-    end
-)
+    -- Run a machine-local command here
+    out, code, log = dev(root, base, { "board", "status" })
+    eq(log, "")
+    eq(out, "This project has no board.\n")
+    eq(code, 1)
+end)
 
-testing.test("without ci on PATH the default fails with the --local hint", function()
+test("without ci on PATH the default fails with the --local hint", function()
     -- Fail the default run with the hint when ci is missing
     local root, base = setup({ ["hello.sh"] = HELLO })
     local env = { PATH = "/usr/bin:/bin" }
     local out, code = dev(root, base, { "hello" }, env)
-    testing.eq(code, 1)
-    testing.eq(out, "The ci client is not on PATH. Rerun it, or pass `--local` to run it here.\n")
+    eq(code, 1)
+    eq(out, "The ci client is not on PATH. Rerun it, or pass `--local` to run it here.\n")
 
     -- Fail the remote flag with the plain error when ci is missing
     out, code = dev(root, base, { "--remote", "test" }, env)
-    testing.eq(code, 1)
-    testing.ok(out:find("The ci client is not found", 1, true), out)
+    eq(code, 1)
+    ok(out:find("The ci client is not found", 1, true), out)
 
     -- Run here under each way of opting out of ci
     out, code = dev(root, base, { "--local", "hello" }, { PATH = env.PATH })
-    testing.eq(out, "hi\n")
-    testing.eq(code, 0)
+    eq(out, "hi\n")
+    eq(code, 0)
     out, code = dev(root, base, { "hello" }, { PATH = env.PATH, CI = "true" })
-    testing.eq(out, "hi\n")
-    testing.eq(code, 0)
+    eq(out, "hi\n")
+    eq(code, 0)
     out = dev(root, base, { "hello" }, { PATH = env.PATH, DEV_REMOTE = "0" })
-    testing.eq(out, "hi\n")
+    eq(out, "hi\n")
     write_config(base, 'default = "local"')
     out = dev(root, base, { "hello" }, env)
-    testing.eq(out, "hi\n")
+    eq(out, "hi\n")
 end)
 
-testing.test(
-    "a failing ci run --list under the default fails with ci's error and the hint",
-    function()
-        -- Fail the default run with ci's error and the hint
-        local root, base = setup({ ["hello.sh"] = HELLO })
-        local out, code, log = dev(root, base, { "hello" }, { CI_STUB_JOBS = "fail" })
-        testing.eq(code, 9)
-        testing.eq(
-            out,
-            "The command `ci run --list` failed. The error was: hub unreachable. Rerun it, or pass `--local` to run it here.\n"
-        )
-        testing.eq(log, "")
-
-        -- Run here under the local flag despite the failing ci
-        out, code = dev(root, base, { "--local", "hello" }, { CI_STUB_JOBS = "fail" })
-        testing.eq(out, "hi\n")
-        testing.eq(code, 0)
-    end
-)
-
-testing.test("a project with no pipeline file runs here without calling ci", function()
+test("a failing ci run --list under the default fails with ci's error and the hint", function()
+    -- Fail the default run with ci's error and the hint
     local root, base = setup({ ["hello.sh"] = HELLO })
-    assert(dev_os.run({ "rm", "-rf", root .. "/.ci" }) == 0, "rm failed")
-    local out, code = dev(root, base, { "hello" }, { CI_STUB_JOBS = "fail" })
-    testing.eq(out, "hi\n")
-    testing.eq(code, 0)
+    local out, code, log = dev(root, base, { "hello" }, { CI_STUB_JOBS = "fail" })
+    eq(code, 9)
+    eq(
+        out,
+        "The command `ci run --list` failed. The error was: hub unreachable. Rerun it, or pass `--local` to run it here.\n"
+    )
+    eq(log, "")
+
+    -- Run here under the local flag despite the failing ci
+    out, code = dev(root, base, { "--local", "hello" }, { CI_STUB_JOBS = "fail" })
+    eq(out, "hi\n")
+    eq(code, 0)
 end)
 
-testing.test(
+test("a project with no pipeline file runs here without calling ci", function()
+    local root, base = setup({ ["hello.sh"] = HELLO })
+    assert(os.run({ "rm", "-rf", root .. "/.ci" }) == 0, "rm failed")
+    local out, code = dev(root, base, { "hello" }, { CI_STUB_JOBS = "fail" })
+    eq(out, "hi\n")
+    eq(code, 0)
+end)
+
+test(
     "a helpers/remote.luau runner gets the words, args, detach and root and its integer is the exit code",
     function()
         -- Hand the words, args and root to the runner and take its integer as the exit code
@@ -510,186 +490,168 @@ testing.test(
             }, "\n"),
         })
         local out, code, log = dev(root, base, { "--remote", "test", "--", "a", "b c" })
-        testing.eq(code, 5)
-        testing.eq(out, "test|a,b c|false|" .. root .. "\n")
-        testing.eq(log, "")
+        eq(code, 5)
+        eq(out, "test|a,b c|false|" .. root .. "\n")
+        eq(log, "")
 
         -- Hand over the detach flag when it is given
         out = dev(root, base, { "--remote", "--detach", "test" })
-        testing.eq(out, "test||true|" .. root .. "\n")
+        eq(out, "test||true|" .. root .. "\n")
     end
 )
 
-testing.test(
+test(
     "a helpers/remote.luau that errors or returns no function ends with one line and exit 1",
     function()
         -- Refuse a runner file that returns no function
         local root, base = setup({ ["helpers/remote.luau"] = "return 3\n" })
         local out, code = dev(root, base, { "--remote", "test" })
-        testing.eq(code, 1)
-        testing.ok(out:find(" must return a function.", 1, true), out)
+        eq(code, 1)
+        ok(out:find(" must return a function.", 1, true), out)
 
         -- Report the error a runner raises as one line
         write_exec(root .. "/.dev/helpers/remote.luau", "return function() error('nope', 0) end\n")
         out, code = dev(root, base, { "--remote", "test" })
-        testing.eq(code, 1)
-        testing.eq(out, "nope\n")
+        eq(code, 1)
+        eq(out, "nope\n")
     end
 )
 
-testing.test(
-    "a failing ci run --list is reported with ci's exit code, not as a missing job",
-    function()
-        -- Pass ci's own exit code and error through
-        local root, base = setup()
-        local out, code, log = dev(root, base, { "--remote", "test" }, { CI_STUB_JOBS = "fail" })
-        testing.eq(code, 9)
-        testing.eq(out, "The command `ci run --list` failed. The error was: hub unreachable.\n")
-        testing.eq(log, "")
+test("a failing ci run --list is reported with ci's exit code, not as a missing job", function()
+    -- Pass ci's own exit code and error through
+    local root, base = setup()
+    local out, code, log = dev(root, base, { "--remote", "test" }, { CI_STUB_JOBS = "fail" })
+    eq(code, 9)
+    eq(out, "The command `ci run --list` failed. The error was: hub unreachable.\n")
+    eq(log, "")
 
-        -- Report an unreadable listing as a failure, not a missing job
-        out, code, log = dev(root, base, { "--remote", "test" }, { CI_STUB_JOBS = "bad" })
-        testing.eq(code, 1)
-        testing.ok(out:find("The command `ci run --list` failed.", 1, true), out)
-        testing.ok(not out:find("No job named", 1, true), out)
-        testing.eq(log, "")
+    -- Report an unreadable listing as a failure, not a missing job
+    out, code, log = dev(root, base, { "--remote", "test" }, { CI_STUB_JOBS = "bad" })
+    eq(code, 1)
+    ok(out:find("The command `ci run --list` failed.", 1, true), out)
+    ok(not out:find("No job named", 1, true), out)
+    eq(log, "")
 
-        -- Report a listing of the wrong shape the same way
-        for _, mode in ipairs({ "empty", "array" }) do
-            out, code, log = dev(root, base, { "--remote", "test" }, { CI_STUB_JOBS = mode })
-            testing.eq(code, 1)
-            testing.eq(out, "The command `ci run --list` failed.\n")
-            testing.eq(log, "")
-        end
+    -- Report a listing of the wrong shape the same way
+    for _, mode in ipairs({ "empty", "array" }) do
+        out, code, log = dev(root, base, { "--remote", "test" }, { CI_STUB_JOBS = mode })
+        eq(code, 1)
+        eq(out, "The command `ci run --list` failed.\n")
+        eq(log, "")
     end
-)
-
-testing.test("an unreadable helpers/remote.luau ends with one line and exit 1", function()
-    local root, base = setup({ ["helpers/remote.luau"] = "return function() return 0 end\n" })
-    assert(dev_os.run({ "chmod", "000", root .. "/.dev/helpers/remote.luau" }) == 0, "chmod failed")
-    local out, code = dev(root, base, { "--remote", "test" })
-    dev_os.run({ "chmod", "644", root .. "/.dev/helpers/remote.luau" })
-    if dev_os.capture({ "id", "-u" }) == "0" then
-        return
-    end
-    testing.eq(code, 1)
-    testing.ok(
-        out:find("The file " .. root .. "/.dev/helpers/remote.luau cannot be read", 1, true),
-        out
-    )
-    testing.ok(not out:find("traceback", 1, true), out)
 end)
 
-testing.test(
-    "a helpers/remote.luau that returns a non-integer ends with one line and exit 1",
-    function()
-        local root, base = setup()
-        for _, value in ipairs({ "2.5", '"x"' }) do
-            write_exec(
-                root .. "/.dev/helpers/remote.luau",
-                "return function() return " .. value .. " end\n"
-            )
-            local out, code = dev(root, base, { "--remote", "test" })
-            testing.eq(code, 1)
-            testing.eq(
-                out,
-                "The file "
-                    .. root
-                    .. "/.dev/helpers/remote.luau returned "
-                    .. value:gsub('"', "")
-                    .. ", not an exit code.\n"
-            )
-        end
+test("an unreadable helpers/remote.luau ends with one line and exit 1", function()
+    local root, base = setup({ ["helpers/remote.luau"] = "return function() return 0 end\n" })
+    assert(os.run({ "chmod", "000", root .. "/.dev/helpers/remote.luau" }) == 0, "chmod failed")
+    local out, code = dev(root, base, { "--remote", "test" })
+    os.run({ "chmod", "644", root .. "/.dev/helpers/remote.luau" })
+    if os.capture({ "id", "-u" }) == "0" then
+        return
     end
-)
+    eq(code, 1)
+    ok(out:find("The file " .. root .. "/.dev/helpers/remote.luau cannot be read", 1, true), out)
+    ok(not out:find("traceback", 1, true), out)
+end)
 
-testing.test("-- before the command or parent command still names the job", function()
+test("a helpers/remote.luau that returns a non-integer ends with one line and exit 1", function()
+    local root, base = setup()
+    for _, value in ipairs({ "2.5", '"x"' }) do
+        write_exec(
+            root .. "/.dev/helpers/remote.luau",
+            "return function() return " .. value .. " end\n"
+        )
+        local out, code = dev(root, base, { "--remote", "test" })
+        eq(code, 1)
+        eq(
+            out,
+            "The file "
+                .. root
+                .. "/.dev/helpers/remote.luau returned "
+                .. value:gsub('"', "")
+                .. ", not an exit code.\n"
+        )
+    end
+end)
+
+test("-- before the command or parent command still names the job", function()
     -- Name a plain command's job after a leading double dash
     local root, base = setup({
         ["widget/save.sh"] = table.concat({ "#!/usr/bin/env bash", "true", "" }, "\n"),
     })
     local _, code, log = dev(root, base, { "--remote", "--", "test", "a" })
-    testing.eq(code, 0)
-    testing.eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [a]\n")
+    eq(code, 0)
+    eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [a]\n")
 
     -- Name a parent command's job after a leading double dash
     _, code, log = dev(root, base, { "--remote", "--", "widget", "save" })
-    testing.eq(code, 0)
-    testing.ok(log:find("[--job] [widget-save] [--]", 1, true), log)
+    eq(code, 0)
+    ok(log:find("[--job] [widget-save] [--]", 1, true), log)
 
     -- Name a parent command's job when the dash sits between its words
     _, code, log = dev(root, base, { "--remote", "widget", "--", "save" })
-    testing.ok(log:find("[--job] [widget-save] [--]", 1, true), log)
+    ok(log:find("[--job] [widget-save] [--]", 1, true), log)
 end)
 
-testing.test("-- before a machine-local parent command is still refused", function()
+test("-- before a machine-local parent command is still refused", function()
     local root, base = setup()
     local out, code, log = dev(root, base, { "--remote", "--", "box", "ls" })
-    testing.eq(code, 2)
-    testing.eq(out, "dev box ls: runs on this machine only, so --remote does not apply\n")
-    testing.eq(log, "")
+    eq(code, 2)
+    eq(out, "dev box ls: runs on this machine only, so --remote does not apply\n")
+    eq(log, "")
 end)
 
-testing.test("-v prints the ci argv to stderr", function()
+test("-v prints the ci argv to stderr", function()
     local root, base = setup()
     local out, code = dev(root, base, { "-v", "--remote", "test", "--", "a" })
-    testing.eq(code, 0)
-    testing.ok(
-        out:find("+ ci -C " .. root .. " run --local --follow --job test -- a\n", 1, true),
-        out
-    )
+    eq(code, 0)
+    ok(out:find("+ ci -C " .. root .. " run --local --follow --job test -- a\n", 1, true), out)
 end)
 
-testing.test("arguments after -- reach the job untouched", function()
+test("arguments after -- reach the job untouched", function()
     local root, base = setup()
     local _, _, log = dev(root, base, { "--remote", "test", "--", "--anything" })
-    testing.ok(log:find("[--] [--anything]", 1, true), log)
+    ok(log:find("[--] [--anything]", 1, true), log)
 end)
 
-testing.test("the project's helpers/remote.luau sends soak to the soak pipeline", function()
+test("the project's helpers/remote.luau sends soak to the soak pipeline", function()
     -- Send a followed soak run to the soak pipeline
     local override = assert(fs.read(REPO .. "/.dev/helpers/remote.luau"))
     local root, base = setup({ ["helpers/remote.luau"] = override })
     local _, code, log = dev(root, base, { "--remote", "soak", "--", "--runs", "5" })
-    testing.eq(code, 0)
-    testing.eq(
+    eq(code, 0)
+    eq(
         log,
         "ci -C " .. root .. " [run] [soak] [--local] [--follow] [--job] [soak] [--] [--runs] [5]\n"
     )
 
     -- Send a detached soak run to the soak pipeline
     _, code, log = dev(root, base, { "--remote", "--detach", "soak" })
-    testing.eq(code, 0)
-    testing.eq(log, "ci -C " .. root .. " [run] [soak] [--local] [--detach] [--job] [soak] [--]\n")
+    eq(code, 0)
+    eq(log, "ci -C " .. root .. " [run] [soak] [--local] [--detach] [--job] [soak] [--]\n")
 end)
 
-testing.test(
+test(
     "the project's helpers/remote.luau sends every other command to the default pipeline",
     function()
         local override = assert(fs.read(REPO .. "/.dev/helpers/remote.luau"))
         local root, base = setup({ ["helpers/remote.luau"] = override })
         local _, code, log = dev(root, base, { "--remote", "test", "--", "x" })
-        testing.eq(code, 0)
-        testing.eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [x]\n")
+        eq(code, 0)
+        eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [x]\n")
     end
 )
 
-testing.test(
-    "the project's helpers/remote.luau keeps the default runner's job-not-found error",
-    function()
-        local override = assert(fs.read(REPO .. "/.dev/helpers/remote.luau"))
-        local root, base = setup({ ["helpers/remote.luau"] = override })
-        local out, code, log = dev(root, base, { "--remote", "lint" })
-        testing.eq(code, 1)
-        testing.ok(
-            out:find("No job named lint exists in the project's default pipeline", 1, true),
-            out
-        )
-        testing.eq(log, "")
-    end
-)
+test("the project's helpers/remote.luau keeps the default runner's job-not-found error", function()
+    local override = assert(fs.read(REPO .. "/.dev/helpers/remote.luau"))
+    local root, base = setup({ ["helpers/remote.luau"] = override })
+    local out, code, log = dev(root, base, { "--remote", "lint" })
+    eq(code, 1)
+    ok(out:find("No job named lint exists in the project's default pipeline", 1, true), out)
+    eq(log, "")
+end)
 
-testing.test("the project's helpers/remote.luau keeps -v and -vv for the ci echo", function()
+test("the project's helpers/remote.luau keeps -v and -vv for the ci echo", function()
     -- Install the project's runner in a fresh tree
     local override = assert(fs.read(REPO .. "/.dev/helpers/remote.luau"))
     local root, base = setup({ ["helpers/remote.luau"] = override })
@@ -697,75 +659,66 @@ testing.test("the project's helpers/remote.luau keeps -v and -vv for the ci echo
     -- Echo the ci command for each verbose flag
     for _, flag in ipairs({ "-v", "-vv" }) do
         local out = dev(root, base, { flag, "--remote", "soak" })
-        testing.ok(
+        ok(
             out:find("+ ci -C " .. root .. " run soak --local --follow --job soak --\n", 1, true),
             out
         )
         out = dev(root, base, { flag, "--remote", "test" })
-        testing.ok(
-            out:find("+ ci -C " .. root .. " run --local --follow --job test --\n", 1, true),
-            out
-        )
+        ok(out:find("+ ci -C " .. root .. " run --local --follow --job test --\n", 1, true), out)
     end
 
     -- Stay quiet without a verbose flag
     local out = dev(root, base, { "--remote", "test" })
-    testing.ok(not out:find("+ ci", 1, true), out)
+    ok(not out:find("+ ci", 1, true), out)
 end)
 
-testing.test(
-    "a parent command nested two deep is one job with a hyphen between each word",
-    function()
-        local root, base = setup({
-            ["n/m/x.sh"] = table.concat({ "#!/usr/bin/env bash", "true", "" }, "\n"),
-        })
-        local _, code, log = dev(root, base, { "--remote", "n", "m", "x" })
-        testing.eq(code, 0)
-        testing.ok(log:find("[--job] [n-m-x]", 1, true), log)
-    end
-)
+test("a parent command nested two deep is one job with a hyphen between each word", function()
+    local root, base = setup({
+        ["n/m/x.sh"] = table.concat({ "#!/usr/bin/env bash", "true", "" }, "\n"),
+    })
+    local _, code, log = dev(root, base, { "--remote", "n", "m", "x" })
+    eq(code, 0)
+    ok(log:find("[--job] [n-m-x]", 1, true), log)
+end)
 
-testing.test("DEV_REMOTE=0 runs here under the default and --remote still wins", function()
+test("DEV_REMOTE=0 runs here under the default and --remote still wins", function()
     -- Keep a plain run here when the variable is 0
     local root, base = setup()
     local _, _, log = dev(root, base, { "test" }, { DEV_REMOTE = "0" })
-    testing.eq(log, "")
+    eq(log, "")
 
     -- Send the run to ci when the flag asks for it
     _, _, log = dev(root, base, { "--remote", "test" }, { DEV_REMOTE = "0" })
-    testing.ok(log:find("[--job] [test]", 1, true), log)
+    ok(log:find("[--job] [test]", 1, true), log)
 end)
 
-testing.test(
-    "a runs_local header keeps a command with a same-named job here until --remote",
-    function()
-        -- Keep the command here while it carries the header
-        local root, base = setup({
-            ["test.sh"] = table.concat({
-                "#!/usr/bin/env bash",
-                "# Run the tests.",
-                "# runs_local",
-                "echo ran-local",
-                "",
-            }, "\n"),
-        })
-        local out, code, log = dev(root, base, { "test" })
-        testing.eq(out, "ran-local\n")
-        testing.eq(code, 0)
-        testing.eq(log, "")
+test("a runs_local header keeps a command with a same-named job here until --remote", function()
+    -- Keep the command here while it carries the header
+    local root, base = setup({
+        ["test.sh"] = table.concat({
+            "#!/usr/bin/env bash",
+            "# Run the tests.",
+            "# runs_local",
+            "echo ran-local",
+            "",
+        }, "\n"),
+    })
+    local out, code, log = dev(root, base, { "test" })
+    eq(out, "ran-local\n")
+    eq(code, 0)
+    eq(log, "")
 
-        -- Send the command to ci when the flag asks for it
-        _, _, log = dev(root, base, { "--remote", "test" })
-        testing.ok(log:find("[--job] [test]", 1, true), log)
+    -- Send the command to ci when the flag asks for it
+    _, _, log = dev(root, base, { "--remote", "test" })
+    ok(log:find("[--job] [test]", 1, true), log)
 
-        -- Describe the behaviour in the help without echoing the header
-        out = dev(root, base, { "help", "test" })
-        testing.ok(out:find("runs here under the remote default", 1, true), out)
-        testing.ok(not out:find("# runs_local", 1, true), out)
-    end
-)
+    -- Describe the behaviour in the help without echoing the header
+    out = dev(root, base, { "help", "test" })
+    ok(out:find("runs here under the remote default", 1, true), out)
+    ok(not out:find("# runs_local", 1, true), out)
+end)
 
-testing.test("a global script replacing a built-in with a job runs here", function()
+test("a global script replacing a built-in with a job runs here", function()
     -- Install a global script that shadows the built-in test
     local root, base = setup()
     write_exec(
@@ -781,20 +734,20 @@ testing.test("a global script replacing a built-in with a job runs here", functi
 
     -- Run the script here with nothing sent to ci
     local out, code, log = dev(root, base, { "test" }, env)
-    testing.eq(out, "ran-global\n")
-    testing.eq(code, 0)
-    testing.eq(log, "")
+    eq(out, "ran-global\n")
+    eq(code, 0)
+    eq(log, "")
 
     -- Refuse an agent without pointing it at the built-in on ci
     env.DEV_AGENT = "dev/implementer/x"
     out, code, log = dev(root, base, { "test" }, env)
-    testing.eq(code, 2)
-    testing.ok(out:find("is your global script and runs only here", 1, true), out)
-    testing.ok(not out:find("--remote", 1, true), out)
-    testing.eq(log, "")
+    eq(code, 2)
+    ok(out:find("is your global script and runs only here", 1, true), out)
+    ok(not out:find("--remote", 1, true), out)
+    eq(log, "")
 end)
 
-testing.test("a prefixed built-in with a job is refused for an agent without a hint", function()
+test("a prefixed built-in with a job is refused for an agent without a hint", function()
     -- Shadow the built-in test so its prefix is the way to reach it
     local root, base = setup()
     write_exec(
@@ -810,13 +763,13 @@ testing.test("a prefixed built-in with a job is refused for an agent without a h
 
     -- Say the prefixed command runs only here and send nothing to ci
     local out, code, log = dev(root, base, { "builtin:test" }, env)
-    testing.eq(code, 2)
-    testing.ok(out:find("`builtin:test` runs only here", 1, true), out)
-    testing.ok(not out:find("--remote", 1, true), out)
-    testing.eq(log, "")
+    eq(code, 2)
+    ok(out:find("`builtin:test` runs only here", 1, true), out)
+    ok(not out:find("--remote", 1, true), out)
+    eq(log, "")
 end)
 
-testing.test("a command script without runs_local keeps routing to its job", function()
+test("a command script without runs_local keeps routing to its job", function()
     local root, base = setup({
         ["test.sh"] = table.concat({
             "#!/usr/bin/env bash",
@@ -826,11 +779,11 @@ testing.test("a command script without runs_local keeps routing to its job", fun
         }, "\n"),
     })
     local out, _, log = dev(root, base, { "test" })
-    testing.eq(out, "")
-    testing.ok(log:find("[--job] [test]", 1, true), log)
+    eq(out, "")
+    ok(log:find("[--job] [test]", 1, true), log)
 end)
 
-testing.test(
+test(
     "runs_local also works in a luau spec and a parent command subcommand, and shows under -h",
     function()
         -- Keep a luau subcommand here while its spec sets the flag
@@ -842,24 +795,24 @@ testing.test(
             }, "\n"),
         })
         local out, code, log = dev(root, base, { "widget", "save" })
-        testing.eq(out, "ran-lua\n")
-        testing.eq(code, 0)
-        testing.eq(log, "")
+        eq(out, "ran-lua\n")
+        eq(code, 0)
+        eq(log, "")
 
         -- Describe the behaviour in the subcommand's help
         out = dev(root, base, { "widget", "save", "-h" })
-        testing.ok(out:find("runs here under the remote default", 1, true), out)
+        ok(out:find("runs here under the remote default", 1, true), out)
     end
 )
 
-testing.test("--remote ci run label is repo/remote when DEV_AGENT is unset", function()
+test("--remote ci run label is repo/remote when DEV_AGENT is unset", function()
     local root, base = setup()
     local _, code = dev(root, base, { "--remote", "test" })
-    testing.eq(code, 0)
-    testing.eq(fs.read(base .. "/log.agent"), "p/remote\n")
+    eq(code, 0)
+    eq(fs.read(base .. "/log.agent"), "p/remote\n")
 end)
 
-testing.test("--remote ci run label takes DEV_CI_COMMAND and DEV_CI_CARD", function()
+test("--remote ci run label takes DEV_CI_COMMAND and DEV_CI_CARD", function()
     -- Label a run with the command and the card
     local root, base = setup()
     local _, code = dev(
@@ -868,14 +821,14 @@ testing.test("--remote ci run label takes DEV_CI_COMMAND and DEV_CI_CARD", funct
         { "--remote", "test" },
         { DEV_CI_COMMAND = "land", DEV_CI_CARD = "d9f0e004" }
     )
-    testing.eq(code, 0)
-    testing.eq(fs.read(base .. "/log.agent"), "p/land/d9f0e004\n")
+    eq(code, 0)
+    eq(fs.read(base .. "/log.agent"), "p/land/d9f0e004\n")
 
     -- Label a run with the command alone when no card is set
     fs.remove(base .. "/log.agent")
     _, code = dev(root, base, { "--remote", "test" }, { DEV_CI_COMMAND = "release" })
-    testing.eq(code, 0)
-    testing.eq(fs.read(base .. "/log.agent"), "p/release\n")
+    eq(code, 0)
+    eq(fs.read(base .. "/log.agent"), "p/release\n")
 end)
 
 local function write_ci_config(base, body)
@@ -884,112 +837,112 @@ local function write_ci_config(base, body)
     assert(fs.write(base .. "/home/.config/dev/config.toml", text))
 end
 
-testing.test("--remote starts a Rust project's run on ci.rust_target", function()
+test("--remote starts a Rust project's run on ci.rust_target", function()
     local root, base = setup()
     assert(fs.write(root .. "/Cargo.toml", "[package]\n"))
     write_ci_config(base, table.concat({ 'target = "plain"', 'rust_target = "ci-rust"' }, "\n"))
     local _, code = dev(root, base, { "--remote", "test" })
-    testing.eq(code, 0)
-    testing.eq(fs.read(base .. "/log.target"), "ci-rust\n")
+    eq(code, 0)
+    eq(fs.read(base .. "/log.target"), "ci-rust\n")
 end)
 
-testing.test("--remote starts any other project's run on ci.target", function()
+test("--remote starts any other project's run on ci.target", function()
     local root, base = setup()
     write_ci_config(base, table.concat({ 'target = "plain"', 'rust_target = "ci-rust"' }, "\n"))
     local _, code = dev(root, base, { "--remote", "test" })
-    testing.eq(code, 0)
-    testing.eq(fs.read(base .. "/log.target"), "plain\n")
+    eq(code, 0)
+    eq(fs.read(base .. "/log.target"), "plain\n")
 end)
 
-testing.test("--remote leaves the ci default target when neither key is set", function()
+test("--remote leaves the ci default target when neither key is set", function()
     local root, base = setup()
     assert(fs.write(root .. "/Cargo.toml", "[package]\n"))
     local _, code = dev(root, base, { "--remote", "test" })
-    testing.eq(code, 0)
-    testing.eq(fs.read(base .. "/log.target"), "\n")
+    eq(code, 0)
+    eq(fs.read(base .. "/log.target"), "\n")
 end)
 
-testing.test("--remote keeps a CI_DEFAULT_TARGET the caller set", function()
+test("--remote keeps a CI_DEFAULT_TARGET the caller set", function()
     local root, base = setup()
     assert(fs.write(root .. "/Cargo.toml", "[package]\n"))
     write_ci_config(base, 'rust_target = "ci-rust"')
     local _, code = dev(root, base, { "--remote", "test" }, { CI_DEFAULT_TARGET = "mine" })
-    testing.eq(code, 0)
-    testing.eq(fs.read(base .. "/log.target"), "mine\n")
+    eq(code, 0)
+    eq(fs.read(base .. "/log.target"), "mine\n")
 end)
 
-testing.test("--remote passes --priority to ci run only when DEV_CI_PRIORITY is 1", function()
+test("--remote passes --priority to ci run only when DEV_CI_PRIORITY is 1", function()
     -- Leave the flag out when the variable is unset
     local root, base = setup()
     local _, code, log = dev(root, base, { "--remote", "test" })
-    testing.eq(code, 0)
-    testing.ok(not log:find("--priority", 1, true), log)
+    eq(code, 0)
+    ok(not log:find("--priority", 1, true), log)
 
     -- Pass the flag when the variable is 1
     _, code, log = dev(root, base, { "--remote", "test" }, { DEV_CI_PRIORITY = "1" })
-    testing.eq(code, 0)
-    testing.ok(log:find("[--job] [test] [--priority] [--]", 1, true), log)
+    eq(code, 0)
+    ok(log:find("[--job] [test] [--priority] [--]", 1, true), log)
 end)
 
-testing.test("a word holding a dot or an underscore is not a job", function()
+test("a word holding a dot or an underscore is not a job", function()
     local remote = require("@dev/remote")
     local root = setup()
-    testing.eq(remote.has_default_job(root, { "a.b" }), false)
-    testing.eq(remote.has_default_job(root, { "widget", "save_it" }), false)
+    eq(remote.has_default_job(root, { "a.b" }), false)
+    eq(remote.has_default_job(root, { "widget", "save_it" }), false)
 end)
 
-testing.test("run label is unset for a bare run in a terminal", function()
+test("run label is unset for a bare run in a terminal", function()
     local remote = require("@dev/remote")
     local root = setup()
     with_empty_home(function()
         local terminal = { tty = true }
-        testing.eq(remote.run_label(root, {}, terminal), nil)
-        testing.eq(remote.run_label(root, { DEV_AGENT = "", DEV_CI_COMMAND = "" }, terminal), nil)
-        testing.eq(remote.run_label(root, { DEV_CI_CARD = "d9f0e004" }, terminal), nil)
+        eq(remote.run_label(root, {}, terminal), nil)
+        eq(remote.run_label(root, { DEV_AGENT = "", DEV_CI_COMMAND = "" }, terminal), nil)
+        eq(remote.run_label(root, { DEV_CI_CARD = "d9f0e004" }, terminal), nil)
     end)
 end)
 
-testing.test("run label keeps check and release labels in a terminal", function()
+test("run label keeps check and release labels in a terminal", function()
     local remote = require("@dev/remote")
     local root = setup()
     with_empty_home(function()
         local check = { DEV_CI_COMMAND = remote.Command.CHECK, DEV_CI_CARD = "d9f0e004" }
         local terminal, piped = { tty = true }, { tty = false }
-        testing.eq(remote.run_label(root, check, terminal), "p/check/d9f0e004")
+        eq(remote.run_label(root, check, terminal), "p/check/d9f0e004")
         local release = "release"
-        testing.eq(remote.run_label(root, { DEV_CI_COMMAND = release }, terminal), "p/" .. release)
-        testing.eq(remote.run_label(root, {}, piped), "p/remote")
+        eq(remote.run_label(root, { DEV_CI_COMMAND = release }, terminal), "p/" .. release)
+        eq(remote.run_label(root, {}, piped), "p/remote")
         local agent = { DEV_AGENT = "dotfiles/implementer/x/1" }
-        testing.eq(remote.run_label(root, agent, piped), nil)
-        testing.eq(remote.run_label(root, agent, terminal), nil)
+        eq(remote.run_label(root, agent, piped), nil)
+        eq(remote.run_label(root, agent, terminal), nil)
     end)
 end)
 
-testing.test("run label names a check run even under an agent DEV_AGENT", function()
+test("run label names a check run even under an agent DEV_AGENT", function()
     local remote = require("@dev/remote")
     local root = setup()
     with_empty_home(function()
         local agent = "dotfiles/implementer/d9f0e004"
         local check =
             { DEV_AGENT = agent, DEV_CI_COMMAND = remote.Command.CHECK, DEV_CI_CARD = "d9f0e004" }
-        testing.eq(remote.run_label(root, check, { tty = false }), "p/check/d9f0e004")
-        testing.eq(remote.run_label(root, check, { tty = true }), "p/check/d9f0e004")
-        testing.eq(remote.run_label(root, { DEV_AGENT = agent }, { tty = false }), nil)
+        eq(remote.run_label(root, check, { tty = false }), "p/check/d9f0e004")
+        eq(remote.run_label(root, check, { tty = true }), "p/check/d9f0e004")
+        eq(remote.run_label(root, { DEV_AGENT = agent }, { tty = false }), nil)
     end)
 end)
 
-testing.test("--remote ci run label is unset when run from a real terminal", function()
+test("--remote ci run label is unset when run from a real terminal", function()
     local root, base = setup()
-    if dev_os.name() ~= "Linux" then
+    if os.name() ~= "Linux" then
         testing.skip("the terminal run needs util-linux script, so it runs on Linux only")
     end
     local argv = { support.DEV, "--remote", "test" }
-    local _, code = dev_os.capture(
-        { "script", "-qec", dev_os.command(argv), "/dev/null" },
+    local _, code = os.capture(
+        { "script", "-qec", os.command(argv), "/dev/null" },
         { cwd = root, stderr = "stdout", env = dev_env(base) }
     )
-    testing.eq(code, 0)
-    testing.eq(fs.read(base .. "/log.agent"), "\n")
+    eq(code, 0)
+    eq(fs.read(base .. "/log.agent"), "\n")
 end)
 
 local FETCH_COMMAND = table.concat({
@@ -1022,23 +975,20 @@ local FETCH_LOG = table.concat({
     "",
 }, "\n")
 
-testing.test(
-    "a fetch command run remote runs here with the pulled file for this platform",
-    function()
-        local root, base = fetch_setup()
-        local expected =
-            FETCH_LOG:format(root, "macos-vm-rust", "aarch64", root, root, root, "macos-vm-rust")
-        for _, args in ipairs({ { "show" }, { "--remote", "show" } }) do
-            local out, code, log = dev(root, base, args)
-            testing.eq(code, 0, out)
-            testing.ok(out:find("fetched=/", 1, true), out)
-            testing.ok(out:find("binary", 1, true), out)
-            testing.eq(log, expected)
-        end
+test("a fetch command run remote runs here with the pulled file for this platform", function()
+    local root, base = fetch_setup()
+    local expected =
+        FETCH_LOG:format(root, "macos-vm-rust", "aarch64", root, root, root, "macos-vm-rust")
+    for _, args in ipairs({ { "show" }, { "--remote", "show" } }) do
+        local out, code, log = dev(root, base, args)
+        eq(code, 0, out)
+        ok(out:find("fetched=/", 1, true), out)
+        ok(out:find("binary", 1, true), out)
+        eq(log, expected)
     end
-)
+end)
 
-testing.test("a fetch command picks the target for this host's OS and architecture", function()
+test("a fetch command picks the target for this host's OS and architecture", function()
     local root, base = fetch_setup()
     local out, code, log = dev(
         root,
@@ -1046,14 +996,11 @@ testing.test("a fetch command picks the target for this host's OS and architectu
         { "show" },
         { UNAME_STUB = "Linux x86_64", CI_STUB_TARGET = "linux-x86-rust" }
     )
-    testing.eq(code, 0, out)
-    testing.eq(
-        log,
-        FETCH_LOG:format(root, "linux-x86-rust", "x86_64", root, root, root, "linux-x86-rust")
-    )
+    eq(code, 0, out)
+    eq(log, FETCH_LOG:format(root, "linux-x86-rust", "x86_64", root, root, root, "linux-x86-rust"))
 end)
 
-testing.test("a fetch command under --local or default local runs here with no fetch", function()
+test("a fetch command under --local or default local runs here with no fetch", function()
     -- Run here under the local flag and the variable
     local root, base = fetch_setup()
     local runs = {
@@ -1062,49 +1009,49 @@ testing.test("a fetch command under --local or default local runs here with no f
     }
     for _, case in ipairs(runs) do
         local out, code, log = dev(root, base, case.args, case.env)
-        testing.eq(code, 0, out)
-        testing.eq(out, "fetched=none\n")
-        testing.eq(log, "")
+        eq(code, 0, out)
+        eq(out, "fetched=none\n")
+        eq(log, "")
     end
 
     -- Run here under the local default
     write_config(base, 'default = "local"')
     local out, code, log = dev(root, base, { "show" })
-    testing.eq(code, 0, out)
-    testing.eq(out, "fetched=none\n")
-    testing.eq(log, "")
+    eq(code, 0, out)
+    eq(out, "fetched=none\n")
+    eq(log, "")
 end)
 
-testing.test("a fetch command on a platform with no target names it and hints --local", function()
+test("a fetch command on a platform with no target names it and hints --local", function()
     local root, base = fetch_setup()
     local out, code, log = dev(root, base, { "show" }, { UNAME_STUB = "Windows x86_64" })
-    testing.eq(code, 1)
-    testing.ok(out:find("has no matrix entry for Windows x86_64", 1, true), out)
-    testing.ok(out:find("Pass `--local` to build it here.", 1, true), out)
-    testing.ok(not log:find("[--detach]", 1, true), log)
+    eq(code, 1)
+    ok(out:find("has no matrix entry for Windows x86_64", 1, true), out)
+    ok(out:find("Pass `--local` to build it here.", 1, true), out)
+    ok(not log:find("[--detach]", 1, true), log)
 end)
 
-testing.test("a fetch command whose ci listing fails shows ci's error and exits 1", function()
+test("a fetch command whose ci listing fails shows ci's error and exits 1", function()
     local root, base = fetch_setup()
     local out, code, log = dev(root, base, { "show" }, { CI_STUB_ALL = "fail" })
-    testing.eq(code, 1)
-    testing.eq(
+    eq(code, 1)
+    eq(
         out,
         "The command `ci run --list --all` failed. The error was: error: job nix has unknown key single_flight. Pass `--local` to build it here.\n"
     )
-    testing.ok(not log:find("[--detach]", 1, true), log)
+    ok(not log:find("[--detach]", 1, true), log)
 
     -- Leave out the error clause when ci printed nothing
     out, code = dev(root, base, { "show" }, { CI_STUB_ALL = "silent" })
-    testing.eq(code, 1)
-    testing.eq(out, "The command `ci run --list --all` failed. Pass `--local` to build it here.\n")
+    eq(code, 1)
+    eq(out, "The command `ci run --list --all` failed. Pass `--local` to build it here.\n")
 end)
 
-testing.test("a fetch command fails and names the run when the job does not pass", function()
+test("a fetch command fails and names the run when the job does not pass", function()
     local root, base = fetch_setup()
     local out, code = dev(root, base, { "show" }, { CI_STUB_STATUS = "failed" })
-    testing.eq(code, 1)
-    testing.ok(out:find("The ci run 123abc of job client did not pass.", 1, true), out)
+    eq(code, 1)
+    ok(out:find("The ci run 123abc of job client did not pass.", 1, true), out)
 end)
 
 local PATCH_COMMAND = table.concat({
@@ -1139,62 +1086,56 @@ local function patch_setup(patch)
     return root, base, { CI_STUB_PATCH = base .. "/patch" }
 end
 
-testing.test(
-    "a patch command run remote applies the pulled patch and never runs the script",
-    function()
-        local root, base, env = patch_setup(PATCH_TEXT)
-        local expected = PATCH_LOG:format(root, root, root, root)
-        for _, args in ipairs({ { "fmt" }, { "--remote", "fmt" } }) do
-            assert(fs.write(root .. "/a.txt", "old\n"))
-            local out, code, log = dev(root, base, args, env)
-            testing.eq(code, 0, out)
-            testing.ok(not out:find("ran-here", 1, true), out)
-            testing.eq(fs.read(root .. "/a.txt"), "new\n")
-            testing.eq(log, expected)
-        end
+test("a patch command run remote applies the pulled patch and never runs the script", function()
+    local root, base, env = patch_setup(PATCH_TEXT)
+    local expected = PATCH_LOG:format(root, root, root, root)
+    for _, args in ipairs({ { "fmt" }, { "--remote", "fmt" } }) do
+        assert(fs.write(root .. "/a.txt", "old\n"))
+        local out, code, log = dev(root, base, args, env)
+        eq(code, 0, out)
+        ok(not out:find("ran-here", 1, true), out)
+        eq(fs.read(root .. "/a.txt"), "new\n")
+        eq(log, expected)
     end
-)
+end)
 
 local PATCH_TARGET_CONFIG =
     table.concat({ 'target = "plain-box"', 'rust_target = "rust-box"' }, "\n")
 
-testing.test("a patch command whose ci listing fails shows ci's error and exits 1", function()
+test("a patch command whose ci listing fails shows ci's error and exits 1", function()
     local root, base, env = patch_setup(PATCH_TEXT)
     env.CI_STUB_ALL = "fail"
     local out, code, log = dev(root, base, { "fmt" }, env)
-    testing.eq(code, 1)
-    testing.ok(
-        out:find("The error was: error: job nix has unknown key single_flight.", 1, true),
-        out
-    )
-    testing.ok(not out:find("ran-here", 1, true), out)
-    testing.eq(log, "")
+    eq(code, 1)
+    ok(out:find("The error was: error: job nix has unknown key single_flight.", 1, true), out)
+    ok(not out:find("ran-here", 1, true), out)
+    eq(log, "")
 end)
 
-testing.test("a patch command in a Rust project runs on ci.rust_target", function()
+test("a patch command in a Rust project runs on ci.rust_target", function()
     local root, base, env = patch_setup(PATCH_TEXT)
     assert(fs.write(root .. "/Cargo.toml", "[package]\n"))
     write_ci_config(base, PATCH_TARGET_CONFIG)
     env.CI_STUB_UNPINNED = "1"
     env.CI_STUB_TARGET = "rust-box"
     local out, code, log = dev(root, base, { "--remote", "fmt" }, env)
-    testing.eq(code, 0, out)
-    testing.ok(log:find("[--job] [client:rust-box]", 1, true), log)
-    testing.eq(fs.read(base .. "/log.target"), "rust-box\n")
+    eq(code, 0, out)
+    ok(log:find("[--job] [client:rust-box]", 1, true), log)
+    eq(fs.read(base .. "/log.target"), "rust-box\n")
 end)
 
-testing.test("a patch command in any other project runs on ci.target", function()
+test("a patch command in any other project runs on ci.target", function()
     local root, base, env = patch_setup(PATCH_TEXT)
     write_ci_config(base, PATCH_TARGET_CONFIG)
     env.CI_STUB_UNPINNED = "1"
     env.CI_STUB_TARGET = "plain-box"
     local out, code, log = dev(root, base, { "--remote", "fmt" }, env)
-    testing.eq(code, 0, out)
-    testing.ok(log:find("[--job] [client:plain-box]", 1, true), log)
-    testing.eq(fs.read(base .. "/log.target"), "plain-box\n")
+    eq(code, 0, out)
+    ok(log:find("[--job] [client:plain-box]", 1, true), log)
+    eq(fs.read(base .. "/log.target"), "plain-box\n")
 end)
 
-testing.test("a patch command keeps a CI_DEFAULT_TARGET the caller set", function()
+test("a patch command keeps a CI_DEFAULT_TARGET the caller set", function()
     local root, base, env = patch_setup(PATCH_TEXT)
     assert(fs.write(root .. "/Cargo.toml", "[package]\n"))
     write_ci_config(base, PATCH_TARGET_CONFIG)
@@ -1202,57 +1143,54 @@ testing.test("a patch command keeps a CI_DEFAULT_TARGET the caller set", functio
     env.CI_STUB_TARGET = "mine"
     env.CI_DEFAULT_TARGET = "mine"
     local out, code, log = dev(root, base, { "--remote", "fmt" }, env)
-    testing.eq(code, 0, out)
-    testing.ok(log:find("[--job] [client:mine]", 1, true), log)
-    testing.eq(fs.read(base .. "/log.target"), "mine\n")
+    eq(code, 0, out)
+    ok(log:find("[--job] [client:mine]", 1, true), log)
+    eq(fs.read(base .. "/log.target"), "mine\n")
 end)
 
-testing.test("a patch command keeps the target its job pins", function()
+test("a patch command keeps the target its job pins", function()
     local root, base, env = patch_setup(PATCH_TEXT)
     assert(fs.write(root .. "/Cargo.toml", "[package]\n"))
     write_ci_config(base, PATCH_TARGET_CONFIG)
     local out, code, log = dev(root, base, { "--remote", "fmt" }, env)
-    testing.eq(code, 0, out)
-    testing.ok(log:find("[--job] [client:macos-vm-rust]", 1, true), log)
+    eq(code, 0, out)
+    ok(log:find("[--job] [client:macos-vm-rust]", 1, true), log)
 end)
 
-testing.test("a patch command leaves every file untouched on an empty patch", function()
+test("a patch command leaves every file untouched on an empty patch", function()
     local root, base, env = patch_setup("")
     local out, code = dev(root, base, { "fmt" }, env)
-    testing.eq(code, 0, out)
-    testing.ok(out:find("No file changed.", 1, true), out)
-    testing.eq(fs.read(root .. "/a.txt"), "old\n")
+    eq(code, 0, out)
+    ok(out:find("No file changed.", 1, true), out)
+    eq(fs.read(root .. "/a.txt"), "old\n")
 end)
 
-testing.test(
-    "a patch command that does not apply changes nothing and names the run and patch",
-    function()
-        -- Offer a patch whose second file no longer matches
-        local first = table.concat({
-            "--- a/b.txt",
-            "+++ b/b.txt",
-            "@@ -1 +1 @@",
-            "-old",
-            "+new",
-            "",
-        }, "\n")
-        local root, base, env = patch_setup(first .. PATCH_TEXT)
-        assert(fs.write(root .. "/b.txt", "old\n"))
-        assert(fs.write(root .. "/a.txt", "other\n"))
+test("a patch command that does not apply changes nothing and names the run and patch", function()
+    -- Offer a patch whose second file no longer matches
+    local first = table.concat({
+        "--- a/b.txt",
+        "+++ b/b.txt",
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        "",
+    }, "\n")
+    local root, base, env = patch_setup(first .. PATCH_TEXT)
+    assert(fs.write(root .. "/b.txt", "old\n"))
+    assert(fs.write(root .. "/a.txt", "other\n"))
 
-        -- Refuse the patch and name the run
-        local out, code = dev(root, base, { "fmt" }, env)
-        testing.eq(code, 1)
-        testing.ok(out:find("ci run 123abc does not apply", 1, true), out)
-        testing.ok(out:find("fmt.patch", 1, true), out)
+    -- Refuse the patch and name the run
+    local out, code = dev(root, base, { "fmt" }, env)
+    eq(code, 1)
+    ok(out:find("ci run 123abc does not apply", 1, true), out)
+    ok(out:find("fmt.patch", 1, true), out)
 
-        -- Leave both files as they were
-        testing.eq(fs.read(root .. "/a.txt"), "other\n")
-        testing.eq(fs.read(root .. "/b.txt"), "old\n")
-    end
-)
+    -- Leave both files as they were
+    eq(fs.read(root .. "/a.txt"), "other\n")
+    eq(fs.read(root .. "/b.txt"), "old\n")
+end)
 
-testing.test("a patch command on a ci job or in a box runs here with no ci call", function()
+test("a patch command on a ci job or in a box runs here with no ci call", function()
     -- Mark a box beside the project
     local root, base, env = patch_setup(PATCH_TEXT)
     assert(fs.write(base .. "/box", "name=x\n"))
@@ -1262,22 +1200,22 @@ testing.test("a patch command on a ci job or in a box runs here with no ci call"
     for _, extra in ipairs({ { CI = "true" }, marker }) do
         extra.CI_STUB_PATCH = env.CI_STUB_PATCH
         local out, code, log = dev(root, base, { "fmt" }, extra)
-        testing.eq(code, 0, out)
-        testing.eq(out, "ran-here\n")
-        testing.eq(log, "")
+        eq(code, 0, out)
+        eq(out, "ran-here\n")
+        eq(log, "")
     end
 end)
 
-testing.test("a patch command shows its help under --remote and applies nothing", function()
+test("a patch command shows its help under --remote and applies nothing", function()
     local root, base, env = patch_setup(PATCH_TEXT)
     local out, code, log = dev(root, base, { "--remote", "fmt", "-h" }, env)
-    testing.eq(code, 0, out)
-    testing.ok(out:find("Format the tree.", 1, true), out)
-    testing.eq(log, "")
-    testing.eq(fs.read(root .. "/a.txt"), "old\n")
+    eq(code, 0, out)
+    ok(out:find("Format the tree.", 1, true), out)
+    eq(log, "")
+    eq(fs.read(root .. "/a.txt"), "old\n")
 end)
 
-testing.test("a patch command under --local or default local runs here with no ci call", function()
+test("a patch command under --local or default local runs here with no ci call", function()
     -- Run here under the local flag and the variable
     local root, base, env = patch_setup(PATCH_TEXT)
     local runs = {
@@ -1286,21 +1224,21 @@ testing.test("a patch command under --local or default local runs here with no c
     }
     for _, case in ipairs(runs) do
         local out, code, log = dev(root, base, case.args, case.env)
-        testing.eq(code, 0, out)
-        testing.eq(out, "ran-here\n")
-        testing.eq(log, "")
+        eq(code, 0, out)
+        eq(out, "ran-here\n")
+        eq(log, "")
     end
 
     -- Run here under the local default
     write_config(base, 'default = "local"')
     local out, code, log = dev(root, base, { "fmt" }, env)
-    testing.eq(code, 0, out)
-    testing.eq(out, "ran-here\n")
-    testing.eq(log, "")
-    testing.eq(fs.read(root .. "/a.txt"), "old\n")
+    eq(code, 0, out)
+    eq(out, "ran-here\n")
+    eq(log, "")
+    eq(fs.read(root .. "/a.txt"), "old\n")
 end)
 
-testing.test("--remote ci run label keeps a caller's DEV_AGENT", function()
+test("--remote ci run label keeps a caller's DEV_AGENT", function()
     local root, base = setup()
     local _, code = dev(
         root,
@@ -1308,38 +1246,38 @@ testing.test("--remote ci run label keeps a caller's DEV_AGENT", function()
         { "--remote", "test" },
         { DEV_AGENT = "dotfiles/implementer/x/1", DEV_CI_COMMAND = "land" }
     )
-    testing.eq(code, 0)
-    testing.eq(fs.read(base .. "/log.agent"), "dotfiles/implementer/x/1\n")
+    eq(code, 0)
+    eq(fs.read(base .. "/log.agent"), "dotfiles/implementer/x/1\n")
 end)
 
-testing.test("--remote hands over the words after the command with or without a dash", function()
+test("--remote hands over the words after the command with or without a dash", function()
     -- Hand over words given without a dash
     local root, base = setup()
     local _, code, log = dev(root, base, { "--remote", "test", "a", "b" })
-    testing.eq(code, 0)
-    testing.ok(log:find("[--job] [test] [--] [a] [b]", 1, true), log)
+    eq(code, 0)
+    ok(log:find("[--job] [test] [--] [a] [b]", 1, true), log)
 
     -- Hand over words given after a dash
     _, code, log = dev(root, base, { "--remote", "test", "--", "a", "b" })
-    testing.eq(code, 0)
-    testing.ok(log:find("[--job] [test] [--] [a] [b]", 1, true), log)
+    eq(code, 0)
+    ok(log:find("[--job] [test] [--] [a] [b]", 1, true), log)
 
     -- Refuse words given on both sides of the dash
     local out
     out, code, log = dev(root, base, { "--remote", "test", "a", "--", "b" })
-    testing.eq(code, 2)
-    testing.ok(out:find("takes arguments on one side of --", 1, true), out)
-    testing.eq(log, "")
+    eq(code, 2)
+    ok(out:find("takes arguments on one side of --", 1, true), out)
+    eq(log, "")
 end)
 
-testing.test("a signal during the ci run names the signal and the run id", function()
+test("a signal during the ci run names the signal and the run id", function()
     -- Stop dev with each signal the harness may send while ci is watching
     local root, base = setup()
     for _, case in ipairs({ { "HUP", 129 }, { "INT", 130 }, { "TERM", 143 } }) do
         local signal, status = case[1], case[2]
         local out, code = dev(root, base, { "--remote", "test" }, { CI_STUB_KILL = signal })
-        testing.eq(code, status, signal)
-        testing.eq(
+        eq(code, status, signal)
+        eq(
             out,
             `Dev stopped on SIG{signal} before ci reported a result. `
                 .. "The ci run 9f2c10 may still be going. Watch it with `ci ps 9f2c10 -w`.\n"
@@ -1347,7 +1285,7 @@ testing.test("a signal during the ci run names the signal and the run id", funct
     end
 end)
 
-testing.test("a signal during the ci run names the newest run of several", function()
+test("a signal during the ci run names the newest run of several", function()
     -- List the newer run first and an older one after it
     local root, base = setup()
     local out, code = dev(
@@ -1356,11 +1294,11 @@ testing.test("a signal during the ci run names the newest run of several", funct
         { "--remote", "test" },
         { CI_STUB_KILL = "TERM", CI_STUB_PS = "many" }
     )
-    testing.eq(code, 143)
-    testing.ok(out:find("The ci run 9f2c10 may still be going.", 1, true), out)
+    eq(code, 143)
+    ok(out:find("The ci run 9f2c10 may still be going.", 1, true), out)
 end)
 
-testing.test("a signal during the ci run says so when no listed run is from this start", function()
+test("a signal during the ci run says so when no listed run is from this start", function()
     -- Stop dev with no run by the caller, an old run by the caller, or an unusable listing
     local root, base = setup()
     for _, mode in ipairs({ "none", "stale", "fail", "junk" }) do
@@ -1370,8 +1308,8 @@ testing.test("a signal during the ci run says so when no listed run is from this
             { "--remote", "test" },
             { CI_STUB_KILL = "TERM", CI_STUB_PS = mode }
         )
-        testing.eq(code, 143, mode)
-        testing.eq(
+        eq(code, 143, mode)
+        eq(
             out,
             "Dev stopped on SIGTERM before ci reported a result. "
                 .. "No ci run by p/remote is listed from this start, so there is no run id.\n",
@@ -1380,7 +1318,7 @@ testing.test("a signal during the ci run says so when no listed run is from this
     end
 end)
 
-testing.test("a signal during the ci run names the run of the caller's DEV_AGENT", function()
+test("a signal during the ci run names the run of the caller's DEV_AGENT", function()
     -- Look the run up under DEV_AGENT, which ci records as the creator
     local root, base = setup()
     local agent = "dev/implementer/e97e5e37"
@@ -1390,24 +1328,21 @@ testing.test("a signal during the ci run names the run of the caller's DEV_AGENT
         { "--remote", "test" },
         { CI_STUB_KILL = "TERM", DEV_AGENT = agent, CI_STUB_BY = agent }
     )
-    testing.eq(code, 143)
-    testing.ok(out:find("The ci run 9f2c10 may still be going.", 1, true), out)
+    eq(code, 143)
+    ok(out:find("The ci run 9f2c10 may still be going.", 1, true), out)
 end)
 
-testing.test(
-    "a signal during a custom remote helper exits quietly with the signal's status",
-    function()
-        -- Stop dev from inside a helper that runs its own command
-        local helper = table.concat({
-            'local dev_os = require("@dev/os")',
-            "return function()",
-            '    return dev_os.run({ "sh", "-c", "kill -TERM $PPID; exec sleep 30" })',
-            "end",
-            "",
-        }, "\n")
-        local root, base = setup({ ["helpers/remote.luau"] = helper })
-        local out, code = dev(root, base, { "--remote", "test" })
-        testing.eq(code, 143)
-        testing.eq(out, "")
-    end
-)
+test("a signal during a custom remote helper exits quietly with the signal's status", function()
+    -- Stop dev from inside a helper that runs its own command
+    local helper = table.concat({
+        'local os = require("@dev/os")',
+        "return function()",
+        '    return os.run({ "sh", "-c", "kill -TERM $PPID; exec sleep 30" })',
+        "end",
+        "",
+    }, "\n")
+    local root, base = setup({ ["helpers/remote.luau"] = helper })
+    local out, code = dev(root, base, { "--remote", "test" })
+    eq(code, 143)
+    eq(out, "")
+end)

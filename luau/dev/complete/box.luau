@@ -1,5 +1,5 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 
 local CI_SECONDS = 3
 
@@ -20,11 +20,11 @@ end
 ---@return { complete.Item } items a value and its label
 function M.candidates(ctx)
     local items = {}
-    if not dev_os.which("ci") then
+    if not os.which("ci") then
         return items
     end
     for _, kind in ipairs(kinds_of(ctx)) do
-        local out, code = dev_os.capture_timed({ "ci", "__complete", kind }, CI_SECONDS)
+        local out, code = os.capture_timed({ "ci", "__complete", kind }, CI_SECONDS)
         if code == 0 then
             for line in out:gmatch("[^\n]+") do
                 local value, desc = line:match("^([^\t]*)\t?(.*)$")

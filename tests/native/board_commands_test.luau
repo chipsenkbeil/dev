@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local runtime = require("@dev/runtime")
 
 local failures = 0
@@ -38,7 +38,7 @@ check("every board command file loads and returns a valid spec", function()
         local chunk, why = runtime.load(
             runtime.asset(path),
             "@" .. path,
-            setmetatable({ dev_command = dev_command }, { __index = _G })
+            setmetatable({ command = command }, { __index = _G })
         )
         if not chunk then
             error(path .. ": " .. tostring(why))
@@ -58,4 +58,4 @@ check("every board parent has a description", function()
     end
 end)
 
-dev_os.exit(failures == 0)
+os.exit(failures == 0)

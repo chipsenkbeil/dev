@@ -1,14 +1,14 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local remote = require("@dev/remote")
 local runtime = require("@dev/runtime")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local DEFAULT_RUNS = 50
 local BURNERS_PER_CORE = 2
 local CASE_TIMEOUT_SECS = 300
-local stdout = dev_os.stdout
+local stdout = os.stdout
 
 local WRAPPER = [=[
 cores=$(nproc)
@@ -60,11 +60,11 @@ local function run_case(case, number, runs, root)
         "soak",
         table.unpack(case.argv),
     }
-    local output, code = dev_os.capture_timed(argv, CASE_TIMEOUT_SECS, { cwd = root, merge = true })
+    local output, code = os.capture_timed(argv, CASE_TIMEOUT_SECS, { cwd = root, merge = true })
     local load_line = output:match("load: [^\n]*\n?$") or "load: not recorded"
     local ran = count_ran(output)
     local passed = code == 0 and ran > 0
-    dev_command.say(
+    command.say(
         string.format(
             "%s %s %d/%d (%d cases) %s",
             passed and "PASS" or "FAIL",
@@ -76,13 +76,13 @@ local function run_case(case, number, runs, root)
         )
     )
     if not passed then
-        dev_command.say(output)
+        command.say(output)
     end
     stdout:flush()
     return passed
 end
 
-return dev_command({
+return command({
     summary = "Run the signal tests in a loop beside CPU burners, on a ci host only",
     group = "Check your work",
     flags = {
@@ -91,12 +91,12 @@ return dev_command({
     run = function(opts, _, ctx)
         local runs = opts.runs
         if runs < 1 or runs % 1 ~= 0 then
-            dev_command.usage_error(ctx, "The --runs flag takes a whole number of 1 or more.")
+            command.usage_error(ctx, "The --runs flag takes a whole number of 1 or more.")
         end
         if not remote.is_remote_host() then
-            dev_command.die("Soak loads its host. Run it on ci with `dev --remote soak`.")
+            command.die("Soak loads its host. Run it on ci with `dev --remote soak`.")
         end
-        dev_command.need("bats", "pacman -S bats")
+        command.need("bats", "pacman -S bats")
 
         local failed = 0
         for _, case in ipairs(CASES) do
@@ -107,9 +107,9 @@ return dev_command({
                 end
             end
             failed = failed + (runs - passed)
-            dev_command.say(string.format("%s: %d of %d runs passed.", case.name, passed, runs))
+            command.say(string.format("%s: %d of %d runs passed.", case.name, passed, runs))
         end
-        dev_command.say(string.format("\n%d runs failed.", failed))
+        command.say(string.format("\n%d runs failed.", failed))
         return failed == 0 and 0 or 1
     end,
 })

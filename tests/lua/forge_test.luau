@@ -1,22 +1,23 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq = testing.test, testing.eq
+local os = require("@dev/os")
 local forge = require("@dev/forge")
 local fs = require("@dev/fs")
 local support = require("./support")
 local vcs = require("@dev/vcs")
 
-local has_jj = dev_os.which("jj") ~= nil
+local has_jj = os.which("jj") ~= nil
 
-dev_os.defaults.env =
+os.defaults.env =
     { GIT_CONFIG_GLOBAL = "/dev/null", GIT_CONFIG_NOSYSTEM = "1", JJ_CONFIG = "/dev/null" }
 
 local function ok(argv, opts)
     opts = opts or {}
     opts.stdout = "null"
     opts.stderr = "null"
-    assert(dev_os.run(argv, opts) == 0, table.concat(argv, " "))
+    assert(os.run(argv, opts) == 0, table.concat(argv, " "))
 end
 
 local function git(root, ...)
@@ -101,7 +102,7 @@ local CASES = {
 }
 
 for _, case in ipairs(CASES) do
-    testing.test("git: " .. case.name, function()
+    test("git: " .. case.name, function()
         -- Make a repo with the remotes and config of the case
         local root = repo(case.remotes, case.config)
 
@@ -110,10 +111,10 @@ for _, case in ipairs(CASES) do
 
         -- Name the forge and why, or the error
         if case.err then
-            testing.eq(got, nil)
-            testing.eq(err, case.err)
+            eq(got, nil)
+            eq(err, case.err)
         else
-            testing.eq({ got.kind, got.remote, got.why }, case.want)
+            eq({ got.kind, got.remote, got.why }, case.want)
         end
 
         -- Remove the repo
@@ -121,14 +122,14 @@ for _, case in ipairs(CASES) do
     end)
 end
 
-testing.test("a directory with neither .jj nor .git has no forge", function()
+test("a directory with neither .jj nor .git has no forge", function()
     -- Make a directory with no repo
     local root = assert(fs.realpath(support.tempdir()))
 
     -- Resolve its forge and find none
     local got, err = forge.resolve(root)
-    testing.eq(got, nil)
-    testing.eq(err, vcs.Reason.NO_CHECKOUT)
+    eq(got, nil)
+    eq(err, vcs.Reason.NO_CHECKOUT)
 
     -- Remove the directory
     fs.remove(root, { recursive = true })
@@ -146,36 +147,36 @@ if has_jj then
         end
 
         -- Set each config key in the git store
-        local store = dev_os.capture({ "jj", "--no-pager", "-R", root, "git", "root" })
+        local store = os.capture({ "jj", "--no-pager", "-R", root, "git", "root" })
         for _, pair in ipairs(config or {}) do
             ok({ "git", "--git-dir=" .. store:gsub("\n$", ""), "config", pair[1], pair[2] })
         end
         return root
     end
 
-    testing.test("jj: a gerrit remote means gerrit", function()
+    test("jj: a gerrit remote means gerrit", function()
         -- Make a jj repo with a github origin and a gerrit remote
         local root = jj_repo({ { "origin", GITHUB }, { "gerrit", "ssh://c@g:29418/r" } })
 
         -- Resolve its forge as gerrit
         local got = forge.resolve(root)
-        testing.eq({ got.kind, got.remote }, { "gerrit", "gerrit" })
+        eq({ got.kind, got.remote }, { "gerrit", "gerrit" })
 
         -- Detect the jj backend and list both remotes
-        testing.eq(vcs.backend(root), "jj")
-        testing.eq(vcs.remotes(root, "jj"), { "gerrit", "origin" })
+        eq(vcs.backend(root), "jj")
+        eq(vcs.remotes(root, "jj"), { "gerrit", "origin" })
 
         -- Remove the repo
         fs.remove(root, { recursive = true })
     end)
 
-    testing.test("jj: forge.kind is read from the git store under .jj", function()
+    test("jj: forge.kind is read from the git store under .jj", function()
         -- Make a jj repo whose git store says forge.kind is github
         local root = jj_repo({ { "origin", LOCAL } }, { { "forge.kind", "github" } })
 
         -- Resolve its forge from that key
         local got = forge.resolve(root)
-        testing.eq(
+        eq(
             { got.kind, got.remote, got.why },
             { "github", "origin", "git config forge.kind=github" }
         )
@@ -185,13 +186,13 @@ if has_jj then
     end)
 end
 
-testing.test("trunk prefers master over main and is nil without either", function()
-    testing.eq(vcs.trunk({ "main", "master" }), "master")
-    testing.eq(vcs.trunk({ "dev", "main" }), "main")
-    testing.eq(vcs.trunk({ "dev" }), nil)
+test("trunk prefers master over main and is nil without either", function()
+    eq(vcs.trunk({ "main", "master" }), "master")
+    eq(vcs.trunk({ "dev", "main" }), "main")
+    eq(vcs.trunk({ "dev" }), nil)
 end)
 
-testing.test("git branches and remotes list what git has", function()
+test("git branches and remotes list what git has", function()
     -- Make a repo with one commit on main
     local root = repo({})
     git(
@@ -209,11 +210,11 @@ testing.test("git branches and remotes list what git has", function()
     git(root, "branch", "-M", "main")
 
     -- List the branch
-    testing.eq(vcs.branches(root, "git"), { "main" })
+    eq(vcs.branches(root, "git"), { "main" })
 
     -- Add a remote and list it
     git(root, "remote", "add", "origin", LOCAL)
-    testing.eq(vcs.remotes(root, "git"), { "origin" })
+    eq(vcs.remotes(root, "git"), { "origin" })
 
     -- Remove the repo
     fs.remove(root, { recursive = true })
@@ -242,7 +243,7 @@ local function abandon_fixture(row)
     local bin = root .. "/bin"
     assert(fs.mkdir(bin, { parents = true }))
     assert(fs.write(bin .. "/ssh", SSH_STUB))
-    assert(dev_os.run({ "chmod", "755", bin .. "/ssh" }) == 0, "chmod failed")
+    assert(os.run({ "chmod", "755", bin .. "/ssh" }) == 0, "chmod failed")
 
     -- Have the stub answer the query with the row
     assert(fs.write(root .. "/query", row))
@@ -254,11 +255,11 @@ local function calls(root)
     return fs.read(root .. "/log") or ""
 end
 
-testing.test("abandon.sends.the.query.then.the.review.abandon", function()
+test("abandon.sends.the.query.then.the.review.abandon", function()
     -- Abandon a change by its id
     local root, env = abandon_fixture(OPEN_ROW)
     local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Query it, then abandon its patch set
     local want = table.concat({
@@ -267,17 +268,17 @@ testing.test("abandon.sends.the.query.then.the.review.abandon", function()
         "-o BatchMode=yes -p 29418 c@g.example gerrit review --abandon abc123",
         "",
     }, "\n")
-    testing.eq(calls(root), want)
+    eq(calls(root), want)
 
     -- Remove the repo
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("abandon.queries.a.change.by.its.number", function()
+test("abandon.queries.a.change.by.its.number", function()
     -- Abandon a change by its number
     local root, env = abandon_fixture(OPEN_ROW)
     local out, code = support.dev(root, { "abandon", "101" }, { env = env })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Query it by number, then abandon its patch set
     local want = table.concat({
@@ -286,13 +287,13 @@ testing.test("abandon.queries.a.change.by.its.number", function()
         "-o BatchMode=yes -p 29418 c@g.example gerrit review --abandon abc123",
         "",
     }, "\n")
-    testing.eq(calls(root), want)
+    eq(calls(root), want)
 
     -- Remove the repo
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("abandon.sends.the.reason.as.the.message", function()
+test("abandon.sends.the.reason.as.the.message", function()
     -- Abandon a change with a reason that holds a quote
     local root, env = abandon_fixture(OPEN_ROW)
     local out, code = support.dev(
@@ -300,17 +301,17 @@ testing.test("abandon.sends.the.reason.as.the.message", function()
         { "abandon", "I1", "--reason", "it's stale" },
         { env = env }
     )
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Send the reason shell-quoted as the message
     local want = [[gerrit review --abandon --message 'it'\''s stale' abc123]]
-    testing.eq(calls(root):find(want, 1, true) ~= nil, true, calls(root))
+    eq(calls(root):find(want, 1, true) ~= nil, true, calls(root))
 
     -- Remove the repo
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("abandon.refuses.a.change.that.is.not.open", function()
+test("abandon.refuses.a.change.that.is.not.open", function()
     -- Offer a merged change and an unknown one
     local merged = OPEN_ROW:gsub("NEW", "MERGED")
     local cases = {
@@ -322,28 +323,28 @@ testing.test("abandon.refuses.a.change.that.is.not.open", function()
     for _, case in ipairs(cases) do
         local root, env = abandon_fixture(case.row)
         local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
-        testing.eq(code, 1, out)
-        testing.eq(out:find(case.want, 1, true) ~= nil, true, out)
-        testing.eq(calls(root):find("review", 1, true), nil, calls(root))
+        eq(code, 1, out)
+        eq(out:find(case.want, 1, true) ~= nil, true, out)
+        eq(calls(root):find("review", 1, true), nil, calls(root))
         fs.remove(root, { recursive = true })
     end
 end)
 
-testing.test("abandon.picks.the.open.row.among.several.branches", function()
+test("abandon.picks.the.open.row.among.several.branches", function()
     -- Offer a merged row before the open one
     local merged = '{"id":"I1","status":"MERGED","currentPatchSet":{"revision":"old000"}}\n'
     local root, env = abandon_fixture(merged .. OPEN_ROW)
     local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Abandon the patch set of the open row
-    testing.eq(calls(root):find("--abandon abc123", 1, true) ~= nil, true, calls(root))
+    eq(calls(root):find("--abandon abc123", 1, true) ~= nil, true, calls(root))
 
     -- Remove the repo
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("abandon.refuses.a.forge.that.is.not.gerrit", function()
+test("abandon.refuses.a.forge.that.is.not.gerrit", function()
     -- Make the repo a plain forge
     local root, env = abandon_fixture(OPEN_ROW)
     git(root, "config", "forge.kind", "plain")
@@ -353,9 +354,9 @@ testing.test("abandon.refuses.a.forge.that.is.not.gerrit", function()
     local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
 
     -- Refuse and call nothing
-    testing.eq(code, 1, out)
-    testing.eq(out:find("only a gerrit change can be abandoned", 1, true) ~= nil, true, out)
-    testing.eq(calls(root), "")
+    eq(code, 1, out)
+    eq(out:find("only a gerrit change can be abandoned", 1, true) ~= nil, true, out)
+    eq(calls(root), "")
 
     -- Remove the repo
     fs.remove(root, { recursive = true })

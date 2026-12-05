@@ -1,8 +1,8 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local upgrade = require("@dev/cmd/upgrade")
 
-return dev_command({
+return command({
     summary = "Replace this dev with the latest release",
     group = "Set up a machine or project",
     remote = false,

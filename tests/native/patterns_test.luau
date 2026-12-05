@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 
 local failures = 0
 
@@ -40,5 +40,5 @@ check("a NUL escape in a class does not stop the match at the first NUL", functi
 end)
 
 if failures > 0 then
-    dev_os.exit(1)
+    os.exit(1)
 end

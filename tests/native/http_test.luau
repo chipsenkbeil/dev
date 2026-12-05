@@ -2,7 +2,7 @@
 -- Strict typing is adopted folder by folder.
 local fs = require("@dev/fs")
 local http = require("@dev/http")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 
 local failed = false
 local function check(name, fn)
@@ -56,5 +56,5 @@ check("module exposes request and download", function()
 end)
 
 if failed then
-    dev_os.exit(1)
+    os.exit(1)
 end

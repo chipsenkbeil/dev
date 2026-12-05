@@ -1,10 +1,10 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder
 local checks = require("@lib/devrepo/checks")
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 
-return function(ctx: dev_command.Ctx): number?
+return function(ctx: command.Ctx): number?
     local files = {}
     for _, file in ipairs(checks.lua_files(ctx.root)) do
         if not file:find("^%.dev/") and not file:find("^%.ci/") then
@@ -14,7 +14,7 @@ return function(ctx: dev_command.Ctx): number?
     if #files == 0 then
         return 0
     end
-    dev_command.need("stylua", "brew install stylua")
+    command.need("stylua", "brew install stylua")
     local prefix = { "stylua", "--config-path", "stylua.toml" }
-    return dev_os.run(checks.with_files(prefix, files), { cwd = ctx.root })
+    return os.run(checks.with_files(prefix, files), { cwd = ctx.root })
 end

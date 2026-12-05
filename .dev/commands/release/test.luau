@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 
 local SUITE = "tests/native/runtime_test.luau"
 
@@ -13,28 +13,28 @@ local function execute(opts, args, ctx)
     end
 
     -- Confirm the binary is the release the tag names
-    local out, code = dev_os.capture({ binary, "--version" }, { cwd = ctx.root })
+    local out, code = os.capture({ binary, "--version" }, { cwd = ctx.root })
     if code ~= 0 then
-        dev_command.die("The binary " .. args.binary .. " did not run --version.")
+        command.die("The binary " .. args.binary .. " did not run --version.")
     end
     local printed = out:gsub("%s+$", "")
     if opts.tag and printed ~= "dev " .. opts.tag then
-        dev_command.die(
+        command.die(
             "The binary prints " .. printed .. " from --version, not dev " .. opts.tag .. "."
         )
     end
-    dev_command.say(printed)
+    command.say(printed)
 
     -- Run the native suite on the shipped binary itself
     local argv = { binary, "-l", SUITE }
-    dev_command.show(ctx, argv)
-    if dev_os.run(argv, { cwd = ctx.root }) ~= 0 then
-        dev_command.die("The native suite failed on " .. args.binary .. ".")
+    command.show(ctx, argv)
+    if os.run(argv, { cwd = ctx.root }) ~= 0 then
+        command.die("The native suite failed on " .. args.binary .. ".")
     end
     return 0
 end
 
-return dev_command({
+return command({
     summary = "Run the native suite and --version on a release binary",
     group = "Release",
     remote = false,

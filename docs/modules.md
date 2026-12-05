@@ -252,7 +252,7 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
 ### Commands and dispatch
 
 - `@dev/cli`: dispatch.
-- `@dev/command`: the command spec contract (`dev_command({...})`, the helpers
+- `@dev/command`: the command spec contract (`command({...})`, the helpers
   `usage_error`, `no_args`, `say`, `relay`, `note`, `die`, `show`, `need`).
 - `@dev/cmd/types`: the project type's built-ins and the command lines
   `dev help <command>` prints for them.

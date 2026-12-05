@@ -1,8 +1,8 @@
 --!strict
 local box = require("@dev/cmd/box")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Reinstall a running box's tools",
     group = "Boxes",
     remote = false,

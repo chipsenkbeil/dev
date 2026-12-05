@@ -1,8 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local claims = require("@dev/board/claims")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local guards = require("@dev/board/guards")
 local limits = require("@dev/board/limits")
 
@@ -29,14 +29,14 @@ local function full(message)
 end
 
 ---Refuse a card that carries `needs:human`, which waits on the owner.
----@param card board.Card the card
+---@param card core.Card the card
 ---@return dev.cmd.board.Result? err the failure, nil when the card is free to change
 local function owner_holds(card)
-    if index_of(card.labels, board.NEEDS_HUMAN) then
+    if index_of(card.labels, core.NEEDS_HUMAN) then
         return failure(
-            card.id:sub(1, board.MIN_PREFIX)
+            card.id:sub(1, core.MIN_PREFIX)
                 .. " is labelled "
-                .. board.NEEDS_HUMAN
+                .. core.NEEDS_HUMAN
                 .. ", so it waits on the owner and only the owner moves or edits it"
         )
     end
@@ -51,7 +51,7 @@ local function shape_refusal(name)
     if not name then
         return usage(UNNAMED_REFUSAL)
     end
-    if not board.agent_shape(name) then
+    if not core.agent_shape(name) then
         return usage("An agent name is <repo>/<role>[/<card>], got " .. name .. ".")
     end
 end
@@ -63,12 +63,12 @@ end
 local function limit(flag)
     local word = flag
     if word == nil then
-        word = dev_os.getenv("DEV_MAX_SIZE")
+        word = os.getenv("DEV_MAX_SIZE")
         if word == nil or word == "" then
             return nil
         end
     end
-    local size = board.SIZE_LIMITS[word]
+    local size = core.SIZE_LIMITS[word]
     if not size then
         return nil,
             usage(
@@ -84,15 +84,15 @@ end
 
 ---Refuse a card bigger than the runner's size limit.
 ---
----@param card board.Card the card
+---@param card core.Card the card
 ---@param max integer? the most Pomodori the runner takes
 ---@return dev.cmd.board.Result? err the refusal, nil when the card fits
 local function refusal(card, max)
-    if board.fits(card, max) then
+    if core.fits(card, max) then
         return nil
     end
     return failure(
-        card.id:sub(1, board.MIN_PREFIX)
+        card.id:sub(1, core.MIN_PREFIX)
             .. " is "
             .. card.size
             .. ", above this runner's limit of "
@@ -108,16 +108,16 @@ local function claimant(name)
     if name then
         return name
     end
-    local host = dev_os.capture({ "hostname", "-s" }, { stderr = "null" }):gsub("%s+$", "")
-    local session = dev_os.getenv("CLAUDE_SESSION_ID")
+    local host = os.capture({ "hostname", "-s" }, { stderr = "null" }):gsub("%s+$", "")
+    local session = os.getenv("CLAUDE_SESSION_ID")
     if not session or session == "" then
-        local tty = dev_os.capture({ "sh", "-c", "ps -o tty= -p $PPID" }, { stderr = "null" })
+        local tty = os.capture({ "sh", "-c", "ps -o tty= -p $PPID" }, { stderr = "null" })
         tty = tty:gsub("%s+", "")
         if tty ~= "" and not tty:find("?", 1, true) then
-            local user = dev_os.capture({ "id", "-un" }):gsub("%s+$", "")
+            local user = os.capture({ "id", "-un" }):gsub("%s+$", "")
             session = user .. "-" .. tty
         else
-            session = dev_os.capture({ "sh", "-c", "echo $PPID" }):gsub("%s+$", "")
+            session = os.capture({ "sh", "-c", "echo $PPID" }):gsub("%s+$", "")
         end
     end
     return ("dev@" .. host .. ":" .. session:gsub("[^%w._-]", "_")):sub(1, CLAIMANT_CHARS)
@@ -125,8 +125,8 @@ end
 
 ---Refuse `card` when a Pomb limit on `target` forbids the move.
 ---
----@param backend board.Backend the board
----@param card board.Card the card the caller is about to move
+---@param backend core.Backend the board
+---@param card core.Card the card the caller is about to move
 ---@param target string the column it moves to
 ---@return dev.cmd.board.Result? err the refusal naming the cards at the limit, nil when the move fits
 local function limited(backend, card, target)
@@ -136,7 +136,7 @@ end
 
 ---Stop the keepalive of a claim, release the claim at its fence and fail with `message`.
 ---
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param id string the card id
 ---@param fence integer the fence of the claim
 ---@param message string why the claim was abandoned
@@ -148,8 +148,8 @@ local function abandon_claim(backend, id, fence, message)
 end
 
 ---Claim a card and start the keepalive that renews the claim.
----@param backend board.Backend the board
----@param card board.Card the card to claim
+---@param backend core.Backend the board
+---@param card core.Card the card to claim
 ---@param name string? the agent name, nil when none is set, which is refused
 ---@return dev.cmd.board.Result result the output, or a message and the exit code
 ---@return integer? fence the fence of the claim, nil when it failed
@@ -173,7 +173,7 @@ local function claim_card(backend, card, name)
     local ok
     if past and fresh then
         ok, why =
-            backend:note(card.id, board.claim_record(who), fence, { kind = board.NoteKind.STATUS })
+            backend:note(card.id, core.claim_record(who), fence, { kind = core.NoteKind.STATUS })
         past = ok and past
     end
     local warning = ""
@@ -183,7 +183,7 @@ local function claim_card(backend, card, name)
                 backend,
                 card.id,
                 fence,
-                "The claim on " .. card.id:sub(1, board.MIN_PREFIX) .. " was dropped. " .. why
+                "The claim on " .. card.id:sub(1, core.MIN_PREFIX) .. " was dropped. " .. why
             )
         end
         warning = "\nThe claim is kept. Its comments could not be read. " .. why
@@ -193,7 +193,7 @@ local function claim_card(backend, card, name)
     local reason, detail
     ok, message, reason, detail = claims.write(state)
     if not ok then
-        return abandon_claim(backend, card.id, fence, board.file_refusal(reason, message, detail))
+        return abandon_claim(backend, card.id, fence, core.file_refusal(reason, message, detail))
     end
     local pid
     pid, message = backend:keepalive(card.id, fence, ticks, claims.path(card.id), who)
@@ -203,13 +203,13 @@ local function claim_card(backend, card, name)
     state.pid = pid
     ok, message, reason, detail = claims.write(state)
     if not ok then
-        return abandon_claim(backend, card.id, fence, board.file_refusal(reason, message, detail))
+        return abandon_claim(backend, card.id, fence, core.file_refusal(reason, message, detail))
     end
     if pid == 0 then
         return {
             output = string.format(
                 "took %s, fence %d, held for %dm%s",
-                card.id:sub(1, board.MIN_PREFIX),
+                card.id:sub(1, core.MIN_PREFIX),
                 fence,
                 minutes,
                 warning
@@ -220,7 +220,7 @@ local function claim_card(backend, card, name)
     return {
         output = string.format(
             "took %s, fence %d, renewing every %dm for up to %dm%s",
-            card.id:sub(1, board.MIN_PREFIX),
+            card.id:sub(1, core.MIN_PREFIX),
             fence,
             claims.TICK_MINUTES,
             minutes,
@@ -234,8 +234,8 @@ end
 ---
 ---A caller that holds no claim state for the card, or whose name is not the card's claimant,
 ---renews nothing.
----@param backend board.Backend the board
----@param card board.Card the card whose claim to renew
+---@param backend core.Backend the board
+---@param card core.Card the card whose claim to renew
 ---@param name string? the agent name, nil to name the host and session
 ---@param seconds integer? the seconds the loop must outlast when that passes the size's cap
 ---@return string? message why the claim could not be renewed, nil when it was or nothing applied
@@ -257,7 +257,7 @@ local function renew_claim(backend, card, name, seconds)
     local ok, reason, detail
     ok, message, reason, detail = claims.write({ card = card.id, fence = fence, pid = held.pid })
     if not ok then
-        return board.file_refusal(reason, message, detail)
+        return core.file_refusal(reason, message, detail)
     end
     local pid
     pid, message = backend:keepalive(card.id, fence, ticks, claims.path(card.id), who)
@@ -268,9 +268,9 @@ local function renew_claim(backend, card, name, seconds)
         claims.replace({ card = card.id, fence = fence, pid = pid }, held.pid)
     if not ok then
         if pid > 0 then
-            dev_os.run({ "kill", tostring(pid) }, { stderr = "null" })
+            os.run({ "kill", tostring(pid) }, { stderr = "null" })
         end
-        return board.file_refusal(reason, message, detail)
+        return core.file_refusal(reason, message, detail)
     end
     return nil
 end

@@ -1,8 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     group = "Share it",
     remote = false,
     summary = "List a board's reviewer seats with their roles",

@@ -1,11 +1,11 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local board_card = require("@dev/complete/board_card")
 local complete = require("@dev/complete")
 local registry = require("@dev/registry")
 local shape = require("@dev/shape")
 
-return dev_command({
+return command({
     summary = "List what the last word can complete to, for shell completion",
     hidden = true,
     remote = false,

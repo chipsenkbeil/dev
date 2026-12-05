@@ -1,5 +1,5 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 
 local M = {}
@@ -47,7 +47,7 @@ local function found(root: string, args: { string }): { string }
     for _, arg in ipairs(args) do
         argv[#argv + 1] = arg
     end
-    local text = dev_os.capture(argv, { cwd = root, stderr = "null" })
+    local text = os.capture(argv, { cwd = root, stderr = "null" })
     local paths: { string } = {}
     for path in text:gmatch("[^\n]+") do
         paths[#paths + 1] = path
@@ -114,7 +114,7 @@ end
 ---@param label string the label being added
 ---@return string? problem the refusal, nil when the label may be added
 function M.label_problem(label: string): string?
-    if label == M.LABEL and (dev_os.getenv("DEV_AGENT") or "") ~= "" then
+    if label == M.LABEL and (os.getenv("DEV_AGENT") or "") ~= "" then
         return "The "
             .. M.LABEL
             .. " label is added only by the owner. File a needs:human card instead."

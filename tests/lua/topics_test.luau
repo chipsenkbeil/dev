@@ -1,7 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local help = require("@dev/help")
 local registry = require("@dev/registry")
@@ -15,7 +16,7 @@ local function project(files)
         assert(fs.mkdir(fs.dirname(path), { parents = true }))
         assert(fs.write(path, source))
         if name:find("%.sh$") then
-            assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+            assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
         end
     end
     return root
@@ -32,15 +33,15 @@ local function problems(root)
     return out
 end
 
-testing.test("a topic naming a missing command is reported at its line", function()
+test("a topic naming a missing command is reported at its line", function()
     local root = project({
         ["help/a.md"] = table.concat({ "# a: A topic", "", "See `dev nope` here.", "" }, "\n"),
     })
-    testing.eq(problems(root), { ".dev/help/a.md:3: `dev nope`: no command nope" })
+    eq(problems(root), { ".dev/help/a.md:3: `dev nope`: no command nope" })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a fenced command is checked, a placeholder and a global flag are not", function()
+test("a fenced command is checked, a placeholder and a global flag are not", function()
     local root = project({
         ["help/a.md"] = table.concat({
             "# a: A topic",
@@ -54,11 +55,11 @@ testing.test("a fenced command is checked, a placeholder and a global flag are n
             "",
         }, "\n"),
     })
-    testing.eq(problems(root), { ".dev/help/a.md:7: no command nope" })
+    eq(problems(root), { ".dev/help/a.md:7: no command nope" })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a flag the command does not list and a missing subcommand are reported", function()
+test("a flag the command does not list and a missing subcommand are reported", function()
     local root = project({
         ["help/a.md"] = table.concat({
             "# a: A topic",
@@ -70,7 +71,7 @@ testing.test("a flag the command does not list and a missing subcommand are repo
             "",
         }, "\n"),
     })
-    testing.eq(problems(root), {
+    eq(problems(root), {
         ".dev/help/a.md:3: `dev help --nope`: dev help takes no flag --nope",
         ".dev/help/a.md:4: `dev tools nope`: dev tools has no subcommand nope",
         ".dev/help/a.md:6: `dev box ls [--all] --x=1`: dev box ls takes no flag --x",
@@ -78,13 +79,13 @@ testing.test("a flag the command does not list and a missing subcommand are repo
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a bad first line and a topic named like a command are reported", function()
+test("a bad first line and a topic named like a command are reported", function()
     local root = project({
         ["help/a.md"] = "# b: Wrong name\n",
         ["help/lint.md"] = "# lint: A topic\n",
         ["help/c.md"] = "# c: \n",
     })
-    testing.eq(problems(root), {
+    eq(problems(root), {
         '.dev/help/a.md:1: the first line must be "# a: <summary>"',
         '.dev/help/c.md:1: the first line must be "# c: <summary>"',
         ".dev/help/lint.md:1: help page lint is also a command",
@@ -92,7 +93,7 @@ testing.test("a bad first line and a topic named like a command are reported", f
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a script that declares -h or --help is reported", function()
+test("a script that declares -h or --help is reported", function()
     local root = project({
         ["a.sh"] = table.concat({
             "#!/usr/bin/env bash",
@@ -115,14 +116,14 @@ testing.test("a script that declares -h or --help is reported", function()
         }, "\n"),
     })
     local message = "the spec declares -h or --help, which dev reserves before --"
-    testing.eq(
+    eq(
         problems(root),
         { ".dev/commands/a.sh:1: " .. message, ".dev/commands/n/x.sh:1: " .. message }
     )
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a project command's declared flags are accepted in a topic", function()
+test("a project command's declared flags are accepted in a topic", function()
     local root = project({
         ["a.sh"] = table.concat({
             "#!/usr/bin/env bash",
@@ -137,11 +138,11 @@ testing.test("a project command's declared flags are accepted in a topic", funct
             "",
         }, "\n"),
     })
-    testing.eq(problems(root), { ".dev/help/b.md:3: `dev a --bad`: dev a takes no flag --bad" })
+    eq(problems(root), { ".dev/help/b.md:3: `dev a --bad`: dev a takes no flag --bad" })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a topic accepts a flag of the built-in command a project script replaces", function()
+test("a topic accepts a flag of the built-in command a project script replaces", function()
     local root = project({
         ["push.sh"] = table.concat({ "#!/usr/bin/env bash", "# Push.", "" }, "\n"),
         ["help/b.md"] = table.concat({
@@ -151,14 +152,11 @@ testing.test("a topic accepts a flag of the built-in command a project script re
             "",
         }, "\n"),
     })
-    testing.eq(
-        problems(root),
-        { ".dev/help/b.md:3: `dev push --bad`: dev push takes no flag --bad" }
-    )
+    eq(problems(root), { ".dev/help/b.md:3: `dev push --bad`: dev push takes no flag --bad" })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a see_also name that is no help page is reported", function()
+test("a see_also name that is no help page is reported", function()
     local root = project({
         ["a.sh"] = table.concat({
             "#!/usr/bin/env bash",
@@ -168,23 +166,23 @@ testing.test("a see_also name that is no help page is reported", function()
         }, "\n"),
         ["help/mine.md"] = "# mine: A topic\n",
     })
-    testing.eq(problems(root), {
+    eq(problems(root), {
         ".dev/commands/a.sh:1: the spec's see_also names nope, which is no help page",
     })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a .luau spec that declares -h is reported", function()
+test("a .luau spec that declares -h is reported", function()
     local root = project({
         ["a.luau"] = 'return require("@dev/command")({ summary = "A.", flags = { { name = "ok", kind = "boolean" }, { name = "x", short = "h", kind = "boolean" } }, run = function() return 0 end })\n',
     })
-    testing.eq(problems(root), {
+    eq(problems(root), {
         ".dev/commands/a.luau:1: the spec declares -h or --help, which dev reserves before --",
     })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("built-in topics are not checked against another project's commands", function()
+test("built-in topics are not checked against another project's commands", function()
     -- Make a project whose own topic names a missing command
     local root = project({
         ["help/b.md"] = table.concat({ "# b: A topic", "", "`dev nope`", "" }, "\n"),
@@ -193,33 +191,33 @@ testing.test("built-in topics are not checked against another project's commands
     -- Check only the project's files are reported
     local reg = registry.load(root, { warn = function() end })
     for _, found in ipairs(topics.check(reg)) do
-        testing.ok(found.file:sub(1, 5) == ".dev/", found.file .. ": " .. found.message)
+        ok(found.file:sub(1, 5) == ".dev/", found.file .. ": " .. found.message)
     end
 
     -- Check exactly one problem remains
-    testing.eq(#problems(root), 1)
+    eq(#problems(root), 1)
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a project overview page is not refused as a built-in clash", function()
+test("a project overview page is not refused as a built-in clash", function()
     local root = project({
         ["help/overview.md"] = "# overview: What this project is\n",
     })
-    testing.eq(problems(root), {})
+    eq(problems(root), {})
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a project page named after another built-in help page is refused", function()
+test("a project page named after another built-in help page is refused", function()
     local root = project({
         ["help/boards.md"] = "# boards: A topic\n",
     })
-    testing.eq(problems(root), {
+    eq(problems(root), {
         ".dev/help/boards.md:1: help page boards is also a built-in help page",
     })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("the topic check gives the same problems with and without global commands", function()
+test("the topic check gives the same problems with and without global commands", function()
     -- Make a project whose topic names a command only a global script holds
     local root = project({
         ["help/a.md"] = table.concat({ "# a: A topic", "", "`dev only`", "" }, "\n"),
@@ -235,7 +233,7 @@ testing.test("the topic check gives the same problems with and without global co
         ["bad.sh"] = "#!/usr/bin/env bash\n# Bad.\n# flag: help short=h -- Bad\n",
     }) do
         assert(fs.write(dir .. "/" .. name, text))
-        assert(dev_os.run({ "chmod", "755", dir .. "/" .. name }) == 0, "chmod failed")
+        assert(os.run({ "chmod", "755", dir .. "/" .. name }) == 0, "chmod failed")
     end
 
     -- Check the global commands change nothing, neither a hit nor a miss
@@ -246,16 +244,16 @@ testing.test("the topic check gives the same problems with and without global co
         end
         return out
     end
-    testing.eq(found(), expected)
+    eq(found(), expected)
     support.with_env("XDG_CONFIG_HOME", home, function()
-        testing.eq(registry.load(root):find({ "only" }).source, registry.Source.GLOBAL)
-        testing.eq(found(), expected)
+        eq(registry.load(root):find({ "only" }).source, registry.Source.GLOBAL)
+        eq(found(), expected)
     end)
     fs.remove(home, { recursive = true })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a docs page the lint sync manages is left to the template", function()
+test("a docs page the lint sync manages is left to the template", function()
     -- Make dev's own tree with one synced page and one page of dev's own, both in the wrong format
     local root = project({})
     for name, text in pairs({
@@ -274,6 +272,6 @@ testing.test("a docs page the lint sync manages is left to the template", functi
     for _, found in ipairs(topics.check(reg)) do
         files[#files + 1] = found.file
     end
-    testing.eq(files, { "docs/own.md" })
+    eq(files, { "docs/own.md" })
     fs.remove(root, { recursive = true })
 end)

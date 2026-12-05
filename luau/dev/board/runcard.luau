@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local dev_os = require("@dev/os")
+local core = require("@dev/board/core")
+local os = require("@dev/os")
 local guards = require("@dev/board/guards")
 local runner = require("@dev/board/runner")
 
@@ -16,13 +16,13 @@ local M = { END_FLAG = "--end", ORDERS_FLAG = "--orders" }
 
 type Deps = {
     ---runs a board subcommand
-    dispatch: (sub: string, args: { string }, backend: board.Backend) -> any,
+    dispatch: (sub: string, args: { string }, backend: core.Backend) -> any,
     ---adds a card
-    add: (backend: board.Backend, args: { string }) -> any,
+    add: (backend: core.Backend, args: { string }) -> any,
     ---finds a card
-    find_card: (backend: board.Backend, word: string) -> (board.Card?, any?),
+    find_card: (backend: core.Backend, word: string) -> (core.Card?, any?),
     ---names a card on one line
-    card_line: (card: board.Card) -> string,
+    card_line: (card: core.Card) -> string,
     ---the longest card name
     name_chars: number,
 }
@@ -30,9 +30,9 @@ type Deps = {
 local function run_card_for(cards, name)
     for _, card in ipairs(cards) do
         if
-            board.labelled(card, board.RUN)
+            core.labelled(card, core.RUN)
             and not card.done
-            and card.name == board.RUN_NAME .. name
+            and card.name == core.RUN_NAME .. name
         then
             return card
         end
@@ -75,23 +75,23 @@ local function start_run(backend, name, quoted, deps)
     local RUN_SIZE = "3"
     local RUN_CHECK = "dev board lint"
     local args = {
-        board.RUN_NAME .. name,
+        core.RUN_NAME .. name,
         "--column",
         backend.stages.progress,
         "--size",
         RUN_SIZE,
         "--label",
-        board.RUN,
+        core.RUN,
         "--problem",
         "A run keeps its orders and resume steps on the board, so a session finds them after compaction.",
         "--out-of-scope",
         "The work on other cards. This card holds only the run's state.",
         "--done-when",
-        "The orders below are carried out " .. board.JUDGEMENT,
+        "The orders below are carried out " .. core.JUDGEMENT,
         "--done-when",
-        "Every card the run took is Done or released " .. board.JUDGEMENT,
+        "Every card the run took is Done or released " .. core.JUDGEMENT,
         "--done-when",
-        "Anything left over is a card on the board " .. board.JUDGEMENT,
+        "Anything left over is a card on the board " .. core.JUDGEMENT,
         "--checks",
         RUN_CHECK,
     }
@@ -117,7 +117,7 @@ local function start_run(backend, name, quoted, deps)
         return shown
     end
     return {
-        output = "started " .. card.id:sub(1, board.MIN_PREFIX) .. "\n" .. shown.output,
+        output = "started " .. card.id:sub(1, core.MIN_PREFIX) .. "\n" .. shown.output,
         warnings = added.warnings,
     }
 end
@@ -192,13 +192,13 @@ function M.precheck(opts, name_chars)
     if why then
         return nil, why
     end
-    local session = dev_os.getenv("CLAUDE_SESSION_ID")
+    local session = os.getenv("CLAUDE_SESSION_ID")
     if not name and (not session or session == "") then
         return nil,
             usage("Run needs DEV_AGENT or CLAUDE_SESSION_ID, so the session keeps one name.")
     end
     name = claimant(name)
-    if #board.RUN_NAME + #name > name_chars then
+    if #core.RUN_NAME + #name > name_chars then
         return nil, usage("The session name is too long for a card name.")
     end
     local quoted
@@ -213,7 +213,7 @@ function M.precheck(opts, name_chars)
 end
 
 ---Start, resume or end the session's run card.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param opts Opts the flags the spec parsed
 ---@param deps Deps the board commands and helpers the run calls
 ---@return dev.cmd.board.Result result the run's outcome
@@ -234,7 +234,7 @@ function M.run(backend, opts, deps)
             return failure(
                 name
                     .. " already has the run card "
-                    .. run.id:sub(1, board.MIN_PREFIX)
+                    .. run.id:sub(1, core.MIN_PREFIX)
                     .. ". Close it with `dev board run "
                     .. M.END_FLAG
                     .. "` first."
@@ -250,7 +250,7 @@ function M.run(backend, opts, deps)
         if closed.message then
             return closed
         end
-        return { output = "ended " .. run.id:sub(1, board.MIN_PREFIX), warnings = closed.warnings }
+        return { output = "ended " .. run.id:sub(1, core.MIN_PREFIX), warnings = closed.warnings }
     end
     return resume_run(backend, { cards = cards, run = run, name = name }, deps)
 end

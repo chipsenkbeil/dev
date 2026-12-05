@@ -1,8 +1,8 @@
 --!strict
 local connect = require("@dev/cmd/connect")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Attach to a box or machine, creating a box if needed",
     group = "Boxes",
     remote = false,

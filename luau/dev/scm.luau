@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local land = require("@dev/board/land")
 local vcs = require("@dev/vcs")
@@ -45,7 +45,7 @@ function Workspace:is_dirty()
     if backend == vcs.JJ then
         argv = vcs.with(base, "diff", "--name-only", "-r", "@")
     end
-    local out, code = dev_os.capture(argv, { stderr = "null", cwd = self.root })
+    local out, code = os.capture(argv, { stderr = "null", cwd = self.root })
     return code == 0 and out ~= ""
 end
 

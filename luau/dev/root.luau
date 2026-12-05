@@ -1,5 +1,5 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 
 ---The reasons `manifest_copy` refuses a manifest
@@ -262,7 +262,7 @@ function M.manifest_copy(root: string, manifest: string): (string?, nil, Reason?
             return nil, nil, reason, detail
         end
     end
-    local out, code = dev_os.capture({ "mktemp", "-d", TEMP_TEMPLATE })
+    local out, code = os.capture({ "mktemp", "-d", TEMP_TEMPLATE })
     local private = out:gsub("\n$", "")
     if code ~= 0 or private == "" then
         return nil, nil, Reason.TEMP, nil

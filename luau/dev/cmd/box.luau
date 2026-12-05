@@ -7,7 +7,7 @@ local term = require("@dev/term")
 local text = require("@dev/text")
 local ui = require("@dev/ui")
 local picker = require("@dev/ui/picker")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local present = json.present
 local stderr = dev_os.stderr
@@ -397,12 +397,12 @@ end
 ---Refuse unless `ci` is on PATH.
 function M.need_ci()
     if not dev_os.which("ci") then
-        dev_command.die(MISSING_CI)
+        command.die(MISSING_CI)
     end
 end
 
 ---Gather the parsed flags and arguments of a box subcommand into one table.
----@param ctx dev_command.Ctx the subcommand's context, whose `name` heads the messages
+---@param ctx command.Ctx the subcommand's context, whose `name` heads the messages
 ---@param opts Flags the flags the spec parsed
 ---@param args Words the arguments the spec parsed
 ---@return Args parsed the flags and the positional arguments
@@ -424,7 +424,7 @@ function M.gather(ctx, opts, args)
     }
     if opts.ttl ~= nil then
         if not opts.ttl:find("^[1-9]%d*$") then
-            dev_command.usage_error(ctx, "--ttl is a whole number of hours, not " .. opts.ttl)
+            command.usage_error(ctx, "--ttl is a whole number of hours, not " .. opts.ttl)
         end
         parsed.ttl = opts.ttl
     end
@@ -435,7 +435,7 @@ function M.gather(ctx, opts, args)
         parsed.pos[#parsed.pos + 1] = word
     end
     if parsed.ttl and parsed.keep then
-        dev_command.usage_error(ctx, "--ttl and --keep cannot be combined")
+        command.usage_error(ctx, "--ttl and --keep cannot be combined")
     end
     return parsed
 end
@@ -448,11 +448,11 @@ local function valid_name(name)
 end
 
 ---Refuse a box name that breaks the rule.
----@param ctx dev_command.Ctx the subcommand's context
+---@param ctx command.Ctx the subcommand's context
 ---@param name string the name as typed
 local function check_name(ctx, name)
     if not valid_name(name) then
-        dev_command.usage_error(
+        command.usage_error(
             ctx,
             "bad box name " .. name .. ", a name is 1 to " .. MAX_NAME .. " of a-z, 0-9 and -"
         )
@@ -460,15 +460,15 @@ local function check_name(ctx, name)
 end
 
 ---Take the one positional argument as a checked box name.
----@param ctx dev_command.Ctx the subcommand's context
+---@param ctx command.Ctx the subcommand's context
 ---@param parsed Args the parsed arguments
 ---@return string name the box name
 function M.one_name(ctx, parsed)
     if #parsed.pos == 0 then
-        dev_command.usage_error(ctx, "needs a box name")
+        command.usage_error(ctx, "needs a box name")
     end
     if #parsed.pos > 1 then
-        dev_command.usage_error(ctx, "unexpected argument " .. parsed.pos[2])
+        command.usage_error(ctx, "unexpected argument " .. parsed.pos[2])
     end
     check_name(ctx, parsed.pos[1])
     return parsed.pos[1]
@@ -505,7 +505,7 @@ local function report_failure(sub, doc, out)
         message = first.error
     end
     if type(message) == "string" then
-        dev_command.note("dev box " .. sub .. ": " .. message)
+        command.note("dev box " .. sub .. ": " .. message)
     elseif out ~= "" then
         stderr:write(out, "\n")
     end
@@ -538,7 +538,7 @@ function M.call(sub, args, opts)
         dev_os.exit(code or Exit.FAILED)
     end
     if type(doc) ~= "table" or doc.ok ~= true then
-        dev_command.die("The command `ci box " .. args[1] .. "` printed no ok document.")
+        command.die("The command `ci box " .. args[1] .. "` printed no ok document.")
     end
     return doc, raw
 end
@@ -581,7 +581,7 @@ function M.fleet(sub, opts)
     end
     for i = 1, FLEET_DOCS do
         if type(docs[i]) ~= "table" or docs[i].ok ~= true then
-            dev_command.die("The command `ci fleet targets --box` printed no ok document.")
+            command.die("The command `ci fleet targets --box` printed no ok document.")
         end
     end
     return docs[1], docs[2], raw
@@ -595,7 +595,7 @@ end
 function M.one(sub, args, opts)
     local found = M.call(sub, args, opts).box
     if type(found) ~= "table" then
-        dev_command.die("The command `ci box " .. args[1] .. "` printed no box.")
+        command.die("The command `ci box " .. args[1] .. "` printed no box.")
     end
     return found
 end
@@ -614,7 +614,7 @@ function M.default_project(root)
         return nil
     end
     if name:sub(1, 1) == "-" then
-        dev_command.note(
+        command.note(
             "Not using " .. name .. " as the default project. A project name cannot start with -."
         )
         return nil
@@ -655,9 +655,7 @@ local function requester(by)
             return "human:" .. logname
         end
     end
-    dev_command.die(
-        "Cannot tell who asks. Set DEV_AGENT or pass --by LABEL, such as --by human:$USER."
-    )
+    command.die("Cannot tell who asks. Set DEV_AGENT or pass --by LABEL, such as --by human:$USER.")
     return ""
 end
 
@@ -891,12 +889,12 @@ end
 ---Show the room on each machine and the boxes.
 ---@param opts Flags the flags the spec parsed
 ---@param args Words the arguments the spec parsed
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.ls(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
     if #parsed.pos > 0 then
-        dev_command.usage_error(ctx, "unexpected argument " .. parsed.pos[1])
+        command.usage_error(ctx, "unexpected argument " .. parsed.pos[1])
     end
     M.need_ci()
     local ci_args = { "ls", "--json" }
@@ -1107,12 +1105,12 @@ end
 ---Show the targets a box can run, grouped by machine.
 ---@param opts Flags the flags the spec parsed
 ---@param args Words the arguments the spec parsed
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.targets(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
     if #parsed.pos > 0 then
-        dev_command.usage_error(ctx, "unexpected argument " .. parsed.pos[1])
+        command.usage_error(ctx, "unexpected argument " .. parsed.pos[1])
     end
     M.need_ci()
     local doc, shapes, raw = M.fleet("targets")
@@ -1180,7 +1178,7 @@ local function nothing_fits(opts)
             end
         end
     end
-    dev_command.note(
+    command.note(
         "dev box create: "
             .. opts.what
             .. " fits now, "
@@ -1200,7 +1198,7 @@ end
 local function choose(items, opts)
     local ok, picked = pcall(picker.run, ui.context(), items, opts)
     if not ok then
-        dev_command.note("dev box create: " .. tostring(picked))
+        command.note("dev box create: " .. tostring(picked))
         dev_os.exit(Exit.FAILED)
     end
     if not picked or picked == "" then
@@ -1304,7 +1302,7 @@ local function pick_target(project)
     end
     local names = machines_of(targets)
     if #targets == 0 then
-        dev_command.note("dev box create: ci lists no targets")
+        command.note("dev box create: ci lists no targets")
         dev_os.exit(Exit.FAILED)
     end
     if enabled == 0 then
@@ -1386,7 +1384,7 @@ end
 ---Create a box for 4 hours by default and wait until it runs.
 ---@param opts Flags the flags the spec parsed
 ---@param args Words the arguments the spec parsed
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.create_from_flags(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1456,7 +1454,7 @@ type PickNameOpts = {
 }
 
 ---Take the box from the arguments, or pick one on a terminal.
----@param ctx dev_command.Ctx the subcommand's context
+---@param ctx command.Ctx the subcommand's context
 ---@param parsed Args the parsed arguments
 ---@param opts PickNameOpts how to pick
 ---@return string name the box name
@@ -1464,13 +1462,13 @@ type PickNameOpts = {
 local function pick_name(ctx, parsed, opts)
     if #parsed.pos > 0 then
         if not opts.rest and #parsed.pos > 1 then
-            dev_command.usage_error(ctx, "unexpected argument " .. parsed.pos[2])
+            command.usage_error(ctx, "unexpected argument " .. parsed.pos[2])
         end
         check_name(ctx, parsed.pos[1])
         return parsed.pos[1]
     end
     if not M.interactive() then
-        dev_command.usage_error(
+        command.usage_error(
             ctx,
             "No box given and no terminal to pick one. Pass a name, like dev "
                 .. ctx.name
@@ -1489,13 +1487,13 @@ local function pick_name(ctx, parsed, opts)
         end
     end
     if #items == 0 then
-        dev_command.note(opts.none)
+        command.note(opts.none)
         dev_os.exit(Exit.FAILED)
     end
     local ok, picked =
         pcall(picker.run, ui.context(), items, { title = opts.title, auto = opts.auto })
     if not ok then
-        dev_command.note(tostring(picked))
+        command.note(tostring(picked))
         dev_os.exit(Exit.FAILED)
     end
     if not picked or picked == "" then
@@ -1522,7 +1520,7 @@ end
 ---Show one box as key: value lines.
 ---@param opts Flags the flags the spec parsed
 ---@param args Words the arguments the spec parsed
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.show(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1541,7 +1539,7 @@ function M.show(opts, args, ctx)
     end
     local found = doc.box
     if type(found) ~= "table" then
-        dev_command.die("The command `ci box show` printed no box.")
+        command.die("The command `ci box show` printed no box.")
     end
     local lines = {
         "name: " .. interp(found.name),
@@ -1577,7 +1575,7 @@ end
 ---Stop a box, which ci deletes later unless it is resumed.
 ---@param opts Flags the flags the spec parsed
 ---@param args Words the arguments the spec parsed
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.stop(opts, args, ctx)
     local name = pick_name(ctx, M.gather(ctx, opts, args), {
@@ -1602,7 +1600,7 @@ end
 ---Start a stopped box again.
 ---@param opts Flags the flags the spec parsed
 ---@param args Words the arguments the spec parsed
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.resume(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1621,12 +1619,12 @@ end
 ---Replace a running box's lifetime, counted from now.
 ---@param opts Flags the flags the spec parsed
 ---@param args Words the arguments the spec parsed
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.extend(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
     if not parsed.ttl and not parsed.keep then
-        dev_command.usage_error(ctx, "needs --ttl HOURS or --keep")
+        command.usage_error(ctx, "needs --ttl HOURS or --keep")
     end
     local name = pick_name(ctx, parsed, {
         sub = "extend",
@@ -1644,19 +1642,19 @@ end
 ---Move a box to another target its machine offers.
 ---@param opts Flags the flags the spec parsed
 ---@param args Words the arguments the spec parsed
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.retag(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
     local name = M.one_name(ctx, parsed)
     if not parsed.target then
-        dev_command.usage_error(ctx, "needs --target TARGET")
+        command.usage_error(ctx, "needs --target TARGET")
     end
     M.need_ci()
     local doc = M.call("retag", { "retag", name, "--target", parsed.target, "--json" })
     local first = first_retagged(doc)
     if first == nil then
-        dev_command.die("The command `ci box retag` printed no box.")
+        command.die("The command `ci box retag` printed no box.")
     end
     print("retagged " .. interp(name) .. " to " .. interp(parsed.target))
     return 0
@@ -1665,7 +1663,7 @@ end
 ---Reinstall a running box's tools.
 ---@param opts Flags the flags the spec parsed
 ---@param args Words the arguments the spec parsed
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.tools_install(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1748,7 +1746,7 @@ end
 ---Archive a box's projects and delete it, asking first on a terminal unless `-y` is given.
 ---@param opts Flags the flags the spec parsed
 ---@param args Words the arguments the spec parsed
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.delete(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1765,7 +1763,7 @@ function M.delete(opts, args, ctx)
     ci_args[#ci_args + 1] = "--json"
     if not parsed.yes then
         if not can_ask() then
-            dev_command.usage_error(ctx, "no terminal to ask on, pass -y to delete " .. name)
+            command.usage_error(ctx, "no terminal to ask on, pass -y to delete " .. name)
         end
         M.need_ci()
         if not boxes then
@@ -1777,7 +1775,7 @@ function M.delete(opts, args, ctx)
             M.delete_prompt(name, parsed.no_archive, is_attached(boxes, name))
         local screen = ui.context({ interactive = true, color = false })
         if not ui.confirm(screen, question, consequence) then
-            dev_command.note("not deleted")
+            command.note("not deleted")
             return Exit.FAILED
         end
     end

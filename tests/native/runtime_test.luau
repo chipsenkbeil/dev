@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local runtime = require("@dev/runtime")
 local fs = require("@dev/fs")
 
@@ -37,8 +37,8 @@ check("require serves a dev module from the embedded tree once", function()
 end)
 
 check("require serves a native module ahead of any file", function()
-    same(type(dev_os.exit), "function")
-    same(require("@dev/os"), dev_os)
+    same(type(os.exit), "function")
+    same(require("@dev/os"), os)
     same(type(runtime.load), "function")
 end)
 
@@ -88,7 +88,7 @@ check("require resolves an alias from the requiring file, not the start folder",
     assert(fs.write(root .. "/.luaurc", '{ "aliases": { "lib": "mods" } }\n'))
     assert(fs.write(root .. "/mods/where.luau", 'return { name = "copied tree" }\n'))
     assert(fs.write(root .. "/main.luau", 'print(require("@lib/where").name)\n'))
-    local out = dev_os.capture({ runtime.exe, "-l", root .. "/main.luau" }, { cwd = here })
+    local out = os.capture({ runtime.exe, "-l", root .. "/main.luau" }, { cwd = here })
     same(out, "copied tree\n")
     fs.remove(root, { recursive = true })
 end)
@@ -152,7 +152,7 @@ end)
 
 check("a native function raises on a wrong argument type", function()
     same((pcall(runtime.load)), false)
-    same((pcall(dev_os.on_exit, "not a function")), false)
+    same((pcall(os.on_exit, "not a function")), false)
 end)
 
 check("exe names the running binary", function()
@@ -160,14 +160,14 @@ check("exe names the running binary", function()
 end)
 
 check("chdir enters a folder or returns nil and the reason", function()
-    local ok, reason = dev_os.chdir(here .. "/fixtures/none")
+    local ok, reason = os.chdir(here .. "/fixtures/none")
     same(ok, nil)
     holds(reason, "failed to enter " .. here .. "/fixtures/none")
-    same(dev_os.chdir(here .. "/fixtures/lib"), true)
+    same(os.chdir(here .. "/fixtures/lib"), true)
     same(runtime.dofile("demo/init.luau").name, "demo")
 end)
 
 if failures > 0 then
     print(failures .. " failed")
-    dev_os.exit(1)
+    os.exit(1)
 end

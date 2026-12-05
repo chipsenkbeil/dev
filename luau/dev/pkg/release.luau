@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
 local http = require("@dev/http")
@@ -9,7 +9,7 @@ local manifest = require("@dev/manifest")
 local note = require("@dev/command").note
 local xdg = require("@dev/xdg")
 
-local stdout = dev_os.stdout
+local stdout = os.stdout
 
 local NO_PATH = "-"
 local RECEIPTS_DIR = "dev/tools"
@@ -140,11 +140,11 @@ function M.read(path: string): ({ [string]: Pin }?, string?)
 end
 
 local function bin_dir()
-    local dir = dev_os.getenv("DEV_TOOLS_BIN")
+    local dir = os.getenv("DEV_TOOLS_BIN")
     if dir and dir ~= "" then
         return dir
     end
-    local home = dev_os.getenv("HOME")
+    local home = os.getenv("HOME")
     if home and home ~= "" then
         return fs.join(home, ".local", "bin")
     end
@@ -361,7 +361,7 @@ local function download_and_install(row, pin, dest, opts)
     end
     local work = { download = fs.join(dir, "download"), extract = fs.join(dir, "extract") }
     local code = steps({ row = row, pin = pin, dest = dest, work = work }, opts)
-    dev_os.run({ "chmod", "-R", "u+rwX", dir }, { stdout = "null", stderr = "null" })
+    os.run({ "chmod", "-R", "u+rwX", dir }, { stdout = "null", stderr = "null" })
     fs.remove(dir, { recursive = true })
     return code
 end

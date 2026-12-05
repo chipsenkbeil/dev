@@ -1,5 +1,5 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 
 local M = {}
@@ -29,13 +29,13 @@ local LUA_SEARCH_DEPTH = 4
 local function physical_cwd(): string
     local path = fs.realpath(".")
     if not path then
-        local pwd = dev_os.getenv("PWD")
+        local pwd = os.getenv("PWD")
         local where = "The current directory"
         if pwd and pwd:sub(1, 1) == "/" then
             where = "The working directory " .. pwd
         end
-        dev_os.stderr:write(where, " cannot be read.\n")
-        return dev_os.exit(1)
+        os.stderr:write(where, " cannot be read.\n")
+        return os.exit(1)
     end
     return path
 end
@@ -58,10 +58,10 @@ local function ancestor_with(
 end
 
 local function vcs_root(argv: { string }): string?
-    if not dev_os.which(argv[1]) then
+    if not os.which(argv[1]) then
         return nil
     end
-    local out, code = dev_os.capture(argv, { stderr = "null" })
+    local out, code = os.capture(argv, { stderr = "null" })
     if code == 0 then
         return (out:gsub("\n$", ""))
     end
@@ -113,7 +113,7 @@ M.Kind = Kind
 ---@return string root absolute path of the project
 function M.root()
     local cwd = physical_cwd()
-    if dev_os.getuid() == 0 then
+    if os.getuid() == 0 then
         return ancestor_with({ ".jj", ".git", ".dev" }, cwd, fs.exists) or cwd
     end
     return deeper_root(
@@ -124,7 +124,7 @@ function M.root()
 end
 
 local function has_lua_file(root: string): boolean
-    local out = dev_os.capture({
+    local out = os.capture({
         "find",
         "-H",
         root,

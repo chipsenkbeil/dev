@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local releasefile = require("@dev/releasefile")
 local version = require("@dev/version")
@@ -13,38 +13,38 @@ end
 local function upgrade_from(from, tag)
     -- Skip tags that upgrade never installs
     if bare(tag):find("-", 1, true) then
-        dev_command.say(
+        command.say(
             "upgrade skipped: " .. tag .. " is a pre-release, which `dev upgrade` never installs"
         )
         return
     end
     local order, _, detail = version.compare(bare(from), bare(tag))
     if not order then
-        dev_command.die("The version " .. detail .. " is not a MAJOR.MINOR.PATCH version.")
+        command.die("The version " .. detail .. " is not a MAJOR.MINOR.PATCH version.")
     end
     if order >= 0 then
-        dev_command.say("upgrade skipped: no release before " .. tag .. " has `dev upgrade`")
+        command.say("upgrade skipped: no release before " .. tag .. " has `dev upgrade`")
         return
     end
 
     -- Fetch the older release into a directory removed on exit
     local dir = assert(fs.mktemp({ prefix = "upgrade", dir = true }))
-    dev_os.on_exit(function()
+    os.on_exit(function()
         fs.remove(dir, { recursive = true })
     end)
     local binary, got, name = releasefile.download(from, dir)
-    dev_command.say("checksum " .. got .. "  " .. name)
+    command.say("checksum " .. got .. "  " .. name)
 
     -- Upgrade the old binary and check it lands on the new tag
     releasefile.make_runnable(binary)
     local start = releasefile.run_binary(binary, { "--version" }, "--version", dir)
     if start ~= "dev " .. from then
-        dev_command.die("The binary prints " .. start .. " from --version, not dev " .. from .. ".")
+        command.die("The binary prints " .. start .. " from --version, not dev " .. from .. ".")
     end
-    dev_command.say(releasefile.run_binary(binary, { "upgrade" }, "upgrade", dir))
+    command.say(releasefile.run_binary(binary, { "upgrade" }, "upgrade", dir))
     local printed = releasefile.run_binary(binary, { "--version" }, "--version", dir)
     if printed ~= "dev " .. tag then
-        dev_command.die(
+        command.die(
             "After upgrade from "
                 .. from
                 .. " the binary prints "
@@ -54,39 +54,37 @@ local function upgrade_from(from, tag)
                 .. "."
         )
     end
-    dev_command.say("upgraded " .. from .. " to " .. printed)
+    command.say("upgraded " .. from .. " to " .. printed)
 end
 
 local function execute(opts, args, ctx)
     -- Work in a directory removed on exit
     local tag = args.tag
     local dir = assert(fs.mktemp({ prefix = "verify", dir = true }))
-    dev_os.on_exit(function()
+    os.on_exit(function()
         fs.remove(dir, { recursive = true })
     end)
 
     -- Show the checksum so a mismatch against the published list is visible
     local binary, got, name = releasefile.download(tag, dir)
-    dev_command.say("checksum " .. got .. "  " .. name)
+    command.say("checksum " .. got .. "  " .. name)
 
     -- Check the binary reports the tag it was published under
     releasefile.make_runnable(binary)
     local printed = releasefile.run_binary(binary, { "--version" }, "--version")
     if printed ~= "dev " .. tag then
-        dev_command.die(
-            "The binary prints " .. printed .. " from --version, not dev " .. tag .. "."
-        )
+        command.die("The binary prints " .. printed .. " from --version, not dev " .. tag .. ".")
     end
-    dev_command.say(printed)
+    command.say(printed)
     releasefile.run_binary(binary, { "help" }, "help")
-    dev_command.say("help ran")
+    command.say("help ran")
     if opts.upgrade_from then
         upgrade_from(opts.upgrade_from, tag)
     end
     return 0
 end
 
-return dev_command({
+return command({
     summary = "Check the released binary for this machine against SHA256SUMS and run it",
     group = "Release",
     remote = false,

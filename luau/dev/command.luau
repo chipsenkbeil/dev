@@ -1,13 +1,13 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
-local spec_check = require("@dev/spec")
-local dev_text = require("@dev/text")
+local spec = require("@dev/spec")
+local text = require("@dev/text")
 local vcs = require("@dev/vcs")
 
-local stderr = dev_os.stderr
-local stdout = dev_os.stdout
+local stderr = os.stderr
+local stdout = os.stdout
 local INTERRUPTED = "interrupted!"
 
 type Refusal = {
@@ -179,25 +179,25 @@ local M = {
 ---Name the role of the caller's `DEV_AGENT`, the middle part of `repo/role/card`.
 ---@return nil when `DEV_AGENT` is unset or names no role
 function M.agent_role(): string?
-    return (dev_os.getenv("DEV_AGENT") or ""):match("^[^/]*/([^/]*)")
+    return (os.getenv("DEV_AGENT") or ""):match("^[^/]*/([^/]*)")
 end
 
 local PLACEHOLDERS: { [string]: string } = { string = "NAME", integer = "N", number = "N" }
 
 ---Return the usage line of a command, drawn from its spec.
 ---@param name string the command words joined by spaces
----@param spec Spec the command's spec
+---@param cmd_spec Spec the command's spec
 ---@return string line `usage: dev NAME [--flag] [--flag VALUE] <arg> [arg...]`
-function M.usage_line(name: string, spec: Spec): string
+function M.usage_line(name: string, cmd_spec: Spec): string
     local parts = { "usage: dev " .. name }
-    for _, flag in ipairs(spec.flags or {}) do
+    for _, flag in ipairs(cmd_spec.flags or {}) do
         local label = "--" .. flag.name
         if flag.kind and flag.kind ~= "boolean" then
             label = label .. " " .. (PLACEHOLDERS[flag.kind] or flag.kind:upper())
         end
         parts[#parts + 1] = "[" .. label .. "]"
     end
-    for _, arg in ipairs(spec.args or {}) do
+    for _, arg in ipairs(cmd_spec.args or {}) do
         local label = arg.name .. (arg.list and "..." or "")
         parts[#parts + 1] = arg.required and "<" .. label .. ">" or "[" .. label .. "]"
     end
@@ -212,7 +212,7 @@ function M.usage_error(ctx: Ctx, msg: string): never
     if ctx.usage then
         stderr:write(ctx.usage, "\n")
     end
-    return dev_os.exit(2)
+    return os.exit(2)
 end
 
 ---Refuse any positional argument, for a command that takes no positional arguments.
@@ -240,12 +240,12 @@ end
 
 ---Write a captured text to standard output without its one trailing newline, and nothing for an
 ---empty text.
----@param text string the captured command output
-function M.relay(text: string)
-    if text == "" then
+---@param output_text string the captured command output
+function M.relay(output_text: string)
+    if output_text == "" then
         return
     end
-    M.say((text:gsub("\n$", "")))
+    M.say((output_text:gsub("\n$", "")))
 end
 
 ---Write `msg` and a newline to standard error.
@@ -265,7 +265,7 @@ function M.vcs_sentence(err: string, root: string): string
     if err == vcs.Reason.NO_JJ then
         return "The tool jj was not found. Install it with `brew install jj`."
     end
-    return dev_text.sentence(err)
+    return text.sentence(err)
 end
 
 ---The sentence that says a command did not load, with the reason it gave.
@@ -280,7 +280,7 @@ end
 ---@param msg string the whole message
 function M.die(msg: string): never
     M.note(msg)
-    return dev_os.exit(1)
+    return os.exit(1)
 end
 
 ---Print the command on standard error as `+ command` when `ctx.verbose` is 1 or more.
@@ -296,9 +296,9 @@ end
 ---@param binary string the program the command needs
 ---@param install string how to install it, as the warning shows
 function M.need(binary: string, install: string)
-    if not dev_os.which(binary) then
+    if not os.which(binary) then
         M.note("Tool " .. binary .. " not found. Install it with " .. install .. ".")
-        dev_os.exit(1)
+        os.exit(1)
     end
 end
 
@@ -328,25 +328,25 @@ end
 
 local function read_source(path: string, embedded: boolean?): (string?, string?)
     if embedded then
-        local text = runtime.asset(path)
-        if not text then
+        local asset_text = runtime.asset(path)
+        if not asset_text then
             return nil, "the embedded file " .. path .. " is missing"
         end
-        return text, nil
+        return asset_text, nil
     end
-    local text, reason = fs.read(path)
-    if not text then
+    local file_text, reason = fs.read(path)
+    if not file_text then
         return nil, "cannot read " .. path .. (reason and (": " .. tostring(reason)) or "")
     end
-    return text, nil
+    return file_text, nil
 end
 
-local function strip_position(text: string, path: string): string
-    local head, rest = text:match("^([^\n]-):%d+: (.*)$")
+local function strip_position(raw_message: string, path: string): string
+    local head, rest = raw_message:match("^([^\n]-):%d+: (.*)$")
     if head and rest and (head == path or head:sub(1, 3) == "...") then
         return rest
     end
-    return text
+    return raw_message
 end
 
 ---Load a `.luau` command file and return its checked spec.
@@ -379,15 +379,15 @@ function M.load(path: string, embedded: boolean?): (Spec?, string?, string?)
     if type(result) ~= "table" then
         return nil, "the file returned " .. tostring(result) .. ", not a command spec", nil
     end
-    local checked, reason, code = spec_check.validate(result)
+    local checked, reason, code = spec.validate(result)
     if not checked then
         return nil, reason, code
     end
-    local spec: Spec = checked
-    if type(spec.run) ~= "function" then
+    local checked_spec: Spec = checked
+    if type(checked_spec.run) ~= "function" then
         return nil, "the command spec has no `run` function", nil
     end
-    return spec, nil, nil
+    return checked_spec, nil, nil
 end
 
 ---Run a `.luau` command in this process.
@@ -400,35 +400,35 @@ end
 ---@param loaded Spec? the spec the registry loaded already
 ---@return code the command's exit code modulo 256 as a shell takes it, 0 when it returns nothing
 function M.run(path: string, ctx: Ctx, loaded: Spec?): number
-    local spec: Spec?, reason: string? = loaded, nil
-    if not spec then
-        spec, reason = M.load(path, ctx.source == "builtin")
+    local command_spec: Spec?, reason: string? = loaded, nil
+    if not command_spec then
+        command_spec, reason = M.load(path, ctx.source == "builtin")
     end
-    if not spec then
+    if not command_spec then
         if tostring(reason):find(INTERRUPTED, 1, true) then
-            return dev_os.interrupt_code()
+            return os.interrupt_code()
         end
         M.note(M.load_failure(ctx.name, reason))
         return 1
     end
     local words = ctx.argv or {}
-    if ctx.source ~= "builtin" and not spec.positional then
+    if ctx.source ~= "builtin" and not command_spec.positional then
         words, ctx.vars = M.split_vars(words)
     end
     ctx.vars = ctx.vars or {}
-    local opts, args, passthrough = spec_check.parse(spec, words)
-    ctx.usage = ctx.usage or M.usage_line(ctx.name, spec)
+    local opts, args, passthrough = spec.parse(command_spec, words)
+    ctx.usage = ctx.usage or M.usage_line(ctx.name, command_spec)
     if not opts then
         return M.usage_error(ctx, tostring(args))
     end
     ctx.passthrough = passthrough or {}
-    local ok, result = pcall(spec.run, opts, args, ctx)
+    local ok, result = pcall(command_spec.run, opts, args, ctx)
     if not ok then
-        local text = tostring(result)
-        if text:find(INTERRUPTED, 1, true) then
-            return dev_os.interrupt_code()
+        local failure_text = tostring(result)
+        if failure_text:find(INTERRUPTED, 1, true) then
+            return os.interrupt_code()
         end
-        M.note(strip_position(text, path))
+        M.note(strip_position(failure_text, path))
         return 1
     end
     if result == nil then
@@ -442,8 +442,8 @@ function M.run(path: string, ctx: Ctx, loaded: Spec?): number
 end
 
 setmetatable(M, {
-    __call = function(_, spec)
-        local checked, reason, code = spec_check.validate(spec)
+    __call = function(_, given_spec)
+        local checked, reason, code = spec.validate(given_spec)
         if not checked then
             error(setmetatable({ reason = reason, code = code }, REFUSAL), 0)
         end

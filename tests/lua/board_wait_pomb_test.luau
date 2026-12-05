@@ -1,8 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local box = require("@dev/cmd/box")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
 local board_support = require("./board_support")
@@ -39,9 +40,9 @@ local function waiting(root, home, call, status)
     )
 
     -- Run the script against the stubbed server
-    local out, code = dev_os.capture(support.eval(pomb_script(root, script)), {
+    local out, code = os.capture(support.eval(pomb_script(root, script)), {
         env = {
-            PATH = root .. "/bin:" .. dev_os.getenv("PATH"),
+            PATH = root .. "/bin:" .. os.getenv("PATH"),
             HOME = home,
             ROOT = root,
             WAIT_STATUS = status,
@@ -49,7 +50,7 @@ local function waiting(root, home, call, status)
         },
         stderr = "stdout",
     })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Decode the printed outcome
     return assert(require("@dev/json").decode(out), out)
@@ -59,7 +60,7 @@ local function wait_route(root, reply)
     WAIT[root] = reply
 end
 
-testing.test("a pomb wait drops the cached export so the next read fetches it again", function()
+test("a pomb wait drops the cached export so the next read fetches it again", function()
     -- Serve a wait reply that carries no events
     local root, home = sandbox()
     wait_route(root, '{"cursor":"9","events":[]}')
@@ -72,10 +73,10 @@ testing.test("a pomb wait drops the cached export so the next read fetches it ag
     )
 
     -- Expect the second read to fetch the export again
-    testing.eq(fetches, 2)
+    eq(fetches, 2)
 end)
 
-testing.test("wait returns the events oldest first with column names and the cursor", function()
+test("wait returns the events oldest first with column names and the cursor", function()
     -- Serve two events newest last
     local root, home = sandbox()
     wait_route(
@@ -89,7 +90,7 @@ testing.test("wait returns the events oldest first with column names and the cur
     local result = waiting(root, home, "'7', {'task_added', 'task_moved'}, 20")
 
     -- Expect the events decoded with column names and the cursor
-    testing.eq(result.got, {
+    eq(result.got, {
         cursor = "9",
         events = {
             {
@@ -110,39 +111,36 @@ testing.test("wait returns the events oldest first with column names and the cur
 
     -- Expect the request to carry the timeout, cursor and kinds
     local calls = requests(root)
-    testing.ok(
-        calls:find("/events/wait?timeout=20&after=7&kinds=task_added,task_moved", 1, true),
-        calls
-    )
+    ok(calls:find("/events/wait?timeout=20&after=7&kinds=task_added,task_moved", 1, true), calls)
 end)
 
-testing.test("wait returns an empty list and the cursor to send again", function()
+test("wait returns an empty list and the cursor to send again", function()
     -- Serve a wait reply that carries no events
     local root, home = sandbox()
     wait_route(root, '{"cursor":"7","events":[]}')
 
     -- Expect an empty list with the cursor to send again
-    testing.eq(waiting(root, home, "'7'").got, { cursor = "7", events = {} })
+    eq(waiting(root, home, "'7'").got, { cursor = "7", events = {} })
 
     -- Expect the default timeout on the request
     local calls = requests(root)
-    testing.ok(calls:find("/events/wait?timeout=50&after=7 body=", 1, true), calls)
+    ok(calls:find("/events/wait?timeout=50&after=7 body=", 1, true), calls)
 end)
 
-testing.test("wait with no cursor sends none", function()
+test("wait with no cursor sends none", function()
     -- Serve a wait reply that carries no events
     local root, home = sandbox()
     wait_route(root, '{"cursor":"3","events":[]}')
 
     -- Expect the cursor the server returns
-    testing.eq(waiting(root, home, "nil, nil, 0").got.cursor, "3")
+    eq(waiting(root, home, "nil, nil, 0").got.cursor, "3")
 
     -- Expect no cursor on the request
     local calls = requests(root)
-    testing.ok(calls:find("/events/wait?timeout=0 body=", 1, true), calls)
+    ok(calls:find("/events/wait?timeout=0 body=", 1, true), calls)
 end)
 
-testing.test("wait returns the oldest cursor of a 410", function()
+test("wait returns the oldest cursor of a 410", function()
     -- Serve an expired-cursor refusal
     local root, home = sandbox()
     wait_route(root, '{"code":"cursor_expired","message":"too old","oldest_cursor":"41"}')
@@ -151,12 +149,12 @@ testing.test("wait returns the oldest cursor of a 410", function()
     local result = waiting(root, home, "'1'", "410")
 
     -- Expect no events, the oldest cursor and the refusal text
-    testing.eq(result.got, nil)
-    testing.eq(result.oldest, "41")
-    testing.ok(result.message:find("Pomb answered 410: too old", 1, true), result.message)
+    eq(result.got, nil)
+    eq(result.oldest, "41")
+    ok(result.message:find("Pomb answered 410: too old", 1, true), result.message)
 end)
 
-testing.test("wait sends the cursor and the timeout as query parameters", function()
+test("wait sends the cursor and the timeout as query parameters", function()
     -- Serve a wait reply that carries no events
     local root, home = sandbox()
     wait_route(root, '{"cursor":"7","events":[]}')
@@ -166,10 +164,10 @@ testing.test("wait sends the cursor and the timeout as query parameters", functi
 
     -- Expect the wait route to be called
     local calls = requests(root)
-    testing.ok(calls:find("/events/wait", 1, true), calls)
+    ok(calls:find("/events/wait", 1, true), calls)
 end)
 
-testing.test("wait surfaces too_many_waits as a 429 and keeps no cursor", function()
+test("wait surfaces too_many_waits as a 429 and keeps no cursor", function()
     -- Serve a too-many-waits refusal
     local root, home = sandbox()
     wait_route(root, '{"code":"too_many_waits","message":"end one"}')
@@ -178,27 +176,24 @@ testing.test("wait surfaces too_many_waits as a 429 and keeps no cursor", functi
     local result = waiting(root, home, "'7'", "429")
 
     -- Expect the refusal flagged with no events and no cursor
-    testing.eq(result.got, nil)
-    testing.eq(result.oldest, nil)
-    testing.ok(result.message:find("Pomb answered 429: end one", 1, true), result.message)
-    testing.eq(result.refused, true)
+    eq(result.got, nil)
+    eq(result.oldest, nil)
+    ok(result.message:find("Pomb answered 429: end one", 1, true), result.message)
+    eq(result.refused, true)
 end)
 
-testing.test(
-    "wait does not flag a 429 with another code or another status as too many waits",
-    function()
-        -- Refuse with a 429 that carries another code
-        local root, home = sandbox()
-        wait_route(root, '{"code":"rate_limited","message":"slow down"}')
-        local result = waiting(root, home, "'7'", "429")
-        testing.eq(result.refused, nil)
+test("wait does not flag a 429 with another code or another status as too many waits", function()
+    -- Refuse with a 429 that carries another code
+    local root, home = sandbox()
+    wait_route(root, '{"code":"rate_limited","message":"slow down"}')
+    local result = waiting(root, home, "'7'", "429")
+    eq(result.refused, nil)
 
-        -- Refuse with the too-many-waits code under another status
-        wait_route(root, '{"code":"too_many_waits","message":"end one"}')
-        result = waiting(root, home, "'7'", "503")
-        testing.eq(result.refused, nil)
-    end
-)
+    -- Refuse with the too-many-waits code under another status
+    wait_route(root, '{"code":"too_many_waits","message":"end one"}')
+    result = waiting(root, home, "'7'", "503")
+    eq(result.refused, nil)
+end)
 
 local function rate_limited(limited, hint, body)
     -- Queue the rate limit refusals ahead of one good reply
@@ -222,8 +217,8 @@ local function rate_limited(limited, hint, body)
 
     -- Build a script that records each nap and prints the outcome
     local script = string.format(
-        "local dev_os = require('@dev/os'); local naps = {}; "
-            .. "dev_os.nap = function(seconds) naps[#naps + 1] = seconds end; "
+        "local os = require('@dev/os'); local naps = {}; "
+            .. "os.nap = function(seconds) naps[#naps + 1] = seconds end; "
             .. "local pomb = require('@dev/board/pomb'); local json = require('@dev/json'); "
             .. "local b = assert(pomb.new({url = 'https://pomb.example', token = 'pass:secrets/worker/token/pomb', name = 'dotfiles'})); "
             .. "local got, message = b:whoami(); "
@@ -231,16 +226,16 @@ local function rate_limited(limited, hint, body)
     )
 
     -- Run the script against the stubbed server
-    local out, code = dev_os.capture(support.eval(pomb_script(root, script)), {
+    local out, code = os.capture(support.eval(pomb_script(root, script)), {
         env = {
-            PATH = root .. "/bin:" .. dev_os.getenv("PATH"),
+            PATH = root .. "/bin:" .. os.getenv("PATH"),
             HOME = home,
             ROOT = root,
             DEV_PASS_LOCK = root .. "/pass.lock",
         },
         stderr = "stdout",
     })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Decode the outcome and count the requests made
     local result = assert(require("@dev/json").decode(out), out)
@@ -248,43 +243,40 @@ local function rate_limited(limited, hint, body)
     return result
 end
 
-testing.test("a 429 followed by success completes the call after the hinted wait", function()
+test("a 429 followed by success completes the call after the hinted wait", function()
     local result = rate_limited(1, "2")
-    testing.eq(result.name, "x")
-    testing.eq(result.naps, { 2 })
-    testing.eq(result.calls, 2)
+    eq(result.name, "x")
+    eq(result.naps, { 2 })
+    eq(result.calls, 2)
 end)
 
-testing.test("a 429 past the retry cap fails with the rate limit message", function()
+test("a 429 past the retry cap fails with the rate limit message", function()
     local result = rate_limited(9, "1")
-    testing.eq(result.name, nil)
-    testing.eq(result.message, "Board refused: Pomb answered 429: slow down.")
-    testing.eq(result.naps, { 1, 1, 1 })
-    testing.eq(result.calls, 4)
+    eq(result.name, nil)
+    eq(result.message, "Board refused: Pomb answered 429: slow down.")
+    eq(result.naps, { 1, 1, 1 })
+    eq(result.calls, 4)
 end)
 
-testing.test(
-    "a 429 wait follows the Retry-After hint, then the body hint, then one second",
-    function()
-        testing.eq(rate_limited(1, "3").naps, { 3 })
-        testing.eq(rate_limited(1, "", '{"code":"rate_limited","retry_after":2}').naps, { 2 })
-        testing.eq(rate_limited(1, "").naps, { 1 })
-    end
-)
+test("a 429 wait follows the Retry-After hint, then the body hint, then one second", function()
+    eq(rate_limited(1, "3").naps, { 3 })
+    eq(rate_limited(1, "", '{"code":"rate_limited","retry_after":2}').naps, { 2 })
+    eq(rate_limited(1, "").naps, { 1 })
+end)
 
-testing.test("a 429 wait is capped for each try and in total", function()
+test("a 429 wait is capped for each try and in total", function()
     local result = rate_limited(9, "99")
-    testing.eq(result.naps, { 5, 5 })
-    testing.eq(result.calls, 3)
+    eq(result.naps, { 5, 5 })
+    eq(result.calls, 3)
 end)
 
-testing.test("a 429 for too many waits is never retried", function()
+test("a 429 for too many waits is never retried", function()
     local result = rate_limited(9, "1", '{"code":"too_many_waits","message":"end one"}')
-    testing.eq(result.naps, {})
-    testing.eq(result.calls, 1)
+    eq(result.naps, {})
+    eq(result.calls, 1)
 end)
 
-testing.test(
+test(
     "wait --for ready prints the card added to or moved into Ready and ignores the rest",
     function()
         local result, seen, path = waited({
@@ -310,14 +302,14 @@ testing.test(
                 { id = ID_C, column = support.COLUMN_NAME.READY },
             },
         })
-        testing.eq(result.output, "added 11111111 to Ready\nmoved cccccccc to Ready")
-        testing.eq(seen.afters, { "none", "1", "2" })
-        testing.eq(seen.kinds[1], "task_added,task_moved")
-        testing.eq(fs.read(path .. ".ready.cursor"), "3\n")
+        eq(result.output, "added 11111111 to Ready\nmoved cccccccc to Ready")
+        eq(seen.afters, { "none", "1", "2" })
+        eq(seen.kinds[1], "task_added,task_moved")
+        eq(fs.read(path .. ".ready.cursor"), "3\n")
     end
 )
 
-testing.test("wait --for ready skips a move into Ready of a card in another column", function()
+test("wait --for ready skips a move into Ready of a card in another column", function()
     -- Hold a done card, a claimed card and a free card
     local cards = {
         { id = ID_A, column = support.COLUMN_NAME.DONE },
@@ -337,11 +329,11 @@ testing.test("wait --for ready skips a move into Ready of a card in another colu
     }, { "--for", "ready" }, { cards = cards })
 
     -- Expect only the free card to wake the wait
-    testing.eq(result.output, "moved cccccccc to Ready")
-    testing.eq(seen.afters, { "none", "1", "2" })
+    eq(result.output, "moved cccccccc to Ready")
+    eq(seen.afters, { "none", "1", "2" })
 end)
 
-testing.test("wait --for ready keeps waiting on a trim and wakes for an unclaimed card", function()
+test("wait --for ready keeps waiting on a trim and wakes for an unclaimed card", function()
     -- Hold one unclaimed Ready card
     local cards = { { id = ID_A, column = support.COLUMN_NAME.READY } }
 
@@ -352,12 +344,12 @@ testing.test("wait --for ready keeps waiting on a trim and wakes for an unclaime
     }, { "--for", "ready" }, { cards = cards })
 
     -- Expect the add to wake the wait from the trimmed cursor
-    testing.eq(result.output, "added 11111111 to Ready")
-    testing.eq(seen.afters, { "none", "17" })
-    testing.eq(fs.read(path .. ".ready.cursor"), "18\n")
+    eq(result.output, "added 11111111 to Ready")
+    eq(seen.afters, { "none", "17" })
+    eq(fs.read(path .. ".ready.cursor"), "18\n")
 end)
 
-testing.test(
+test(
     "wait --for human wakes on the owner's move out of Blocked, not an agent's move or comment",
     function()
         local result, seen = waited({
@@ -396,12 +388,12 @@ testing.test(
                 [ID_A] = { { actor = "agent", at = "2026-11-02T10:00:00Z", body = "wait" } },
             },
         })
-        testing.eq(result.output, "moved cccccccc out of Blocked")
-        testing.eq(seen.kinds[1], "task_moved,comment_added")
+        eq(result.output, "moved cccccccc out of Blocked")
+        eq(seen.kinds[1], "task_moved,comment_added")
     end
 )
 
-testing.test("wait --for human wakes on the owner's comment newer than its start", function()
+test("wait --for human wakes on the owner's comment newer than its start", function()
     -- Hold four cards with comments from before and after the start
     local started = assert(box.parse_time("2026-11-02T09:00:00Z"))
     local cards = {
@@ -438,12 +430,12 @@ testing.test("wait --for human wakes on the owner's comment newer than its start
     })
 
     -- Expect only the fresh owner comment to wake the wait
-    testing.eq(result.output, "the owner commented on 11111111")
-    testing.eq(seen.kinds[1], "task_moved,comment_added")
-    testing.eq(seen.afters, { "none", "1", "2", "3" })
+    eq(result.output, "the owner commented on 11111111")
+    eq(seen.kinds[1], "task_moved,comment_added")
+    eq(seen.afters, { "none", "1", "2", "3" })
 end)
 
-testing.test("wait --for human settles for 60 seconds and prints one line per card", function()
+test("wait --for human settles for 60 seconds and prints one line per card", function()
     -- Hold a Ready card with an owner comment and two Blocked cards
     local started = assert(box.parse_time("2026-11-02T09:00:00Z"))
     local at = "2026-11-02T10:00:00Z"
@@ -473,12 +465,12 @@ testing.test("wait --for human settles for 60 seconds and prints one line per ca
     }, { "--for", "human" }, { cards = cards, comments = replies, now = started })
 
     -- Expect one line per card after a 60 second settle
-    testing.eq(result.output, "the owner commented on 11111111\nmoved 11111111 out of Blocked")
-    testing.eq(seen.afters, { "none", "1", "2", "3" })
-    testing.eq(seen.timeouts, { "default", "default", 60, 60 })
+    eq(result.output, "the owner commented on 11111111\nmoved 11111111 out of Blocked")
+    eq(seen.afters, { "none", "1", "2", "3" })
+    eq(seen.timeouts, { "default", "default", 60, 60 })
 end)
 
-testing.test("wait --for human prints the lines it holds when the cursor is trimmed", function()
+test("wait --for human prints the lines it holds when the cursor is trimmed", function()
     -- Hold one Blocked card
     local cards = { { id = ID_A, column = support.COLUMN_NAME.BLOCKED, labels = {}, done = false } }
 
@@ -497,7 +489,7 @@ testing.test("wait --for human prints the lines it holds when the cursor is trim
     }, { "--for", "human" }, { cards = cards })
 
     -- Expect the held line with the trimmed notice
-    testing.eq(result.output, MOVED_A .. TRIMMED_NOTICE)
+    eq(result.output, MOVED_A .. TRIMMED_NOTICE)
 end)
 
 local function held_move()
@@ -515,25 +507,25 @@ local function blocked_a()
     return { { id = ID_A, column = support.COLUMN_NAME.BLOCKED, labels = {}, done = false } }
 end
 
-testing.test("wait --for human prints its held lines before a Pomb failure", function()
+test("wait --for human prints its held lines before a Pomb failure", function()
     local result = waited(
         { got("1"), held_move(), { message = "stop" } },
         { "--for", "human" },
         { cards = blocked_a() }
     )
-    testing.eq(result.message, MOVED_A .. "\nStop.")
+    eq(result.message, MOVED_A .. "\nStop.")
 end)
 
-testing.test("wait --for human prints its held lines before a reply with no cursor", function()
+test("wait --for human prints its held lines before a reply with no cursor", function()
     local result = waited(
         { got("1"), held_move(), { got = { events = {} } } },
         { "--for", "human" },
         { cards = blocked_a() }
     )
-    testing.eq(result.message, MOVED_A .. "\nPomb answered without a cursor.")
+    eq(result.message, MOVED_A .. "\nPomb answered without a cursor.")
 end)
 
-testing.test("wait --for human reports a failed cursor save after its held lines", function()
+test("wait --for human reports a failed cursor save after its held lines", function()
     -- Put a file where the cursor directory should be
     local root = support.tempdir()
     assert(fs.write(root .. "/file", ""))
@@ -546,11 +538,11 @@ testing.test("wait --for human reports a failed cursor save after its held lines
     )
 
     -- Expect the held line first and then the save failure
-    testing.ok(result.message:find(MOVED_A .. "\n", 1, true) == 1)
-    testing.ok(result.code ~= nil)
+    ok(result.message:find(MOVED_A .. "\n", 1, true) == 1)
+    ok(result.code ~= nil)
 end)
 
-testing.test("wait --for human prints held lines again after a kill in the window", function()
+test("wait --for human prints held lines again after a kill in the window", function()
     -- Kill the wait while it holds a line in the window
     local path = support.tempdir() .. "/wait"
     local killed = pcall(waited, { got("1"), held_move() }, { "--for", "human" }, {
@@ -559,8 +551,8 @@ testing.test("wait --for human prints held lines again after a kill in the windo
     })
 
     -- Expect no cursor saved by the killed run
-    testing.eq(killed, false)
-    testing.eq((fs.read(path .. ".human.cursor")), nil)
+    eq(killed, false)
+    eq((fs.read(path .. ".human.cursor")), nil)
 
     -- Wait again from the same cursor path
     local result, seen = waited({ got("1"), held_move(), got("3") }, { "--for", "human" }, {
@@ -569,7 +561,7 @@ testing.test("wait --for human prints held lines again after a kill in the windo
     })
 
     -- Expect the held line printed again and the cursor saved
-    testing.eq(result.output, MOVED_A)
-    testing.eq(seen.afters[1], "none")
-    testing.eq(fs.read(path .. ".human.cursor"), "3\n")
+    eq(result.output, MOVED_A)
+    eq(seen.afters[1], "none")
+    eq(fs.read(path .. ".human.cursor"), "3\n")
 end)

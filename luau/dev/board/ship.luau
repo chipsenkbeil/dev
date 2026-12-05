@@ -1,13 +1,13 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local check = require("@dev/board/check")
 local config = require("@dev/config")
 local follow = require("@dev/cmd/follow")
 local guards = require("@dev/board/guards")
 local land = require("@dev/board/land")
 local revert = require("@dev/board/revert")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local wiring = require("@dev/board/wiring")
 
 local usage = guards.usage
@@ -28,7 +28,7 @@ type Run = {
     run: string,
 }
 
-type Handler = (backend: board.Backend, args: { string }) -> any
+type Handler = (backend: core.Backend, args: { string }) -> any
 
 type Deps = {
     ---moves a card
@@ -40,13 +40,13 @@ type Deps = {
 }
 
 ---Read the commands a ship runs: the words after `--`, else the `[board.release]` checks rows.
----@param backend board.Backend the board
----@param command string[] the words after `--`, empty when none were given
+---@param backend core.Backend the board
+---@param release_argv string[] the words after `--`, empty when none were given
 ---@return Run[]? runs the commands, nil on a refusal
 ---@return dev.cmd.board.Result? err the refusal
-local function ship_runs(backend, command)
-    if #command > 0 then
-        return { { argv = command, run = table.concat(command, " ") } }
+local function ship_runs(backend, release_argv)
+    if #release_argv > 0 then
+        return { { argv = release_argv, run = table.concat(release_argv, " ") } }
     end
     local rows = config.get(backend.root, "board.release.checks")
     if rows == nil then
@@ -71,7 +71,7 @@ local function ship_runs(backend, command)
 end
 
 ---Run each command once and stop at the first that fails.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param runs Run[] the commands
 ---@param pin { root: string, commit: string } the workspace the rows run in and the commit it holds
 ---@param name_suspects fun(row: dev.board.check.Row): string[] the lines naming the cards behind a
@@ -81,7 +81,7 @@ local function ship_ran(backend, runs, pin, name_suspects)
     local remote = require("@dev/remote")
     local rows = {}
     for i, one in ipairs(runs) do
-        dev_command.note(string.format("Running row %d of %d with `%s`.", i, #runs, one.run))
+        command.note(string.format("Running row %d of %d with `%s`.", i, #runs, one.run))
         rows[i] = check.run({
             root = pin.root,
             run = one.run,
@@ -112,8 +112,8 @@ end
 local Ship = { DEFAULT_REV = land.TRUNK_REVSET }
 
 ---Say why a Release card cannot ship at a revision.
----@param backend board.Backend the board
----@param card board.Card the Release card
+---@param backend core.Backend the board
+---@param card core.Card the Release card
 ---@param commit string the commit the ship covers
 ---@param name string what to call that revision
 ---@return string? reason why it stays, nil when it may move
@@ -142,8 +142,8 @@ function Ship.reason(backend, card, commit, name)
 end
 
 ---Untick a reverted card's outcomes and send it back to Ready, once its revert is on trunk.
----@param backend board.Backend the board
----@param card board.Card the Release card
+---@param backend core.Backend the board
+---@param card core.Card the Release card
 ---@param deps Deps the board commands the move calls
 ---@return string? refusal why the card stays in Release, nil when it moved
 function Ship.reopen(backend, card, deps)
@@ -159,7 +159,7 @@ function Ship.reopen(backend, card, deps)
         card.id,
         "The revert of this card landed on trunk. Plan the change again, then take it.",
         nil,
-        { kind = board.NoteKind.DECISION }
+        { kind = core.NoteKind.DECISION }
     )
     local moved = deps.move_card(backend, { card.id, backend.stages.ready })
     if moved.code then
@@ -204,8 +204,8 @@ local function ship_templates(root, landed)
 end
 
 ---Move every Release card the shipped revision holds to Done, each with a done note.
----@param backend board.Backend the board
----@param cards board.Card[] the Release cards
+---@param backend core.Backend the board
+---@param cards core.Card[] the Release cards
 ---@param rev string the revset the ship covers
 ---@param commit string the full commit the revset names
 ---@param deps Deps the board commands the batch calls
@@ -217,7 +217,7 @@ local function ship_batch(backend, cards, rev, commit, deps)
     local moved, kept, stranded, reopened, ok = {}, {}, {}, {}, true
     local landed_commits = {}
     for _, card in ipairs(cards) do
-        local short = card.id:sub(1, board.MIN_PREFIX)
+        local short = card.id:sub(1, core.MIN_PREFIX)
         local reason, landed, reverted = Ship.reason(backend, card, commit, name)
         if landed then
             landed_commits[#landed_commits + 1] = landed
@@ -237,7 +237,7 @@ local function ship_batch(backend, cards, rev, commit, deps)
             local moved_ok = result ~= nil and not result.code
             local noted, why = moved_ok, nil
             if moved_ok then
-                noted, why = backend:note(card.id, text, nil, { kind = board.NoteKind.DONE })
+                noted, why = backend:note(card.id, text, nil, { kind = core.NoteKind.DONE })
             end
             if moved_ok and noted then
                 moved[#moved + 1] = "  " .. short .. " " .. card.name
@@ -300,7 +300,7 @@ local function ship_batch(backend, cards, rev, commit, deps)
 end
 
 ---Revert a suspect's landed commit and note it, leaving the card in Release until the revert lands.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param entry suspects.Entry the suspect
 ---@param seconds integer how long it has been red
 ---@return string said what happened, as sentences
@@ -322,7 +322,7 @@ function Ship.requeue(backend, entry, seconds)
             seconds
         ),
         nil,
-        { kind = board.NoteKind.DECISION }
+        { kind = core.NoteKind.DECISION }
     )
     return "Reverted "
         .. short
@@ -332,7 +332,7 @@ function Ship.requeue(backend, entry, seconds)
 end
 
 ---Note each red suspect, and revert the landed commit of one that stayed red past `revert_after`.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param named suspects.Entry[] the suspect cards the failed ship named
 ---@param commit string the full commit the ship tested
 ---@param cases string[] the failing cases of the ship
@@ -350,7 +350,7 @@ function Ship.settle(backend, named, commit, cases)
                 entry.card.id,
                 revert.red_text(land.short(commit), now, cases),
                 nil,
-                { kind = board.NoteKind.STATUS }
+                { kind = core.NoteKind.STATUS }
             )
             said = ok and "First red, so the card is noted."
                 or ("First red, but the note failed. " .. tostring(why))
@@ -365,7 +365,7 @@ function Ship.settle(backend, named, commit, cases)
 end
 
 ---Name the cards of a batch that touched the files a failed release command left failing.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param opts { files: string[], cases: string[], rev: string, commit: string } the failing test
 ---files and cases the command printed, the revset the ship covers and the full commit it names
 ---@return string[] lines the suspect list
@@ -379,7 +379,7 @@ function Ship.suspects(backend, opts)
             local reason, landed, reverted = Ship.reason(backend, card, commit, name)
             if not reason and landed and not reverted then
                 entries[#entries + 1] = {
-                    label = card.id:sub(1, board.MIN_PREFIX) .. " " .. card.name,
+                    label = card.id:sub(1, core.MIN_PREFIX) .. " " .. card.name,
                     landed = landed,
                     card = card,
                 }
@@ -401,7 +401,7 @@ type Opts = {
 }
 
 ---Ship the Release cards a tested revision holds.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param opts Opts the revision and the release command
 ---@param deps Deps the board commands the ship calls
 ---@return dev.cmd.board.Result result the ship's outcome

@@ -1,8 +1,8 @@
 --!strict
 local branch = require("@dev/cmd/branch")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Delete a branch that is landed by content or archived everywhere",
     remote = false,
     requires = { "workspace" },

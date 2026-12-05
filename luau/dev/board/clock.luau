@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local claims = require("@dev/board/claims")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
@@ -110,15 +110,15 @@ function M.minutes(seconds: number)
 end
 
 ---Start a card's clock.
----@param card board.Card the card
+---@param card core.Card the card
 ---@param role string the role the stretch counts for
 ---@return dev.cmd.board.Result result the refusal, or the start line
 function M.start(card, role)
-    local prefix = card.id:sub(1, board.MIN_PREFIX)
+    local prefix = card.id:sub(1, core.MIN_PREFIX)
     for _, label in ipairs(card.labels or {}) do
-        if label == board.NEEDS_HUMAN then
+        if label == core.NEEDS_HUMAN then
             return guards.failure(
-                "Card " .. prefix .. " is " .. board.NEEDS_HUMAN .. ". Nobody works it."
+                "Card " .. prefix .. " is " .. core.NEEDS_HUMAN .. ". Nobody works it."
             )
         end
     end
@@ -154,7 +154,7 @@ end
 ---A live claim keeps the clock counting up to now. A claim that went quiet for longer than its
 ---lease stops it at the last renewal, or at its start when none came. A clock with no claim
 ---stops at twice the card's size.
----@param card board.Card the card, whose size sets the cap
+---@param card core.Card the card, whose size sets the cap
 ---@param running State the clock
 ---@param now integer the epoch seconds the caller counts to
 ---@return integer ended the epoch seconds the clock stopped counting
@@ -176,13 +176,13 @@ function M.ended(card, running, now: number)
 end
 
 ---Stop a card's clock and log its stretch on the card.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@param note string? the note stored with the entry
 ---@param at integer? the epoch seconds to count to, now when nil
 ---@return dev.cmd.board.Result result the refusal, or the line naming the logged minutes
 function M.stop(backend, card, note, at: number?)
-    local prefix = card.id:sub(1, board.MIN_PREFIX)
+    local prefix = card.id:sub(1, core.MIN_PREFIX)
     local running = M.read(card.id)
     if not running then
         return guards.failure("Card " .. prefix .. " has no running clock.")
@@ -219,8 +219,8 @@ function M.stop(backend, card, note, at: number?)
 end
 
 ---Stop every clock whose claim lapsed or whose cap passed, and name the ones still running.
----@param backend board.Backend the board
----@param cards board.Card[] the board's cards
+---@param backend core.Backend the board
+---@param cards core.Card[] the board's cards
 ---@param now integer the epoch seconds to count to
 ---@return Running[] running the clocks still counting
 ---@return string[] warnings why a clock could not be stopped
@@ -243,7 +243,7 @@ function M.sweep(backend, cards, now: number)
                 local stopped = M.stop(backend, card, nil, ended)
                 if stopped.code then
                     warnings[#warnings + 1] = "Could not stop the clock on "
-                        .. id:sub(1, board.MIN_PREFIX)
+                        .. id:sub(1, core.MIN_PREFIX)
                         .. ". "
                         .. stopped.message
                 end
@@ -265,7 +265,7 @@ end
 ---Icebox is the scoper's, Backlog the planner's, In Progress the implementer's, Review the
 ---reviewer's and Blocked the lead's. Ready and Verify take the role from the claimant's name,
 ---`repo/role/card`, and any other column counts no time.
----@param stages board.Stages the board's stages
+---@param stages core.Stages the board's stages
 ---@param column string the column the card sits in
 ---@param claimant string the name the claim is held under
 ---@return string? role the role, nil when the column counts no time
@@ -285,8 +285,8 @@ end
 ---
 ---A stop the board refuses drops the clock with a warning and a status note on the card naming
 ---the lost minutes, so a card never keeps a stale clock.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@param column string? the column the card is in now, nil to only stop
 ---@param claimant string the name the claim is held under
 ---@return Reason? reason why the clock could not follow, nil when it did
@@ -313,12 +313,12 @@ function M.follow(backend, card, column, claimant)
                     card.id,
                     `The {running.role} clock dropped {lost} minutes. The board refused the log: {refusal}.`,
                     nil,
-                    { kind = board.NoteKind.STATUS }
+                    { kind = core.NoteKind.STATUS }
                 )
             end
         end
     end
-    if role and not board.labelled(card, board.NEEDS_HUMAN) then
+    if role and not core.labelled(card, core.NEEDS_HUMAN) then
         local started = M.start(card, role)
         if started.code and not reason then
             reason, detail = M.Reason.NOT_STARTED, started.message
@@ -328,11 +328,11 @@ function M.follow(backend, card, column, claimant)
 end
 
 ---Run `time start` or `time stop` from its parsed words and flags.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param positional string[] the words, the clock word then the card
 ---@param as_flag string? the `--as` value
 ---@param note string? the `--note` value
----@param find fun(word: string): board.Card?, dev.cmd.board.Result? the card lookup
+---@param find fun(word: string): core.Card?, dev.cmd.board.Result? the card lookup
 ---@return dev.cmd.board.Result result the outcome of the command
 function M.run(backend, positional, as_flag, note, find)
     local word = positional[1]

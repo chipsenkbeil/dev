@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local dev_os = require("@dev/os")
+local core = require("@dev/board/core")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
 local xdg = require("@dev/xdg")
@@ -25,7 +25,7 @@ export type Token = {
 ---Find the directory that holds the token files.
 ---@return string dir `dev/tokens` under `XDG_RUNTIME_DIR` when that is an absolute path, else under the state home
 function M.dir()
-    local runtime = dev_os.getenv("XDG_RUNTIME_DIR")
+    local runtime = os.getenv("XDG_RUNTIME_DIR")
     if runtime and runtime:sub(1, 1) == "/" then
         return runtime .. "/" .. TOKENS_DIR
     end
@@ -52,29 +52,29 @@ end
 ---@param expires integer the expiry in Unix seconds, 0 for none
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return board.FileReason? reason the fixed reason it failed
+---@return core.FileReason? reason the fixed reason it failed
 ---@return string? detail the path or directory the reason names
 function M.write(name, token, expires)
     local path = M.path(name)
     local dir = M.dir()
     if
-        dev_os.run({ "sh", "-c", 'umask 077 && mkdir -p -- "$1" && chmod 700 "$1"', "sh", dir })
+        os.run({ "sh", "-c", 'umask 077 && mkdir -p -- "$1" && chmod 700 "$1"', "sh", dir })
         ~= 0
     then
-        return nil, nil, board.FileReason.MAKE_DIR, dir
+        return nil, nil, core.FileReason.MAKE_DIR, dir
     end
     local pending = path .. ".new"
-    if dev_os.run({ "sh", "-c", 'umask 077 && : >"$1"', "sh", pending }) ~= 0 then
-        return nil, nil, board.FileReason.WRITE, path
+    if os.run({ "sh", "-c", 'umask 077 && : >"$1"', "sh", pending }) ~= 0 then
+        return nil, nil, core.FileReason.WRITE, path
     end
     local ok, message = fs.write(pending, string.format("%s\n%d\n", token, expires))
     if not ok then
         fs.remove(pending)
         return nil, message
     end
-    if dev_os.run({ "mv", "-f", pending, path }) ~= 0 then
+    if os.run({ "mv", "-f", pending, path }) ~= 0 then
         fs.remove(pending)
-        return nil, nil, board.FileReason.WRITE, path
+        return nil, nil, core.FileReason.WRITE, path
     end
     return true
 end
@@ -83,7 +83,7 @@ end
 ---@param name string the agent's name
 ---@return Token? found the token, nil when there is no file or it cannot be read
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return board.FileReason? reason why a file that exists cannot be used
+---@return core.FileReason? reason why a file that exists cannot be used
 ---@return string? detail the path of that file
 function M.read(name)
     local path = M.path(name)
@@ -93,7 +93,7 @@ function M.read(name)
     local text = fs.read(path)
     local found = text and parse(text)
     if not found then
-        return nil, nil, board.FileReason.NOT_TOKEN_FILE, path
+        return nil, nil, core.FileReason.NOT_TOKEN_FILE, path
     end
     return found
 end
@@ -102,7 +102,7 @@ end
 ---@param name string the agent's name
 ---@return true? ok true when the file is gone, or there was none
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return board.FileReason? reason the fixed reason it could not be deleted
+---@return core.FileReason? reason the fixed reason it could not be deleted
 ---@return string? detail the path the reason names
 function M.remove(name)
     local path = M.path(name)
@@ -110,7 +110,7 @@ function M.remove(name)
         return true
     end
     if not fs.remove(path) then
-        return nil, nil, board.FileReason.DELETE, path
+        return nil, nil, core.FileReason.DELETE, path
     end
     return true
 end

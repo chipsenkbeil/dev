@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 
 local M = {}
@@ -55,7 +55,7 @@ function M.find(root, roots, args)
         argv[#argv + 1] = arg
     end
     argv[#argv + 1] = "-print0"
-    local out = dev_os.capture(argv, { cwd = root, stderr = "null" })
+    local out = os.capture(argv, { cwd = root, stderr = "null" })
     local files = {}
     for path in out:gmatch("([^\0]+)") do
         files[#files + 1] = path

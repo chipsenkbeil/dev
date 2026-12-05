@@ -1,8 +1,8 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local ws = require("@dev/cmd/ws")
 
-return dev_command({
+return command({
     summary = "Remove a workspace of this project and keep its folder in the trash for seven days",
     group = "Set up a machine or project",
     remote = false,

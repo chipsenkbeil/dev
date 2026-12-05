@@ -1,9 +1,9 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local http = require("@dev/http")
 
-local stdout, stderr = dev_os.stdout, dev_os.stderr
+local stdout, stderr = os.stdout, os.stderr
 
 local TAG = '"tag_name"%s*:%s*"([^"]*)"'
 local ARCH_NAMES = { x86_64 = "x86_64", amd64 = "x86_64", aarch64 = "arm64", arm64 = "arm64" }
@@ -47,7 +47,7 @@ end
 function Session.need(self: Session, ...: string)
     for i = 1, select("#", ...) do
         local name: string = select(i, ...)
-        if not dev_os.which(name) then
+        if not os.which(name) then
             self:die(name .. " required")
         end
     end
@@ -73,15 +73,15 @@ end
 ---@param cwd string? the directory to run it in
 function Session.step(self: Session, argv: { string }, cwd: string?)
     if self.dry_run then
-        local line = dev_os.command(argv)
+        local line = os.command(argv)
         stdout:write(
             "  + (dry-run): ",
-            cwd and ("cd " .. dev_os.quote(cwd) .. " && " .. line) or line,
+            cwd and ("cd " .. os.quote(cwd) .. " && " .. line) or line,
             "\n"
         )
         return
     end
-    local code = dev_os.run(argv, { cwd = cwd })
+    local code = os.run(argv, { cwd = cwd })
     if code ~= 0 then
         self:die(argv[1] .. " failed (exit " .. tostring(code) .. ")")
     end
@@ -92,12 +92,12 @@ end
 ---@return string os `linux` or `darwin`
 ---@return string arch the asset's architecture name
 function Session.platform(self: Session, arches: { [string]: string }): (string, string)
-    local system = dev_os.capture({ "uname", "-s" }):gsub("%s+$", "")
+    local system = os.capture({ "uname", "-s" }):gsub("%s+$", "")
     local os_name = OS_NAMES[system]
     if not os_name then
         self:die("unsupported OS " .. system .. "; use brew on macOS or the AUR on Arch")
     end
-    local machine = dev_os.capture({ "uname", "-m" }):gsub("%s+$", "")
+    local machine = os.capture({ "uname", "-m" }):gsub("%s+$", "")
     local arch = ARCH_NAMES[machine]
     if not arch then
         self:die("unsupported architecture " .. machine)
@@ -131,7 +131,7 @@ function Session.is_at(self: Session, bin: string, version: string): boolean
     if not fs.is_exec(bin) then
         return false
     end
-    local out = dev_os.capture({ bin, "--version" }, { stderr = "null" })
+    local out = os.capture({ bin, "--version" }, { stderr = "null" })
     return out:gsub("%s+$", "") == version
 end
 
@@ -140,7 +140,7 @@ end
 ---@param default string the value when it has none
 ---@return string value the variable or the default
 function M.env(name: string, default: string): string
-    local value = dev_os.getenv(name)
+    local value = os.getenv(name)
     if value == nil or value == "" then
         return default
     end
@@ -150,7 +150,7 @@ end
 ---Warn on standard error when `dir` is not on PATH.
 ---@param dir string the directory a binary went to
 function M.warn_path(dir: string)
-    for entry in (dev_os.getenv("PATH") or ""):gmatch("[^:]+") do
+    for entry in (os.getenv("PATH") or ""):gmatch("[^:]+") do
         if entry == dir then
             return
         end

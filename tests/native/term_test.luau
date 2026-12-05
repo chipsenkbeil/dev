@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local term = require("@dev/term")
 
 local failures = 0
@@ -115,5 +115,5 @@ check("page reports a pager that fails", function()
 end)
 
 if failures > 0 then
-    dev_os.exit(1)
+    os.exit(1)
 end

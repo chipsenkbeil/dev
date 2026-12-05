@@ -1,17 +1,17 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local abandon = require("@dev/cmd/abandon")
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local check = require("@dev/board/check")
 local config = require("@dev/config")
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local forge = require("@dev/forge")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
-local dev_remote = require("@dev/remote")
+local remote = require("@dev/remote")
 local review = require("@dev/board/review")
-local board_select = require("@dev/board/select")
+local select = require("@dev/board/select")
 local vcs = require("@dev/vcs")
 
 local M = {}
@@ -59,7 +59,7 @@ local function jj(root, ...)
 end
 
 local function jj_out(root, ...)
-    local out, code = dev_os.capture(jj(root, ...), { stderr = "null" })
+    local out, code = os.capture(jj(root, ...), { stderr = "null" })
     if code ~= 0 then
         return nil
     end
@@ -68,7 +68,7 @@ end
 
 local function git_out(root, ...)
     local argv = vcs.with(vcs.base(root, vcs.GIT), ...)
-    local out, code = dev_os.capture(argv, { stderr = "null" })
+    local out, code = os.capture(argv, { stderr = "null" })
     if code ~= 0 then
         return nil
     end
@@ -133,7 +133,7 @@ local function count_lines(text)
 end
 
 local function worktree_problem(root, short)
-    local dirs, code = dev_os.capture(
+    local dirs, code = os.capture(
         vcs.with(
             vcs.base(root, vcs.GIT),
             "rev-parse",
@@ -150,7 +150,7 @@ local function worktree_problem(root, short)
     if dir == common then
         return nil
     end
-    local out, branch_code = dev_os.capture(
+    local out, branch_code = os.capture(
         vcs.with(vcs.base(root, vcs.GIT), "symbolic-ref", "--short", "-q", "HEAD"),
         { stderr = "null" }
     )
@@ -181,7 +181,7 @@ function M.workspace_problem(root, short)
         return nil
     end
     local out, code =
-        dev_os.capture(jj(root, "workspace", "list", "-T", WORKSPACE_TEMPLATE), { stderr = "null" })
+        os.capture(jj(root, "workspace", "list", "-T", WORKSPACE_TEMPLATE), { stderr = "null" })
     if code ~= 0 then
         return "The `jj` command could not read the workspace of " .. root .. "."
     end
@@ -235,7 +235,7 @@ function M.state(root)
         end
         return state
     end
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         jj(root, "log", "-r", "@", "--no-graph", "-T", SHAPE_TEMPLATE),
         { stderr = "null" }
     )
@@ -442,7 +442,7 @@ function M.missing_test_review(
 ): string?
     local tests = {}
     for _, path in ipairs(opts.touched or {}) do
-        if board_select.is_test_path(path) then
+        if select.is_test_path(path) then
             tests[#tests + 1] = path
         end
     end
@@ -561,7 +561,7 @@ export type SharedReview = {
 function M.shared_credentials(comments, state)
     local claimed = {}
     for _, comment in ipairs(comments) do
-        local claimant = board.last_claimant({ comment })
+        local claimant = core.last_claimant({ comment })
         if claimant and comment.who then
             claimed[comment.who] = claimant
         end
@@ -646,16 +646,16 @@ function M.required_rechecks(
     local met = rechecked_kinds(comments, same_patch(root, state))
     local missing = {}
     for _, kind in ipairs(review.REQUIRED_KINDS) do
-        local command = `dev board review --kind recheck --of {kind} --rev @`
+        local recheck_row = `dev board review --kind recheck --of {kind} --rev @`
         local named = false
         for _, line in ipairs(reported or {}) do
-            named = named or line:find(command, 1, true) ~= nil
+            named = named or line:find(recheck_row, 1, true) ~= nil
         end
         if not met[kind] and not named then
             missing[#missing + 1] =
                 `The project requires a clean recheck of every review kind before land, and the {kind} one is absent or not clean at commit {M.short(
                     state.commit
-                )}. Record it with \`{command}\`.`
+                )}. Record it with \`{recheck_row}\`.`
         end
     end
     return missing
@@ -819,20 +819,20 @@ end
 ---A fetch that runs past the limit returns code 124. After a timeout or a second refusal the
 ---output is led by what the owner must do.
 ---@param root string the project root, a jj project
----@param remote string the remote to fetch
+---@param remote_name string the remote to fetch
 ---@return string output what the fetch wrote
 ---@return integer code the exit status of the last attempt
-local function fetch(root, remote)
+local function fetch(root, remote_name)
     local argv
     if vcs.backend(root) == vcs.GIT then
-        argv = vcs.with(vcs.base(root, vcs.GIT), "fetch", remote)
+        argv = vcs.with(vcs.base(root, vcs.GIT), "fetch", remote_name)
     else
-        argv = jj(root, "git", "fetch", "--remote", remote)
+        argv = jj(root, "git", "fetch", "--remote", remote_name)
     end
-    local seconds = tonumber(dev_os.getenv("DEV_LAND_FETCH_SECONDS")) or FETCH_SECONDS
+    local seconds = tonumber(os.getenv("DEV_LAND_FETCH_SECONDS")) or FETCH_SECONDS
     local out, code, refused
     for _ = 1, FETCH_ATTEMPTS do
-        out, code = dev_os.capture_timed(argv, seconds, { merge = true })
+        out, code = os.capture_timed(argv, seconds, { merge = true })
         refused = out:find(KEY_REFUSAL, 1, true) ~= nil
         if code == 0 or not refused then
             break
@@ -852,12 +852,11 @@ local function fetch(root, remote)
 end
 
 local function parent_on_trunk(root, opts)
-    local parents =
-        dev_os.capture(jj(root, "log", "-r", "@-", "--no-graph", "-T", COMMIT_TEMPLATE), {
-            stderr = "null",
-        })
+    local parents = os.capture(jj(root, "log", "-r", "@-", "--no-graph", "-T", COMMIT_TEMPLATE), {
+        stderr = "null",
+    })
     local revset = opts and opts.behind_tip and "@- & ::trunk()" or "@- & trunk()"
-    local on_trunk = dev_os.capture(
+    local on_trunk = os.capture(
         jj(root, "log", "-r", revset, "--no-graph", "-T", COMMIT_TEMPLATE),
         { stderr = "null" }
     )
@@ -900,8 +899,8 @@ local function git_parents(root, rev)
     return parents
 end
 
-local function git_parent_on_trunk(root, remote)
-    local ref, why = vcs.remote_trunk(root, remote)
+local function git_parent_on_trunk(root, remote_name)
+    local ref, why = vcs.remote_trunk(root, remote_name)
     if not ref then
         return nil, "The remote " .. why .. "."
     end
@@ -919,7 +918,7 @@ end
 function M.trunk_problem(root)
     local found, why = forge.resolve(root)
     if not found then
-        return "Trunk cannot be compared. " .. dev_command.vcs_sentence(why, root)
+        return "Trunk cannot be compared. " .. command.vcs_sentence(why, root)
     end
     local out, code = fetch(root, found.remote)
     if code ~= 0 then
@@ -949,7 +948,7 @@ end
 local function ci_ps(root, ...)
     local argv = { "ci", "-C", root, "ps", ... }
     argv[#argv + 1] = "--json"
-    local out, code = dev_os.capture(argv, { stderr = "null" })
+    local out, code = os.capture(argv, { stderr = "null" })
     local doc = code == 0 and json.decode(out)
     return type(doc) == "table" and doc or nil
 end
@@ -1092,15 +1091,15 @@ function M.ignored_run_note(note, ignore)
     return string.format("%s The change run check was skipped: %s.", note, reason)
 end
 
-local function git_rebase(root, remote)
-    local on_trunk, why = git_parent_on_trunk(root, remote)
+local function git_rebase(root, remote_name)
+    local on_trunk, why = git_parent_on_trunk(root, remote_name)
     if on_trunk == nil then
         return nil, "Trunk cannot be compared. " .. why
     end
     if on_trunk then
         return false
     end
-    local ref = assert(vcs.remote_trunk(root, remote))
+    local ref = assert(vcs.remote_trunk(root, remote_name))
     local parents = git_parents(root, "HEAD")
     if not parents or #parents ~= 1 then
         return nil, "The HEAD commit is a merge or has no parent. Git cannot rebase it onto trunk."
@@ -1110,9 +1109,9 @@ local function git_rebase(root, remote)
         return nil, "The change sits on an unlanded parent. Land the parent first."
     end
     local out, code =
-        dev_os.capture(vcs.with(vcs.base(root, vcs.GIT), "rebase", ref), { stderr = "stdout" })
+        os.capture(vcs.with(vcs.base(root, vcs.GIT), "rebase", ref), { stderr = "stdout" })
     if code ~= 0 then
-        dev_os.capture(vcs.with(vcs.base(root, vcs.GIT), "rebase", "--abort"), { stderr = "null" })
+        os.capture(vcs.with(vcs.base(root, vcs.GIT), "rebase", "--abort"), { stderr = "null" })
         return nil, "The rebase onto trunk failed. " .. out
     end
     return true
@@ -1171,8 +1170,7 @@ local function update_child(root, child)
             UPDATE_STALE
         )
     end
-    local out, code =
-        dev_os.capture(jj(child.path, "workspace", "update-stale"), { stderr = "stdout" })
+    local out, code = os.capture(jj(child.path, "workspace", "update-stale"), { stderr = "stdout" })
     if code ~= 0 then
         return string.format(
             "The workspace %s at %s could not be updated. %s %s",
@@ -1201,7 +1199,7 @@ function M.rebase(root)
     local UNLANDED = "::@- ~ ::trunk()"
     local found, why = forge.resolve(root)
     if not found then
-        return nil, "Trunk cannot be compared. " .. dev_command.vcs_sentence(why, root)
+        return nil, "Trunk cannot be compared. " .. command.vcs_sentence(why, root)
     end
     local out, code = fetch(root, found.remote)
     if code ~= 0 then
@@ -1218,7 +1216,7 @@ function M.rebase(root)
     if parent_on_trunk(root) then
         return false
     end
-    local stacked = dev_os.capture(
+    local stacked = os.capture(
         jj(
             root,
             "log",
@@ -1250,7 +1248,7 @@ function M.rebase(root)
         ids[#ids + 1] = id
     end
     if #ids > 0 then
-        out, code = dev_os.capture(jj(root, "abandon", table.unpack(ids)), { stderr = "stdout" })
+        out, code = os.capture(jj(root, "abandon", table.unpack(ids)), { stderr = "stdout" })
         if code ~= 0 then
             return nil, "The empty parent could not be abandoned. " .. out
         end
@@ -1259,8 +1257,7 @@ function M.rebase(root)
     if children == nil then
         return nil, "The `jj` command could not read the workspaces that sit on the change."
     end
-    out, code =
-        dev_os.capture(jj(root, "rebase", "-s", "@", "-d", "trunk()"), { stderr = "stdout" })
+    out, code = os.capture(jj(root, "rebase", "-s", "@", "-d", "trunk()"), { stderr = "stdout" })
     if code ~= 0 then
         return nil, "The rebase onto trunk failed. " .. out
     end
@@ -1355,7 +1352,7 @@ local function git_carry_problem(root, state, commit)
     end
     local code = 1
     if #parents == 1 then
-        local _, status = dev_os.capture(
+        local _, status = os.capture(
             vcs.with(
                 vcs.base(root, vcs.GIT),
                 "merge-base",
@@ -1984,7 +1981,7 @@ function M.trunk_config(root)
     if vcs.backend(root) == vcs.GIT then
         local found, why = forge.resolve(root)
         if not found then
-            return nil, "Trunk cannot be read. " .. dev_command.vcs_sentence(why, root)
+            return nil, "Trunk cannot be read. " .. command.vcs_sentence(why, root)
         end
         local ref, ref_why = vcs.remote_trunk(root, found.remote)
         if not ref then
@@ -2093,7 +2090,7 @@ local function run_rows(
 ): string?
     local ran = {}
     for i, argv in ipairs(argvs) do
-        local narrowed, count = board_select.narrow(opts.root, argv, function()
+        local narrowed, count = select.narrow(opts.root, argv, function()
             return M.card_touched(opts.root)
         end)
         local narrowing = count > 0 and string.format(", narrowed to %d suites", count) or ""
@@ -2106,9 +2103,9 @@ local function run_rows(
             argv = narrowed,
             seconds = check.row_seconds(opts.root),
             env = {
-                [dev_remote.COMMAND_ENV] = dev_remote.Command.CHECK,
-                [dev_remote.CARD_ENV] = opts.card,
-                [dev_remote.PRIORITY_ENV] = "1",
+                [remote.COMMAND_ENV] = remote.Command.CHECK,
+                [remote.CARD_ENV] = opts.card,
+                [remote.PRIORITY_ENV] = "1",
             },
         })
         if ran[i].result ~= check.Result.PASS then
@@ -2359,7 +2356,7 @@ function M.fetched_commit(root, revset)
         local read = rev and git_out(root, "rev-parse", "--verify", "-q", rev .. "^{commit}")
         return read and read:match("^(%x+)\n$")
     end
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         jj(root, "log", "-r", revset, "--no-graph", "-T", COMMIT_TEMPLATE),
         { stderr = "null" }
     )
@@ -2450,7 +2447,7 @@ end
 local function git_run(root)
     local found, why = forge.resolve(root)
     if not found then
-        return false, "Trunk cannot be pushed. " .. dev_command.vcs_sentence(why, root)
+        return false, "Trunk cannot be pushed. " .. command.vcs_sentence(why, root)
     end
     local ref, read_why = vcs.remote_trunk(root, found.remote)
     if not ref then
@@ -2463,7 +2460,7 @@ local function git_run(root)
     local branch = ref:sub(#found.remote + 2)
     local sha = head:match("^%x+")
     local argv = vcs.git_push(found.remote, { `{sha}:refs/heads/{branch}` })
-    local out, code = dev_os.capture(argv, { stderr = "stdout", cwd = root })
+    local out, code = os.capture(argv, { stderr = "stdout", cwd = root })
     return code == 0, out
 end
 
@@ -2576,7 +2573,7 @@ export type Drop = {
 local function rebase_children(root, drop, children)
     local name, copy, lines = candidate_name(drop.candidate), drop.copy, drop.lines
     local out, code =
-        dev_os.capture(jj(root, "rebase", "-s", children, "-d", copy), { stderr = "stdout" })
+        os.capture(jj(root, "rebase", "-s", children, "-d", copy), { stderr = "stdout" })
     if code ~= 0 then
         lines[#lines + 1] = `Kept {name}. The rebase of its unlanded children failed. `
             .. out:gsub("\n$", "")
@@ -2607,13 +2604,13 @@ local function abandon_landed(root, drop)
         return
     end
     if #jj_ids(root, change .. " & @") > 0 then
-        local _, code = dev_os.capture(jj(root, "new", copy), { stderr = "null" })
+        local _, code = os.capture(jj(root, "new", copy), { stderr = "null" })
         if code ~= 0 then
             lines[#lines + 1] = `Kept {name}. A fresh working copy on trunk failed.`
             return
         end
     end
-    local out, code = dev_os.capture(jj(root, "abandon", change), { stderr = "stdout" })
+    local out, code = os.capture(jj(root, "abandon", change), { stderr = "stdout" })
     if code ~= 0 then
         lines[#lines + 1] = `Kept {name}. The abandon failed. ` .. out:gsub("\n$", "")
         return
@@ -2655,7 +2652,7 @@ type DropRemoteBranchOpts = {
 }
 
 local function drop_remote_branch(root: string, opts: DropRemoteBranchOpts)
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         vcs.git_push(opts.remote, { ":" .. opts.branch }),
         { stderr = "stdout", cwd = root }
     )
@@ -2740,7 +2737,7 @@ local function repair_trunk(root: string): string?
         return nil
     end
     local out, set_code =
-        dev_os.capture(jj(root, "bookmark", "set", trunk, "-r", target), { stderr = "stdout" })
+        os.capture(jj(root, "bookmark", "set", trunk, "-r", target), { stderr = "stdout" })
     if set_code ~= 0 then
         return `Kept {trunk} broken. Repair it with \`{repair}\`. ` .. out:gsub("\n$", "")
     end
@@ -2762,17 +2759,17 @@ function M.drop_pushed(root, commit, copy)
     local children = `children({commit})`
     if #jj_ids(root, children) > 0 then
         local out, code =
-            dev_os.capture(jj(root, "rebase", "-s", children, "-d", copy), { stderr = "stdout" })
+            os.capture(jj(root, "rebase", "-s", children, "-d", copy), { stderr = "stdout" })
         if code ~= 0 then
             return `Kept commit {name}. The rebase of its unlanded children failed. `
                 .. out:gsub("\n$", "")
         end
     end
-    local _, new_code = dev_os.capture(jj(root, "new", copy), { stderr = "null" })
+    local _, new_code = os.capture(jj(root, "new", copy), { stderr = "null" })
     if new_code ~= 0 then
         return `Kept commit {name}. A fresh working copy on trunk failed.`
     end
-    local out, code = dev_os.capture(jj(root, "abandon", commit), { stderr = "stdout" })
+    local out, code = os.capture(jj(root, "abandon", commit), { stderr = "stdout" })
     if code ~= 0 then
         return `Kept commit {name}. The abandon failed. ` .. out:gsub("\n$", "")
     end
@@ -2798,7 +2795,7 @@ function M.run(root)
     if in_git then
         ok, out = git_run(root)
     else
-        local printed, code = dev_os.capture(
+        local printed, code = os.capture(
             vcs.with(vcs.base(root, vcs.JJ), "land", "--yes", "-r", "@"),
             { stderr = "stdout", cwd = root, env = { DEV_BOARD_LAND = "1" } }
         )
@@ -2812,7 +2809,11 @@ function M.run(root)
         drop_git(root, branch, lines)
     elseif candidates and #candidates > 0 then
         local found = forge.resolve(root)
-        local fetched = found and select(2, fetch(root, found.remote))
+        local fetched
+        if found then
+            local _, fetch_code = fetch(root, found.remote)
+            fetched = fetch_code
+        end
         if fetched == 0 then
             drop_jj(root, candidates, lines)
         else

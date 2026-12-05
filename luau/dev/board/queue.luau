@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local store = require("@dev/board/store")
@@ -89,7 +89,7 @@ local function save(path, entries)
     end
     local ok, message, reason, detail = store.write(path, text .. "\n", PRIVATE)
     if not ok then
-        return nil, board.file_refusal(reason, message, detail)
+        return nil, core.file_refusal(reason, message, detail)
     end
     return true
 end
@@ -97,7 +97,7 @@ end
 local function locked(path, fn)
     local first, message, reason, detail = store.locked(path, PRIVATE, fn)
     if first == nil and reason then
-        message = board.file_refusal(reason, message, detail)
+        message = core.file_refusal(reason, message, detail)
     end
     return first, message
 end

@@ -1,15 +1,15 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local lib = require("@dev/pkg/lib")
 
-local stdout = dev_os.stdout
+local stdout = os.stdout
 
 local M = {}
 
 local function installed_crate(package)
-    local out, code = dev_os.capture({ "cargo", "install", "--list" }, { stderr = "null" })
+    local out, code = os.capture({ "cargo", "install", "--list" }, { stderr = "null" })
     if code ~= 0 then
         return false
     end
@@ -23,10 +23,10 @@ local function installed_crate(package)
 end
 
 local function find_binstall()
-    if dev_os.which("cargo-binstall") then
+    if os.which("cargo-binstall") then
         return "cargo-binstall"
     end
-    local home = dev_os.getenv("HOME")
+    local home = os.getenv("HOME")
     local fallback = home and home .. "/.cargo/bin/cargo-binstall"
     if fallback and fs.is_exec(fallback) then
         return fallback
@@ -47,7 +47,7 @@ local function command(row, opts)
 end
 
 local function ensure_toolchain(opts)
-    if dev_os.which("rustup") and not lib.succeeds({ "rustup", "show", "active-toolchain" }) then
+    if os.which("rustup") and not lib.succeeds({ "rustup", "show", "active-toolchain" }) then
         stdout:write("  + rustup has no default toolchain, installing stable\n")
         return lib.run({ "rustup", "default", "stable" }, opts) == 0
     end

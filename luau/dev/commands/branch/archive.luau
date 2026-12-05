@@ -1,8 +1,8 @@
 --!strict
 local branch = require("@dev/cmd/branch")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Push a revision to refs/archive/DATE/NAME on every remote",
     remote = false,
     requires = { "workspace" },

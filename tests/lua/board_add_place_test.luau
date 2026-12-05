@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local fs = require("@dev/fs")
@@ -55,7 +56,7 @@ local function local_cards()
 
     -- Initialise it
     local out, code = dev(root, home, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Add three cards and keep their ids
     local ids = {}
@@ -128,134 +129,134 @@ local function pomb_placed(extra)
     return out, code, requests(root)
 end
 
-testing.test("add --top places the card first", function()
+test("add --top places the card first", function()
     -- Hold a local board with three cards
     local root, home = local_cards()
 
     -- Add a card at the top and expect it first
     local out, code = dev(root, home, add_args("Top", { "--top" }))
-    testing.eq(code, 0, out)
-    testing.eq(backlog_names(root, home), { "Top", "One", "Two", "Three" })
+    eq(code, 0, out)
+    eq(backlog_names(root, home), { "Top", "One", "Two", "Three" })
 
     -- Place a card at the top on Pomb and expect position zero
     local _, status, calls = pomb_placed({ "--top" })
-    testing.eq(status, 0)
-    testing.ok(calls:find('"position":0', 1, true), calls)
-    testing.ok(calls:find("/api/tasks/" .. ID_A .. "/move", 1, true), calls)
+    eq(status, 0)
+    ok(calls:find('"position":0', 1, true), calls)
+    ok(calls:find("/api/tasks/" .. ID_A .. "/move", 1, true), calls)
 end)
 
-testing.test("add --before places the card directly above CARD", function()
+test("add --before places the card directly above CARD", function()
     -- Hold a local board with three cards
     local root, home, ids = local_cards()
 
     -- Add a card before the third and expect it there
     local out, code = dev(root, home, add_args("Mid", { "--before", ids.Three }))
-    testing.eq(code, 0, out)
-    testing.eq(backlog_names(root, home), { "One", "Two", "Mid", "Three" })
+    eq(code, 0, out)
+    eq(backlog_names(root, home), { "One", "Two", "Mid", "Three" })
 
     -- Place a card before another on Pomb and expect the lookup and position
     local _, status, calls = pomb_placed({ "--before", "11111111-b" })
-    testing.eq(status, 0)
-    testing.ok(calls:find("/tasks?limit=1000", 1, true), calls)
-    testing.ok(calls:find('"position":1', 1, true), calls)
+    eq(status, 0)
+    ok(calls:find("/tasks?limit=1000", 1, true), calls)
+    ok(calls:find('"position":1', 1, true), calls)
 end)
 
-testing.test("add --after places the card directly below CARD", function()
+test("add --after places the card directly below CARD", function()
     -- Hold a local board with three cards
     local root, home, ids = local_cards()
 
     -- Add a card after the first and expect it there
     local out, code = dev(root, home, add_args("Mid", { "--after", ids.One }))
-    testing.eq(code, 0, out)
-    testing.eq(backlog_names(root, home), { "One", "Mid", "Two", "Three" })
+    eq(code, 0, out)
+    eq(backlog_names(root, home), { "One", "Mid", "Two", "Three" })
 
     -- Place a card after another on Pomb and expect its position
     local _, status, calls = pomb_placed({ "--after", "11111111-a" })
-    testing.eq(status, 0)
-    testing.ok(calls:find('"position":1', 1, true), calls)
+    eq(status, 0)
+    ok(calls:find('"position":1', 1, true), calls)
 end)
 
-testing.test("add refuses two placement flags and a CARD in another column", function()
+test("add refuses two placement flags and a CARD in another column", function()
     -- Hold a local board with three cards
     local root, home, ids = local_cards()
 
     -- Add with two placement flags
     local out, code = dev(root, home, add_args("Bad", { "--top", "--before", ids.One }))
-    testing.eq(code, 2, out)
+    eq(code, 2, out)
     out, code = dev(root, home, add_args("Bad", { "--before", ids.One, "--after", ids.Two }))
-    testing.eq(code, 2, out)
+    eq(code, 2, out)
 
     -- Add into a column other than the one the placement card is in
     out, code =
         dev(root, home, add_args("Bad", { "--column", support.Column.ICEBOX, "--after", ids.One }))
-    testing.eq(code, 2, out)
-    testing.ok(
+    eq(code, 2, out)
+    ok(
         out:find(support.COLUMN_NAME.BACKLOG, 1, true)
             and out:find(support.COLUMN_NAME.ICEBOX, 1, true),
         out
     )
-    testing.eq(backlog_names(root, home), { "One", "Two", "Three" })
+    eq(backlog_names(root, home), { "One", "Two", "Three" })
 
     -- Add after a card that does not exist
     out, code = dev(root, home, add_args("Bad", { "--after", "zzzzzzzz" }))
-    testing.eq(code, 1, out)
-    testing.eq(backlog_names(root, home), { "One", "Two", "Three" })
+    eq(code, 1, out)
+    eq(backlog_names(root, home), { "One", "Two", "Three" })
 
     -- Place on Pomb with two flags and with a card in another column
     local pomb_out, status, calls = pomb_placed({ "--top", "--after", "11111111-a" })
-    testing.eq(status, 2, pomb_out)
-    testing.eq(calls:find("POST /", 1, true), nil)
+    eq(status, 2, pomb_out)
+    eq(calls:find("POST /", 1, true), nil)
     pomb_out, status, calls = pomb_placed({ "--after", "cccccccc" })
-    testing.eq(status, 2, pomb_out)
-    testing.eq(calls:find("POST /", 1, true), nil)
+    eq(status, 2, pomb_out)
+    eq(calls:find("POST /", 1, true), nil)
 end)
 
-testing.test("add --top --id-only prints the id alone", function()
+test("add --top --id-only prints the id alone", function()
     -- Hold a local board with three cards
     local root, home = local_cards()
 
     -- Add a card at the top and expect only its id
     local out, code = dev(root, home, add_args("Top", { "--top", "--id-only" }))
-    testing.eq(code, 0, out)
-    testing.ok(out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), out)
+    eq(code, 0, out)
+    ok(out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), out)
 
     -- Place a card at the top on Pomb and expect only its id
     local pomb_out, status = pomb_placed({ "--top", "--id-only" })
-    testing.eq(status, 0, pomb_out)
-    testing.ok(pomb_out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), pomb_out)
+    eq(status, 0, pomb_out)
+    ok(pomb_out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), pomb_out)
 end)
 
-testing.test("add --before --id-only prints the id alone", function()
+test("add --before --id-only prints the id alone", function()
     -- Hold a local board with three cards
     local root, home, ids = local_cards()
 
     -- Add a card before the third and expect only its id
     local out, code = dev(root, home, add_args("Mid", { "--before", ids.Three, "--id-only" }))
-    testing.eq(code, 0, out)
-    testing.ok(out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), out)
+    eq(code, 0, out)
+    ok(out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), out)
 
     -- Place a card before another on Pomb and expect only its id
     local pomb_out, status = pomb_placed({ "--before", "11111111-b", "--id-only" })
-    testing.eq(status, 0, pomb_out)
-    testing.ok(pomb_out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), pomb_out)
+    eq(status, 0, pomb_out)
+    ok(pomb_out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), pomb_out)
 end)
 
-testing.test("add --after --id-only prints the id alone", function()
+test("add --after --id-only prints the id alone", function()
     -- Hold a local board with three cards
     local root, home, ids = local_cards()
 
     -- Add a card after the first and expect only its id
     local out, code = dev(root, home, add_args("Mid", { "--after", ids.One, "--id-only" }))
-    testing.eq(code, 0, out)
-    testing.ok(out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), out)
+    eq(code, 0, out)
+    ok(out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), out)
 
     -- Place a card after another on Pomb and expect only its id
     local pomb_out, status = pomb_placed({ "--after", "11111111-a", "--id-only" })
-    testing.eq(status, 0, pomb_out)
-    testing.ok(pomb_out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), pomb_out)
+    eq(status, 0, pomb_out)
+    ok(pomb_out:match("^%x%x%x%x%x%x%x%x%-[%x%-]+\n?$"), pomb_out)
 end)
 
-testing.test("add exits 1 when the move after it fails", function()
+test("add exits 1 when the move after it fails", function()
     -- Refuse the move that places the added card
     local backend = fake(sample())
     function backend:move()
@@ -268,12 +269,12 @@ testing.test("add exits 1 when the move after it fails", function()
     local result = cmd_board.run("add", args, backend)
 
     -- Report the card as added but not placed
-    testing.eq(result.code, 1)
-    testing.ok(
+    eq(result.code, 1)
+    ok(
         result.message:find("cccccccc was added to Backlog but not placed.", 1, true),
         result.message
     )
-    testing.ok(result.unqueued)
+    ok(result.unqueued)
 end)
 
 local function crowded(rooms)
@@ -322,14 +323,14 @@ local function ticking(naps)
     }
 end
 
-testing.test("move names the full column with its count and limit", function()
+test("move names the full column with its count and limit", function()
     -- Move into a column that is full
     local backend = crowded(1)
     local result = cmd_board.run("move", { "cccccccc", support.Column.REVIEW }, backend)
 
     -- Expect a refusal that names the holder and the limit
-    testing.eq(result.code, 3)
-    testing.eq(
+    eq(result.code, 3)
+    eq(
         result.message,
         support.COLUMN_NAME.REVIEW
             .. " holds 1 card ("
@@ -339,7 +340,7 @@ testing.test("move names the full column with its count and limit", function()
 
     -- Expect the refused move never sent
     for _, call in ipairs(backend.calls) do
-        testing.ok(call[1] ~= "move", "the refused move was sent")
+        ok(call[1] ~= "move", "the refused move was sent")
     end
 
     -- Move again when Pomb itself refuses the move as full
@@ -348,11 +349,11 @@ testing.test("move names the full column with its count and limit", function()
         return nil, "no room", "full"
     end
     result = cmd_board.run("move", { "cccccccc", support.Column.REVIEW }, backend)
-    testing.eq(result.code, 3)
-    testing.eq(result.message, "Pomb refused the move: no room")
+    eq(result.code, 3)
+    eq(result.message, "Pomb refused the move: no room")
 end)
 
-testing.test("move wait retries a full column until room frees", function()
+test("move wait retries a full column until room frees", function()
     -- Hold a column that frees up after two tries
     local backend = crowded(2)
     local naps = {}
@@ -362,19 +363,19 @@ testing.test("move wait retries a full column until room frees", function()
     local result = cmd_board.move(backend, args, ticking(naps))
 
     -- Expect the move to land after two pauses
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to " .. support.COLUMN_NAME.REVIEW)
-    testing.eq(naps, { 5, 7.5 })
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to " .. support.COLUMN_NAME.REVIEW)
+    eq(naps, { 5, 7.5 })
 
     -- Expect exactly one move sent
     local moves = 0
     for _, call in ipairs(backend.calls) do
         moves = moves + (call[1] == "move" and 1 or 0)
     end
-    testing.eq(moves, 1)
+    eq(moves, 1)
 end)
 
-testing.test("waiting.move.backs.off while the column stays full", function()
+test("waiting.move.backs.off while the column stays full", function()
     -- Hold a column that stays full
     local backend = crowded(100)
     local naps = {}
@@ -384,17 +385,17 @@ testing.test("waiting.move.backs.off while the column stays full", function()
     cmd_board.move(backend, args, ticking(naps))
 
     -- Expect the pauses to grow and stop at the bound
-    testing.eq(naps[1], 5)
-    testing.eq(naps[2], 7.5)
-    testing.eq(naps[3], 11.25)
+    eq(naps[1], 5)
+    eq(naps[2], 7.5)
+    eq(naps[3], 11.25)
     for i = 2, #naps - 1 do
-        testing.ok(naps[i] >= naps[i - 1], "the pause shrank at " .. i)
-        testing.ok(naps[i] <= 30, "the pause passed the bound at " .. i)
+        ok(naps[i] >= naps[i - 1], "the pause shrank at " .. i)
+        ok(naps[i] <= 30, "the pause passed the bound at " .. i)
     end
-    testing.eq(naps[#naps - 1], 30)
+    eq(naps[#naps - 1], 30)
 end)
 
-testing.test("move wait gives up at its timeout with the full status", function()
+test("move wait gives up at its timeout with the full status", function()
     -- Hold a column that stays full
     local backend = crowded(100)
     local naps = {}
@@ -404,15 +405,15 @@ testing.test("move wait gives up at its timeout with the full status", function(
     local result = cmd_board.move(backend, args, ticking(naps))
 
     -- Expect the full status after the pauses that fit
-    testing.eq(result.code, 3)
-    testing.eq(naps, { 5, 7.5, 11.25, 16.25 })
+    eq(result.code, 3)
+    eq(naps, { 5, 7.5, 11.25, 16.25 })
 
     -- Move again with a wait that is no number
     args[4] = "soon"
     result = cmd_board.move(backend, args)
 
     -- Expect a usage error
-    testing.eq(result.code, 2)
+    eq(result.code, 2)
 end)
 
 local function flight_group(rooms)
@@ -470,7 +471,7 @@ local function take_args(...)
     return args
 end
 
-testing.test("take.waits.for.room.under.the.in-flight.limit", function()
+test("take.waits.for.room.under.the.in-flight.limit", function()
     -- Hold a group that frees up after two tries
     local backend = flight_group(2)
     local naps = {}
@@ -479,12 +480,12 @@ testing.test("take.waits.for.room.under.the.in-flight.limit", function()
     local result = cmd_board.take(backend, take_args("--wait", "60"), ticking(naps))
 
     -- Expect two pauses and one claim
-    testing.eq(naps, { 5, 7.5 })
-    testing.eq(result.message, "Claim stubbed.")
-    testing.eq(claim_calls(backend), 1)
+    eq(naps, { 5, 7.5 })
+    eq(result.message, "Claim stubbed.")
+    eq(claim_calls(backend), 1)
 end)
 
-testing.test("take.wait.gives.up.at.the.bound.with.exit.3", function()
+test("take.wait.gives.up.at.the.bound.with.exit.3", function()
     -- Hold a group that stays full
     local backend = flight_group(100)
     local naps = {}
@@ -493,10 +494,10 @@ testing.test("take.wait.gives.up.at.the.bound.with.exit.3", function()
     local result = cmd_board.take(backend, take_args("--wait", "40"), ticking(naps))
 
     -- Expect the full status after the pauses that fit and no claim
-    testing.eq(result.code, 3)
-    testing.eq(naps, { 5, 7.5, 11.25, 16.25 })
-    testing.eq(claim_calls(backend), 0)
-    testing.ok(result.message:find("at the limit of 1. Land one first.", 1, true), result.message)
+    eq(result.code, 3)
+    eq(naps, { 5, 7.5, 11.25, 16.25 })
+    eq(claim_calls(backend), 0)
+    ok(result.message:find("at the limit of 1. Land one first.", 1, true), result.message)
 
     -- Take a card with no wait
     backend = flight_group(100)
@@ -504,23 +505,23 @@ testing.test("take.wait.gives.up.at.the.bound.with.exit.3", function()
     result = cmd_board.take(backend, take_args(), ticking(naps))
 
     -- Expect the full status at once
-    testing.eq(result.code, 3)
-    testing.eq(naps, {})
-    testing.eq(claim_calls(backend), 0)
+    eq(result.code, 3)
+    eq(naps, {})
+    eq(claim_calls(backend), 0)
 end)
 
-testing.test("take.wait.refuses.a.bad.number.of.seconds", function()
+test("take.wait.refuses.a.bad.number.of.seconds", function()
     -- Hold a group with room
     local backend = flight_group(0)
 
     -- Take a card with a wait that is no whole number in range
     for _, seconds in ipairs({ "soon", "1.5", "86401" }) do
         local result = cmd_board.take(backend, take_args("--wait", seconds))
-        testing.eq(result.code, 2)
+        eq(result.code, 2)
     end
 
     -- Expect no claim made
-    testing.eq(claim_calls(backend), 0)
+    eq(claim_calls(backend), 0)
 end)
 
 local function local_card_state(home, id)
@@ -532,13 +533,13 @@ local function local_card_state(home, id)
     end
 end
 
-testing.test("take --from moves the claim and notes both names", function()
+test("take --from moves the claim and notes both names", function()
     -- Hold a local board with three cards
     local root, home, ids = local_cards()
 
     -- Take a card as the runner
     local out, code = dev(root, home, { "board", "take", ids.One }, { agent = "r/runner" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Take it over from the runner as the lead
     out, code = dev(
@@ -547,11 +548,11 @@ testing.test("take --from moves the claim and notes both names", function()
         { "board", "take", ids.One, "--from", "r/runner" },
         { agent = "r/lead" }
     )
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Expect the claim to belong to the lead
     local card = local_card_state(home, ids.One)
-    testing.eq(card.claim.claimant, "r/lead")
+    eq(card.claim.claimant, "r/lead")
 
     -- Expect the handoff noted in the comments
     local bodies = {}
@@ -559,13 +560,13 @@ testing.test("take --from moves the claim and notes both names", function()
         bodies[#bodies + 1] = comment.body
     end
     local text = table.concat(bodies, "\n")
-    testing.ok(text:find("handoff: r/runner released the claim and r/lead took it", 1, true), text)
+    ok(text:find("handoff: r/runner released the claim and r/lead took it", 1, true), text)
 
     -- Release the card
     dev(root, home, { "board", "release", ids.One }, { agent = "r/lead" })
 end)
 
-testing.test("take --from refuses a name that is not the claimant and changes nothing", function()
+test("take --from refuses a name that is not the claimant and changes nothing", function()
     -- Hold a local board with a card the runner holds
     local root, home, ids = local_cards()
     dev(root, home, { "board", "take", ids.One }, { agent = "r/runner" })
@@ -577,9 +578,9 @@ testing.test("take --from refuses a name that is not the claimant and changes no
         { "board", "take", ids.One, "--from", "r/other" },
         { agent = "r/lead" }
     )
-    testing.eq(code, 1, out)
-    testing.ok(out:find("is claimed by r/runner, not by r/other", 1, true), out)
-    testing.eq(local_card_state(home, ids.One).claim.claimant, "r/runner")
+    eq(code, 1, out)
+    ok(out:find("is claimed by r/runner, not by r/other", 1, true), out)
+    eq(local_card_state(home, ids.One).claim.claimant, "r/runner")
 
     -- Take over a card that has no claim
     out, code = dev(
@@ -588,9 +589,9 @@ testing.test("take --from refuses a name that is not the claimant and changes no
         { "board", "take", ids.Two, "--from", "r/runner" },
         { agent = "r/lead" }
     )
-    testing.eq(code, 1, out)
-    testing.ok(out:find("has no claim", 1, true), out)
-    testing.eq(local_card_state(home, ids.Two).claim, nil)
+    eq(code, 1, out)
+    ok(out:find("has no claim", 1, true), out)
+    eq(local_card_state(home, ids.Two).claim, nil)
 
     -- Release the runner's card
     dev(root, home, { "board", "release", ids.One }, { agent = "r/runner" })

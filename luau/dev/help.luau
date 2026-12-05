@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local follow = require("@dev/cmd/follow")
 local markdown = require("@dev/ui/markdown")
 local project = require("@dev/project")
@@ -66,7 +66,7 @@ type ParentOpts = {
 local M = {}
 
 local function fail(message)
-    dev_command.usage_error(HELP_CTX, message)
+    command.usage_error(HELP_CTX, message)
 end
 
 local function screen()
@@ -186,7 +186,7 @@ local function topic_source(ctx, file)
 end
 
 local function page(content, opts)
-    local plan = M.page_plan(opts, dev_os.getenv("PAGER"), dev_os.getenv("DEV_PAGER"))
+    local plan = M.page_plan(opts, os.getenv("PAGER"), os.getenv("DEV_PAGER"))
     if plan.hint and ui.should_page(content, plan.page) then
         plan.page.fallback = content
         content = M.hinted(content, screen())
@@ -385,7 +385,7 @@ local function spec_of(reg, row)
         spec, reason = nil, spec
     end
     if not spec and reason then
-        dev_command.note(`The spec of {row.name} does not load. {text.sentence(tostring(reason))}`)
+        command.note(`The spec of {row.name} does not load. {text.sentence(tostring(reason))}`)
     end
     spec = spec or {}
     return {
@@ -515,12 +515,12 @@ end
 ---Print the details of one command or subcommand.
 ---
 ---An unknown name is a usage error of `dev help`, exit 2.
----@param ctx dev_command.Ctx the context of the command
+---@param ctx command.Ctx the context of the command
 ---@param reg registry.Registry the project's registry
 ---@param opts CommandOpts which command, and whether to print the short form
 ---@return integer code 0
 function M.command(ctx, reg, opts)
-    dev_os.stdout:write(command_text(ctx, reg, screen(), opts))
+    os.stdout:write(command_text(ctx, reg, screen(), opts))
     return 0
 end
 
@@ -528,7 +528,7 @@ end
 ---
 ---On a terminal it always goes through the pager, with a hint line on filtering at its end when
 ---the pager is less.
----@param ctx dev_command.Ctx the context of the command
+---@param ctx command.Ctx the context of the command
 ---@param reg registry.Registry the project's registry
 ---@param opts { no_pager: boolean? }? whether paging is off
 ---@return integer code 0
@@ -584,7 +584,7 @@ end
 ---Refuse a flag or argument a command does not take.
 ---
 ---It prints the message and the curated view on standard error, then exits 2.
----@param ctx dev_command.Ctx the context of the command
+---@param ctx command.Ctx the context of the command
 ---@param reg registry.Registry the project's registry
 ---@param arg string the argument that is not taken
 function M.bad_argument(ctx, reg, arg)
@@ -592,38 +592,38 @@ function M.bad_argument(ctx, reg, arg)
     if arg:sub(1, 1) ~= "-" then
         message = "Unknown argument " .. arg .. "."
     end
-    dev_os.stderr:write("dev ", ctx.name, ": ", message, "\n\n")
-    dev_os.stderr:write(overview(ctx, reg, screen():stderr(), {}))
-    dev_os.exit(2)
+    os.stderr:write("dev ", ctx.name, ": ", message, "\n\n")
+    os.stderr:write(overview(ctx, reg, screen():stderr(), {}))
+    os.exit(2)
 end
 
 ---Refuse a combination of arguments a command does not take.
 ---
 ---It prints `dev: <message>` and the curated view on standard error, then exits 2.
----@param ctx dev_command.Ctx the context of the command
+---@param ctx command.Ctx the context of the command
 ---@param reg registry.Registry the project's registry
 ---@param message string what is wrong
 function M.usage_error(ctx, reg, message)
-    dev_os.stderr:write("dev: ", message, "\n\n")
-    dev_os.stderr:write(overview(ctx, reg, screen():stderr(), {}))
-    dev_os.exit(2)
+    os.stderr:write("dev: ", message, "\n\n")
+    os.stderr:write(overview(ctx, reg, screen():stderr(), {}))
+    os.exit(2)
 end
 
 ---Return the topic called `name`, rendered as `dev help <topic>` prints it.
----@param ctx dev_command.Ctx the context of the command
+---@param ctx command.Ctx the context of the command
 ---@param name string the topic name
 ---@return string? text the topic, or nil when the project and dev have none
-function M.topic_text(ctx: dev_command.Ctx, name: string): string?
+function M.topic_text(ctx: command.Ctx, name: string): string?
     local file = topic_file(ctx, name)
     return file and topic_source(ctx, file)
 end
 
 ---Return the curated view as `dev help` prints it.
----@param ctx dev_command.Ctx the context of the command
+---@param ctx command.Ctx the context of the command
 ---@param reg registry.Registry the project's registry
 ---@param c ui.Context? the drawing settings, read from the terminal when nil
 ---@return string text the curated view
-function M.overview_text(ctx: dev_command.Ctx, reg: registry.Registry, c: ui.Context?): string
+function M.overview_text(ctx: command.Ctx, reg: registry.Registry, c: ui.Context?): string
     return overview(ctx, reg, c or screen(), {})
 end
 
@@ -647,9 +647,9 @@ function M.parent(reg, name, opts)
     local c = screen()
     local words = type(name) == "string" and { name } or name
     if opts and opts.stderr then
-        dev_os.stderr:write(M.parent_text(reg, c:stderr(), words))
+        os.stderr:write(M.parent_text(reg, c:stderr(), words))
     else
-        dev_os.stdout:write(M.parent_text(reg, c, words))
+        os.stdout:write(M.parent_text(reg, c, words))
     end
     return 0
 end
@@ -666,12 +666,12 @@ function M.topic_problems(root)
 end
 
 ---Print each problem the topic check finds as `file:line: message` on standard error.
----@param ctx dev_command.Ctx the context of the command
+---@param ctx command.Ctx the context of the command
 ---@return integer code 1 when there is a problem, else 0
 function M.check_topics(ctx)
     local problems = M.topic_problems(ctx.root)
     for _, found in ipairs(problems) do
-        dev_os.stderr:write(found.file, ":", found.line, ": ", found.message, "\n")
+        os.stderr:write(found.file, ":", found.line, ": ", found.message, "\n")
     end
     return #problems > 0 and 1 or 0
 end
@@ -682,10 +682,10 @@ end
 ---the topics, `-k TOPIC` prints one, `--check-topics` checks them, and a command or topic name
 ---prints its details. A topic goes through the pager when it is taller than the screen, unless
 ---`--no-pager` is given or `DEV_PAGER` is `0`.
----@param ctx dev_command.Ctx the context, whose `args` are the arguments after `help`
+---@param ctx command.Ctx the context, whose `args` are the arguments after `help`
 ---@param reg registry.Registry? the project's registry, loaded when nil
 ---@return code 0, or the process exits 2 on a usage error
-function M.run(ctx: dev_command.Ctx, reg: registry.Registry?): number
+function M.run(ctx: command.Ctx, reg: registry.Registry?): number
     reg = reg or registry.load(ctx.root)
     local args = {}
     local no_pager = false
@@ -705,14 +705,14 @@ function M.run(ctx: dev_command.Ctx, reg: registry.Registry?): number
         if #args ~= 1 then
             fail("The -a flag takes no arguments, but got " .. args[2] .. ".")
         end
-        dev_os.stdout:write(overview(ctx, reg, screen(), { all = true }))
+        os.stdout:write(overview(ctx, reg, screen(), { all = true }))
         return 0
     elseif first == "--topics" then
         if #args ~= 1 then
             fail("The --topics flag takes no arguments, but got " .. args[2] .. ".")
         end
         for _, row in ipairs(topic_rows(ctx)) do
-            dev_os.stdout:write(row.name, "\t", row.desc, "\n")
+            os.stdout:write(row.name, "\t", row.desc, "\n")
         end
         return 0
     elseif first == "--check-topics" then

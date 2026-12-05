@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local dev_os = require("@dev/os")
+local core = require("@dev/board/core")
+local os = require("@dev/os")
 local http = require("@dev/http")
 local json = require("@dev/json")
 
@@ -89,7 +89,7 @@ local function post(url, body)
         connect_timeout = CONNECT_SECONDS,
     })
     if not answer then
-        return nil, Reason.UNREACHABLE, { url = url, curl_exit = board.curl_exit(kind) }
+        return nil, Reason.UNREACHABLE, { url = url, curl_exit = core.curl_exit(kind) }
     end
     local doc = json.decode(answer.body)
     if type(doc) ~= "table" then
@@ -99,7 +99,7 @@ local function post(url, body)
 end
 
 local function wait(seconds)
-    dev_os.run({ "sleep", string.format("%d", seconds) })
+    os.run({ "sleep", string.format("%d", seconds) })
 end
 
 local function code_of(doc, status)

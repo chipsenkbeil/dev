@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local runtime = require("@dev/runtime")
 
 local failures = 0
@@ -94,5 +94,5 @@ check("the builtin table is no longer embedded", function()
 end)
 
 if failures > 0 then
-    dev_os.exit(1)
+    os.exit(1)
 end

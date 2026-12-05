@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local fs = require("@dev/fs")
 local support = require("./support")
 
@@ -95,15 +96,15 @@ local function literal(items)
     return "{\n" .. table.concat(parts, ",\n") .. ",\n}"
 end
 
-testing.test("the modules topic lists at least one function for every module", function()
+test("the modules topic lists at least one function for every module", function()
     local items = entries()
-    testing.ok(#items > 0, "no module is listed")
+    ok(#items > 0, "no module is listed")
     for _, item in ipairs(items) do
-        testing.ok(#item.functions > 0, item.module .. " lists no function")
+        ok(#item.functions > 0, item.module .. " lists no function")
     end
 end)
 
-testing.test("every module the modules topic lists loads from a project command", function()
+test("every module the modules topic lists loads from a project command", function()
     -- List the modules the topic names
     local items = entries()
 
@@ -115,11 +116,11 @@ testing.test("every module the modules topic lists loads from a project command"
     -- Run it through dev
     local out, code = support.dev(root, { "contract" })
     fs.remove(root, { recursive = true })
-    testing.eq(code, 0)
-    testing.eq(out, "checked " .. #items .. " modules\n")
+    eq(code, 0)
+    eq(out, "checked " .. #items .. " modules\n")
 end)
 
-testing.test("the modules probe names a missing constant and a missing function", function()
+test("the modules probe names a missing constant and a missing function", function()
     local items = {
         {
             module = "@dev/lintset",
@@ -131,8 +132,8 @@ testing.test("the modules probe names a missing constant and a missing function"
     }, {})
     local out, code = support.dev(root, { "contract" })
     fs.remove(root, { recursive = true })
-    testing.eq(code, 0)
-    testing.eq(
+    eq(code, 0)
+    eq(
         out,
         "@dev/lintset.MISSING_CONSTANT is nil, not a value\n"
             .. "@dev/lintset.absent_function is nil, not a function\n"
@@ -140,32 +141,29 @@ testing.test("the modules probe names a missing constant and a missing function"
     )
 end)
 
-testing.test(
-    "the modules probe names a function under a constant and a number under a function",
-    function()
-        local items = {
-            { module = "@lib/fixture", functions = { "UPPER", "lower" } },
-        }
-        local root = support.sandbox({
-            [".dev/commands/contract.luau"] = string.format(PROBE, literal(items)),
-            [".dev/lib/fixture.luau"] = "return { UPPER = function() end, lower = 3 }\n",
-            [".luaurc"] = '{"aliases":{"lib":"./.dev/lib"}}\n',
-        }, {})
-        local out, code = support.dev(root, { "contract" })
-        fs.remove(root, { recursive = true })
-        testing.eq(code, 0)
-        testing.eq(
-            out,
-            "@lib/fixture.UPPER is function, not a value\n"
-                .. "@lib/fixture.lower is number, not a function\n"
-                .. "checked 1 modules\n"
-        )
-    end
-)
+test("the modules probe names a function under a constant and a number under a function", function()
+    local items = {
+        { module = "@lib/fixture", functions = { "UPPER", "lower" } },
+    }
+    local root = support.sandbox({
+        [".dev/commands/contract.luau"] = string.format(PROBE, literal(items)),
+        [".dev/lib/fixture.luau"] = "return { UPPER = function() end, lower = 3 }\n",
+        [".luaurc"] = '{"aliases":{"lib":"./.dev/lib"}}\n',
+    }, {})
+    local out, code = support.dev(root, { "contract" })
+    fs.remove(root, { recursive = true })
+    eq(code, 0)
+    eq(
+        out,
+        "@lib/fixture.UPPER is function, not a value\n"
+            .. "@lib/fixture.lower is number, not a function\n"
+            .. "checked 1 modules\n"
+    )
+end)
 
-testing.test("the modules topic names every other module as internal", function()
+test("the modules topic names every other module as internal", function()
     local text = section()
-    testing.ok(
+    ok(
         text:find(
             "Every other module under `dev` is internal and may change without notice.",
             1,

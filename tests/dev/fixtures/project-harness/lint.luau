@@ -1,5 +1,5 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local lintset = require("@dev/lintset")
 local runtime = require("@dev/runtime")
 
@@ -8,7 +8,7 @@ type Ctx = {
     verbose: number,
 }
 
-return dev_command({
+return command({
     summary = "Run only the project lint module",
     run = function(_: unknown, _: unknown, ctx: Ctx): number
         local lint = lintset.new(ctx)

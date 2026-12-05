@@ -1,7 +1,7 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     group = "Share it",
     remote = false,
     summary = "Add a card to the board",

@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local header = require("@dev/header")
 local registry = require("@dev/registry")
 local spec = require("@dev/spec")
@@ -121,8 +121,8 @@ check("header takes the first plain comment as the summary", function()
     )
 end)
 
-local registry_ready = type(dev_os.setenv) == "function"
-    and type(dev_os.getuid) == "function"
+local registry_ready = type(os.setenv) == "function"
+    and type(os.getuid) == "function"
     and type(require("@dev/fs").list) == "function"
     and type(require("@dev/fs").read) == "function"
 
@@ -135,7 +135,7 @@ local function check_registry(name, body)
 end
 
 local function project()
-    dev_os.setenv("XDG_CONFIG_HOME", here .. "/fixtures/spec_config")
+    os.setenv("XDG_CONFIG_HOME", here .. "/fixtures/spec_config")
     local seen = {}
     local reg = registry.load(here .. "/fixtures/spec_project", {
         warn = function(message)
@@ -192,5 +192,5 @@ check_registry("builtin: and global: prefixes answer from one layer", function()
 end)
 
 if failures > 0 then
-    dev_os.exit(1)
+    os.exit(1)
 end

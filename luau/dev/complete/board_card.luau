@@ -1,5 +1,5 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
@@ -94,7 +94,7 @@ end
 ---List the card ids the cache holds, and refresh the cache in the background when it is stale.
 ---@param ctx the completion context
 ---@return items an id and the rest of its line
-function M.candidates(ctx: dev_command.CompleteCtx): { dev_command.CompleteItem }
+function M.candidates(ctx: command.CompleteCtx): { command.CompleteItem }
     local file = M.cache_file(ctx.root)
     local text = fs.read(file)
     local digits = if text then text:match("^(%d+)\n") else nil
@@ -102,7 +102,7 @@ function M.candidates(ctx: dev_command.CompleteCtx): { dev_command.CompleteItem 
     if not stamp or os.time() - stamp >= FRESH_SECONDS then
         start_refresh(ctx.root, file)
     end
-    local items: { dev_command.CompleteItem } = {}
+    local items: { command.CompleteItem } = {}
     for line in (text or ""):gmatch("[^\n]+") do
         local id, rest = line:match("^(%x%x%x%x%x%x%x%x)%s+(.-)%s*$")
         if id then

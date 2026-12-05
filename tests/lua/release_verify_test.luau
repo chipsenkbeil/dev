@@ -1,19 +1,20 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local support = require("./support")
 
-local REPO = dev_os.capture({ "pwd" }):gsub("\n$", "")
+local REPO = os.capture({ "pwd" }):gsub("\n$", "")
 local TAG = "v0.1.0-pre.1"
 local TRIPLES = {
     Linux = "x86_64-unknown-linux-musl",
-    Darwin = dev_os.arch() .. "-apple-darwin",
+    Darwin = os.arch() .. "-apple-darwin",
     freebsd = "x86_64-unknown-freebsd",
 }
-local NAME = "dev-" .. TAG .. "-" .. TRIPLES[dev_os.name()]
+local NAME = "dev-" .. TAG .. "-" .. TRIPLES[os.name()]
 local OLD = "v0.1.1"
 local NEW = "v0.1.2"
 
@@ -55,46 +56,46 @@ local function verify(root, server)
     )
 end
 
-testing.test("verify checks the asset against SHA256SUMS and runs --version and help", function()
+test("verify checks the asset against SHA256SUMS and runs --version and help", function()
     local root = project()
     local out, code = verify(root, serve(root, {}))
-    testing.eq(code, 0, out)
-    testing.ok(out:find("dev " .. TAG, 1, true), out)
-    testing.ok(out:find("help ran", 1, true), out)
-    testing.eq(fs.read(root .. "/run.log"), table.concat({ "--version", "help", "" }, "\n"))
+    eq(code, 0, out)
+    ok(out:find("dev " .. TAG, 1, true), out)
+    ok(out:find("help ran", 1, true), out)
+    eq(fs.read(root .. "/run.log"), table.concat({ "--version", "help", "" }, "\n"))
 end)
 
-testing.test("verify refuses an asset that does not match SHA256SUMS and never runs it", function()
+test("verify refuses an asset that does not match SHA256SUMS and never runs it", function()
     local root = project()
     local wrong = hash.sha256("another binary")
     local out, code = verify(root, serve(root, { digest = wrong }))
-    testing.eq(code, 1)
-    testing.ok(out:find("The asset " .. NAME .. " does not match SHA256SUMS", 1, true), out)
-    testing.ok(out:find(wrong, 1, true), out)
-    testing.ok(not fs.exists(root .. "/run.log"))
+    eq(code, 1)
+    ok(out:find("The asset " .. NAME .. " does not match SHA256SUMS", 1, true), out)
+    ok(out:find(wrong, 1, true), out)
+    ok(not fs.exists(root .. "/run.log"))
 end)
 
-testing.test("verify refuses an asset that SHA256SUMS does not list", function()
+test("verify refuses an asset that SHA256SUMS does not list", function()
     local root = project()
     local out, code = verify(root, serve(root, { unlisted = true }))
-    testing.eq(code, 1)
-    testing.ok(out:find("SHA256SUMS does not list " .. NAME, 1, true), out)
-    testing.ok(not fs.exists(root .. "/run.log"))
+    eq(code, 1)
+    ok(out:find("SHA256SUMS does not list " .. NAME, 1, true), out)
+    ok(not fs.exists(root .. "/run.log"))
 end)
 
-testing.test("verify refuses a binary whose version is not the tag", function()
+test("verify refuses a binary whose version is not the tag", function()
     local root = project()
     local out, code = verify(root, serve(root, { version = "0.1.0" }))
-    testing.eq(code, 1)
-    testing.ok(out:find("prints dev 0.1.0 from --version, not dev " .. TAG, 1, true), out)
+    eq(code, 1)
+    ok(out:find("prints dev 0.1.0 from --version, not dev " .. TAG, 1, true), out)
 end)
 
-testing.test("verify fails when the release holds no asset", function()
+test("verify fails when the release holds no asset", function()
     local root = project()
     local server = support.fake_http({})
     local out, code = verify(root, server)
-    testing.eq(code, 1)
-    testing.ok(out:find("Could not download", 1, true), out)
+    eq(code, 1)
+    ok(out:find("Could not download", 1, true), out)
 end)
 
 local function asset(tag)
@@ -143,22 +144,19 @@ local function upgrade(root, server, tag, from)
     )
 end
 
-testing.test(
-    "verify runs the older release's upgrade and checks --version prints the tag",
-    function()
-        local root = project()
-        local out, code = upgrade(root, upgradable(root, NEW), NEW, OLD)
-        testing.eq(code, 0, out)
-        testing.ok(out:find("upgraded " .. OLD .. " to dev " .. NEW, 1, true), out)
-        testing.ok(fs.exists(root .. "/upgraded"))
-    end
-)
+test("verify runs the older release's upgrade and checks --version prints the tag", function()
+    local root = project()
+    local out, code = upgrade(root, upgradable(root, NEW), NEW, OLD)
+    eq(code, 0, out)
+    ok(out:find("upgraded " .. OLD .. " to dev " .. NEW, 1, true), out)
+    ok(fs.exists(root .. "/upgraded"))
+end)
 
-testing.test("verify refuses an upgrade that leaves a binary that is not the tag", function()
+test("verify refuses an upgrade that leaves a binary that is not the tag", function()
     local root = project()
     local out, code = upgrade(root, upgradable(root, OLD), NEW, OLD)
-    testing.eq(code, 1)
-    testing.ok(
+    eq(code, 1)
+    ok(
         out:find(
             "After upgrade from " .. OLD .. " the binary prints dev " .. OLD .. ", not dev " .. NEW,
             1,
@@ -168,20 +166,17 @@ testing.test("verify refuses an upgrade that leaves a binary that is not the tag
     )
 end)
 
-testing.test("verify skips the upgrade when no release before the tag has it", function()
+test("verify skips the upgrade when no release before the tag has it", function()
     local root = project()
     local out, code = upgrade(root, upgradable(root, NEW), NEW, NEW)
-    testing.eq(code, 0, out)
-    testing.ok(
-        out:find("upgrade skipped: no release before " .. NEW .. " has `dev upgrade`", 1, true),
-        out
-    )
-    testing.ok(not fs.exists(root .. "/upgraded"))
+    eq(code, 0, out)
+    ok(out:find("upgrade skipped: no release before " .. NEW .. " has `dev upgrade`", 1, true), out)
+    ok(not fs.exists(root .. "/upgraded"))
 end)
 
-testing.test("verify skips the upgrade for a pre-release tag", function()
+test("verify skips the upgrade for a pre-release tag", function()
     local root = project()
     local out, code = upgrade(root, serve(root, {}), TAG, OLD)
-    testing.eq(code, 0, out)
-    testing.ok(out:find("upgrade skipped: " .. TAG .. " is a pre-release", 1, true), out)
+    eq(code, 0, out)
+    ok(out:find("upgrade skipped: " .. TAG .. " is a pre-release", 1, true), out)
 end)

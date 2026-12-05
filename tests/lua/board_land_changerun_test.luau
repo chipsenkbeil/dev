@@ -1,7 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local land = require("@dev/board/land")
 local support = require("./support")
@@ -24,7 +25,7 @@ local FAILED_JOBS = '{"run":"r1","status":"failed","jobs":['
     .. '{"job":"lint:linux-x86-dev:1","state":"passed"},'
     .. '{"job":"test:windows:1","state":"failed"},'
     .. '{"job":"test:linux-x86-rust:1","state":"failed"}]}'
-local ORIGINAL_PATH = dev_os.getenv("PATH")
+local ORIGINAL_PATH = os.getenv("PATH")
 
 local function run(id, source, status, created)
     return string.format(
@@ -47,22 +48,22 @@ end
 local function project(remote_url, all)
     -- Make a git repo with the remote that names the forge
     local root = assert(fs.realpath(support.tempdir()))
-    must(dev_os.run({ "git", "-C", root, "init", "-q" }, { stdout = "null" }), "git init")
+    must(os.run({ "git", "-C", root, "init", "-q" }, { stdout = "null" }), "git init")
     local name = remote_url:find("^ssh:") and "gerrit" or "origin"
     must(
-        dev_os.run({ "git", "-C", root, "remote", "add", name, remote_url }, { stdout = "null" }),
+        os.run({ "git", "-C", root, "remote", "add", name, remote_url }, { stdout = "null" }),
         "git remote add"
     )
 
     -- Put a fake ci on the path that answers from canned run files
     local bin = assert(fs.realpath(support.tempdir()))
     assert(fs.write(bin .. "/ci", STUB))
-    must(dev_os.run({ "chmod", "755", bin .. "/ci" }), "chmod")
+    must(os.run({ "chmod", "755", bin .. "/ci" }), "chmod")
     assert(fs.write(bin .. "/all.json", all))
     assert(fs.write(bin .. "/run.json", FAILED_JOBS))
 
     -- Run every child process against the fake ci and a bare git config
-    dev_os.defaults.env = {
+    os.defaults.env = {
         GIT_CONFIG_GLOBAL = "/dev/null",
         GIT_CONFIG_NOSYSTEM = "1",
         PATH = bin .. ":" .. ORIGINAL_PATH,
@@ -74,50 +75,44 @@ local function calls(bin)
     return fs.read(bin .. "/calls") or ""
 end
 
-testing.test(
-    "change_run_problem refuses a failed run and names the run and its failed jobs",
-    function()
-        -- Serve a failed run of the commit
-        local root, bin =
-            project(GERRIT, listing(run("r1", "pushed@" .. COMMIT:sub(1, 12), "failed", 5)))
+test("change_run_problem refuses a failed run and names the run and its failed jobs", function()
+    -- Serve a failed run of the commit
+    local root, bin =
+        project(GERRIT, listing(run("r1", "pushed@" .. COMMIT:sub(1, 12), "failed", 5)))
 
-        -- Ask whether the commit may land
-        local problem, seen = land.change_run_problem(root, COMMIT)
+    -- Ask whether the commit may land
+    local problem, seen = land.change_run_problem(root, COMMIT)
 
-        -- Check the refusal names the run, its failed jobs and the way past it
-        testing.ok(problem:find("change run r1", 1, true), problem)
-        testing.ok(problem:find("test:windows:1, test:linux-x86-rust:1", 1, true), problem)
-        testing.ok(problem:find("--ignore-change-run REASON", 1, true), problem)
-        testing.eq(seen, nil)
-        testing.ok(calls(bin):find("ps -a --repo dotfiles -n 1000 --json", 1, true), calls(bin))
-    end
-)
+    -- Check the refusal names the run, its failed jobs and the way past it
+    ok(problem:find("change run r1", 1, true), problem)
+    ok(problem:find("test:windows:1, test:linux-x86-rust:1", 1, true), problem)
+    ok(problem:find("--ignore-change-run REASON", 1, true), problem)
+    eq(seen, nil)
+    ok(calls(bin):find("ps -a --repo dotfiles -n 1000 --json", 1, true), calls(bin))
+end)
 
-testing.test(
-    "change_run_problem judges the newest run of the commit and no other commit's run",
-    function()
-        -- Serve two runs of the commit and one of another commit
-        local mine = COMMIT:sub(1, 12)
-        local root = project(
-            GERRIT,
-            listing(
-                run("old", "pushed@" .. mine, "failed", 1),
-                run("new", "pushed@" .. mine, "passed", 9),
-                run("other", "pushed@" .. OTHER:sub(1, 12), "failed", 20)
-            )
+test("change_run_problem judges the newest run of the commit and no other commit's run", function()
+    -- Serve two runs of the commit and one of another commit
+    local mine = COMMIT:sub(1, 12)
+    local root = project(
+        GERRIT,
+        listing(
+            run("old", "pushed@" .. mine, "failed", 1),
+            run("new", "pushed@" .. mine, "passed", 9),
+            run("other", "pushed@" .. OTHER:sub(1, 12), "failed", 20)
         )
+    )
 
-        -- Ask whether the commit may land
-        local problem, seen = land.change_run_problem(root, COMMIT)
+    -- Ask whether the commit may land
+    local problem, seen = land.change_run_problem(root, COMMIT)
 
-        -- Check the newest passed run of the commit decides
-        testing.eq(problem, nil)
-        testing.ok(seen:find("change run new", 1, true), seen)
-        testing.ok(seen:find("is passed", 1, true), seen)
-    end
-)
+    -- Check the newest passed run of the commit decides
+    eq(problem, nil)
+    ok(seen:find("change run new", 1, true), seen)
+    ok(seen:find("is passed", 1, true), seen)
+end)
 
-testing.test("a run still going lands without the opt-in, and a line says it was seen", function()
+test("a run still going lands without the opt-in, and a line says it was seen", function()
     -- Serve a run that is still going
     local root = project(GERRIT, listing(run("r2", "pushed@" .. COMMIT:sub(1, 12), "running", 5)))
 
@@ -125,12 +120,12 @@ testing.test("a run still going lands without the opt-in, and a line says it was
     local problem, seen = land.change_run_problem(root, COMMIT)
 
     -- Check nothing refuses and the line names the run
-    testing.eq(problem, nil)
-    testing.ok(seen:find("change run r2", 1, true), seen)
-    testing.ok(seen:find("is running", 1, true), seen)
+    eq(problem, nil)
+    ok(seen:find("change run r2", 1, true), seen)
+    ok(seen:find("is running", 1, true), seen)
 end)
 
-testing.test("with the opt-in a run still going refuses and names the run", function()
+test("with the opt-in a run still going refuses and names the run", function()
     -- Serve a run that is still going
     local root = project(GERRIT, listing(run("r2", "pushed@" .. COMMIT:sub(1, 12), "running", 5)))
 
@@ -138,13 +133,13 @@ testing.test("with the opt-in a run still going refuses and names the run", func
     local problem, seen = land.change_run_problem(root, COMMIT, { require_run = true })
 
     -- Check the refusal names the run and the way past it
-    testing.ok(problem:find("change run r2", 1, true), problem)
-    testing.ok(problem:find("still going", 1, true), problem)
-    testing.ok(problem:find("--ignore-change-run REASON", 1, true), problem)
-    testing.eq(seen, nil)
+    ok(problem:find("change run r2", 1, true), problem)
+    ok(problem:find("still going", 1, true), problem)
+    ok(problem:find("--ignore-change-run REASON", 1, true), problem)
+    eq(seen, nil)
 end)
 
-testing.test("an absent run lands, and a line says none was found", function()
+test("an absent run lands, and a line says none was found", function()
     -- Serve a run of another commit only
     local root = project(GERRIT, listing(run("r3", "pushed@" .. OTHER:sub(1, 12), "failed", 5)))
 
@@ -152,12 +147,12 @@ testing.test("an absent run lands, and a line says none was found", function()
     local problem, seen, found = land.change_run_problem(root, COMMIT)
 
     -- Check nothing refuses and the line says no run was found
-    testing.eq(problem, nil)
-    testing.eq(found, false)
-    testing.ok(seen:find("No change run of commit " .. COMMIT:sub(1, 12), 1, true), seen)
+    eq(problem, nil)
+    eq(found, false)
+    ok(seen:find("No change run of commit " .. COMMIT:sub(1, 12), 1, true), seen)
 end)
 
-testing.test("a rebased commit with no change run refuses", function()
+test("a rebased commit with no change run refuses", function()
     -- Serve a run of another commit only
     local root = project(GERRIT, listing(run("r3", "pushed@" .. OTHER:sub(1, 12), "failed", 5)))
 
@@ -165,12 +160,12 @@ testing.test("a rebased commit with no change run refuses", function()
     local problem = land.rebased_run_problem(root, COMMIT)
 
     -- Check the refusal says to submit again and names the way past it
-    testing.ok(problem:find("rebased commit " .. COMMIT:sub(1, 12), 1, true), problem)
-    testing.ok(problem:find("`jj submit`", 1, true), problem)
-    testing.ok(problem:find("--ignore-change-run REASON", 1, true), problem)
+    ok(problem:find("rebased commit " .. COMMIT:sub(1, 12), 1, true), problem)
+    ok(problem:find("`jj submit`", 1, true), problem)
+    ok(problem:find("--ignore-change-run REASON", 1, true), problem)
 end)
 
-testing.test("a rebased commit with a passed run lands", function()
+test("a rebased commit with a passed run lands", function()
     -- Serve a passed run of the commit
     local root = project(GERRIT, listing(run("r8", "pushed@" .. COMMIT:sub(1, 12), "passed", 5)))
 
@@ -178,11 +173,11 @@ testing.test("a rebased commit with a passed run lands", function()
     local problem, seen = land.rebased_run_problem(root, COMMIT)
 
     -- Check nothing refuses and the line names the run
-    testing.eq(problem, nil)
-    testing.ok(seen:find("change run r8", 1, true), seen)
+    eq(problem, nil)
+    ok(seen:find("change run r8", 1, true), seen)
 end)
 
-testing.test("a failed ci listing lands, and a line says nothing was looked up", function()
+test("a failed ci listing lands, and a line says nothing was looked up", function()
     -- Serve a listing that is not json
     local root = project(GERRIT, "not json")
 
@@ -190,17 +185,17 @@ testing.test("a failed ci listing lands, and a line says nothing was looked up",
     local problem, seen = land.change_run_problem(root, COMMIT)
 
     -- Check nothing refuses and the line says no lookup happened
-    testing.eq(problem, nil)
-    testing.ok(seen:find("No change run was looked up", 1, true), seen)
+    eq(problem, nil)
+    ok(seen:find("No change run was looked up", 1, true), seen)
 end)
 
-testing.test("a repo that is not on gerrit never asks ci", function()
+test("a repo that is not on gerrit never asks ci", function()
     local root, bin = project(
         "git@github.com:o/r.git",
         listing(run("r4", "pushed@" .. COMMIT:sub(1, 12), "failed", 5))
     )
-    testing.eq({ land.change_run_problem(root, COMMIT) }, {})
-    testing.eq(calls(bin), "")
+    eq({ land.change_run_problem(root, COMMIT) }, {})
+    eq(calls(bin), "")
 end)
 
 local function land_backend(root)
@@ -221,7 +216,7 @@ local function committed(root)
     local function run_git(...)
         local argv =
             { "git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ... }
-        must(dev_os.run(argv, { stdout = "null" }), "git")
+        must(os.run(argv, { stdout = "null" }), "git")
     end
     run_git("add", "file.txt")
 
@@ -229,7 +224,7 @@ local function committed(root)
     run_git("commit", "-q", "-m", "feat: x")
 
     -- Report the commit it made
-    return (dev_os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):gsub("%s+$", ""))
+    return (os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):gsub("%s+$", ""))
 end
 
 local function land_lines(root, who)
@@ -256,7 +251,7 @@ local function listed_at(root, bin, id, status)
     assert(fs.write(bin .. "/all.json", listing(run(id, "pushed@" .. head:sub(1, 12), status, 5))))
 end
 
-testing.test("land_problems refuses the failed run of the commit to land", function()
+test("land_problems refuses the failed run of the commit to land", function()
     -- Serve a failed run of the head commit
     local root, bin = project(GERRIT, listing())
     listed_at(root, bin, "r5", "failed")
@@ -265,20 +260,20 @@ testing.test("land_problems refuses the failed run of the commit to land", funct
     local text = land_lines(root, {})
 
     -- Check the failed run is named, and silenced once the lander has read it
-    testing.ok(text:find("The change run r5 of commit", 1, true), text)
-    testing.eq(land_lines(root, { change_run_read = true }):find("change run", 1, true), nil)
+    ok(text:find("The change run r5 of commit", 1, true), text)
+    eq(land_lines(root, { change_run_read = true }):find("change run", 1, true), nil)
 end)
 
-testing.test("land_problems lands past a run that is going without the opt-in", function()
+test("land_problems lands past a run that is going without the opt-in", function()
     local root, bin = project(GERRIT, listing())
     listed_at(root, bin, "r6", "running")
-    testing.eq(land_lines(root, {}):find("The change run r6", 1, true), nil)
+    eq(land_lines(root, {}):find("The change run r6", 1, true), nil)
 end)
 
-testing.test("with the opt-in land_problems refuses a run that is going", function()
+test("with the opt-in land_problems refuses a run that is going", function()
     -- Opt in to requiring a finished run
     local root, bin = project(GERRIT, listing())
-    must(dev_os.run({ "mkdir", root .. "/.dev" }), "mkdir")
+    must(os.run({ "mkdir", root .. "/.dev" }), "mkdir")
     assert(fs.write(root .. "/.git/info/exclude", ".dev/\n"))
     assert(fs.write(
         root .. "/.dev/config.toml",
@@ -296,29 +291,29 @@ testing.test("with the opt-in land_problems refuses a run that is going", functi
     local text = land_lines(root, {})
 
     -- Check the unfinished run is named as a refusal
-    testing.ok(text:find("The change run r6 of commit", 1, true), text)
-    testing.ok(text:find("still going", 1, true), text)
+    ok(text:find("The change run r6 of commit", 1, true), text)
+    ok(text:find("still going", 1, true), text)
 end)
 
-testing.test("without the opt-in a commit with no change run lands", function()
+test("without the opt-in a commit with no change run lands", function()
     local root, bin = project(GERRIT, listing())
     committed(root)
-    testing.eq(land_lines(root, {}):find("change run", 1, true), nil)
-    testing.ok(calls(bin):find("ps -a", 1, true), calls(bin))
+    eq(land_lines(root, {}):find("change run", 1, true), nil)
+    ok(calls(bin):find("ps -a", 1, true), calls(bin))
 end)
 
-testing.test("ignore-change-run skips the lookup and the reason reaches the done note", function()
+test("ignore-change-run skips the lookup and the reason reaches the done note", function()
     -- Serve a failed run of the head commit
     local root, bin = project(GERRIT, listing())
     listed_at(root, bin, "r7", "failed")
 
     -- Land while ignoring the change run, and check ci was never asked
     local text = land_lines(root, { ignore_change_run = "ci is down" })
-    testing.eq(text:find("change run", 1, true), nil)
-    testing.eq(calls(bin), "")
+    eq(text:find("change run", 1, true), nil)
+    eq(calls(bin), "")
 
     -- Check the done note carries the reason, or stays plain without one
     local note = land.ignored_run_note("Landed commit abc.", "windows runner is down.")
-    testing.eq(note, "Landed commit abc. The change run check was skipped: windows runner is down.")
-    testing.eq(land.ignored_run_note("Landed commit abc.", nil), "Landed commit abc.")
+    eq(note, "Landed commit abc. The change run check was skipped: windows runner is down.")
+    eq(land.ignored_run_note("Landed commit abc.", nil), "Landed commit abc.")
 end)

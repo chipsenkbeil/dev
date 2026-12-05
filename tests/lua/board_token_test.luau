@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local review = require("@dev/board/review")
 local tokenfile = require("@dev/board/tokenfile")
@@ -245,14 +246,14 @@ local function mode_of(path)
     return bit32.band(fs.stat(path).mode, tonumber("777", 8))
 end
 
-testing.test("token mint sends expires_in_hours 8 by default", function()
+test("token mint sends expires_in_hours 8 by default", function()
     local root, home = sandbox()
     local out, code = mint(root, home)
-    testing.eq(code, 0, out)
-    testing.ok(requests(root):find('"expires_in_hours":8', 1, true), requests(root))
+    eq(code, 0, out)
+    ok(requests(root):find('"expires_in_hours":8', 1, true), requests(root))
 end)
 
-testing.test("token mint --hours 3 sends 3 and --hours 9 is a usage error", function()
+test("token mint --hours 3 sends 3 and --hours 9 is a usage error", function()
     -- Send an explicit lifetime through to Pomb
     local root, home = sandbox()
     local out, code = dev(
@@ -260,8 +261,8 @@ testing.test("token mint --hours 3 sends 3 and --hours 9 is a usage error", func
         home,
         { "board", "token", "mint", "--role", "implementer", "--as", NAME, "--hours", "3" }
     )
-    testing.eq(code, 0, out)
-    testing.ok(requests(root):find('"expires_in_hours":3', 1, true), requests(root))
+    eq(code, 0, out)
+    ok(requests(root):find('"expires_in_hours":3', 1, true), requests(root))
 
     -- Refuse a lifetime outside 1 to 8 before any request
     root, home = sandbox()
@@ -271,16 +272,16 @@ testing.test("token mint --hours 3 sends 3 and --hours 9 is a usage error", func
             home,
             { "board", "token", "mint", "--role", "implementer", "--as", NAME, "--hours", bad }
         )
-        testing.eq(code, 2, out)
-        testing.ok(out:find("--hours takes a whole number from 1 to 8", 1, true), out)
+        eq(code, 2, out)
+        ok(out:find("--hours takes a whole number from 1 to 8", 1, true), out)
     end
 
     -- Make no call to Pomb for a refused lifetime
-    testing.eq(read(root, "calls"), "")
-    testing.eq(requests(root), "")
+    eq(read(root, "calls"), "")
+    eq(requests(root), "")
 end)
 
-testing.test("token mint names --hours when Pomb refuses the lifetime", function()
+test("token mint names --hours when Pomb refuses the lifetime", function()
     local root, home = sandbox()
     assert(fs.write(root .. "/children_status", "400"))
     assert(
@@ -290,94 +291,94 @@ testing.test("token mint names --hours when Pomb refuses the lifetime", function
         )
     )
     local out, code = mint(root, home)
-    testing.eq(code, 1, out)
-    testing.ok(out:find("refused the lifetime", 1, true), out)
-    testing.ok(out:find("4 hours at most", 1, true), out)
-    testing.ok(out:find("--hours", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("refused the lifetime", 1, true), out)
+    ok(out:find("4 hours at most", 1, true), out)
+    ok(out:find("--hours", 1, true), out)
 end)
 
-testing.test("token-mint-issue finds the role id by name and issues the child as NAME", function()
+test("token-mint-issue finds the role id by name and issues the child as NAME", function()
     local root, home = sandbox()
     local out, code = mint(root, home)
-    testing.ok(code == 0, out)
+    ok(code == 0, out)
     local calls = requests(root)
-    testing.ok(calls:find("/api/v1/agent-roles", 1, true), calls)
-    testing.ok(calls:find("POST /", 1, true), calls)
-    testing.ok(calls:find("/api/v1/auth/tokens/children", 1, true), calls)
-    testing.ok(calls:find('"role_id":"role-impl"', 1, true), calls)
-    testing.ok(calls:find('"name":"' .. NAME .. '"', 1, true), calls)
-    testing.ok(requests(root):find("Bearer " .. LEAD, 1, true), requests(root))
-    testing.eq(
+    ok(calls:find("/api/v1/agent-roles", 1, true), calls)
+    ok(calls:find("POST /", 1, true), calls)
+    ok(calls:find("/api/v1/auth/tokens/children", 1, true), calls)
+    ok(calls:find('"role_id":"role-impl"', 1, true), calls)
+    ok(calls:find('"name":"' .. NAME .. '"', 1, true), calls)
+    ok(requests(root):find("Bearer " .. LEAD, 1, true), requests(root))
+    eq(
         out,
         "minted role implementer as " .. NAME .. ", label agent-3, expires 2100-01-01T00:00:00Z\n"
     )
 end)
 
-testing.test(
+test(
     "token-mint-lead-role mints a role token for a DEV_AGENT whose role segment is lead",
     function()
         local root, home = sandbox()
         local out, code = mint(root, home, { agent = "dotfiles/lead/82f0e002/1" })
-        testing.ok(code == 0, out)
-        testing.ok(requests(root):find("/api/v1/auth/tokens/children", 1, true), requests(root))
-        testing.ok(first_of(root, "POST"):find("Bearer " .. LEAD, 1, true), requests(root))
+        ok(code == 0, out)
+        ok(requests(root):find("/api/v1/auth/tokens/children", 1, true), requests(root))
+        ok(first_of(root, "POST"):find("Bearer " .. LEAD, 1, true), requests(root))
     end
 )
 
-testing.test(
+test(
     "token-mint-silent never prints the token or puts it in a request line or a pass argument",
     function()
         -- Mint a token and look for the new secret in every output
         local root, home = sandbox()
         local out, code = mint(root, home)
-        testing.ok(code == 0, out)
-        testing.eq(out:find(RAW, 1, true), nil, out)
-        testing.eq(read(root, "calls"):find(RAW, 1, true), nil)
-        testing.eq(requests(root):find(RAW, 1, true), nil)
-        testing.eq(targets(root):find(RAW, 1, true), nil)
+        ok(code == 0, out)
+        eq(out:find(RAW, 1, true), nil, out)
+        eq(read(root, "calls"):find(RAW, 1, true), nil)
+        eq(requests(root):find(RAW, 1, true), nil)
+        eq(targets(root):find(RAW, 1, true), nil)
 
         -- Look for the lead token in the pass calls and the request lines
-        testing.eq(occurrences(read(root, "calls"), LEAD), 0)
-        testing.eq(occurrences(targets(root), LEAD), 0)
+        eq(occurrences(read(root, "calls"), LEAD), 0)
+        eq(occurrences(targets(root), LEAD), 0)
 
         -- Mint through a refusal that echoes the secret and look again
         assert(fs.write(root .. "/children_status", "409"))
         assert(fs.write(root .. "/children.json", '{"message":"' .. RAW .. '"}'))
         out = mint(root, home)
-        testing.eq(out:find(RAW, 1, true), nil, out)
+        eq(out:find(RAW, 1, true), nil, out)
     end
 )
 
-testing.test("token-mint-file writes a 0600 file in a 0700 dir named by a hash of NAME", function()
+test("token-mint-file writes a 0600 file in a 0700 dir named by a hash of NAME", function()
     -- Mint with a runtime directory
     local root, home = sandbox()
     local runtime = root .. "/run"
     assert(fs.mkdir(runtime, { parents = true }))
     local out, code = mint(root, home, { runtime = runtime })
-    testing.ok(code == 0, out)
+    ok(code == 0, out)
 
     -- Check the file sits under the runtime directory with the right modes and content
     local dir = runtime .. "/dev/tokens"
     local files = token_files(dir)
-    testing.eq(#files, 1)
-    testing.ok(files[1]:find("^%x+$") and #files[1] == 64, files[1])
-    testing.eq(files[1]:find("implementer", 1, true), nil)
-    testing.eq(mode_of(dir), tonumber("700", 8))
-    testing.eq(mode_of(dir .. "/" .. files[1]), tonumber("600", 8))
-    testing.eq(fs.read(dir .. "/" .. files[1]), token_text(RAW, EXPIRES))
+    eq(#files, 1)
+    ok(files[1]:find("^%x+$") and #files[1] == 64, files[1])
+    eq(files[1]:find("implementer", 1, true), nil)
+    eq(mode_of(dir), tonumber("700", 8))
+    eq(mode_of(dir .. "/" .. files[1]), tonumber("600", 8))
+    eq(fs.read(dir .. "/" .. files[1]), token_text(RAW, EXPIRES))
 
     -- Mint without one and check the file sits under the state home
     root, home = sandbox()
     out, code = mint(root, home)
-    testing.ok(code == 0, out)
+    ok(code == 0, out)
     dir = home .. "/state/dev/tokens"
     files = token_files(dir)
-    testing.eq(#files, 1)
-    testing.eq(mode_of(dir), tonumber("700", 8))
-    testing.eq(mode_of(dir .. "/" .. files[1]), tonumber("600", 8))
+    eq(#files, 1)
+    eq(mode_of(dir), tonumber("700", 8))
+    eq(mode_of(dir .. "/" .. files[1]), tonumber("600", 8))
 end)
 
-testing.test("a token file write that cannot make its directory returns the make reason", function()
+test("a token file write that cannot make its directory returns the make reason", function()
     -- Point the token directories at a state home that holds a file where a directory goes
     local previous_state = dev_os.getenv("XDG_STATE_HOME") or ""
     local previous_runtime = dev_os.getenv("XDG_RUNTIME_DIR") or ""
@@ -387,16 +388,16 @@ testing.test("a token file write that cannot make its directory returns the make
     assert(fs.write(state .. "/dev", "not a directory"))
 
     -- Write a token file
-    local ok, message, reason, detail = tokenfile.write(NAME, RAW, EXPIRES)
+    local written, message, reason, detail = tokenfile.write(NAME, RAW, EXPIRES)
     local dir = tokenfile.dir()
 
     -- Restore the environment and check the reason names the directory
     dev_os.setenv("XDG_STATE_HOME", previous_state)
     dev_os.setenv("XDG_RUNTIME_DIR", previous_runtime)
-    testing.eq({ ok, message, reason, detail }, { nil, nil, board.FileReason.MAKE_DIR, dir })
+    eq({ written, message, reason, detail }, { nil, nil, board.FileReason.MAKE_DIR, dir })
 end)
 
-testing.test("token-mint-write-failure revokes the token it just issued", function()
+test("token-mint-write-failure revokes the token it just issued", function()
     -- Block the state directory and list the child Pomb would issue
     local root, home = sandbox()
     assert(fs.mkdir(home .. "/state", { parents = true }))
@@ -405,32 +406,32 @@ testing.test("token-mint-write-failure revokes the token it just issued", functi
 
     -- Mint and see the failure with the revoke note
     local out, code = mint(root, home)
-    testing.ok(code == 1, out)
-    testing.ok(out:find("Cannot make ", 1, true), out)
-    testing.ok(out:find("The token was revoked.", 1, true), out)
-    testing.eq(out:find("..", 1, true), nil, out)
+    ok(code == 1, out)
+    ok(out:find("Cannot make ", 1, true), out)
+    ok(out:find("The token was revoked.", 1, true), out)
+    eq(out:find("..", 1, true), nil, out)
 
     -- Check Pomb was asked to delete the child and never saw the secret
     local calls = requests(root)
-    testing.ok(calls:find("DELETE /", 1, true), calls)
-    testing.ok(calls:find("/api/v1/auth/tokens/children/tok-child-9 body=", 1, true), calls)
-    testing.eq(requests(root):find(RAW, 1, true), nil)
+    ok(calls:find("DELETE /", 1, true), calls)
+    ok(calls:find("/api/v1/auth/tokens/children/tok-child-9 body=", 1, true), calls)
+    eq(requests(root):find(RAW, 1, true), nil)
 end)
 
-testing.test("token-mint-write-none says Pomb listed no token to revoke", function()
+test("token-mint-write-none says Pomb listed no token to revoke", function()
     local root, home = sandbox()
     assert(fs.mkdir(home .. "/state", { parents = true }))
     assert(fs.write(home .. "/state/dev", "not a directory"))
     assert(fs.write(root .. "/list.json", "[]"))
     local out, code = mint(root, home)
-    testing.eq(code, 1)
-    testing.ok(out:find("Cannot make ", 1, true), out)
-    testing.ok(out:find("Pomb listed no token to revoke.", 1, true), out)
-    testing.eq(requests(root):find("DELETE /", 1, true), nil)
-    testing.eq(out:find(RAW, 1, true), nil, out)
+    eq(code, 1)
+    ok(out:find("Cannot make ", 1, true), out)
+    ok(out:find("Pomb listed no token to revoke.", 1, true), out)
+    eq(requests(root):find("DELETE /", 1, true), nil)
+    eq(out:find(RAW, 1, true), nil, out)
 end)
 
-testing.test("token-mint-write-and-delete-both-fail names the revoke once", function()
+test("token-mint-write-and-delete-both-fail names the revoke once", function()
     -- Resolve the token file path under the sandbox state home
     local root, home = sandbox()
     local previous_state = dev_os.getenv("XDG_STATE_HOME") or ""
@@ -449,8 +450,8 @@ testing.test("token-mint-write-and-delete-both-fail names the revoke once", func
 
     -- Mint and name the revoke once, never claiming the token stays issued
     local out, code = mint(root, home)
-    testing.eq(code, 1)
-    testing.ok(
+    eq(code, 1)
+    ok(
         out:find(
             "Cannot write " .. path .. ". Revoked the token. Cannot delete " .. path .. ".",
             1,
@@ -458,12 +459,12 @@ testing.test("token-mint-write-and-delete-both-fail names the revoke once", func
         ),
         out
     )
-    testing.eq(out:find("stays issued", 1, true), nil, out)
-    testing.ok(requests(root):find("DELETE /", 1, true), requests(root))
-    testing.eq(out:find(RAW, 1, true), nil, out)
+    eq(out:find("stays issued", 1, true), nil, out)
+    ok(requests(root):find("DELETE /", 1, true), requests(root))
+    eq(out:find(RAW, 1, true), nil, out)
 end)
 
-testing.test("token-mint-write-stays says the token stays issued when the revoke fails", function()
+test("token-mint-write-stays says the token stays issued when the revoke fails", function()
     local root, home = sandbox()
     assert(fs.mkdir(home .. "/state", { parents = true }))
     assert(fs.write(home .. "/state/dev", "not a directory"))
@@ -471,15 +472,15 @@ testing.test("token-mint-write-stays says the token stays issued when the revoke
     assert(fs.write(root .. "/revoke_status", "403"))
     assert(fs.write(root .. "/revoke.json", '{"code":"permission_denied","message":"no"}'))
     local out, code = mint(root, home)
-    testing.eq(code, 1)
-    testing.ok(out:find("Cannot make ", 1, true), out)
-    testing.ok(out:find("The token stays issued. ", 1, true), out)
-    testing.eq(out:find("The token was revoked.", 1, true), nil, out)
-    testing.ok(requests(root):find("DELETE /", 1, true), requests(root))
-    testing.eq(out:find(RAW, 1, true), nil, out)
+    eq(code, 1)
+    ok(out:find("Cannot make ", 1, true), out)
+    ok(out:find("The token stays issued. ", 1, true), out)
+    eq(out:find("The token was revoked.", 1, true), nil, out)
+    ok(requests(root):find("DELETE /", 1, true), requests(root))
+    eq(out:find(RAW, 1, true), nil, out)
 end)
 
-testing.test("token-read-junk returns the not-a-token-file reason and the path", function()
+test("token-read-junk returns the not-a-token-file reason and the path", function()
     -- Point the token directories at a fresh state home
     local previous_state = dev_os.getenv("XDG_STATE_HOME") or ""
     local previous_runtime = dev_os.getenv("XDG_RUNTIME_DIR") or ""
@@ -495,13 +496,10 @@ testing.test("token-read-junk returns the not-a-token-file reason and the path",
     -- Restore the environment and check the reason names the path
     dev_os.setenv("XDG_STATE_HOME", previous_state)
     dev_os.setenv("XDG_RUNTIME_DIR", previous_runtime)
-    testing.eq(
-        { found, message, reason, detail },
-        { nil, nil, board.FileReason.NOT_TOKEN_FILE, path }
-    )
+    eq({ found, message, reason, detail }, { nil, nil, board.FileReason.NOT_TOKEN_FILE, path })
 end)
 
-testing.test("token-mint-sweep deletes expired token files and keeps live ones", function()
+test("token-mint-sweep deletes expired token files and keeps live ones", function()
     -- Leave an expired token file and a live one in the token directory
     local root, home = sandbox()
     local dir = home .. "/state/dev/tokens"
@@ -511,175 +509,157 @@ testing.test("token-mint-sweep deletes expired token files and keeps live ones",
 
     -- Mint a new token
     local out, code = mint(root, home)
-    testing.ok(code == 0, out)
+    ok(code == 0, out)
 
     -- Check only the expired file was swept
-    testing.eq(fs.exists(dir .. "/expired"), false)
-    testing.eq(fs.exists(dir .. "/live"), true)
-    testing.eq(#token_files(dir), 2)
+    eq(fs.exists(dir .. "/expired"), false)
+    eq(fs.exists(dir .. "/live"), true)
+    eq(#token_files(dir), 2)
 end)
 
-testing.test(
-    "token-status-counts counts files near expiry and expired, and names no token",
-    function()
-        local root, home = sandbox()
-        local dir = home .. "/state/dev/tokens"
-        assert(fs.mkdir(dir, { parents = true }))
-        assert(fs.write(dir .. "/expired", token_text("pomb_OLD0123456789", 1)))
-        assert(fs.write(dir .. "/soon", token_text("pomb_SOON0123456789", os.time() + 600)))
-        assert(fs.write(dir .. "/live", token_text("pomb_LIVE0123456789", EXPIRES)))
-        local out, code = dev(root, home, { "board", "status" })
-        testing.ok(code == 0, out)
-        testing.ok(out:find("tokens: 1 expire within an hour, 1 expired", 1, true), out)
-        testing.eq(out:find("pomb_", 1, true), nil, out)
-    end
-)
+test("token-status-counts counts files near expiry and expired, and names no token", function()
+    local root, home = sandbox()
+    local dir = home .. "/state/dev/tokens"
+    assert(fs.mkdir(dir, { parents = true }))
+    assert(fs.write(dir .. "/expired", token_text("pomb_OLD0123456789", 1)))
+    assert(fs.write(dir .. "/soon", token_text("pomb_SOON0123456789", os.time() + 600)))
+    assert(fs.write(dir .. "/live", token_text("pomb_LIVE0123456789", EXPIRES)))
+    local out, code = dev(root, home, { "board", "status" })
+    ok(code == 0, out)
+    ok(out:find("tokens: 1 expire within an hour, 1 expired", 1, true), out)
+    eq(out:find("pomb_", 1, true), nil, out)
+end)
 
-testing.test("token-status-quiet prints no tokens line when every file is live", function()
+test("token-status-quiet prints no tokens line when every file is live", function()
     local root, home = sandbox()
     local dir = home .. "/state/dev/tokens"
     assert(fs.mkdir(dir, { parents = true }))
     assert(fs.write(dir .. "/live", token_text("pomb_LIVE0123456789", EXPIRES)))
     local out, code = dev(root, home, { "board", "status" })
-    testing.ok(code == 0, out)
-    testing.eq(out:find("tokens:", 1, true), nil, out)
+    ok(code == 0, out)
+    eq(out:find("tokens:", 1, true), nil, out)
 end)
 
-testing.test(
-    "token-mint-refused shows an unknown role, exceeds_grant and a taken name in words",
-    function()
-        -- Refuse a role that Pomb does not list and name the roles it does
-        local root, home = sandbox()
-        local out, code =
-            dev(root, home, { "board", "token", "mint", "--role", "ghost", "--as", NAME })
-        testing.ok(code == 1, out)
-        testing.ok(out:find("no agent role named ghost", 1, true), out)
-        testing.ok(out:find("implementer, reviewer", 1, true), out)
+test("token-mint-refused shows an unknown role, exceeds_grant and a taken name in words", function()
+    -- Refuse a role that Pomb does not list and name the roles it does
+    local root, home = sandbox()
+    local out, code = dev(root, home, { "board", "token", "mint", "--role", "ghost", "--as", NAME })
+    ok(code == 1, out)
+    ok(out:find("no agent role named ghost", 1, true), out)
+    ok(out:find("implementer, reviewer", 1, true), out)
 
-        -- Show an unknown_role refusal in words
-        assert(fs.write(root .. "/children_status", "400"))
-        assert(
-            fs.write(
-                root .. "/children.json",
-                '{"code":"unknown_role","message":"no such agent role"}'
-            )
+    -- Show an unknown_role refusal in words
+    assert(fs.write(root .. "/children_status", "400"))
+    assert(
+        fs.write(root .. "/children.json", '{"code":"unknown_role","message":"no such agent role"}')
+    )
+    out, code = mint(root, home)
+    ok(code == 1, out)
+    ok(out:find("no agent role named implementer", 1, true), out)
+
+    -- Show an exceeds_grant refusal in words
+    assert(fs.write(root .. "/children_status", "403"))
+    assert(fs.write(root .. "/children.json", '{"code":"exceeds_grant","message":"tasks.bin"}'))
+    out, code = mint(root, home)
+    ok(code == 1, out)
+    ok(out:find("cannot issue the implementer role", 1, true), out)
+    ok(out:find("tasks.bin", 1, true), out)
+
+    -- Show a taken name in words and write no token file
+    assert(fs.write(root .. "/children_status", "409"))
+    assert(
+        fs.write(
+            root .. "/children.json",
+            '{"message":"another token of the account has that name"}'
         )
-        out, code = mint(root, home)
-        testing.ok(code == 1, out)
-        testing.ok(out:find("no agent role named implementer", 1, true), out)
+    )
+    out, code = mint(root, home)
+    ok(code == 1, out)
+    ok(out:find("Another token already has the name " .. NAME, 1, true), out)
+    eq(fs.exists(home .. "/state/dev/tokens"), false)
 
-        -- Show an exceeds_grant refusal in words
-        assert(fs.write(root .. "/children_status", "403"))
-        assert(fs.write(root .. "/children.json", '{"code":"exceeds_grant","message":"tasks.bin"}'))
-        out, code = mint(root, home)
-        testing.ok(code == 1, out)
-        testing.ok(out:find("cannot issue the implementer role", 1, true), out)
-        testing.ok(out:find("tasks.bin", 1, true), out)
+    -- Leave minting to the lead
+    out, code = mint(root, home, { agent = "dotfiles/implementer/other/1" })
+    ok(code == 1, out)
+    ok(out:find("Only the lead mints a role token", 1, true), out)
 
-        -- Show a taken name in words and write no token file
-        assert(fs.write(root .. "/children_status", "409"))
-        assert(
-            fs.write(
-                root .. "/children.json",
-                '{"message":"another token of the account has that name"}'
-            )
-        )
-        out, code = mint(root, home)
-        testing.ok(code == 1, out)
-        testing.ok(out:find("Another token already has the name " .. NAME, 1, true), out)
-        testing.eq(fs.exists(home .. "/state/dev/tokens"), false)
-
-        -- Leave minting to the lead
-        out, code = mint(root, home, { agent = "dotfiles/implementer/other/1" })
-        testing.ok(code == 1, out)
-        testing.ok(out:find("Only the lead mints a role token", 1, true), out)
-
-        -- Require a name to mint as
-        out, code = dev(root, home, { "board", "token", "mint", "--role", "implementer" })
-        testing.ok(code == 2, out)
-    end
-)
+    -- Require a name to mint as
+    out, code = dev(root, home, { "board", "token", "mint", "--role", "implementer" })
+    ok(code == 2, out)
+end)
 
 local function minted()
     local root, home = sandbox()
     local out, code = mint(root, home)
-    testing.ok(code == 0, out)
+    ok(code == 0, out)
     assert(fs.write(root .. "/calls", ""))
     assert(fs.write(SERVERS[root].log, ""))
     assert(fs.write(SERVERS[root].log, ""))
     return root, home
 end
 
-testing.test(
-    "token-lookup-order reads DEV_BOARD_TOKEN, then the file for DEV_AGENT, then pass",
-    function()
-        -- Prefer the environment token over the agent's file
-        local root, home = minted()
-        local out, code = dev(root, home, { "board", "boards" }, {
-            agent = NAME,
-            env = { DEV_BOARD_TOKEN = ENV_TOKEN },
-        })
-        testing.ok(code == 0, out)
-        testing.ok(last(root):find("Bearer " .. ENV_TOKEN, 1, true), requests(root))
-        testing.eq(requests(root):find(RAW, 1, true), nil)
-        testing.eq(occurrences(read(root, "calls"), "pass show"), 0)
+test("token-lookup-order reads DEV_BOARD_TOKEN, then the file for DEV_AGENT, then pass", function()
+    -- Prefer the environment token over the agent's file
+    local root, home = minted()
+    local out, code = dev(root, home, { "board", "boards" }, {
+        agent = NAME,
+        env = { DEV_BOARD_TOKEN = ENV_TOKEN },
+    })
+    ok(code == 0, out)
+    ok(last(root):find("Bearer " .. ENV_TOKEN, 1, true), requests(root))
+    eq(requests(root):find(RAW, 1, true), nil)
+    eq(occurrences(read(root, "calls"), "pass show"), 0)
 
-        -- Read the agent's own file when there is no environment token
-        assert(fs.write(SERVERS[root].log, ""))
-        out, code = dev(root, home, { "board", "boards" }, { agent = NAME })
-        testing.ok(code == 0, out)
-        testing.ok(last(root):find("Bearer " .. RAW, 1, true), requests(root))
-        testing.eq(occurrences(read(root, "calls"), "pass show"), 0)
+    -- Read the agent's own file when there is no environment token
+    assert(fs.write(SERVERS[root].log, ""))
+    out, code = dev(root, home, { "board", "boards" }, { agent = NAME })
+    ok(code == 0, out)
+    ok(last(root):find("Bearer " .. RAW, 1, true), requests(root))
+    eq(occurrences(read(root, "calls"), "pass show"), 0)
 
-        -- Fall back to the worker token for an agent with no file
-        assert(fs.write(SERVERS[root].log, ""))
-        out, code = dev(
-            root,
-            home,
-            { "board", "boards" },
-            { agent = "dotfiles/implementer/other/1" }
-        )
-        testing.ok(code == 0, out)
-        testing.ok(last(root):find("Bearer " .. WORKER, 1, true), requests(root))
+    -- Fall back to the worker token for an agent with no file
+    assert(fs.write(SERVERS[root].log, ""))
+    out, code = dev(root, home, { "board", "boards" }, { agent = "dotfiles/implementer/other/1" })
+    ok(code == 0, out)
+    ok(last(root):find("Bearer " .. WORKER, 1, true), requests(root))
 
-        -- Fall back to the worker token for the default agent
-        assert(fs.write(SERVERS[root].log, ""))
-        out, code = dev(root, home, { "board", "boards" })
-        testing.ok(code == 0, out)
-        testing.ok(last(root):find("Bearer " .. WORKER, 1, true), requests(root))
-    end
-)
+    -- Fall back to the worker token for the default agent
+    assert(fs.write(SERVERS[root].log, ""))
+    out, code = dev(root, home, { "board", "boards" })
+    ok(code == 0, out)
+    ok(last(root):find("Bearer " .. WORKER, 1, true), requests(root))
+end)
 
-testing.test("token-lookup-refused never retries a refused file token with pass", function()
+test("token-lookup-refused never retries a refused file token with pass", function()
     -- Make Pomb refuse every request
     local root, home = minted()
     assert(fs.write(root .. "/refuse", ""))
 
     -- Call with the file token and check pass is never tried
     local out, code = dev(root, home, { "board", "boards" }, { agent = NAME })
-    testing.ok(code == 1, out)
-    testing.ok(out:find("role token file for DEV_AGENT was refused", 1, true), out)
-    testing.eq(occurrences(read(root, "calls"), "pass show"), 0)
-    testing.eq(out:find(RAW, 1, true), nil, out)
-    testing.eq(read(root, "calls"):find(RAW, 1, true), nil)
-    testing.eq(targets(root):find(RAW, 1, true), nil)
+    ok(code == 1, out)
+    ok(out:find("role token file for DEV_AGENT was refused", 1, true), out)
+    eq(occurrences(read(root, "calls"), "pass show"), 0)
+    eq(out:find(RAW, 1, true), nil, out)
+    eq(read(root, "calls"):find(RAW, 1, true), nil)
+    eq(targets(root):find(RAW, 1, true), nil)
 
     -- Expire the file token and call again
     assert(fs.remove(root .. "/refuse"))
     local dir = home .. "/state/dev/tokens"
     assert(fs.write(dir .. "/" .. token_files(dir)[1], token_text(RAW, 1)))
     out, code = dev(root, home, { "board", "boards" }, { agent = NAME })
-    testing.ok(code == 1, out)
-    testing.ok(out:find("expired", 1, true), out)
-    testing.eq(occurrences(read(root, "calls"), "pass show"), 0)
+    ok(code == 1, out)
+    ok(out:find("expired", 1, true), out)
+    eq(occurrences(read(root, "calls"), "pass show"), 0)
 end)
 
-testing.test("token-dir-relative writes the token file under the state home", function()
+test("token-dir-relative writes the token file under the state home", function()
     local root, home = sandbox()
     local out, code = mint(root, home, { runtime = "relative/run" })
-    testing.ok(code == 0, out)
-    testing.eq(#token_files(home .. "/state/dev/tokens"), 1)
-    testing.eq(fs.exists(root .. "/relative"), false)
+    ok(code == 0, out)
+    eq(#token_files(home .. "/state/dev/tokens"), 1)
+    eq(fs.exists(root .. "/relative"), false)
 end)
 
 local CHILD_ID = "tok-child-7"
@@ -701,39 +681,33 @@ local function listed(root, name)
     )
 end
 
-testing.test(
-    "token-revoke-issue finds the child by NAME in the lead's list and revokes it",
-    function()
-        -- Revoke the child listed under the name
-        local root, home = minted()
-        listed(root, NAME)
-        local out, code = revoke(root, home)
-        testing.ok(code == 0, out)
-        testing.eq(out, "Revoked the role token of " .. NAME .. "\n")
+test("token-revoke-issue finds the child by NAME in the lead's list and revokes it", function()
+    -- Revoke the child listed under the name
+    local root, home = minted()
+    listed(root, NAME)
+    local out, code = revoke(root, home)
+    ok(code == 0, out)
+    eq(out, "Revoked the role token of " .. NAME .. "\n")
 
-        -- Check the delete follows the lead's list and spares other children
-        local calls = requests(root)
-        local listing = calls:find("GET /", 1, true)
-        local revoking = calls:find("DELETE /", 1, true)
-        testing.ok(listing and revoking and listing < revoking, calls)
-        testing.ok(
-            calls:find("/api/v1/auth/tokens/children/" .. CHILD_ID .. " body=", 1, true),
-            calls
-        )
-        testing.eq(calls:find("tok-other", 1, true), nil, calls)
-        testing.ok(requests(root):find("Bearer " .. LEAD, 1, true), requests(root))
-        testing.eq(requests(root):find(RAW, 1, true), nil)
+    -- Check the delete follows the lead's list and spares other children
+    local calls = requests(root)
+    local listing = calls:find("GET /", 1, true)
+    local revoking = calls:find("DELETE /", 1, true)
+    ok(listing and revoking and listing < revoking, calls)
+    ok(calls:find("/api/v1/auth/tokens/children/" .. CHILD_ID .. " body=", 1, true), calls)
+    eq(calls:find("tok-other", 1, true), nil, calls)
+    ok(requests(root):find("Bearer " .. LEAD, 1, true), requests(root))
+    eq(requests(root):find(RAW, 1, true), nil)
 
-        -- Refuse a caller that is not the lead and a call with no name
-        out, code = revoke(root, home, { agent = "dotfiles/implementer/other/1" })
-        testing.ok(code == 1, out)
-        testing.ok(out:find("Only the lead revokes a role token", 1, true), out)
-        out, code = dev(root, home, { "board", "token", "revoke" })
-        testing.ok(code == 2, out)
-    end
-)
+    -- Refuse a caller that is not the lead and a call with no name
+    out, code = revoke(root, home, { agent = "dotfiles/implementer/other/1" })
+    ok(code == 1, out)
+    ok(out:find("Only the lead revokes a role token", 1, true), out)
+    out, code = dev(root, home, { "board", "token", "revoke" })
+    ok(code == 2, out)
+end)
 
-testing.test(
+test(
     "token-revoke-file deletes the file after Pomb accepts and keeps it when Pomb refuses",
     function()
         -- List the child and make Pomb refuse its revoke
@@ -745,19 +719,19 @@ testing.test(
 
         -- Revoke and check the file stays
         local out, code = revoke(root, home)
-        testing.ok(code == 1, out)
-        testing.eq(#token_files(dir), 1)
+        ok(code == 1, out)
+        eq(#token_files(dir), 1)
 
         -- Let Pomb accept the revoke and check the file goes
         assert(fs.remove(root .. "/revoke_status"))
         assert(fs.write(root .. "/revoke.json", '{"revoked":"' .. CHILD_ID .. '"}'))
         out, code = revoke(root, home)
-        testing.ok(code == 0, out)
-        testing.eq(#token_files(dir), 0)
+        ok(code == 0, out)
+        eq(#token_files(dir), 0)
     end
 )
 
-testing.test("token-revoke-none exits 0 for an unknown or already revoked name", function()
+test("token-revoke-none exits 0 for an unknown or already revoked name", function()
     -- List a child under a different name
     local root, home = minted()
     local dir = home .. "/state/dev/tokens"
@@ -765,10 +739,10 @@ testing.test("token-revoke-none exits 0 for an unknown or already revoked name",
 
     -- Revoke and check nothing was left to revoke
     local out, code = revoke(root, home)
-    testing.ok(code == 0, out)
-    testing.eq(out, "Nothing was left to revoke for " .. NAME .. ".\n")
-    testing.eq(requests(root):find("DELETE /", 1, true), nil)
-    testing.eq(#token_files(dir), 0)
+    ok(code == 0, out)
+    eq(out, "Nothing was left to revoke for " .. NAME .. ".\n")
+    eq(requests(root):find("DELETE /", 1, true), nil)
+    eq(#token_files(dir), 0)
 
     -- List the child again and make Pomb answer that it is already gone
     root, home = minted()
@@ -776,9 +750,9 @@ testing.test("token-revoke-none exits 0 for an unknown or already revoked name",
     assert(fs.write(root .. "/revoke_status", "404"))
     assert(fs.write(root .. "/revoke.json", '{"message":"no such child token"}'))
     out, code = revoke(root, home)
-    testing.ok(code == 0, out)
-    testing.eq(out, "Nothing was left to revoke for " .. NAME .. ".\n")
-    testing.eq(#token_files(home .. "/state/dev/tokens"), 0)
+    ok(code == 0, out)
+    eq(out, "Nothing was left to revoke for " .. NAME .. ".\n")
+    eq(#token_files(home .. "/state/dev/tokens"), 0)
 end)
 
 local NEW = "pomb_NEWROLEtoken0123456789"
@@ -792,7 +766,7 @@ local function curl_calls(root)
     return occurrences(requests(root), "body=")
 end
 
-testing.test("token-remint-retry retries once with the new token the file holds", function()
+test("token-remint-retry retries once with the new token the file holds", function()
     -- Expire the file token and prepare the token that replaces it
     local root, home = minted()
     local path = filed_path(home)
@@ -804,17 +778,17 @@ testing.test("token-remint-retry retries once with the new token the file holds"
         agent = NAME,
         env = { SWAPTO = path },
     })
-    testing.ok(code == 0, out)
+    ok(code == 0, out)
 
     -- Check the expired token was sent once and the new one after it
-    testing.eq(occurrences(requests(root), "Bearer " .. RAW), 1)
+    eq(occurrences(requests(root), "Bearer " .. RAW), 1)
     local sent = requests(root)
     local old = sent:find("Bearer " .. RAW, 1, true)
     local new = sent:find("Bearer " .. NEW, 1, true)
-    testing.ok(old and new and old < new, sent)
+    ok(old and new and old < new, sent)
 end)
 
-testing.test("token-remint-stale fails with the expired message and no second retry", function()
+test("token-remint-stale fails with the expired message and no second retry", function()
     local root, home = minted()
     assert(fs.write(root .. "/expire", RAW))
     assert(fs.write(root .. "/swap", token_text(RAW, EXPIRES)))
@@ -822,13 +796,13 @@ testing.test("token-remint-stale fails with the expired message and no second re
         agent = NAME,
         env = { SWAPTO = filed_path(home) },
     })
-    testing.ok(code == 1, out)
-    testing.ok(out:find("expired", 1, true), out)
-    testing.eq(curl_calls(root), 2)
-    testing.eq(out:find(RAW, 1, true), nil, out)
+    ok(code == 1, out)
+    ok(out:find("expired", 1, true), out)
+    eq(curl_calls(root), 2)
+    eq(out:find(RAW, 1, true), nil, out)
 end)
 
-testing.test("token-remint-env never retries an expired env or pass token from the file", function()
+test("token-remint-env never retries an expired env or pass token from the file", function()
     -- Expire the environment token and offer a swap file
     local root, home = minted()
     assert(fs.write(root .. "/expire", ENV_TOKEN))
@@ -839,10 +813,10 @@ testing.test("token-remint-env never retries an expired env or pass token from t
         agent = NAME,
         env = { DEV_BOARD_TOKEN = ENV_TOKEN, SWAPTO = filed_path(home) },
     })
-    testing.ok(code == 1, out)
-    testing.ok(out:find("expired", 1, true), out)
-    testing.eq(curl_calls(root), 2)
-    testing.eq(requests(root):find(NEW, 1, true), nil)
+    ok(code == 1, out)
+    ok(out:find("expired", 1, true), out)
+    eq(curl_calls(root), 2)
+    eq(requests(root):find(NEW, 1, true), nil)
 
     -- Do the same with an expired pass token
     root, home = minted()
@@ -851,44 +825,41 @@ testing.test("token-remint-env never retries an expired env or pass token from t
     out, code = dev(root, home, { "board", "boards" }, {
         env = { SWAPTO = filed_path(home) },
     })
-    testing.ok(code == 1, out)
-    testing.ok(out:find("expired", 1, true), out)
-    testing.eq(curl_calls(root), 2)
-    testing.eq(requests(root):find(NEW, 1, true), nil)
+    ok(code == 1, out)
+    ok(out:find("expired", 1, true), out)
+    eq(curl_calls(root), 2)
+    eq(requests(root):find(NEW, 1, true), nil)
 end)
 
-testing.test(
-    "token-remint-name replaces the file under the same name and refuses a live clash",
-    function()
-        -- Have Pomb issue a new token under the same name
-        local root, home = minted()
-        local path = filed_path(home)
-        assert(fs.write(root .. "/children.json", (CREATED:gsub(RAW, NEW))))
-        assert(fs.write(root .. "/calls", ""))
-        assert(fs.write(SERVERS[root].log, ""))
+test("token-remint-name replaces the file under the same name and refuses a live clash", function()
+    -- Have Pomb issue a new token under the same name
+    local root, home = minted()
+    local path = filed_path(home)
+    assert(fs.write(root .. "/children.json", (CREATED:gsub(RAW, NEW))))
+    assert(fs.write(root .. "/calls", ""))
+    assert(fs.write(SERVERS[root].log, ""))
 
-        -- Mint again and check the file is replaced in place
-        local out, code = mint(root, home)
-        testing.ok(code == 0, out)
-        testing.eq(occurrences(requests(root), '"name":"' .. NAME .. '"'), 1)
-        testing.eq(#token_files(home .. "/state/dev/tokens"), 1)
-        testing.eq(filed_path(home), path)
-        testing.eq(fs.read(path), token_text(NEW, EXPIRES))
+    -- Mint again and check the file is replaced in place
+    local out, code = mint(root, home)
+    ok(code == 0, out)
+    eq(occurrences(requests(root), '"name":"' .. NAME .. '"'), 1)
+    eq(#token_files(home .. "/state/dev/tokens"), 1)
+    eq(filed_path(home), path)
+    eq(fs.read(path), token_text(NEW, EXPIRES))
 
-        -- Refuse a live name clash and keep the file
-        assert(fs.write(root .. "/children_status", "409"))
-        assert(
-            fs.write(
-                root .. "/children.json",
-                '{"code":"name_taken","message":"a live token has that name"}'
-            )
+    -- Refuse a live name clash and keep the file
+    assert(fs.write(root .. "/children_status", "409"))
+    assert(
+        fs.write(
+            root .. "/children.json",
+            '{"code":"name_taken","message":"a live token has that name"}'
         )
-        out, code = mint(root, home)
-        testing.ok(code == 1, out)
-        testing.ok(out:find("Another token already has the name " .. NAME, 1, true), out)
-        testing.eq(fs.read(path), token_text(NEW, EXPIRES))
-    end
-)
+    )
+    out, code = mint(root, home)
+    ok(code == 1, out)
+    ok(out:find("Another token already has the name " .. NAME, 1, true), out)
+    eq(fs.read(path), token_text(NEW, EXPIRES))
+end)
 
 local function renewing(root)
     assert(
@@ -913,7 +884,7 @@ local function renew(root, home)
     )
 end
 
-testing.test("token mint renew replaces a live token and never deletes its file", function()
+test("token mint renew replaces a live token and never deletes its file", function()
     -- List the live child and have Pomb issue the replacement under a new secret
     local root, home = minted()
     local path = filed_path(home)
@@ -922,25 +893,25 @@ testing.test("token mint renew replaces a live token and never deletes its file"
 
     -- Renew once and expect the delete before the issue
     local out, code = renew(root, home)
-    testing.ok(code == 0, out)
+    ok(code == 0, out)
     local calls = requests(root)
     local deleting = calls:find("/api/v1/auth/tokens/children/" .. CHILD_ID .. " body=", 1, true)
     local posting = calls:find("POST /", 1, true)
-    testing.ok(deleting and posting and deleting < posting, calls)
-    testing.eq(calls:find("tok-other", 1, true), nil, calls)
-    testing.eq(filed_path(home), path)
-    testing.eq(fs.read(path), token_text(NEW, EXPIRES))
+    ok(deleting and posting and deleting < posting, calls)
+    eq(calls:find("tok-other", 1, true), nil, calls)
+    eq(filed_path(home), path)
+    eq(fs.read(path), token_text(NEW, EXPIRES))
 
     -- Refuse the issue after the delete and keep the file
     assert(fs.write(root .. "/post_status", "409"))
     assert(fs.write(root .. "/children.json", '{"code":"name_taken","message":"taken"}'))
     out, code = renew(root, home)
-    testing.ok(code == 1, out)
-    testing.ok(out:find("The old token was already deleted", 1, true), out)
-    testing.eq(fs.read(path), token_text(NEW, EXPIRES))
+    ok(code == 1, out)
+    ok(out:find("The old token was already deleted", 1, true), out)
+    eq(fs.read(path), token_text(NEW, EXPIRES))
 end)
 
-testing.test("token mint renew with no live token still mints", function()
+test("token mint renew with no live token still mints", function()
     local root, home = minted()
     assert(
         fs.write(root .. "/list.json", '[{"id":"tok-other","name":"dotfiles/reviewer/other/1"}]')
@@ -948,34 +919,34 @@ testing.test("token mint renew with no live token still mints", function()
     assert(fs.write(root .. "/calls", ""))
     assert(fs.write(SERVERS[root].log, ""))
     local out, code = renew(root, home)
-    testing.ok(code == 0, out)
-    testing.eq(requests(root):find("DELETE /", 1, true), nil, requests(root))
-    testing.ok(requests(root):find("POST /", 1, true), requests(root))
+    ok(code == 0, out)
+    eq(requests(root):find("DELETE /", 1, true), nil, requests(root))
+    ok(requests(root):find("POST /", 1, true), requests(root))
 end)
 
-testing.test("token mint renew issues nothing when the delete fails", function()
+test("token mint renew issues nothing when the delete fails", function()
     local root, home = minted()
     local path = filed_path(home)
     renewing(root)
     assert(fs.write(root .. "/revoke_status", "403"))
     assert(fs.write(root .. "/revoke.json", '{"code":"permission_denied","message":"no"}'))
     local out, code = renew(root, home)
-    testing.ok(code == 1, out)
-    testing.eq(requests(root):find("POST /", 1, true), nil, requests(root))
-    testing.eq(fs.read(path), token_text(RAW, EXPIRES))
+    ok(code == 1, out)
+    eq(requests(root):find("POST /", 1, true), nil, requests(root))
+    eq(fs.read(path), token_text(RAW, EXPIRES))
 end)
 
-testing.test("token mint without renew still refuses a live name and deletes nothing", function()
+test("token mint without renew still refuses a live name and deletes nothing", function()
     local root, home = minted()
     local path = filed_path(home)
     renewing(root)
     assert(fs.write(root .. "/children_status", "409"))
     assert(fs.write(root .. "/children.json", '{"code":"name_taken","message":"taken"}'))
     local out, code = mint(root, home)
-    testing.ok(code == 1, out)
-    testing.ok(out:find("Another token already has the name " .. NAME, 1, true), out)
-    testing.eq(requests(root):find("DELETE /", 1, true), nil, requests(root))
-    testing.eq(fs.read(path), token_text(RAW, EXPIRES))
+    ok(code == 1, out)
+    ok(out:find("Another token already has the name " .. NAME, 1, true), out)
+    eq(requests(root):find("DELETE /", 1, true), nil, requests(root))
+    eq(fs.read(path), token_text(RAW, EXPIRES))
 end)
 
 local REVIEWERS = {}
@@ -997,13 +968,13 @@ end
 local function filed_as(root, home, name)
     local out, code =
         dev(root, home, { "board", "token", "mint", "--role", "reviewer", "--as", name })
-    testing.ok(code == 0, out)
+    ok(code == 0, out)
     assert(fs.write(root .. "/calls", ""))
     assert(fs.write(SERVERS[root].log, ""))
     assert(fs.write(SERVERS[root].log, ""))
 end
 
-testing.test("a reviewer name sends the standing reviewer token", function()
+test("a reviewer name sends the standing reviewer token", function()
     for _, name in ipairs(REVIEWERS) do
         local root, home = sandbox()
         filed_as(root, home, name)
@@ -1012,18 +983,18 @@ testing.test("a reviewer name sends the standing reviewer token", function()
             agent = name,
             env = { DEV_BOARD_TOKEN = ENV_TOKEN },
         })
-        testing.ok(code == 0, out)
+        ok(code == 0, out)
         local sent = requests(root)
-        testing.ok(sent:find("Bearer " .. STANDING, 1, true), name .. "\n" .. sent)
-        testing.eq(sent:find(RAW, 1, true), nil, sent)
-        testing.eq(sent:find(ENV_TOKEN, 1, true), nil, sent)
-        testing.eq(sent:find(WORKER, 1, true), nil, sent)
-        testing.eq(read(root, "calls"):find(STANDING, 1, true), nil)
-        testing.eq(targets(root):find(STANDING, 1, true), nil)
+        ok(sent:find("Bearer " .. STANDING, 1, true), name .. "\n" .. sent)
+        eq(sent:find(RAW, 1, true), nil, sent)
+        eq(sent:find(ENV_TOKEN, 1, true), nil, sent)
+        eq(sent:find(WORKER, 1, true), nil, sent)
+        eq(read(root, "calls"):find(STANDING, 1, true), nil)
+        eq(targets(root):find(STANDING, 1, true), nil)
     end
 end)
 
-testing.test("a verifier name sends the standing verifier token", function()
+test("a verifier name sends the standing verifier token", function()
     local root, home = sandbox()
     filed_as(root, home, VERIFIER)
     standing(home, true)
@@ -1031,74 +1002,74 @@ testing.test("a verifier name sends the standing verifier token", function()
         agent = VERIFIER,
         env = { DEV_BOARD_TOKEN = ENV_TOKEN },
     })
-    testing.ok(code == 0, out)
+    ok(code == 0, out)
     local sent = requests(root)
-    testing.ok(sent:find("Bearer " .. VERIFIER_STANDING, 1, true), sent)
-    testing.eq(sent:find(STANDING, 1, true), nil, sent)
-    testing.eq(sent:find(RAW, 1, true), nil, sent)
-    testing.eq(sent:find(ENV_TOKEN, 1, true), nil, sent)
-    testing.eq(read(root, "calls"):find(STANDING, 1, true), nil)
-    testing.eq(targets(root):find(STANDING, 1, true), nil)
+    ok(sent:find("Bearer " .. VERIFIER_STANDING, 1, true), sent)
+    eq(sent:find(STANDING, 1, true), nil, sent)
+    eq(sent:find(RAW, 1, true), nil, sent)
+    eq(sent:find(ENV_TOKEN, 1, true), nil, sent)
+    eq(read(root, "calls"):find(STANDING, 1, true), nil)
+    eq(targets(root):find(STANDING, 1, true), nil)
 end)
 
-testing.test("a verifier name never sends the standing reviewer token", function()
+test("a verifier name never sends the standing reviewer token", function()
     local root, home = sandbox()
     filed_as(root, home, VERIFIER)
     standing(home)
     local out, code = dev(root, home, { "board", "boards" }, { agent = VERIFIER })
-    testing.ok(code == 0, out)
+    ok(code == 0, out)
     local sent = requests(root)
-    testing.ok(sent:find("Bearer " .. RAW, 1, true), sent)
-    testing.eq(sent:find(STANDING, 1, true), nil, sent)
-    testing.eq(sent:find(VERIFIER_STANDING, 1, true), nil, sent)
-    testing.eq(occurrences(read(root, "calls"), "Reviewer"), 0)
+    ok(sent:find("Bearer " .. RAW, 1, true), sent)
+    eq(sent:find(STANDING, 1, true), nil, sent)
+    eq(sent:find(VERIFIER_STANDING, 1, true), nil, sent)
+    eq(occurrences(read(root, "calls"), "Reviewer"), 0)
 end)
 
-testing.test("a reviewer name with no standing token reads its own file", function()
+test("a reviewer name with no standing token reads its own file", function()
     for _, name in ipairs(SEATS) do
         local root, home = sandbox()
         filed_as(root, home, name)
         local out, code = dev(root, home, { "board", "boards" }, { agent = name })
-        testing.ok(code == 0, out)
+        ok(code == 0, out)
         local sent = requests(root)
-        testing.ok(sent:find("Bearer " .. RAW, 1, true), name .. "\n" .. sent)
-        testing.eq(sent:find(STANDING, 1, true), nil, sent)
-        testing.eq(occurrences(read(root, "calls"), "Reviewer"), 0)
+        ok(sent:find("Bearer " .. RAW, 1, true), name .. "\n" .. sent)
+        eq(sent:find(STANDING, 1, true), nil, sent)
+        eq(occurrences(read(root, "calls"), "Reviewer"), 0)
     end
 
     local root, home = sandbox()
     local out, code = dev(root, home, { "board", "boards" }, { agent = REVIEWERS[1] })
-    testing.ok(code == 0, out)
-    testing.ok(requests(root):find("Bearer " .. WORKER, 1, true), requests(root))
-    testing.eq(requests(root):find(STANDING, 1, true), nil)
-    testing.eq(occurrences(read(root, "calls"), "Reviewer"), 0)
+    ok(code == 0, out)
+    ok(requests(root):find("Bearer " .. WORKER, 1, true), requests(root))
+    eq(requests(root):find(STANDING, 1, true), nil)
+    eq(occurrences(read(root, "calls"), "Reviewer"), 0)
 end)
 
-testing.test("reviewer roles follow the review kinds", function()
+test("reviewer roles follow the review kinds", function()
     for _, kind in ipairs(review.KINDS) do
         local name = "dotfiles/" .. kind .. "-reviewer/bff0e010"
         local root, home = sandbox()
         filed_as(root, home, name)
         standing(home)
         local out, code = dev(root, home, { "board", "boards" }, { agent = name })
-        testing.ok(code == 0, name .. "\n" .. out)
-        testing.ok(requests(root):find("Bearer " .. STANDING, 1, true), name)
+        ok(code == 0, name .. "\n" .. out)
+        ok(requests(root):find("Bearer " .. STANDING, 1, true), name)
     end
 end)
 
-testing.test("a role outside the seats sends no standing token", function()
+test("a role outside the seats sends no standing token", function()
     for _, name in ipairs({ "dotfiles/lint-reviewer/bff0e010", "dotfiles/code/bff0e010" }) do
         local root, home = minted()
         standing(home)
         local out, code = dev(root, home, { "board", "boards" }, { agent = name })
-        testing.ok(code == 0, name .. "\n" .. out)
+        ok(code == 0, name .. "\n" .. out)
         local sent = requests(root)
-        testing.eq(sent:find(STANDING, 1, true), nil, name .. "\n" .. sent)
-        testing.eq(occurrences(read(root, "calls"), "Reviewer"), 0, name)
+        eq(sent:find(STANDING, 1, true), nil, name .. "\n" .. sent)
+        eq(occurrences(read(root, "calls"), "Reviewer"), 0, name)
     end
 end)
 
-testing.test("a runner name never sends the standing reviewer token", function()
+test("a runner name never sends the standing reviewer token", function()
     local names = {
         NAME,
         "dotfiles/implementer/other/1",
@@ -1111,9 +1082,9 @@ testing.test("a runner name never sends the standing reviewer token", function()
         local root, home = minted()
         standing(home)
         local out, code = dev(root, home, { "board", "boards" }, { agent = name })
-        testing.ok(code == 0, name .. "\n" .. out)
+        ok(code == 0, name .. "\n" .. out)
         local sent = requests(root)
-        testing.eq(sent:find(STANDING, 1, true), nil, name .. "\n" .. sent)
-        testing.eq(occurrences(read(root, "calls"), "Reviewer"), 0, name)
+        eq(sent:find(STANDING, 1, true), nil, name .. "\n" .. sent)
+        eq(occurrences(read(root, "calls"), "Reviewer"), 0, name)
     end
 end)

@@ -1,12 +1,12 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local kinds = require("@dev/pkg/kinds")
 local lib = require("@dev/pkg/lib")
 local note = require("@dev/command").note
 
-local stdout = dev_os.stdout
+local stdout = os.stdout
 local Channel = kinds.Channel
 
 local DEFAULT_BUILD_USER = "aurbuild"
@@ -30,7 +30,7 @@ export type Build = {
 }
 
 local function build_user()
-    local user = dev_os.getenv("AUR_BUILD_USER")
+    local user = os.getenv("AUR_BUILD_USER")
     return user ~= nil and user ~= "" and user or DEFAULT_BUILD_USER
 end
 
@@ -80,7 +80,7 @@ local function build_as_root(row, build)
     if not prepare_build_user(user, build.opts) then
         return false
     end
-    dev_os.run({ "chown", "-R", user, build.tmp })
+    os.run({ "chown", "-R", user, build.tmp })
     local clone = { "sudo", "-u", user, "git", "clone", "--depth", "1", url, dir }
     if lib.run(clone, build.opts) ~= 0 then
         note("  ! " .. row.name .. ": could not clone " .. url)
@@ -125,7 +125,7 @@ local function install_from_aur(row, opts)
     end
     local build = { opts = opts, tmp = tmp }
     local built
-    if dev_os.getuid() == 0 then
+    if os.getuid() == 0 then
         built = build_as_root(row, build)
     else
         built = build_as_user(row, build)
@@ -135,7 +135,7 @@ local function install_from_aur(row, opts)
 end
 
 local function aur_plan(row)
-    local as_root = dev_os.getuid() == 0 and ", as " .. build_user() or ""
+    local as_root = os.getuid() == 0 and ", as " .. build_user() or ""
     return {
         lib.privileged_line(BUILD_PREREQUISITES),
         "git clone --depth 1 " .. aur_url(row) .. " <tmp>",

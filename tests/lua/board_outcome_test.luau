@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local support = require("./support")
@@ -11,7 +12,7 @@ local fake = board_support.fake
 local colored = board_support.colored
 local outcomes = board_support.outcomes
 
-testing.test("show lists the outcomes with their ticks, and ls adds a done column", function()
+test("show lists the outcomes with their ticks, and ls adds a done column", function()
     -- Show a card with one of three outcomes ticked
     local card = colored("green")
     card.outcomes = outcomes(3, 1)
@@ -26,19 +27,19 @@ testing.test("show lists the outcomes with their ticks, and ls adds a done colum
         "",
         "",
     }, "\n")
-    testing.ok(result.output:find(block, 1, true), result.output)
+    ok(result.output:find(block, 1, true), result.output)
 
     -- Add a done column to the listing
     result = cmd_board.run("ls", {}, fake({ card }))
-    testing.eq(result.output, "cccccccc  Backlog  x  -  1/3  Card")
+    eq(result.output, "cccccccc  Backlog  x  -  1/3  Card")
 
     -- Leave the column out for a card with no outcomes
     local plain = colored("green")
     plain.outcomes = {}
-    testing.eq(cmd_board.run("ls", {}, fake({ plain })).output, "cccccccc  Backlog  x  -  Card")
+    eq(cmd_board.run("ls", {}, fake({ plain })).output, "cccccccc  Backlog  x  -  Card")
 end)
 
-testing.test("show prints the done when block once and only when a card has outcomes", function()
+test("show prints the done when block once and only when a card has outcomes", function()
     -- Count the matches of a pattern in a text
     local function count(text, needle)
         local n = 0
@@ -65,9 +66,9 @@ testing.test("show prints the done when block once and only when a card has outc
 
     -- Print the done when block once, ahead of the ticks
     local ticked = table.concat({ "## Problem", "why", "", "done when:", "- [x] Outcome 1" }, "\n")
-    testing.eq(count(result.output, "Outcome 1"), 1, result.output)
-    testing.eq(count(result.output, "[Dd]one when"), 1, result.output)
-    testing.ok(result.output:find(ticked, 1, true), result.output)
+    eq(count(result.output, "Outcome 1"), 1, result.output)
+    eq(count(result.output, "[Dd]one when"), 1, result.output)
+    ok(result.output:find(ticked, 1, true), result.output)
 
     -- Print it once for a description that is only a checklist
     card.description = table.concat({
@@ -78,19 +79,19 @@ testing.test("show prints the done when block once and only when a card has outc
     }, "\n")
     result = cmd_board.run("show", { "cccccccc" }, fake({ card }))
     local bare = table.concat({ "", "", "no description", "", "done when:", "" }, "\n")
-    testing.eq(count(result.output, "Outcome 1"), 1, result.output)
-    testing.ok(result.output:find(bare, 1, true), result.output)
+    eq(count(result.output, "Outcome 1"), 1, result.output)
+    ok(result.output:find(bare, 1, true), result.output)
 
     -- Leave the block out for a card with no outcomes
     card.description = checklist
     card.outcomes = {}
     result = cmd_board.run("show", { "cccccccc" }, fake({ card }))
-    testing.eq(count(result.output, "done when:"), 0, result.output)
-    testing.eq(count(result.output, "## Done when"), 1, result.output)
-    testing.eq(count(result.output, "Outcome 1"), 1, result.output)
+    eq(count(result.output, "done when:"), 0, result.output)
+    eq(count(result.output, "## Done when"), 1, result.output)
+    eq(count(result.output, "Outcome 1"), 1, result.output)
 end)
 
-testing.test("outcome appends, rewords, ticks and unticks by number", function()
+test("outcome appends, rewords, ticks and unticks by number", function()
     -- Give a card three outcomes with one ticked
     local card = colored("green")
     card.outcomes = outcomes(3, 1)
@@ -98,8 +99,8 @@ testing.test("outcome appends, rewords, ticks and unticks by number", function()
 
     -- Append a fourth outcome
     local result = cmd_board.run("outcome", { "cccccccc", "Fourth works" }, backend)
-    testing.eq(result.output, "outcome cccccccc 4 added")
-    testing.eq(backend.calls[1], { "add_outcome", ID_C, "Fourth works", nil })
+    eq(result.output, "outcome cccccccc 4 added")
+    eq(backend.calls[1], { "add_outcome", ID_C, "Fourth works", nil })
 
     -- Reword the second outcome with a reason
     result = cmd_board.run(
@@ -107,21 +108,21 @@ testing.test("outcome appends, rewords, ticks and unticks by number", function()
         { "cccccccc", "--rename", "2", "New words", "--reason", "it was vague" },
         backend
     )
-    testing.eq(result.output, "outcome cccccccc 2 reworded")
-    testing.eq(backend.calls[2], { "set_outcome", ID_C, "s2", { name = "New words" }, nil })
+    eq(result.output, "outcome cccccccc 2 reworded")
+    eq(backend.calls[2], { "set_outcome", ID_C, "s2", { name = "New words" }, nil })
 
     -- Tick the second outcome
     result = cmd_board.run("outcome", { "cccccccc", "--tick", "2" }, backend)
-    testing.eq(result.output, "outcome cccccccc 2 ticked")
-    testing.eq(backend.calls[4], { "set_outcome", ID_C, "s2", { done = true }, nil })
+    eq(result.output, "outcome cccccccc 2 ticked")
+    eq(backend.calls[4], { "set_outcome", ID_C, "s2", { done = true }, nil })
 
     -- Untick the first outcome
     result = cmd_board.run("outcome", { "cccccccc", "--untick", "1" }, backend)
-    testing.eq(result.output, "outcome cccccccc 1 unticked")
-    testing.eq(backend.calls[5], { "set_outcome", ID_C, "s1", { done = false }, nil })
+    eq(result.output, "outcome cccccccc 1 unticked")
+    eq(backend.calls[5], { "set_outcome", ID_C, "s1", { done = false }, nil })
 end)
 
-testing.test("outcome rename clears its tick", function()
+test("outcome rename clears its tick", function()
     -- Give a card three outcomes with the first ticked
     local card = colored("green")
     card.outcomes = outcomes(3, 1)
@@ -133,12 +134,9 @@ testing.test("outcome rename clears its tick", function()
         { "cccccccc", "--rename", "1", "New words", "--reason", "it was vague" },
         backend
     )
-    testing.eq(result.output, "outcome cccccccc 1 reworded, tick cleared")
-    testing.eq(
-        backend.calls[1],
-        { "set_outcome", ID_C, "s1", { name = "New words", done = false }, nil }
-    )
-    testing.eq(backend.calls[2], {
+    eq(result.output, "outcome cccccccc 1 reworded, tick cleared")
+    eq(backend.calls[1], { "set_outcome", ID_C, "s1", { name = "New words", done = false }, nil })
+    eq(backend.calls[2], {
         "note",
         ID_C,
         "Renamed outcome 1 from: "
@@ -154,11 +152,11 @@ testing.test("outcome rename clears its tick", function()
         { "cccccccc", "--rename", "2", "Other words", "--reason", "it was vague" },
         backend
     )
-    testing.eq(result.output, "outcome cccccccc 2 reworded")
-    testing.eq(backend.calls[3], { "set_outcome", ID_C, "s2", { name = "Other words" }, nil })
+    eq(result.output, "outcome cccccccc 2 reworded")
+    eq(backend.calls[3], { "set_outcome", ID_C, "s2", { name = "Other words" }, nil })
 end)
 
-testing.test("outcome refuses more than one text argument", function()
+test("outcome refuses more than one text argument", function()
     -- Give a card three outcomes with one ticked
     local card = colored("green")
     card.outcomes = outcomes(3, 1)
@@ -166,8 +164,8 @@ testing.test("outcome refuses more than one text argument", function()
 
     -- Refuse an append of two words
     local result = cmd_board.run("outcome", { "cccccccc", "Fourth", "works" }, backend)
-    testing.eq(result.code, 2)
-    testing.ok(result.message:find("run outcome once per outcome", 1, true), result.message)
+    eq(result.code, 2)
+    ok(result.message:find("run outcome once per outcome", 1, true), result.message)
 
     -- Refuse a rename of two words
     result = cmd_board.run(
@@ -175,14 +173,14 @@ testing.test("outcome refuses more than one text argument", function()
         { "cccccccc", "--rename", "2", "New", "words", "--reason", "it was vague" },
         backend
     )
-    testing.eq(result.code, 2)
-    testing.ok(result.message:find("Quote an outcome or a reason", 1, true), result.message)
+    eq(result.code, 2)
+    ok(result.message:find("Quote an outcome or a reason", 1, true), result.message)
 
     -- Send nothing
-    testing.eq(#backend.calls, 0)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("a plain move from Review to Verify is refused", function()
+test("a plain move from Review to Verify is refused", function()
     -- Give a Review card an open outcome
     local card = colored("green")
     card.column = support.COLUMN_NAME.REVIEW
@@ -193,16 +191,13 @@ testing.test("a plain move from Review to Verify is refused", function()
     local result = cmd_board.run("move", { "cccccccc", support.Column.VERIFY }, backend)
 
     -- Refuse the move and name the verifier's tick
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("cannot move to Verify from Review", 1, true), result.message)
-    testing.ok(
-        result.message:find("verifier's tick of its last open outcome", 1, true),
-        result.message
-    )
-    testing.eq(#backend.calls, 0)
+    eq(result.code, 1)
+    ok(result.message:find("cannot move to Verify from Review", 1, true), result.message)
+    ok(result.message:find("verifier's tick of its last open outcome", 1, true), result.message)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("move from Review to Verify is allowed when every outcome is ticked", function()
+test("move from Review to Verify is allowed when every outcome is ticked", function()
     -- Give a Review card every outcome ticked
     local card = colored("green")
     card.column = support.COLUMN_NAME.REVIEW
@@ -213,11 +208,11 @@ testing.test("move from Review to Verify is allowed when every outcome is ticked
     local result = cmd_board.run("move", { "cccccccc", support.Column.VERIFY }, backend)
 
     -- Send the move
-    testing.eq(result.message, nil)
-    testing.eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.VERIFY, nil })
+    eq(result.message, nil)
+    eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.VERIFY, nil })
 end)
 
-testing.test("move to Verify is refused when a card has no outcomes", function()
+test("move to Verify is refused when a card has no outcomes", function()
     -- Give a Review card no outcomes
     local card = colored("green")
     card.column = support.COLUMN_NAME.REVIEW
@@ -228,11 +223,11 @@ testing.test("move to Verify is refused when a card has no outcomes", function()
     local result = cmd_board.run("move", { "cccccccc", support.Column.VERIFY }, backend)
 
     -- Refuse the move
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("lacks Done when outcomes", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("lacks Done when outcomes", 1, true), result.message)
 end)
 
-testing.test("ticking the last open outcome moves the card to Verify", function()
+test("ticking the last open outcome moves the card to Verify", function()
     -- Give a Review card one open outcome
     local card = colored("green")
     card.column = support.COLUMN_NAME.REVIEW
@@ -241,17 +236,17 @@ testing.test("ticking the last open outcome moves the card to Verify", function(
 
     -- Tick the open outcome
     local result = cmd_board.run("outcome", { "cccccccc", "--tick", "2" }, backend)
-    testing.eq(
+    eq(
         result.output,
         table.concat({ "outcome cccccccc 2 ticked", "moved cccccccc to Verify" }, "\n")
     )
 
     -- Send the tick and then the move
-    testing.eq(backend.calls[1], { "set_outcome", ID_C, "s2", { done = true }, nil })
-    testing.eq(backend.calls[2], { "move", ID_C, support.COLUMN_NAME.VERIFY, nil })
+    eq(backend.calls[1], { "set_outcome", ID_C, "s2", { done = true }, nil })
+    eq(backend.calls[2], { "move", ID_C, support.COLUMN_NAME.VERIFY, nil })
 end)
 
-testing.test("moving an all-ticked card to Review carries it on to Verify", function()
+test("moving an all-ticked card to Review carries it on to Verify", function()
     -- Give an In Progress card every outcome ticked
     local card = colored("green")
     card.column = support.COLUMN_NAME.PROGRESS
@@ -263,16 +258,16 @@ testing.test("moving an all-ticked card to Review carries it on to Verify", func
     local result = cmd_board.run("move", { "cccccccc", support.Column.REVIEW }, backend)
 
     -- Print both moves and send both
-    testing.eq(result.message, nil)
-    testing.eq(
+    eq(result.message, nil)
+    eq(
         result.output,
         table.concat({ "moved cccccccc to Review", "moved cccccccc to Verify" }, "\n")
     )
-    testing.eq(backend.calls[#backend.calls - 1], { "move", ID_C, support.COLUMN_NAME.REVIEW })
-    testing.eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.VERIFY, nil })
+    eq(backend.calls[#backend.calls - 1], { "move", ID_C, support.COLUMN_NAME.REVIEW })
+    eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.VERIFY, nil })
 end)
 
-testing.test("moving a card with an open outcome to Review leaves it in Review", function()
+test("moving a card with an open outcome to Review leaves it in Review", function()
     -- Give an In Progress card one open outcome
     local card = colored("green")
     card.column = support.COLUMN_NAME.PROGRESS
@@ -284,12 +279,12 @@ testing.test("moving a card with an open outcome to Review leaves it in Review",
     local result = cmd_board.run("move", { "cccccccc", support.Column.REVIEW }, backend)
 
     -- Print one move and send one
-    testing.eq(result.message, nil)
-    testing.eq(result.output, "moved cccccccc to Review")
-    testing.eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.REVIEW })
+    eq(result.message, nil)
+    eq(result.output, "moved cccccccc to Review")
+    eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.REVIEW })
 end)
 
-testing.test("a refused carry to Verify names the move and leaves the card in Review", function()
+test("a refused carry to Verify names the move and leaves the card in Review", function()
     -- Give an In Progress card every outcome ticked and a backend that refuses Verify
     local card = colored("green")
     card.column = support.COLUMN_NAME.PROGRESS
@@ -308,15 +303,15 @@ testing.test("a refused carry to Verify names the move and leaves the card in Re
     local result = cmd_board.run("move", { "cccccccc", support.Column.REVIEW }, backend)
 
     -- Refuse with the second move named
-    testing.eq(result.code, 1)
-    testing.ok(
+    eq(result.code, 1)
+    ok(
         result.message:find("Moved cccccccc to Review, but the move to Verify failed.", 1, true),
         result.message
     )
-    testing.eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.REVIEW })
+    eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.REVIEW })
 end)
 
-testing.test("a refused move to Verify writes the missing column from its reason", function()
+test("a refused move to Verify writes the missing column from its reason", function()
     -- Give a Review card one open outcome and a board with no Verify column
     local card = colored("green")
     card.column = support.COLUMN_NAME.REVIEW
@@ -330,14 +325,14 @@ testing.test("a refused move to Verify writes the missing column from its reason
     local result = cmd_board.run("outcome", { "cccccccc", "--tick", "2" }, backend)
 
     -- Name the missing column in the message
-    testing.eq(
+    eq(
         result.message,
         "Outcome cccccccc 2 ticked, but the move to Verify failed. "
             .. "The board has no Verify column. Run `dev board init`."
     )
 end)
 
-testing.test("a tick that leaves an outcome open keeps the card in Review", function()
+test("a tick that leaves an outcome open keeps the card in Review", function()
     -- Give a Review card two open outcomes
     local card = colored("green")
     card.column = support.COLUMN_NAME.REVIEW
@@ -346,13 +341,13 @@ testing.test("a tick that leaves an outcome open keeps the card in Review", func
 
     -- Tick one of them
     local result = cmd_board.run("outcome", { "cccccccc", "--tick", "2" }, backend)
-    testing.eq(result.output, "outcome cccccccc 2 ticked")
+    eq(result.output, "outcome cccccccc 2 ticked")
 
     -- Send only the tick
-    testing.eq(#backend.calls, 1)
+    eq(#backend.calls, 1)
 end)
 
-testing.test(
+test(
     "outcome refuses text that holds a flag or is only a number, and accepts a sentence",
     function()
         -- Give a card three open outcomes
@@ -362,29 +357,26 @@ testing.test(
 
         -- Refuse text that holds a flag
         local result = cmd_board.run("outcome", { "cccccccc", "1", "--tick" }, backend)
-        testing.eq(result.code, 2)
-        testing.ok(result.message:find("--tick", 1, true), result.message)
-        testing.eq(cmd_board.run("outcome", { "cccccccc", "2", "--untick" }, backend).code, 2)
-        testing.eq(cmd_board.run("outcome", { "cccccccc", "Fix", "--convert" }, backend).code, 2)
+        eq(result.code, 2)
+        ok(result.message:find("--tick", 1, true), result.message)
+        eq(cmd_board.run("outcome", { "cccccccc", "2", "--untick" }, backend).code, 2)
+        eq(cmd_board.run("outcome", { "cccccccc", "Fix", "--convert" }, backend).code, 2)
 
         -- Refuse text that is only a number and name the tick flag
         result = cmd_board.run("outcome", { "cccccccc", "2" }, backend)
-        testing.eq(result.code, 2)
-        testing.ok(result.message:find("--tick 2", 1, true), result.message)
-        testing.eq(#backend.calls, 0)
+        eq(result.code, 2)
+        ok(result.message:find("--tick 2", 1, true), result.message)
+        eq(#backend.calls, 0)
 
         -- Append a sentence that mentions a flag
         result =
             cmd_board.run("outcome", { "cccccccc", "Use --tick 2 to mark an outcome." }, backend)
-        testing.eq(result.output, "outcome cccccccc 4 added")
-        testing.eq(
-            backend.calls[1],
-            { "add_outcome", ID_C, "Use --tick 2 to mark an outcome.", nil }
-        )
+        eq(result.output, "outcome cccccccc 4 added")
+        eq(backend.calls[1], { "add_outcome", ID_C, "Use --tick 2 to mark an outcome.", nil })
     end
 )
 
-testing.test("the outcome hints are full sentences", function()
+test("the outcome hints are full sentences", function()
     local card = colored("green")
     card.outcomes = outcomes(3)
     local backend = fake({ card })
@@ -394,13 +386,13 @@ testing.test("the outcome hints are full sentences", function()
         { "cccccccc", "2" },
     }) do
         local message = cmd_board.run("outcome", args, backend).message
-        testing.ok(message:find("^%u"), message)
-        testing.ok(message:find("%.$"), message)
-        testing.eq(message:find(";", 1, true), nil)
+        ok(message:find("^%u"), message)
+        ok(message:find("%.$"), message)
+        eq(message:find(";", 1, true), nil)
     end
 end)
 
-testing.test("outcome refuses an append whose first word starts with --", function()
+test("outcome refuses an append whose first word starts with --", function()
     -- Give a card three open outcomes
     local card = colored("green")
     card.outcomes = outcomes(3)
@@ -410,11 +402,11 @@ testing.test("outcome refuses an append whose first word starts with --", functi
     local result = cmd_board.run("outcome", { "cccccccc", "--as", "dotfiles/verifier/x" }, backend)
 
     -- Refuse it and send nothing
-    testing.eq(result.code, 2)
-    testing.eq(#backend.calls, 0)
+    eq(result.code, 2)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("outcome appends text that holds -- after its first word", function()
+test("outcome appends text that holds -- after its first word", function()
     -- Give a card three open outcomes
     local card = colored("green")
     card.outcomes = outcomes(3)
@@ -424,11 +416,11 @@ testing.test("outcome appends text that holds -- after its first word", function
     local result = cmd_board.run("outcome", { "cccccccc", "Pass -- as a word" }, backend)
 
     -- Keep the whole text
-    testing.eq(result.output, "outcome cccccccc 4 added")
-    testing.eq(backend.calls[1], { "add_outcome", ID_C, "Pass -- as a word", nil })
+    eq(result.output, "outcome cccccccc 4 added")
+    eq(backend.calls[1], { "add_outcome", ID_C, "Pass -- as a word", nil })
 end)
 
-testing.test("outcome refuses an N past the last outcome and a bad N", function()
+test("outcome refuses an N past the last outcome and a bad N", function()
     -- Give a card two outcomes
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -436,23 +428,23 @@ testing.test("outcome refuses an N past the last outcome and a bad N", function(
 
     -- Refuse an N past the last outcome
     local result = cmd_board.run("outcome", { "cccccccc", "--tick", "3" }, backend)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("The card has 2 outcomes. There is no outcome 3.", 1, true))
-    testing.eq(
+    eq(result.code, 1)
+    ok(result.message:find("The card has 2 outcomes. There is no outcome 3.", 1, true))
+    eq(
         cmd_board.run("outcome", { "cccccccc", "--rename", "9", "x", "--reason", "y" }, backend).code,
         1
     )
 
     -- Refuse an N that is not a positive whole number
     for _, word in ipairs({ "0", "-1", "x", "1.5" }) do
-        testing.eq(cmd_board.run("outcome", { "cccccccc", "--tick", word }, backend).code, 2)
+        eq(cmd_board.run("outcome", { "cccccccc", "--tick", word }, backend).code, 2)
     end
 
     -- Send nothing
-    testing.eq(#backend.calls, 0)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("outcome --rename without --reason is refused and changes nothing", function()
+test("outcome --rename without --reason is refused and changes nothing", function()
     -- Give a card two outcomes
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -460,27 +452,24 @@ testing.test("outcome --rename without --reason is refused and changes nothing",
 
     -- Refuse a rename with no reason and name the flag
     local result = cmd_board.run("outcome", { "cccccccc", "--rename", "1", "New" }, backend)
-    testing.eq(result.code, 2)
-    testing.ok(
-        result.message:find("The --rename flag needs --reason TEXT.", 1, true),
-        result.message
-    )
+    eq(result.code, 2)
+    ok(result.message:find("The --rename flag needs --reason TEXT.", 1, true), result.message)
 
     -- Refuse a reason with no text and a rename with no new words
-    testing.eq(
+    eq(
         cmd_board.run("outcome", { "cccccccc", "--rename", "1", "New", "--reason" }, backend).code,
         2
     )
-    testing.eq(
+    eq(
         cmd_board.run("outcome", { "cccccccc", "--rename", "1", "--reason", "why" }, backend).code,
         2
     )
 
     -- Send nothing
-    testing.eq(#backend.calls, 0)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("outcome --rename names --reason when its reason is not quoted", function()
+test("outcome --rename names --reason when its reason is not quoted", function()
     -- Give a card two outcomes
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -494,13 +483,13 @@ testing.test("outcome --rename names --reason when its reason is not quoted", fu
     )
 
     -- Refuse it, name the flag and send nothing
-    testing.eq(result.code, 2)
-    testing.ok(result.message:find("--reason flag each take one argument", 1, true), result.message)
-    testing.ok(result.message:find("Quote an outcome or a reason", 1, true), result.message)
-    testing.eq(#backend.calls, 0)
+    eq(result.code, 2)
+    ok(result.message:find("--reason flag each take one argument", 1, true), result.message)
+    ok(result.message:find("Quote an outcome or a reason", 1, true), result.message)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("outcome --rename ends the new text at the first --reason", function()
+test("outcome --rename ends the new text at the first --reason", function()
     -- Give a green card two outcomes
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -514,12 +503,12 @@ testing.test("outcome --rename ends the new text at the first --reason", functio
     )
 
     -- Expect the new text to stop at the flag and the reason to keep it
-    testing.eq(result.output, "outcome cccccccc 1 reworded")
-    testing.eq(backend.calls[1], { "set_outcome", ID_C, "s1", { name = "New" }, nil })
-    testing.ok(backend.calls[2][3]:find("Reason: use --reason flag", 1, true), backend.calls[2][3])
+    eq(result.output, "outcome cccccccc 1 reworded")
+    eq(backend.calls[1], { "set_outcome", ID_C, "s1", { name = "New" }, nil })
+    ok(backend.calls[2][3]:find("Reason: use --reason flag", 1, true), backend.calls[2][3])
 end)
 
-testing.test("outcome --tick with a name writes the dev-tick record as a status note", function()
+test("outcome --tick with a name writes the dev-tick record as a status note", function()
     -- Give a green card two outcomes
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -533,8 +522,8 @@ testing.test("outcome --tick with a name writes the dev-tick record as a status 
     )
 
     -- Expect a status note that names the verifier and the outcome
-    testing.eq(result.code, nil)
-    testing.eq(backend.calls[2], {
+    eq(result.code, nil)
+    eq(backend.calls[2], {
         "note",
         ID_C,
         "dev-tick: by=dotfiles/verifier outcome=2",
@@ -542,7 +531,7 @@ testing.test("outcome --tick with a name writes the dev-tick record as a status 
     })
 end)
 
-testing.test("outcome --tick says the outcome was ticked when its record fails", function()
+test("outcome --tick says the outcome was ticked when its record fails", function()
     -- Give a green card a backend that cannot write notes
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -557,12 +546,9 @@ testing.test("outcome --tick says the outcome was ticked when its record fails",
         { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier" },
         backend
     )
-    testing.eq(result.code, 1)
-    testing.eq(result.unqueued, true)
-    testing.ok(
-        result.message:find("was ticked, but its tick record failed", 1, true),
-        result.message
-    )
+    eq(result.code, 1)
+    eq(result.unqueued, true)
+    ok(result.message:find("was ticked, but its tick record failed", 1, true), result.message)
 
     -- Fail the note with a different error and expect the same refusal
     function backend:note()
@@ -573,11 +559,11 @@ testing.test("outcome --tick says the outcome was ticked when its record fails",
         { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier" },
         backend
     )
-    testing.eq(result.code, 1)
-    testing.eq(result.unqueued, true)
+    eq(result.code, 1)
+    eq(result.unqueued, true)
 end)
 
-testing.test("a failed tick record prints the board message once", function()
+test("a failed tick record prints the board message once", function()
     -- Give a green card a backend that cannot write notes
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -594,7 +580,7 @@ testing.test("a failed tick record prints the board message once", function()
     )
 
     -- Expect the board message to appear once in the refusal
-    testing.eq(
+    eq(
         result.message,
         "Outcome "
             .. card.id:sub(1, board.MIN_PREFIX)
@@ -602,7 +588,7 @@ testing.test("a failed tick record prints the board message once", function()
     )
 end)
 
-testing.test("outcome --convert writes a dev-tick record for each outcome it ticks", function()
+test("outcome --convert writes a dev-tick record for each outcome it ticks", function()
     -- Give a green card a ticked description and a backend that records added outcomes
     local card = colored("green")
     card.description = V1:gsub("%[ %]", "[x]")
@@ -617,7 +603,7 @@ testing.test("outcome --convert writes a dev-tick record for each outcome it tic
     -- Convert the description into outcomes as a named verifier
     local result =
         cmd_board.run("outcome", { "cccccccc", "--convert", "--as", "dotfiles/verifier" }, backend)
-    testing.eq(result.code, nil, result.message)
+    eq(result.code, nil, result.message)
 
     -- Collect the notes the conversion wrote and expect one tick record
     local notes = {}
@@ -626,10 +612,10 @@ testing.test("outcome --convert writes a dev-tick record for each outcome it tic
             notes[#notes + 1] = call[3]
         end
     end
-    testing.eq(notes, { "dev-tick: by=dotfiles/verifier outcome=1" })
+    eq(notes, { "dev-tick: by=dotfiles/verifier outcome=1" })
 end)
 
-testing.test("outcome --rename names the old text and the reason when the note fails", function()
+test("outcome --rename names the old text and the reason when the note fails", function()
     -- Give a green card a backend that cannot write notes
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -642,16 +628,13 @@ testing.test("outcome --rename names the old text and the reason when the note f
     -- Rename an outcome and expect the failure to name the old text and the reason
     local result =
         cmd_board.run("outcome", { "cccccccc", "--rename", "2", "New", "--reason", "why" }, backend)
-    testing.eq(result.code, 1)
-    testing.eq(result.unqueued, true)
-    testing.ok(result.message:find("was renamed, but the note failed", 1, true), result.message)
-    testing.ok(
-        result.message:find(old, 1, true) and result.message:find("why", 1, true),
-        result.message
-    )
+    eq(result.code, 1)
+    eq(result.unqueued, true)
+    ok(result.message:find("was renamed, but the note failed", 1, true), result.message)
+    ok(result.message:find(old, 1, true) and result.message:find("why", 1, true), result.message)
 
     -- Refuse a rename whose reason is blank
     result =
         cmd_board.run("outcome", { "cccccccc", "--rename", "1", "New", "--reason", " " }, backend)
-    testing.eq(result.code, 2)
+    eq(result.code, 2)
 end)

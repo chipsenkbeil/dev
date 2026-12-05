@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local support = require("./support")
@@ -60,20 +61,20 @@ local SHAPE_CASES = {
     },
 }
 
-testing.test("move into In Progress refuses an empty section or a misplaced line", function()
+test("move into In Progress refuses an empty section or a misplaced line", function()
     for _, case in ipairs(SHAPE_CASES) do
         local card = colored("green")
         card.description = case[1]
         card.outcomes = { { id = "s1", name = "a " .. board.JUDGEMENT } }
         local backend = fake({ card })
         local result = cmd_board.run("move", { "cccccccc", support.Column.PROGRESS }, backend)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find(case[2], 1, true), result.message)
-        testing.eq(#backend.calls, 0)
+        eq(result.code, 1)
+        ok(result.message:find(case[2], 1, true), result.message)
+        eq(#backend.calls, 0)
     end
 end)
 
-testing.test("add to Backlog refuses an empty section or a misplaced line", function()
+test("add to Backlog refuses an empty section or a misplaced line", function()
     for _, case in ipairs({
         { { "--problem", "x", "--change", "c" }, board.TEXT_UNDER .. "Out of scope" },
         { { "--problem", "x", "--out-of-scope", "n" }, board.TEXT_UNDER .. "Change" },
@@ -85,75 +86,65 @@ testing.test("add to Backlog refuses an empty section or a misplaced line", func
         end
         local backend = fake(sample())
         local result = cmd_board.run("add", args, backend)
-        testing.eq(result.code, 2)
-        testing.ok(result.message:find(case[2], 1, true), result.message)
-        testing.eq(#backend.calls, 0)
+        eq(result.code, 2)
+        ok(result.message:find(case[2], 1, true), result.message)
+        eq(#backend.calls, 0)
     end
 end)
 
-testing.test("discard drops a card with an empty section or a misplaced line", function()
+test("discard drops a card with an empty section or a misplaced line", function()
     for _, case in ipairs(SHAPE_CASES) do
         local card = colored("green")
         card.description = case[1]
         local backend = fake({ card })
         local result = cmd_board.run("discard", { "cccccccc" }, backend)
-        testing.eq(result.message, nil)
-        testing.eq(result.output, "discarded cccccccc")
-        testing.eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.DONE })
+        eq(result.message, nil)
+        eq(result.output, "discarded cccccccc")
+        eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.DONE })
     end
 end)
 
-testing.test(
-    "move to Backlog refuses a card without a Problem and names what is missing",
-    function()
-        -- Refuse a loose idea and name the missing Problem
-        local card = colored("green")
-        card.description = "loose idea"
-        local backend = fake({ card })
-        local result = cmd_board.run("move", { "cccccccc", support.Column.BACKLOG }, backend)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("cannot enter Backlog", 1, true), result.message)
-        testing.ok(result.message:find("## Problem", 1, true), result.message)
-        testing.eq(#backend.calls, 0)
+test("move to Backlog refuses a card without a Problem and names what is missing", function()
+    -- Refuse a loose idea and name the missing Problem
+    local card = colored("green")
+    card.description = "loose idea"
+    local backend = fake({ card })
+    local result = cmd_board.run("move", { "cccccccc", support.Column.BACKLOG }, backend)
+    eq(result.code, 1)
+    ok(result.message:find("cannot enter Backlog", 1, true), result.message)
+    ok(result.message:find("## Problem", 1, true), result.message)
+    eq(#backend.calls, 0)
 
-        -- Refuse a scaffold whose Problem is empty
-        card.description = SCAFFOLD:gsub("x\n", "")
-        result = cmd_board.run("move", { "cccccccc", support.Column.BACKLOG }, fake({ card }))
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("text under ## Problem", 1, true), result.message)
+    -- Refuse a scaffold whose Problem is empty
+    card.description = SCAFFOLD:gsub("x\n", "")
+    result = cmd_board.run("move", { "cccccccc", support.Column.BACKLOG }, fake({ card }))
+    eq(result.code, 1)
+    ok(result.message:find("text under ## Problem", 1, true), result.message)
 
-        -- Accept a composed description
-        card.description = COMPOSED
-        card.outcomes = { { id = "s1", name = "a", done = false } }
-        testing.eq(
-            cmd_board.run("move", { "cccccccc", support.Column.BACKLOG }, fake({ card })).code,
-            nil
-        )
-    end
-)
+    -- Accept a composed description
+    card.description = COMPOSED
+    card.outcomes = { { id = "s1", name = "a", done = false } }
+    eq(cmd_board.run("move", { "cccccccc", support.Column.BACKLOG }, fake({ card })).code, nil)
+end)
 
-testing.test(
-    "add to Ready refuses a description without the headings or a Done when item",
-    function()
-        -- Refuse a Ready description without the headings
-        local backend = fake(sample())
-        local result = cmd_board.run(
-            "add",
-            { "X", "--column", support.Column.READY, "--size", "1", "--description", "why" },
-            backend
-        )
-        testing.eq(result.code, 2)
-        testing.ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
+test("add to Ready refuses a description without the headings or a Done when item", function()
+    -- Refuse a Ready description without the headings
+    local backend = fake(sample())
+    local result = cmd_board.run(
+        "add",
+        { "X", "--column", support.Column.READY, "--size", "1", "--description", "why" },
+        backend
+    )
+    eq(result.code, 2)
+    ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
 
-        -- Refuse a Ready card with no description and send nothing
-        result =
-            cmd_board.run("add", { "X", "--column", support.Column.READY, "--size", "1" }, backend)
-        testing.eq(result.code, 2)
-        testing.eq(#backend.calls, 0)
-    end
-)
+    -- Refuse a Ready card with no description and send nothing
+    result = cmd_board.run("add", { "X", "--column", support.Column.READY, "--size", "1" }, backend)
+    eq(result.code, 2)
+    eq(#backend.calls, 0)
+end)
 
-testing.test("add places a bare epic in Ready", function()
+test("add places a bare epic in Ready", function()
     local backend = fake(sample())
     local result = cmd_board.run("add", {
         "Big",
@@ -173,12 +164,12 @@ testing.test("add places a bare epic in Ready", function()
         "--checks",
         "dev test",
     }, backend)
-    testing.eq(result.code, nil, result.message)
-    testing.eq(backend.opts.epic, true)
-    testing.eq(backend.calls[1][3], support.COLUMN_NAME.READY)
+    eq(result.code, nil, result.message)
+    eq(backend.opts.epic, true)
+    eq(backend.calls[1][3], support.COLUMN_NAME.READY)
 end)
 
-testing.test("add --checks gives the card one row per command", function()
+test("add --checks gives the card one row per command", function()
     -- Add a card with two checks flags
     local backend = fake(sample())
     local result = cmd_board.run("add", {
@@ -198,88 +189,82 @@ testing.test("add --checks gives the card one row per command", function()
         "--checks",
         "dev test",
     }, backend)
-    testing.eq(result.output, "added cccccccc Backlog")
+    eq(result.output, "added cccccccc Backlog")
 
     -- Give the card one row per command
-    testing.eq(backend.opts.checks, { "dev lint", "dev test" })
+    eq(backend.opts.checks, { "dev lint", "dev test" })
 
     -- Refuse a blank command and a missing one
     result = cmd_board.run("add", { "X", "--problem", "x", "--checks", "  " }, backend)
-    testing.eq(result.code, 2)
-    testing.eq(cmd_board.run("add", { "X", "--checks" }, backend).code, 2)
+    eq(result.code, 2)
+    eq(cmd_board.run("add", { "X", "--checks" }, backend).code, 2)
 end)
 
-testing.test(
-    "add to Ready without a checks row names the missing row, or the missing field",
-    function()
-        -- Build a Ready card with three outcomes and no checks
-        local backend = fake(sample())
-        local args = { "X", "--column", support.Column.READY, "--size", "1", "--description", V2 }
-        for _, name in ipairs({ "a", "b", "c" }) do
-            args[#args + 1] = "--done-when"
-            args[#args + 1] = name .. " " .. board.JUDGEMENT
-        end
-
-        -- Name the missing row
-        local result = cmd_board.run("add", args, backend)
-        testing.eq(result.code, 2)
-        testing.ok(result.message:find("checks row", 1, true), result.message)
-        testing.ok(result.message:find("--checks", 1, true), result.message)
-
-        -- Name the missing field on a board without one
-        backend.nofield = true
-        result = cmd_board.run("add", args, backend)
-        testing.eq(result.code, 2)
-        testing.ok(result.message:find("no checks field", 1, true), result.message)
-        testing.ok(result.message:find("dev board init", 1, true), result.message)
-
-        -- Refuse a Backlog card with checks on that board
-        result = cmd_board.run("add", {
-            "X",
-            "--problem",
-            "x",
-            "--change",
-            "x",
-            "--out-of-scope",
-            "y",
-            "--size",
-            "1",
-            "--done-when",
-            "a",
-            "--checks",
-            "dev test",
-        }, backend)
-        testing.eq(result.code, 2)
-        testing.ok(result.message:find("no checks field", 1, true), result.message)
-        testing.eq(#backend.calls, 0)
-
-        -- Still add an Icebox card
-        testing.eq(
-            cmd_board.run("add", { "X", "--column", support.Column.ICEBOX }, backend).code,
-            nil
-        )
+test("add to Ready without a checks row names the missing row, or the missing field", function()
+    -- Build a Ready card with three outcomes and no checks
+    local backend = fake(sample())
+    local args = { "X", "--column", support.Column.READY, "--size", "1", "--description", V2 }
+    for _, name in ipairs({ "a", "b", "c" }) do
+        args[#args + 1] = "--done-when"
+        args[#args + 1] = name .. " " .. board.JUDGEMENT
     end
-)
 
-testing.test("move to Ready counts a card with no checks row as missing them", function()
+    -- Name the missing row
+    local result = cmd_board.run("add", args, backend)
+    eq(result.code, 2)
+    ok(result.message:find("checks row", 1, true), result.message)
+    ok(result.message:find("--checks", 1, true), result.message)
+
+    -- Name the missing field on a board without one
+    backend.nofield = true
+    result = cmd_board.run("add", args, backend)
+    eq(result.code, 2)
+    ok(result.message:find("no checks field", 1, true), result.message)
+    ok(result.message:find("dev board init", 1, true), result.message)
+
+    -- Refuse a Backlog card with checks on that board
+    result = cmd_board.run("add", {
+        "X",
+        "--problem",
+        "x",
+        "--change",
+        "x",
+        "--out-of-scope",
+        "y",
+        "--size",
+        "1",
+        "--done-when",
+        "a",
+        "--checks",
+        "dev test",
+    }, backend)
+    eq(result.code, 2)
+    ok(result.message:find("no checks field", 1, true), result.message)
+    eq(#backend.calls, 0)
+
+    -- Still add an Icebox card
+    eq(cmd_board.run("add", { "X", "--column", support.Column.ICEBOX }, backend).code, nil)
+end)
+
+test("move to Ready counts a card with no checks row as missing them", function()
     -- Refuse a card with an empty checks list
     local card = colored("green")
     card.checks = {}
     local backend = fake({ card })
     local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("has no checks row", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("has no checks row", 1, true), result.message)
 
     -- Name the missing field on a board without one
     backend.nofield = true
     result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("no checks field", 1, true), result.message)
-    testing.ok(result.message:find("dev board init", 1, true), result.message)
-    testing.eq(#backend.calls, 0)
+    eq(result.code, 1)
+    ok(result.message:find("no checks field", 1, true), result.message)
+    ok(result.message:find("dev board init", 1, true), result.message)
+    eq(#backend.calls, 0)
 
     -- Still move the card to Icebox
-    testing.eq(cmd_board.run("move", { "cccccccc", support.Column.ICEBOX }, backend).code, nil)
+    eq(cmd_board.run("move", { "cccccccc", support.Column.ICEBOX }, backend).code, nil)
 end)
 
 local REQUIRED_CONFIG = table.concat({
@@ -301,11 +286,11 @@ local function ready_with(config, checks)
     return cmd_board.run("move", { "cccccccc", support.Column.READY }, backend), backend
 end
 
-testing.test("move to Ready refuses a card missing a required row", function()
+test("move to Ready refuses a card missing a required row", function()
     -- Refuse a card that lacks a required row
     local result, backend = ready_with(REQUIRED_CONFIG, { "dev --remote lint" })
-    testing.eq(result.code, 1)
-    testing.ok(
+    eq(result.code, 1)
+    ok(
         result.message:find(
             "lacks the required row dev --remote test and cannot enter Ready.",
             1,
@@ -313,23 +298,23 @@ testing.test("move to Ready refuses a card missing a required row", function()
         ),
         result.message
     )
-    testing.eq(#backend.calls, 0)
+    eq(#backend.calls, 0)
 
     -- Accept a card with every required row, bare or scoped to a file
     result = ready_with(REQUIRED_CONFIG, { "dev --remote lint", "dev --remote test" })
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
     result = ready_with(
         REQUIRED_CONFIG,
         { "dev --remote lint", "dev --remote test -- tests/lua/board_test.lua" }
     )
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
 
     -- Refuse a row that only starts like the required one
     result = ready_with(REQUIRED_CONFIG, { "dev --remote lint", "dev --remote tests" })
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 end)
 
-testing.test("move to Ready accepts a no-change card without a required row", function()
+test("move to Ready accepts a no-change card without a required row", function()
     -- Move a card with the given labels to Ready under the required config
     local function ready_with_labels(labels)
         local card = colored("green")
@@ -341,43 +326,37 @@ testing.test("move to Ready accepts a no-change card without a required row", fu
     end
 
     -- Accept a no-change card
-    testing.eq(ready_with_labels({ board.NO_CHANGE }).code, nil)
+    eq(ready_with_labels({ board.NO_CHANGE }).code, nil)
 
     -- Refuse a card without the label
     local result = ready_with_labels({})
-    testing.eq(result.code, 1)
-    testing.ok(
-        result.message:find("lacks the required row dev --remote test", 1, true),
-        result.message
-    )
+    eq(result.code, 1)
+    ok(result.message:find("lacks the required row dev --remote test", 1, true), result.message)
 end)
 
-testing.test("a repo with no required list keeps today's behaviour", function()
+test("a repo with no required list keeps today's behaviour", function()
     local result = ready_with(STRICT_CONFIG, support.READY_CHECKS)
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
     result = ready_with("", support.READY_CHECKS)
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
 end)
 
-testing.test("a required setting that is not a list of commands is refused", function()
+test("a required setting that is not a list of commands is refused", function()
     -- Refuse a string and name the setting
     local as_string = table.concat({ "[board.lint]", 'required = "dev --remote test"', "" }, "\n")
     local result = ready_with(as_string, { "dev test" })
-    testing.eq(result.code, 1)
-    testing.eq(
-        result.message,
-        "The `required` setting of `[board.lint]` must be a list of commands."
-    )
+    eq(result.code, 1)
+    eq(result.message, "The `required` setting of `[board.lint]` must be a list of commands.")
 
     -- Refuse a list of numbers
     local as_numbers = table.concat({ "[board.lint]", "required = [1]", "" }, "\n")
     result = ready_with(as_numbers, { "dev test" })
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 
     -- Refuse a table
     local as_table = table.concat({ "[board.lint.required]", "lint = true", "" }, "\n")
     result = ready_with(as_table, { "dev test" })
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 end)
 
 local BARE_CONFIG = table.concat({
@@ -386,24 +365,21 @@ local BARE_CONFIG = table.concat({
     "",
 }, "\n")
 
-testing.test("move to Ready refuses a card with no bare row", function()
+test("move to Ready refuses a card with no bare row", function()
     -- Refuse a card with no bare row
     local result, backend = ready_with(BARE_CONFIG, { "dev --remote lint" })
-    testing.eq(result.code, 1)
-    testing.ok(
-        result.message:find("lacks the bare row dev --remote test and", 1, true),
-        result.message
-    )
-    testing.ok(result.message:find("cannot enter Ready.", 1, true), result.message)
-    testing.eq(#backend.calls, 0)
+    eq(result.code, 1)
+    ok(result.message:find("lacks the bare row dev --remote test and", 1, true), result.message)
+    ok(result.message:find("cannot enter Ready.", 1, true), result.message)
+    eq(#backend.calls, 0)
 
     -- Refuse a scoped row where a bare one is required
     result = ready_with(
         BARE_CONFIG,
         { "dev --remote lint", "dev --remote test -- tests/lua/board_test.lua" }
     )
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("does not count", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("does not count", 1, true), result.message)
 
     -- Accept a scoped row for a command that is only required
     local mixed = table.concat({
@@ -414,14 +390,14 @@ testing.test("move to Ready refuses a card with no bare row", function()
     }, "\n")
     result =
         ready_with(mixed, { "dev --remote lint", "dev --remote test -- tests/lua/board_test.lua" })
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
 
     -- Accept a card with the bare row
     result = ready_with(BARE_CONFIG, { "dev --remote lint", "dev --remote test" })
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
 end)
 
-testing.test("an epic with open children is refused a move into Ready", function()
+test("an epic with open children is refused a move into Ready", function()
     -- Move an epic with the given children to Ready
     local function epic_to_ready(kids)
         local card = colored("green")
@@ -433,27 +409,24 @@ testing.test("an epic with open children is refused a move into Ready", function
 
     -- Refuse an epic with open children and name how many
     local result, backend = epic_to_ready({ done = 1, total = 3 })
-    testing.eq(result.code, 1)
-    testing.eq(result.unqueued, true)
-    testing.eq(
-        result.message,
-        "Card cccccccc is an epic and cannot enter Ready. 2 of 3 children are open."
-    )
+    eq(result.code, 1)
+    eq(result.unqueued, true)
+    eq(result.message, "Card cccccccc is an epic and cannot enter Ready. 2 of 3 children are open.")
 
     -- Send no move
     for _, call in ipairs(backend.calls) do
-        testing.ok(call[1] ~= "move", "the refused move was sent")
+        ok(call[1] ~= "move", "the refused move was sent")
     end
 
     -- Accept an epic with no open children
-    testing.eq(epic_to_ready({ done = 0, total = 0 }).code, nil)
-    testing.eq(epic_to_ready({ done = 3, total = 3 }).code, nil)
+    eq(epic_to_ready({ done = 0, total = 0 }).code, nil)
+    eq(epic_to_ready({ done = 3, total = 3 }).code, nil)
 end)
 
-testing.test("unchanged without bare rows, for an epic and for a card with children", function()
+test("unchanged without bare rows, for an epic and for a card with children", function()
     -- Accept a card under a config with no bare rows
     local result = ready_with(STRICT_CONFIG, support.READY_CHECKS)
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
 
     -- Plan an epic whose children are all done
     local card = planned()
@@ -466,29 +439,29 @@ testing.test("unchanged without bare rows, for an epic and for a card with child
 
     -- Accept the move without a bare row
     result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
 end)
 
-testing.test("a bare_rows that is not a list is refused", function()
+test("a bare_rows that is not a list is refused", function()
     -- Refuse a string and name the setting
     local want = "The `bare_rows` setting of `[board.lint]` must be a list of commands."
     local as_string = table.concat({ "[board.lint]", 'bare_rows = "dev --remote test"', "" }, "\n")
     local result = ready_with(as_string, { "dev test" })
-    testing.eq(result.code, 1)
-    testing.eq(result.message, want)
+    eq(result.code, 1)
+    eq(result.message, want)
 
     -- Refuse a list of numbers
     local as_numbers = table.concat({ "[board.lint]", "bare_rows = [1]", "" }, "\n")
     result = ready_with(as_numbers, { "dev test" })
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 
     -- Refuse a table
     local as_table = table.concat({ "[board.lint.bare_rows]", "lint = true", "" }, "\n")
     result = ready_with(as_table, { "dev test" })
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 end)
 
-testing.test("move to Ready refuses an outcome that names no deciding check", function()
+test("move to Ready refuses an outcome that names no deciding check", function()
     -- Plan a card whose outcomes name their checks in different ways
     local card = planned()
     card.checks = { "dev --remote test", "dev x y" }
@@ -507,23 +480,20 @@ testing.test("move to Ready refuses an outcome that names no deciding check", fu
 
     -- Refuse the move and list the outcomes that name no deciding check
     local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card }))
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("names no deciding check", 1, true), result.message)
-    testing.ok(result.message:find("C works, D works", 1, true), result.message)
-    testing.ok(
-        result.message:find("E blank " .. board.CHECK_OPEN .. "  )", 1, true),
-        result.message
-    )
-    testing.eq(result.message:find("A is refused", 1, true), nil)
-    testing.eq(result.message:find("F parens", 1, true), nil)
+    eq(result.code, 1)
+    ok(result.message:find("names no deciding check", 1, true), result.message)
+    ok(result.message:find("C works, D works", 1, true), result.message)
+    ok(result.message:find("E blank " .. board.CHECK_OPEN .. "  )", 1, true), result.message)
+    eq(result.message:find("A is refused", 1, true), nil)
+    eq(result.message:find("F parens", 1, true), nil)
 
     -- Accept the move once only the deciding outcomes remain
     card.outcomes = { card.outcomes[1], card.outcomes[2], card.outcomes[6] }
     result = cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card }))
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
 end)
 
-testing.test("move to Ready lets a card with children in without a checks row", function()
+test("move to Ready lets a card with children in without a checks row", function()
     -- Plan a card with finished children and no checks row
     local card = planned()
     card.checks = {}
@@ -534,13 +504,13 @@ testing.test("move to Ready lets a card with children in without a checks row", 
 
     -- Move the card to Ready
     local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
-    testing.eq(result.output, "moved cccccccc to Ready")
+    eq(result.output, "moved cccccccc to Ready")
 
     -- Send the move
-    testing.eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.READY })
+    eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.READY })
 end)
 
-testing.test("show prints the checks rows under the description", function()
+test("show prints the checks rows under the description", function()
     -- Show a card with two checks rows
     local card = colored("green")
     card.checks = { "dev lint", "dev test" }
@@ -548,15 +518,15 @@ testing.test("show prints the checks rows under the description", function()
 
     -- Print the rows as a block under the description
     local block = table.concat({ "", "", "checks:", "- dev lint", "- dev test", "", "" }, "\n")
-    testing.ok(result.output:find(block, 1, true), result.output)
+    ok(result.output:find(block, 1, true), result.output)
 
     -- Leave the block out when there are no rows
     card.checks = {}
     result = cmd_board.run("show", { "cccccccc" }, fake({ card }))
-    testing.eq(result.output:find("checks:", 1, true), nil)
+    eq(result.output:find("checks:", 1, true), nil)
 end)
 
-testing.test("show prints the allow, tests and files blocks when set", function()
+test("show prints the allow, tests and files blocks when set", function()
     -- Show a card with checks, allow, tests and files set
     local card = colored("green")
     card.checks = { "dev lint" }
@@ -584,17 +554,17 @@ testing.test("show prints the allow, tests and files blocks when set", function(
         "",
         "",
     }, "\n")
-    testing.ok(result.output:find(blocks, 1, true), result.output)
+    ok(result.output:find(blocks, 1, true), result.output)
 
     -- Leave each block out when it is empty
     card.allow, card.tests, card.files = {}, {}, {}
     result = cmd_board.run("show", { "cccccccc" }, fake({ card }))
-    testing.eq(result.output:find("allow:", 1, true), nil)
-    testing.eq(result.output:find("tests:", 1, true), nil)
-    testing.eq(result.output:find("files:", 1, true), nil)
+    eq(result.output:find("allow:", 1, true), nil)
+    eq(result.output:find("tests:", 1, true), nil)
+    eq(result.output:find("files:", 1, true), nil)
 end)
 
-testing.test("move to Ready refuses a card missing a heading or a Done when item", function()
+test("move to Ready refuses a card missing a heading or a Done when item", function()
     -- List descriptions that lack a heading or a Done when item
     local cases = {
         { nil, "## Problem, ## Change, ## Out of scope, 3 to 7 Done when outcomes" },
@@ -652,9 +622,9 @@ testing.test("move to Ready refuses a card missing a heading or a Done when item
         card.outcomes = {}
         local backend = fake({ card })
         local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find(case[2], 1, true), result.message)
-        testing.eq(#backend.calls, 0)
+        eq(result.code, 1)
+        ok(result.message:find(case[2], 1, true), result.message)
+        eq(#backend.calls, 0)
     end
 
     -- Refuse a text whose only outcomes are ticked boxes in the description
@@ -663,20 +633,17 @@ testing.test("move to Ready refuses a card missing a heading or a Done when item
     card.outcomes = {}
     local backend = fake({ card })
     local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
-    testing.eq(#backend.calls, 0)
+    eq(result.code, 1)
+    ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("move to Ready counts 3 to 7 outcomes and refuses a card with none", function()
+test("move to Ready counts 3 to 7 outcomes and refuses a card with none", function()
     for _, count in ipairs({ 3, 5, 7 }) do
         local card = colored("green")
         card.description = V2
         card.outcomes = outcomes(count, 0, " " .. board.JUDGEMENT)
-        testing.eq(
-            cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card })).code,
-            nil
-        )
+        eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card })).code, nil)
     end
     for _, count in ipairs({ 0, 2, 8 }) do
         local card = colored("green")
@@ -684,30 +651,26 @@ testing.test("move to Ready counts 3 to 7 outcomes and refuses a card with none"
         card.outcomes = outcomes(count)
         local backend = fake({ card })
         local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("card format v4", 1, true), result.message)
-        testing.ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
-        testing.eq(#backend.calls, 0)
+        eq(result.code, 1)
+        ok(result.message:find("card format v4", 1, true), result.message)
+        ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
+        eq(#backend.calls, 0)
     end
 end)
 
-testing.test("an epic with 1 to 3 outcomes enters Ready", function()
+test("an epic with 1 to 3 outcomes enters Ready", function()
     for _, count in ipairs({ 1, 2, 3 }) do
         local card = colored("green")
         card.description = V2
         card.epic = { done = 2, total = 2 }
         card.outcomes = outcomes(count)
         local backend = fake({ card })
-        testing.eq(
-            cmd_board.run("move", { "cccccccc", support.Column.READY }, backend).code,
-            nil,
-            count
-        )
-        testing.eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.READY })
+        eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, backend).code, nil, count)
+        eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.READY })
     end
 end)
 
-testing.test("an epic with no outcomes or more than 3 is refused with the epic rule", function()
+test("an epic with no outcomes or more than 3 is refused with the epic rule", function()
     for _, count in ipairs({ 0, 4, 7 }) do
         local card = colored("green")
         card.description = V2
@@ -715,35 +678,32 @@ testing.test("an epic with no outcomes or more than 3 is refused with the epic r
         card.outcomes = outcomes(count)
         local backend = fake({ card })
         local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
-        testing.eq(result.code, 1)
-        testing.ok(
-            result.message:find("1 to 3 Done when outcomes for an epic", 1, true),
-            result.message
-        )
+        eq(result.code, 1)
+        ok(result.message:find("1 to 3 Done when outcomes for an epic", 1, true), result.message)
         if count > 0 then
-            testing.ok(result.message:find("not " .. count, 1, true), result.message)
+            ok(result.message:find("not " .. count, 1, true), result.message)
         end
         for _, call in ipairs(backend.calls) do
-            testing.ok(call[1] ~= "move", "the refused move was sent")
+            ok(call[1] ~= "move", "the refused move was sent")
         end
     end
 end)
 
-testing.test("a card without children is still held to 3 to 7 outcomes at Ready", function()
+test("a card without children is still held to 3 to 7 outcomes at Ready", function()
     for _, count in ipairs({ 1, 2, 8 }) do
         local card = colored("green")
         card.description = V2
         card.outcomes = outcomes(count)
         local backend = fake({ card })
         local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
-        testing.eq(result.message:find("epic", 1, true), nil, result.message)
-        testing.eq(#backend.calls, 0)
+        eq(result.code, 1)
+        ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
+        eq(result.message:find("epic", 1, true), nil, result.message)
+        eq(#backend.calls, 0)
     end
 end)
 
-testing.test("add --done-when hands the outcomes to the backend and checks them", function()
+test("add --done-when hands the outcomes to the backend and checks them", function()
     -- Hand two outcomes to the backend
     local backend = fake(sample())
     local result = cmd_board.run("add", {
@@ -761,18 +721,18 @@ testing.test("add --done-when hands the outcomes to the backend and checks them"
         "--done-when",
         "B works",
     }, backend)
-    testing.eq(result.output, "added cccccccc Backlog")
-    testing.eq(backend.opts.outcomes, { "A works", "B works" })
+    eq(result.output, "added cccccccc Backlog")
+    eq(backend.opts.outcomes, { "A works", "B works" })
 
     -- Refuse a blank outcome, a missing one and eight of them
-    testing.eq(cmd_board.run("add", { "X", "--problem", "x", "--done-when", " " }, backend).code, 2)
-    testing.eq(cmd_board.run("add", { "X", "--done-when" }, backend).code, 2)
+    eq(cmd_board.run("add", { "X", "--problem", "x", "--done-when", " " }, backend).code, 2)
+    eq(cmd_board.run("add", { "X", "--done-when" }, backend).code, 2)
     local many = { "X", "--problem", "x" }
     for i = 1, 8 do
         many[#many + 1] = "--done-when"
         many[#many + 1] = "o" .. i
     end
-    testing.eq(cmd_board.run("add", many, backend).code, 2)
+    eq(cmd_board.run("add", many, backend).code, 2)
 
     -- Check a Ready card's outcomes for count and a deciding check
     local ready = {
@@ -791,15 +751,15 @@ testing.test("add --done-when hands the outcomes to the backend and checks them"
         "b " .. board.JUDGEMENT,
     }
     result = cmd_board.run("add", ready, backend)
-    testing.eq(result.code, 2)
-    testing.ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
+    eq(result.code, 2)
+    ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
     ready[#ready + 1] = "--done-when"
     ready[#ready + 1] = "c"
     result = cmd_board.run("add", ready, backend)
-    testing.eq(result.code, 2)
-    testing.ok(result.message:find("These outcomes lack one: c", 1, true), result.message)
+    eq(result.code, 2)
+    ok(result.message:find("These outcomes lack one: c", 1, true), result.message)
     ready[#ready] = "c " .. board.CHECK_OPEN .. "dev test)"
-    testing.eq(cmd_board.run("add", ready, backend).code, nil)
+    eq(cmd_board.run("add", ready, backend).code, nil)
 
     -- Warn about a path in an outcome and still write
     result = cmd_board.run("add", {
@@ -815,8 +775,5 @@ testing.test("add --done-when hands the outcomes to the backend and checks them"
         "--done-when",
         "see src/a.lua",
     }, backend)
-    testing.eq(
-        result.warnings,
-        { "Card prose holds a path: src/a.lua. The write still went through." }
-    )
+    eq(result.warnings, { "Card prose holds a path: src/a.lua. The write still went through." })
 end)

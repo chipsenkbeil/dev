@@ -1,8 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local config = require("@dev/config")
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 
 ---The test suites a change touches, which a card's check runs in place of the whole suite.
@@ -161,7 +161,7 @@ end
 ---@param root string the project root
 ---@return table<string, string>? sources the text by path, nil when the files could not be listed
 function M.sources(root)
-    local out, code = dev_os.capture({
+    local out, code = os.capture({
         "find",
         root,
         "(",
@@ -217,7 +217,7 @@ function M.enabled(root)
         return true
     end
     if type(value) ~= "boolean" then
-        dev_command.die("The `" .. key .. "` setting must be true or false.")
+        command.die("The `" .. key .. "` setting must be true or false.")
     end
     return value
 end

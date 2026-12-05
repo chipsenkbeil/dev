@@ -6,13 +6,13 @@ local config = require("@dev/config")
 local guards = require("@dev/board/guards")
 local scm = require("@dev/scm")
 local text = require("@dev/text")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local M = {}
 
 local function land_plain(ctx, workspace, flags)
     if flags.card or flags.wait or flags.ignore_change_run then
-        dev_command.usage_error(
+        command.usage_error(
             ctx,
             "The "
                 .. "--card"
@@ -25,13 +25,13 @@ local function land_plain(ctx, workspace, flags)
     end
     local _, problem = workspace:rebase()
     if problem then
-        dev_command.note(text.sentence(problem))
+        command.note(text.sentence(problem))
         return 1
     end
     local ok, output, dropped = workspace:merge_into_trunk()
-    dev_command.relay(output)
+    command.relay(output)
     for _, line in ipairs(dropped) do
-        dev_command.relay(line)
+        command.relay(line)
     end
     return ok and 0 or 1
 end
@@ -43,7 +43,7 @@ end
 ---project with no board gets a rebase onto trunk and a land of the change. A `.dev/land.lua`
 ---replaces all of it.
 ---@param flags { card: string?, wait: number?, ignore_change_run: string? } the flags
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.run(flags, ctx)
     local workspace = scm.workspace(ctx.root)
@@ -52,24 +52,24 @@ function M.run(flags, ctx)
     end
     local found, message = board.find(workspace)
     if not found then
-        dev_command.note(text.sentence(message))
+        command.note(text.sentence(message))
         return 1
     end
     local card, why = found:find_card(flags.card or workspace:name())
     if not card then
         local named = flags.card and ""
             or "Cannot land the workspace " .. workspace:name() .. " as a card. "
-        dev_command.note(named .. text.sentence(why))
+        command.note(named .. text.sentence(why))
         return 1
     end
     local agent, bad = guards.agent_name()
     if bad or not agent then
-        dev_command.note(bad and bad.message or "Needs DEV_AGENT, the name that lands the card.")
+        command.note(bad and bad.message or "Needs DEV_AGENT, the name that lands the card.")
         return 1
     end
     local problem = card:land_problem(flags.ignore_change_run)
     if problem then
-        dev_command.note(
+        command.note(
             "Card " .. card.card.id:sub(1, board.MIN_PREFIX) .. " cannot land. " .. problem
         )
         return 1

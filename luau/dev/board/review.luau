@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local dev_os = require("@dev/os")
+local core = require("@dev/board/core")
+local os = require("@dev/os")
 local vcs = require("@dev/vcs")
 
 local M = {}
@@ -81,7 +81,7 @@ export type Rev = {
 
 local function jj_rev(root, rev)
     local base = vcs.base(root, vcs.JJ, { quiet = true })
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         vcs.with(base, "log", "-r", rev, "--no-graph", "-T", JJ_TEMPLATE),
         { stderr = "null" }
     )
@@ -94,7 +94,7 @@ end
 
 local function git_rev(root, rev)
     local base = vcs.base(root, vcs.GIT)
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         vcs.with(base, "rev-parse", "--verify", "--quiet", rev .. "^{commit}"),
         { stderr = "null" }
     )
@@ -134,7 +134,7 @@ end
 function M.record(kind, by, rev, verdict, of)
     return string.format(
         "%s kind=%s by=%s commit=%s change=%s%s verdict=%s",
-        board.REVIEW_PREFIX,
+        core.REVIEW_PREFIX,
         kind,
         by,
         rev.commit,
@@ -174,7 +174,7 @@ function M.parse(body)
         prefix, kind, by, commit, change =
             body:match("^(%S+) kind=(%S+) by=(%S+) commit=(%x+) change=(%S+)$")
     end
-    if prefix ~= board.REVIEW_PREFIX then
+    if prefix ~= core.REVIEW_PREFIX then
         return nil
     end
     return { kind = kind, by = by, commit = commit, change = change, verdict = verdict, of = of }

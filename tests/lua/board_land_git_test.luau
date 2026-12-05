@@ -1,7 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local runtime = require("@dev/runtime")
 local fs = require("@dev/fs")
 local check = require("@dev/board/check")
@@ -23,12 +24,12 @@ local function git(root, ...)
         "commit.gpgsign=false",
         ...,
     }
-    local code = dev_os.run(argv, { stdout = "null", stderr = "null" })
+    local code = os.run(argv, { stdout = "null", stderr = "null" })
     assert(code == 0, "git failed: " .. table.concat({ ... }, " "))
 end
 
 local function head(root)
-    local out = dev_os.capture({ "git", "-C", root, "rev-parse", "HEAD" })
+    local out = os.capture({ "git", "-C", root, "rev-parse", "HEAD" })
     return (out:gsub("\n$", ""))
 end
 
@@ -40,7 +41,7 @@ end
 
 local function repo(files)
     local root = assert(fs.realpath(support.tempdir()))
-    local code = dev_os.run({ "git", "init", "-q", "-b", "main", root }, { stdout = "null" })
+    local code = os.run({ "git", "init", "-q", "-b", "main", root }, { stdout = "null" })
     assert(code == 0, "git init failed")
     for path, text in pairs(files) do
         write(root, path, text)
@@ -55,29 +56,29 @@ local function review_of(kind, commit)
     return { body = "dev-review: kind=" .. kind .. " by=r commit=" .. commit .. " change=-" }
 end
 
-testing.test("git state refuses an empty or undescribed commit", function()
+test("git state refuses an empty or undescribed commit", function()
     -- Refuse an empty commit
     local root = repo({})
     git(root, "commit", "-q", "--allow-empty", "-m", "empty one")
     local state, message = land.state(root)
-    testing.eq(state, nil)
-    testing.ok(message:find("is empty", 1, true), message)
+    eq(state, nil)
+    ok(message:find("is empty", 1, true), message)
 
     -- Refuse a commit with no description
     write(root, "f.txt", "f\n")
     git(root, "add", "-A")
     git(root, "commit", "-q", "--allow-empty-message", "-m", "")
     state, message = land.state(root)
-    testing.eq(state, nil)
-    testing.ok(message:find("no description", 1, true), message)
+    eq(state, nil)
+    ok(message:find("no description", 1, true), message)
 
     -- Accept the commit once it has a description
     git(root, "commit", "-q", "--amend", "-m", "feat: f")
     state = assert(land.state(root))
-    testing.eq(state.commit, head(root))
+    eq(state.commit, head(root))
 end)
 
-testing.test("git added and touched list renames at the new path", function()
+test("git added and touched list renames at the new path", function()
     -- Make a repo whose files are about to change
     local lines = table.concat({ "one", "two", "three", "four", "five", "six", "seven", "" }, "\n")
     local root = repo({ ["a.txt"] = "a\n", ["b.txt"] = lines, ["c.txt"] = "c\n" })
@@ -92,8 +93,8 @@ testing.test("git added and touched list renames at the new path", function()
 
     -- Expect the rename to list at its new path
     local commit = head(root)
-    testing.eq(land.added(root, commit), { "d.txt", "e.txt" })
-    testing.eq(land.touched(root, commit), { "a.txt", "c.txt", "d.txt", "e.txt" })
+    eq(land.added(root, commit), { "d.txt", "e.txt" })
+    eq(land.touched(root, commit), { "a.txt", "c.txt", "d.txt", "e.txt" })
 
     -- Merge a side branch and expect its file to count as touched
     git(root, "checkout", "-q", "-b", "side", "HEAD~1")
@@ -103,32 +104,32 @@ testing.test("git added and touched list renames at the new path", function()
     git(root, "checkout", "-q", "main")
     git(root, "merge", "-q", "--no-ff", "-m", "merge", "side")
     local merged = assert(land.touched(root, head(root)))
-    testing.eq(merged, { "a.txt", "c.txt", "d.txt", "e.txt", "s.txt" })
+    eq(merged, { "a.txt", "c.txt", "d.txt", "e.txt", "s.txt" })
 end)
 
-testing.test("git worktree guard refuses a worktree that is not the card", function()
+test("git worktree guard refuses a worktree that is not the card", function()
     -- Accept the main checkout
     local root = repo({})
-    testing.eq(land.workspace_problem(root, "abc12345"), nil)
+    eq(land.workspace_problem(root, "abc12345"), nil)
 
     -- Refuse a worktree on a branch other than the card's
     local base = assert(fs.realpath(support.tempdir()))
     git(root, "worktree", "add", "-q", "-b", "other", base .. "/other")
     local problem = land.workspace_problem(base .. "/other", "abc12345")
-    testing.ok(problem and problem:find("other", 1, true), tostring(problem))
-    testing.ok(problem:find("dev ws new abc12345", 1, true), problem)
+    ok(problem and problem:find("other", 1, true), tostring(problem))
+    ok(problem:find("dev ws new abc12345", 1, true), problem)
 
     -- Accept a worktree on the card's branch
     git(root, "worktree", "add", "-q", "-b", "abc12345", base .. "/card")
-    testing.eq(land.workspace_problem(base .. "/card", "abc12345"), nil)
+    eq(land.workspace_problem(base .. "/card", "abc12345"), nil)
 
     -- Refuse a detached worktree
     git(root, "worktree", "add", "-q", "--detach", base .. "/loose")
     problem = land.workspace_problem(base .. "/loose", "abc12345")
-    testing.ok(problem and problem:find("detached", 1, true), tostring(problem))
+    ok(problem and problem:find("detached", 1, true), tostring(problem))
 end)
 
-testing.test("git reviews carry across an unchanged patch", function()
+test("git reviews carry across an unchanged patch", function()
     -- Commit a numbered file to trunk
     local numbers = {}
     for i = 1, 30 do
@@ -156,105 +157,99 @@ testing.test("git reviews carry across an unchanged patch", function()
     -- Expect the reviews of the original edit to carry
     local state = { commit = head(root), change = "-" }
     local comments = { review_of("code", first), review_of("style", first) }
-    testing.eq(land.missing_reviews(comments, state, root), {})
-    testing.eq(land.refused_reviews(comments, state, root), {})
+    eq(land.missing_reviews(comments, state, root), {})
+    eq(land.refused_reviews(comments, state, root), {})
 
     -- Change the patch and expect both reviews to go missing
     write(root, "f.txt", table.concat({ "top", "more", "lines", "changed", "" }, "\n"))
     git(root, "add", "-A")
     git(root, "commit", "-q", "--amend", "-m", "feat: f")
     state = { commit = head(root), change = "-" }
-    testing.eq(#land.missing_reviews(comments, state, root), 2)
+    eq(#land.missing_reviews(comments, state, root), 2)
 end)
 
-testing.test(
-    "git test review of an identical earlier patch meets a commit that edits a test",
-    function()
-        -- Edit a test on a work branch and replay it over a moved trunk
-        local root = repo({ ["tests/a_test.lua"] = "one\n" })
-        git(root, "checkout", "-q", "-b", "work")
-        write(root, "tests/a_test.lua", "two\n")
-        git(root, "add", "-A")
-        git(root, "commit", "-q", "-m", "test: a")
-        local first = head(root)
-        git(root, "checkout", "-q", "main")
-        write(root, "other.txt", "other\n")
-        git(root, "add", "-A")
-        git(root, "commit", "-q", "-m", "trunk moves")
-        git(root, "checkout", "-q", "-b", "moved")
-        git(root, "cherry-pick", first)
-        local state = { commit = head(root), change = "-" }
-        local touched = assert(land.touched(root, state.commit))
+test("git test review of an identical earlier patch meets a commit that edits a test", function()
+    -- Edit a test on a work branch and replay it over a moved trunk
+    local root = repo({ ["tests/a_test.lua"] = "one\n" })
+    git(root, "checkout", "-q", "-b", "work")
+    write(root, "tests/a_test.lua", "two\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "test: a")
+    local first = head(root)
+    git(root, "checkout", "-q", "main")
+    write(root, "other.txt", "other\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "trunk moves")
+    git(root, "checkout", "-q", "-b", "moved")
+    git(root, "cherry-pick", first)
+    local state = { commit = head(root), change = "-" }
+    local touched = assert(land.touched(root, state.commit))
 
-        -- Refuse with no test review, and meet it with the review of the earlier commit
-        local opts = { root = root, touched = touched }
-        local problem = land.missing_test_review({}, state, opts)
-        testing.ok(problem:find("tests/a_test.lua", 1, true), problem)
-        testing.ok(problem:find("--kind test", 1, true), problem)
-        testing.eq(land.missing_test_review({ review_of("test", first) }, state, opts), nil)
+    -- Refuse with no test review, and meet it with the review of the earlier commit
+    local opts = { root = root, touched = touched }
+    local problem = land.missing_test_review({}, state, opts)
+    ok(problem:find("tests/a_test.lua", 1, true), problem)
+    ok(problem:find("--kind test", 1, true), problem)
+    eq(land.missing_test_review({ review_of("test", first) }, state, opts), nil)
 
-        -- Refuse again once the patch differs from the reviewed one
-        write(root, "tests/a_test.lua", "three\n")
-        git(root, "add", "-A")
-        git(root, "commit", "-q", "--amend", "-m", "test: a")
-        state = { commit = head(root), change = "-" }
-        local changed = land.missing_test_review({ review_of("test", first) }, state, opts)
-        testing.ok(changed ~= nil, "a review of another patch met the rule")
-    end
-)
+    -- Refuse again once the patch differs from the reviewed one
+    write(root, "tests/a_test.lua", "three\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "--amend", "-m", "test: a")
+    state = { commit = head(root), change = "-" }
+    local changed = land.missing_test_review({ review_of("test", first) }, state, opts)
+    ok(changed ~= nil, "a review of another patch met the rule")
+end)
 
-testing.test(
-    "land_problems refuses a commit that edits a test until a test review exists",
-    function()
-        -- Build a checker that lists the land problems of a Verify card in a repo
-        local function landing(root)
-            local backend = {
-                root = root,
-                stages = {
-                    verify = support.COLUMN_NAME.VERIFY,
-                    release = support.COLUMN_NAME.RELEASE,
-                    done_column = function()
-                        return support.COLUMN_NAME.DONE
-                    end,
-                },
-            }
-            local card = {
-                id = "81f0e017-0000-4000-8000-000000000000",
-                column = support.COLUMN_NAME.VERIFY,
-                labels = {},
-                outcomes = {},
-                checks = {},
-            }
-            return function(comments)
-                local who = { name = "dev/implementer/x", comments = comments }
-                return table.concat(wiring.land_problems(backend, card, who), "\n")
-            end
+test("land_problems refuses a commit that edits a test until a test review exists", function()
+    -- Build a checker that lists the land problems of a Verify card in a repo
+    local function landing(root)
+        local backend = {
+            root = root,
+            stages = {
+                verify = support.COLUMN_NAME.VERIFY,
+                release = support.COLUMN_NAME.RELEASE,
+                done_column = function()
+                    return support.COLUMN_NAME.DONE
+                end,
+            },
+        }
+        local card = {
+            id = "81f0e017-0000-4000-8000-000000000000",
+            column = support.COLUMN_NAME.VERIFY,
+            labels = {},
+            outcomes = {},
+            checks = {},
+        }
+        return function(comments)
+            local who = { name = "dev/implementer/x", comments = comments }
+            return table.concat(wiring.land_problems(backend, card, who), "\n")
         end
-
-        -- Commit an edit to a test
-        local root = repo({ ["tests/a_test.lua"] = "one\n" })
-        write(root, "tests/a_test.lua", "two\n")
-        git(root, "add", "-A")
-        git(root, "commit", "-q", "-m", "test: a")
-        local lines = landing(root)
-
-        -- Refuse with no test review and name the kind
-        local text = lines({})
-        testing.ok(text:find("no test review is recorded", 1, true), text)
-        testing.ok(text:find("`dev board review --kind test`", 1, true), text)
-
-        -- Stop refusing once a test review is recorded
-        text = lines({ review_of("test", head(root)) })
-        testing.eq(text:find("no test review is recorded", 1, true), nil)
-
-        -- Ask for none when the commit touches no test
-        local plain = repo({})
-        write(plain, "plain.txt", "p\n")
-        git(plain, "add", "-A")
-        git(plain, "commit", "-q", "-m", "feat: plain")
-        testing.eq(landing(plain)({}):find("no test review is recorded", 1, true), nil)
     end
-)
+
+    -- Commit an edit to a test
+    local root = repo({ ["tests/a_test.lua"] = "one\n" })
+    write(root, "tests/a_test.lua", "two\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "test: a")
+    local lines = landing(root)
+
+    -- Refuse with no test review and name the kind
+    local text = lines({})
+    ok(text:find("no test review is recorded", 1, true), text)
+    ok(text:find("`dev board review --kind test`", 1, true), text)
+
+    -- Stop refusing once a test review is recorded
+    text = lines({ review_of("test", head(root)) })
+    eq(text:find("no test review is recorded", 1, true), nil)
+
+    -- Ask for none when the commit touches no test
+    local plain = repo({})
+    write(plain, "plain.txt", "p\n")
+    git(plain, "add", "-A")
+    git(plain, "commit", "-q", "-m", "feat: plain")
+    eq(landing(plain)({}):find("no test review is recorded", 1, true), nil)
+end)
 
 local function jj_record(kind, commit, extra)
     return {
@@ -268,7 +263,7 @@ local function jj_record(kind, commit, extra)
     }
 end
 
-testing.test("git resolves the change of a jj record at an identical patch", function()
+test("git resolves the change of a jj record at an identical patch", function()
     -- Commit an edit on a work branch and replay it over moved trunk
     local lines = table.concat({ "one", "two", "three", "four", "five", "six", "seven", "" }, "\n")
     local root = repo({ ["f.txt"] = lines })
@@ -292,14 +287,14 @@ testing.test("git resolves the change of a jj record at an identical patch", fun
         jj_record("recheck", first, " of=style"),
     }
     local resolved = land.resolved(comments, state, root)
-    testing.eq(resolved, { commit = state.commit, change = "jjid", resolved = true })
-    testing.eq(land.missing_reviews(comments, resolved, root), {})
+    eq(resolved, { commit = state.commit, change = "jjid", resolved = true })
+    eq(land.missing_reviews(comments, resolved, root), {})
 
     -- Expect a jj test review at the earlier commit to meet the test review rule
     local opts = { root = root, touched = { "tests/a_test.lua" } }
     local with_test = { jj_record("test", first) }
-    testing.eq(land.missing_test_review(with_test, resolved, opts), nil)
-    testing.ok(land.missing_test_review(with_test, state, opts) ~= nil, "unresolved state met it")
+    eq(land.missing_test_review(with_test, resolved, opts), nil)
+    ok(land.missing_test_review(with_test, state, opts) ~= nil, "unresolved state met it")
 
     -- Expect a newer git review that asks for work to refuse, and git reviews to meet a jj review
     local mixed = {
@@ -307,37 +302,34 @@ testing.test("git resolves the change of a jj record at an identical patch", fun
         comments[2],
         { body = review_of("code", state.commit).body .. " verdict=needs-work" },
     }
-    testing.eq(#land.refused_reviews(mixed, land.resolved(mixed, state, root), root), 1)
+    eq(#land.refused_reviews(mixed, land.resolved(mixed, state, root), root), 1)
     local git_only =
         { review_of("code", state.commit), review_of("style", state.commit), comments[1] }
-    testing.eq(land.missing_reviews(git_only, land.resolved(git_only, state, root), root), {})
+    eq(land.missing_reviews(git_only, land.resolved(git_only, state, root), root), {})
 
     -- Expect an unresolved state to match the resolved one, and a second resolve to agree
-    testing.eq(land.missing_reviews(comments, state, root), {})
-    testing.eq(land.refused_reviews(comments, state, root), {})
-    testing.eq(land.resolved(comments, resolved, root), resolved)
+    eq(land.missing_reviews(comments, state, root), {})
+    eq(land.refused_reviews(comments, state, root), {})
+    eq(land.resolved(comments, resolved, root), resolved)
 
     -- Expect a jj needs-work review at the earlier commit to refuse an unresolved state
     local needs_body = jj_record("code", first).body:gsub("verdict=clean", "verdict=needs-work")
     local jj_needs = { body = needs_body }
     local refusing = { comments[2], jj_needs }
-    testing.eq(#land.refused_reviews(refusing, state, root), 1)
-    testing.eq(#land.refused_reviews(refusing, state), 0)
+    eq(#land.refused_reviews(refusing, state, root), 1)
+    eq(#land.refused_reviews(refusing, state), 0)
 
     -- Expect an unresolved state without a root to match nothing and name the commit
     local missing = land.missing_reviews(comments, state)
-    testing.eq(#missing, 2)
-    testing.ok(
-        missing[1]:find("review of commit " .. land.short(state.commit), 1, true),
-        missing[1]
-    )
+    eq(#missing, 2)
+    ok(missing[1]:find("review of commit " .. land.short(state.commit), 1, true), missing[1])
 
     -- Expect a review at a commit whose patch differs to resolve nothing and stay refused
     write(root, "f.txt", "changed\n")
     git(root, "commit", "-q", "-a", "--amend", "-m", "feat: f again")
     local changed = { commit = head(root), change = "-" }
-    testing.eq(land.resolved(comments, changed, root), changed)
-    testing.eq(#land.missing_reviews(comments, land.resolved(comments, changed, root), root), 2)
+    eq(land.resolved(comments, changed, root), changed)
+    eq(#land.missing_reviews(comments, land.resolved(comments, changed, root), root), 2)
 
     -- Expect an expect-fail check record and a jj state to resolve nothing
     local expect_fail = {
@@ -347,12 +339,12 @@ testing.test("git resolves the change of a jj record at an identical patch", fun
             true
         ),
     }
-    testing.eq(land.resolved({ expect_fail }, state, root), state)
+    eq(land.resolved({ expect_fail }, state, root), state)
     local jj_state = { commit = state.commit, change = "mine" }
-    testing.eq(land.resolved(comments, jj_state, root), jj_state)
+    eq(land.resolved(comments, jj_state, root), jj_state)
 end)
 
-testing.test("git reviews do not carry across an edit moved to repeated text", function()
+test("git reviews do not carry across an edit moved to repeated text", function()
     -- Commit a file whose text repeats
     local half = table.concat({ "1", "2", "3", "4", "5", "6", "7", "" }, "\n")
     local edited = table.concat({ "1", "2", "3", "4", "5", "X", "6", "7", "" }, "\n")
@@ -373,10 +365,10 @@ testing.test("git reviews do not carry across an edit moved to repeated text", f
     -- Expect the reviews not to carry
     local state = { commit = head(root), change = "-" }
     local comments = { review_of("code", reviewed), review_of("style", reviewed) }
-    testing.eq(#land.missing_reviews(comments, state, root), 2)
+    eq(#land.missing_reviews(comments, state, root), 2)
 end)
 
-testing.test("git reviews carry a root commit with the same patch", function()
+test("git reviews carry a root commit with the same patch", function()
     -- Commit a file on a first orphan root
     local root = repo({})
     git(root, "checkout", "-q", "--orphan", "first")
@@ -395,10 +387,10 @@ testing.test("git reviews carry a root commit with the same patch", function()
     -- Expect the reviews of the first root to carry
     local state = { commit = head(root), change = "-" }
     local comments = { review_of("code", reviewed), review_of("style", reviewed) }
-    testing.eq(land.missing_reviews(comments, state, root), {})
+    eq(land.missing_reviews(comments, state, root), {})
 end)
 
-testing.test("git reviews do not carry across a conflicting trunk edit", function()
+test("git reviews do not carry across a conflicting trunk edit", function()
     -- Review an edit to one line on a work branch
     local body = table.concat({ "1", "2", "3", "4", "5", "" }, "\n")
     local root = repo({ ["f.txt"] = body })
@@ -420,10 +412,10 @@ testing.test("git reviews do not carry across a conflicting trunk edit", functio
     -- Expect the reviews not to carry
     local state = { commit = head(root), change = "-" }
     local comments = { review_of("code", reviewed), review_of("style", reviewed) }
-    testing.eq(#land.missing_reviews(comments, state, root), 2)
+    eq(#land.missing_reviews(comments, state, root), 2)
 end)
 
-testing.test("git template problem reads the template listing", function()
+test("git template problem reads the template listing", function()
     -- Configure a template folder that syncs to other projects
     local root = repo({
         [".dev/config.toml"] = table.concat({
@@ -442,10 +434,10 @@ testing.test("git template problem reads the template listing", function()
     -- Expect the problem to name the offending call
     local touched = assert(land.touched(root, head(root)))
     local problem = land.template_problem(root, touched)
-    testing.ok(problem and problem:find("calls dev.fs", 1, true), tostring(problem))
+    ok(problem and problem:find("calls dev.fs", 1, true), tostring(problem))
 end)
 
-testing.test("git template problem refuses entries the landing commit adds", function()
+test("git template problem refuses entries the landing commit adds", function()
     -- Configure a template folder and a baked list on trunk
     local root = repo({
         [".dev/config.toml"] = table.concat({
@@ -466,7 +458,7 @@ testing.test("git template problem refuses entries the landing commit adds", fun
     -- Expect the problem to name the entry only the commit lists
     local touched = assert(land.touched(root, head(root)))
     local problem = land.template_problem(root, touched)
-    testing.ok(problem and problem:find("calls dev.fs.exists", 1, true), tostring(problem))
+    ok(problem and problem:find("calls dev.fs.exists", 1, true), tostring(problem))
 end)
 
 local function rebuilt_config(rev)
@@ -479,7 +471,7 @@ local function rebuilt_config(rev)
     }, "\n")
 end
 
-testing.test("git template problem follows the sync.baked_rev rebuild", function()
+test("git template problem follows the sync.baked_rev rebuild", function()
     -- Land the baked entries first
     local root = repo({})
     write(root, ".dev/baked.txt", "dev.fs\ndev.fs.exists\n")
@@ -495,13 +487,13 @@ testing.test("git template problem follows the sync.baked_rev rebuild", function
 
     -- Expect no problem, and a problem for an unknown rev
     local touched = assert(land.touched(root, head(root)))
-    testing.eq(land.template_problem(root, touched), nil)
+    eq(land.template_problem(root, touched), nil)
     write(root, ".dev/config.toml", rebuilt_config("nowhere"))
     local problem = land.template_problem(root, touched)
-    testing.ok(problem and problem:find("names is not a known commit", 1, true), tostring(problem))
+    ok(problem and problem:find("names is not a known commit", 1, true), tostring(problem))
 end)
 
-testing.test("git template problem skips a synced file that is not Lua", function()
+test("git template problem skips a synced file that is not Lua", function()
     -- Configure a template folder that syncs to other projects
     local root = repo({
         [".dev/config.toml"] = table.concat({
@@ -519,7 +511,7 @@ testing.test("git template problem skips a synced file that is not Lua", functio
 
     -- Expect no problem for it
     local touched = assert(land.touched(root, head(root)))
-    testing.eq(land.template_problem(root, touched), nil)
+    eq(land.template_problem(root, touched), nil)
 end)
 
 local NUMBERED = {}
@@ -535,7 +527,7 @@ local function with_origin(files)
 
     -- Make a bare repo to act as origin
     local bare = assert(fs.realpath(support.tempdir()))
-    local code = dev_os.run({ "git", "init", "-q", "--bare", bare }, { stdout = "null" })
+    local code = os.run({ "git", "init", "-q", "--bare", bare }, { stdout = "null" })
     assert(code == 0, "git init failed")
 
     -- Register it as origin and push trunk to it
@@ -585,7 +577,7 @@ local function checked_then_trunk_moves(other)
     return root, checked
 end
 
-testing.test("git trunk problem names a moved trunk", function()
+test("git trunk problem names a moved trunk", function()
     -- Commit on a work branch of a repo with an origin
     local root = with_origin({})
     git(root, "checkout", "-q", "-b", "work")
@@ -594,7 +586,7 @@ testing.test("git trunk problem names a moved trunk", function()
     git(root, "commit", "-q", "-m", "feat: f")
 
     -- Expect no problem while trunk stands still
-    testing.eq(land.trunk_problem(root), nil)
+    eq(land.trunk_problem(root), nil)
 
     -- Move trunk ahead and push it, then return to the work branch
     git(root, "checkout", "-q", "main")
@@ -606,10 +598,10 @@ testing.test("git trunk problem names a moved trunk", function()
 
     -- Expect the problem to say trunk has moved
     local problem = land.trunk_problem(root)
-    testing.ok(problem and problem:find("has moved", 1, true), tostring(problem))
+    ok(problem and problem:find("has moved", 1, true), tostring(problem))
 end)
 
-testing.test("git carry keeps a check across a rebase with an unchanged patch", function()
+test("git carry keeps a check across a rebase with an unchanged patch", function()
     -- Check in an edit, then move trunk beneath it through another file
     local root, checked = checked_then_trunk_moves("g.txt")
 
@@ -619,11 +611,11 @@ testing.test("git carry keeps a check across a rebase with an unchanged patch", 
 
     -- Expect the check to carry to the replayed commit
     local commit, problem = land.carry(carry_opts(root, checked))
-    testing.eq(commit, checked)
-    testing.eq(problem, nil)
+    eq(commit, checked)
+    eq(problem, nil)
 end)
 
-testing.test("git carry keeps a check past a trunk edit of the same file", function()
+test("git carry keeps a check past a trunk edit of the same file", function()
     -- Check in an edit, then move trunk beneath it through the same file
     local root, checked = checked_then_trunk_moves()
     git(root, "checkout", "-q", "-b", "moved")
@@ -631,11 +623,11 @@ testing.test("git carry keeps a check past a trunk edit of the same file", funct
 
     -- Expect the check to carry to the replayed commit
     local commit, problem = land.carry(carry_opts(root, checked))
-    testing.eq(commit, checked)
-    testing.eq(problem, nil)
+    eq(commit, checked)
+    eq(problem, nil)
 end)
 
-testing.test("git carry refuses a changed patch or a moved parent", function()
+test("git carry refuses a changed patch or a moved parent", function()
     -- Check in an edit, then move trunk beneath it
     local root, checked = checked_then_trunk_moves("g.txt")
 
@@ -647,21 +639,18 @@ testing.test("git carry refuses a changed patch or a moved parent", function()
 
     -- Expect the carry to refuse the changed patch
     local commit, problem = land.carry(carry_opts(root, checked))
-    testing.eq(commit, nil)
-    testing.ok(
-        problem and problem:find("differs from the checked commit", 1, true),
-        tostring(problem)
-    )
+    eq(commit, nil)
+    ok(problem and problem:find("differs from the checked commit", 1, true), tostring(problem))
 
     -- Expect the carry to refuse a parent that has moved
     git(root, "checkout", "-q", "-b", "stale", checked)
     git(root, "commit", "-q", "--allow-empty", "-m", "feat: stale")
     commit, problem = land.carry(carry_opts(root, checked))
-    testing.eq(commit, nil)
-    testing.ok(problem and problem:find("has moved", 1, true), tostring(problem))
+    eq(commit, nil)
+    ok(problem and problem:find("has moved", 1, true), tostring(problem))
 end)
 
-testing.test("git recheck skips rows on an unchanged patch", function()
+test("git recheck skips rows on an unchanged patch", function()
     -- Check in an edit, then reword its commit
     local root = with_origin({})
     git(root, "checkout", "-q", "-b", "work")
@@ -681,7 +670,7 @@ testing.test("git recheck skips rows on an unchanged patch", function()
             error("a shared parent runs no row")
         end,
     })
-    testing.eq(problem, nil)
+    eq(problem, nil)
 
     -- Expect an unchanged patch over a moved trunk to run no row
     local moved_root, first = checked_then_trunk_moves()
@@ -696,7 +685,7 @@ testing.test("git recheck skips rows on an unchanged patch", function()
             error("an unchanged patch over a moved trunk runs no row")
         end,
     })
-    testing.eq(problem, nil)
+    eq(problem, nil)
 
     -- Change the patch and expect the recheck row to run and fail
     write(moved_root, "f.txt", "top\n" .. BODY .. "extra\n")
@@ -708,10 +697,10 @@ testing.test("git recheck skips rows on an unchanged patch", function()
         rows = { "false" },
         note = function() end,
     })
-    testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
+    ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
 end)
 
-testing.test("git recheck reruns rows for an unchanged patch that edits lint", function()
+test("git recheck reruns rows for an unchanged patch that edits lint", function()
     -- Check in an edit to the lint definition, then move trunk beneath it
     local root = with_origin({ ["f.txt"] = BODY })
     git(root, "checkout", "-q", "-b", "work")
@@ -739,11 +728,11 @@ testing.test("git recheck reruns rows for an unchanged patch that edits lint", f
             ran = ran + 1
         end,
     })
-    testing.eq(ran, 1)
-    testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
+    eq(ran, 1)
+    ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
 end)
 
-testing.test("git recheck reruns rows when a binary file changes", function()
+test("git recheck reruns rows when a binary file changes", function()
     -- Check in a binary file
     local root = with_origin({})
     git(root, "checkout", "-q", "-b", "work")
@@ -769,52 +758,49 @@ testing.test("git recheck reruns rows when a binary file changes", function()
     })
 
     -- Expect the row to run once and fail
-    testing.eq(ran, 1)
-    testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
+    eq(ran, 1)
+    ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
 end)
 
-testing.test(
-    "git recheck narrows a plain remote test row to the suites the change covers",
-    function()
-        -- Make a repo holding a module and its test file
-        local root = with_origin({
-            ["a/lua/m.lua"] = "return 1\n",
-            ["tests/lua/m_test.lua"] = 'require("m")\n',
-        })
+test("git recheck narrows a plain remote test row to the suites the change covers", function()
+    -- Make a repo holding a module and its test file
+    local root = with_origin({
+        ["a/lua/m.lua"] = "return 1\n",
+        ["tests/lua/m_test.lua"] = 'require("m")\n',
+    })
 
-        -- Check in an edit to the module, then amend it
-        git(root, "checkout", "-q", "-b", "work")
-        write(root, "a/lua/m.lua", "return 2\n")
-        git(root, "commit", "-q", "-a", "-m", "feat: m")
-        local checked = head(root)
-        write(root, "a/lua/m.lua", "return 3\n")
-        git(root, "commit", "-q", "-a", "--amend", "-m", "feat: m")
+    -- Check in an edit to the module, then amend it
+    git(root, "checkout", "-q", "-b", "work")
+    write(root, "a/lua/m.lua", "return 2\n")
+    git(root, "commit", "-q", "-a", "-m", "feat: m")
+    local checked = head(root)
+    write(root, "a/lua/m.lua", "return 3\n")
+    git(root, "commit", "-q", "-a", "--amend", "-m", "feat: m")
 
-        -- Recheck with check.run recording the rows it is asked to run
-        local ran = {}
-        local original = check.run
-        check.run = function(opts)
-            ran[#ran + 1] = { run = opts.run, argv = opts.argv }
-            return { result = check.Result.PASS, run_id = "-", run = opts.run, tail = "" }
-        end
-        local problem = land.recheck_problem({
-            root = root,
-            commit = checked,
-            card = "abc12345",
-            rows = { "dev --remote lint", "dev --remote test" },
-            note = function() end,
-        })
-        check.run = original
-
-        -- Expect the test row to narrow to the suite that covers the module
-        testing.eq(problem, nil)
-        testing.eq(ran[1].argv, { "dev", "--remote", "lint" })
-        testing.eq(ran[2].run, "dev --remote test")
-        testing.eq(ran[2].argv, { "dev", "--remote", "test", "--", "tests/lua/m_test.lua" })
+    -- Recheck with check.run recording the rows it is asked to run
+    local ran = {}
+    local original = check.run
+    check.run = function(opts)
+        ran[#ran + 1] = { run = opts.run, argv = opts.argv }
+        return { result = check.Result.PASS, run_id = "-", run = opts.run, tail = "" }
     end
-)
+    local problem = land.recheck_problem({
+        root = root,
+        commit = checked,
+        card = "abc12345",
+        rows = { "dev --remote lint", "dev --remote test" },
+        note = function() end,
+    })
+    check.run = original
 
-testing.test("git card_touched names both paths of a rename", function()
+    -- Expect the test row to narrow to the suite that covers the module
+    eq(problem, nil)
+    eq(ran[1].argv, { "dev", "--remote", "lint" })
+    eq(ran[2].run, "dev --remote test")
+    eq(ran[2].argv, { "dev", "--remote", "test", "--", "tests/lua/m_test.lua" })
+end)
+
+test("git card_touched names both paths of a rename", function()
     -- Make a repo holding a module file
     local body = string.rep("line of the module\n", 20)
     local root = repo({ ["a/lua/old.lua"] = body, ["keep.txt"] = "k\n" })
@@ -824,10 +810,10 @@ testing.test("git card_touched names both paths of a rename", function()
     git(root, "commit", "-q", "-m", "refactor: rename")
 
     -- Expect both the new and the old path
-    testing.eq(land.card_touched(root), { "a/lua/new.lua", "a/lua/old.lua" })
+    eq(land.card_touched(root), { "a/lua/new.lua", "a/lua/old.lua" })
 end)
 
-testing.test("a malformed recheck row prints its reason with one period", function()
+test("a malformed recheck row prints its reason with one period", function()
     local cases = {
         { row = " ", reason = "A checks row is blank." },
         { row = "a | b", reason = "A row runs as a plain command." },
@@ -840,8 +826,8 @@ testing.test("a malformed recheck row prints its reason with one period", functi
             rows = { case.row },
             note = function() end,
         })
-        testing.ok(problem and problem:find(case.reason, 1, true), tostring(problem))
-        testing.ok(not problem:find("..", 1, true), tostring(problem))
+        ok(problem and problem:find(case.reason, 1, true), tostring(problem))
+        ok(not problem:find("..", 1, true), tostring(problem))
     end
 end)
 
@@ -859,22 +845,22 @@ local function landing_env(fn)
     -- Remember the old values and set the new ones
     local before = {}
     for name, value in pairs(set) do
-        before[name] = dev_os.getenv(name) or ""
-        dev_os.setenv(name, value)
+        before[name] = os.getenv(name) or ""
+        os.setenv(name, value)
     end
 
     -- Run the body, keeping its outcome for after the restore
-    local ok, err = pcall(fn)
+    local passed, err = pcall(fn)
 
     -- Restore the old values, then rethrow a failure
     for name, value in pairs(before) do
-        dev_os.setenv(name, value)
+        os.setenv(name, value)
     end
-    assert(ok, err)
+    assert(passed, err)
 end
 
 local function remote_main(root)
-    local out = dev_os.capture({ "git", "-C", root, "ls-remote", "origin", "refs/heads/main" })
+    local out = os.capture({ "git", "-C", root, "ls-remote", "origin", "refs/heads/main" })
     return out:match("^(%x+)")
 end
 
@@ -898,16 +884,16 @@ local function work_behind_trunk()
     return root
 end
 
-testing.test("land.git.rebase moves a change onto fetched trunk and refuses the rest", function()
+test("land.git.rebase moves a change onto fetched trunk and refuses the rest", function()
     landing_env(function()
         -- Rebase the change onto trunk, then find nothing left to move
         local root = work_behind_trunk()
-        testing.eq(land.rebase(root), true)
-        testing.eq(land.rebase(root), false)
+        eq(land.rebase(root), true)
+        eq(land.rebase(root), false)
 
         -- Expect the change to sit directly on remote trunk
-        local parent = dev_os.capture({ "git", "-C", root, "rev-parse", "HEAD~1" })
-        testing.eq(parent:match("^%x+"), remote_main(root))
+        local parent = os.capture({ "git", "-C", root, "rev-parse", "HEAD~1" })
+        eq(parent:match("^%x+"), remote_main(root))
 
         -- Stack another commit on the work branch
         write(root, "x.txt", "x\n")
@@ -924,12 +910,12 @@ testing.test("land.git.rebase moves a change onto fetched trunk and refuses the 
 
         -- Expect the rebase to refuse a stack with an unlanded parent
         local moved, why = land.rebase(root)
-        testing.eq(moved, nil)
-        testing.ok(why:find("unlanded parent", 1, true), tostring(why))
+        eq(moved, nil)
+        ok(why:find("unlanded parent", 1, true), tostring(why))
     end)
 end)
 
-testing.test("land.git.rebase names a conflict and leaves the branch where it was", function()
+test("land.git.rebase names a conflict and leaves the branch where it was", function()
     landing_env(function()
         -- Commit an edit to a file on a work branch
         local root = with_origin({ ["f.txt"] = "one\n" })
@@ -947,17 +933,17 @@ testing.test("land.git.rebase names a conflict and leaves the branch where it wa
 
         -- Expect the rebase to name the conflict
         local moved, why = land.rebase(root)
-        testing.eq(moved, nil)
-        testing.ok(why:find("The rebase onto trunk failed", 1, true), tostring(why))
+        eq(moved, nil)
+        ok(why:find("The rebase onto trunk failed", 1, true), tostring(why))
 
         -- Expect the branch and worktree to be left untouched
-        testing.eq(head(root), before)
-        local status = dev_os.capture({ "git", "-C", root, "status", "--porcelain" })
-        testing.eq(status, "")
+        eq(head(root), before)
+        local status = os.capture({ "git", "-C", root, "status", "--porcelain" })
+        eq(status, "")
     end)
 end)
 
-testing.test("land.git.rebase names a failed fetch", function()
+test("land.git.rebase names a failed fetch", function()
     landing_env(function()
         -- Start from a work branch behind trunk
         local root = work_behind_trunk()
@@ -967,12 +953,12 @@ testing.test("land.git.rebase names a failed fetch", function()
 
         -- Expect the rebase to name the failed fetch
         local moved, why = land.rebase(root)
-        testing.eq(moved, nil)
-        testing.ok(why:find("The fetch from origin failed", 1, true), tostring(why))
+        eq(moved, nil)
+        ok(why:find("The fetch from origin failed", 1, true), tostring(why))
     end)
 end)
 
-testing.test("land.git.run pushes HEAD to trunk and refuses a rejected push", function()
+test("land.git.run pushes HEAD to trunk and refuses a rejected push", function()
     landing_env(function()
         -- Rebase a work branch onto trunk
         local root = work_behind_trunk()
@@ -981,9 +967,9 @@ testing.test("land.git.run pushes HEAD to trunk and refuses a rejected push", fu
 
         -- Land it and expect trunk to hold the commit
         local landed, out = land.run(root)
-        testing.eq(landed, true, out)
-        testing.eq(remote_main(root), commit)
-        testing.eq(land.trunk_commit(root, "-"), commit)
+        eq(landed, true, out)
+        eq(remote_main(root), commit)
+        eq(land.trunk_commit(root, "-"), commit)
 
         -- Commit on a branch that is behind trunk
         git(root, "checkout", "-q", "-b", "stale", "HEAD~1")
@@ -993,14 +979,14 @@ testing.test("land.git.run pushes HEAD to trunk and refuses a rejected push", fu
 
         -- Expect the push to be rejected and trunk to stay where it was
         landed, out = land.run(root)
-        testing.eq(landed, false)
-        testing.ok(out:find("rejected", 1, true), out)
-        testing.eq(remote_main(root), commit)
-        testing.eq(land.trunk_commit(root, "-"), nil)
+        eq(landed, false)
+        ok(out:find("rejected", 1, true), out)
+        eq(remote_main(root), commit)
+        eq(land.trunk_commit(root, "-"), nil)
     end)
 end)
 
-testing.test("land.git.run from a worktree on main leaves it on main", function()
+test("land.git.run from a worktree on main leaves it on main", function()
     landing_env(function()
         -- Move the main checkout off main, so a worktree can hold it
         local root = with_origin({ ["f.txt"] = BODY })
@@ -1016,72 +1002,72 @@ testing.test("land.git.run from a worktree on main leaves it on main", function(
 
         -- Land from the worktree and expect trunk to hold the commit
         local landed, out, lines = land.run(worktree)
-        testing.eq(landed, true, out)
-        testing.eq(remote_main(root), commit)
+        eq(landed, true, out)
+        eq(remote_main(root), commit)
 
         -- Expect no branch to be dropped, so the worktree stays on main
-        testing.eq(#lines, 0)
+        eq(#lines, 0)
 
         -- Expect the worktree to stay on main at the landed commit
-        local ref = dev_os.capture({ "git", "-C", worktree, "symbolic-ref", "--short", "HEAD" })
-        testing.eq((ref:gsub("\n$", "")), "main")
-        testing.eq(head(worktree), commit)
+        local ref = os.capture({ "git", "-C", worktree, "symbolic-ref", "--short", "HEAD" })
+        eq((ref:gsub("\n$", "")), "main")
+        eq(head(worktree), commit)
     end)
 end)
 
-testing.test("land.git.run names a bad forge kind in a sentence", function()
+test("land.git.run names a bad forge kind in a sentence", function()
     landing_env(function()
         -- Start from a work branch behind trunk and remember the forge setting
         local root = work_behind_trunk()
-        local before = dev_os.getenv("JJ_FORGE") or ""
+        local before = os.getenv("JJ_FORGE") or ""
 
         -- Land with a bogus forge, restoring the setting afterwards
-        dev_os.setenv("JJ_FORGE", "bogus")
+        os.setenv("JJ_FORGE", "bogus")
         local ran, landed, out = pcall(land.run, root)
-        dev_os.setenv("JJ_FORGE", before)
+        os.setenv("JJ_FORGE", before)
         assert(ran, landed)
 
         -- Expect one sentence that names what the forge must be
-        testing.eq(landed, false)
-        testing.ok(out:find("^Trunk cannot be pushed%. Forge must be gerrit"), out)
-        testing.ok(out:find("%.$"), out)
+        eq(landed, false)
+        ok(out:find("^Trunk cannot be pushed%. Forge must be gerrit"), out)
+        ok(out:find("%.$"), out)
     end)
 end)
 
-testing.test("trunk-config-forge-refusal reads as one sentence", function()
+test("trunk-config-forge-refusal reads as one sentence", function()
     landing_env(function()
         -- Start from a repo with an origin and remember the forge setting
         local root = with_origin({})
-        local before = dev_os.getenv("JJ_FORGE") or ""
+        local before = os.getenv("JJ_FORGE") or ""
 
         -- Read the trunk config with a bogus forge, restoring the setting afterwards
-        dev_os.setenv("JJ_FORGE", "bogus")
+        os.setenv("JJ_FORGE", "bogus")
         local ran, text, problem = pcall(land.trunk_config, root)
-        dev_os.setenv("JJ_FORGE", before)
+        os.setenv("JJ_FORGE", before)
         assert(ran, text)
 
         -- Expect a refusal that reads as one sentence
-        testing.eq(text, nil)
-        testing.ok(problem:find("^Trunk cannot be read%. %u"), problem)
-        testing.ok(problem:find("%.$"), problem)
+        eq(text, nil)
+        ok(problem:find("^Trunk cannot be read%. %u"), problem)
+        ok(problem:find("%.$"), problem)
     end)
 end)
 
-testing.test("trunk-config-ref-refusal names the remote without a trunk branch", function()
+test("trunk-config-ref-refusal names the remote without a trunk branch", function()
     landing_env(function()
         -- Start from a repo with no origin yet
         local root = repo({})
 
         -- Add an origin that holds no branches
         local bare = assert(fs.realpath(support.tempdir()))
-        local code = dev_os.run({ "git", "init", "-q", "--bare", bare }, { stdout = "null" })
+        local code = os.run({ "git", "init", "-q", "--bare", bare }, { stdout = "null" })
         assert(code == 0, "git init failed")
         git(root, "remote", "add", "origin", bare)
 
         -- Expect the refusal to name the remote and the missing branches
         local text, problem = land.trunk_config(root)
-        testing.eq(text, nil)
-        testing.ok(
+        eq(text, nil)
+        ok(
             problem:find(
                 "^Trunk cannot be read%. The remote origin has no master or main branch%.$"
             ),
@@ -1090,7 +1076,7 @@ testing.test("trunk-config-ref-refusal names the remote without a trunk branch",
     end)
 end)
 
-testing.test("review_waiver reads the exempt row from trunk and never from the change", function()
+test("review_waiver reads the exempt row from trunk and never from the change", function()
     landing_env(function()
         -- Name the card's rows and the config that sets the key
         local rows = { "dev --remote lint", "dev bump check x" }
@@ -1098,26 +1084,26 @@ testing.test("review_waiver reads the exempt row from trunk and never from the c
 
         -- Read the prefix that trunk holds
         local held = with_origin({ [".dev/config.toml"] = waiver_config })
-        testing.eq(land.review_waiver(held, rows), { prefix = "dev bump check", rows = rows })
+        eq(land.review_waiver(held, rows), { prefix = "dev bump check", rows = rows })
 
         -- Ignore a key that only the working copy sets
         local own = with_origin({})
         write(own, ".dev/config.toml", waiver_config)
-        testing.eq(land.review_waiver(own, rows), nil)
+        eq(land.review_waiver(own, rows), nil)
 
         -- Ignore an empty value and a value that is not a string
         for _, value in ipairs({ '""', "3" }) do
             local text = "[board.land]\nreview_exempt_check = " .. value .. "\n"
             local odd = with_origin({ [".dev/config.toml"] = text })
-            testing.eq(land.review_waiver(odd, rows), nil)
+            eq(land.review_waiver(odd, rows), nil)
         end
 
         -- Ignore the key when trunk cannot be read
-        testing.eq(land.review_waiver(repo({}), rows), nil)
+        eq(land.review_waiver(repo({}), rows), nil)
     end)
 end)
 
-testing.test("land.git.settled_commit names a checked commit only once trunk holds it", function()
+test("land.git.settled_commit names a checked commit only once trunk holds it", function()
     landing_env(function()
         -- Rebase a work branch onto trunk and record its commit
         local root = work_behind_trunk()
@@ -1125,23 +1111,23 @@ testing.test("land.git.settled_commit names a checked commit only once trunk hol
         local record = { commit = head(root), change = "-" }
 
         -- Expect trunk not to hold the commit yet
-        testing.eq(land.settled_commit(root, record), nil)
+        eq(land.settled_commit(root, record), nil)
 
         -- Land the commit and expect trunk to hold it
         local landed, out = land.run(root)
-        testing.eq(landed, true, out)
-        testing.eq(land.settled_commit(root, record), record.commit)
+        eq(landed, true, out)
+        eq(land.settled_commit(root, record), record.commit)
     end)
 end)
 
-if dev_os.which("jj") then
-    testing.test("a git worktree of a colocated repo reads revisions as git", function()
+if os.which("jj") then
+    test("a git worktree of a colocated repo reads revisions as git", function()
         landing_env(function()
             -- Make a colocated jj and git repo with a pushed trunk
             local root = with_origin({ ["f.txt"] = BODY })
             local init = { stdout = "null", stderr = "null" }
-            local code = dev_os.run({ "jj", "git", "init", "--colocate", root }, init)
-            testing.eq(code, 0)
+            local code = os.run({ "jj", "git", "init", "--colocate", root }, init)
+            eq(code, 0)
             local pushed = remote_main(root)
 
             -- Add a git worktree that holds one commit past trunk
@@ -1152,13 +1138,13 @@ if dev_os.which("jj") then
             git(worktree, "commit", "-q", "-m", "feat: work")
 
             -- Expect the worktree root to read as git, not as the jj project
-            testing.eq(vcs.backend(root), vcs.JJ)
-            testing.eq(vcs.backend(worktree), vcs.GIT)
+            eq(vcs.backend(root), vcs.JJ)
+            eq(vcs.backend(worktree), vcs.GIT)
 
             -- Expect the pushed SHA to resolve and the ancestor check to answer from the worktree
-            testing.eq(land.fetched_commit(worktree, pushed), pushed)
-            testing.eq(land.holds(worktree, pushed, "HEAD"), true)
-            testing.eq(land.holds(worktree, head(worktree), pushed), false)
+            eq(land.fetched_commit(worktree, pushed), pushed)
+            eq(land.holds(worktree, pushed, "HEAD"), true)
+            eq(land.holds(worktree, head(worktree), pushed), false)
         end)
     end)
 end

@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq = testing.test, testing.eq
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
@@ -53,7 +54,7 @@ local function refs(remote, prefix)
     return dev_os.capture({ "git", "-C", remote, "for-each-ref", "--format=%(refname)", prefix })
 end
 
-testing.test("branch.ls.marks.a.rebased.branch.as.landed", function()
+test("branch.ls.marks.a.rebased.branch.as.landed", function()
     -- Make a feature branch and a wip branch
     local origin = bare()
     local root = repo({ origin = origin })
@@ -70,12 +71,12 @@ testing.test("branch.ls.marks.a.rebased.branch.as.landed", function()
 
     -- List the branches
     local out, code = branch(root, "ls")
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Mark the feature landed and the wip unlanded
-    testing.eq(out:find("feature%s+landed") ~= nil, true, out)
-    testing.eq(out:find("wip%s+unlanded") ~= nil, true, out)
-    testing.eq(out:find("master%s+landed") ~= nil, true, out)
+    eq(out:find("feature%s+landed") ~= nil, true, out)
+    eq(out:find("wip%s+unlanded") ~= nil, true, out)
+    eq(out:find("master%s+landed") ~= nil, true, out)
 
     -- Remove the repos
     cleanup(root, origin)
@@ -127,31 +128,31 @@ if has_jj then
         )
     end
 
-    testing.test("branch.ls.lists.an.unlanded.anonymous.jj.head", function()
+    test("branch.ls.lists.an.unlanded.anonymous.jj.head", function()
         -- List the branches of a jj repo with a wip head
         local origin = bare()
         local root = jj_repo(origin)
         local out, code = branch(root, "ls")
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Show the head as anonymous and unlanded
-        testing.eq(out:find("anonymous\n", 1, true) ~= nil, true, out)
-        testing.eq(out:find(wip_head(root) .. "%s+unlanded%s+wip work") ~= nil, true, out)
+        eq(out:find("anonymous\n", 1, true) ~= nil, true, out)
+        eq(out:find(wip_head(root) .. "%s+unlanded%s+wip work") ~= nil, true, out)
 
         -- Remove the repos
         cleanup(root, origin)
     end)
 
-    testing.test("branch.archive.names.a.change.id.in.jj", function()
+    test("branch.archive.names.a.change.id.in.jj", function()
         -- Archive the wip change by its change id
         local origin = bare()
         local root = jj_repo(origin)
         local change = wip_head(root)
         local out, code = branch(root, "archive", change)
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Name the archive ref after the change id
-        testing.eq(refs(origin, "refs/archive"), "refs/archive/" .. today .. "/" .. change .. "\n")
+        eq(refs(origin, "refs/archive"), "refs/archive/" .. today .. "/" .. change .. "\n")
 
         -- Keep the change mutable
         jj(root, "describe", "-r", change, "-m", "still mutable")
@@ -160,7 +161,7 @@ if has_jj then
         cleanup(root, origin)
     end)
 
-    testing.test("branch.prune.deletes.a.pushed.jj.bookmark", function()
+    test("branch.prune.deletes.a.pushed.jj.bookmark", function()
         -- Push a bookmark that sits on the trunk
         local origin = bare()
         local root = jj_repo(origin)
@@ -169,18 +170,18 @@ if has_jj then
 
         -- Prune the bookmark
         local out, code = branch(root, "prune", "topic")
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Delete it on the remote and locally
-        testing.eq(refs(origin, "refs/heads"), "")
-        testing.eq(jj(root, "bookmark", "list"):find("topic", 1, true), nil)
+        eq(refs(origin, "refs/heads"), "")
+        eq(jj(root, "bookmark", "list"):find("topic", 1, true), nil)
 
         -- Remove the repos
         cleanup(root, origin)
     end)
 end
 
-testing.test("branch.archive.pushes.to.every.remote.and.confirms", function()
+test("branch.archive.pushes.to.every.remote.and.confirms", function()
     -- Make a topic branch in a repo with two remotes
     local origin, backup = bare(), bare()
     local root = repo({ origin = origin, backup = backup })
@@ -189,28 +190,24 @@ testing.test("branch.archive.pushes.to.every.remote.and.confirms", function()
 
     -- Archive the branch to both remotes
     local out, code = branch(root, "archive", "topic")
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     local want = "refs/archive/" .. today .. "/topic\n"
-    testing.eq(refs(origin, "refs/archive"), want)
-    testing.eq(refs(backup, "refs/archive"), want)
+    eq(refs(origin, "refs/archive"), want)
+    eq(refs(backup, "refs/archive"), want)
 
     -- Break one remote and archive again
     support.git(root, "remote", "set-url", "backup", backup .. "/missing")
     local again, again_code = branch(root, "archive", "topic")
 
     -- Fail and name the remote that lacks the ref
-    testing.eq(again_code, 1, again)
-    testing.eq(
-        again:find("The remote backup lacks " .. want:sub(1, -2), 1, true) ~= nil,
-        true,
-        again
-    )
+    eq(again_code, 1, again)
+    eq(again:find("The remote backup lacks " .. want:sub(1, -2), 1, true) ~= nil, true, again)
 
     -- Remove the repos
     cleanup(root, origin, backup)
 end)
 
-testing.test("branch.archive.to.pushes.only.the.named.remote", function()
+test("branch.archive.to.pushes.only.the.named.remote", function()
     -- Make a topic branch in a repo with two remotes
     local origin, backup = bare(), bare()
     local root = repo({ origin = origin, backup = backup })
@@ -219,17 +216,17 @@ testing.test("branch.archive.to.pushes.only.the.named.remote", function()
 
     -- Archive the branch to one remote
     local out, code = branch(root, "archive", "topic", "--to", "backup")
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Leave the other remote without the ref
-    testing.eq(refs(backup, "refs/archive"), "refs/archive/" .. today .. "/topic\n")
-    testing.eq(refs(origin, "refs/archive"), "")
+    eq(refs(backup, "refs/archive"), "refs/archive/" .. today .. "/topic\n")
+    eq(refs(origin, "refs/archive"), "")
 
     -- Remove the repos
     cleanup(root, origin, backup)
 end)
 
-testing.test("branch.archive.to.refuses.an.unknown.remote", function()
+test("branch.archive.to.refuses.an.unknown.remote", function()
     -- Make a topic branch in a repo with one remote
     local origin = bare()
     local root = repo({ origin = origin })
@@ -240,15 +237,15 @@ testing.test("branch.archive.to.refuses.an.unknown.remote", function()
     local out, code = branch(root, "archive", "topic", "--to", "nowhere")
 
     -- Refuse and name the remote
-    testing.eq(code, 1, out)
-    testing.eq(out:find("There is no remote nowhere to archive to.", 1, true) ~= nil, true, out)
-    testing.eq(refs(origin, "refs/archive"), "")
+    eq(code, 1, out)
+    eq(out:find("There is no remote nowhere to archive to.", 1, true) ~= nil, true, out)
+    eq(refs(origin, "refs/archive"), "")
 
     -- Remove the repos
     cleanup(root, origin)
 end)
 
-testing.test("branch.prune.refuses.an.unlanded.unarchived.branch", function()
+test("branch.prune.refuses.an.unlanded.unarchived.branch", function()
     -- Push a wip branch that never landed
     local origin = bare()
     local root = repo({ origin = origin })
@@ -259,23 +256,23 @@ testing.test("branch.prune.refuses.an.unlanded.unarchived.branch", function()
 
     -- Refuse to prune it and keep it everywhere
     local out, code = branch(root, "prune", "wip")
-    testing.eq(code, 1, out)
-    testing.eq(out:find("neither landed by content nor archived", 1, true) ~= nil, true, out)
-    testing.eq(refs(origin, "refs/heads"), "refs/heads/master\nrefs/heads/wip\n")
-    testing.eq(refs(root, "refs/heads"), "refs/heads/master\nrefs/heads/wip\n")
+    eq(code, 1, out)
+    eq(out:find("neither landed by content nor archived", 1, true) ~= nil, true, out)
+    eq(refs(origin, "refs/heads"), "refs/heads/master\nrefs/heads/wip\n")
+    eq(refs(root, "refs/heads"), "refs/heads/master\nrefs/heads/wip\n")
 
     -- Archive it, then prune it
     local archived, archived_code = branch(root, "archive", "wip")
-    testing.eq(archived_code, 0, archived)
+    eq(archived_code, 0, archived)
     local pruned, pruned_code = branch(root, "prune", "wip")
-    testing.eq(pruned_code, 0, pruned)
-    testing.eq(refs(origin, "refs/heads"), "refs/heads/master\n")
+    eq(pruned_code, 0, pruned)
+    eq(refs(origin, "refs/heads"), "refs/heads/master\n")
 
     -- Remove the repos
     cleanup(root, origin)
 end)
 
-testing.test("branch.prune.deletes.a.landed.branch", function()
+test("branch.prune.deletes.a.landed.branch", function()
     -- Push a feature branch and land it on the trunk by cherry-pick
     local origin = bare()
     local root = repo({ origin = origin })
@@ -289,19 +286,19 @@ testing.test("branch.prune.deletes.a.landed.branch", function()
 
     -- Prune the landed branch everywhere
     local out, code = branch(root, "prune", "feature")
-    testing.eq(code, 0, out)
-    testing.eq(refs(origin, "refs/heads"), "refs/heads/master\n")
-    testing.eq(refs(root, "refs/heads"), "refs/heads/master\n")
+    eq(code, 0, out)
+    eq(refs(origin, "refs/heads"), "refs/heads/master\n")
+    eq(refs(root, "refs/heads"), "refs/heads/master\n")
 
     -- Refuse to prune the trunk
     local trunk, trunk_code = branch(root, "prune", "master")
-    testing.eq(trunk_code, 1, trunk)
+    eq(trunk_code, 1, trunk)
 
     -- Remove the repos
     cleanup(root, origin)
 end)
 
-testing.test("branch prune shows only the command text when the local delete fails", function()
+test("branch prune shows only the command text when the local delete fails", function()
     local origin = bare()
     local root = repo({ origin = origin })
     support.git(root, "checkout", "-q", "-b", "feature")
@@ -313,15 +310,15 @@ testing.test("branch prune shows only the command text when the local delete fai
     support.git(root, "push", "-q", "origin", "master")
     support.git(root, "checkout", "-q", "feature")
     local out, code = branch(root, "prune", "feature")
-    testing.eq(code, 1, out)
+    eq(code, 1, out)
     local failure = out:match("The delete of local feature failed%.\n(.*)$")
-    testing.eq(failure ~= nil, true, out)
-    testing.eq(failure:find("^    [^\n]*feature") ~= nil, true, out)
-    testing.eq(failure:find("There is no such branch", 1, true), nil, out)
+    eq(failure ~= nil, true, out)
+    eq(failure:find("^    [^\n]*feature") ~= nil, true, out)
+    eq(failure:find("There is no such branch", 1, true), nil, out)
     cleanup(root, origin)
 end)
 
-testing.test("branch.prune.refuses.a.remote.branch.that.moved.since.the.last.fetch", function()
+test("branch.prune.refuses.a.remote.branch.that.moved.since.the.last.fetch", function()
     -- Push a feature branch and land it on the trunk by cherry-pick
     local origin = bare()
     local root = repo({ origin = origin })
@@ -341,15 +338,15 @@ testing.test("branch.prune.refuses.a.remote.branch.that.moved.since.the.last.fet
 
     -- Refuse to prune the moved branch and keep it
     local out, code = branch(root, "prune", "feature")
-    testing.eq(code, 1, out)
-    testing.eq(out:find("moved since the last fetch", 1, true) ~= nil, true, out)
-    testing.eq(refs(origin, "refs/heads"), "refs/heads/feature\nrefs/heads/master\n")
+    eq(code, 1, out)
+    eq(out:find("moved since the last fetch", 1, true) ~= nil, true, out)
+    eq(refs(origin, "refs/heads"), "refs/heads/feature\nrefs/heads/master\n")
 
     -- Remove the repos
     cleanup(root, origin, other)
 end)
 
-testing.test("branch.ls.marks.a.branch.with.a.merge.commit.as.unlanded", function()
+test("branch.ls.marks.a.branch.with.a.merge.commit.as.unlanded", function()
     -- Make a side branch and a branch that merges it
     local origin = bare()
     local root = repo({ origin = origin })
@@ -366,11 +363,11 @@ testing.test("branch.ls.marks.a.branch.with.a.merge.commit.as.unlanded", functio
 
     -- List the branches
     local out, code = branch(root, "ls")
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Mark the side branch landed and the merge unlanded
-    testing.eq(out:find("side%s+landed") ~= nil, true, out)
-    testing.eq(out:find("merged%s+unlanded") ~= nil, true, out)
+    eq(out:find("side%s+landed") ~= nil, true, out)
+    eq(out:find("merged%s+unlanded") ~= nil, true, out)
 
     -- Remove the repos
     cleanup(root, origin)

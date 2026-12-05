@@ -1,12 +1,12 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local config = require("@dev/config")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local toml = require("@dev/toml")
 local vcs = require("@dev/vcs")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 ---The settings and checks `dev board init` and the first board of a project share.
 local M = { NAME_CHARS = 100, NAME_PATTERN = '^[^%c"\\]+$' }
@@ -39,17 +39,17 @@ function M.board_name(ctx, flags)
     local backend = config.get(ctx.root, "board.backend")
     local name = config.get(ctx.root, "board.name")
     if backend == nil and M.has_section(ctx.root) then
-        dev_command.die('The `[board]` section needs `backend = "pomb"` in `.dev/config.toml`.')
+        command.die('The `[board]` section needs `backend = "pomb"` in `.dev/config.toml`.')
     end
-    if backend ~= nil and backend ~= board.Backend.POMB then
-        dev_command.die(
+    if backend ~= nil and backend ~= core.Backend.POMB then
+        command.die(
             'The `backend` setting of `[board]` must be "pomb" or "local" in `.dev/config.toml`.'
         )
     end
     local asked = flags["--name"]
     if backend == nil then
         if not asked then
-            dev_command.die(
+            command.die(
                 "This project has no `[board]` section. Pass `--name N` to make a board and write it."
             )
         end
@@ -57,14 +57,14 @@ function M.board_name(ctx, flags)
     else
         name = name or fs.basename(ctx.root)
         if asked and asked ~= name then
-            dev_command.usage_error(
+            command.usage_error(
                 ctx,
                 "--name " .. asked .. " is not the [board] name " .. tostring(name)
             )
         end
     end
     if not M.valid_name(name) then
-        dev_command.die("The board's name must be 1 to 100 characters with no quote or backslash.")
+        command.die("The board's name must be 1 to 100 characters with no quote or backslash.")
     end
     return name, backend == nil
 end
@@ -96,7 +96,7 @@ end
 ---Name this machine.
 ---@return string host the short hostname
 function M.host()
-    return (dev_os.capture({ "hostname", "-s" }, { stderr = "null" }):gsub("%s+$", ""))
+    return (os.capture({ "hostname", "-s" }, { stderr = "null" }):gsub("%s+$", ""))
 end
 
 ---Read the stages whose columns the limit group holds, or die when the list is not valid.
@@ -108,25 +108,25 @@ function M.config_limit_stages(ctx)
         return nil
     end
     if type(stages) ~= "table" then
-        dev_command.die(
+        command.die(
             "The `stages` setting of `[board.limits]` must be a list of stage words in `.dev/config.toml`."
         )
     end
     local known = {}
-    for _, stage in ipairs(board.STAGES) do
+    for _, stage in ipairs(core.STAGES) do
         known[stage] = true
     end
     local seen = {}
     for _, stage in ipairs(stages) do
         if type(stage) ~= "string" or not known[stage] then
-            dev_command.die(
+            command.die(
                 `The stage \`{stage}\` in the \`stages\` setting of \`[board.limits]\` is not a stage word in \`.dev/config.toml\`.`
             )
         end
         seen[stage] = true
     end
     if not seen.progress then
-        dev_command.die(
+        command.die(
             "The `stages` setting of `[board.limits]` must list the stage `progress` in `.dev/config.toml`."
         )
     end
@@ -146,7 +146,7 @@ function M.config_lanes(ctx)
         ok = ok and type(lane) == "string" and lane ~= ""
     end
     if not ok then
-        dev_command.die(
+        command.die(
             "The `lanes` setting of `[board]` must be a list of lane names in `.dev/config.toml`."
         )
     end
@@ -165,7 +165,7 @@ local function private_project(root)
     if not origin:find("github.com", 1, true) then
         return false
     end
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         { "gh", "repo", "view", "--json", "isPrivate", "-q", ".isPrivate" },
         { cwd = root, stderr = "null" }
     )
@@ -180,7 +180,7 @@ function M.ensure_board(ctx, init_board)
         return
     end
     if not private_project(ctx.root) then
-        dev_command.die(
+        command.die(
             "This project has no board and is public or not known to be private, so dev makes none. Once it is known to be private, `dev board init --name N` makes one."
         )
     end
@@ -193,7 +193,7 @@ function M.ensure_board(ctx, init_board)
     making.argv = { "--name", name }
     local code = init_board(making)
     if code ~= 0 then
-        dev_os.exit(code)
+        os.exit(code)
     end
 end
 

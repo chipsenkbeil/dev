@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local fs = require("@dev/fs")
 local support = require("./support")
 
@@ -43,7 +44,7 @@ local function local_board()
 
     -- Start the board with no turn card
     local out, code = dev(root, home, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     local tracked = root .. "/.dev/board.json"
     support.drop_turn_card(fs.exists(tracked) and tracked or support.board_file(home, "mine"))
 
@@ -55,7 +56,7 @@ local function added(out)
     return assert(out:match("added (%x+)"), out)
 end
 
-testing.test("stale lists an epic whose children are all done", function()
+test("stale lists an epic whose children are all done", function()
     -- Add a child and an epic
     local root, home = local_board()
     local child = added((dev(root, home, {
@@ -89,7 +90,7 @@ testing.test("stale lists an epic whose children are all done", function()
     dev(root, home, { "board", "epic", epic })
     dev(root, home, { "board", "link", child, "parent", epic })
     local out = dev(root, home, { "board", "stale" })
-    testing.ok(not out:find("ready to close", 1, true), out)
+    ok(not out:find("ready to close", 1, true), out)
 
     -- Finish the child
     dev(root, home, { "board", "outcome", child, "--tick", "1", "--as", "r/reviewer" })
@@ -97,6 +98,6 @@ testing.test("stale lists an epic whose children are all done", function()
 
     -- List the epic as ready to close
     out = dev(root, home, { "board", "stale" })
-    testing.ok(out:find("epic with every child Done, ready to close:\n", 1, true), out)
-    testing.ok(out:find(epic, 1, true), out)
+    ok(out:find("epic with every child Done, ready to close:\n", 1, true), out)
+    ok(out:find(epic, 1, true), out)
 end)

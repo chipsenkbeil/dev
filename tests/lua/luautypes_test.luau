@@ -1,7 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local runtime = require("@dev/runtime")
@@ -16,7 +17,7 @@ local MODULES = {
     runtime = runtime,
     globals = require("@dev/globals"),
     log = require("@dev/log"),
-    os = dev_os,
+    os = os,
     fs = fs,
     lock = require("@dev/lock"),
     hash = require("@dev/hash"),
@@ -55,29 +56,26 @@ local function native_modules(): { string }
     return found
 end
 
-testing.test("the declarations hold each embedded Luau module but the commands", function()
+test("the declarations hold each embedded Luau module but the commands", function()
     local files = luautypes.files()
-    testing.ok(files["command.luau"], "no command.luau")
-    testing.ok(files["ui/picker.luau"], "no ui/picker.luau")
-    testing.eq(files["commands/fmt.luau"], nil)
+    ok(files["command.luau"], "no command.luau")
+    ok(files["ui/picker.luau"], "no ui/picker.luau")
+    eq(files["commands/fmt.luau"], nil)
 end)
 
-testing.test("a module beside a folder of its name is written as that folder's init", function()
+test("a module beside a folder of its name is written as that folder's init", function()
     local files = luautypes.files()
-    testing.ok(files["ui/init.luau"], "no ui/init.luau")
-    testing.eq(files["ui.luau"], nil)
-    testing.ok(files["board/init.luau"], "no board/init.luau")
+    ok(files["ui/init.luau"], "no ui/init.luau")
+    eq(files["ui.luau"], nil)
+    ok(files["board/init.luau"], "no board/init.luau")
 end)
 
-testing.test("an embedded function takes the types its doc lines state", function()
+test("an embedded function takes the types its doc lines state", function()
     local files = luautypes.files()
     local text = assert(files["text.luau"])
-    testing.ok(text:find("function M.trim(s: string): string", 1, true), "trim is not typed")
-    testing.ok(
-        text:find("function M.sentence(s: string): string", 1, true),
-        "sentence is not typed"
-    )
-    testing.ok(
+    ok(text:find("function M.trim(s: string): string", 1, true), "trim is not typed")
+    ok(text:find("function M.sentence(s: string): string", 1, true), "sentence is not typed")
+    ok(
         assert(files["board/core.luau"]):find(
             "function M.curl_exit(kind: string?): number",
             1,
@@ -87,9 +85,9 @@ testing.test("an embedded function takes the types its doc lines state", functio
     )
 end)
 
-testing.test("a parameter whose doc type does not translate is any", function()
+test("a parameter whose doc type does not translate is any", function()
     local text = assert(luautypes.files()["board/land.luau"])
-    testing.ok(
+    ok(
         text:find(
             "function M.missing_reviews(comments: any, state: any, root: string?, waiver: any)",
             1,
@@ -99,7 +97,7 @@ testing.test("a parameter whose doc type does not translate is any", function()
     )
 end)
 
-testing.test("typed_source writes each shape of doc type as Luau", function()
+test("typed_source writes each shape of doc type as Luau", function()
     local source = table.concat({
         "type Row = { n: number }",
         "---@param a integer? the count",
@@ -159,10 +157,10 @@ testing.test("typed_source writes each shape of doc type as Luau", function()
         "end",
         "",
     }, "\n")
-    testing.eq(luautypes.typed_source(source), want)
+    eq(luautypes.typed_source(source), want)
 end)
 
-testing.test("a typed function keeps its source and body", function()
+test("a typed function keeps its source and body", function()
     local files = luautypes.files()
     for path, asset in
         {
@@ -171,15 +169,15 @@ testing.test("a typed function keeps its source and body", function()
             ["ui/picker.luau"] = "luau/dev/ui/picker.luau",
         }
     do
-        testing.eq(files[path], luautypes.typed_source(assert(runtime.asset(asset))))
+        eq(files[path], luautypes.typed_source(assert(runtime.asset(asset))))
     end
-    testing.ok(
+    ok(
         assert(files["text.luau"]):find('return (s:gsub("%s+$", ""))', 1, true),
         "trim lost its body"
     )
 end)
 
-testing.test("no embedded function leaves a parameter without a type", function()
+test("no embedded function leaves a parameter without a type", function()
     -- Read the parameters of each one-line function signature
     local bare: { string } = {}
     local seen = 0
@@ -199,34 +197,34 @@ testing.test("no embedded function leaves a parameter without a type", function(
     end
 
     -- Expect the scan to have read the modules and found no bare parameter
-    testing.ok(seen > MIN_SIGNATURES, `only {seen} functions were read`)
-    testing.eq(bare, {})
+    ok(seen > MIN_SIGNATURES, `only {seen} functions were read`)
+    eq(bare, {})
 end)
 
-testing.test("the declarations refuse a folder that holds files dev did not write", function()
+test("the declarations refuse a folder that holds files dev did not write", function()
     -- Write into a folder that holds a file of its own
     local root = support.tempdir()
     assert(fs.write(`{root}/mine.luau`, "return {}\n"))
     local changed, reason = luautypes.write(root)
 
     -- Expect the refusal and the file left alone
-    testing.eq(changed, nil)
-    testing.ok(reason and reason:find("did not write", 1, true), tostring(reason))
-    testing.eq(fs.read(`{root}/mine.luau`), "return {}\n")
+    eq(changed, nil)
+    ok(reason and reason:find("did not write", 1, true), tostring(reason))
+    eq(fs.read(`{root}/mine.luau`), "return {}\n")
 
     -- Remove the directory
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("the declarations hold a file for each native module", function()
+test("the declarations hold a file for each native module", function()
     local files = luautypes.files()
     for _, name in NATIVE do
-        testing.ok(files[`{name}.luau`], `no declaration file for {name}`)
+        ok(files[`{name}.luau`], `no declaration file for {name}`)
     end
-    testing.eq(native_modules(), NATIVE)
+    eq(native_modules(), NATIVE)
 end)
 
-testing.test("the declarations hold one LuaLS file for each dev module", function()
+test("the declarations hold one LuaLS file for each dev module", function()
     -- Expect a file for an embedded module, a nested one, a folder's module and the handle types
     local files = luautypes.files()
     local paths = {
@@ -246,8 +244,8 @@ testing.test("the declarations hold one LuaLS file for each dev module", functio
     -- Expect each file to open with ---@meta
     for _, path in paths do
         local text = files[path]
-        testing.ok(text, `no {path}`)
-        testing.ok(text:find("^---@meta\n"), `{path} does not start with ---@meta`)
+        ok(text, `no {path}`)
+        ok(text:find("^---@meta\n"), `{path} does not start with ---@meta`)
     end
 
     -- Expect a file for every embedded module the declarations hold
@@ -256,18 +254,15 @@ testing.test("the declarations hold one LuaLS file for each dev module", functio
         if stem and not NATIVE_SET[stem] then
             -- A module beside a folder of its name is that folder's init in the declarations
             local folder = stem:gsub("/init$", "")
-            testing.ok(
-                files[`luals/{stem}.lua`] or files[`luals/{folder}.lua`],
-                `no LuaLS file for {path}`
-            )
+            ok(files[`luals/{stem}.lua`] or files[`luals/{folder}.lua`], `no LuaLS file for {path}`)
         end
     end
 
     -- Expect none for the commands folder
-    testing.eq(files["luals/commands/fmt.lua"], nil)
+    eq(files["luals/commands/fmt.lua"], nil)
 end)
 
-testing.test("a native module's LuaLS file holds one field per registered member", function()
+test("a native module's LuaLS file holds one field per registered member", function()
     -- Count the registered members of each native module
     local expected: { [string]: number } = {}
     for _, entry in runtime.signatures() do
@@ -279,18 +274,18 @@ testing.test("a native module's LuaLS file holds one field per registered member
     for _, name in NATIVE do
         local text = assert(meta[`{name}.lua`], `no LuaLS file for {name}`)
         local _, fields = text:gsub("\n%-%-%-@field ", "")
-        testing.eq(fields, expected[name])
-        testing.ok(text:find(`---@class dev.{name}\n`, 1, true), `no class for {name}`)
+        eq(fields, expected[name])
+        ok(text:find(`---@class dev.{name}\n`, 1, true), `no class for {name}`)
     end
 
     -- Expect one known member by name and type
-    testing.ok(
+    ok(
         meta["runtime.lua"]:find("---@field version string\n", 1, true),
         "runtime.version is not a string field"
     )
 end)
 
-testing.test("the dev.command spec type is a LuaLS class with its Luau field types", function()
+test("the dev.command spec type is a LuaLS class with its Luau field types", function()
     local text = assert(luautypes.files()["luals/command.lua"])
     for _, line in
         {
@@ -301,44 +296,44 @@ testing.test("the dev.command spec type is a LuaLS class with its Luau field typ
             "---@class dev.command.Fetch\n---@field job string\n---@field file string\n",
         }
     do
-        testing.ok(text:find(line, 1, true), `no line {line}`)
+        ok(text:find(line, 1, true), `no line {line}`)
     end
 end)
 
-testing.test("every function of a native module carries a signature", function()
+test("every function of a native module carries a signature", function()
     local signed: { [string]: { [string]: boolean } } = {}
     for _, entry in runtime.signatures() do
         signed[entry.module] = signed[entry.module] or {}
         signed[entry.module][entry.name] = true
-        testing.ok(entry.signature ~= "", `{entry.module}.{entry.name} has an empty signature`)
+        ok(entry.signature ~= "", `{entry.module}.{entry.name} has an empty signature`)
     end
     for _, name in NATIVE do
         for key in pairs(MODULES[name]) do
-            testing.ok((signed[name] or {})[key], `dev.{name}.{key} carries no signature`)
+            ok((signed[name] or {})[key], `dev.{name}.{key} carries no signature`)
         end
     end
 end)
 
-testing.test("the declarations write a missing folder, then change nothing", function()
+test("the declarations write a missing folder, then change nothing", function()
     -- Write into a folder that does not exist yet
     local root = support.tempdir()
     local dest = `{root}/.dev/types`
     local changed = luautypes.write(dest)
-    testing.ok(changed and changed > 0, "the first write wrote nothing")
+    ok(changed and changed > 0, "the first write wrote nothing")
 
     -- Hold the folder out of version control and the style lints
-    testing.eq(fs.read(`{dest}/.gitignore`), "*\n")
-    testing.ok(json.decode(assert(fs.read(`{dest}/.luaurc`))).lint, "no lint setting")
+    eq(fs.read(`{dest}/.gitignore`), "*\n")
+    ok(json.decode(assert(fs.read(`{dest}/.luaurc`))).lint, "no lint setting")
 
     -- Write again and find nothing to change
-    testing.eq(luautypes.write(dest), 0)
+    eq(luautypes.write(dest), 0)
 
     -- Change a file, add one dev does not write, and write again
     assert(fs.write(`{dest}/os.luau`, "return {}\n"))
     assert(fs.write(`{dest}/stale.luau`, "return {}\n"))
-    testing.eq(luautypes.write(dest), 2)
-    testing.eq(fs.exists(`{dest}/stale.luau`), false)
-    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    eq(luautypes.write(dest), 2)
+    eq(fs.exists(`{dest}/stale.luau`), false)
+    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
 
     -- Remove the directory
     fs.remove(root, { recursive = true })
@@ -361,7 +356,7 @@ end
 
 ---Run a test with `XDG_DATA_HOME` in a temporary folder, so no shared copy lands in the real one.
 local function refresh_test(name: string, body: (data: string) -> ())
-    testing.test(name, function()
+    test(name, function()
         local data = support.tempdir()
         support.with_env("XDG_DATA_HOME", data, function()
             body(data)
@@ -373,8 +368,8 @@ end
 refresh_test("refresh writes a missing folder for a project that sets the dev alias", function()
     local root = support.tempdir()
     assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }\n'))
-    testing.eq(luautypes.refresh(root), nil)
-    testing.eq(fs.read(`{root}/.dev/types/os.luau`), luautypes.files()["os.luau"])
+    eq(luautypes.refresh(root), nil)
+    eq(fs.read(`{root}/.dev/types/os.luau`), luautypes.files()["os.luau"])
     fs.remove(root, { recursive = true })
 end)
 
@@ -387,32 +382,32 @@ refresh_test(
         assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }\n'))
 
         -- Write the folder for a project that sets the alias
-        testing.eq(luautypes.refresh(root), nil)
+        eq(luautypes.refresh(root), nil)
 
         -- A file replaced under a current stamp is left as it is
         replace(`{dest}/os.luau`, "return {}\n")
-        testing.eq(luautypes.refresh(root), nil)
-        testing.eq(fs.read(`{dest}/os.luau`), "return {}\n")
+        eq(luautypes.refresh(root), nil)
+        eq(fs.read(`{dest}/os.luau`), "return {}\n")
 
         -- An older stamp brings the whole folder back
         replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
-        testing.eq(luautypes.refresh(root), nil)
-        testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
-        testing.eq(fs.read(`{dest}/{luautypes.STAMP}`), `{runtime.version}\n`)
+        eq(luautypes.refresh(root), nil)
+        eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+        eq(fs.read(`{dest}/{luautypes.STAMP}`), `{runtime.version}\n`)
 
         -- A folder with no stamp is written again
         replace(`{dest}/os.luau`, "return {}\n")
         assert(fs.remove(`{dest}/{luautypes.STAMP}`))
-        testing.eq(luautypes.refresh(root), nil)
-        testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+        eq(luautypes.refresh(root), nil)
+        eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
         fs.remove(root, { recursive = true })
     end
 )
 
 refresh_test("refresh skips a project with no alias", function()
     local root = support.tempdir()
-    testing.eq(luautypes.refresh(root), nil)
-    testing.eq(fs.exists(`{root}/.dev`), false)
+    eq(luautypes.refresh(root), nil)
+    eq(fs.exists(`{root}/.dev`), false)
     fs.remove(root, { recursive = true })
 end)
 
@@ -421,8 +416,8 @@ refresh_test("refresh skips a folder holding files of its own", function()
     assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./types" } }\n'))
     assert(fs.mkdir(`{root}/types`))
     assert(fs.write(`{root}/types/mine.luau`, "return {}\n"))
-    testing.eq(luautypes.refresh(root), nil)
-    testing.eq(fs.list(`{root}/types`), { "mine.luau" })
+    eq(luautypes.refresh(root), nil)
+    eq(fs.list(`{root}/types`), { "mine.luau" })
     fs.remove(root, { recursive = true })
 end)
 
@@ -433,13 +428,13 @@ refresh_test("refresh retries a write that failed part way", function()
     assert(fs.mkdir(dest))
     assert(fs.write(`{dest}/.gitignore`, luautypes.files()[".gitignore"]))
     assert(fs.mkdir(`{dest}/os.luau`))
-    testing.eq(type(luautypes.refresh(root)), "string")
-    testing.eq(fs.exists(`{dest}/{luautypes.STAMP}`), false)
+    eq(type(luautypes.refresh(root)), "string")
+    eq(fs.exists(`{dest}/{luautypes.STAMP}`), false)
 
     assert(fs.remove(`{dest}/os.luau`, { recursive = true }))
-    testing.eq(luautypes.refresh(root), nil)
-    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
-    testing.eq(fs.read(`{dest}/{luautypes.STAMP}`), `{runtime.version}\n`)
+    eq(luautypes.refresh(root), nil)
+    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    eq(fs.read(`{dest}/{luautypes.STAMP}`), `{runtime.version}\n`)
     fs.remove(root, { recursive = true })
 end)
 
@@ -449,9 +444,9 @@ refresh_test("refresh names the reason when the folder cannot be written", funct
     assert(fs.write(`{root}/.dev`, "a file where the folder should go\n"))
     local reason = luautypes.refresh(root)
     local _, want = luautypes.write(`{root}/{luautypes.folder(root)}`)
-    testing.eq(reason, tostring(want))
-    testing.ok(reason ~= "nil", tostring(reason))
-    testing.eq(fs.read(`{root}/.dev`), "a file where the folder should go\n")
+    eq(reason, tostring(want))
+    ok(reason ~= "nil", tostring(reason))
+    eq(fs.read(`{root}/.dev`), "a file where the folder should go\n")
     fs.remove(root, { recursive = true })
 end)
 
@@ -459,39 +454,39 @@ refresh_test("refresh builds real folders of hard links into one shared copy", f
     -- Refresh a project that sets the alias
     local root = support.tempdir()
     assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
-    testing.eq(luautypes.refresh(root), nil)
+    eq(luautypes.refresh(root), nil)
 
     -- The shared copy sits under the data home, named for the running dev
     local shared = `{data}/dev/types/{runtime.version}`
-    testing.eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
-    testing.eq(fs.read(`{shared}/{luautypes.STAMP}`), `{runtime.version}\n`)
+    eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+    eq(fs.read(`{shared}/{luautypes.STAMP}`), `{runtime.version}\n`)
 
     -- The project holds real folders and files, never a link
     local dest = `{root}/.dev/types`
-    testing.eq(fs.is_link(dest), false)
-    testing.eq(fs.is_link(`{dest}/os.luau`), false)
-    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    eq(fs.is_link(dest), false)
+    eq(fs.is_link(`{dest}/os.luau`), false)
+    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
     for path in pairs(luautypes.files()) do
-        testing.eq(fs.read(`{dest}/{path}`), fs.read(`{shared}/{path}`), path)
+        eq(fs.read(`{dest}/{path}`), fs.read(`{shared}/{path}`), path)
     end
 
     -- The shared files are read-only, so a write through the project's link fails
-    testing.eq(permissions(`{shared}/os.luau`), READ_ONLY)
-    testing.eq((fs.write(`{dest}/os.luau`, "return {}\n")), nil)
-    testing.eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
-    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    eq(permissions(`{shared}/os.luau`), READ_ONLY)
+    eq((fs.write(`{dest}/os.luau`, "return {}\n")), nil)
+    eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
 
     -- The project's file and the shared file are one, so a mode change shows in both
     assert(fs.chmod(`{dest}/os.luau`, WRITABLE))
-    testing.eq(permissions(`{shared}/os.luau`), WRITABLE)
+    eq(permissions(`{shared}/os.luau`), WRITABLE)
     assert(fs.chmod(`{dest}/os.luau`, READ_ONLY))
 
     -- A project refresh under an older stamp replaces the file, never writing through the link
     replace(`{dest}/os.luau`, "return {}\n")
     replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
-    testing.eq(luautypes.refresh(root), nil)
-    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
-    testing.eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+    eq(luautypes.refresh(root), nil)
+    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
     fs.remove(root, { recursive = true })
 end)
 
@@ -499,7 +494,7 @@ refresh_test("refresh writes an edited shared copy again under a current stamp",
     -- Link a project's folder to the shared copy
     local root = support.tempdir()
     assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
-    testing.eq(luautypes.refresh(root), nil)
+    eq(luautypes.refresh(root), nil)
     local shared = `{data}/dev/types/{runtime.version}`
     local dest = `{root}/.dev/types`
 
@@ -508,10 +503,10 @@ refresh_test("refresh writes an edited shared copy again under a current stamp",
     replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
 
     -- The next refresh of the stale project heals the shared copy and the project
-    testing.eq(luautypes.refresh(root), nil)
-    testing.eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
-    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
-    testing.eq(permissions(`{shared}/os.luau`), READ_ONLY)
+    eq(luautypes.refresh(root), nil)
+    eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    eq(permissions(`{shared}/os.luau`), READ_ONLY)
     fs.remove(root, { recursive = true })
 end)
 
@@ -519,7 +514,7 @@ refresh_test("refresh writes a missing shared file again under a current stamp",
     -- Link a project's folder to the shared copy
     local root = support.tempdir()
     assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
-    testing.eq(luautypes.refresh(root), nil)
+    eq(luautypes.refresh(root), nil)
     local shared = `{data}/dev/types/{runtime.version}`
     local dest = `{root}/.dev/types`
 
@@ -528,9 +523,9 @@ refresh_test("refresh writes a missing shared file again under a current stamp",
     replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
 
     -- The next refresh of the stale project writes it again
-    testing.eq(luautypes.refresh(root), nil)
-    testing.eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
-    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    eq(luautypes.refresh(root), nil)
+    eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
     fs.remove(root, { recursive = true })
 end)
 
@@ -538,16 +533,16 @@ refresh_test("write replaces a hard-linked file without writing through the link
     -- Link a project's folder to the shared copy, then change the file both name
     local root = support.tempdir()
     assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
-    testing.eq(luautypes.refresh(root), nil)
+    eq(luautypes.refresh(root), nil)
     local shared = `{data}/dev/types/{runtime.version}`
     local dest = `{root}/.dev/types`
     assert(fs.chmod(`{shared}/os.luau`, WRITABLE))
     assert(fs.write(`{shared}/os.luau`, "return {}\n"))
 
     -- A write to the project folder puts the declaration back in the project only
-    testing.eq(luautypes.write(dest), 1)
-    testing.eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
-    testing.eq(fs.read(`{shared}/os.luau`), "return {}\n")
+    eq(luautypes.write(dest), 1)
+    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    eq(fs.read(`{shared}/os.luau`), "return {}\n")
     fs.remove(root, { recursive = true })
 end)
 
@@ -561,10 +556,10 @@ refresh_test(
         assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
 
         -- The project still gets a whole folder and the call gives no reason
-        testing.eq(luautypes.refresh(root), nil)
-        testing.eq(fs.read(`{root}/.dev/types/os.luau`), luautypes.files()["os.luau"])
-        testing.eq(fs.read(`{root}/.dev/types/{luautypes.STAMP}`), `{runtime.version}\n`)
-        testing.eq(fs.read(data), "a file where the data home should go\n")
+        eq(luautypes.refresh(root), nil)
+        eq(fs.read(`{root}/.dev/types/os.luau`), luautypes.files()["os.luau"])
+        eq(fs.read(`{root}/.dev/types/{luautypes.STAMP}`), `{runtime.version}\n`)
+        eq(fs.read(data), "a file where the data home should go\n")
         fs.remove(root, { recursive = true })
     end
 )
@@ -581,8 +576,8 @@ refresh_test(
         assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
 
         -- Keep the running version, the newest older one and the other folder, in byte order
-        testing.eq(luautypes.refresh(root), nil)
-        testing.eq(fs.list(shared), { "0.0.3", runtime.version, "notes" })
+        eq(luautypes.refresh(root), nil)
+        eq(fs.list(shared), { "0.0.3", runtime.version, "notes" })
         fs.remove(root, { recursive = true })
     end
 )
@@ -592,13 +587,13 @@ refresh_test("refresh leaves the alias and a folder it did not write alone", fun
     assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
     assert(fs.mkdir(`{root}/.dev/types`, { parents = true }))
     assert(fs.write(`{root}/.dev/types/mine.luau`, "return {}\n"))
-    testing.eq(luautypes.refresh(root), nil)
-    testing.eq(fs.list(`{root}/.dev/types`), { "mine.luau" })
-    testing.eq(fs.read(`{root}/.luaurc`), ALIAS_RC)
+    eq(luautypes.refresh(root), nil)
+    eq(fs.list(`{root}/.dev/types`), { "mine.luau" })
+    eq(fs.read(`{root}/.luaurc`), ALIAS_RC)
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("the written testing module annotates its parameters and returns", function()
+test("the written testing module annotates its parameters and returns", function()
     local text = assert(luautypes.files()["testing.luau"])
     for _, signature in
         {
@@ -609,15 +604,15 @@ testing.test("the written testing module annotates its parameters and returns", 
             "function M.tests(): { Case }",
         }
     do
-        testing.ok(text:find(signature, 1, true), `no annotated {signature}`)
+        ok(text:find(signature, 1, true), `no annotated {signature}`)
     end
 end)
 
-testing.test("the written spec module declares parse with an assert-safe return list", function()
+test("the written spec module declares parse with an assert-safe return list", function()
     local text = assert(luautypes.files()["spec.luau"])
     local signature =
         "parse: (spec: { [any]: any }, argv: { string }) -> ({ [any]: any }?, any, ...any),"
-    testing.ok(text:find(signature, 1, true), "no assert-safe parse signature")
+    ok(text:find(signature, 1, true), "no assert-safe parse signature")
 end)
 
 local function project(): string
@@ -629,36 +624,33 @@ local function project(): string
 end
 
 local function analyze(root: string, ...: string): (string, number)
-    return dev_os.capture({ "luau-analyze", ... }, { cwd = root, stderr = "stdout" })
+    return os.capture({ "luau-analyze", ... }, { cwd = root, stderr = "stdout" })
 end
 
-if dev_os.which("luau-analyze") then
-    testing.test(
-        "a strict file that requires @dev/os and @dev/command type-checks clean",
-        function()
-            -- Write a strict file that calls both modules the right way
-            local root = project()
-            local source = table.concat({
-                "--!strict",
-                'local dev_os = require("@dev/os")',
-                'local dev_command = require("@dev/command")',
-                'local code: number = dev_os.run({ "true" })',
-                "dev_os.stdout:write(tostring(code))",
-                "return dev_command",
-                "",
-            }, "\n")
-            assert(fs.write(`{root}/ok.luau`, source))
+if os.which("luau-analyze") then
+    test("a strict file that requires @dev/os and @dev/command type-checks clean", function()
+        -- Write a strict file that calls both modules the right way
+        local root = project()
+        local source = table.concat({
+            "--!strict",
+            'local os = require("@dev/os")',
+            'local command = require("@dev/command")',
+            'local code: number = os.run({ "true" })',
+            "os.stdout:write(tostring(code))",
+            "return command",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/ok.luau`, source))
 
-            -- Expect no finding
-            local out, code = analyze(root, "ok.luau")
-            testing.eq({ out, code }, { "", 0 })
+        -- Expect no finding
+        local out, code = analyze(root, "ok.luau")
+        eq({ out, code }, { "", 0 })
 
-            -- Remove the directory
-            fs.remove(root, { recursive = true })
-        end
-    )
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
 
-    testing.test(
+    test(
         "a strict file that calls testing.test, testing.eq and testing.ok type-checks clean",
         function()
             -- Write a strict file that registers a case and checks values
@@ -681,14 +673,14 @@ if dev_os.which("luau-analyze") then
 
             -- Expect no finding
             local out, code = analyze(root, "ok.luau")
-            testing.eq({ out, code }, { "", 0 })
+            eq({ out, code }, { "", 0 })
 
             -- Remove the directory
             fs.remove(root, { recursive = true })
         end
     )
 
-    testing.test(
+    test(
         "a strict file that asserts on each native with a failure triple type-checks clean",
         function()
             -- Write a strict file that passes each failure triple to assert
@@ -714,14 +706,14 @@ if dev_os.which("luau-analyze") then
 
             -- Expect no finding
             local out, code = analyze(root, "ok.luau")
-            testing.eq({ out, code }, { "", 0 })
+            eq({ out, code }, { "", 0 })
 
             -- Remove the directory
             fs.remove(root, { recursive = true })
         end
     )
 
-    testing.test(
+    test(
         "a strict file that asserts on spec.parse and reads its failure message type-checks clean",
         function()
             -- Write a strict file that asserts on spec.parse and reads the failure as a string
@@ -740,7 +732,7 @@ if dev_os.which("luau-analyze") then
 
             -- Expect no finding
             local out, code = analyze(root, "ok.luau")
-            testing.eq({ out, code }, { "", 0 })
+            eq({ out, code }, { "", 0 })
 
             -- Remove the directory
             fs.remove(root, { recursive = true })
@@ -753,68 +745,65 @@ if dev_os.which("luau-analyze") then
             -- Link a project's folder to the shared copy
             local root = support.tempdir()
             assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
-            testing.eq(luautypes.refresh(root), nil)
+            eq(luautypes.refresh(root), nil)
             local source = table.concat({
                 "--!strict",
-                'local dev_os = require("@dev/os")',
-                'local dev_command = require("@dev/command")',
-                'local code: number = dev_os.run({ "true" })',
-                "return { code, dev_command }",
+                'local os = require("@dev/os")',
+                'local command = require("@dev/command")',
+                'local code: number = os.run({ "true" })',
+                "return { code, command }",
                 "",
             }, "\n")
             assert(fs.write(`{root}/ok.luau`, source))
 
             -- The linked folder analyzes clean
-            testing.eq({ analyze(root, "ok.luau") }, { "", 0 })
+            eq({ analyze(root, "ok.luau") }, { "", 0 })
 
             -- Pruning the shared copy leaves the project's links reading as before
             assert(fs.remove(`{data}/dev/types`, { recursive = true }))
-            testing.eq({ analyze(root, "ok.luau") }, { "", 0 })
+            eq({ analyze(root, "ok.luau") }, { "", 0 })
             fs.remove(root, { recursive = true })
         end
     )
 
-    testing.test("luau-analyze reports a wrong call to a native function", function()
+    test("luau-analyze reports a wrong call to a native function", function()
         -- Write a strict file that passes a number where run takes a list of words
         local root = project()
         local source = table.concat({
             "--!strict",
-            'local dev_os = require("@dev/os")',
-            "dev_os.run(42)",
+            'local os = require("@dev/os")',
+            "os.run(42)",
             "",
         }, "\n")
         assert(fs.write(`{root}/bad.luau`, source))
 
         -- Expect the call named as a type error
         local out, code = analyze(root, "bad.luau")
-        testing.eq(code, 1)
-        testing.ok(out:find("bad.luau(3,", 1, true), out)
-        testing.ok(out:find("TypeError", 1, true), out)
+        eq(code, 1)
+        ok(out:find("bad.luau(3,", 1, true), out)
+        ok(out:find("TypeError", 1, true), out)
 
         -- Remove the directory
         fs.remove(root, { recursive = true })
     end)
 
-    testing.test(
-        "luau-analyze reads every generated native declaration without a finding",
-        function()
-            -- Analyze the file of each native module
-            local root = project()
-            local argv = {}
-            for _, name in NATIVE do
-                argv[#argv + 1] = `{luautypes.FOLDER}/{name}.luau`
-            end
-            local out, code = analyze(root, table.unpack(argv))
-
-            -- Expect no finding
-            testing.eq({ out, code }, { "", 0 })
-
-            -- Remove the directory
-            fs.remove(root, { recursive = true })
+    test("luau-analyze reads every generated native declaration without a finding", function()
+        -- Analyze the file of each native module
+        local root = project()
+        local argv = {}
+        for _, name in NATIVE do
+            argv[#argv + 1] = `{luautypes.FOLDER}/{name}.luau`
         end
-    )
+        local out, code = analyze(root, table.unpack(argv))
 
-    testing.test(
+        -- Expect no finding
+        eq({ out, code }, { "", 0 })
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
+
+    test(
         "luau-analyze reports a wrong call to a typed dev function and to a release.Session method",
         function()
             -- Write a strict file that passes a number where each call takes text
@@ -834,45 +823,42 @@ if dev_os.which("luau-analyze") then
 
             -- Expect each call named as a type error
             local out, code = analyze(root, "bad.luau")
-            testing.eq(code, 1)
-            testing.ok(out:find("bad.luau(5,", 1, true), out)
-            testing.ok(out:find("bad.luau(6,", 1, true), out)
+            eq(code, 1)
+            ok(out:find("bad.luau(5,", 1, true), out)
+            ok(out:find("bad.luau(6,", 1, true), out)
 
             -- Remove the directory
             fs.remove(root, { recursive = true })
         end
     )
 
-    testing.test(
-        "a strict path ending in return command.usage_error needs no extra exit",
-        function()
-            -- Write a strict file whose last path returns the usage error and no number
-            local root = project()
-            local source = table.concat({
-                "--!strict",
-                'local command = require("@dev/command")',
-                "local function count(ctx: command.Ctx, word: string): number",
-                "    local value = tonumber(word)",
-                "    if value then",
-                "        return value",
-                "    end",
-                '    return command.usage_error(ctx, "not a number")',
-                "end",
-                "return count",
-                "",
-            }, "\n")
-            assert(fs.write(`{root}/never.luau`, source))
+    test("a strict path ending in return command.usage_error needs no extra exit", function()
+        -- Write a strict file whose last path returns the usage error and no number
+        local root = project()
+        local source = table.concat({
+            "--!strict",
+            'local command = require("@dev/command")',
+            "local function count(ctx: command.Ctx, word: string): number",
+            "    local value = tonumber(word)",
+            "    if value then",
+            "        return value",
+            "    end",
+            '    return command.usage_error(ctx, "not a number")',
+            "end",
+            "return count",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/never.luau`, source))
 
-            -- Expect no finding
-            local out, code = analyze(root, "never.luau")
-            testing.eq({ out, code }, { "", 0 })
+        -- Expect no finding
+        local out, code = analyze(root, "never.luau")
+        eq({ out, code }, { "", 0 })
 
-            -- Remove the directory
-            fs.remove(root, { recursive = true })
-        end
-    )
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
 
-    testing.test(
+    test(
         "a strict file calls the named dev functions and types a session as release.Session",
         function()
             -- Write a strict file that calls each named function without a cast
@@ -933,14 +919,14 @@ if dev_os.which("luau-analyze") then
 
             -- Expect no finding
             local out, code = analyze(root, "consumer.luau")
-            testing.eq({ out, code }, { "", 0 })
+            eq({ out, code }, { "", 0 })
 
             -- Remove the directory
             fs.remove(root, { recursive = true })
         end
     )
 
-    testing.test(
+    test(
         "a strict file uses the vcs, config, ui, pipelines and xdg results without a cast",
         function()
             -- Write a strict file that uses each result as its type
@@ -976,14 +962,14 @@ if dev_os.which("luau-analyze") then
 
             -- Expect no finding
             local out, code = analyze(root, "consumer.luau")
-            testing.eq({ out, code }, { "", 0 })
+            eq({ out, code }, { "", 0 })
 
             -- Remove the directory
             fs.remove(root, { recursive = true })
         end
     )
 
-    testing.test("a strict file passes the narrowed vcs.backend result to vcs.remotes", function()
+    test("a strict file passes the narrowed vcs.backend result to vcs.remotes", function()
         -- Write a strict file that narrows the backend and lists its remotes
         local root = project()
         local source = table.concat({
@@ -1005,13 +991,13 @@ if dev_os.which("luau-analyze") then
 
         -- Expect no finding
         local out, code = analyze(root, "consumer.luau")
-        testing.eq({ out, code }, { "", 0 })
+        eq({ out, code }, { "", 0 })
 
         -- Remove the directory
         fs.remove(root, { recursive = true })
     end)
 
-    testing.test("a strict file indexes vcs.LABEL with a Backend and no cast", function()
+    test("a strict file indexes vcs.LABEL with a Backend and no cast", function()
         -- Write a strict file that reads the label of a narrowed backend
         local root = project()
         local source = table.concat({
@@ -1029,13 +1015,13 @@ if dev_os.which("luau-analyze") then
 
         -- Expect no finding
         local out, code = analyze(root, "consumer.luau")
-        testing.eq({ out, code }, { "", 0 })
+        eq({ out, code }, { "", 0 })
 
         -- Remove the directory
         fs.remove(root, { recursive = true })
     end)
 
-    testing.test("a strict file builds a remote.Run with job_timeout left out or set", function()
+    test("a strict file builds a remote.Run with job_timeout left out or set", function()
         -- Write a strict file that builds a Run both ways
         local root = project()
         local source = table.concat({
@@ -1065,13 +1051,13 @@ if dev_os.which("luau-analyze") then
 
         -- Expect no finding
         local out, code = analyze(root, "run.luau")
-        testing.eq({ out, code }, { "", 0 })
+        eq({ out, code }, { "", 0 })
 
         -- Remove the directory
         fs.remove(root, { recursive = true })
     end)
 
-    testing.test("luau-analyze reports a remote.Run with a field of the wrong type", function()
+    test("luau-analyze reports a remote.Run with a field of the wrong type", function()
         -- Write a strict file with one wrong field value per line
         local root = project()
         local source = table.concat({
@@ -1099,16 +1085,16 @@ if dev_os.which("luau-analyze") then
 
         -- Expect each line named as a type error
         local out, code = analyze(root, "bad_run.luau")
-        testing.eq(code, 1)
+        eq(code, 1)
         for line = 11, 17 do
-            testing.ok(out:find(`bad_run.luau({line},`, 1, true), out)
+            ok(out:find(`bad_run.luau({line},`, 1, true), out)
         end
 
         -- Remove the directory
         fs.remove(root, { recursive = true })
     end)
 
-    testing.test(
+    test(
         "a strict file calls text, version, project and root functions with correct arguments",
         function()
             -- Write a strict file that calls functions whose sources have no annotations
@@ -1131,14 +1117,14 @@ if dev_os.which("luau-analyze") then
 
             -- Expect no finding
             local out, code = analyze(root, "ok.luau")
-            testing.eq({ out, code }, { "", 0 })
+            eq({ out, code }, { "", 0 })
 
             -- Remove the directory
             fs.remove(root, { recursive = true })
         end
     )
 
-    testing.test("a strict file requires @dev/board and calls land and check functions", function()
+    test("a strict file requires @dev/board and calls land and check functions", function()
         -- Write a strict file that calls one function of each board module
         local root = project()
         local source = table.concat({
@@ -1157,13 +1143,13 @@ if dev_os.which("luau-analyze") then
 
         -- Expect no finding
         local out, code = analyze(root, "ok.luau")
-        testing.eq({ out, code }, { "", 0 })
+        eq({ out, code }, { "", 0 })
 
         -- Remove the directory
         fs.remove(root, { recursive = true })
     end)
 
-    testing.test("a strict project command calls board, land and check functions", function()
+    test("a strict project command calls board, land and check functions", function()
         -- Write a strict command body that calls a sample of each with correct arguments
         local root = project()
         local source = table.concat({
@@ -1200,13 +1186,13 @@ if dev_os.which("luau-analyze") then
 
         -- Expect no finding
         local out, code = analyze(root, "command.luau")
-        testing.eq({ out, code }, { "", 0 })
+        eq({ out, code }, { "", 0 })
 
         -- Remove the directory
         fs.remove(root, { recursive = true })
     end)
 
-    testing.test("luau-analyze reports a wrong argument to a board land function", function()
+    test("luau-analyze reports a wrong argument to a board land function", function()
         -- Write a strict file that passes a number where each call takes text
         local root = project()
         local source = table.concat({
@@ -1221,18 +1207,18 @@ if dev_os.which("luau-analyze") then
 
         -- Expect each call named as a type error
         local out, code = analyze(root, "bad.luau")
-        testing.eq(code, 1)
+        eq(code, 1)
         for line = 4, 5 do
-            testing.ok(out:find(`bad.luau({line},`, 1, true), out)
+            ok(out:find(`bad.luau({line},`, 1, true), out)
         end
-        testing.ok(out:find("TypeError", 1, true), out)
-        testing.ok(out:find("'string'", 1, true), out)
+        ok(out:find("TypeError", 1, true), out)
+        ok(out:find("'string'", 1, true), out)
 
         -- Remove the directory
         fs.remove(root, { recursive = true })
     end)
 
-    testing.test("luau-analyze reports a wrong argument to a dev Luau function", function()
+    test("luau-analyze reports a wrong argument to a dev Luau function", function()
         -- Write a strict file that passes a number where each function takes text
         local root = project()
         local source = table.concat({
@@ -1249,17 +1235,17 @@ if dev_os.which("luau-analyze") then
 
         -- Expect each call named as a type error
         local out, code = analyze(root, "bad.luau")
-        testing.eq(code, 1)
+        eq(code, 1)
         for line = 5, 7 do
-            testing.ok(out:find(`bad.luau({line},`, 1, true), out)
+            ok(out:find(`bad.luau({line},`, 1, true), out)
         end
-        testing.ok(out:find("TypeError", 1, true), out)
+        ok(out:find("TypeError", 1, true), out)
 
         -- Remove the directory
         fs.remove(root, { recursive = true })
     end)
 
-    testing.test("luau-analyze reads every typed embedded module without a finding", function()
+    test("luau-analyze reads every typed embedded module without a finding", function()
         -- Analyze each embedded module as written, the require cycle of the board apart
         local root = project()
         local argv: { string } = {}
@@ -1269,7 +1255,7 @@ if dev_os.which("luau-analyze") then
             end
         end
         table.sort(argv)
-        testing.ok(#argv > 0, "no embedded module was written")
+        ok(#argv > 0, "no embedded module was written")
         local out, code = analyze(root, table.unpack(argv))
 
         -- Expect no finding
@@ -1279,14 +1265,14 @@ if dev_os.which("luau-analyze") then
                 found[#found + 1] = line
             end
         end
-        testing.ok(code == 0 or code == 1, `luau-analyze ended with {code}`)
-        testing.eq(found, {})
+        ok(code == 0 or code == 1, `luau-analyze ended with {code}`)
+        eq(found, {})
 
         -- Remove the directory
         fs.remove(root, { recursive = true })
     end)
 
-    testing.test("a remote.Run missing a required field is a type error", function()
+    test("a remote.Run missing a required field is a type error", function()
         -- Write a strict file whose Run leaves out root and verbose
         local root = project()
         local source = table.concat({
@@ -1300,8 +1286,8 @@ if dev_os.which("luau-analyze") then
 
         -- Expect the line named as a type error
         local out, code = analyze(root, "short_run.luau")
-        testing.eq(code, 1)
-        testing.ok(out:find("short_run.luau(3,", 1, true), out)
+        eq(code, 1)
+        ok(out:find("short_run.luau(3,", 1, true), out)
 
         -- Remove the directory
         fs.remove(root, { recursive = true })

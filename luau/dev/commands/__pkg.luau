@@ -1,8 +1,8 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local pkg = require("@dev/pkg")
 
-return dev_command({
+return command({
     summary = "Run the tools package driver, check or install",
     hidden = true,
     remote = false,

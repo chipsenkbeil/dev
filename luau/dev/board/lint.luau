@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local review = require("@dev/board/review")
 
 ---The rules `dev board lint` holds every card to, with no read of the board of its own.
@@ -11,7 +11,7 @@ M.MAX_WORDS = 400
 
 export type Opts = {
     ---the board's columns
-    stages: board.Stages,
+    stages: core.Stages,
     ---lazy readers of the card's comments, links and children
     facts: Facts,
     ---whether a Done card is held to the v4 sections and its outcomes too
@@ -24,15 +24,15 @@ export type Opts = {
 
 export type Facts = {
     ---the card's comments, read only when a rule needs them
-    comments: () -> ({ board.Comment }?, string?),
+    comments: () -> ({ core.Comment }?, string?),
     ---the card's links, read only when a rule needs them
-    links: () -> ({ board.Link }?, string?),
+    links: () -> ({ core.Link }?, string?),
     ---the card's children, total 0 when it has none, and whether it is an epic
     children: () -> ({ done: number, total: number, epic: boolean? }?, string?),
 }
 
 ---The actor kind a comment from a token carries.
-local AGENT = board.ACTOR.AGENT
+local AGENT = core.ACTOR.AGENT
 
 ---Tell whether an outcome's text says the change is on main or lands first.
 ---@param name string the outcome text
@@ -54,7 +54,7 @@ end
 
 local function asks(comments)
     for _, comment in ipairs(comments) do
-        if comment.kind == board.NoteKind.QUESTION or comment.kind == board.NoteKind.BLOCKED then
+        if comment.kind == core.NoteKind.QUESTION or comment.kind == core.NoteKind.BLOCKED then
             return true
         end
     end
@@ -62,7 +62,7 @@ local function asks(comments)
 end
 
 ---Tell whether an agent left a question that nobody has answered.
----@param comments board.Comment[] the card's comments
+---@param comments core.Comment[] the card's comments
 ---@return boolean asked
 local function agent_asked(comments)
     for _, comment in ipairs(comments) do
@@ -88,7 +88,7 @@ local function blocked_rule(facts)
         return nil, why
     end
     for _, link in ipairs(links) do
-        if link.kind == board.LinkKind.BLOCKED_BY then
+        if link.kind == core.LinkKind.BLOCKED_BY then
             return nil
         end
     end
@@ -96,7 +96,7 @@ local function blocked_rule(facts)
 end
 
 ---Describe the outcomes of a card that are still open.
----@param card board.Card the card
+---@param card core.Card the card
 ---@return string? rule how many outcomes are open, nil when all are ticked
 local function unticked(card)
     local open = 0
@@ -111,10 +111,10 @@ local function unticked(card)
 end
 
 ---Name who both claimed a card and recorded a review on it.
----@param comments board.Comment[] the card's comments
+---@param comments core.Comment[] the card's comments
 ---@return string? rule the overlapping names, nil when no name played both roles
 local function overlap(comments)
-    local builders = board.claimants(comments)
+    local builders = core.claimants(comments)
     local seen, names = {}, {}
     for _, comment in ipairs(comments) do
         local record = review.parse(comment.body)
@@ -130,12 +130,12 @@ local function overlap(comments)
 end
 
 ---Name who both claimed a card and ticked an outcome on it.
----@param comments board.Comment[] the card's comments
+---@param comments core.Comment[] the card's comments
 ---@return string? rule the overlapping names, nil when no name played both roles
 local function verified_overlap(comments)
-    local builders = board.claimants(comments)
+    local builders = core.claimants(comments)
     local names = {}
-    for name in pairs(board.tickers(comments)) do
+    for name in pairs(core.tickers(comments)) do
         if builders[name] then
             names[#names + 1] = name
         end
@@ -147,19 +147,19 @@ local function verified_overlap(comments)
 end
 
 ---List the rules a card breaks.
----@param card board.Card the card
+---@param card core.Card the card
 ---@param opts Opts the board's columns, the lazy reads and whether Done cards are held to the v4 sections too
 ---@return string[]? rules what is wrong with the card, empty when it follows every rule
 ---@return string? message why a read failed
 ---@return table<integer, true>? owned the indexes of the rules only the owner can fix
 function M.card(card, opts)
-    if board.is_turn_card(card) then
+    if core.is_turn_card(card) then
         return {}, nil, {}
     end
     local stages, facts = opts.stages, opts.facts
     local rules = {}
     local owned = {}
-    local human = board.labelled(card, board.NEEDS_HUMAN)
+    local human = core.labelled(card, core.NEEDS_HUMAN)
     local function add(rule, agent)
         rules[#rules + 1] = rule
         if human and not agent then
@@ -167,7 +167,7 @@ function M.card(card, opts)
         end
     end
     local column = card.column
-    local discarded = board.labelled(card, board.DISCARDED)
+    local discarded = core.labelled(card, core.DISCARDED)
     local dropped = card.done and discarded
     local landed = card.done and not discarded
     local open = not card.done and column ~= stages.icebox
@@ -189,10 +189,10 @@ function M.card(card, opts)
                 return nil, why
             end
             child_total, child_epic = found.total, found.epic == true
-            child_closing = card.done and board.children_closed(found)
+            child_closing = card.done and core.children_closed(found)
         end
         local sectioned = open or opts.strict == true
-        local missing = board.unplanned({
+        local missing = core.unplanned({
             color = card.color,
             description = card.description,
             outcomes = #card.outcomes,
@@ -221,16 +221,16 @@ function M.card(card, opts)
         local names_checks = (column == stages.ready or column == stages.progress)
             and #card.checks > 0
             and not card.outcomes_unreadable
-            and card.kind ~= board.Kind.EPIC
+            and card.kind ~= core.Kind.EPIC
         local lacks_required = worked
             and #card.checks > 0
             and #(opts.required or {}) > 0
-            and card.kind ~= board.Kind.EPIC
-            and not board.labelled(card, board.NO_CHANGE)
+            and card.kind ~= core.Kind.EPIC
+            and not core.labelled(card, core.NO_CHANGE)
         local lacks_bare = worked
             and #card.checks > 0
             and #(opts.bare or {}) > 0
-            and card.kind ~= board.Kind.EPIC
+            and card.kind ~= core.Kind.EPIC
         if lacks_checks or names_checks or lacks_required or lacks_bare then
             local found, why = children()
             if not found then
@@ -240,17 +240,17 @@ function M.card(card, opts)
                 add("no checks row")
             end
             if found.total == 0 and lacks_required then
-                for _, row in ipairs(board.missing_rows(card.checks, opts.required)) do
+                for _, row in ipairs(core.missing_rows(card.checks, opts.required)) do
                     add("checks lack the required row: " .. row)
                 end
             end
             if found.total == 0 and lacks_bare then
-                for _, row in ipairs(board.missing_bare_rows(card.checks, opts.bare)) do
+                for _, row in ipairs(core.missing_bare_rows(card.checks, opts.bare)) do
                     add("checks lack the bare row: " .. row)
                 end
             end
             if found.total == 0 and names_checks then
-                for _, name in ipairs(board.unnamed_checks(card.outcomes, card.checks)) do
+                for _, name in ipairs(core.unnamed_checks(card.outcomes, card.checks)) do
                     add("outcome names no deciding check: " .. name)
                 end
             end
@@ -260,7 +260,7 @@ function M.card(card, opts)
                 add("outcome requires the change on main: " .. outcome.name)
             end
         end
-        if column == stages.ready and card.color == board.SIZES["3+"] then
+        if column == stages.ready and card.color == core.SIZES["3+"] then
             add("red card in " .. column)
         end
         local words = word_count(card.description)
@@ -269,9 +269,9 @@ function M.card(card, opts)
         end
     end
     if human and column ~= stages.blocked and column ~= stages.icebox then
-        add(board.NEEDS_HUMAN .. " outside " .. stages.blocked .. " and " .. stages.icebox, true)
+        add(core.NEEDS_HUMAN .. " outside " .. stages.blocked .. " and " .. stages.icebox, true)
     end
-    local unsized = board.has_color(card, board.SIZES.unsized)
+    local unsized = core.has_color(card, core.SIZES.unsized)
     if human then
         local list, why = facts.comments()
         if not list then
@@ -285,8 +285,8 @@ function M.card(card, opts)
                 add("agent question outside " .. stages.blocked, true)
             end
         end
-        if not board.open_question(list) then
-            add(board.NEEDS_HUMAN .. " with no open question, ask with dev board ask", true)
+        if not core.open_question(list) then
+            add(core.NEEDS_HUMAN .. " with no open question, ask with dev board ask", true)
         end
     end
     if column == stages.blocked then
@@ -298,7 +298,7 @@ function M.card(card, opts)
             add(rule)
         end
     end
-    if column == stages.progress and not card.claimant and not board.labelled(card, board.RUN) then
+    if column == stages.progress and not card.claimant and not core.labelled(card, core.RUN) then
         add("in progress with no claimant")
     end
     if landed then
@@ -306,7 +306,7 @@ function M.card(card, opts)
         if not found then
             return nil, why
         end
-        local unfinished = board.open_children(found)
+        local unfinished = core.open_children(found)
         if unfinished > 0 then
             add(unfinished .. " of " .. found.total .. " children open")
         end

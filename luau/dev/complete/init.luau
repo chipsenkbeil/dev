@@ -1,6 +1,6 @@
 --!strict
 local command = require("@dev/command")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local registry = require("@dev/registry")
 local shape = require("@dev/shape")
 local topics = require("@dev/topics")
@@ -234,7 +234,7 @@ function M.candidates(root: string, reg: registry.Registry, words: { string }): 
     local typed = { table.unpack(words) }
     local cur = table.remove(typed) or ""
     local start, dir, waiting = leading_globals(typed)
-    local home = dev_os.getenv("HOME")
+    local home = os.getenv("HOME")
     if dir then
         if home and home ~= "" and (dir == "~" or dir:sub(1, 2) == "~/") then
             dir = home .. dir:sub(2)
@@ -343,7 +343,7 @@ function M.run(root: string, reg: registry.Registry, words: { string }): number
             local desc = if found.desc and found.desc ~= "" then "\t" .. found.desc else ""
 
             -- Raw write: the TAB between value and description must reach the shell as it is.
-            dev_os.stdout:write(found.value, desc, "\n")
+            os.stdout:write(found.value, desc, "\n")
         end
     end
     return 0

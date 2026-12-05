@@ -1,8 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local dev_command = require("@dev/command")
-local dev_text = require("@dev/text")
+local core = require("@dev/board/core")
+local command = require("@dev/command")
+local text = require("@dev/text")
 local review = require("@dev/board/review")
 
 ---The standard board: the nine columns, the size palette and names without
@@ -36,9 +36,9 @@ M.SEATS = SEATS
 
 ---The labels a board highlights, with their colours.
 local HIGHLIGHTS: { { label: string, color: string } } = {
-    { label = board.NEEDS_HUMAN, color = "#b8461f" },
-    { label = board.NEEDS_LEAD, color = "#2f6fab" },
-    { label = board.NEEDS_PLANNER, color = "#7a5ab0" },
+    { label = core.NEEDS_HUMAN, color = "#b8461f" },
+    { label = core.NEEDS_LEAD, color = "#2f6fab" },
+    { label = core.NEEDS_PLANNER, color = "#7a5ab0" },
 }
 M.HIGHLIGHTS = HIGHLIGHTS
 
@@ -61,8 +61,8 @@ local SIZE_WORDS = {
     { text = "red", value = "red" },
 }
 
-local function quoted(text)
-    return '"' .. text .. '"'
+local function quoted(unquoted)
+    return '"' .. unquoted .. '"'
 end
 
 ---Split a trailing size word off a card's name.
@@ -87,7 +87,7 @@ function M.split_size(name)
 end
 
 local function needs_admin(layout, message)
-    return board.forbidden(layout:failure(message))
+    return core.forbidden(layout:failure(message))
 end
 
 local function stop(layout, message)
@@ -296,19 +296,19 @@ local function checks_step(layout, state, say)
     if not ok then
         return nil, message
     end
-    say("added the checks field " .. board.field_key(board.CHECKS_FIELD))
+    say("added the checks field " .. core.field_key(core.CHECKS_FIELD))
     state.changes = state.changes + 1
     return true
 end
 
 local function card_fields_step(layout, state, say)
-    for _, name in ipairs(board.CARD_FIELDS) do
+    for _, name in ipairs(core.CARD_FIELDS) do
         if not state.card_fields[name] then
             local ok, message = layout:add_card_field(name)
             if not ok then
                 return nil, message
             end
-            say("added the field " .. board.field_key(name))
+            say("added the field " .. core.field_key(name))
             state.changes = state.changes + 1
         end
     end
@@ -362,7 +362,7 @@ local function default_step(layout, state, say)
     return true
 end
 
-local LIMIT_MODE = board.LimitMode.REFUSE
+local LIMIT_MODE = core.LimitMode.REFUSE
 local LEFT_LIMIT_MODE =
     "Left the limit mode as it is. This token may not set it. A lead sets it with `dev board limits --mode refuse`."
 
@@ -374,7 +374,7 @@ local function limit_names(state)
         wanted[stage] = true
     end
     local names = {}
-    for _, stage in ipairs(board.STAGES) do
+    for _, stage in ipairs(core.STAGES) do
         if wanted[stage] then
             names[#names + 1] = state.stages[stage]
         end
@@ -570,7 +570,7 @@ local function worn_step(_, state)
         if value then
             state.warn(
                 "Card "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " wears the disabled colour "
                     .. value
                     .. " and was left as it is."
@@ -587,7 +587,7 @@ local function strip_step(layout, state, say)
         if stripped and stripped == "" then
             state.warn(
                 "Kept card "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. ", whose name is only a size word."
             )
         elseif stripped then
@@ -606,7 +606,7 @@ local function strip_step(layout, state, say)
             end
             say(
                 "renamed card "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " to "
                     .. quoted(stripped)
                     .. note
@@ -618,12 +618,12 @@ local function strip_step(layout, state, say)
 end
 
 local function turn_step(layout, state, say)
-    local card, message, existed = layout:add(board.TURN_NAME, state.stages.icebox, { once = true })
+    local card, message, existed = layout:add(core.TURN_NAME, state.stages.icebox, { once = true })
     if not card then
         return nil, message
     end
     if not existed then
-        say("created the " .. quoted(board.TURN_NAME) .. " card")
+        say("created the " .. quoted(core.TURN_NAME) .. " card")
         state.changes = state.changes + 1
     end
     return true
@@ -689,7 +689,7 @@ export type RunOpts = {
 ---Bring a board to the standard, saying each change as it is made.
 ---
 ---Missing lanes are made in list order, at the end of the lane order.
----@param layout board.Layout the board to lay out
+---@param layout core.Layout the board to lay out
 ---@param name string the board's name
 ---@param say fun(line: string) prints one line
 ---@param opts RunOpts? what to lay out and how, the defaults when nil
@@ -700,11 +700,11 @@ function M.run(layout, name, say, opts)
     opts = opts or {}
     local state = {
         changes = 0,
-        stages = opts.stages or board.stages(),
+        stages = opts.stages or core.stages(),
         limit_stages = opts.limit_stages or DEFAULT_LIMIT_STAGES,
         wanted_lanes = opts.lanes or {},
         warn_first_lane = opts.warn_first_lane or false,
-        warn = opts.warn or dev_command.note,
+        warn = opts.warn or command.note,
     }
     local found, message = layout:find()
     if found == nil then
@@ -757,7 +757,7 @@ function M.run(layout, name, say, opts)
             end
             state.warn(
                 `The {step.name} step is left for \`dev board init --admin\`. `
-                    .. dev_text.sentence(message)
+                    .. text.sentence(message)
             )
             skipped = true
         end

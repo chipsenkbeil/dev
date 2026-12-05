@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 
 local term = require("@dev/term")
 
@@ -12,5 +12,5 @@ end
 restore()
 restore()
 for _, key in ipairs(keys) do
-    dev_os.stdout:write(key, "\n")
+    os.stdout:write(key, "\n")
 end

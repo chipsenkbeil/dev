@@ -1,5 +1,5 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local vcs = require("@dev/vcs")
 
@@ -91,7 +91,7 @@ end
 ---@param branch string the branch name
 ---@return string? sha nil when the branch does not exist
 function M.tip(root: string, branch: string): string?
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         vcs.with(
             vcs.base(root, vcs.GIT),
             "rev-parse",
@@ -119,7 +119,7 @@ local function refresh_jj(root: string, marker: Marker): (string?, string?)
                     .. (first_line(err) or first_line(out) or "it printed nothing")
             )
     end
-    local state = dev_os.capture(
+    local state = os.capture(
         vcs.with(base, "log", "-r", "@", "--no-graph", "-T", 'if(conflict, "conflict", "clean")'),
         { stderr = "null" }
     )
@@ -141,7 +141,7 @@ local function trunk_tip(root: string): string?
     if not ref then
         return nil
     end
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         vcs.with(vcs.base(root, vcs.GIT), "rev-parse", "--verify", "--quiet", ref .. "^{commit}"),
         { stderr = "null" }
     )
@@ -153,13 +153,13 @@ end
 
 local function follow_git(root: string, marker: Marker, tip: string, now: string): string?
     local base = vcs.base(root, vcs.GIT)
-    local head = dev_os.capture(vcs.with(base, "symbolic-ref", "--short", "HEAD"), {
+    local head = os.capture(vcs.with(base, "symbolic-ref", "--short", "HEAD"), {
         stderr = "null",
     })
     local branch = head:gsub("%s+$", "")
     local busy = branch == ""
     for _, name in ipairs({ "rebase-merge", "rebase-apply" }) do
-        local dir = dev_os.capture(
+        local dir = os.capture(
             vcs.with(base, "rev-parse", "--path-format=absolute", "--git-path", name),
             { stderr = "null" }
         )
@@ -173,7 +173,7 @@ local function follow_git(root: string, marker: Marker, tip: string, now: string
                 .. "cannot follow. Finish or abort that, then run the command again"
         )
     end
-    local dirty = dev_os.capture(
+    local dirty = os.capture(
         vcs.with(base, "status", "--porcelain", "--untracked-files=no"),
         { stderr = "null" }
     )
@@ -188,15 +188,13 @@ local function follow_git(root: string, marker: Marker, tip: string, now: string
         )
     end
     local out, code =
-        dev_os.capture(vcs.with(base, "rebase", "--onto", now, tip, branch), { stderr = "stdout" })
+        os.capture(vcs.with(base, "rebase", "--onto", now, tip, branch), { stderr = "stdout" })
     if code == 0 then
         return nil
     end
-    local listed = dev_os.capture(
-        vcs.with(base, "diff", "--name-only", "--diff-filter=U"),
-        { stderr = "null" }
-    )
-    dev_os.capture(vcs.with(base, "rebase", "--abort"), { stderr = "null" })
+    local listed =
+        os.capture(vcs.with(base, "diff", "--name-only", "--diff-filter=U"), { stderr = "null" })
+    os.capture(vcs.with(base, "rebase", "--abort"), { stderr = "null" })
     local files: { string } = {}
     for line in listed:gmatch("[^\n]+") do
         files[#files + 1] = line
@@ -262,10 +260,8 @@ function M.refresh(root: string): (string?, string?)
         return nil, nil
     end
     local base = vcs.base(root, vcs.GIT)
-    local _, inside = dev_os.capture(
-        vcs.with(base, "merge-base", "--is-ancestor", now, "HEAD"),
-        { stderr = "null" }
-    )
+    local _, inside =
+        os.capture(vcs.with(base, "merge-base", "--is-ancestor", now, "HEAD"), { stderr = "null" })
     local refusal: string?
     if inside ~= 0 then
         refusal = follow_git(root, marker, tip, now)

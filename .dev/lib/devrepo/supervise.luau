@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
 
@@ -83,11 +83,11 @@ Supervisor.__index = Supervisor
 local M = {}
 
 local function scratch_dir()
-    local base = (dev_os.getenv("TMPDIR") or "/tmp"):gsub("/+$", "")
+    local base = (os.getenv("TMPDIR") or "/tmp"):gsub("/+$", "")
     if #base > MAX_TMP_BASE_CHARS or base:sub(1, 1) ~= "/" then
         base = "/tmp"
     end
-    local out, code = dev_os.capture({ "mktemp", "-d", base .. "/dt.XXXXXX" })
+    local out, code = os.capture({ "mktemp", "-d", base .. "/dt.XXXXXX" })
     assert(code == 0, "The test run cannot make a scratch directory under " .. base .. ".")
     return (out:gsub("\n$", ""))
 end
@@ -101,7 +101,7 @@ function M.new(root)
         { root = root, scratch = scratch, stop_marker = scratch .. "/stop" },
         Supervisor
     )
-    dev_os.run({ "sh", "-c", GUARD, "sh", tostring(dev_os.getpid()), scratch })
+    os.run({ "sh", "-c", GUARD, "sh", tostring(os.getpid()), scratch })
     return self
 end
 
@@ -127,20 +127,20 @@ function Supervisor:start(index, suite)
     for _, word in ipairs(suite.argv) do
         argv[#argv + 1] = word
     end
-    local path = fs.dirname(runtime.exe) .. ":" .. (dev_os.getenv("PATH") or "")
-    local pid = dev_os.capture(argv, {
+    local path = fs.dirname(runtime.exe) .. ":" .. (os.getenv("PATH") or "")
+    local pid = os.capture(argv, {
         env = { TMPDIR = suite.tmp, DEV_FROM = "checkout", DEV_BIN = runtime.exe, PATH = path },
     })
     suite.pid = pid:match("%d+")
     suite.started = true
-    suite.started_at = dev_os.monotonic()
+    suite.started_at = os.monotonic()
 end
 
 ---End a running suite's process group, children included.
 ---@param suite a started suite
 function Supervisor:expire(suite)
     if suite.pid then
-        dev_os.run({ "sh", "-c", EXPIRE, "sh", suite.pid }, { stderr = "null" })
+        os.run({ "sh", "-c", EXPIRE, "sh", suite.pid }, { stderr = "null" })
     end
 end
 
@@ -158,7 +158,7 @@ function Supervisor:finished(suite, check_alive)
     if code or not check_alive or not suite.pid then
         return code
     end
-    local alive = dev_os.run({ "kill", "-0", suite.pid }, { stderr = "null" }) == 0
+    local alive = os.run({ "kill", "-0", suite.pid }, { stderr = "null" }) == 0
     if alive then
         return nil
     end
@@ -168,12 +168,12 @@ end
 ---Stop every running suite and keep new ones from starting.
 function Supervisor:stop_all()
     fs.write(self.stop_marker, "")
-    dev_os.run({ "sh", "-c", STOP, "sh", self.scratch }, { stderr = "null" })
+    os.run({ "sh", "-c", STOP, "sh", self.scratch }, { stderr = "null" })
 end
 
 ---Remove the scratch directory.
 function Supervisor:cleanup()
-    dev_os.run({ "rm", "-rf", "--", self.scratch })
+    os.run({ "rm", "-rf", "--", self.scratch })
 end
 
 return M

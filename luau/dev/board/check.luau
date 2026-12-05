@@ -1,14 +1,14 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local config = require("@dev/config")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local registry = require("@dev/registry")
 local review = require("@dev/board/review")
 local vcs = require("@dev/vcs")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local M = {}
 
@@ -40,7 +40,7 @@ function M.row_seconds(root)
         or value < 1
         or value > M.MAX_SECONDS
     then
-        dev_command.die(
+        command.die(
             "The `" .. key .. "` setting must be a whole number from 1 to " .. M.MAX_SECONDS .. "."
         )
     end
@@ -350,7 +350,7 @@ end
 ---@param name string the first word of a row
 ---@return boolean found true when a PATH directory holds an executable of that name
 local function on_path(name)
-    for dir in (dev_os.getenv("PATH") or ""):gmatch("[^:]+") do
+    for dir in (os.getenv("PATH") or ""):gmatch("[^:]+") do
         if fs.is_exec(fs.join(dir, name)) then
             return true
         end
@@ -426,7 +426,7 @@ end
 
 local function jj_state(root)
     local base = vcs.base(root, vcs.JJ, { quiet = true })
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         vcs.with(base, "log", "-r", "@", "--no-graph", "-T", JJ_TEMPLATE),
         { stderr = "null" }
     )
@@ -443,8 +443,7 @@ end
 
 local function git_state(root)
     local base = vcs.base(root, vcs.GIT)
-    local status, code =
-        dev_os.capture(vcs.with(base, "status", "--porcelain"), { stderr = "null" })
+    local status, code = os.capture(vcs.with(base, "status", "--porcelain"), { stderr = "null" })
     if code ~= 0 then
         return nil, "The `git` command could not read the status of " .. root .. "."
     end
@@ -461,7 +460,7 @@ local function git_state(root)
             )
     end
     local head
-    head, code = dev_os.capture(vcs.with(base, "rev-parse", "HEAD"), { stderr = "null" })
+    head, code = os.capture(vcs.with(base, "rev-parse", "HEAD"), { stderr = "null" })
     head = head:match("^(%x+)\n?$")
     if code ~= 0 or not head then
         return nil, "The `git` command has no commit at HEAD in " .. root .. "."
@@ -497,7 +496,7 @@ function M.empty_refusal(root: string, short: string): string?
     if backend ~= vcs.JJ then
         return nil
     end
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         vcs.with(
             vcs.base(root, vcs.JJ, { quiet = true }),
             "log",
@@ -515,7 +514,7 @@ function M.empty_refusal(root: string, short: string): string?
     end
     local message = "The working-copy commit is empty, so a result recorded on it cannot land."
     if immutable ~= "" then
-        message ..= ` Its parent is immutable, so a card with nothing to land carries the {board.NO_CHANGE} label: run \`dev board label {short} {board.NO_CHANGE}\`, and check records on the empty commit after that.`
+        message ..= ` Its parent is immutable, so a card with nothing to land carries the {core.NO_CHANGE} label: run \`dev board label {short} {core.NO_CHANGE}\`, and check records on the empty commit after that.`
     elseif parent ~= "" then
         message = message .. " Run `jj edit " .. parent .. "` and check that change."
     end
@@ -753,7 +752,7 @@ end
 ---@param run_id string the ci run id
 ---@return string? status the state ci reports, nil when ci cannot say
 local function run_status(run_id)
-    local out, code = dev_os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
+    local out, code = os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
     local doc = code == 0 and json.decode(out) or nil
     local status = type(doc) == "table" and doc.status or nil
     return type(status) == "string" and status or nil
@@ -774,7 +773,7 @@ end
 ---@param run_id the ci run id
 ---@return doc the document, nil when ci cannot say
 local function run_document(run_id: string): { [string]: any }?
-    local out, code = dev_os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
+    local out, code = os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
     local doc = code == 0 and json.decode(out) or nil
     return type(doc) == "table" and doc or nil
 end
@@ -840,7 +839,7 @@ local function wait_out_queue(root: string, run_id: string, seconds: number): (W
                     )
             end
         end
-        local out, code = dev_os.capture_timed(
+        local out, code = os.capture_timed(
             { CI_COMMAND, "-C", root, "ps", run_id, "--watch" },
             left,
             { merge = true }
@@ -880,7 +879,7 @@ end
 ---@param opts RunOpts the row and where it runs
 ---@return Row row how it ended
 function M.run(opts)
-    local output, code = dev_os.capture_timed(opts.argv, opts.seconds, {
+    local output, code = os.capture_timed(opts.argv, opts.seconds, {
         cwd = opts.root,
         merge = true,
         env = opts.env,
@@ -968,11 +967,11 @@ function M.run_id(output)
 end
 
 ---Say whether a row is a plain `dev --remote JOB` row that can start on its own.
----@param command string the row as the card holds it
+---@param row_text string the row as the card holds it
 ---@param argv string[] the row's words, without a leading `! `
 ---@return boolean detachable true for a row that is not negated and runs one job
-function M.detachable(command, argv)
-    return not command:match(NEGATED) and M.job_row(argv) ~= nil
+function M.detachable(row_text, argv)
+    return not row_text:match(NEGATED) and M.job_row(argv) ~= nil
 end
 
 export type StartOpts = {
@@ -1003,7 +1002,7 @@ function M.start(opts)
             argv[#argv + 1] = DETACH_FLAG
         end
     end
-    local output, code = dev_os.capture_timed(argv, opts.seconds, {
+    local output, code = os.capture_timed(argv, opts.seconds, {
         cwd = opts.root,
         merge = true,
         env = opts.env,
@@ -1174,10 +1173,10 @@ export type Fold = {
 function M.fold(commands, argvs, apart)
     local host, guests = nil, {}
     for i, argv in ipairs(argvs) do
-        local command = commands[i]
-        if not command:match(NEGATED) and not (apart and apart[i]) then
+        local row_text = commands[i]
+        if not row_text:match(NEGATED) and not (apart and apart[i]) then
             local job, words = M.job_row(argv)
-            if job == STANDARD_TEST and STANDARD_ROWS[command:match("^%s*(.-)%s*$")] then
+            if job == STANDARD_TEST and STANDARD_ROWS[row_text:match("^%s*(.-)%s*$")] then
                 if host then
                     return nil
                 end
@@ -1231,7 +1230,7 @@ export type JobResult = {
 ---
 ---The jobs come back by job name, or nil when ci cannot say. The state is nil when ci names none.
 local function job_results(run_id: string): ({ [string]: JobResult }?, string?)
-    local out, code = dev_os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
+    local out, code = os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
     local doc = code == 0 and json.decode(out) or nil
     if type(doc) ~= "table" or type(doc.jobs) ~= "table" then
         return nil
@@ -1313,7 +1312,7 @@ function M.folded(host, guests, expect_fail)
     end
     if not timed_out and not broken then
         local argv = { CI_COMMAND, "logs", log_run, "--job", STANDARD_TEST }
-        log = dev_os.capture_timed(argv, LOGS_SECONDS, { merge = true })
+        log = os.capture_timed(argv, LOGS_SECONDS, { merge = true })
     end
     local rows = {}
     for k, guest in ipairs(guests) do
@@ -1444,7 +1443,7 @@ end
 ---@return string tail the lines, empty when ci cannot say
 local function job_tail(run_id, job)
     local argv = { CI_COMMAND, "logs", run_id, "--job", job }
-    local out = dev_os.capture_timed(argv, LOGS_SECONDS, { merge = true })
+    local out = os.capture_timed(argv, LOGS_SECONDS, { merge = true })
     return tail_of(out)
 end
 
@@ -1467,7 +1466,7 @@ export type RunGroupOpts = {
 ---@param run_id string the ci run id
 ---@return string? commit the commit id ci shows, nil when ci cannot say
 function M.run_commit(run_id)
-    local out, code = dev_os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
+    local out, code = os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
     local doc = code == 0 and json.decode(out) or nil
     local source = type(doc) == "table" and doc.source
     return type(source) == "string" and source:match("@(%x+)$") or nil
@@ -1489,7 +1488,7 @@ function M.run_group(opts)
             argv[#argv + 1] = word
         end
     end
-    local output, code = dev_os.capture_timed(argv, opts.seconds, {
+    local output, code = os.capture_timed(argv, opts.seconds, {
         cwd = opts.root,
         merge = true,
         env = opts.env,
@@ -1642,10 +1641,10 @@ function M.mac_only(argv, listed)
 end
 
 ---Make the row for a command that was never started.
----@param command string the row as the card holds it
+---@param row_text string the row as the card holds it
 ---@return Row row the row, with no run id
-function M.not_run(command)
-    return { run = command, run_id = NO_RUN, result = M.Result.NOT_RUN, code = 0, tail = "" }
+function M.not_run(row_text)
+    return { run = row_text, run_id = NO_RUN, result = M.Result.NOT_RUN, code = 0, tail = "" }
 end
 
 ---Sum a list of checks rows into a value that differs when a row changes.
@@ -1653,9 +1652,9 @@ end
 ---@return string sum eight lowercase hex digits
 function M.fingerprint(commands)
     local hash = FNV_OFFSET
-    for _, command in ipairs(commands) do
-        for i = 1, #command + 1 do
-            local byte = i <= #command and command:byte(i) or NEWLINE_BYTE
+    for _, row_text in ipairs(commands) do
+        for i = 1, #row_text + 1 do
+            local byte = i <= #row_text and row_text:byte(i) or NEWLINE_BYTE
             hash = bit32.bxor(hash, byte) % FNV_MODULUS
             hash = ((hash % 256) * FNV_HIGH + hash * FNV_LOW) % FNV_MODULUS
         end
@@ -1692,7 +1691,7 @@ function M.record(state, rows, mode)
     -- Build the head with the row count and the fingerprint of the commands
     local head = string.format(
         "%s commit=%s change=%s mode=%s rows=%d sum=%s",
-        board.CHECK_PREFIX,
+        core.CHECK_PREFIX,
         state.commit,
         state.change,
         mode,
@@ -1753,7 +1752,7 @@ function M.parse(body)
     head = bare or head
     local prefix, commit, change, mode, count, sum =
         head:match("^(%S+) commit=(%x+) change=(%S+) mode=(%S+) rows=(%d+) sum=(%x+)$")
-    if prefix ~= board.CHECK_PREFIX then
+    if prefix ~= core.CHECK_PREFIX then
         return nil
     end
 
@@ -1851,7 +1850,7 @@ end
 ---@return string? mode the mode the head names, nil when it names none
 function M.unreadable(body)
     local prefix, commit = body:match("^(%S+) commit=(%x+)")
-    if prefix == board.CHECK_PREFIX and not M.parse(body) then
+    if prefix == core.CHECK_PREFIX and not M.parse(body) then
         return commit, body:match("^[^\n]* mode=(%S+)")
     end
 end

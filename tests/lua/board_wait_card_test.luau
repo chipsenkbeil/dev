@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local fs = require("@dev/fs")
@@ -74,83 +75,83 @@ local function wait_card(script, args, listing_errors)
     return result, seen
 end
 
-testing.test("wait --card exits on a column move and names it", function()
+test("wait --card exits on a column move and names it", function()
     local result, seen = wait_card({
         { column = COLUMN.REVIEW },
         { column = COLUMN.REVIEW },
         { column = COLUMN.VERIFY },
     })
-    testing.eq(result.output, "5af0e005 moved to " .. COLUMN.VERIFY)
-    testing.eq(seen.reads, 3)
+    eq(result.output, "5af0e005 moved to " .. COLUMN.VERIFY)
+    eq(seen.reads, 3)
 end)
 
-testing.test("wait --card exits on a new review row", function()
+test("wait --card exits on a new review row", function()
     local result = wait_card({ { reviews = 1 }, { reviews = 1 }, { reviews = 2 } })
-    testing.eq(result.output, "5af0e005 reviews 1 to 2")
+    eq(result.output, "5af0e005 reviews 1 to 2")
 end)
 
-testing.test("wait --card exits on a ticked outcome", function()
+test("wait --card exits on a ticked outcome", function()
     local result = wait_card({ { ticked = 0 }, { ticked = 1 } })
-    testing.eq(result.output, "5af0e005 ticked outcomes 0 to 1")
+    eq(result.output, "5af0e005 ticked outcomes 0 to 1")
 end)
 
-testing.test("wait --card names every change that landed in one poll", function()
+test("wait --card names every change that landed in one poll", function()
     local result =
         wait_card({ { reviews = 0 }, { column = COLUMN.VERIFY, reviews = 1, ticked = 3 } })
-    testing.eq(
+    eq(
         result.output,
         "5af0e005 moved to " .. COLUMN.VERIFY .. ", reviews 0 to 1, ticked outcomes 0 to 3"
     )
 end)
 
-testing.test("wait --card backs off while the card is unchanged and starts over", function()
+test("wait --card backs off while the card is unchanged and starts over", function()
     -- Wait through five unchanged polls
     local result, seen = wait_card({ {}, {}, {}, {}, {}, { ticked = 1 } })
-    testing.eq(result.output, "5af0e005 ticked outcomes 0 to 1")
-    testing.eq(#seen.naps, 5)
+    eq(result.output, "5af0e005 ticked outcomes 0 to 1")
+    eq(#seen.naps, 5)
 
     -- Nap longer after each unchanged poll
     for i = 2, #seen.naps do
-        testing.ok(seen.naps[i] > seen.naps[i - 1], "nap " .. i .. " did not grow")
+        ok(seen.naps[i] > seen.naps[i - 1], "nap " .. i .. " did not grow")
     end
 
     -- Cap the nap
-    testing.ok(seen.naps[#seen.naps] <= 30)
+    ok(seen.naps[#seen.naps] <= 30)
 end)
 
-testing.test("wait --card retries an unreachable Pomb and then reads on", function()
+test("wait --card retries an unreachable Pomb and then reads on", function()
     local result, seen = wait_card({
         {},
         { broken = "Board unavailable: pass timed out" },
         { column = COLUMN.DONE },
     })
-    testing.eq(result.output, "5af0e005 moved to " .. COLUMN.DONE)
-    testing.eq(#seen.naps, 2)
+    eq(result.output, "5af0e005 moved to " .. COLUMN.DONE)
+    eq(#seen.naps, 2)
 end)
 
-testing.test("wait --card retries an unreachable Pomb on the first card listing", function()
+test("wait --card retries an unreachable Pomb on the first card listing", function()
     local result, seen = wait_card(
         { {}, { column = COLUMN.DONE } },
         nil,
         { "Board unavailable: pass timed out" }
     )
-    testing.eq(result.output, "5af0e005 moved to " .. COLUMN.DONE)
-    testing.eq(#seen.naps, 2)
+    eq(result.output, "5af0e005 moved to " .. COLUMN.DONE)
+    eq(#seen.naps, 2)
 end)
 
-testing.test("wait --card fails on a read Pomb refuses", function()
+test("wait --card fails on a read Pomb refuses", function()
     local result = wait_card({ {}, { broken = "Pomb refused the read" } })
-    testing.ok(result.message:find("refused", 1, true), tostring(result.message))
+    ok(result.message:find("refused", 1, true), tostring(result.message))
 end)
 
-testing.test("wait --card refuses a card no card matches", function()
+test("wait --card refuses a card no card matches", function()
     local result = wait_card({ {} }, { card = "deadbeef" })
-    testing.ok(result.message:find("No card starts with", 1, true), tostring(result.message))
+    ok(result.message:find("No card starts with", 1, true), tostring(result.message))
 end)
 
-testing.test("wait --card refuses --for beside it", function()
+test("wait --card refuses --for beside it", function()
     local result = wait_card({ {} }, { card = CARD_ID:sub(1, 8), ["for"] = "ready" })
-    testing.ok(result.message:find("not both", 1, true), tostring(result.message))
+    ok(result.message:find("not both", 1, true), tostring(result.message))
 end)
 
 ---Make a backend that lists cards only as a summary, with one wait reply that names `events`.
@@ -195,7 +196,7 @@ local function wait_for(backend, mode)
     })
 end
 
-testing.test("the cursor write prints the write sentence when it fails", function()
+test("the cursor write prints the write sentence when it fails", function()
     -- Serve one new Ready card
     local backend = summary_only({ { id = CARD_ID, column = COLUMN.READY } }, {
         { kind = "task_added", task_id = ID_B, column = COLUMN.READY },
@@ -216,10 +217,10 @@ testing.test("the cursor write prints the write sentence when it fails", functio
     })
 
     -- Name the path in the write failure
-    testing.eq(result.message:sub(1, #path + 15), "Cannot write " .. path .. ": ")
+    eq(result.message:sub(1, #path + 15), "Cannot write " .. path .. ": ")
 end)
 
-testing.test("wait --for ready lists the unclaimed cards from the summary", function()
+test("wait --for ready lists the unclaimed cards from the summary", function()
     -- Serve one claimed and one unclaimed Ready card
     local backend, seen = summary_only({
         { id = CARD_ID, column = COLUMN.READY },
@@ -233,12 +234,12 @@ testing.test("wait --for ready lists the unclaimed cards from the summary", func
     local result = wait_for(backend, "ready")
 
     -- Name the unclaimed card and read only summaries
-    testing.eq(result.output, "added 5af0e005 to " .. COLUMN.READY)
-    testing.eq(seen.export, 0)
-    testing.ok(seen.summary > 0)
+    eq(result.output, "added 5af0e005 to " .. COLUMN.READY)
+    eq(seen.export, 0)
+    ok(seen.summary > 0)
 end)
 
-testing.test("wait --for lead skips an epic with open children by its summary counts", function()
+test("wait --for lead skips an epic with open children by its summary counts", function()
     -- Serve an epic with an open child and an epic with none
     local backend, seen = summary_only({
         {
@@ -262,7 +263,7 @@ testing.test("wait --for lead skips an epic with open children by its summary co
     local result = wait_for(backend, "lead")
 
     -- Name the epic with no open child and read only summaries
-    testing.eq(result.output, "11111111 is labelled needs:lead in " .. COLUMN.BLOCKED)
-    testing.eq(seen.export, 0)
-    testing.ok(seen.summary > 0)
+    eq(result.output, "11111111 is labelled needs:lead in " .. COLUMN.BLOCKED)
+    eq(seen.export, 0)
+    ok(seen.summary > 0)
 end)

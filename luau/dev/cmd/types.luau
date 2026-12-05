@@ -1,11 +1,11 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local project = require("@dev/project")
 local lintset = require("@dev/lintset")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local Kind = project.Kind
 
@@ -31,7 +31,7 @@ type Step = {
     ---what an in-process step does, as `dev help` shows it
     label: string?,
     ---the in-process step, which returns its exit code
-    run: ((ctx: dev_command.Ctx) -> number)?,
+    run: ((ctx: command.Ctx) -> number)?,
     ---the directory to run in, the current one when nil
     cwd: string?,
     ---binaries that must be on PATH before the step runs
@@ -43,7 +43,7 @@ type Step = {
 local M = { Command = Command, Scope = Scope, COMMANDS = {} }
 
 ---The `--only` flag that fmt and lint declare.
-local only_flag: dev_command.Flag = {
+local only_flag: command.Flag = {
     name = "only",
     kind = "string",
     choices = { Scope.DEV, Scope.PROJECT },
@@ -69,7 +69,7 @@ local function shell_word(word)
     if word:find("^[%w_@%%+=:,./-]+$") then
         return word
     end
-    return dev_os.quote(word)
+    return os.quote(word)
 end
 
 local function has_make_target(root, target)
@@ -113,7 +113,7 @@ local function nul_split(text)
 end
 
 local function git_lua_files(root)
-    local out, code = dev_os.capture({
+    local out, code = os.capture({
         "git",
         "-C",
         root,
@@ -138,7 +138,7 @@ local function git_lua_files(root)
 end
 
 local function find_lua_files(root)
-    local out = dev_os.capture({
+    local out = os.capture({
         "find",
         root,
         "(",
@@ -176,7 +176,7 @@ local function dev_luau_files(root)
     if not fs.is_dir(root .. "/.dev") then
         return {}
     end
-    local out = dev_os.capture({
+    local out = os.capture({
         "find",
         ".dev",
         "-type",
@@ -413,16 +413,16 @@ function M.commands(root, kind, command_name)
 end
 
 local function unsupported(command_name, kind)
-    dev_command.note(no_built_in(command_name, kind))
+    command.note(no_built_in(command_name, kind))
     return 1
 end
 
 local function probe_fails(step)
-    local code = dev_os.run(step.probe.argv, { stdout = "null", stderr = "null" })
+    local code = os.run(step.probe.argv, { stdout = "null", stderr = "null" })
     if code == 0 then
         return false
     end
-    dev_command.note(step.probe.warning)
+    command.note(step.probe.warning)
     return true
 end
 
@@ -441,13 +441,13 @@ local function run_step(ctx, step)
         return step.run(ctx)
     end
     for _, need in ipairs(step.needs or {}) do
-        dev_command.need(need[1], need[2])
+        command.need(need[1], need[2])
     end
     if step.probe and probe_fails(step) then
         return 1
     end
-    dev_command.show(ctx, step.argv)
-    return dev_os.run(step.argv, { cwd = step.cwd }) or 1
+    command.show(ctx, step.argv)
+    return os.run(step.argv, { cwd = step.cwd }) or 1
 end
 
 local function run_steps(ctx, steps)
@@ -467,7 +467,7 @@ end
 ---3. A fmt with no .lua file to format prints why and returns 0.
 ---4. A fmt or lint also covers the Luau and Lua under .dev, before the project's own steps.
 ---5. Scope `dev` runs only the .dev steps and scope `project` only the project's.
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@param args string[] the words that reach the last step verbatim
 ---@param command_name Command the command
 ---@param scope string? `dev` or `project` to run one scope, nil for both
@@ -476,7 +476,7 @@ function M.run(ctx, command_name, args, scope)
     local dev_scope_steps = scope == Scope.PROJECT and {} or dev_steps(ctx.root, command_name)
     if scope == Scope.DEV then
         if #dev_scope_steps == 0 then
-            dev_command.note("No .luau or .lua file lies under .dev. Nothing to do.")
+            command.note("No .luau or .lua file lies under .dev. Nothing to do.")
             return 0
         end
         return run_steps(ctx, with_args(dev_scope_steps, args))
@@ -491,7 +491,7 @@ function M.run(ctx, command_name, args, scope)
             return unsupported(command_name, kind or Kind.NONE)
         end
         if #steps == 0 then
-            dev_command.note(reason)
+            command.note(reason)
             return 0
         end
         return run_steps(ctx, steps)
@@ -500,7 +500,7 @@ function M.run(ctx, command_name, args, scope)
         return run_steps(ctx, concat(dev_scope_steps, steps))
     end
     if reason then
-        dev_command.note(reason)
+        command.note(reason)
     end
     return run_steps(ctx, with_args(dev_scope_steps, args))
 end
@@ -514,7 +514,7 @@ end
 ---Every word the command does not declare, flags included, and the words after `--` reach the
 ---last step in the order typed.
 ---@param command_name Command the command
----@return fun(opts: table, args: { rest: string[]? }, ctx: dev_command.Ctx): integer run the run
+---@return fun(opts: table, args: { rest: string[]? }, ctx: command.Ctx): integer run the run
 function M.runner(command_name)
     return function(opts, args, ctx)
         local words = concat(args.rest or {}, ctx.passthrough or {})

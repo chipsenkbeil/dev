@@ -1,8 +1,8 @@
 --!strict
 local connect = require("@dev/cmd/connect")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Same as dev connect",
     group = "Boxes",
     remote = false,

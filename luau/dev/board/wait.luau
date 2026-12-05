@@ -1,14 +1,14 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local box = require("@dev/cmd/box")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
 local pomb = require("@dev/board/pomb")
 local store = require("@dev/board/store")
 local turn = require("@dev/board/turn")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local usage = guards.usage
 local failure = guards.failure
@@ -63,8 +63,8 @@ local WAIT_LIMITED_NOTICE = "Pomb holds too many open waits for this token. Wait
 ---
 ---A card in Done never counts, and neither does a card whose comments answer 404. Without
 ---`since`, a comment of any age counts.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@param since integer? the time in seconds since the epoch, only a comment newer than it counts
 ---@return boolean? answered whether the newest comment is the owner's, nil when they could not be read
 ---@return string? why the reason the comments could not be read
@@ -92,11 +92,11 @@ end
 
 ---Check whether `next` would skip an unclaimed card: a run card, an epic with an open child, or a
 ---card an open card blocks.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@return boolean? skipped, string? why nil with the reason when the board could not be read
 function M.skipped_by_next(backend, card)
-    if board.labelled(card, board.RUN) or board.open_children(card.epic) > 0 then
+    if core.labelled(card, core.RUN) or core.open_children(card.epic) > 0 then
         return true
     end
     return backend:blocked(card.id)
@@ -126,7 +126,7 @@ local function lead_cards(backend, stages, label)
             card.column == stages.blocked
             and not card.claimant
             and index_of(card.labels, label)
-            and not index_of(card.labels, board.NEEDS_HUMAN)
+            and not index_of(card.labels, core.NEEDS_HUMAN)
         then
             local skipped, why = M.skipped_by_next(backend, card)
             if skipped == nil then
@@ -143,8 +143,8 @@ local function lead_cards(backend, stages, label)
 end
 
 ---Check whether one reply moved a card into the done column.
----@param events board.Event[] the events of one reply
----@param stages board.Stages the column names
+---@param events core.Event[] the events of one reply
+---@param stages core.Stages the column names
 ---@return boolean reached true when a card moved to the done column
 local function reached_done(events, stages)
     for _, event in ipairs(events) do
@@ -163,7 +163,7 @@ type ReleasedLinesOpts = {
     ---whether this reply moved a card into the done column
     done: boolean,
     ---the column names
-    stages: board.Stages,
+    stages: core.Stages,
     ---the needs label the wait watches
     label: string,
 }
@@ -191,7 +191,7 @@ local function released_lines(held, opts)
     table.sort(ids)
     local lines = {}
     for _, id in ipairs(ids) do
-        lines[#lines + 1] = id:sub(1, board.MIN_PREFIX)
+        lines[#lines + 1] = id:sub(1, core.MIN_PREFIX)
             .. " is labelled "
             .. opts.label
             .. " in "
@@ -201,8 +201,8 @@ local function released_lines(held, opts)
 end
 
 ---Find the cards the owner commented on since the wait began.
----@param backend board.Backend the board
----@param events board.Event[] the events of one reply
+---@param backend core.Backend the board
+---@param events core.Event[] the events of one reply
 ---@param since integer the time in seconds since the epoch a comment must be newer than
 ---@param skip table<string, boolean> the ids of the cards already reported, which are not read again
 ---@return table<string, boolean>? spoke the ids of the cards, nil when the board could not be read
@@ -242,7 +242,7 @@ end
 ---Collect the cards that sat in Blocked or Icebox and have left them or the board.
 ---
 ---Remove each departed card from `sat`, so it is reported once.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param sat table<string, string> the column of each card that sat in Blocked or Icebox
 ---@return string[]? lines one line per card that left, nil when the board could not be read
 ---@return string? why the reason the board could not be read
@@ -259,7 +259,7 @@ local function departed(backend, sat)
     for id, from in pairs(sat) do
         if now[id] ~= from then
             sat[id] = nil
-            lines[#lines + 1] = "moved " .. id:sub(1, board.MIN_PREFIX) .. " out of " .. from
+            lines[#lines + 1] = "moved " .. id:sub(1, core.MIN_PREFIX) .. " out of " .. from
         end
     end
     table.sort(lines)
@@ -267,8 +267,8 @@ local function departed(backend, sat)
 end
 
 ---Collect the cards that sit in Blocked or Icebox.
----@param backend board.Backend the board
----@param stages board.Stages the column names
+---@param backend core.Backend the board
+---@param stages core.Stages the column names
 ---@return table<string, string>? sat the column of each card in Blocked or Icebox
 ---@return string? why the reason the board could not be read
 local function sitting(backend, stages)
@@ -279,7 +279,7 @@ local function sitting(backend, stages)
     local sat = {}
     for _, card in ipairs(cards) do
         local held = card.column == stages.blocked or card.column == stages.icebox
-        if held and not board.is_turn_card(card) then
+        if held and not core.is_turn_card(card) then
             sat[card.id] = card.column
         end
     end
@@ -287,7 +287,7 @@ local function sitting(backend, stages)
 end
 
 ---Collect the unclaimed cards of a column.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param column string the column's name
 ---@return table<string, boolean>? waiting the ids of the unclaimed cards, nil when the board could not be read
 ---@return string? why the reason the board could not be read
@@ -308,12 +308,12 @@ end
 local function wait_line(event, opts)
     local only, stages, leads = opts.only, opts.stages, opts.leads
     local spoke = opts.spoke
-    local id = event.task_id:sub(1, board.MIN_PREFIX)
+    local id = event.task_id:sub(1, core.MIN_PREFIX)
     local added = event.kind == EventKind.ADDED
     if only == WaitFor.LEAD or only == WaitFor.PLANNER then
         if leads[event.task_id] then
             leads[event.task_id] = nil
-            return id .. " is labelled " .. board.BLOCKED_LABELS[only] .. " in " .. stages.blocked
+            return id .. " is labelled " .. core.BLOCKED_LABELS[only] .. " in " .. stages.blocked
         end
     elseif only == WaitFor.HUMAN then
         if
@@ -389,7 +389,7 @@ type CardState = {
 }
 
 ---Read the state of one card that `wait_card` compares between polls.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param id string the card's full id
 ---@return CardState? state nil when the board could not be read
 ---@return string? why the reason the board could not be read
@@ -405,7 +405,7 @@ local function card_state(backend, id)
     end
     local reviews, ticked = 0, 0
     for _, comment in ipairs(list) do
-        if comment.body:find(board.REVIEW_PREFIX, 1, true) == 1 then
+        if comment.body:find(core.REVIEW_PREFIX, 1, true) == 1 then
             reviews = reviews + 1
         end
     end
@@ -440,19 +440,19 @@ local function card_change(id, was, now)
     if now.ticked ~= was.ticked then
         parts[#parts + 1] = string.format("ticked outcomes %d to %d", was.ticked, now.ticked)
     end
-    return id:sub(1, board.MIN_PREFIX) .. " " .. table.concat(parts, ", ")
+    return id:sub(1, core.MIN_PREFIX) .. " " .. table.concat(parts, ", ")
 end
 
 ---Hold until one card changes its column, its review count or its ticked outcome count.
 ---
 ---The card is polled, paced by the turn poller so the sleep grows while nothing changes. A Pomb
 ---that cannot be read is retried like `wait` and fails once ten tries in a row run out.
----@param backend board.Backend the Pomb board
+---@param backend core.Backend the Pomb board
 ---@param word string the card's id or a prefix of it
 ---@param opts WaitOpts the sleep and the jitter
 ---@return dev.cmd.board.Result result the line naming the change, or a message and the exit code
 function M.wait_card(backend, word, opts)
-    local nap = opts.nap or dev_os.nap
+    local nap = opts.nap or os.nap
     local random = opts.random or turn.entropy
     local poll = turn.poller({ random = random })
     local id, first
@@ -463,7 +463,7 @@ function M.wait_card(backend, word, opts)
             local cards
             cards, message = backend:cards({ summary = true })
             if cards then
-                local found, why = board.resolve(cards, word)
+                local found, why = core.resolve(cards, word)
                 if not found then
                     return failure(why)
                 end
@@ -503,7 +503,7 @@ end
 ---5 minutes, spread by a random fraction so sessions do not retry together.
 ---A cursor Pomb no longer holds is replaced and reported as a notice, not an
 ---error. With `--card CARD` it waits on that one card and keeps no cursor.
----@param backend board.Backend the Pomb board
+---@param backend core.Backend the Pomb board
 ---@param flags Flags the flags the spec parsed
 ---@param opts WaitOpts where the cursor lives and how to sleep
 ---@return dev.cmd.board.Result result the lines for the matching events, or a message and the exit code
@@ -522,14 +522,14 @@ function M.wait(backend, flags, opts)
                 .. ". The choices are ready, review, verify, release, human, lead and planner."
         )
     end
-    local stages = backend.stages or board.stages()
+    local stages = backend.stages or core.stages()
     local legacy = guards.stage_refusal(backend)
     if legacy then
         return legacy
     end
-    local nap = opts.nap or dev_os.nap
+    local nap = opts.nap or os.nap
     local random = opts.random or turn.entropy
-    local notice = opts.notice or dev_command.note
+    local notice = opts.notice or command.note
     local limited = 0
     local told = false
     local clock = opts.now or store.now
@@ -553,7 +553,7 @@ function M.wait(backend, flags, opts)
         if only == WaitFor.HUMAN then
             local saved, why, reason, detail = store.write(path, cursor .. "\n", { private = true })
             if not saved and not result.message then
-                result = failure(board.file_refusal(reason, why, detail))
+                result = failure(core.file_refusal(reason, why, detail))
             end
         end
         local lines = table.concat(held, "\n")
@@ -573,8 +573,8 @@ function M.wait(backend, flags, opts)
             last and math.max(1, M.SETTLE_SECONDS - (clock() - last))
         )
         local leads, skipped
-        if reply and board.BLOCKED_LABELS[only] and #reply.events > 0 then
-            local found, second = lead_cards(backend, stages, board.BLOCKED_LABELS[only])
+        if reply and core.BLOCKED_LABELS[only] and #reply.events > 0 then
+            local found, second = lead_cards(backend, stages, core.BLOCKED_LABELS[only])
             if found then
                 leads, skipped = found, second
             else
@@ -611,7 +611,7 @@ function M.wait(backend, flags, opts)
                 local saved, why, reason, detail =
                     store.write(path, reply.cursor .. "\n", { private = true })
                 if not saved then
-                    return flush(failure(board.file_refusal(reason, why, detail)))
+                    return flush(failure(core.file_refusal(reason, why, detail)))
                 end
             end
             cursor = reply.cursor
@@ -643,7 +643,7 @@ function M.wait(backend, flags, opts)
                     skipped = skipped,
                     done = reached_done(reply.events, stages),
                     stages = stages,
-                    label = board.BLOCKED_LABELS[only],
+                    label = core.BLOCKED_LABELS[only],
                 })
                 for _, line in ipairs(freed) do
                     lines[#lines + 1] = line
@@ -665,7 +665,7 @@ function M.wait(backend, flags, opts)
                 local saved, why, reason, detail =
                     store.write(path, oldest .. "\n", { private = true })
                 if not saved then
-                    return flush(failure(board.file_refusal(reason, why, detail)))
+                    return flush(failure(core.file_refusal(reason, why, detail)))
                 end
             end
             if WaitFor.STAGES[only] then

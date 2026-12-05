@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local support = require("./support")
@@ -14,7 +15,7 @@ local colored = board_support.colored
 local blocked_cards = board_support.blocked_cards
 local with_taste = board_support.with_taste
 
-testing.test("ask refuses an unplanned card, naming what it lacks, and posts nothing", function()
+test("ask refuses an unplanned card, naming what it lacks, and posts nothing", function()
     for _, case in ipairs({
         { id = "11111111-b", lacks = { "a size", "## Problem" } },
         { id = "11111111-a", lacks = { "Done when outcomes" } },
@@ -40,16 +41,16 @@ testing.test("ask refuses an unplanned card, naming what it lacks, and posts not
         )
 
         -- Expect a refusal that names what the card lacks and no write
-        testing.eq(result.code, 1, case.id)
-        testing.ok(result.message:find("is not planned", 1, true), result.message)
+        eq(result.code, 1, case.id)
+        ok(result.message:find("is not planned", 1, true), result.message)
         for _, item in ipairs(case.lacks) do
-            testing.ok(result.message:find(item, 1, true), result.message)
+            ok(result.message:find(item, 1, true), result.message)
         end
-        testing.eq(#backend.calls, 0)
+        eq(#backend.calls, 0)
     end
 end)
 
-testing.test("answer refuses a card with no open question and writes nothing", function()
+test("answer refuses a card with no open question and writes nothing", function()
     -- Give a plain backend with no needs:human label and no question
     local cards = sample()
     local backend = fake(cards)
@@ -59,10 +60,10 @@ testing.test("answer refuses a card with no open question and writes nothing", f
         cmd_board.run("answer", { "11111111-a", "--choice", "1", "--quote", "yes" }, backend)
 
     -- Expect a refusal and no write
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("holds no open question", 1, true), result.message)
-    testing.eq(#backend.calls, 1)
-    testing.eq(backend.calls[1][1], "comments")
+    eq(result.code, 1)
+    ok(result.message:find("holds no open question", 1, true), result.message)
+    eq(#backend.calls, 1)
+    eq(backend.calls[1][1], "comments")
 end)
 
 local ROLE = "reviewer"
@@ -79,7 +80,7 @@ local function question_comment(addressee, id, answer)
     }
 end
 
-testing.test("answer needs a quote on a needs:human card with no open question", function()
+test("answer needs a quote on a needs:human card with no open question", function()
     -- Give a blocked card and no comments
     local backend = fake(blocked_cards())
 
@@ -87,12 +88,12 @@ testing.test("answer needs a quote on a needs:human card with no open question",
     local result = cmd_board.run("answer", { "11111111-a", "--choice", "1" }, backend)
 
     -- Expect a usage refusal and no answer sent
-    testing.eq(result.code, 2)
-    testing.eq(#backend.calls, 1)
-    testing.eq(backend.calls[1][1], "comments")
+    eq(result.code, 2)
+    eq(#backend.calls, 1)
+    eq(backend.calls[1][1], "comments")
 end)
 
-testing.test("answer ignores an answered owner question beside an open role question", function()
+test("answer ignores an answered owner question beside an open role question", function()
     -- Give a card with an answered owner question and an open role question
     local backend = fake(sample())
     backend.listed = {
@@ -104,11 +105,11 @@ testing.test("answer ignores an answered owner question beside an open role ques
     local result = cmd_board.run("answer", { "11111111-a", "--choice", "1" }, backend)
 
     -- Expect the answer sent with no quote
-    testing.eq(result.output, "answered 11111111 with choice 1")
-    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 1 }, nil, nil })
+    eq(result.output, "answered 11111111 with choice 1")
+    eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 1 }, nil, nil })
 end)
 
-testing.test("answer --question narrows the quote rule to the named question", function()
+test("answer --question narrows the quote rule to the named question", function()
     -- Give a card with an open owner question and an open role question
     local backend = fake(sample())
     backend.listed = {
@@ -122,7 +123,7 @@ testing.test("answer --question narrows the quote rule to the named question", f
         { "11111111-a", "--choice", "1", "--question", "bbbbbbbb" },
         backend
     )
-    testing.eq(result.output, "answered 11111111 with choice 1")
+    eq(result.output, "answered 11111111 with choice 1")
 
     -- Answer only the owner question with no quote and expect a usage refusal
     result = cmd_board.run(
@@ -130,10 +131,10 @@ testing.test("answer --question narrows the quote rule to the named question", f
         { "11111111-a", "--choice", "1", "--question", "aaaaaaaa" },
         backend
     )
-    testing.eq(result.code, 2)
+    eq(result.code, 2)
 end)
 
-testing.test("answer to a question with an addressee needs no quote and no label", function()
+test("answer to a question with an addressee needs no quote and no label", function()
     -- Give a card with no needs:human label and an open question to a role
     local backend = fake(sample())
     backend.listed = { question_comment(ROLE) }
@@ -142,11 +143,11 @@ testing.test("answer to a question with an addressee needs no quote and no label
     local result = cmd_board.run("answer", { "11111111-a", "--choice", "2" }, backend)
 
     -- Expect the answer sent with no quote
-    testing.eq(result.output, "answered 11111111 with choice 2")
-    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 2 }, nil, nil })
+    eq(result.output, "answered 11111111 with choice 2")
+    eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 2 }, nil, nil })
 end)
 
-testing.test("answer to an owner question still needs a quote, label or not", function()
+test("answer to an owner question still needs a quote, label or not", function()
     -- Give a card with no label and an open question that has no addressee
     local backend = fake(sample())
     backend.listed = { question_comment(nil) }
@@ -155,17 +156,17 @@ testing.test("answer to an owner question still needs a quote, label or not", fu
     local result = cmd_board.run("answer", { "11111111-a", "--choice", "2" }, backend)
 
     -- Expect a usage refusal and no answer sent
-    testing.eq(result.code, 2)
-    testing.ok(result.message:find("--quote", 1, true), result.message)
-    testing.eq(#backend.calls, 1)
+    eq(result.code, 2)
+    ok(result.message:find("--quote", 1, true), result.message)
+    eq(#backend.calls, 1)
 
     -- Answer it with a quote and expect the answer sent
     result = cmd_board.run("answer", { "11111111-a", "--choice", "2", "--quote", "go" }, backend)
-    testing.eq(result.output, "answered 11111111 with choice 2")
-    testing.eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 2 }, "go", nil })
+    eq(result.output, "answered 11111111 with choice 2")
+    eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 2 }, "go", nil })
 end)
 
-testing.test("answer needs a quote when one of several open questions asks the owner", function()
+test("answer needs a quote when one of several open questions asks the owner", function()
     -- Give a card with an open question to a role and one to the owner
     local backend = fake(sample())
     backend.listed = { question_comment(ROLE), question_comment(nil) }
@@ -174,12 +175,12 @@ testing.test("answer needs a quote when one of several open questions asks the o
     local result = cmd_board.run("answer", { "11111111-a", "--choice", "1" }, backend)
 
     -- Expect a usage refusal and no answer sent
-    testing.eq(result.code, 2)
-    testing.ok(result.message:find("--quote", 1, true), result.message)
-    testing.eq(#backend.calls, 1)
+    eq(result.code, 2)
+    ok(result.message:find("--quote", 1, true), result.message)
+    eq(#backend.calls, 1)
 end)
 
-testing.test("answer refuses an empty quote, a bad choice and missing flags", function()
+test("answer refuses an empty quote, a bad choice and missing flags", function()
     -- Give a blocked card a plain backend
     local backend = fake(blocked_cards())
 
@@ -194,16 +195,16 @@ testing.test("answer refuses an empty quote, a bad choice and missing flags", fu
         { "11111111-a", "--other", "  ", "--quote", "yes" },
         { "11111111-a" },
     }) do
-        testing.eq(cmd_board.run("answer", args, backend).code, 2, table.concat(args, " "))
+        eq(cmd_board.run("answer", args, backend).code, 2, table.concat(args, " "))
     end
 
     -- Expect no write
     for _, call in ipairs(backend.calls) do
-        testing.eq(call[1], "comments")
+        eq(call[1], "comments")
     end
 end)
 
-testing.test("answer --other sends the other text to the backend and no choice", function()
+test("answer --other sends the other text to the backend and no choice", function()
     -- Give a card with an open role question
     local backend = fake(sample())
     backend.listed = { question_comment(ROLE, "bbbbbbbb-1111-4111-8111-111111111111") }
@@ -216,14 +217,11 @@ testing.test("answer --other sends the other text to the backend and no choice",
     )
 
     -- Expect an answer table that holds other and no choice
-    testing.eq(result.output, "answered 11111111 with other text")
-    testing.eq(
-        backend.calls[#backend.calls],
-        { "answer", ID_A, { other = "see b1f24406" }, "go", nil }
-    )
+    eq(result.output, "answered 11111111 with other text")
+    eq(backend.calls[#backend.calls], { "answer", ID_A, { other = "see b1f24406" }, "go", nil })
 end)
 
-testing.test("answer --other on an owner question needs a quote and sends nothing", function()
+test("answer --other on an owner question needs a quote and sends nothing", function()
     -- Give a blocked card and no comments, which asks the owner
     local backend = fake(blocked_cards())
 
@@ -231,14 +229,14 @@ testing.test("answer --other on an owner question needs a quote and sends nothin
     local result = cmd_board.run("answer", { "11111111-a", "--other", "see b1f24406" }, backend)
 
     -- Expect a usage refusal and no answer sent
-    testing.eq(result.code, 2)
-    testing.ok(result.message:find("--quote", 1, true), result.message)
+    eq(result.code, 2)
+    ok(result.message:find("--quote", 1, true), result.message)
     for _, call in ipairs(backend.calls) do
-        testing.eq(call[1], "comments")
+        eq(call[1], "comments")
     end
 end)
 
-testing.test("a needs:human card moves within its own column and not out of it", function()
+test("a needs:human card moves within its own column and not out of it", function()
     -- Label an Icebox card needs:human
     local cards = sample()
     cards[1].labels = { "needs:human" }
@@ -247,14 +245,14 @@ testing.test("a needs:human card moves within its own column and not out of it",
 
     -- Move it within its own column
     local result = cmd_board.run("move", { "11111111-a", support.Column.ICEBOX }, backend)
-    testing.eq(result.output, "moved 11111111 to Icebox")
-    testing.eq(backend.calls, { { "move", ID_A, support.COLUMN_NAME.ICEBOX } })
+    eq(result.output, "moved 11111111 to Icebox")
+    eq(backend.calls, { { "move", ID_A, support.COLUMN_NAME.ICEBOX } })
 
     -- Refuse a move out of it
     result = cmd_board.run("move", { "11111111-a", support.Column.BACKLOG }, backend)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("needs:human", 1, true), result.message)
-    testing.eq(#backend.calls, 1)
+    eq(result.code, 1)
+    ok(result.message:find("needs:human", 1, true), result.message)
+    eq(#backend.calls, 1)
 end)
 
 local function column_of_three()
@@ -265,7 +263,7 @@ local function column_of_three()
     return cards
 end
 
-testing.test("order moves the named cards to positions 0, 1, 2 and prints the column", function()
+test("order moves the named cards to positions 0, 1, 2 and prints the column", function()
     -- Give a Ready column of three cards
     local backend = fake(column_of_three())
 
@@ -273,12 +271,12 @@ testing.test("order moves the named cards to positions 0, 1, 2 and prints the co
     local result = cmd_board.run("order", { "cccccccc", "11111111-a" }, backend)
 
     -- Expect the moves and the column as printed
-    testing.eq(result.code, nil)
-    testing.eq(backend.calls, {
+    eq(result.code, nil)
+    eq(backend.calls, {
         { "move", ID_C, support.COLUMN_NAME.READY, 0 },
         { "move", ID_A, support.COLUMN_NAME.READY, 1 },
     })
-    testing.eq(
+    eq(
         result.output,
         table.concat({
             "cccccccc  Ready  unsized  needs:human  Old thing",
@@ -288,31 +286,28 @@ testing.test("order moves the named cards to positions 0, 1, 2 and prints the co
     )
 end)
 
-testing.test(
-    "order repeats the moves once when the first pass leaves an unnamed card on top",
-    function()
-        -- Give a board that drops the first two moves
-        local backend = fake(column_of_three())
-        backend.ignore_moves = 2
+test("order repeats the moves once when the first pass leaves an unnamed card on top", function()
+    -- Give a board that drops the first two moves
+    local backend = fake(column_of_three())
+    backend.ignore_moves = 2
 
-        -- Order two cards
-        local result = cmd_board.run("order", { "cccccccc", "11111111-b" }, backend)
+    -- Order two cards
+    local result = cmd_board.run("order", { "cccccccc", "11111111-b" }, backend)
 
-        -- Expect a second pass and the column as printed
-        testing.eq(result.code, nil)
-        testing.eq(#backend.calls, 4)
-        testing.eq(
-            result.output,
-            table.concat({
-                "cccccccc  Ready  unsized  needs:human  Old thing",
-                "11111111  Ready  unsized  -  Fix lint",
-                "11111111  Ready  1 Pomodoro  docs  Write docs",
-            }, "\n")
-        )
-    end
-)
+    -- Expect a second pass and the column as printed
+    eq(result.code, nil)
+    eq(#backend.calls, 4)
+    eq(
+        result.output,
+        table.concat({
+            "cccccccc  Ready  unsized  needs:human  Old thing",
+            "11111111  Ready  unsized  -  Fix lint",
+            "11111111  Ready  1 Pomodoro  docs  Write docs",
+        }, "\n")
+    )
+end)
 
-testing.test("order fails when an unnamed card stays on top after the repeat", function()
+test("order fails when an unnamed card stays on top after the repeat", function()
     -- Give a board that drops the moves of both passes
     local backend = fake(column_of_three())
     backend.ignore_moves = 4
@@ -321,13 +316,13 @@ testing.test("order fails when an unnamed card stays on top after the repeat", f
     local result = cmd_board.run("order", { "cccccccc", "11111111-b" }, backend)
 
     -- Expect a refusal that names the card and the column
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("11111111", 1, true), result.message)
-    testing.ok(result.message:find("Ready", 1, true), result.message)
-    testing.eq(#backend.calls, 4)
+    eq(result.code, 1)
+    ok(result.message:find("11111111", 1, true), result.message)
+    ok(result.message:find("Ready", 1, true), result.message)
+    eq(#backend.calls, 4)
 end)
 
-testing.test("order names every misplaced card when the repeat does not fix them", function()
+test("order names every misplaced card when the repeat does not fix them", function()
     -- Give a board that drops the moves of both passes
     local backend = fake(column_of_three())
     backend.ignore_moves = 4
@@ -336,14 +331,14 @@ testing.test("order names every misplaced card when the repeat does not fix them
     local result = cmd_board.run("order", { "11111111-b", "cccccccc" }, backend)
 
     -- Expect one refusal that names both cards the order did not move
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
     local _, named = result.message:gsub("11111111", "")
-    testing.eq(named, 2)
-    testing.ok(result.message:find("cards ", 1, true), result.message)
-    testing.eq(#backend.calls, 4)
+    eq(named, 2)
+    ok(result.message:find("cards ", 1, true), result.message)
+    eq(#backend.calls, 4)
 end)
 
-testing.test("order checks the top of the named cards' lane and not of the column", function()
+test("order checks the top of the named cards' lane and not of the column", function()
     -- Put the named cards in a lane of their own and drop the first two moves
     local cards = column_of_three()
     cards[1].lane = "lane-one"
@@ -356,11 +351,11 @@ testing.test("order checks the top of the named cards' lane and not of the colum
     local result = cmd_board.run("order", { "11111111-b", "cccccccc" }, backend)
 
     -- Expect no second pass
-    testing.eq(result.code, nil)
-    testing.eq(#backend.calls, 2)
+    eq(result.code, nil)
+    eq(#backend.calls, 2)
 end)
 
-testing.test("order --last puts one card after every other card of its column", function()
+test("order --last puts one card after every other card of its column", function()
     -- Give a Ready column of three cards
     local backend = fake(column_of_three())
 
@@ -368,9 +363,9 @@ testing.test("order --last puts one card after every other card of its column", 
     local result = cmd_board.run("order", { "--last", "11111111-a" }, backend)
 
     -- Expect the move to the last place and the column as printed
-    testing.eq(result.code, nil)
-    testing.eq(backend.calls, { { "move", ID_A, support.COLUMN_NAME.READY, 2 } })
-    testing.eq(
+    eq(result.code, nil)
+    eq(backend.calls, { { "move", ID_A, support.COLUMN_NAME.READY, 2 } })
+    eq(
         result.output,
         table.concat({
             "11111111  Ready  unsized  -  Fix lint",
@@ -380,7 +375,7 @@ testing.test("order --last puts one card after every other card of its column", 
     )
 end)
 
-testing.test("order --last counts the places of the named cards' lane only", function()
+test("order --last counts the places of the named cards' lane only", function()
     -- Give two cards in each of two lanes
     local cards = column_of_three()
     cards[4] = {
@@ -398,18 +393,18 @@ testing.test("order --last counts the places of the named cards' lane only", fun
     local result = cmd_board.run("order", { "--last", "11111111-a" }, backend)
 
     -- Expect the last place among the two cards of that lane, and the lane's last card to be it
-    testing.eq(result.code, nil)
-    testing.eq(backend.calls, { { "move", ID_A, support.COLUMN_NAME.READY, 1 } })
+    eq(result.code, nil)
+    eq(backend.calls, { { "move", ID_A, support.COLUMN_NAME.READY, 1 } })
     local lane_one = {}
     for _, card in ipairs(cards) do
         if card.lane == "lane-one" then
             lane_one[#lane_one + 1] = card.id
         end
     end
-    testing.eq(lane_one, { ID_B, ID_A })
+    eq(lane_one, { ID_B, ID_A })
 end)
 
-testing.test("order --last keeps the order named at the bottom of over 100 cards", function()
+test("order --last keeps the order named at the bottom of over 100 cards", function()
     -- Give a Ready column of 120 cards
     local function id_of(n)
         return string.format("%08x-0000-4000-8000-%012x", n, n)
@@ -431,83 +426,77 @@ testing.test("order --last keeps the order named at the bottom of over 100 cards
     local result = cmd_board.run("order", { "--last", named[1], named[2], named[3] }, backend)
 
     -- Expect the three last places in the order named, and the others in their old order
-    testing.eq(result.code, nil)
-    testing.eq(#backend.calls, 3)
-    testing.eq(backend.calls[1][4], 119)
-    testing.eq(backend.calls[3][4], 119)
+    eq(result.code, nil)
+    eq(#backend.calls, 3)
+    eq(backend.calls[1][4], 119)
+    eq(backend.calls[3][4], 119)
     local ids = {}
     for _, card in ipairs(cards) do
         ids[#ids + 1] = card.id
     end
-    testing.eq({ ids[118], ids[119], ids[120] }, named)
-    testing.eq(ids[1], id_of(2))
-    testing.eq(ids[117], id_of(120))
+    eq({ ids[118], ids[119], ids[120] }, named)
+    eq(ids[1], id_of(2))
+    eq(ids[117], id_of(120))
 end)
 
-testing.test(
-    "order --last fails when a card stays among the named cards after the repeat",
-    function()
-        -- Give a board that drops the moves of both passes
-        local backend = fake(column_of_three())
-        backend.ignore_moves = 2
+test("order --last fails when a card stays among the named cards after the repeat", function()
+    -- Give a board that drops the moves of both passes
+    local backend = fake(column_of_three())
+    backend.ignore_moves = 2
 
-        -- Send the first card to the bottom
-        local result = cmd_board.run("order", { "--last", "11111111-a" }, backend)
+    -- Send the first card to the bottom
+    local result = cmd_board.run("order", { "--last", "11111111-a" }, backend)
 
-        -- Expect a refusal that names the column
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("Ready", 1, true), result.message)
-        testing.eq(#backend.calls, 2)
-    end
-)
+    -- Expect a refusal that names the column
+    eq(result.code, 1)
+    ok(result.message:find("Ready", 1, true), result.message)
+    eq(#backend.calls, 2)
+end)
 
-testing.test("order makes no second pass when the first is right", function()
+test("order makes no second pass when the first is right", function()
     local backend = fake(column_of_three())
     local result = cmd_board.run("order", { "11111111-a", "11111111-b" }, backend)
-    testing.eq(result.code, nil)
-    testing.eq(#backend.calls, 2)
+    eq(result.code, nil)
+    eq(#backend.calls, 2)
 end)
 
-testing.test(
-    "order refuses cards of two columns, an unknown card and a card named twice",
-    function()
-        -- Refuse cards of two columns
-        local cards = sample()
-        local backend = fake(cards)
-        local result = cmd_board.run("order", { "11111111-a", "11111111-b", "cccccccc" }, backend)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("one column", 1, true), result.message)
+test("order refuses cards of two columns, an unknown card and a card named twice", function()
+    -- Refuse cards of two columns
+    local cards = sample()
+    local backend = fake(cards)
+    local result = cmd_board.run("order", { "11111111-a", "11111111-b", "cccccccc" }, backend)
+    eq(result.code, 1)
+    ok(result.message:find("one column", 1, true), result.message)
 
-        -- Refuse an unknown card
-        result = cmd_board.run("order", { "11111111-a", "deadbeef" }, backend)
-        testing.eq(result.code, 1)
+    -- Refuse an unknown card
+    result = cmd_board.run("order", { "11111111-a", "deadbeef" }, backend)
+    eq(result.code, 1)
 
-        -- Refuse a card named twice
-        cards = column_of_three()
-        backend = fake(cards)
-        result = cmd_board.run("order", { "11111111-a", "11111111-a" }, backend)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("twice", 1, true), result.message)
+    -- Refuse a card named twice
+    cards = column_of_three()
+    backend = fake(cards)
+    result = cmd_board.run("order", { "11111111-a", "11111111-a" }, backend)
+    eq(result.code, 1)
+    ok(result.message:find("twice", 1, true), result.message)
 
-        -- Refuse a missing card list and an unknown flag, and expect no write
-        testing.eq(cmd_board.run("order", {}, backend).code, 2)
-        testing.eq(cmd_board.run("order", { "--bogus" }, backend).code, 2)
-        testing.eq(#backend.calls, 0)
-    end
-)
+    -- Refuse a missing card list and an unknown flag, and expect no write
+    eq(cmd_board.run("order", {}, backend).code, 2)
+    eq(cmd_board.run("order", { "--bogus" }, backend).code, 2)
+    eq(#backend.calls, 0)
+end)
 
-testing.test("label refuses to add needs:human in every column and names dev board ask", function()
+test("label refuses to add needs:human in every column and names dev board ask", function()
     -- Refuse the label on a card and point at dev board ask
     local backend = fake(sample())
     local result = cmd_board.run("label", { "11111111-a", "+needs:human" }, backend)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("dev board ask", 1, true), result.message)
-    testing.eq(#backend.calls, 0)
+    eq(result.code, 1)
+    ok(result.message:find("dev board ask", 1, true), result.message)
+    eq(#backend.calls, 0)
 
     -- Refuse the label on a new card
     local added = cmd_board.run("add", { "Idea", "--label", "needs:human" }, backend)
-    testing.eq(added.code, 2)
-    testing.eq(#backend.calls, 0)
+    eq(added.code, 2)
+    eq(#backend.calls, 0)
 
     -- Refuse the label in the columns that hold needs:human cards
     for _, column in ipairs({ support.COLUMN_NAME.BLOCKED, support.COLUMN_NAME.ICEBOX }) do
@@ -515,13 +504,13 @@ testing.test("label refuses to add needs:human in every column and names dev boa
         cards[1].column = column
         backend = fake(cards)
         result = cmd_board.run("label", { "11111111-a", "needs:human" }, backend)
-        testing.eq(result.code, 1, column)
-        testing.ok(result.message:find("dev board ask", 1, true), result.message)
-        testing.eq(#backend.calls, 0)
+        eq(result.code, 1, column)
+        ok(result.message:find("dev board ask", 1, true), result.message)
+        eq(#backend.calls, 0)
     end
 end)
 
-testing.test("ask sends one ask call and no label call", function()
+test("ask sends one ask call and no label call", function()
     -- Give the first card a judgement outcome
     local cards = sample()
     cards[1].outcomes = { { id = "o1", name = "a " .. board.JUDGEMENT, done = false } }
@@ -545,21 +534,21 @@ testing.test("ask sends one ask call and no label call", function()
     )
 
     -- Expect one ask call and no label call
-    testing.eq(result.output, "asked 11111111")
-    testing.eq(#backend.calls, 1)
-    testing.eq(backend.calls[1][1], "ask")
+    eq(result.output, "asked 11111111")
+    eq(#backend.calls, 1)
+    eq(backend.calls[1][1], "ask")
 end)
 
-testing.test("move to Ready allows an epic and a card without children", function()
+test("move to Ready allows an epic and a card without children", function()
     -- Give a green card two open children
     local backend = fake({ colored("green") })
     backend.kin = { children = { done = 0, total = 2 } }
 
     -- Move it to Ready
     local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
-    testing.eq(result.output, "moved cccccccc to Ready")
+    eq(result.output, "moved cccccccc to Ready")
 
     -- Move it back to Backlog
     result = cmd_board.run("move", { "cccccccc", support.Column.BACKLOG }, backend)
-    testing.eq(result.output, "moved cccccccc to Backlog")
+    eq(result.output, "moved cccccccc to Backlog")
 end)

@@ -1,8 +1,8 @@
 --!strict
 local ci = require("@dev/cmd/ci")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Print a ci run's log",
     group = "Boxes",
     remote = false,

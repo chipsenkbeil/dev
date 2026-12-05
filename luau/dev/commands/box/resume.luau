@@ -1,8 +1,8 @@
 --!strict
 local box = require("@dev/cmd/box")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Start a stopped box again",
     group = "Boxes",
     remote = false,

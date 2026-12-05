@@ -1,20 +1,20 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 local claims = require("@dev/board/claims")
 local json = require("@dev/json")
 local store = require("@dev/board/store")
 
 local present = json.present
 local SECONDS_PER_MINUTE = 60
-local COMMENT_ACTOR = board.ACTOR.AGENT
-local COMMENT_KIND = board.ACTOR.AGENT
+local COMMENT_ACTOR = core.ACTOR.AGENT
+local COMMENT_KIND = core.ACTOR.AGENT
 local NOT_YOURS = "That comment is not yours to change."
 local NO_ATTACHMENTS = "A local board holds no attachments."
 local NO_QUESTIONS = "A local board holds no addressed questions."
 local INVERSE = {
-    [board.LinkKind.BLOCKED_BY] = board.LinkKind.BLOCKS,
-    [board.LinkKind.PARENT] = board.LinkKind.CHILD,
+    [core.LinkKind.BLOCKED_BY] = core.LinkKind.BLOCKS,
+    [core.LinkKind.PARENT] = core.LinkKind.CHILD,
 }
 local SWATCH_VALUES = { "yellow", "green", "blue", "red", "white" }
 
@@ -75,7 +75,7 @@ Backend.timed = false
 
 ---Build a local backend.
 ---@param opts Opts the board's name and file
----@return board.Backend backend the backend
+---@return core.Backend backend the backend
 function M.new(opts)
     return setmetatable({ __opts = opts }, Backend)
 end
@@ -119,7 +119,7 @@ function Backend:__read()
     local doc, message, reason, detail = store.read(self.__opts.path)
     if not doc then
         if reason then
-            return nil, board.file_refusal(reason, message, detail)
+            return nil, core.file_refusal(reason, message, detail)
         end
         return nil, missing(self.__opts.path)
     end
@@ -154,12 +154,12 @@ function Backend:__update(fn, opts)
         end
         local ok, err, why_reason, why_detail = store.write(path, encode(doc), self.__opts)
         if not ok then
-            return nil, board.file_refusal(why_reason, err, why_detail)
+            return nil, core.file_refusal(why_reason, err, why_detail)
         end
         return value
     end)
     if result == nil and reason then
-        message = board.file_refusal(reason, message, detail)
+        message = core.file_refusal(reason, message, detail)
     end
     return result, message
 end
@@ -200,7 +200,7 @@ end
 
 local function epic_of(card)
     for _, held in ipairs(card.links or {}) do
-        if held.kind == board.LinkKind.PARENT then
+        if held.kind == core.LinkKind.PARENT then
             return held.target_id
         end
     end
@@ -220,7 +220,7 @@ end
 
 local function child_counts(doc, card, index)
     local children = (index or child_index(doc))[card.id] or {}
-    if #children == 0 and card.kind ~= board.Kind.EPIC then
+    if #children == 0 and card.kind ~= core.Kind.EPIC then
         return nil
     end
     local done = 0
@@ -262,20 +262,20 @@ local function card_view(doc, card, index)
         epic = child_counts(doc, card, index),
         responsible = card.responsible,
         due = card.due,
-        kind = card.kind == board.Kind.EPIC and board.Kind.EPIC or board.Kind.TASK,
+        kind = card.kind == core.Kind.EPIC and core.Kind.EPIC or core.Kind.TASK,
         id = card.id,
         name = card.name,
         column = column and column.name or "?",
         lane = lane_name(doc, card),
         done = column ~= nil and column.is_done == true,
-        size = board.size(color and color.label),
+        size = core.size(color and color.label),
         color = color and color.value or nil,
         labels = card.labels or {},
         description = card.description,
         checks = card.checks or {},
-        allow = board.names(card.allow),
-        tests = board.names(card.tests),
-        files = board.names(card.files),
+        allow = core.names(card.allow),
+        tests = core.names(card.tests),
+        files = core.names(card.files),
         outcomes = card.outcomes or {},
         claimant = claim and claim.claimant or nil,
         claim_fence = claim and claim.fence or nil,
@@ -368,7 +368,7 @@ end
 local function blockers(card)
     local found = {}
     for _, held in ipairs(card.links or {}) do
-        if held.kind == board.LinkKind.BLOCKED_BY then
+        if held.kind == core.LinkKind.BLOCKED_BY then
             found[#found + 1] = held.target_id
         end
     end
@@ -422,7 +422,7 @@ function Backend:blocked(id, except)
     if not card then
         return nil, message
     end
-    return is_blocked(doc, card, (self.stages or board.stages()).release, except)
+    return is_blocked(doc, card, (self.stages or core.stages()).release, except)
 end
 
 function Backend:link(id, kind, other)
@@ -439,17 +439,17 @@ function Backend:link(id, kind, other)
         if card == target then
             return nil, "A card cannot be linked to itself."
         end
-        if kind == board.LinkKind.PARENT then
+        if kind == core.LinkKind.PARENT then
             local current = epic_of(card)
             if current == target.id then
                 return true
             end
-            if target.kind ~= board.Kind.EPIC then
+            if target.kind ~= core.Kind.EPIC then
                 return nil,
                     "Card "
-                        .. target.id:sub(1, board.MIN_PREFIX)
+                        .. target.id:sub(1, core.MIN_PREFIX)
                         .. " is not an epic. Make it one with `dev board epic "
-                        .. target.id:sub(1, board.MIN_PREFIX)
+                        .. target.id:sub(1, core.MIN_PREFIX)
                         .. "`."
             end
             if current then
@@ -461,8 +461,8 @@ function Backend:link(id, kind, other)
                     return nil,
                         "The link would make a cycle of epics between " .. card.id:sub(
                             1,
-                            board.MIN_PREFIX
-                        ) .. " and " .. target.id:sub(1, board.MIN_PREFIX) .. "."
+                            core.MIN_PREFIX
+                        ) .. " and " .. target.id:sub(1, core.MIN_PREFIX) .. "."
                 end
                 seen[step.id] = true
                 local up = epic_of(step)
@@ -470,11 +470,11 @@ function Backend:link(id, kind, other)
             end
         end
         local holder, held_kind, held_target = card, kind, target
-        if kind == board.LinkKind.BLOCKS then
-            holder, held_kind, held_target = target, board.LinkKind.BLOCKED_BY, card
+        if kind == core.LinkKind.BLOCKS then
+            holder, held_kind, held_target = target, core.LinkKind.BLOCKED_BY, card
         end
         if
-            held_kind == board.LinkKind.BLOCKED_BY
+            held_kind == core.LinkKind.BLOCKED_BY
             and depends_on(doc, held_target.id, holder.id, {})
         then
             return nil, "The link would make the cards wait on each other."
@@ -537,11 +537,11 @@ function Backend:unlink(id, kind, other)
             return nil, message
         end
         local holder, held_kind, held_target = card, kind, target
-        if kind == board.LinkKind.BLOCKS then
-            holder, held_kind, held_target = target, board.LinkKind.BLOCKED_BY, card
+        if kind == core.LinkKind.BLOCKS then
+            holder, held_kind, held_target = target, core.LinkKind.BLOCKED_BY, card
         end
         local removed = remove_link(holder, held_kind, held_target.id)
-        if not removed and kind == board.LinkKind.RELATED then
+        if not removed and kind == core.LinkKind.RELATED then
             removed = remove_link(target, kind, card.id)
         end
         if not removed then
@@ -655,7 +655,7 @@ function Backend:limit_groups()
 end
 
 function Backend:limit_mode()
-    return board.LimitMode.REFUSE
+    return core.LimitMode.REFUSE
 end
 
 function Backend:set_limit_mode()
@@ -731,7 +731,7 @@ function Backend:lanes()
 end
 
 ---@param column string the column's name
----@param opts board.NextOpts? the options `next` was given
+---@param opts core.NextOpts? the options `next` was given
 function Backend:next(column, opts)
     local label = opts and opts.label
     local doc, message = self:__read()
@@ -746,23 +746,23 @@ function Backend:next(column, opts)
         if
             card.column_id == target.id
             and not live(card.claim)
-            and not is_blocked(doc, card, (self.stages or board.stages()).release)
-            and not board.labelled(card, board.NEEDS_HUMAN)
-            and not board.labelled(card, board.RUN)
-            and not board.is_turn_card(card)
-            and (not label or board.labelled(card, label))
+            and not is_blocked(doc, card, (self.stages or core.stages()).release)
+            and not core.labelled(card, core.NEEDS_HUMAN)
+            and not core.labelled(card, core.RUN)
+            and not core.is_turn_card(card)
+            and (not label or core.labelled(card, label))
             and (not (opts and opts.lane) or lane_name(doc, card) == opts.lane)
         then
             local view = card_view(doc, card)
-            if board.open_children(view.epic) == 0 and board.fits(view, opts and opts.max_size) then
-                if column ~= (self.stages or board.stages()).ready then
+            if core.open_children(view.epic) == 0 and core.fits(view, opts and opts.max_size) then
+                if column ~= (self.stages or core.stages()).ready then
                     return view
                 end
                 local comments, why = self:comments(card.id)
                 if not comments then
                     return nil, why
                 end
-                if not board.open_question(comments) then
+                if not core.open_question(comments) then
                     return view
                 end
             end
@@ -823,14 +823,14 @@ function Backend:add(name, column, opts)
         if
             opts
             and opts.labels
-            and board.labelled({ labels = opts.labels }, board.RUN)
-            and name:sub(1, #board.RUN_NAME) == board.RUN_NAME
+            and core.labelled({ labels = opts.labels }, core.RUN)
+            and name:sub(1, #core.RUN_NAME) == core.RUN_NAME
         then
             for _, open in ipairs(doc.cards) do
                 local held = find_by_id(doc.columns, open.column_id)
                 if
                     open.name == name
-                    and board.labelled(open, board.RUN)
+                    and core.labelled(open, core.RUN)
                     and not (held and held.is_done)
                 then
                     return nil,
@@ -838,7 +838,7 @@ function Backend:add(name, column, opts)
                             "The name %s already has the run card %s. "
                                 .. "Close it with `dev board run --end` first.",
                             name,
-                            open.id:sub(1, board.MIN_PREFIX)
+                            open.id:sub(1, core.MIN_PREFIX)
                         )
                 end
             end
@@ -851,7 +851,7 @@ function Backend:add(name, column, opts)
             column_id = target.id,
             swimlane_id = lane and lane.id or nil,
             color_id = color_id,
-            kind = opts and opts.epic and board.Kind.EPIC or board.Kind.TASK,
+            kind = opts and opts.epic and core.Kind.EPIC or core.Kind.TASK,
             labels = opts and opts.labels or {},
             checks = opts and opts.checks or {},
             outcomes = outcome_rows(opts and opts.outcomes),
@@ -889,13 +889,13 @@ function Backend:escalate(id, tier, reason, fence)
         if not card then
             return nil, message
         end
-        local target = board.BLOCKED_LABELS[tier]
+        local target = core.BLOCKED_LABELS[tier]
         if not target then
             return nil, "No escalation tier " .. tostring(tier) .. "."
         end
         local labels = {}
         for _, label in ipairs(card.labels) do
-            if label ~= board.NEEDS_PLANNER and label ~= target then
+            if label ~= core.NEEDS_PLANNER and label ~= target then
                 labels[#labels + 1] = label
             end
         end
@@ -906,7 +906,7 @@ function Backend:escalate(id, tier, reason, fence)
             who = COMMENT_ACTOR,
             at = store.stamp(),
             body = reason,
-            kind = board.NoteKind.BLOCKED,
+            kind = core.NoteKind.BLOCKED,
         }
         return true
     end)
@@ -935,7 +935,7 @@ function Backend:answer(id, answer, quote, fence, question)
         end
         local labels = {}
         for _, label in ipairs(card.labels or {}) do
-            if label ~= board.NEEDS_HUMAN then
+            if label ~= core.NEEDS_HUMAN then
                 labels[#labels + 1] = label
             end
         end
@@ -946,7 +946,7 @@ function Backend:answer(id, answer, quote, fence, question)
             who = COMMENT_ACTOR,
             at = store.stamp(),
             body = `Owner's answer, typed in this session: {how}, quote: {quote}`,
-            kind = board.NoteKind.DECISION,
+            kind = core.NoteKind.DECISION,
         }
         return true
     end)
@@ -1032,14 +1032,14 @@ function Backend:move(id, column, opts)
         end
         local target = column_named(doc, column)
         if not target then
-            reason = board.MoveReason.NO_COLUMN
+            reason = core.MoveReason.NO_COLUMN
             return nil
         end
         local lane
         if opts.lane then
             lane = lane_named(doc, opts.lane)
             if not lane then
-                reason = board.MoveReason.NO_LANE
+                reason = core.MoveReason.NO_LANE
                 return nil
             end
         end
@@ -1112,10 +1112,10 @@ function Backend:make_epic(id, fence)
         if not card then
             return nil, message
         end
-        if card.kind == board.Kind.EPIC then
+        if card.kind == core.Kind.EPIC then
             return nil, "The card is already an epic."
         end
-        card.kind = board.Kind.EPIC
+        card.kind = core.Kind.EPIC
         return true
     end)
 end
@@ -1143,7 +1143,7 @@ function Backend:set_name(id, name, fence)
 end
 
 function Backend:set_checks(id, runs, fence)
-    return self:set_field(id, board.CHECKS_FIELD, runs, fence)
+    return self:set_field(id, core.CHECKS_FIELD, runs, fence)
 end
 
 function Backend:set_field(id, key, value, fence)
@@ -1245,11 +1245,11 @@ function Backend:release(id, fence, expected)
     local done, why = self:__update(function(doc)
         local card = find_by_id(doc.cards, id)
         if not card then
-            reason = board.ReleaseReason.NO_CARD
+            reason = core.ReleaseReason.NO_CARD
             return nil
         end
         if not card.claim or (fence and card.claim.fence ~= fence) then
-            reason = board.ReleaseReason.NOT_HELD
+            reason = core.ReleaseReason.NOT_HELD
             return nil
         end
         if expected and card.claim.claimant ~= expected then
@@ -1333,7 +1333,7 @@ function Backend:read()
         lanes[#lanes + 1] = lane.name
     end
     local card_fields = {}
-    for _, name in ipairs(board.CARD_FIELDS) do
+    for _, name in ipairs(core.CARD_FIELDS) do
         card_fields[name] = true
     end
     return {

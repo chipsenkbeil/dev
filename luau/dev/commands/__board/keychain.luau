@@ -1,8 +1,8 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local keychain = require("@dev/board/keychain")
 
-return dev_command({
+return command({
     summary = "Get, put or drop the Keychain copy of a pass entry's token",
     hidden = true,
     remote = false,

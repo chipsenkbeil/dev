@@ -1,8 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Print the arguments",
     args = { { name = "words", list = true } },
     run = function(_, args)

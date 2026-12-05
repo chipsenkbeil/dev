@@ -1,11 +1,12 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local localboard = require("@dev/board/localboard")
 local pomb = require("@dev/board/pomb")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local runtime = require("@dev/runtime")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
@@ -16,8 +17,8 @@ local BOARD = "mine"
 
 local function command(body)
     return table.concat({
-        'local dev_command = require("@dev/command")',
-        "return dev_command({",
+        'local command = require("@dev/command")',
+        "return command({",
         '    summary = "A test command",',
         '    args = { { name = "card", required = true }, { name = "mode" } },',
         "    run = function(_, args, ctx)",
@@ -113,7 +114,7 @@ local function git(root, ...)
         "commit.gpgsign=false",
         ...,
     }
-    must(dev_os.run(argv, { stdout = "null", stderr = "null" }))
+    must(os.run(argv, { stdout = "null", stderr = "null" }))
 end
 
 local function project()
@@ -138,8 +139,8 @@ local function project()
 
     -- A bare remote that the project pushes to
     local bare = assert(fs.realpath(support.tempdir()))
-    must(dev_os.run({ "git", "init", "--bare", "-q", "-b", "master", bare }, { stdout = "null" }))
-    must(dev_os.run({ "git", "init", "-q", "-b", "master", root }, { stdout = "null" }))
+    must(os.run({ "git", "init", "--bare", "-q", "-b", "master", bare }, { stdout = "null" }))
+    must(os.run({ "git", "init", "-q", "-b", "master", root }, { stdout = "null" }))
     git(root, "remote", "add", "origin", bare)
 
     -- A base commit on the remote trunk
@@ -222,28 +223,28 @@ local function land_by_script(method, start)
     -- Prove the card and land it by script
     must(dev(root, home, { "apiprove", id }))
     local out, code = dev(root, home, { "apiland", id, method })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check the remote trunk holds the work commit
-    local remote = dev_os.capture({ "git", "-C", bare, "rev-parse", "master" })
-    local head = dev_os.capture({ "git", "-C", root, "rev-parse", "HEAD" })
-    testing.eq(remote, head)
+    local remote = os.capture({ "git", "-C", bare, "rev-parse", "master" })
+    local head = os.capture({ "git", "-C", root, "rev-parse", "HEAD" })
+    eq(remote, head)
     return column_of(home, id), out
 end
 
-testing.test("a script lands a card by calling only dev.scm and dev.board", function()
+test("a script lands a card by calling only dev.scm and dev.board", function()
     local column, out = land_by_script("move_to_done", support.Column.RELEASE)
-    testing.eq(column, support.COLUMN_NAME.DONE)
+    eq(column, support.COLUMN_NAME.DONE)
     local names = support.COLUMN_NAME.RELEASE .. " " .. support.COLUMN_NAME.DONE
-    testing.ok(out:find("landed " .. names, 1, true), out)
+    ok(out:find("landed " .. names, 1, true), out)
 end)
 
-testing.test("a card found by the board api moves to the release column", function()
+test("a card found by the board api moves to the release column", function()
     local column = land_by_script("move_to_release", support.Column.VERIFY)
-    testing.eq(column, support.COLUMN_NAME.RELEASE)
+    eq(column, support.COLUMN_NAME.RELEASE)
 end)
 
-testing.test("move_to refuses an unproven card and leaves it where it is", function()
+test("move_to refuses an unproven card and leaves it where it is", function()
     -- A project with an unproven card in the verify column
     local root, home = project()
     must(dev(root, home, { "board", "init" }))
@@ -253,50 +254,47 @@ testing.test("move_to refuses an unproven card and leaves it where it is", funct
     local out, code = dev(root, home, { "apimove", id })
 
     -- Check the move is refused and the card stays
-    testing.eq(code, 0, out)
-    testing.ok(out:find("refused: Card", 1, true), out)
-    testing.ok(out:find("cannot move to " .. support.COLUMN_NAME.RELEASE, 1, true), out)
-    testing.eq(column_of(home, id), support.COLUMN_NAME.VERIFY)
+    eq(code, 0, out)
+    ok(out:find("refused: Card", 1, true), out)
+    ok(out:find("cannot move to " .. support.COLUMN_NAME.RELEASE, 1, true), out)
+    eq(column_of(home, id), support.COLUMN_NAME.VERIFY)
 end)
 
-testing.test(
-    "move_to moves a proven card after a jj merge from the state read before it",
-    function()
-        -- A project with a card in the verify column proven for a fake state
-        local root, home = project()
-        must(dev(root, home, { "board", "init" }))
-        local id = card(root, home, support.Column.VERIFY, true)
-        must(dev(root, home, { "apiprove", id, "fake" }))
+test("move_to moves a proven card after a jj merge from the state read before it", function()
+    -- A project with a card in the verify column proven for a fake state
+    local root, home = project()
+    must(dev(root, home, { "board", "init" }))
+    local id = card(root, home, support.Column.VERIFY, true)
+    must(dev(root, home, { "apiprove", id, "fake" }))
 
-        -- Move it to the release column under that state
-        local out, code = dev(root, home, { "apimove", id, "fake" })
+    -- Move it to the release column under that state
+    local out, code = dev(root, home, { "apimove", id, "fake" })
 
-        -- Check the move succeeds and the card lands in the release column
-        testing.eq(code, 0, out)
-        testing.ok(out:find("moved: nil", 1, true), out)
-        testing.eq(column_of(home, id), support.COLUMN_NAME.RELEASE)
-    end
-)
+    -- Check the move succeeds and the card lands in the release column
+    eq(code, 0, out)
+    ok(out:find("moved: nil", 1, true), out)
+    eq(column_of(home, id), support.COLUMN_NAME.RELEASE)
+end)
 
-testing.test("a card found by the board api names why it cannot land and lands nothing", function()
+test("a card found by the board api names why it cannot land and lands nothing", function()
     -- A project with a card in the review column that has no proof
     local root, home, bare = project()
     must(dev(root, home, { "board", "init" }))
     local id = card(root, home, support.Column.REVIEW)
-    local trunk = dev_os.capture({ "git", "-C", bare, "rev-parse", "master" })
+    local trunk = os.capture({ "git", "-C", bare, "rev-parse", "master" })
 
     -- Ask why it cannot land
     local out, code = dev(root, home, { "apiproof", id })
 
     -- Check the problems are named and nothing landed or moved
-    testing.eq(code, 0, out)
-    testing.ok(out:find("problem: No code review of commit", 1, true), out)
-    testing.ok(out:find("The card has no checks rows.", 1, true), out)
-    testing.eq(dev_os.capture({ "git", "-C", bare, "rev-parse", "master" }), trunk)
-    testing.eq(column_of(home, id), support.COLUMN_NAME.VERIFY)
+    eq(code, 0, out)
+    ok(out:find("problem: No code review of commit", 1, true), out)
+    ok(out:find("The card has no checks rows.", 1, true), out)
+    eq(os.capture({ "git", "-C", bare, "rev-parse", "master" }), trunk)
+    eq(column_of(home, id), support.COLUMN_NAME.VERIFY)
 end)
 
-testing.test("board.find names a project with no board", function()
+test("board.find names a project with no board", function()
     -- A project whose config has no board section
     local root = support.sandbox({ [".dev/config.toml"] = "" }, {})
 
@@ -304,8 +302,8 @@ testing.test("board.find names a project with no board", function()
     local found, message = board.find(scm.workspace(root))
 
     -- Check nothing is found and the message says why
-    testing.eq(found, nil)
-    testing.ok(message:find("no `[board]` section", 1, true), tostring(message))
+    eq(found, nil)
+    ok(message:find("no `[board]` section", 1, true), tostring(message))
 end)
 
 local function column_backend(answer)
@@ -332,12 +330,12 @@ local function column_backend(answer)
     return backend
 end
 
-testing.test("column sets the clears-blockers flag of the named column", function()
+test("column sets the clears-blockers flag of the named column", function()
     -- Turn the flag on and check the patch
     local backend = column_backend()
     local result = cmd_board.run("column", { "release", "--clears-blockers", "on" }, backend)
-    testing.eq(result.code, nil, result.output)
-    testing.eq(backend.patches, { { support.COLUMN_NAME.RELEASE, { clears_blockers = true } } })
+    eq(result.code, nil, result.output)
+    eq(backend.patches, { { support.COLUMN_NAME.RELEASE, { clears_blockers = true } } })
 
     -- Turn the flag off and check the second patch
     result = cmd_board.run(
@@ -345,18 +343,18 @@ testing.test("column sets the clears-blockers flag of the named column", functio
         { support.COLUMN_NAME.RELEASE, "--clears-blockers", "off" },
         backend
     )
-    testing.eq(backend.patches[2], { support.COLUMN_NAME.RELEASE, { clears_blockers = false } })
+    eq(backend.patches[2], { support.COLUMN_NAME.RELEASE, { clears_blockers = false } })
 end)
 
-testing.test("column sets the blocked flag of the named column", function()
+test("column sets the blocked flag of the named column", function()
     local backend = column_backend()
     local result =
         cmd_board.run("column", { support.COLUMN_NAME.BLOCKED, "--blocked", "on" }, backend)
-    testing.eq(result.code, nil, result.output)
-    testing.eq(backend.patches, { { support.COLUMN_NAME.BLOCKED, { is_blocked = true } } })
+    eq(result.code, nil, result.output)
+    eq(backend.patches, { { support.COLUMN_NAME.BLOCKED, { is_blocked = true } } })
 end)
 
-testing.test("column sends the flags to Pomb as a PATCH of the column id", function()
+test("column sends the flags to Pomb as a PATCH of the column id", function()
     -- A Pomb backend that holds one column and records the request it would send
     local backend = assert(pomb.new({ url = "https://pomb.example", name = "mine", token = "t" }))
     local sent = {}
@@ -370,16 +368,16 @@ testing.test("column sends the flags to Pomb as a PATCH of the column id", funct
     end
 
     -- Set the flag on that column and check the PATCH of its id
-    testing.eq(backend:set_column("release", { clears_blockers = true }), true)
-    testing.eq(sent, { "PATCH", "/api/columns/col-9", { clears_blockers = true } })
+    eq(backend:set_column("release", { clears_blockers = true }), true)
+    eq(sent, { "PATCH", "/api/columns/col-9", { clears_blockers = true } })
 
     -- Set it on a column the board lacks and check the refusal
     local done, message = backend:set_column("Nope", { is_blocked = true })
-    testing.eq(done, nil)
-    testing.eq(message, "The board has no column Nope.")
+    eq(done, nil)
+    eq(message, "The board has no column Nope.")
 end)
 
-testing.test("column prints the permission message for a Pomb 403", function()
+test("column prints the permission message for a Pomb 403", function()
     -- A backend that answers the column write with a 403
     local backend = column_backend("Board refused: Pomb answered 403: nope.")
 
@@ -388,12 +386,12 @@ testing.test("column prints the permission message for a Pomb 403", function()
         cmd_board.run("column", { support.COLUMN_NAME.RELEASE, "--blocked", "on" }, backend)
 
     -- Check the message names the refusal and the missing permission
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("Pomb refused the change", 1, true), result.message)
-    testing.ok(result.message:find("columns.edit", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("Pomb refused the change", 1, true), result.message)
+    ok(result.message:find("columns.edit", 1, true), result.message)
 end)
 
-testing.test("column names the lead token by the recorded status, not the wording", function()
+test("column names the lead token by the recorded status, not the wording", function()
     -- Record a 403 behind wording that does not mention one
     local backend = column_backend("the token is too small")
     function backend:failure()
@@ -401,7 +399,7 @@ testing.test("column names the lead token by the recorded status, not the wordin
     end
     local result =
         cmd_board.run("column", { support.COLUMN_NAME.RELEASE, "--blocked", "on" }, backend)
-    testing.ok(result.message:find("columns.edit", 1, true), result.message)
+    ok(result.message:find("columns.edit", 1, true), result.message)
 
     -- Record a 409 behind wording that names a 403 and check no permission is named
     local worded = column_backend("Board refused: Pomb answered 403: nope.")
@@ -409,17 +407,17 @@ testing.test("column names the lead token by the recorded status, not the wordin
         return { reason = board.TransportReason.REFUSED, detail = { status = 409 } }
     end
     result = cmd_board.run("column", { support.COLUMN_NAME.RELEASE, "--blocked", "on" }, worded)
-    testing.eq(result.message:find("columns.edit", 1, true), nil, result.message)
+    eq(result.message:find("columns.edit", 1, true), nil, result.message)
 end)
 
-testing.test("a 4xx answer is a board refusal and a 5xx stays board unavailable", function()
+test("a 4xx answer is a board refusal and a 5xx stays board unavailable", function()
     -- Check each 4xx is a refusal and not an unreachable board
     local Reason = board.TransportReason
     for _, status in ipairs({ 400, 404, 409, 429, 499 }) do
         local message =
             board.transport_refusal(Reason.REFUSED, { status = status, message = "nope." })
-        testing.eq(message, "Board refused: Pomb answered " .. status .. ": nope.")
-        testing.eq(
+        eq(message, "Board refused: Pomb answered " .. status .. ": nope.")
+        eq(
             pomb.unreachable(
                 { reason = Reason.REFUSED, detail = { status = status, message = "nope." } },
                 true
@@ -433,15 +431,15 @@ testing.test("a 4xx answer is a board refusal and a 5xx stays board unavailable"
     for _, status in ipairs({ 500, 502, 503 }) do
         local message =
             board.transport_refusal(Reason.REFUSED, { status = status, message = "down." })
-        testing.eq(message, "Board unavailable: Pomb answered " .. status .. ": down.")
+        eq(message, "Board unavailable: Pomb answered " .. status .. ": down.")
     end
 
     -- Check an unreachable host and a 502 read as unreachable
-    testing.eq(
+    eq(
         board.transport_refusal(Reason.UNREACHABLE, { url = "https://p.test", code = 7 }),
         "Board unavailable: Cannot reach https://p.test (curl exit 7)."
     )
-    testing.eq(
+    eq(
         pomb.unreachable(
             { reason = Reason.REFUSED, detail = { status = 502, message = "down." } },
             true
@@ -450,26 +448,26 @@ testing.test("a 4xx answer is a board refusal and a 5xx stays board unavailable"
     )
 end)
 
-testing.test("column refuses an unknown name, a bad value and a missing flag", function()
+test("column refuses an unknown name, a bad value and a missing flag", function()
     -- Refuse an unknown column name
     local backend = column_backend()
     local result = cmd_board.run("column", { "Nope", "--blocked", "on" }, backend)
-    testing.eq(result.code, 1)
-    testing.eq(result.message, "The board has no column Nope.")
+    eq(result.code, 1)
+    eq(result.message, "The board has no column Nope.")
 
     -- Refuse a bad value, a missing flag and no arguments
     result = cmd_board.run("column", { support.COLUMN_NAME.RELEASE, "--blocked", "yes" }, backend)
-    testing.eq(result.code, 2)
+    eq(result.code, 2)
     result = cmd_board.run("column", { support.COLUMN_NAME.RELEASE }, backend)
-    testing.eq(result.code, 2)
+    eq(result.code, 2)
     result = cmd_board.run("column", {}, backend)
-    testing.eq(result.code, 2)
+    eq(result.code, 2)
 
     -- Check no patch was sent
-    testing.eq(backend.patches, {})
+    eq(backend.patches, {})
 end)
 
-testing.test("column on a local board is refused with a sentence", function()
+test("column on a local board is refused with a sentence", function()
     -- A backend that passes the column write to a local board
     local backend = column_backend()
     local own = localboard.new({ name = "mine", path = "unused.json" })
@@ -482,6 +480,6 @@ testing.test("column on a local board is refused with a sentence", function()
         cmd_board.run("column", { support.COLUMN_NAME.RELEASE, "--blocked", "on" }, backend)
 
     -- Check the local board refuses with a sentence
-    testing.eq(result.code, 1)
-    testing.eq(result.message, "A local board has no column flags to set.")
+    eq(result.code, 1)
+    eq(result.message, "A local board has no column flags to set.")
 end)

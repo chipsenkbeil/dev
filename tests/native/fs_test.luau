@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local fs = require("@dev/fs")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 
 local failed = false
 local function check(name, fn)
@@ -223,10 +223,10 @@ check("readlink returns the not_link reason", function()
 end)
 
 check("mktemp returns the temp reason", function()
-    local saved = dev_os.getenv("TMPDIR")
-    dev_os.setenv("TMPDIR", root .. "/missing")
+    local saved = os.getenv("TMPDIR")
+    os.setenv("TMPDIR", root .. "/missing")
     local path, text, reason = fs.mktemp()
-    dev_os.setenv("TMPDIR", saved)
+    os.setenv("TMPDIR", saved)
     assert(path == nil and reason == fs.Reason.TEMP and reason == "temp", reason)
     assert(text == "cannot make a temporary path under " .. root .. "/missing", text)
 end)
@@ -284,5 +284,5 @@ end)
 fs.remove(root, { recursive = true })
 
 if failed then
-    dev_os.exit(1)
+    os.exit(1)
 end

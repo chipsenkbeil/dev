@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq = testing.test, testing.eq
 local fs = require("@dev/fs")
 local support = require("./support")
 
@@ -57,97 +58,91 @@ local function split(out)
     return lines
 end
 
-testing.test("targets groups by machine and shows each NOW state", function()
+test("targets groups by machine and shows each NOW state", function()
     -- List the targets
     local root = sandbox({ targets = TARGETS, shapes = SHAPES })
     local out, code = support.dev(root, { "box", "targets" }, ENV)
-    testing.eq(code, 0)
+    eq(code, 0)
     local lines = split(out)
 
     -- Group the first machine's targets under its room
-    testing.eq(columns(lines[1]), { "example-box", "8 GiB free · 2 more boxes" })
-    testing.eq(columns(lines[2]), { "TARGET", "OS", "IMAGE", "MIN SHAPE", "NOW" })
-    testing.eq(columns(lines[3]), { "linux-dev", "Linux", "devbox", "small", "✓ fits" })
-    testing.eq(
-        columns(lines[4]),
-        { "linux-rust", "Linux", "linux-rust", "medium", "needs 8 GiB more" }
-    )
+    eq(columns(lines[1]), { "example-box", "8 GiB free · 2 more boxes" })
+    eq(columns(lines[2]), { "TARGET", "OS", "IMAGE", "MIN SHAPE", "NOW" })
+    eq(columns(lines[3]), { "linux-dev", "Linux", "devbox", "small", "✓ fits" })
+    eq(columns(lines[4]), { "linux-rust", "Linux", "linux-rust", "medium", "needs 8 GiB more" })
 
     -- Group the second machine's targets under its room
-    testing.eq(lines[5], "")
-    testing.eq(columns(lines[6]), { "mac1", "20 GiB free · 2 more boxes" })
-    testing.eq(columns(lines[8]), { "mac-dev", "macOS", "macos-box", "large", "✓ fits" })
-    testing.eq(#lines, 8)
+    eq(lines[5], "")
+    eq(columns(lines[6]), { "mac1", "20 GiB free · 2 more boxes" })
+    eq(columns(lines[8]), { "mac-dev", "macOS", "macos-box", "large", "✓ fits" })
+    eq(#lines, 8)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("targets reads the structured list and --json prints ci's document", function()
+test("targets reads the structured list and --json prints ci's document", function()
     -- List the targets as JSON
     local root = sandbox({ targets = TARGETS, shapes = SHAPES })
     local out, code = support.dev(root, { "box", "targets", "--json" }, ENV)
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Print ci's document
-    testing.eq(out, (TARGETS:gsub("\n", "")) .. "\n")
+    eq(out, (TARGETS:gsub("\n", "")) .. "\n")
 
     -- Ask ci for the targets alone
     local log = assert(fs.read(root .. "/log"))
-    testing.eq(log, "fleet targets --box --json\n")
+    eq(log, "fleet targets --box --json\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("targets says when ci lists none", function()
+test("targets says when ci lists none", function()
     -- List the targets of a ci with none
     local root = sandbox({ targets = '{"ok":true,"targets":[]}', shapes = SHAPES })
     local out, code = support.dev(root, { "box", "targets" }, ENV)
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Say there are no targets
-    testing.eq(out, "no targets\n")
+    eq(out, "no targets\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("targets refuses an argument", function()
+test("targets refuses an argument", function()
     -- List the targets with an extra word
     local root = sandbox({ targets = TARGETS, shapes = SHAPES })
     local _, code = support.dev(root, { "box", "targets", "extra" }, ENV)
 
     -- Refuse the word
-    testing.eq(code, 2)
+    eq(code, 2)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test(
-    "targets after a shapes-only failure exits with ci's code and prints its message",
-    function()
-        -- Make ci fail the shapes request
-        local root = sandbox({
-            targets = TARGETS,
-            shapes = '{"ok":false,"error":{"message":"the shapes are unavailable"}}',
-        })
-        assert(fs.write(root .. "/rc", "3"))
+test("targets after a shapes-only failure exits with ci's code and prints its message", function()
+    -- Make ci fail the shapes request
+    local root = sandbox({
+        targets = TARGETS,
+        shapes = '{"ok":false,"error":{"message":"the shapes are unavailable"}}',
+    })
+    assert(fs.write(root .. "/rc", "3"))
 
-        -- List the targets
-        local out, code = support.dev(root, { "box", "targets" }, ENV)
+    -- List the targets
+    local out, code = support.dev(root, { "box", "targets" }, ENV)
 
-        -- Exit with ci's code and print its message
-        testing.eq(code, 3)
-        testing.eq(out, "dev box targets: the shapes are unavailable\n")
+    -- Exit with ci's code and print its message
+    eq(code, 3)
+    eq(out, "dev box targets: the shapes are unavailable\n")
 
-        -- Remove the project
-        fs.remove(root, { recursive = true })
-    end
-)
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
 
-testing.test("targets after both requests failed prints both messages and ci's code", function()
+test("targets after both requests failed prints both messages and ci's code", function()
     -- Make ci fail both requests
     local root = sandbox({
         targets = '{"ok":false,"error":{"message":"the targets are unavailable"}}',
@@ -159,8 +154,8 @@ testing.test("targets after both requests failed prints both messages and ci's c
     local out, code = support.dev(root, { "box", "targets" }, ENV)
 
     -- Exit with ci's code and print both messages
-    testing.eq(code, 4)
-    testing.eq(
+    eq(code, 4)
+    eq(
         out,
         table.concat({
             "dev box targets: the targets are unavailable",
@@ -173,21 +168,18 @@ testing.test("targets after both requests failed prints both messages and ci's c
     fs.remove(root, { recursive = true })
 end)
 
-testing.test(
-    "targets after empty output with a non-zero exit prints nothing and ci's code",
-    function()
-        -- Make ci print nothing and fail
-        local root = sandbox({ targets = "", shapes = "" })
-        assert(fs.write(root .. "/rc", "5"))
+test("targets after empty output with a non-zero exit prints nothing and ci's code", function()
+    -- Make ci print nothing and fail
+    local root = sandbox({ targets = "", shapes = "" })
+    assert(fs.write(root .. "/rc", "5"))
 
-        -- List the targets
-        local out, code = support.dev(root, { "box", "targets" }, ENV)
+    -- List the targets
+    local out, code = support.dev(root, { "box", "targets" }, ENV)
 
-        -- Exit with ci's code and print nothing
-        testing.eq(code, 5)
-        testing.eq(out, "")
+    -- Exit with ci's code and print nothing
+    eq(code, 5)
+    eq(out, "")
 
-        -- Remove the project
-        fs.remove(root, { recursive = true })
-    end
-)
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)

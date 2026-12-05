@@ -1,7 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local trunk = require("@dev/board/trunk")
 local support = require("./support")
@@ -17,32 +18,32 @@ local sandbox = board_sandbox_support.sandbox
 local dev = board_sandbox_support.dev
 local read = board_sandbox_support.read
 
-testing.test("every subcommand without a [board] section says so and exits 1", function()
+test("every subcommand without a [board] section says so and exits 1", function()
     -- Give a project with no board section
     local root, home = sandbox({ project = "" })
 
     -- Run each subcommand and expect the refusal
     for _, args in ipairs({ { "board", "status" }, { "board", "ls" }, { "board", "next" } }) do
         local out, code = dev(root, home, args)
-        testing.eq(out, "This project has no board.\n")
-        testing.eq(code, 1)
+        eq(out, "This project has no board.\n")
+        eq(code, 1)
     end
 
     -- Expect no call to pass and no request
-    testing.eq(read(root, "calls"), "")
-    testing.eq(requests(root), "")
+    eq(read(root, "calls"), "")
+    eq(requests(root), "")
 end)
 
-testing.test("status prints the backend and the board without reaching out", function()
+test("status prints the backend and the board without reaching out", function()
     local root, home = sandbox()
     local out, code = dev(root, home, { "board", "status" })
-    testing.eq(out, "backend: pomb\nboard: dotfiles\n")
-    testing.eq(code, 0)
-    testing.eq(read(root, "calls"), "")
-    testing.eq(requests(root), "")
+    eq(out, "backend: pomb\nboard: dotfiles\n")
+    eq(code, 0)
+    eq(read(root, "calls"), "")
+    eq(requests(root), "")
 end)
 
-testing.test("boards lists every board the token sees and columns reads one by name", function()
+test("boards lists every board the token sees and columns reads one by name", function()
     -- Give the token two boards
     local boards = '[{"id":"board-1","name":"dotfiles","archived":false},'
         .. '{"id":"board-2","name":"General","archived":false}]'
@@ -59,8 +60,8 @@ testing.test("boards lists every board the token sees and columns reads one by n
 
     -- List the boards
     local out, code = dev(root, home, { "board", "boards" })
-    testing.eq(code, 0, out)
-    testing.eq(out, "dotfiles\nGeneral\n")
+    eq(code, 0, out)
+    eq(out, "dotfiles\nGeneral\n")
 
     -- Read the columns of the default board and of the other board by name
     local columns = table.concat({
@@ -74,24 +75,24 @@ testing.test("boards lists every board the token sees and columns reads one by n
         "",
     }, "\n")
     out, code = dev(root, home, { "board", "columns" })
-    testing.eq(code, 0, out)
-    testing.eq(out, columns)
+    eq(code, 0, out)
+    eq(out, columns)
     out, code = dev(root, home, { "board", "columns", "General" })
-    testing.eq(code, 0, out)
-    testing.eq(out, table.concat({ "Todo", "Doing", "Finished (done)", "" }, "\n"))
+    eq(code, 0, out)
+    eq(out, table.concat({ "Todo", "Doing", "Finished (done)", "" }, "\n"))
     out, code = dev(root, home, { "board", "columns", "dotfiles" })
-    testing.eq(code, 0, out)
-    testing.eq(out, columns)
+    eq(code, 0, out)
+    eq(out, columns)
 
     -- Refuse an unknown board and a stray argument
     out, code = dev(root, home, { "board", "columns", "nosuch" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("no board named nosuch", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("no board named nosuch", 1, true), out)
     out, code = dev(root, home, { "board", "columns", "dotfiles", "extra" })
-    testing.eq(code, 2, out)
+    eq(code, 2, out)
 end)
 
-testing.test("columns marks a column that clears blockers or is blocked", function()
+test("columns marks a column that clears blockers or is blocked", function()
     -- Give a second board with a clearing, a blocked and a done column
     local root, home = sandbox()
     assert(
@@ -114,8 +115,8 @@ testing.test("columns marks a column that clears blockers or is blocked", functi
 
     -- Read its columns
     local out, code = dev(root, home, { "board", "columns", "General" })
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         table.concat({
             "Todo",
@@ -127,7 +128,7 @@ testing.test("columns marks a column that clears blockers or is blocked", functi
     )
 end)
 
-testing.test("the board name defaults to the project directory", function()
+test("the board name defaults to the project directory", function()
     local root, home = sandbox({
         project = table.concat({
             "[board]",
@@ -136,10 +137,10 @@ testing.test("the board name defaults to the project directory", function()
         }, "\n"),
     })
     local out = dev(root, home, { "board", "status" })
-    testing.eq(out, "backend: pomb\nboard: " .. fs.basename(root) .. "\n")
+    eq(out, "backend: pomb\nboard: " .. fs.basename(root) .. "\n")
 end)
 
-testing.test("a local board that was never laid out says to run init", function()
+test("a local board that was never laid out says to run init", function()
     local root, home = sandbox({
         project = table.concat({
             "[board]",
@@ -148,13 +149,13 @@ testing.test("a local board that was never laid out says to run init", function(
         }, "\n"),
     })
     local out, code = dev(root, home, { "board", "ls" })
-    testing.ok(out:find("Run `dev board init`.\n", 1, true), out)
-    testing.eq(code, 1)
+    ok(out:find("Run `dev board init`.\n", 1, true), out)
+    eq(code, 1)
     out, code = dev(root, home, { "board", "status" })
-    testing.eq(out, "backend: local\nboard: " .. fs.basename(root) .. "\n")
+    eq(out, "backend: local\nboard: " .. fs.basename(root) .. "\n")
 end)
 
-testing.test("an unknown backend is refused", function()
+test("an unknown backend is refused", function()
     local root, home = sandbox({
         project = table.concat({
             "[board]",
@@ -163,18 +164,18 @@ testing.test("an unknown backend is refused", function()
         }, "\n"),
     })
     local out, code = dev(root, home, { "board", "status" })
-    testing.ok(out:find('must be "pomb" or "local"', 1, true), out)
-    testing.eq(code, 1)
+    ok(out:find('must be "pomb" or "local"', 1, true), out)
+    eq(code, 1)
 end)
 
-testing.test("ls lists the cards in column order through pass and http", function()
+test("ls lists the cards in column order through pass and http", function()
     -- Run ls against the fake server
     local root, home = sandbox()
     local out, code = dev(root, home, { "board", "ls" })
 
     -- Expect the cards in column order
-    testing.eq(code, 0)
-    testing.eq(
+    eq(code, 0)
+    eq(
         out,
         table.concat({
             "cccccccc  Backlog  Unsized     -     Early",
@@ -186,7 +187,7 @@ testing.test("ls lists the cards in column order through pass and http", functio
 
     -- Expect the token read through pass and the export fetched over http
     local calls = read(root, "calls")
-    testing.ok(
+    ok(
         calls:find(
             "pass show secrets/worker/token/pomb opts=--pinentry-mode error --batch",
             1,
@@ -194,7 +195,7 @@ testing.test("ls lists the cards in column order through pass and http", functio
         ),
         calls
     )
-    testing.ok(requests(root):find("GET /api/boards/board-1/export-data", 1, true), requests(root))
+    ok(requests(root):find("GET /api/boards/board-1/export-data", 1, true), requests(root))
 end)
 
 ---Run `ls` on an export of `extra` more cards and count the requests it made.
@@ -218,131 +219,114 @@ local function ls_cost(extra)
     local more = #tasks > 0 and (table.concat(tasks, ",") .. ",") or ""
     local root, home = sandbox({ export = (EXPORT:gsub('^{"tasks":%[', '{"tasks":[' .. more, 1)) })
     local out, code = dev(root, home, { "board", "ls" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Count the requests it made
     return request_count(requests(root))
 end
 
-testing.test("ls makes the same requests for 3 cards as for 60", function()
+test("ls makes the same requests for 3 cards as for 60", function()
     local few = ls_cost(0)
-    testing.eq(ls_cost(57), few)
+    eq(ls_cost(57), few)
 end)
 
-testing.test("the token reaches the server in a header and nowhere else", function()
+test("the token reaches the server in a header and nowhere else", function()
     -- Run ls with the most verbose output
     local root, home = sandbox()
     local out = dev(root, home, { "-vv", "board", "ls" })
 
     -- Expect the token in the request header and nowhere else
-    testing.ok(
-        requests(root):find("  Authorization: Bearer " .. TOKEN .. "\n", 1, true),
-        requests(root)
-    )
-    testing.eq(out:find(TOKEN, 1, true), nil)
-    testing.eq(read(root, "calls"):find(TOKEN, 1, true), nil)
+    ok(requests(root):find("  Authorization: Bearer " .. TOKEN .. "\n", 1, true), requests(root))
+    eq(out:find(TOKEN, 1, true), nil)
+    eq(read(root, "calls"):find(TOKEN, 1, true), nil)
 
     -- Expect no token in the output of a move either
     out = dev(root, home, { "-v", "board", "move", "11111111-a", support.Column.DONE })
-    testing.eq(out:find(TOKEN, 1, true), nil)
+    eq(out:find(TOKEN, 1, true), nil)
 end)
 
-testing.test("status files one Icebox card for a failed trunk run and never a second", function()
+test("status files one Icebox card for a failed trunk run and never a second", function()
     -- Fail the newest trunk run on ci
     local root, home = board_sandbox_support.local_sandbox()
     board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
 
     -- Run status twice
     local first, code = dev(root, home, { "board", "status" })
-    testing.eq(code, 0, first)
+    eq(code, 0, first)
     local second = dev(root, home, { "board", "status" })
 
     -- Expect the same card named both times, with the run and the short commit
     local id = first:match("card (%x+)\n$")
-    testing.ok(id, first)
-    testing.eq(
-        first,
-        `backend: local\nboard: mine\ntrunk: run f52f00 failed at bfc52869, card {id}\n`
-    )
-    testing.eq(second, first)
+    ok(id, first)
+    eq(first, `backend: local\nboard: mine\ntrunk: run f52f00 failed at bfc52869, card {id}\n`)
+    eq(second, first)
 
     -- Expect one card in Icebox and ci asked only for the newest trunk run of the board
     local listed = dev(root, home, { "board", "ls" })
-    testing.eq(select(2, listed:gsub("Trunk run", "")), 1, listed)
-    testing.ok(
+    eq(select(2, listed:gsub("Trunk run", "")), 1, listed)
+    ok(
         listed:find(support.COLUMN_NAME.ICEBOX, 1, true)
             and listed:find("Trunk run f52f00 failed at bfc52869", 1, true),
         listed
     )
-    testing.ok(
-        read(root, "ci_calls"):find("ps -a --repo mine --pipeline trunk --json -n 1", 1, true)
-    )
+    ok(read(root, "ci_calls"):find("ps -a --repo mine --pipeline trunk --json -n 1", 1, true))
 end)
 
-testing.test(
-    "status prints nothing for a passed, running, interrupted or missing trunk run",
-    function()
-        -- Pass the newest trunk run
-        local root, home = board_sandbox_support.local_sandbox()
-        board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.PASSED)
-        testing.eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
+test("status prints nothing for a passed, running, interrupted or missing trunk run", function()
+    -- Pass the newest trunk run
+    local root, home = board_sandbox_support.local_sandbox()
+    board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.PASSED)
+    eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
 
-        -- Keep the newest run going
-        board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.RUNNING)
-        testing.eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
+    -- Keep the newest run going
+    board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.RUNNING)
+    eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
 
-        -- Interrupt the newest run
-        board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.INTERRUPTED)
-        testing.eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
+    -- Interrupt the newest run
+    board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.INTERRUPTED)
+    eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
 
-        -- List no run at all
-        assert(fs.remove(root .. "/ci.json"))
-        testing.eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
-        testing.eq(dev(root, home, { "board", "ls" }):find("Trunk run", 1, true), nil)
-    end
-)
+    -- List no run at all
+    assert(fs.remove(root .. "/ci.json"))
+    eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
+    eq(dev(root, home, { "board", "ls" }):find("Trunk run", 1, true), nil)
+end)
 
-testing.test("status says the trunk verdict is unknown when ci cannot be read", function()
+test("status says the trunk verdict is unknown when ci cannot be read", function()
     -- Make ci fail
     local root, home = board_sandbox_support.local_sandbox()
     assert(fs.write(root .. "/ci_down", ""))
     local out, code = dev(root, home, { "board", "status" })
-    testing.eq(code, 0, out)
-    testing.eq(out, "backend: local\nboard: mine\ntrunk: verdict unknown, ci could not be read\n")
+    eq(code, 0, out)
+    eq(out, "backend: local\nboard: mine\ntrunk: verdict unknown, ci could not be read\n")
 
     -- Make ci print what is not JSON
     assert(fs.remove(root .. "/ci_down"))
     assert(fs.write(root .. "/ci.json", "not json"))
     out, code = dev(root, home, { "board", "status" })
-    testing.eq(code, 0, out)
-    testing.eq(out, "backend: local\nboard: mine\ntrunk: verdict unknown, ci could not be read\n")
+    eq(code, 0, out)
+    eq(out, "backend: local\nboard: mine\ntrunk: verdict unknown, ci could not be read\n")
 
     -- Make ci list a run with no commit
     assert(fs.write(root .. "/ci.json", '{"runs":[{"status":"failed"}]}'))
     out, code = dev(root, home, { "board", "status" })
-    testing.eq(code, 0, out)
-    testing.eq(out, "backend: local\nboard: mine\ntrunk: verdict unknown, ci could not be read\n")
+    eq(code, 0, out)
+    eq(out, "backend: local\nboard: mine\ntrunk: verdict unknown, ci could not be read\n")
 end)
 
-testing.test(
-    "status names the failed trunk run and files no card when the board cannot be read",
-    function()
-        -- Fail the newest trunk run and take the board server down
-        local root, home = sandbox()
-        board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
-        board_sandbox_support.refuse_connections(root)
+test("status names the failed trunk run and files no card when the board cannot be read", function()
+    -- Fail the newest trunk run and take the board server down
+    local root, home = sandbox()
+    board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
+    board_sandbox_support.refuse_connections(root)
 
-        -- Expect the failure named without a card and the exit code unchanged
-        local out, code = dev(root, home, { "board", "status" })
-        testing.eq(code, 0, out)
-        testing.ok(
-            out:find("\ntrunk: run f52f00 failed at bfc52869, no card filed: ", 1, true),
-            out
-        )
-    end
-)
+    -- Expect the failure named without a card and the exit code unchanged
+    local out, code = dev(root, home, { "board", "status" })
+    eq(code, 0, out)
+    ok(out:find("\ntrunk: run f52f00 failed at bfc52869, no card filed: ", 1, true), out)
+end)
 
-testing.test("trunk report names the failed run when the card cannot be filed", function()
+test("trunk report names the failed run when the card cannot be filed", function()
     -- Fail the newest trunk run and give a board that lists no card and refuses an add
     local root = board_sandbox_support.sandbox()
     board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
@@ -354,7 +338,7 @@ testing.test("trunk report names the failed run when the card cannot be filed", 
     }
     local line
     support.with_env("ROOT", root, function()
-        support.with_env("PATH", `{root}/bin:{dev_os.getenv("PATH")}`, function()
+        support.with_env("PATH", `{root}/bin:{os.getenv("PATH")}`, function()
             line = trunk.report(root, "mine", function()
                 return backend
             end, function()
@@ -364,15 +348,15 @@ testing.test("trunk report names the failed run when the card cannot be filed", 
     end)
 
     -- Expect the refusal in the line
-    testing.eq(line, "trunk: run f52f00 failed at bfc52869, no card filed: Board refused.")
+    eq(line, "trunk: run f52f00 failed at bfc52869, no card filed: Board refused.")
 end)
 
-testing.test("status prints nothing about trunk on a machine without ci", function()
+test("status prints nothing about trunk on a machine without ci", function()
     -- Hide ci from the command's PATH
     local root, home = board_sandbox_support.local_sandbox()
     local out, code = dev(root, home, { "board", "status" }, { env = { PATH = root .. "/none" } })
 
     -- Expect only the usual lines
-    testing.eq(code, 0, out)
-    testing.eq(out, "backend: local\nboard: mine\n")
+    eq(code, 0, out)
+    eq(out, "backend: local\nboard: mine\n")
 end)

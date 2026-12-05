@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local dev_os = require("@dev/os")
+local core = require("@dev/board/core")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local xdg = require("@dev/xdg")
 
@@ -79,7 +79,7 @@ end
 ---@param state State the state to keep
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return board.FileReason? reason the fixed reason it failed
+---@return core.FileReason? reason the fixed reason it failed
 ---@return string? detail the path or directory the reason names
 function M.write(state)
     local dir = M.dir()
@@ -89,12 +89,12 @@ function M.write(state)
     end
     local path = M.path(state.card)
     local pending = path .. ".new"
-    if dev_os.run({ "chmod", "700", dir }) ~= 0 then
-        return nil, nil, board.FileReason.PROTECT, dir
+    if os.run({ "chmod", "700", dir }) ~= 0 then
+        return nil, nil, core.FileReason.PROTECT, dir
     end
-    local made = dev_os.run({ "sh", "-c", 'umask 077 && : >"$1"', "sh", pending })
+    local made = os.run({ "sh", "-c", 'umask 077 && : >"$1"', "sh", pending })
     if made ~= 0 then
-        return nil, nil, board.FileReason.WRITE, path
+        return nil, nil, core.FileReason.WRITE, path
     end
     local body =
         string.format("card=%s\nfence=%d\npid=%d\n", state.card, state.fence, state.pid or 0)
@@ -102,24 +102,24 @@ function M.write(state)
     if not ok then
         return nil, message
     end
-    if dev_os.run({ "mv", "-f", pending, path }) ~= 0 then
-        return nil, nil, board.FileReason.WRITE, path
+    if os.run({ "mv", "-f", pending, path }) ~= 0 then
+        return nil, nil, core.FileReason.WRITE, path
     end
     return true
 end
 
 local function alive(pid)
-    local out = dev_os.capture({ "ps", "-p", tostring(pid), "-o", "command=" }, { stderr = "null" })
+    local out = os.capture({ "ps", "-p", tostring(pid), "-o", "command=" }, { stderr = "null" })
     return out:find(LOOP_MARK, 1, true) ~= nil
 end
 
 ---End a landed card's claim, sending a release only when the claim file held a fence.
----@param backend board.Backend the board backend
+---@param backend core.Backend the board backend
 ---@param card string the card's full id
 ---@param held State? the claim state read before the landing
 ---@return boolean? sent true when the release went, false when it failed, nil when no fence exists
 ---@return string? stuck why the release failed, nil when the backend named a reason
----@return board.ReleaseReason? reason the reason the backend named
+---@return core.ReleaseReason? reason the reason the backend named
 ---@return string? detail the holder or the card id the backend named
 function M.finish(backend, card, held)
     M.stop(card)
@@ -140,7 +140,7 @@ function M.stop(card)
     end
     fs.remove(M.path(card))
     if state.pid and state.pid > 0 and alive(state.pid) then
-        dev_os.run({ "kill", tostring(state.pid) }, { stderr = "null" })
+        os.run({ "kill", tostring(state.pid) }, { stderr = "null" })
     end
     return state
 end
@@ -150,12 +150,12 @@ end
 ---@param old_pid integer? the pid of the loop to stop
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return board.FileReason? reason the fixed reason the state could not be written
+---@return core.FileReason? reason the fixed reason the state could not be written
 ---@return string? detail the path or directory the reason names
 function M.replace(state, old_pid)
     local ok, message, reason, detail = M.write(state)
     if ok and old_pid and old_pid > 0 and old_pid ~= state.pid and alive(old_pid) then
-        dev_os.run({ "kill", tostring(old_pid) }, { stderr = "null" })
+        os.run({ "kill", tostring(old_pid) }, { stderr = "null" })
     end
     return ok, message, reason, detail
 end

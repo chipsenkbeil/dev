@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local dev_text = require("@dev/text")
+local core = require("@dev/board/core")
+local text = require("@dev/text")
 local ui = require("@dev/ui")
 
 ---The terminal table and summary the `board ls` command prints.
@@ -13,27 +13,27 @@ local UNSIZED_CELLS = 3
 local METER_CELLS = 4
 local GROUP_INDENT = "  "
 ---The size colors from smallest to largest.
-local SIZE_ORDER = { board.SIZES["1"], board.SIZES["2"], board.SIZES["3"], board.SIZES["3+"] }
+local SIZE_ORDER = { core.SIZES["1"], core.SIZES["2"], core.SIZES["3"], core.SIZES["3+"] }
 ---How many dots each size color draws.
 local SIZE_DOTS = {
-    [board.SIZES["1"]] = 1,
-    [board.SIZES["2"]] = 2,
-    [board.SIZES["3"]] = 3,
-    [board.SIZES["3+"]] = 4,
+    [core.SIZES["1"]] = 1,
+    [core.SIZES["2"]] = 2,
+    [core.SIZES["3"]] = 3,
+    [core.SIZES["3+"]] = 4,
 }
 ---The word the legend gives each size color.
 local SIZE_WORDS = {
-    [board.SIZES["1"]] = "1",
-    [board.SIZES["2"]] = "2",
-    [board.SIZES["3"]] = "3",
-    [board.SIZES["3+"]] = ">3",
+    [core.SIZES["1"]] = "1",
+    [core.SIZES["2"]] = "2",
+    [core.SIZES["3"]] = "3",
+    [core.SIZES["3+"]] = ">3",
 }
 ---The style each size color paints with.
 local SIZE_STYLES = {
-    [board.SIZES["1"]] = ui.Style.YELLOW,
-    [board.SIZES["2"]] = ui.Style.GREEN,
-    [board.SIZES["3"]] = ui.Style.BLUE,
-    [board.SIZES["3+"]] = ui.Style.RED,
+    [core.SIZES["1"]] = ui.Style.YELLOW,
+    [core.SIZES["2"]] = ui.Style.GREEN,
+    [core.SIZES["3"]] = ui.Style.BLUE,
+    [core.SIZES["3+"]] = ui.Style.RED,
 }
 ---The table headers, before a column is left out.
 local HEADERS = { "ID", "COLUMN", "LANE", "SIZE", "LABELS", "DONE", "HELD BY", "NAME" }
@@ -48,7 +48,7 @@ local function column_style(stages, column)
 end
 
 local function size_cell(screen, card)
-    local color = card.color or board.SIZES.unsized
+    local color = card.color or core.SIZES.unsized
     local dots = SIZE_DOTS[color]
     if not dots then
         return ui.paint(screen, HOLLOW:rep(UNSIZED_CELLS), ui.Style.DIM)
@@ -91,12 +91,12 @@ type View = {
     ---whether each row names its lane
     lanes: boolean,
     ---the board's stages
-    stages: board.Stages,
+    stages: core.Stages,
 }
 
 local function terminal_cells(screen, card, view)
     local labels = #card.labels > 0 and table.concat(card.labels, ",") or "-"
-    local cells = { card.id:sub(1, board.MIN_PREFIX) }
+    local cells = { card.id:sub(1, core.MIN_PREFIX) }
     if view.with_column then
         local style = column_style(view.stages, card.column)
         cells[#cells + 1] = ui.paint(screen, card.column, style)
@@ -111,7 +111,7 @@ local function terminal_cells(screen, card, view)
     if view.holders then
         cells[#cells + 1] = card.claimant or ui.paint(screen, "-", ui.Style.DIM)
     end
-    cells[#cells + 1] = board.epic_mark(card) .. card.name
+    cells[#cells + 1] = core.epic_mark(card) .. card.name
     return cells
 end
 
@@ -137,7 +137,7 @@ local function summary_lines(screen, cards, stages)
     for _, card in ipairs(cards) do
         counts[card.column] = (counts[card.column] or 0) + 1
     end
-    local parts = { ui.paint(screen, dev_text.count(#cards, "card"), ui.Style.BOLD) }
+    local parts = { ui.paint(screen, text.count(#cards, "card"), ui.Style.BOLD) }
     local shown = {}
     for _, column in ipairs(stages.list) do
         shown[#shown + 1] = column
@@ -194,7 +194,7 @@ local function terminal_grouped(screen, cards, opts)
         end
         out[#out + 1] = ui.paint(screen, column, ui.Style.BOLD)
             .. "  "
-            .. ui.paint(screen, dev_text.count(#groups[column], "card"), ui.Style.DIM)
+            .. ui.paint(screen, text.count(#groups[column], "card"), ui.Style.DIM)
         for _, line in ipairs(groups[column]) do
             out[#out + 1] = GROUP_INDENT .. line
         end
@@ -222,12 +222,12 @@ type Opts = {
     ---the column the listing was asked for
     want: string?,
     ---the board's stages
-    stages: board.Stages,
+    stages: core.Stages,
 }
 
 ---Draw the summary lines and the card table for a color terminal.
 ---@param screen dev.ui.Context the terminal to draw for
----@param cards board.Card[] the cards to show
+---@param cards core.Card[] the cards to show
 ---@param opts Opts how to draw them
 ---@return string[] lines the lines to print
 function M.ls(screen, cards, opts)
@@ -259,7 +259,7 @@ function M.ls(screen, cards, opts)
 end
 
 ---Format a card's history as aligned rows, one per event.
----@param events board.HistoryEvent[] the events, newest first
+---@param events core.HistoryEvent[] the events, newest first
 ---@return string text the rows, or `no history` when there are none
 function M.history(events)
     if #events == 0 then
@@ -274,7 +274,7 @@ function M.history(events)
         local stamp = event.at:sub(1, 16):gsub("T", " ")
         rows[index] = { stamp, event.kind, change, event.actor, event.token or "-" }
     end
-    return table.concat(board.table_lines(rows), "\n")
+    return table.concat(core.table_lines(rows), "\n")
 end
 
 return M

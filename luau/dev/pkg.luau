@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local kinds = require("@dev/pkg/kinds")
 local manifest = require("@dev/manifest")
@@ -10,7 +10,7 @@ local script = require("@dev/pkg/script")
 local system = require("@dev/pkg/system")
 local note = require("@dev/command").note
 
-local stdout = dev_os.stdout
+local stdout = os.stdout
 local Channel, Scope, NO_PROBE_BINARY = kinds.Channel, kinds.Scope, kinds.NO_PROBE_BINARY
 local parse_cell, valid_package = lib.parse_cell, lib.valid_package
 
@@ -76,13 +76,13 @@ local function refusal(row, parsed)
 end
 
 local function detect_manager()
-    local kernel = dev_os.capture({ "uname" }):gsub("\n+$", "")
+    local kernel = os.capture({ "uname" }):gsub("\n+$", "")
     if kernel == "Darwin" then
-        local machine = dev_os.capture({ "uname", "-m" }):gsub("\n+$", "")
+        local machine = os.capture({ "uname", "-m" }):gsub("\n+$", "")
         return machine == "x86_64" and kinds.Manager.DARWIN_X86_64 or kinds.Manager.BREW
     elseif kernel == "Linux" then
         for _, candidate in ipairs(kinds.LINUX_MANAGERS) do
-            if dev_os.which(candidate.binary) then
+            if os.which(candidate.binary) then
                 return candidate.manager
             end
         end
@@ -141,7 +141,7 @@ local function check_script_row(opts, name, package)
     if package:find("^https?://") or package:find("^file:///") then
         stdout:write("[?] ", name, "\t(remote script, no probe)\n")
         return true
-    elseif dev_os.getuid() == 0 then
+    elseif os.getuid() == 0 then
         stdout:write("[?] ", name, "\t(script row, never run as root)\n")
         return true
     elseif script.probe(package, driver_opts(opts)) then
@@ -431,12 +431,12 @@ end
 
 local function tool_dirs()
     local dirs = {}
-    local home = dev_os.getenv("HOME")
-    local cargo = dev_os.getenv("CARGO_HOME")
+    local home = os.getenv("HOME")
+    local cargo = os.getenv("CARGO_HOME")
     if not cargo or cargo == "" then
         cargo = home and home ~= "" and fs.join(home, ".cargo") or nil
     end
-    local bin = dev_os.getenv("DEV_TOOLS_BIN")
+    local bin = os.getenv("DEV_TOOLS_BIN")
     if not bin or bin == "" then
         bin = home and home ~= "" and fs.join(home, ".local", "bin") or nil
     end
@@ -464,8 +464,8 @@ function M.main(argv)
         stdout:write(USAGE)
         return 0
     end
-    if (sub == "check" or sub == "install") and dev_os.getuid() ~= 0 then
-        dev_os.append_path(tool_dirs())
+    if (sub == "check" or sub == "install") and os.getuid() ~= 0 then
+        os.append_path(tool_dirs())
     end
     if sub == "check" or sub == "install" then
         local parse = sub == "check" and parse_check or parse_install

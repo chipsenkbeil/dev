@@ -1,8 +1,8 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local push = require("@dev/cmd/push")
 
-return dev_command({
+return command({
     summary = "Push the trunk or current branch to the remote of record",
     group = "Share it",
     remote = false,

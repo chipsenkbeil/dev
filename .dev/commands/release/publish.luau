@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
 local json = require("@dev/json")
@@ -11,20 +11,20 @@ local PRERELEASE_MARK = "-pre."
 local BINARIES = { "dev", "dev.exe" }
 
 local function repo()
-    local set = dev_os.getenv("GITHUB_REPOSITORY")
+    local set = os.getenv("GITHUB_REPOSITORY")
     return if set and set ~= "" then set else REPO
 end
 
 local function gh_ready()
-    if not dev_os.which("gh") then
-        dev_command.die("The gh client is not on PATH. Install it with brew install gh.")
+    if not os.which("gh") then
+        command.die("The gh client is not on PATH. Install it with brew install gh.")
     end
 end
 
 ---Collect the binaries under `dir`, one folder per artifact named `dev-TAG-TRIPLE`.
 local function artifacts(dir, tag)
     if not fs.is_dir(dir) then
-        dev_command.die("The artifact folder " .. dir .. " does not exist.")
+        command.die("The artifact folder " .. dir .. " does not exist.")
     end
     local prefix = "dev-" .. tag .. "-"
     local found = {}
@@ -45,14 +45,14 @@ local function artifacts(dir, tag)
         return a.name < b.name
     end)
     if #found == 0 then
-        dev_command.die("The folder " .. dir .. " holds no " .. prefix .. "TRIPLE artifact.")
+        command.die("The folder " .. dir .. " holds no " .. prefix .. "TRIPLE artifact.")
     end
     return found
 end
 
 ---Read the names of the assets the release holds, or nil when it does not exist.
 local function existing(tag)
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         { "gh", "release", "view", tag, "--repo", repo(), "--json", "assets" },
         { stderr = "stdout" }
     )
@@ -67,7 +67,7 @@ local function existing(tag)
     if out:find("release not found", 1, true) then
         return nil
     end
-    dev_command.die("The gh client could not read the release " .. tag .. ": " .. out)
+    command.die("The gh client could not read the release " .. tag .. ": " .. out)
 end
 
 local function execute(opts, args, ctx)
@@ -81,8 +81,8 @@ local function execute(opts, args, ctx)
     local files, sums = {}, {}
     for _, item in ipairs(found) do
         local target = stage .. "/" .. item.name
-        if dev_os.run({ "cp", item.path, target }) ~= 0 then
-            dev_command.die("Could not copy " .. item.path .. ".")
+        if os.run({ "cp", item.path, target }) ~= 0 then
+            command.die("Could not copy " .. item.path .. ".")
         end
         local digest = assert(hash.sha256_file(target))
         files[#files + 1] = target
@@ -98,7 +98,7 @@ local function execute(opts, args, ctx)
         for _, path in ipairs(files) do
             local name = fs.basename(path)
             if assets[name] then
-                dev_command.die("The release " .. tag .. " already holds the asset " .. name .. ".")
+                command.die("The release " .. tag .. " already holds the asset " .. name .. ".")
             end
         end
         argv = { "gh", "release", "upload", tag }
@@ -127,19 +127,19 @@ local function execute(opts, args, ctx)
             argv[#argv + 1] = "--prerelease"
         end
     end
-    dev_command.show(ctx, argv)
-    local out, code = dev_os.capture(argv, { stderr = "stdout" })
+    command.show(ctx, argv)
+    local out, code = os.capture(argv, { stderr = "stdout" })
     if code ~= 0 then
-        dev_command.die("The gh client could not publish the release: " .. out)
+        command.die("The gh client could not publish the release: " .. out)
     end
     for _, item in ipairs(found) do
-        dev_command.say("published " .. item.name)
+        command.say("published " .. item.name)
     end
-    dev_command.say((out:gsub("%s+$", "")))
+    command.say((out:gsub("%s+$", "")))
     return 0
 end
 
-return dev_command({
+return command({
     summary = "Publish the built binaries of a tag as a GitHub release",
     group = "Release",
     remote = false,

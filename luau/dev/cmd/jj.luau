@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local fs = require("@dev/fs")
 local os = require("@dev/os")
 local term = require("@dev/term")
@@ -264,7 +264,7 @@ function M.cheat(opts: Flags, args: Args): number
     local path = sheet_path()
     local text = fs.read(path)
     if text == nil then
-        dev_command.note(`The cheatsheet {path} was not found.`)
+        command.note(`The cheatsheet {path} was not found.`)
         return 1
     end
     if opts.page then
@@ -281,7 +281,7 @@ function M.cheat(opts: Flags, args: Args): number
         lines = render(tables, query, { cols = column_limit(tty), color = color })
     end
     if #lines > 0 then
-        dev_command.say(table.concat(lines, "\n"))
+        command.say(table.concat(lines, "\n"))
     end
     return 0
 end

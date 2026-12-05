@@ -1,7 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local board_select = require("@dev/board/select")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local select = require("@dev/board/select")
 local support = require("./support")
 
 local LIB = "lua/dev/"
@@ -26,28 +27,22 @@ local function sources()
     }
 end
 
-testing.test("a changed module picks the Lua suites that require it", function()
-    local got = board_select.pick(sources(), { LIB .. "text.lua" })
-    testing.eq(got, { "tests/lua/text_test.lua" })
+test("a changed module picks the Lua suites that require it", function()
+    local got = select.pick(sources(), { LIB .. "text.lua" })
+    eq(got, { "tests/lua/text_test.lua" })
 end)
 
-testing.test("a changed module picks the suites that require it through another module", function()
-    local got = board_select.pick(sources(), { LIB .. "fs.lua" })
-    testing.eq(
-        got,
-        { "tests/lua/board_test.lua", "tests/lua/cmd_test.lua", "tests/lua/ui_test.lua" }
-    )
+test("a changed module picks the suites that require it through another module", function()
+    local got = select.pick(sources(), { LIB .. "fs.lua" })
+    eq(got, { "tests/lua/board_test.lua", "tests/lua/cmd_test.lua", "tests/lua/ui_test.lua" })
 end)
 
-testing.test(
-    "a changed module picks the suites that load it through a concatenated require",
-    function()
-        local got = board_select.pick(sources(), { LIB .. "drv/apt.lua" })
-        testing.eq(got, { "tests/lua/driver_test.lua" })
-    end
-)
+test("a changed module picks the suites that load it through a concatenated require", function()
+    local got = select.pick(sources(), { LIB .. "drv/apt.lua" })
+    eq(got, { "tests/lua/driver_test.lua" })
+end)
 
-testing.test("a changed module picks only the suites that load it", function()
+test("a changed module picks only the suites that load it", function()
     -- Add fifty suites that never load the module
     local all = sources()
     for i = 1, 50 do
@@ -56,108 +51,102 @@ testing.test("a changed module picks only the suites that load it", function()
     end
 
     -- Pick the suites for the module
-    local got = board_select.pick(all, { LIB .. "text.lua" })
+    local got = select.pick(all, { LIB .. "text.lua" })
 
     -- Leave the added suites out
-    testing.ok(#got < 40)
-    testing.eq(got, { "tests/lua/text_test.lua" })
+    ok(#got < 40)
+    eq(got, { "tests/lua/text_test.lua" })
 end)
 
-testing.test("a changed suite alone picks only itself", function()
-    local got = board_select.pick(sources(), { "tests/lua/text_test.lua" })
-    testing.eq(got, { "tests/lua/text_test.lua" })
+test("a changed suite alone picks only itself", function()
+    local got = select.pick(sources(), { "tests/lua/text_test.lua" })
+    eq(got, { "tests/lua/text_test.lua" })
 end)
 
-testing.test("a module and a suite pick both", function()
-    local got = board_select.pick(sources(), { LIB .. "text.lua", "tests/lua/board_test.lua" })
-    testing.eq(got, { "tests/lua/board_test.lua", "tests/lua/text_test.lua" })
+test("a module and a suite pick both", function()
+    local got = select.pick(sources(), { LIB .. "text.lua", "tests/lua/board_test.lua" })
+    eq(got, { "tests/lua/board_test.lua", "tests/lua/text_test.lua" })
 end)
 
-testing.test(
-    "a changed module leaves out a suite that only runs dev or reads its source",
-    function()
-        -- Add a suite that runs dev and one that reads a source
-        local all = sources()
-        all["tests/lua/env_test.lua"] = 'local env = require("dev.testenv")'
-        all["tests/lua/reads_test.lua"] = 'local text = fs.read(dir .. "/text.lua")'
+test("a changed module leaves out a suite that only runs dev or reads its source", function()
+    -- Add a suite that runs dev and one that reads a source
+    local all = sources()
+    all["tests/lua/env_test.lua"] = 'local env = require("dev.testenv")'
+    all["tests/lua/reads_test.lua"] = 'local text = fs.read(dir .. "/text.lua")'
 
-        -- Pick the suites for the module
-        local got = board_select.pick(all, { LIB .. "text.lua" })
+    -- Pick the suites for the module
+    local got = select.pick(all, { LIB .. "text.lua" })
 
-        -- Leave both added suites out
-        testing.eq(got, { "tests/lua/text_test.lua" })
-    end
-)
-
-testing.test("a file that is not a Lua module leaves the map unsure", function()
-    testing.eq(board_select.pick(sources(), { LIB .. "text.lua", "docs/dev/modules.md" }), nil)
+    -- Leave both added suites out
+    eq(got, { "tests/lua/text_test.lua" })
 end)
 
-testing.test("a change that touches a non-Lua file runs the whole suite", function()
+test("a file that is not a Lua module leaves the map unsure", function()
+    eq(select.pick(sources(), { LIB .. "text.lua", "docs/dev/modules.md" }), nil)
+end)
+
+test("a change that touches a non-Lua file runs the whole suite", function()
     local paths = { "src/main.rs", "Cargo.toml", ".dev/command.lua", ".dev/__helper.sh" }
     for _, path in ipairs(paths) do
-        testing.eq(board_select.pick(sources(), { LIB .. "text.lua", path }), nil)
-        testing.eq(board_select.pick(sources(), { path }), nil)
+        eq(select.pick(sources(), { LIB .. "text.lua", path }), nil)
+        eq(select.pick(sources(), { path }), nil)
     end
 end)
 
-testing.test(
-    "a module a command loads leaves the map unsure, directly or through another",
-    function()
-        -- Doubt the map when a command loads the module directly
-        local all = sources()
-        all[".dev/bump.lua"] = 'local fs = require("dev.fs")'
-        testing.eq(board_select.pick(all, { LIB .. "fs.lua" }), nil)
-
-        -- Doubt it when a command loads the module through another
-        all[".dev/bump.lua"] = 'local board = require("dev.board")'
-        testing.eq(board_select.pick(all, { LIB .. "fs.lua" }), nil)
-        testing.eq(board_select.pick(all, { LIB .. "board.lua" }), nil)
-    end
-)
-
-testing.test("a module a command does not reach still picks its suites", function()
+test("a module a command loads leaves the map unsure, directly or through another", function()
+    -- Doubt the map when a command loads the module directly
     local all = sources()
     all[".dev/bump.lua"] = 'local fs = require("dev.fs")'
-    testing.eq(board_select.pick(all, { LIB .. "text.lua" }), { "tests/lua/text_test.lua" })
+    eq(select.pick(all, { LIB .. "fs.lua" }), nil)
+
+    -- Doubt it when a command loads the module through another
+    all[".dev/bump.lua"] = 'local board = require("dev.board")'
+    eq(select.pick(all, { LIB .. "fs.lua" }), nil)
+    eq(select.pick(all, { LIB .. "board.lua" }), nil)
 end)
 
-testing.test("a test helper leaves the map unsure", function()
-    testing.eq(board_select.pick(sources(), { "tests/lua/support.lua" }), nil)
+test("a module a command does not reach still picks its suites", function()
+    local all = sources()
+    all[".dev/bump.lua"] = 'local fs = require("dev.fs")'
+    eq(select.pick(all, { LIB .. "text.lua" }), { "tests/lua/text_test.lua" })
 end)
 
-testing.test("a module no Lua suite reaches leaves the map unsure", function()
-    testing.eq(board_select.pick(sources(), { LIB .. "orphan.lua" }), nil)
+test("a test helper leaves the map unsure", function()
+    eq(select.pick(sources(), { "tests/lua/support.lua" }), nil)
 end)
 
-testing.test("one module no suite reaches leaves the map unsure beside a covered one", function()
-    testing.eq(board_select.pick(sources(), { LIB .. "text.lua", LIB .. "orphan.lua" }), nil)
+test("a module no Lua suite reaches leaves the map unsure", function()
+    eq(select.pick(sources(), { LIB .. "orphan.lua" }), nil)
 end)
 
-testing.test("an empty change leaves the map unsure", function()
-    testing.eq(board_select.pick(sources(), {}), nil)
+test("one module no suite reaches leaves the map unsure beside a covered one", function()
+    eq(select.pick(sources(), { LIB .. "text.lua", LIB .. "orphan.lua" }), nil)
 end)
 
-testing.test("a plain remote test row is narrowed to the picked suites", function()
+test("an empty change leaves the map unsure", function()
+    eq(select.pick(sources(), {}), nil)
+end)
+
+test("a plain remote test row is narrowed to the picked suites", function()
     -- Stand in for the source reader
     local all = sources()
-    local original = board_select.sources
-    board_select.sources = function()
+    local original = select.sources
+    select.sources = function()
         return all
     end
 
     -- Narrow the plain row
-    local argv, count = board_select.narrow("/x", { "dev", "--remote", "test" }, function()
+    local argv, count = select.narrow("/x", { "dev", "--remote", "test" }, function()
         return { "tests/lua/text_test.lua" }
     end)
-    board_select.sources = original
+    select.sources = original
 
     -- Name the picked suite on the row
-    testing.eq(argv, { "dev", "--remote", "test", "--", "tests/lua/text_test.lua" })
-    testing.eq(count, 1)
+    eq(argv, { "dev", "--remote", "test", "--", "tests/lua/text_test.lua" })
+    eq(count, 1)
 end)
 
-testing.test("a row that names suites or runs another command is left whole", function()
+test("a row that names suites or runs another command is left whole", function()
     -- Watch whether the change is ever read
     local called = false
     local function touched()
@@ -171,52 +160,52 @@ testing.test("a row that names suites or runs another command is left whole", fu
         { "dev", "--remote", "lint" },
         { "dev", "test" },
     }) do
-        local argv, count = board_select.narrow("/x", row, touched)
-        testing.eq(argv, row)
-        testing.eq(count, 0)
+        local argv, count = select.narrow("/x", row, touched)
+        eq(argv, row)
+        eq(count, 0)
     end
 
     -- Leave the change unread
-    testing.eq(called, false)
+    eq(called, false)
 end)
 
-testing.test("a plain row stays whole when the change cannot be read or placed", function()
+test("a plain row stays whole when the change cannot be read or placed", function()
     local row = { "dev", "--remote", "test" }
-    local argv, count = board_select.narrow("/x", row, function()
+    local argv, count = select.narrow("/x", row, function()
         return nil
     end)
-    testing.eq(argv, row)
-    testing.eq(count, 0)
+    eq(argv, row)
+    eq(count, 0)
 end)
 
-testing.test("a plain row stays whole when the project turns narrowing off", function()
+test("a plain row stays whole when the project turns narrowing off", function()
     -- Turn narrowing off in a project config
     local config = table.concat({ "[board.check]", "narrow = false", "" }, "\n")
     local root = support.sandbox({ [".dev/config.toml"] = config }, {})
-    testing.eq(board_select.enabled(root), false)
+    eq(select.enabled(root), false)
 
     -- Leave the change unread and the row whole
     local called = false
     local row = { "dev", "--remote", "test" }
-    local argv, count = board_select.narrow(root, row, function()
+    local argv, count = select.narrow(root, row, function()
         called = true
         return { "tests/lua/text_test.lua" }
     end)
-    testing.eq(argv, row)
-    testing.eq(count, 0)
-    testing.eq(called, false)
+    eq(argv, row)
+    eq(count, 0)
+    eq(called, false)
 end)
 
-testing.test("narrowing is on when the setting is unset", function()
+test("narrowing is on when the setting is unset", function()
     local root = support.sandbox({ [".dev/config.toml"] = "" }, {})
-    testing.eq(board_select.enabled(root), true)
+    eq(select.enabled(root), true)
 end)
 
-testing.test("narrow_rows narrows each plain test row and reports it", function()
+test("narrow_rows narrows each plain test row and reports it", function()
     -- Stand in for the source reader
     local all = sources()
-    local original = board_select.sources
-    board_select.sources = function()
+    local original = select.sources
+    select.sources = function()
         return all
     end
 
@@ -225,7 +214,7 @@ testing.test("narrow_rows narrows each plain test row and reports it", function(
     local plain = { "dev", "--remote", "test" }
     local negated = { "dev", "--remote", "test" }
     local told = {}
-    local got = board_select.narrow_rows(
+    local got = select.narrow_rows(
         "/x",
         { "dev --remote lint", "dev --remote test", "! dev --remote test" },
         { lint, plain, negated },
@@ -236,16 +225,16 @@ testing.test("narrow_rows narrows each plain test row and reports it", function(
             told[#told + 1] = { row, count }
         end
     )
-    board_select.sources = original
+    select.sources = original
 
     -- Narrow only the plain test row and report it
-    testing.eq(got[1], lint)
-    testing.eq(got[2], { "dev", "--remote", "test", "--", "tests/lua/text_test.lua" })
-    testing.eq(got[3], negated)
-    testing.eq(told, { { 2, 1 } })
+    eq(got[1], lint)
+    eq(got[2], { "dev", "--remote", "test", "--", "tests/lua/text_test.lua" })
+    eq(got[3], negated)
+    eq(told, { { 2, 1 } })
 end)
 
-testing.test("sources reads the Lua files and suites under a root", function()
+test("sources reads the Lua files and suites under a root", function()
     -- Lay out a Lua file, two suites and a stray script
     local root = support.sandbox({
         ["a/lua/m.lua"] = "return 1",
@@ -255,11 +244,11 @@ testing.test("sources reads the Lua files and suites under a root", function()
     }, {})
 
     -- Read the sources under the root
-    local got = board_select.sources(root)
+    local got = select.sources(root)
 
     -- Keep the Lua file and the suites and drop the script
-    testing.eq(got["a/lua/m.lua"], "return 1")
-    testing.ok(got["tests/x_test.sh"])
-    testing.ok(got["tests/y.bats"])
-    testing.eq(got["other/z.sh"], nil)
+    eq(got["a/lua/m.lua"], "return 1")
+    ok(got["tests/x_test.sh"])
+    ok(got["tests/y.bats"])
+    eq(got["other/z.sh"], nil)
 end)

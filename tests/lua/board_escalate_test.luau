@@ -1,10 +1,11 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local role_clock = require("@dev/board/clock")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local clock = require("@dev/board/clock")
 local box = require("@dev/cmd/box")
 local pomb = require("@dev/board/pomb")
-local cmd_board = require("@dev/cmd/board")
+local board = require("@dev/cmd/board")
 local dev_os = require("@dev/os")
 local support = require("./support")
 local board_support = require("./board_support")
@@ -22,22 +23,22 @@ local IMPLEMENTER = pomb.STANDARD_ROLE_KEYS[2]
 local REVIEWER = pomb.STANDARD_ROLE_KEYS[3]
 local aged = board_support.aged
 
-testing.test("next --column blocked asks the backend for a needs:lead card", function()
+test("next --column blocked asks the backend for a needs:lead card", function()
     -- Ask for the Blocked column
     local backend = fake(sample())
-    cmd_board.run("next", { "--column", support.Column.BLOCKED }, backend)
-    testing.eq(backend.calls[1], { "next", support.COLUMN_NAME.BLOCKED, "needs:lead" })
+    board.run("next", { "--column", support.Column.BLOCKED }, backend)
+    eq(backend.calls[1], { "next", support.COLUMN_NAME.BLOCKED, "needs:lead" })
 
     -- Ask with no column
     backend = fake(sample())
-    cmd_board.run("next", {}, backend)
-    testing.eq(backend.calls[1], { "next", support.COLUMN_NAME.READY, nil })
+    board.run("next", {}, backend)
+    eq(backend.calls[1], { "next", support.COLUMN_NAME.READY, nil })
 
     -- Refuse the Done column
-    testing.eq(cmd_board.run("next", { "--column", support.Column.DONE }, fake(sample())).code, 2)
+    eq(board.run("next", { "--column", support.Column.DONE }, fake(sample())).code, 2)
 end)
 
-testing.test("next --column blocked skips a needs:human card and a claimed one", function()
+test("next --column blocked skips a needs:human card and a claimed one", function()
     -- Build Blocked lead cards, one of them needs:human and one claimed
     local lead = { "needs:lead" }
     local cards = aged({
@@ -50,19 +51,19 @@ testing.test("next --column blocked skips a needs:human card and a claimed one",
     cards[2].claimant = "someone"
 
     -- Expect the first free lead card
-    local result = cmd_board.run("next", { "--column", support.Column.BLOCKED }, fake(cards))
-    testing.ok(result.output:find("00000003", 1, true), result.output)
+    local result = board.run("next", { "--column", support.Column.BLOCKED }, fake(cards))
+    ok(result.output:find("00000003", 1, true), result.output)
 
     -- Claim it and strip the label of the last and expect none
     cards[3].claimant = "someone"
     cards[5].labels = {}
-    testing.eq(
-        cmd_board.run("next", { "--column", support.Column.BLOCKED }, fake(cards)).output,
+    eq(
+        board.run("next", { "--column", support.Column.BLOCKED }, fake(cards)).output,
         "No cards in Blocked."
     )
 end)
 
-testing.test("stale lists a needs:lead card with an owner comment once", function()
+test("stale lists a needs:lead card with an owner comment once", function()
     -- Age a Blocked needs:lead card and let the owner comment last
     local cards, times = aged({ support.COLUMN_NAME.BLOCKED }, { 0 }, { { "needs:lead" } })
     times[cards[1].id] = os.date("!%Y-%m-%dT%H:%M:%S+00:00", NOW - 3 * box.SECONDS_PER_HOUR)
@@ -72,13 +73,13 @@ testing.test("stale lists a needs:lead card with an owner comment once", functio
     end
 
     -- Expect the lead list alone and no owner-comment list
-    testing.eq(
-        cmd_board.run("stale", {}, backend, NOW).output,
+    eq(
+        board.run("stale", {}, backend, NOW).output,
         "No stale cards.\n\nfor a lead (needs:lead):\n00000001  Blocked  3h  unsized  Card 1"
     )
 end)
 
-testing.test("stale lists a Blocked needs:planner card apart from the lead ones", function()
+test("stale lists a Blocked needs:planner card apart from the lead ones", function()
     -- Build planner, lead and needs:human cards
     local planner = { "needs:planner" }
     local cards, times = aged({
@@ -100,8 +101,8 @@ testing.test("stale lists a Blocked needs:planner card apart from the lead ones"
     end
 
     -- Expect a lead list and a planner list apart
-    local result = cmd_board.run("stale", {}, fake(cards, times), NOW)
-    testing.ok(
+    local result = board.run("stale", {}, fake(cards, times), NOW)
+    ok(
         result.output:find(
             "for a lead (needs:lead):\n00000002  Blocked  3h  unsized  Card 2",
             1,
@@ -109,7 +110,7 @@ testing.test("stale lists a Blocked needs:planner card apart from the lead ones"
         ),
         result.output
     )
-    testing.ok(
+    ok(
         result.output:find(
             "for a planner (needs:planner):\n00000001  Blocked  5h  unsized  Card 1",
             1,
@@ -117,21 +118,21 @@ testing.test("stale lists a Blocked needs:planner card apart from the lead ones"
         ),
         result.output
     )
-    testing.ok(not result.output:find("Card 4", 1, true), result.output)
+    ok(not result.output:find("Card 4", 1, true), result.output)
 
     -- Raise the bound past the planner card's age
-    result = cmd_board.run("stale", { "--lead-hours", "6" }, fake(cards, times), NOW)
-    testing.ok(not result.output:find("for a planner", 1, true), result.output)
+    result = board.run("stale", { "--lead-hours", "6" }, fake(cards, times), NOW)
+    ok(not result.output:find("for a planner", 1, true), result.output)
 end)
 
-testing.test("stale lists a Blocked card that asks nobody", function()
+test("stale lists a Blocked card that asks nobody", function()
     local cards, times = aged({
         support.COLUMN_NAME.BLOCKED,
         support.COLUMN_NAME.BLOCKED,
         support.COLUMN_NAME.READY,
     }, { 2, 5, 1 }, { {}, {}, {} })
-    local result = cmd_board.run("stale", {}, fake(cards, times), NOW)
-    testing.eq(
+    local result = board.run("stale", {}, fake(cards, times), NOW)
+    eq(
         result.output,
         table.concat({
             "No stale cards.",
@@ -143,48 +144,45 @@ testing.test("stale lists a Blocked card that asks nobody", function()
     )
 end)
 
-testing.test("stale leaves a labelled Blocked card off the asks nobody list", function()
+test("stale leaves a labelled Blocked card off the asks nobody list", function()
     local labels = { { "needs:human" }, { "needs:lead" }, { "needs:planner" } }
     local cards, times = aged({
         support.COLUMN_NAME.BLOCKED,
         support.COLUMN_NAME.BLOCKED,
         support.COLUMN_NAME.BLOCKED,
     }, { 2, 2, 2 }, labels)
-    local result = cmd_board.run("stale", {}, fake(cards, times), NOW)
-    testing.ok(not result.output:find("asks nobody", 1, true), result.output)
+    local result = board.run("stale", {}, fake(cards, times), NOW)
+    ok(not result.output:find("asks nobody", 1, true), result.output)
 end)
 
-testing.test("next --column blocked --for planner asks for a needs:planner card", function()
+test("next --column blocked --for planner asks for a needs:planner card", function()
     -- Ask for a planner card
     local backend = fake(sample())
-    cmd_board.run("next", { "--column", support.Column.BLOCKED, "--for", "planner" }, backend)
-    testing.eq(backend.calls[1], { "next", support.COLUMN_NAME.BLOCKED, "needs:planner" })
+    board.run("next", { "--column", support.Column.BLOCKED, "--for", "planner" }, backend)
+    eq(backend.calls[1], { "next", support.COLUMN_NAME.BLOCKED, "needs:planner" })
 
     -- Ask for a lead card
     backend = fake(sample())
-    cmd_board.run("next", { "--column", support.Column.BLOCKED, "--for", "lead" }, backend)
-    testing.eq(backend.calls[1], { "next", support.COLUMN_NAME.BLOCKED, "needs:lead" })
+    board.run("next", { "--column", support.Column.BLOCKED, "--for", "lead" }, backend)
+    eq(backend.calls[1], { "next", support.COLUMN_NAME.BLOCKED, "needs:lead" })
 
     -- Refuse the flag without the Blocked column and an unknown role
-    testing.eq(cmd_board.run("next", { "--for", "planner" }, fake(sample())).code, 2)
-    testing.eq(
-        cmd_board.run("next", { "--column", support.Column.BLOCKED, "--for", "x" }, fake(sample())).code,
+    eq(board.run("next", { "--for", "planner" }, fake(sample())).code, 2)
+    eq(
+        board.run("next", { "--column", support.Column.BLOCKED, "--for", "x" }, fake(sample())).code,
         2
     )
 end)
 
-testing.test("time logs the minutes, role and note on the card", function()
+test("time logs the minutes, role and note on the card", function()
     local backend = fake(sample())
-    local result = cmd_board.run(
-        "time",
-        { "11111111-a", "25", "--as", "planner", "--note", "scoped it" },
-        backend
-    )
-    testing.eq(result.output, "logged 25 minutes as planner on 11111111")
-    testing.eq(backend.calls, { { "log_time", ID_A, 25, "planner", "scoped it" } })
+    local result =
+        board.run("time", { "11111111-a", "25", "--as", "planner", "--note", "scoped it" }, backend)
+    eq(result.output, "logged 25 minutes as planner on 11111111")
+    eq(backend.calls, { { "log_time", ID_A, 25, "planner", "scoped it" } })
 end)
 
-testing.test("time refuses bad minutes and a missing role with a usage error", function()
+test("time refuses bad minutes and a missing role with a usage error", function()
     local backend = fake(sample())
     for _, words in ipairs({
         { "11111111-a", "0", "--as", "planner" },
@@ -198,12 +196,12 @@ testing.test("time refuses bad minutes and a missing role with a usage error", f
         { "11111111-a", "25", "--as", "  " },
         { "11111111-a", "--as", "planner" },
     }) do
-        testing.eq(cmd_board.run("time", words, backend).code, 2, table.concat(words, " "))
+        eq(board.run("time", words, backend).code, 2, table.concat(words, " "))
     end
-    testing.eq(#backend.calls, 0)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("time --day prints the total, the counts by length and the counts by role", function()
+test("time --day prints the total, the counts by length and the counts by role", function()
     -- Hold entries across the three lengths, two roles and one with no role
     local backend = fake(sample())
     backend.time_rows = {
@@ -217,9 +215,9 @@ testing.test("time --day prints the total, the counts by length and the counts b
     }
 
     -- Count the day
-    local result = cmd_board.run("time", { "--day", "2026-11-24" }, backend)
-    testing.eq(backend.calls, { { "time_entries", "2026-11-24" } })
-    testing.eq(
+    local result = board.run("time", { "--day", "2026-11-24" }, backend)
+    eq(backend.calls, { { "time_entries", "2026-11-24" } })
+    eq(
         result.output,
         table.concat({
             "2026-11-24: 7 entries",
@@ -235,10 +233,10 @@ testing.test("time --day prints the total, the counts by length and the counts b
     )
 end)
 
-testing.test("time --day prints zero counts for a day with no entries", function()
+test("time --day prints zero counts for a day with no entries", function()
     -- Count a day on a board that holds no entries
-    local result = cmd_board.run("time", { "--day", "2026-11-24" }, fake(sample()))
-    testing.eq(
+    local result = board.run("time", { "--day", "2026-11-24" }, fake(sample()))
+    eq(
         result.output,
         table.concat({
             "2026-11-24: 0 entries",
@@ -251,7 +249,7 @@ testing.test("time --day prints zero counts for a day with no entries", function
     )
 end)
 
-testing.test("time --day refuses a bad day or a card and prints the board's refusal", function()
+test("time --day refuses a bad day or a card and prints the board's refusal", function()
     -- Refuse a day that does not exist, a malformed one and words that belong to a log
     local backend = fake(sample())
     for _, words in ipairs({
@@ -261,18 +259,18 @@ testing.test("time --day refuses a bad day or a card and prints the board's refu
         { "--day", "2026-11-24", "--as", "planner" },
         { "--day", "2026-11-24", "--note", "x" },
     }) do
-        testing.eq(cmd_board.run("time", words, backend).code, 2, table.concat(words, " "))
+        eq(board.run("time", words, backend).code, 2, table.concat(words, " "))
     end
-    testing.eq(#backend.calls, 0)
+    eq(#backend.calls, 0)
 
     -- Print the refusal of a board that cannot list entries
     backend.refusal = "Pomb said no"
-    local result = cmd_board.run("time", { "--day", "2026-11-24" }, backend)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("Pomb said no", 1, true), result.message)
+    local result = board.run("time", { "--day", "2026-11-24" }, backend)
+    eq(result.code, 1)
+    ok(result.message:find("Pomb said no", 1, true), result.message)
 end)
 
-testing.test("time start refuses a needs:human card and a second clock on one card", function()
+test("time start refuses a needs:human card and a second clock on one card", function()
     -- Point the clock state at a fresh directory and label the second card needs:human
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -281,143 +279,139 @@ testing.test("time start refuses a needs:human card and a second clock on one ca
     local backend = fake(cards)
 
     -- Start clocks, then stop one twice
-    local first = cmd_board.run("time", { "start", "11111111-a", "--as", "planner" }, backend)
-    local second = cmd_board.run("time", { "start", "11111111-a", "--as", "reviewer" }, backend)
-    local human = cmd_board.run("time", { "start", "11111111-b", "--as", "planner" }, backend)
-    local bare = cmd_board.run("time", { "start", "11111111-a" }, backend)
-    local stopped = cmd_board.run("time", { "stop", "11111111-a" }, backend)
-    local again = cmd_board.run("time", { "stop", "11111111-a" }, backend)
+    local first = board.run("time", { "start", "11111111-a", "--as", "planner" }, backend)
+    local second = board.run("time", { "start", "11111111-a", "--as", "reviewer" }, backend)
+    local human = board.run("time", { "start", "11111111-b", "--as", "planner" }, backend)
+    local bare = board.run("time", { "start", "11111111-a" }, backend)
+    local stopped = board.run("time", { "stop", "11111111-a" }, backend)
+    local again = board.run("time", { "stop", "11111111-a" }, backend)
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Expect one clock per card, none on a needs:human card and a refusal to stop twice
-    testing.eq(first.output, "started the planner clock on 11111111")
-    testing.eq(second.code, 1)
-    testing.eq(human.code, 1)
-    testing.eq(bare.code, 2)
-    testing.eq(stopped.output, "logged nothing as planner on 11111111, under a minute")
-    testing.eq(again.code, 1)
+    eq(first.output, "started the planner clock on 11111111")
+    eq(second.code, 1)
+    eq(human.code, 1)
+    eq(bare.code, 2)
+    eq(stopped.output, "logged nothing as planner on 11111111, under a minute")
+    eq(again.code, 1)
 end)
 
-testing.test(
-    "a move from In Progress to Review logs the implementer and starts a reviewer",
-    function()
-        -- Point the clock state at a fresh directory and claim an In Progress card
-        local previous = dev_os.getenv("XDG_STATE_HOME") or ""
-        dev_os.setenv("XDG_STATE_HOME", support.tempdir())
-        local name = "dotfiles/implementer/11111111"
-        local card = colored("green")
-        card.outcomes = outcomes(2)
-        card.column = PROGRESS_NAME
-        card.claimant = name
-        local backend = fake({ card })
+test("a move from In Progress to Review logs the implementer and starts a reviewer", function()
+    -- Point the clock state at a fresh directory and claim an In Progress card
+    local previous = dev_os.getenv("XDG_STATE_HOME") or ""
+    dev_os.setenv("XDG_STATE_HOME", support.tempdir())
+    local name = "dotfiles/implementer/11111111"
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    card.column = PROGRESS_NAME
+    card.claimant = name
+    local backend = fake({ card })
 
-        -- Age the implementer clock to 40 minutes
-        local restore, started = support.start_aged(card, support.ROLE.IMPLEMENTER, 40 * 60)
+    -- Age the implementer clock to 40 minutes
+    local restore, started = support.start_aged(card, support.ROLE.IMPLEMENTER, 40 * 60)
 
-        -- Move the card to Review as its claimant and read the clock that runs after
-        local result
-        as_agent(name, function()
-            result = cmd_board.run("move", { "cccccccc", support.Column.REVIEW }, backend)
-        end)
-        local ticking = role_clock.read(ID_C)
-        restore()
-        dev_os.setenv("XDG_STATE_HOME", previous)
+    -- Move the card to Review as its claimant and read the clock that runs after
+    local result
+    as_agent(name, function()
+        result = board.run("move", { "cccccccc", support.Column.REVIEW }, backend)
+    end)
+    local ticking = clock.read(ID_C)
+    restore()
+    dev_os.setenv("XDG_STATE_HOME", previous)
 
-        -- Expect the implementer's time logged and a reviewer clock started
-        testing.eq(started.code, nil, started.message)
-        testing.eq(result.message, nil)
-        testing.eq(backend.calls[#backend.calls], { "log_time", ID_C, 40, "implementer", nil })
-        testing.eq(ticking.role, support.ROLE.REVIEWER)
-        testing.eq(ticking.start, support.CLOCK_START + 40 * 60)
-    end
-)
+    -- Expect the implementer's time logged and a reviewer clock started
+    eq(started.code, nil, started.message)
+    eq(result.message, nil)
+    eq(backend.calls[#backend.calls], { "log_time", ID_C, 40, "implementer", nil })
+    eq(ticking.role, support.ROLE.REVIEWER)
+    eq(ticking.start, support.CLOCK_START + 40 * 60)
+end)
 
-testing.test("time prints the refusal of the backend", function()
+test("time prints the refusal of the backend", function()
     local backend = fake(sample())
     backend.refusal = "A local board holds no time entries."
-    local result = cmd_board.run("time", { "11111111-a", "5", "--as", "lead" }, backend)
-    testing.eq(result.code, 1)
-    testing.eq(result.message, "A local board holds no time entries.")
+    local result = board.run("time", { "11111111-a", "5", "--as", "lead" }, backend)
+    eq(result.code, 1)
+    eq(result.message, "A local board holds no time entries.")
 end)
 
-testing.test("escalate posts the tier and reason to the endpoint", function()
+test("escalate posts the tier and reason to the endpoint", function()
     local cards = blocked_cards()
     cards[1].labels = { "needs:planner", "docs" }
     local backend = fake(cards)
-    local result =
-        cmd_board.run("escalate", { "11111111-a", "outcome", "2", "is", "bogus" }, backend)
-    testing.eq(result.output, "escalated 11111111 to needs:lead")
-    testing.eq(backend.calls, { { "escalate", ID_A, "lead", "outcome 2 is bogus", nil } })
+    local result = board.run("escalate", { "11111111-a", "outcome", "2", "is", "bogus" }, backend)
+    eq(result.output, "escalated 11111111 to needs:lead")
+    eq(backend.calls, { { "escalate", ID_A, "lead", "outcome 2 is bogus", nil } })
 end)
 
-testing.test("escalate refuses a card without needs:planner and an empty reason", function()
+test("escalate refuses a card without needs:planner and an empty reason", function()
     local backend = fake(blocked_cards())
-    local result = cmd_board.run("escalate", { "11111111-a", "why" }, backend)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("is not needs:planner", 1, true), result.message)
-    testing.eq(cmd_board.run("escalate", { "11111111-a" }, backend).code, 2)
-    testing.eq(cmd_board.run("escalate", { "11111111-a", "  " }, backend).code, 2)
-    testing.eq(#backend.calls, 0)
+    local result = board.run("escalate", { "11111111-a", "why" }, backend)
+    eq(result.code, 1)
+    ok(result.message:find("is not needs:planner", 1, true), result.message)
+    eq(board.run("escalate", { "11111111-a" }, backend).code, 2)
+    eq(board.run("escalate", { "11111111-a", "  " }, backend).code, 2)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("escalate refuses outside Blocked for a needs:planner card", function()
+test("escalate refuses outside Blocked for a needs:planner card", function()
     local cards = sample()
     cards[1].labels = { "needs:planner" }
     cards[1].column = support.COLUMN_NAME.BACKLOG
     local backend = fake(cards)
-    local result = cmd_board.run("escalate", { "11111111-a", "why" }, backend)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("waits in Blocked", 1, true), result.message)
-    testing.ok(result.message:find(support.COLUMN_NAME.BACKLOG, 1, true), result.message)
-    testing.eq(#backend.calls, 0)
+    local result = board.run("escalate", { "11111111-a", "why" }, backend)
+    eq(result.code, 1)
+    ok(result.message:find("waits in Blocked", 1, true), result.message)
+    ok(result.message:find(support.COLUMN_NAME.BACKLOG, 1, true), result.message)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("escalate refuses lead on a Blocked card that already carries needs:lead", function()
+test("escalate refuses lead on a Blocked card that already carries needs:lead", function()
     local cards = blocked_cards()
     cards[1].labels = { "needs:lead" }
     local backend = fake(cards)
-    local result = cmd_board.run("escalate", { "11111111-a", "why" }, backend)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("is not needs:planner", 1, true), result.message)
-    testing.eq(#backend.calls, 0)
+    local result = board.run("escalate", { "11111111-a", "why" }, backend)
+    eq(result.code, 1)
+    ok(result.message:find("is not needs:planner", 1, true), result.message)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("escalate refuses the ask flags and points to dev board ask", function()
+test("escalate refuses the ask flags and points to dev board ask", function()
     local cards = blocked_cards()
     cards[1].labels = { "needs:planner" }
     local backend = fake(cards)
     for _, flag in ipairs({ "--question", "--choice", "--recommend", "--why" }) do
-        local result = cmd_board.run("escalate", { "11111111-a", flag, "x" }, backend)
-        testing.eq(result.code, 2, flag)
-        testing.ok(result.message:find(flag, 1, true), result.message)
-        testing.ok(result.message:find("dev board ask", 1, true), result.message)
+        local result = board.run("escalate", { "11111111-a", flag, "x" }, backend)
+        eq(result.code, 2, flag)
+        ok(result.message:find(flag, 1, true), result.message)
+        ok(result.message:find("dev board ask", 1, true), result.message)
     end
-    testing.eq(cmd_board.run("escalate", { "11111111-a", "--why=x" }, backend).code, 2)
-    testing.eq(#backend.calls, 0)
+    eq(board.run("escalate", { "11111111-a", "--why=x" }, backend).code, 2)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("escalate prints the refusal and writes nothing", function()
+test("escalate prints the refusal and writes nothing", function()
     local cards = blocked_cards()
     cards[1].labels = { "needs:planner" }
     local backend = fake(cards)
     backend.refusal = "pomb answered 403: card_locked"
-    local result = cmd_board.run("escalate", { "11111111-a", "why" }, backend)
-    testing.eq(result.code, 1)
-    testing.eq(result.message, "Pomb answered 403: card_locked.")
-    testing.eq(#backend.calls, 1)
-    testing.eq(backend.calls[1][1], "escalate")
+    local result = board.run("escalate", { "11111111-a", "why" }, backend)
+    eq(result.code, 1)
+    eq(result.message, "Pomb answered 403: card_locked.")
+    eq(#backend.calls, 1)
+    eq(backend.calls[1][1], "escalate")
 end)
 
-testing.test("stale refuses a bad --days with a usage error", function()
+test("stale refuses a bad --days with a usage error", function()
     for _, word in ipairs({ "0", "-1", "x", "1.5", "" }) do
-        local result = cmd_board.run("stale", { "--days", word }, fake({}), NOW)
-        testing.eq(result.code, 2, word)
+        local result = board.run("stale", { "--days", word }, fake({}), NOW)
+        eq(result.code, 2, word)
     end
-    testing.eq(cmd_board.run("stale", { "--days" }, fake({}), NOW).code, 2)
-    testing.eq(cmd_board.run("stale", { "extra" }, fake({}), NOW).code, 2)
+    eq(board.run("stale", { "--days" }, fake({}), NOW).code, 2)
+    eq(board.run("stale", { "extra" }, fake({}), NOW).code, 2)
 end)
 
-testing.test("stale lists untouched Icebox cards", function()
+test("stale lists untouched Icebox cards", function()
     -- Age five Icebox cards, one of them needs:human
     local human = { "needs:human" }
     local cards, times = aged({
@@ -442,8 +436,8 @@ testing.test("stale lists untouched Icebox cards", function()
     end
 
     -- Expect the untouched cards past the default window
-    testing.eq(
-        cmd_board.run("stale", {}, backend, NOW).output,
+    eq(
+        board.run("stale", {}, backend, NOW).output,
         table.concat({
             "No stale cards.",
             "",
@@ -457,8 +451,8 @@ testing.test("stale lists untouched Icebox cards", function()
     )
 
     -- Expect a narrower window to list more
-    testing.eq(
-        cmd_board.run("stale", { "--icebox-days", "10" }, backend, NOW).output,
+    eq(
+        board.run("stale", { "--icebox-days", "10" }, backend, NOW).output,
         table.concat({
             "No stale cards.",
             "",
@@ -473,79 +467,76 @@ testing.test("stale lists untouched Icebox cards", function()
     )
 end)
 
-testing.test(
-    "stale keeps its output when an Icebox card cannot be dated or its comments read",
-    function()
-        -- Leave one Icebox card undated
-        local cards, times = aged({
-            support.COLUMN_NAME.READY,
-            support.COLUMN_NAME.ICEBOX,
-            support.COLUMN_NAME.ICEBOX,
-            support.COLUMN_NAME.ICEBOX,
-        }, { 9, 50, 50, 50 })
-        times[cards[2].id] = nil
-        local backend = fake(cards, times)
+test("stale keeps its output when an Icebox card cannot be dated or its comments read", function()
+    -- Leave one Icebox card undated
+    local cards, times = aged({
+        support.COLUMN_NAME.READY,
+        support.COLUMN_NAME.ICEBOX,
+        support.COLUMN_NAME.ICEBOX,
+        support.COLUMN_NAME.ICEBOX,
+    }, { 9, 50, 50, 50 })
+    times[cards[2].id] = nil
+    local backend = fake(cards, times)
 
-        -- Fail the comment read of the next one and give the last an undated comment
-        function backend:comments(id)
-            if id == cards[3].id then
-                return nil, "boom"
-            end
-            return { { at = "later" } }
+    -- Fail the comment read of the next one and give the last an undated comment
+    function backend:comments(id)
+        if id == cards[3].id then
+            return nil, "boom"
         end
-
-        -- Expect the stale card listed and the other three named
-        testing.eq(
-            cmd_board.run("stale", {}, backend, NOW).output,
-            "00000001  Ready  9d  unsized  Card 1\n\nCould not date "
-                .. cards[2].id
-                .. " Card 2.\nCould not read the comments of "
-                .. cards[3].id
-                .. " Card 3.\nCould not read the comments of "
-                .. cards[4].id
-                .. " Card 4."
-        )
+        return { { at = "later" } }
     end
-)
 
-testing.test("stale never lists the landing turn card", function()
+    -- Expect the stale card listed and the other three named
+    eq(
+        board.run("stale", {}, backend, NOW).output,
+        "00000001  Ready  9d  unsized  Card 1\n\nCould not date "
+            .. cards[2].id
+            .. " Card 2.\nCould not read the comments of "
+            .. cards[3].id
+            .. " Card 3.\nCould not read the comments of "
+            .. cards[4].id
+            .. " Card 4."
+    )
+end)
+
+test("stale never lists the landing turn card", function()
     local cards, times = aged(
         { support.COLUMN_NAME.ICEBOX, support.COLUMN_NAME.ICEBOX },
         { 60, 60 }
     )
     cards[1].name = "landing turn"
-    testing.eq(
-        cmd_board.run("stale", {}, fake(cards, times), NOW).output,
+    eq(
+        board.run("stale", {}, fake(cards, times), NOW).output,
         "No stale cards.\n\nicebox, untouched for 30 days:\n00000002  Icebox  60d  unsized  Card 2"
     )
 end)
 
-testing.test("stale counts an Icebox card exactly at the limit as untouched", function()
+test("stale counts an Icebox card exactly at the limit as untouched", function()
     local cards, times = aged(
         { support.COLUMN_NAME.ICEBOX, support.COLUMN_NAME.ICEBOX },
         { 30, 29 }
     )
-    testing.eq(
-        cmd_board.run("stale", {}, fake(cards, times), NOW).output,
+    eq(
+        board.run("stale", {}, fake(cards, times), NOW).output,
         "No stale cards.\n\nicebox, untouched for 30 days:\n00000001  Icebox  30d  unsized  Card 1"
     )
 end)
 
-testing.test("stale refuses a bad --icebox-days with a usage error", function()
+test("stale refuses a bad --icebox-days with a usage error", function()
     for _, word in ipairs({ "0", "-1", "x", "1.5", "" }) do
-        testing.eq(cmd_board.run("stale", { "--icebox-days", word }, fake({}), NOW).code, 2, word)
+        eq(board.run("stale", { "--icebox-days", word }, fake({}), NOW).code, 2, word)
     end
-    testing.eq(cmd_board.run("stale", { "--icebox-days" }, fake({}), NOW).code, 2)
+    eq(board.run("stale", { "--icebox-days" }, fake({}), NOW).code, 2)
 end)
 
-testing.test("stale says so when nothing is stale", function()
-    testing.eq(cmd_board.run("stale", {}, fake({}), NOW).output, "No stale cards.")
+test("stale says so when nothing is stale", function()
+    eq(board.run("stale", {}, fake({}), NOW).output, "No stale cards.")
     local cards, times = aged({ support.COLUMN_NAME.READY }, { 1 })
-    testing.eq(cmd_board.run("stale", {}, fake(cards, times), NOW).output, "No stale cards.")
+    eq(board.run("stale", {}, fake(cards, times), NOW).output, "No stale cards.")
 end)
 
-testing.test("stale fails on a column time it cannot read", function()
+test("stale fails on a column time it cannot read", function()
     local cards = aged({ support.COLUMN_NAME.READY }, { 9 })
-    local result = cmd_board.run("stale", {}, fake(cards, { [cards[1].id] = "yesterday" }), NOW)
-    testing.eq(result.code, 1)
+    local result = board.run("stale", {}, fake(cards, { [cards[1].id] = "yesterday" }), NOW)
+    eq(result.code, 1)
 end)

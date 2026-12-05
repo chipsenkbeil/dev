@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local dev_os = require("@dev/os")
 local forge = require("@dev/forge")
 local text = require("@dev/text")
@@ -60,7 +60,7 @@ end
 local function open(ctx)
     local backend, err = vcs.require(ctx.root)
     if not backend then
-        dev_command.die(dev_command.vcs_sentence(err, ctx.root))
+        command.die(command.vcs_sentence(err, ctx.root))
     end
     local repo = {
         root = ctx.root,
@@ -78,7 +78,7 @@ local function open(ctx)
             )
         )
         if dir == "" then
-            dev_command.die("The jj repo in " .. ctx.root .. " has no git store.")
+            command.die("The jj repo in " .. ctx.root .. " has no git store.")
         end
         repo.dir = dir
         repo.git = { "git", "--git-dir=" .. dir }
@@ -137,7 +137,7 @@ local function trunk_of(repo)
             return { ref = "refs/heads/" .. want, sha = sha, name = want }
         end
     end
-    dev_command.die("The project has no master or main branch to compare with.")
+    command.die("The project has no master or main branch to compare with.")
 end
 
 local function patch_ids(repo, range)
@@ -202,7 +202,7 @@ end
 local function indent(out)
     out = out:gsub("\n+$", "")
     if out ~= "" then
-        dev_command.say("    " .. (out:gsub("\n", "\n    ")))
+        command.say("    " .. (out:gsub("\n", "\n    ")))
     end
 end
 
@@ -246,15 +246,15 @@ local function archived(repo, name, sha)
 end
 
 ---List local branches, remote branches and anonymous jj heads, each marked landed or unlanded.
----@param ctx dev_command.Ctx the command's context, with no arguments
+---@param ctx command.Ctx the command's context, with no arguments
 ---@return integer code 0
 function M.ls(ctx)
     local repo = open(ctx)
     local trunk = trunk_of(repo)
-    dev_command.say("trunk " .. trunk.ref:gsub("^refs/%a+/", ""))
+    command.say("trunk " .. trunk.ref:gsub("^refs/%a+/", ""))
     local function section(title, rows)
         if #rows > 0 then
-            dev_command.say(title .. "\n" .. table.concat(rows, "\n"))
+            command.say(title .. "\n" .. table.concat(rows, "\n"))
         end
     end
     local rows = {}
@@ -293,7 +293,7 @@ local function resolve(repo, rev)
     if repo.backend == vcs.GIT then
         local sha = commit_of(repo, rev)
         if not sha then
-            dev_command.die("There is no revision " .. rev .. ".")
+            command.die("There is no revision " .. rev .. ".")
         end
         return sha, named and rev or sha:sub(1, SHORT_SHA)
     end
@@ -301,11 +301,11 @@ local function resolve(repo, rev)
     local out, code, err =
         vcs.read(vcs.with(base, "log", "--no-graph", "-r", rev, "-T", ID_TEMPLATE))
     if code ~= 0 then
-        dev_command.die(text.sentence(text.trim(err ~= "" and err or out)))
+        command.die(text.sentence(text.trim(err ~= "" and err or out)))
     end
     local rows = lines_of(out)
     if #rows ~= 1 then
-        dev_command.die(rev .. " names " .. #rows .. " commits, and archive takes one.")
+        command.die(rev .. " names " .. #rows .. " commits, and archive takes one.")
     end
     local sha, change = rows[1]:match("^(%x+)\t(%w+)$")
     return sha, named and rev or change
@@ -315,17 +315,17 @@ end
 ---and confirm each remote it pushed to holds it.
 ---@param rev string the revision to archive
 ---@param only string? the one remote `--to` names, nil for every remote
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code 0, or 1 when a push failed or a remote lacks the ref afterwards
 function M.archive(rev, only, ctx)
     local repo = open(ctx)
     if #repo.remotes == 0 then
-        dev_command.die("The project has no remote to archive to.")
+        command.die("The project has no remote to archive to.")
     end
     local remotes = repo.remotes
     if only then
         if not text.contains(repo.remotes, only) then
-            dev_command.die("There is no remote " .. only .. " to archive to.")
+            command.die("There is no remote " .. only .. " to archive to.")
         end
         remotes = { only }
     end
@@ -334,21 +334,21 @@ function M.archive(rev, only, ctx)
     local status = 0
     for _, remote in ipairs(remotes) do
         local argv = vcs.git_push(remote, { `{sha}:{ref}` }, { git_dir = repo.dir })
-        dev_command.show(ctx, argv)
+        command.show(ctx, argv)
         local out, code = dev_os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
         if code ~= 0 then
-            dev_command.say("The push of " .. ref .. " to " .. remote .. " failed.")
+            command.say("The push of " .. ref .. " to " .. remote .. " failed.")
             indent(out)
         end
     end
     for _, remote in ipairs(remotes) do
         local held = remote_refs(repo, remote, ref)[1]
         if held and held.sha == sha then
-            dev_command.say(
+            command.say(
                 "Archived " .. sha:sub(1, SHORT_SHA) .. " as " .. ref .. " on " .. remote .. "."
             )
         else
-            dev_command.say("The remote " .. remote .. " lacks " .. ref .. ".")
+            command.say("The remote " .. remote .. " lacks " .. ref .. ".")
             status = 1
         end
     end
@@ -357,13 +357,13 @@ end
 
 ---Delete a branch locally and on every remote when it is landed by content or archived.
 ---@param name string the branch to delete
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code 0, or 1 when a delete failed
 function M.prune(name, ctx)
     local repo = open(ctx)
     local trunk = trunk_of(repo)
     if name == trunk.name then
-        dev_command.die("Dev refuses to prune the trunk " .. name .. ".")
+        command.die("Dev refuses to prune the trunk " .. name .. ".")
     end
     local tips = {}
     local mine = find_ref(refs_under(repo, "refs/heads"), name)
@@ -377,7 +377,7 @@ function M.prune(name, ctx)
         end
     end
     if #tips == 0 then
-        dev_command.die("There is no branch " .. name .. ", locally or on a remote.")
+        command.die("There is no branch " .. name .. ", locally or on a remote.")
     end
     local unsafe = {}
     for _, tip in ipairs(tips) do
@@ -394,7 +394,7 @@ function M.prune(name, ctx)
         end
     end
     if #unsafe > 0 then
-        dev_command.die(
+        command.die(
             "Branch "
                 .. name
                 .. " is neither landed by content nor archived, or it moved since the last fetch ("
@@ -412,12 +412,12 @@ function M.prune(name, ctx)
                 { ":refs/heads/" .. name },
                 { git_dir = repo.dir }
             )
-            dev_command.show(ctx, argv)
+            command.show(ctx, argv)
             local out, code = dev_os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
             if code == 0 then
-                dev_command.say("Deleted " .. tip.label .. ".")
+                command.say("Deleted " .. tip.label .. ".")
             else
-                dev_command.say("The delete of " .. tip.label .. " failed.")
+                command.say("The delete of " .. tip.label .. " failed.")
                 indent(out)
                 status = 1
             end
@@ -430,11 +430,11 @@ function M.prune(name, ctx)
     if mine and status == 0 then
         local _, why = vcs.delete_branch(repo.root, repo.backend, name)
         if why ~= nil then
-            dev_command.say("The delete of local " .. name .. " failed.")
+            command.say("The delete of local " .. name .. " failed.")
             indent(why)
             status = 1
         else
-            dev_command.say("Deleted local " .. name .. ".")
+            command.say("Deleted local " .. name .. ".")
         end
     end
     return status

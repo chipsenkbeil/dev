@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local ok = testing.ok
 local board = require("@dev/board")
 local box = require("@dev/cmd/box")
 local dev_os = require("@dev/os")
@@ -367,7 +368,7 @@ end
 
 local function only_comment_reads(backend)
     for _, call in ipairs(backend.calls) do
-        testing.ok(call[1] == "comments", call[1])
+        ok(call[1] == "comments", call[1])
     end
 end
 
@@ -475,9 +476,9 @@ end
 local function as_agent(name, run)
     local previous = dev_os.getenv("DEV_AGENT") or ""
     dev_os.setenv("DEV_AGENT", name)
-    local ok, err = pcall(run)
+    local passed, err = pcall(run)
     dev_os.setenv("DEV_AGENT", previous)
-    assert(ok, err)
+    assert(passed, err)
 end
 
 local PLANNER = "dotfiles/planner"

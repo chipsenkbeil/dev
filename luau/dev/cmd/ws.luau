@@ -1,13 +1,13 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board_open = require("@dev/board/open")
+local open = require("@dev/board/open")
 local dev_os = require("@dev/os")
 local forge = require("@dev/forge")
 local fs = require("@dev/fs")
 local stack = require("@dev/stack")
-local dev_text = require("@dev/text")
+local text = require("@dev/text")
 local vcs = require("@dev/vcs")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local M = {}
 
@@ -46,12 +46,12 @@ local Step = { GONE = "gone", DONE = "done", IDLE = "idle", KEEP = "keep" }
 type Leave = "elsewhere"
 local Leave = { ELSEWHERE = "elsewhere" }
 
-local function sentence(text)
-    text = text:gsub("^%l", string.upper)
-    if not text:find("%.$") then
-        text = text .. "."
+local function sentence(phrase)
+    phrase = phrase:gsub("^%l", string.upper)
+    if not phrase:find("%.$") then
+        phrase = phrase .. "."
     end
-    return text
+    return phrase
 end
 
 export type Refusal =
@@ -131,14 +131,14 @@ local DESCRIPTIONS = {
         return why.name .. " is not a jj workspace that can be forgotten"
     end,
     [Refusal.COMMAND_FAILED] = function(why)
-        local text = "the " .. why.command .. " command exited " .. why.code
+        local exit_line = "the " .. why.command .. " command exited " .. why.code
         if why.output then
-            text = text .. ": " .. why.output
+            exit_line = exit_line .. ": " .. why.output
         end
         if why.stayed then
-            text = text .. ". The folder stayed at " .. why.stayed .. ": " .. why.detail
+            exit_line = exit_line .. ". The folder stayed at " .. why.stayed .. ": " .. why.detail
         end
-        return text
+        return exit_line
     end,
     [Refusal.OUTSIDE] = function(why)
         return why.path .. " is outside " .. why.base
@@ -165,11 +165,11 @@ local DESCRIPTIONS = {
         return why.path .. " holds changes not in a commit"
     end,
     [Refusal.UNREADABLE] = function(why)
-        local text = "cannot read the state of " .. why.path
+        local unreadable_line = "cannot read the state of " .. why.path
         if why.detail then
-            text = text .. ": " .. why.detail
+            unreadable_line = unreadable_line .. ": " .. why.detail
         end
-        return text
+        return unreadable_line
     end,
     [Refusal.LOCKED] = function(why)
         return why.path .. " is a locked git worktree. Run git worktree unlock first."
@@ -222,7 +222,7 @@ end
 
 local function folder_name(ctx, name)
     if name == "" or name:find("/", 1, true) or name == "." or name == ".." then
-        dev_command.usage_error(ctx, "NAME is one folder name, got " .. name)
+        command.usage_error(ctx, "NAME is one folder name, got " .. name)
     end
     return name
 end
@@ -252,7 +252,7 @@ local function fetch_trunk(root, show)
     if not found then
         return string.format(
             'The trunk cannot be compared: "%s".',
-            quoted_reason(dev_command.vcs_sentence(why, root))
+            quoted_reason(command.vcs_sentence(why, root))
         )
     end
     local argv = vcs.base(root, backend, { quiet = true })
@@ -433,15 +433,15 @@ end
 ---path is printed on standard output.
 ---@param opts {} the parsed flags
 ---@param args { name: string } the parsed arguments
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.new(opts, args, ctx)
     local name = folder_name(ctx, args.name)
     local path, message, code = M.make(ctx.root, name, function(argv)
-        dev_command.show(ctx, argv)
+        command.show(ctx, argv)
     end)
     if message then
-        dev_command.die(message)
+        command.die(message)
     end
     if code then
         return code
@@ -450,8 +450,8 @@ function M.new(opts, args, ctx)
     return 0
 end
 
-local function first_line(text)
-    for line in text:gmatch("[^\n]+") do
+local function first_line(chunk)
+    for line in chunk:gmatch("[^\n]+") do
         if line:find("%S") then
             return line
         end
@@ -605,10 +605,14 @@ function M.__clean(backend, path, opts)
     if backend == vcs.JJ then
         local base = vcs.base(path, backend, { quiet = true })
         if opts and opts.refresh then
-            local text, status, err = vcs.read(vcs.with(base, "workspace", "update-stale"))
+            local read_out, status, err = vcs.read(vcs.with(base, "workspace", "update-stale"))
             if status ~= 0 then
                 return false,
-                    { reason = Refusal.UNREADABLE, path = path, detail = vcs.first_line(err, text) }
+                    {
+                        reason = Refusal.UNREADABLE,
+                        path = path,
+                        detail = vcs.first_line(err, read_out),
+                    }
             end
         end
         local template = 'if(empty, "", "changes")'
@@ -643,7 +647,7 @@ end
 ---workspaces prints nothing.
 ---@param opts {} the parsed flags
 ---@param args {} the parsed arguments
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.ls(opts, args, ctx)
     local base = workspace_root()
@@ -723,14 +727,14 @@ end
 function M.__processes_lsof(dir)
     local out = dev_os.capture({ "lsof", "-a", "-d", "cwd", "-F", "pcn" }, { stderr = "null" })
     local found = {}
-    local pid, command
+    local pid, proc_comm
     for kind, value in out:gmatch("(%a)([^\n]*)\n") do
         if kind == "p" then
             pid = value
         elseif kind == "c" then
-            command = value
+            proc_comm = value
         elseif kind == "n" and (value == dir or under(value, dir)) then
-            found[#found + 1] = { pid = pid, command = command }
+            found[#found + 1] = { pid = pid, command = proc_comm }
         end
     end
     return found
@@ -904,9 +908,9 @@ function M.work(path)
     local work = {}
     if backend == vcs.JJ then
         local base = vcs.base(path, backend, { quiet = true })
-        local text, status, err = vcs.read(vcs.with(base, "workspace", "update-stale"))
+        local read_out, status, err = vcs.read(vcs.with(base, "workspace", "update-stale"))
         if status ~= 0 then
-            return nil, vcs.first_line(err, text) or "jj could not refresh the workspace"
+            return nil, vcs.first_line(err, read_out) or "jj could not refresh the workspace"
         end
         local argv = vcs.with(
             base,
@@ -1225,7 +1229,7 @@ end
 ---then moves to the trash). A plain file directly under ROOT/<repo> is moved.
 ---@param opts RmOpts the parsed flags
 ---@param args { name: string } the parsed arguments
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.rm(opts, args, ctx)
     local name = folder_name(ctx, args.name)
@@ -1233,20 +1237,20 @@ function M.rm(opts, args, ctx)
         forgotten = opts.forgotten == true,
         stray = true,
         show = function(argv)
-            dev_command.show(ctx, argv)
+            command.show(ctx, argv)
         end,
-        warn = dev_command.note,
+        warn = command.note,
     })
     if not result.ok then
         if result.code then
-            dev_command.note(M.describe(result))
+            command.note(M.describe(result))
             return result.code
         end
-        dev_command.die(M.describe(result))
+        command.die(M.describe(result))
     end
     print(result.message)
     for _, line in ipairs(result.purged) do
-        dev_command.say(line)
+        command.say(line)
     end
     return 0
 end
@@ -1255,7 +1259,7 @@ local function jj_lines(root, ...)
     local argv = vcs.with(vcs.base(root, vcs.JJ, { quiet = true }), ...)
     local out, code = dev_os.capture(argv, { stderr = "null" })
     if code ~= 0 then
-        dev_command.die(sentence("The jj command failed in " .. root))
+        command.die(sentence("The jj command failed in " .. root))
     end
     local lines = {}
     for line in out:gmatch("[^\n]+") do
@@ -1288,7 +1292,7 @@ local function git_worktrees(root)
     local argv = vcs.with(vcs.base(root, vcs.GIT), "worktree", "list", "--porcelain")
     local out, code = dev_os.capture(argv, { stderr = "null" })
     if code ~= 0 then
-        dev_command.die(sentence("git worktree list failed in " .. root))
+        command.die(sentence("git worktree list failed in " .. root))
     end
     local found = {}
     local seen = 0
@@ -1396,7 +1400,7 @@ end
 
 local function leave_workspaces(label, leftover)
     for _, step in ipairs(leftover) do
-        dev_command.say(
+        command.say(
             sentence(
                 "Left "
                     .. label
@@ -1470,7 +1474,7 @@ local function prune_workspaces(ctx, steps, opts)
             local result = M.remove(ctx.root, step.name, {
                 missing = step.kind == Step.GONE and step.path or nil,
                 show = function(argv)
-                    dev_command.show(ctx, argv)
+                    command.show(ctx, argv)
                 end,
             })
             ok, message, purged, why = result.ok, result.message, result.purged, result
@@ -1485,13 +1489,13 @@ local function prune_workspaces(ctx, steps, opts)
             if removes and not opts.dry then
                 line = line .. " " .. message
             end
-            dev_command.say(line)
+            command.say(line)
             for _, purge_line in ipairs(purged or {}) do
-                dev_command.say(purge_line)
+                command.say(purge_line)
             end
         else
             kept = kept + 1
-            dev_command.say(string.format("Kept %s %s. %s", label, step.name, M.describe(why)))
+            command.say(string.format("Kept %s %s. %s", label, step.name, M.describe(why)))
         end
     end
     return pruned, kept, failure, freed
@@ -1517,11 +1521,11 @@ local function jj_heads(root, revset)
 end
 
 local function head_text(head)
-    local text = head.id:sub(1, SHORT_ID)
+    local head_label = head.id:sub(1, SHORT_ID)
     if head.description ~= "" then
-        text = text .. " (" .. head.description .. ")"
+        head_label = head_label .. " (" .. head.description .. ")"
     end
-    return text
+    return head_label
 end
 
 local function abandon_heads(ctx, heads, opts)
@@ -1535,17 +1539,17 @@ local function abandon_heads(ctx, heads, opts)
         for _, head in ipairs(heads) do
             argv[#argv + 1] = head.id
         end
-        dev_command.show(ctx, argv)
+        command.show(ctx, argv)
         local code = dev_os.run(argv) or 1
         if code ~= 0 then
-            dev_command.say(
+            command.say(
                 sentence(`Left the {kind} heads alone. The jj abandon command exited {code}`)
             )
             return 0, code
         end
     end
     for _, head in ipairs(heads) do
-        dev_command.say(
+        command.say(
             sentence(`{dry and "Would abandon" or "Abandoned"} {kind} head {head_text(head)}`)
         )
     end
@@ -1561,8 +1565,8 @@ local function jj_capture(root, ...)
     return out
 end
 
-local function quoted(text)
-    local escaped = text:gsub('[\\"]', "\\%0")
+local function quoted(unescaped)
+    local escaped = unescaped:gsub('[\\"]', "\\%0")
     return `"{escaped}"`
 end
 
@@ -1657,7 +1661,7 @@ local function list_strays(root, freed, planned)
     local left = 0
     for _, head in ipairs(jj_heads(root, unheld_heads(STRAY_HEADS, freed))) do
         if not planned[head.id] then
-            dev_command.say(
+            command.say(
                 sentence("Left non-empty head " .. head_text(head) .. " alone. Nothing holds it")
             )
             left += 1
@@ -1666,7 +1670,7 @@ local function list_strays(root, freed, planned)
     for _, name in
         ipairs(jj_lines(root, "bookmark", "list", "-r", STALE_BOOKMARKS, "-T", BOOKMARK_TEMPLATE))
     do
-        dev_command.say(sentence("Left bookmark " .. name .. " alone. It is not on trunk"))
+        command.say(sentence("Left bookmark " .. name .. " alone. It is not on trunk"))
         left += 1
     end
     return left
@@ -1697,12 +1701,12 @@ local function delete_merged_branches(ctx, opts)
             continue
         end
         if held[branch] then
-            dev_command.say(sentence(`Left branch {branch} alone. A worktree has it checked out`))
+            command.say(sentence(`Left branch {branch} alone. A worktree has it checked out`))
             unmerged += 1
             continue
         end
         if not on_trunk(base, `refs/heads/{branch}`, refs) then
-            dev_command.say(sentence(`Left branch {branch} alone. It is not on trunk`))
+            command.say(sentence(`Left branch {branch} alone. It is not on trunk`))
             unmerged += 1
             continue
         end
@@ -1711,14 +1715,12 @@ local function delete_merged_branches(ctx, opts)
             ok, why = vcs.delete_branch(ctx.root, vcs.GIT, branch)
         end
         if ok then
-            dev_command.say(
+            command.say(
                 sentence(`{opts.dry and "Would delete" or "Deleted"} merged branch {branch}`)
             )
             deleted += 1
         else
-            dev_command.say(
-                sentence(`Left branch {branch} alone. {why or "Git did not delete it"}`)
-            )
+            command.say(sentence(`Left branch {branch} alone. {why or "Git did not delete it"}`))
             unmerged += 1
             failure = failure or 1
         end
@@ -1727,9 +1729,9 @@ local function delete_merged_branches(ctx, opts)
 end
 
 local function finished_cards(root)
-    local finished, why = board_open.finished(root)
+    local finished, why = open.finished(root)
     if not finished then
-        dev_command.say(string.format("Skipped the card test. %s", sentence(why)))
+        command.say(string.format("Skipped the card test. %s", sentence(why)))
     end
     return finished
 end
@@ -1757,7 +1759,7 @@ end
 ---it would purge. Each action is one line and the last line counts them.
 ---@param opts PruneOpts the parsed flags
 ---@param args {} the parsed arguments
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.prune(opts, args, ctx)
     -- Read the flag once so every step agrees on it
@@ -1766,7 +1768,7 @@ function M.prune(opts, args, ctx)
     -- Refuse a project that has no workspaces to prune
     local backend = vcs.backend(ctx.root)
     if backend ~= vcs.JJ and backend ~= vcs.GIT then
-        dev_command.die(ctx.root .. " is not a jj or git project.")
+        command.die(ctx.root .. " is not a jj or git project.")
     end
 
     -- Plan which workspaces go, then prune them
@@ -1781,7 +1783,7 @@ function M.prune(opts, args, ctx)
     local base = workspace_root()
     local trash = fs.join(base, TRASH_DIR, repo_name(base, ctx.root))
     for _, line in ipairs(purge(trash, { dry = dry })) do
-        dev_command.say(line)
+        command.say(line)
     end
 
     -- Clear the heads the pruned workspaces left behind
@@ -1796,7 +1798,7 @@ function M.prune(opts, args, ctx)
         failure = failure or code
         left += list_strays(ctx.root, freed, planned)
     else
-        dev_command.say("Git keeps no empty heads.")
+        command.say("Git keeps no empty heads.")
         local deleted, unmerged, code = delete_merged_branches(ctx, { dry = dry })
         abandoned = deleted
         left += unmerged
@@ -1804,13 +1806,13 @@ function M.prune(opts, args, ctx)
     end
 
     -- Sum up the run last so the counts cover every step above
-    dev_command.say(
+    command.say(
         string.format(
             "%s %s and %s. Left %s alone.",
             dry and "Would prune" or "Pruned",
-            dev_text.count(pruned, backend == vcs.JJ and "workspace" or "worktree"),
-            dev_text.count(abandoned, "head"),
-            dev_text.count(left, "item")
+            text.count(pruned, backend == vcs.JJ and "workspace" or "worktree"),
+            text.count(abandoned, "head"),
+            text.count(left, "item")
         )
     )
     return failure or 0
@@ -1969,23 +1971,23 @@ end
 ---a target that exists are refused and left in place.
 ---@param opts {} the parsed flags
 ---@param args { path: string } the parsed arguments
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.adopt_path(opts, args, ctx)
     local result = M.adopt(ctx.root, args.path, {
         show = function(argv)
-            dev_command.show(ctx, argv)
+            command.show(ctx, argv)
         end,
     })
     if not result.ok then
         if result.code and not result.stayed then
             return result.code
         end
-        dev_command.die(M.describe(result))
+        command.die(M.describe(result))
     end
-    dev_command.say(result.message)
+    command.say(result.message)
     for _, line in ipairs(result.purged) do
-        dev_command.say(line)
+        command.say(line)
     end
     return 0
 end

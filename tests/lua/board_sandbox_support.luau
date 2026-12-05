@@ -1,8 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local cmd_board = require("@dev/cmd/board")
-local dev_os = require("@dev/os")
+local eq = testing.eq
+local board = require("@dev/cmd/board")
+local os = require("@dev/os")
 local runtime = require("@dev/runtime")
 local fs = require("@dev/fs")
 local support = require("./support")
@@ -134,8 +135,8 @@ end
 
 ---Close the server's port so that a request is refused at the connection, as curl exit 7 was.
 local function refuse_connections(root)
-    dev_os.run({ "kill", SERVERS[root].pid }, { stderr = "null" })
-    dev_os.nap(0.2)
+    os.run({ "kill", SERVERS[root].pid }, { stderr = "null" })
+    os.nap(0.2)
 end
 
 local function sync(root)
@@ -268,10 +269,10 @@ local function sandbox(opts)
             '    while [ "$(wc -l <"$ROOT/naps")" -gt '
                 .. HOLD_AFTER_NAPS
                 .. ' ] && [ -e "$ROOT/hold" ]; do',
-            "        " .. dev_os.which("sleep") .. " 0.05",
+            "        " .. os.which("sleep") .. " 0.05",
             "    done",
             "fi",
-            "exec " .. dev_os.which("sleep") .. ' "$nap"',
+            "exec " .. os.which("sleep") .. ' "$nap"',
             "",
         }, "\n")
     )
@@ -382,16 +383,16 @@ local function local_sandbox()
     return root, home
 end
 
-local BOARD = dev_os.quote(runtime.exe) .. " __board "
+local BOARD = os.quote(runtime.exe) .. " __board "
 
 local function occurrences(text, word)
     return select(2, text:gsub(word, ""))
 end
 
 local function shell(root, lock, script, secs)
-    return dev_os.capture({ "sh", "-c", script }, {
+    return os.capture({ "sh", "-c", script }, {
         env = {
-            PATH = root .. "/bin:" .. dev_os.getenv("PATH"),
+            PATH = root .. "/bin:" .. os.getenv("PATH"),
             ROOT = root,
             DEV_PASS_LOCK = lock,
             DEV_PASS_LOCK_SECS = secs or "60",
@@ -559,7 +560,7 @@ local function wait_until(test)
         if test() then
             return true
         end
-        dev_os.run({ "sleep", "0.1" })
+        os.run({ "sleep", "0.1" })
     end
     return false
 end
@@ -574,8 +575,7 @@ end
 
 local function loop_gone(pid)
     return wait_until(function()
-        return dev_os
-            .capture({ "ps", "-p", pid, "-o", "command=" }, { stderr = "null" })
+        return os.capture({ "ps", "-p", pid, "-o", "command=" }, { stderr = "null" })
             :find("keepalive", 1, true) == nil
     end)
 end
@@ -584,7 +584,7 @@ local function settle(root)
     local before
     repeat
         before = heartbeats(root)
-        dev_os.run({ "sleep", "0.6" })
+        os.run({ "sleep", "0.6" })
     until heartbeats(root) == before
     return before
 end
@@ -596,16 +596,16 @@ local function export_fetches(root, home, steps)
             .. "%s",
         steps
     )
-    local out, code = dev_os.capture(support.eval(pomb_script(root, script)), {
+    local out, code = os.capture(support.eval(pomb_script(root, script)), {
         env = {
-            PATH = root .. "/bin:" .. dev_os.getenv("PATH"),
+            PATH = root .. "/bin:" .. os.getenv("PATH"),
             HOME = home,
             ROOT = root,
             DEV_PASS_LOCK = root .. "/pass.lock",
         },
         stderr = "stdout",
     })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     local _, fetches = requests(root):gsub("export%-data", "")
     return fetches
 end
@@ -725,7 +725,7 @@ local function waited(replies, args, opts)
 
     -- Run the wait command with the clock, naps and notices stubbed
     local path = opts.path or support.tempdir() .. "/wait"
-    local result = cmd_board.wait(backend, wait_flags(args), {
+    local result = board.wait(backend, wait_flags(args), {
         stem = path,
         nap = function(seconds)
             seen.naps[#seen.naps + 1] = seconds
@@ -765,7 +765,7 @@ local function taken(maker)
             return 0
         end
         local args = { "cccccccc", "--as", "dotfiles/implementer/cccccccc" }
-        result = cmd_board.take(backend, args, { new_workspace = maker })
+        result = board.take(backend, args, { new_workspace = maker })
     end)
     return result
 end

@@ -1,8 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
-local dev_lock = require("@dev/lock")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local lock = require("@dev/lock")
+local os = require("@dev/os")
 local keychain = require("@dev/board/keychain")
 
 local PASS_SECONDS = 10
@@ -26,7 +26,7 @@ export type Source = "keychain" | "pass"
 M.Source = { KEYCHAIN = "keychain", PASS = "pass" }
 
 local function setting(name)
-    local value = dev_os.getenv(name)
+    local value = os.getenv(name)
     if value and value ~= "" then
         return value
     end
@@ -45,7 +45,7 @@ local function read_locked(entry)
     if token then
         return token, 0, M.Source.KEYCHAIN
     end
-    local out, code = dev_os.capture_timed(
+    local out, code = os.capture_timed(
         { "pass", "show", entry },
         PASS_SECONDS,
         { env = { PASSWORD_STORE_GPG_OPTS = GPG_OPTS }, unset = CHILD_UNSET, stderr = "null" }
@@ -59,7 +59,7 @@ local function read_locked(entry)
 end
 
 local function lock_path()
-    return setting("DEV_PASS_LOCK") or ("/tmp/dev-pass-" .. dev_os.getuid() .. ".lock")
+    return setting("DEV_PASS_LOCK") or ("/tmp/dev-pass-" .. os.getuid() .. ".lock")
 end
 
 ---Read the token of a `pass` entry.
@@ -76,10 +76,10 @@ function M.read(entry)
         return token, 0, M.Source.KEYCHAIN
     end
     local wait = tonumber((setting("DEV_PASS_LOCK_SECS"))) or WAIT_SECONDS
-    local started = dev_os.monotonic()
-    local handle, message = dev_lock.lock(lock_path(), { timeout = wait })
+    local started = os.monotonic()
+    local handle, message = lock.lock(lock_path(), { timeout = wait })
     if not handle then
-        if dev_os.monotonic() - started >= wait then
+        if os.monotonic() - started >= wait then
             return nil, TIMED_OUT
         end
         return nil, FAILED, tostring(message)
@@ -100,15 +100,13 @@ function M.main(entry)
     local token, code, source = M.read(entry)
     if not token then
         if source then
-            dev_command.note(
-                "Cannot lock " .. lock_path() .. ": " .. (source:gsub("%.$", "")) .. "."
-            )
+            command.note("Cannot lock " .. lock_path() .. ": " .. (source:gsub("%.$", "")) .. ".")
         end
         return code
     end
-    dev_os.stdout:write(token, "\n")
+    os.stdout:write(token, "\n")
     if source == M.Source.KEYCHAIN then
-        dev_os.stdout:write(M.Source.KEYCHAIN, "\n")
+        os.stdout:write(M.Source.KEYCHAIN, "\n")
     end
     return code
 end

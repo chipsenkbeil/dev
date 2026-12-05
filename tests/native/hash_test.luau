@@ -2,7 +2,7 @@
 -- Strict typing is adopted folder by folder.
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 
 local failed = false
 local function check(name, fn)
@@ -51,5 +51,5 @@ check("sha256_file names a missing file", function()
 end)
 
 if failed then
-    dev_os.exit(1)
+    os.exit(1)
 end

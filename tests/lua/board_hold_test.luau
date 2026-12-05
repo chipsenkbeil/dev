@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
@@ -59,11 +60,11 @@ local function backend_at()
 end
 
 local function scenario(name, body)
-    testing.test(name, function()
-        local ok, err = pcall(body)
+    test(name, function()
+        local passed, err = pcall(body)
         store.now = real_now
         dev_os.setenv("XDG_STATE_HOME", real_state or "")
-        assert(ok, err)
+        assert(passed, err)
     end)
 end
 
@@ -91,12 +92,12 @@ scenario("a hold stands until two hours after it was posted and then lapses", fu
     -- Find it live one second before it lapses
     advance(hold.SECONDS - ONE_SECOND)
     local live = assert(winner(backend))
-    testing.eq(live.holder, "dev/implementer/aaaa1111")
-    testing.eq(live.commit, COMMIT)
+    eq(live.holder, "dev/implementer/aaaa1111")
+    eq(live.commit, COMMIT)
 
     -- Find it gone once its time is up
     advance(ONE_SECOND)
-    testing.eq(winner(backend), nil)
+    eq(winner(backend), nil)
 end)
 
 scenario("a check that fails gives its hold back", function()
@@ -108,18 +109,18 @@ scenario("a check that fails gives its hold back", function()
     end)
 
     -- Return the check's own result and keep no hold
-    testing.eq(result, FAILED)
-    testing.eq(winner(backend), nil)
+    eq(result, FAILED)
+    eq(winner(backend), nil)
 end)
 
 scenario("a check that passes keeps its hold", function()
     -- Hold while the check passes
     local backend = backend_at()
     local card = card_in(backend, "holder", backend.stages.verify)
-    testing.eq(holds(backend, card), PASSED)
+    eq(holds(backend, card), PASSED)
 
     -- Find the hold still standing
-    testing.eq(assert(winner(backend)).id, card.id)
+    eq(assert(winner(backend)).id, card.id)
 end)
 
 scenario("a release note ends a hold and a later hold stands again", function()
@@ -128,20 +129,20 @@ scenario("a release note ends a hold and a later hold stands again", function()
     local card = card_in(backend, "holder", backend.stages.review)
     holds(backend, card)
     assert(hold.release(backend, card))
-    testing.eq(winner(backend), nil)
+    eq(winner(backend), nil)
 
     -- Hold again a minute later
     advance(MINUTE)
     holds(backend, card)
-    testing.eq(assert(winner(backend)).id, card.id)
+    eq(assert(winner(backend)).id, card.id)
 end)
 
 scenario("releasing a card that holds nothing writes no note", function()
     -- Release a card with no hold
     local backend = backend_at()
     local card = card_in(backend, "plain", backend.stages.review)
-    testing.ok(hold.release(backend, card))
-    testing.eq(#assert(backend:comments(card.id)), 0)
+    ok(hold.release(backend, card))
+    eq(#assert(backend:comments(card.id)), 0)
 end)
 
 scenario("the hold notes begin with a prefix a note may not use", function()
@@ -153,9 +154,9 @@ scenario("the hold notes begin with a prefix a note may not use", function()
 
     -- Find both notes reserved
     local notes = assert(backend:comments(card.id))
-    testing.eq(#notes, 2)
+    eq(#notes, 2)
     for _, note in ipairs(notes) do
-        testing.ok(board.reserved(note.body), note.body)
+        ok(board.reserved(note.body), note.body)
     end
 end)
 
@@ -170,10 +171,10 @@ scenario("a card outside Review and Verify cannot hold", function()
     end)
 
     -- Refuse before the check runs and post nothing
-    testing.ok(result.code, "expected a refusal")
-    testing.ok(result.message:find("A hold counts only in", 1, true), result.message)
-    testing.eq(ran, false)
-    testing.eq(#assert(backend:comments(card.id)), 0)
+    ok(result.code, "expected a refusal")
+    ok(result.message:find("A hold counts only in", 1, true), result.message)
+    eq(ran, false)
+    eq(#assert(backend:comments(card.id)), 0)
 end)
 
 scenario("the oldest live hold in Review or Verify refuses a land of another card", function()
@@ -194,8 +195,8 @@ scenario("the oldest live hold in Review or Verify refuses a land of another car
 
     -- Name the oldest hold in the two stages to the caller
     local found = assert(winner(backend, { caller.id }))
-    testing.eq(found.id, older.id)
-    testing.eq(found.card, older.id:sub(1, board.MIN_PREFIX))
+    eq(found.id, older.id)
+    eq(found.card, older.id:sub(1, board.MIN_PREFIX))
 end)
 
 scenario("a card whose hold is the oldest is not refused by a younger hold", function()
@@ -208,8 +209,8 @@ scenario("a card whose hold is the oldest is not refused by a younger hold", fun
     holds(backend, other)
 
     -- Let the caller land and refuse the other card until the caller is gone
-    testing.eq(winner(backend, { caller.id }), nil)
-    testing.eq(assert(winner(backend, { other.id })).id, caller.id)
+    eq(winner(backend, { caller.id }), nil)
+    eq(assert(winner(backend, { other.id })).id, caller.id)
 end)
 
 scenario("a card that lands together with the holder is not refused", function()
@@ -220,7 +221,7 @@ scenario("a card that lands together with the holder is not refused", function()
     holds(backend, holder)
 
     -- Find no refusal for the pair
-    testing.eq(winner(backend, { companion.id, holder.id }), nil)
+    eq(winner(backend, { companion.id, holder.id }), nil)
 end)
 
 scenario("holds that cannot be read come back as a message and no hold", function()
@@ -234,8 +235,8 @@ scenario("holds that cannot be read come back as a message and no hold", functio
 
     -- Pass the message on
     local found, message = winner(backend)
-    testing.eq(found, nil)
-    testing.eq(message, "the board is gone")
+    eq(found, nil)
+    eq(message, "the board is gone")
 end)
 
 scenario("a hold that cannot be posted refuses and runs no check", function()
@@ -252,10 +253,10 @@ scenario("a hold that cannot be posted refuses and runs no check", function()
     end)
 
     -- Refuse with the reason and run nothing
-    testing.ok(result.code, "expected a refusal")
-    testing.ok(result.message:find("NOT posted", 1, true), result.message)
-    testing.ok(result.message:find("board refused", 1, true), result.message)
-    testing.eq(ran, false)
+    ok(result.code, "expected a refusal")
+    ok(result.message:find("NOT posted", 1, true), result.message)
+    ok(result.message:find("board refused", 1, true), result.message)
+    eq(ran, false)
 end)
 
 scenario(
@@ -272,8 +273,8 @@ scenario(
         end)
 
         -- Return the check's own result and leave the hold to lapse
-        testing.eq(result, FAILED)
-        testing.ok(winner(backend), "the hold should stand until it lapses")
+        eq(result, FAILED)
+        ok(winner(backend), "the hold should stand until it lapses")
     end
 )
 
@@ -287,7 +288,7 @@ scenario("two holds posted at the same second go to the smaller card id", functi
 
     -- Find the card with the smaller id
     local smaller = first.id < second.id and first or second
-    testing.eq(assert(winner(backend)).id, smaller.id)
+    eq(assert(winner(backend)).id, smaller.id)
 end)
 
 scenario("a lapsed hold keeps no land out while a younger one does", function()
@@ -301,7 +302,7 @@ scenario("a lapsed hold keeps no land out while a younger one does", function()
     advance(hold.SECONDS - ONE_SECOND)
 
     -- Find only the younger one
-    testing.eq(assert(winner(backend)).id, young.id)
+    eq(assert(winner(backend)).id, young.id)
 end)
 
 scenario("the refusal names the holder card, its commit and when the hold lapses", function()
@@ -313,8 +314,8 @@ scenario("the refusal names the holder card, its commit and when the hold lapses
     local text = hold.refusal(live, "ffff6666")
 
     -- Name the caller, the holder card, the commit and the expiry
-    testing.ok(text:find("Card ffff6666 cannot land.", 1, true), text)
-    testing.ok(text:find(`Card {live.card} holds the next landing`, 1, true), text)
-    testing.ok(text:find(COMMIT:sub(1, 12), 1, true), text)
-    testing.ok(text:find(store.stamp(clock + hold.SECONDS), 1, true), text)
+    ok(text:find("Card ffff6666 cannot land.", 1, true), text)
+    ok(text:find(`Card {live.card} holds the next landing`, 1, true), text)
+    ok(text:find(COMMIT:sub(1, 12), 1, true), text)
+    ok(text:find(store.stamp(clock + hold.SECONDS), 1, true), text)
 end)

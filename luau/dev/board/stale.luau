@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local board_wait = require("@dev/board/wait")
+local core = require("@dev/board/core")
+local wait = require("@dev/board/wait")
 local clock = require("@dev/board/clock")
 local box = require("@dev/cmd/box")
 local fs = require("@dev/fs")
@@ -40,14 +40,14 @@ local function stale_rows(cards)
     local rows = {}
     for _, card in ipairs(cards) do
         rows[#rows + 1] = {
-            card.id:sub(1, board.MIN_PREFIX),
+            card.id:sub(1, core.MIN_PREFIX),
             card.column,
             card.hours and card.hours .. "h" or card.days .. "d",
             card.size,
             card.name .. (card.answered and ANSWERED_NOTE or ""),
         }
     end
-    return board.table_lines(rows)
+    return core.table_lines(rows)
 end
 
 local function whole_limit(flag, value, opts)
@@ -97,8 +97,8 @@ local function icebox_rows(backend, cards, entered, limit, now)
     for _, card in ipairs(cards) do
         if
             card.column == backend.stages.icebox
-            and index_of(card.labels, board.NEEDS_HUMAN) == nil
-            and not board.is_turn_card(card)
+            and index_of(card.labels, core.NEEDS_HUMAN) == nil
+            and not core.is_turn_card(card)
         then
             local latest, skipped = icebox_latest(backend, card, entered[card.id], limit, now)
             if skipped then
@@ -183,7 +183,7 @@ local function started_rows(backend, cards, entered, now)
         end
         for _, link in ipairs(list or {}) do
             if link.kind == "blocked_by" and link.board then
-                local target = link.board .. ":" .. link.id:sub(1, board.MIN_PREFIX)
+                local target = link.board .. ":" .. link.id:sub(1, core.MIN_PREFIX)
                 local other = others[link.board]
                 if other == nil then
                     local opened, message = backend:other_board(link.board)
@@ -239,7 +239,7 @@ type Opts = {
 }
 
 ---List the cards that sat too long in a column, and the other things a board should clear.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param opts Opts the flags the spec parsed
 ---@param now integer? the time in seconds since the epoch, the clock when nil
 ---@return dev.cmd.board.Result result the report
@@ -291,9 +291,9 @@ function M.stale(backend, opts, now)
         if
             card.column == stages.blocked
             and not card.done
-            and not index_of(card.labels, board.NEEDS_HUMAN)
-            and not index_of(card.labels, board.NEEDS_LEAD)
-            and not index_of(card.labels, board.NEEDS_PLANNER)
+            and not index_of(card.labels, core.NEEDS_HUMAN)
+            and not index_of(card.labels, core.NEEDS_LEAD)
+            and not index_of(card.labels, core.NEEDS_PLANNER)
         then
             local at = entered[card.id] and box.parse_time(entered[card.id])
             if not at then
@@ -309,13 +309,13 @@ function M.stale(backend, opts, now)
                 }
             end
         end
-        local asks = index_of(card.labels, board.NEEDS_LEAD) and lead
-            or index_of(card.labels, board.NEEDS_PLANNER) and planner
+        local asks = index_of(card.labels, core.NEEDS_LEAD) and lead
+            or index_of(card.labels, core.NEEDS_PLANNER) and planner
         if
             card.column == stages.blocked
             and not card.done
             and asks
-            and not index_of(card.labels, board.NEEDS_HUMAN)
+            and not index_of(card.labels, core.NEEDS_HUMAN)
         then
             local at = entered[card.id] and box.parse_time(entered[card.id])
             if not at then
@@ -326,7 +326,7 @@ function M.stale(backend, opts, now)
                     local skipped = false
                     if not card.claimant then
                         local why
-                        skipped, why = board_wait.skipped_by_next(backend, card)
+                        skipped, why = wait.skipped_by_next(backend, card)
                         if skipped == nil then
                             return failure(why)
                         end
@@ -344,10 +344,10 @@ function M.stale(backend, opts, now)
                 end
             end
         end
-        if card.column ~= stages.icebox and board.has_color(card, board.SIZES.unsized) then
+        if card.column ~= stages.icebox and core.has_color(card, core.SIZES.unsized) then
             unsized[#unsized + 1] = card
         end
-        local mine = index_of(card.labels, board.NEEDS_HUMAN) ~= nil
+        local mine = index_of(card.labels, core.NEEDS_HUMAN) ~= nil
         local held = mine and (card.column == stages.blocked or card.column == stages.icebox)
         if not held then
             candidates[#candidates + 1] = card
@@ -375,7 +375,7 @@ function M.stale(backend, opts, now)
                     }
                     local into = found
                     if held then
-                        local answered, why = board_wait.commented(backend, card)
+                        local answered, why = wait.commented(backend, card)
                         if answered == nil then
                             undated[#undated + 1] = warning(why)
                         else
@@ -410,7 +410,7 @@ function M.stale(backend, opts, now)
     end
     for _, card in ipairs(candidates) do
         if not listed[card.id] then
-            local spoke, why = board_wait.commented(backend, card)
+            local spoke, why = wait.commented(backend, card)
             if spoke == nil then
                 if card.column ~= stages.icebox then
                     undated[#undated + 1] = warning(why)
@@ -438,17 +438,17 @@ function M.stale(backend, opts, now)
     end
     if #owner > 0 then
         lines[#lines + 1] = ""
-        lines[#lines + 1] = "for the owner (" .. board.NEEDS_HUMAN .. "):"
+        lines[#lines + 1] = "for the owner (" .. core.NEEDS_HUMAN .. "):"
         append(lines, stale_rows(owner))
     end
     if #lead > 0 then
         lines[#lines + 1] = ""
-        lines[#lines + 1] = "for a lead (" .. board.NEEDS_LEAD .. "):"
+        lines[#lines + 1] = "for a lead (" .. core.NEEDS_LEAD .. "):"
         append(lines, stale_rows(lead))
     end
     if #planner > 0 then
         lines[#lines + 1] = ""
-        lines[#lines + 1] = "for a planner (" .. board.NEEDS_PLANNER .. "):"
+        lines[#lines + 1] = "for a planner (" .. core.NEEDS_PLANNER .. "):"
         append(lines, stale_rows(planner))
     end
     if #nobody > 0 then
@@ -458,7 +458,7 @@ function M.stale(backend, opts, now)
     end
     if #moved > 0 then
         lines[#lines + 1] = ""
-        lines[#lines + 1] = "moved by the owner, remove " .. board.NEEDS_HUMAN .. ":"
+        lines[#lines + 1] = "moved by the owner, remove " .. core.NEEDS_HUMAN .. ":"
         append(lines, stale_rows(moved))
     end
     if #commented > 0 then
@@ -469,11 +469,11 @@ function M.stale(backend, opts, now)
     if #unsized > 0 then
         local rows = {}
         for _, card in ipairs(unsized) do
-            rows[#rows + 1] = { card.id:sub(1, board.MIN_PREFIX), card.column, card.name }
+            rows[#rows + 1] = { card.id:sub(1, core.MIN_PREFIX), card.column, card.name }
         end
         lines[#lines + 1] = ""
         lines[#lines + 1] = "unsized outside " .. stages.icebox .. ":"
-        append(lines, board.table_lines(rows))
+        append(lines, core.table_lines(rows))
     end
     local todo = {}
     for _, name in ipairs(TODO_FILES) do
@@ -518,11 +518,11 @@ function M.stale(backend, opts, now)
         local rows = {}
         for _, item in ipairs(ticking) do
             rows[#rows + 1] =
-                { item.id:sub(1, board.MIN_PREFIX), item.role, item.minutes .. " min", item.name }
+                { item.id:sub(1, core.MIN_PREFIX), item.role, item.minutes .. " min", item.name }
         end
         lines[#lines + 1] = ""
         lines[#lines + 1] = "clocks running:"
-        append(lines, board.table_lines(rows))
+        append(lines, core.table_lines(rows))
     end
     if #clock_warnings > 0 then
         lines[#lines + 1] = ""
@@ -560,7 +560,7 @@ function M.stale(backend, opts, now)
                 elseif family.parent and backlog[family.parent.id] then
                     local parent_id = family.parent.id
                     why_started[parent_id] = why_started[parent_id]
-                        or "child " .. card.id:sub(1, board.MIN_PREFIX) .. " in " .. card.column
+                        or "child " .. card.id:sub(1, core.MIN_PREFIX) .. " in " .. card.column
                 end
             end
         end
@@ -592,7 +592,7 @@ function M.stale(backend, opts, now)
     end
     local closable = {}
     for _, card in ipairs(cards) do
-        if not card.done and board.children_closed(card.epic) then
+        if not card.done and core.children_closed(card.epic) then
             local at = entered[card.id] and box.parse_time(entered[card.id]) or now
             closable[#closable + 1] = {
                 id = card.id,

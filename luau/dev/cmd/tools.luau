@@ -1,10 +1,10 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
 local root = require("@dev/root")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local ROOT_ENV = {
     "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -19,14 +19,14 @@ local Scope = require("@dev/pkg/kinds").Scope
 local M = {}
 
 local function fail(message)
-    dev_command.note(message)
+    command.note(message)
     return 1
 end
 
 local function exec(argv, opts)
-    local _, message = dev_os.exec(argv, opts)
-    dev_command.note("Cannot run " .. argv[1] .. ". " .. message)
-    return dev_os.EXEC_FAILED
+    local _, message = os.exec(argv, opts)
+    command.note("Cannot run " .. argv[1] .. ". " .. message)
+    return os.EXEC_FAILED
 end
 
 local function root_env(ctx)
@@ -87,14 +87,14 @@ function M.unsafe_binary(exe)
 end
 
 local function run_driver(ctx, sub, manifest, args)
-    local is_root = dev_os.getuid() == 0
+    local is_root = os.getuid() == 0
     local exe = runtime.exe
     if not is_root then
         local argv = { exe, root.DRIVER, sub, "--manifest", manifest }
         for _, word in ipairs(args) do
             argv[#argv + 1] = word
         end
-        dev_command.show(ctx, argv)
+        command.show(ctx, argv)
         return exec(argv, { cwd = ctx.root })
     end
     local unsafe = M.unsafe_binary(exe)
@@ -121,14 +121,14 @@ local function run_driver(ctx, sub, manifest, args)
     for _, word in ipairs(args) do
         driver[#driver + 1] = word
     end
-    dev_command.show(ctx, driver)
+    command.show(ctx, driver)
     local argv = { "sh", "-c", REMOVE_COPY, "sh", copy }
     for _, word in ipairs(driver) do
         argv[#argv + 1] = word
     end
-    local code = dev_os.run(argv, { cwd = ctx.root })
+    local code = os.run(argv, { cwd = ctx.root })
     fs.remove(fs.dirname(copy), { recursive = true })
-    return code or dev_os.EXEC_FAILED
+    return code or os.EXEC_FAILED
 end
 
 local function manifest_path(ctx)
@@ -155,22 +155,22 @@ type InstallOpts = {
 ---Install the manifest's tools, through the package driver.
 ---@param opts InstallOpts the flags
 ---@param tools string[] the tools to install, empty for every tool of the manifest
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the driver's exit code, or 0 with no manifest
 function M.install(opts, tools, ctx)
     if opts.system and opts.user then
-        dev_command.usage_error(ctx, "--system and --user cannot be combined")
+        command.usage_error(ctx, "--system and --user cannot be combined")
     end
     local scope = (opts.system and Scope.SYSTEM) or (opts.user and Scope.USER) or nil
     local manifest = manifest_path(ctx)
     if not manifest then
         return 0
     end
-    local is_root = dev_os.getuid() == 0
+    local is_root = os.getuid() == 0
     if not scope and is_root then
-        dev_command.usage_error(ctx, "as root, pass --system")
+        command.usage_error(ctx, "as root, pass --system")
     end
-    if scope == Scope.SYSTEM and not is_root and dev_os.name() ~= "Darwin" then
+    if scope == Scope.SYSTEM and not is_root and os.name() ~= "Darwin" then
         return fail("tools install --system installs packages and needs root, run it as root")
     end
     if scope == Scope.USER and is_root then
@@ -199,7 +199,7 @@ end
 
 ---Report which of the manifest's tools are on PATH.
 ---@param opts { group: string? } the flags
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the driver's exit code, or 0 with no manifest
 function M.check(opts, ctx)
     local args = {}

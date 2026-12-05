@@ -1,5 +1,5 @@
 --!strict
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 
 local M = {}
 
@@ -7,7 +7,7 @@ local M = {}
 ---@return { complete.Item } items one per column
 function M.candidates()
     local items = {}
-    for _, name in ipairs(board.stages().list) do
+    for _, name in ipairs(core.stages().list) do
         items[#items + 1] = { value = name }
     end
     return items

@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local runtime = require("@dev/runtime")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
@@ -13,9 +13,9 @@ local function release_tags(root, backend)
     local argv = if backend == vcs.JJ
         then vcs.with(base, "tag", "list", "-T", 'name ++ "\\n"')
         else vcs.with(base, "tag", "--list", "v*")
-    local out, code = dev_os.capture(argv, { stderr = "stdout" })
+    local out, code = os.capture(argv, { stderr = "stdout" })
     if code ~= 0 then
-        dev_command.die(`The tags of {root} cannot be read: {text.trim(out)}`)
+        command.die(`The tags of {root} cannot be read: {text.trim(out)}`)
     end
     local found = {}
     for line in out:gmatch("[^\n]+") do
@@ -44,14 +44,14 @@ local function newest(found)
 end
 
 local function step(ctx, argv, failure, undo)
-    dev_command.show(ctx, argv)
-    local out, code = dev_os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
+    command.show(ctx, argv)
+    local out, code = os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
     if code ~= 0 then
         if undo then
-            dev_command.show(ctx, undo)
-            dev_os.capture(undo, { cwd = ctx.root, stderr = "stdout" })
+            command.show(ctx, undo)
+            os.capture(undo, { cwd = ctx.root, stderr = "stdout" })
         end
-        dev_command.die(`{failure}: {text.trim(out)}`)
+        command.die(`{failure}: {text.trim(out)}`)
     end
     return out
 end
@@ -59,17 +59,17 @@ end
 local function execute(_, args, ctx)
     local backend, err = vcs.require(ctx.root)
     if not backend then
-        dev_command.die(err)
+        command.die(err)
     end
     local rev = args.rev
-        or dev_os.getenv("DEV_SHIP_REV")
+        or os.getenv("DEV_SHIP_REV")
         or (if backend == vcs.JJ then "trunk()" else "HEAD")
     local best = newest(release_tags(ctx.root, backend))
     if not best then
         local by_hand = if backend == vcs.JJ
             then `jj tag set {FIRST_TAG} -r REV`
             else `git tag {FIRST_TAG} REV`
-        dev_command.die(
+        command.die(
             `No release tag vMAJOR.MINOR.PATCH exists. Set the first one by hand, {by_hand}, `
                 .. `and push it with dev push --tag {FIRST_TAG}.`
         )
@@ -90,11 +90,11 @@ local function execute(_, args, ctx)
         `The push of {tag} failed and the local tag was removed`,
         unset
     )
-    dev_command.say(tag)
+    command.say(tag)
     return 0
 end
 
-return dev_command({
+return command({
     summary = "Tag REV with the next patch version and push the tag",
     group = "Release",
     remote = false,

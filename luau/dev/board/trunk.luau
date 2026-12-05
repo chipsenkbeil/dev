@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local dev_os = require("@dev/os")
+local core = require("@dev/board/core")
+local os = require("@dev/os")
 local json = require("@dev/json")
 
 ---Read the newest trunk run and file a card when it failed.
@@ -29,12 +29,12 @@ end
 ---@return readable false when ci could not be reached or its output not read
 function M.newest(root: string, repo: string): ({ [string]: any }?, boolean)
     -- Treat a machine without the runner as a repo with no trunk run
-    if not dev_os.which(CI_COMMAND) then
+    if not os.which(CI_COMMAND) then
         return nil, true
     end
 
     -- Read the newest run of the trunk pipeline from the runner
-    local out, code = dev_os.capture_timed({
+    local out, code = os.capture_timed({
         CI_COMMAND,
         "-C",
         root,
@@ -117,7 +117,7 @@ function M.report(
     local id = filed(cards, title)
     if not id then
         local stages = backend.stages
-            or board.stages(backend.column_map, backend:done_columns() or {})
+            or core.stages(backend.column_map, backend:done_columns() or {})
         local result = add(backend, {
             title,
             "--column",
@@ -133,7 +133,7 @@ function M.report(
         end
         id = result.output
     end
-    return `{head}, card {id:sub(1, board.MIN_PREFIX)}`
+    return `{head}, card {id:sub(1, core.MIN_PREFIX)}`
 end
 
 return M

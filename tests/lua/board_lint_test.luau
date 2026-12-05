@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local fs = require("@dev/fs")
@@ -109,7 +110,7 @@ local function findings(output)
     return lines
 end
 
-testing.test("lint reports one line per rule a card breaks and exits 1", function()
+test("lint reports one line per rule a card breaks and exits 1", function()
     -- Build one card per rule a card can break
     local words = string.rep(" word", 400)
     local no_change = table.concat({
@@ -139,8 +140,8 @@ testing.test("lint reports one line per rule a card breaks and exits 1", functio
     local result = cmd_board.run("lint", {}, backend(cards))
 
     -- Expect one finding line per broken rule and a failing exit
-    testing.eq(result.code, 1)
-    testing.eq(findings(result.output), {
+    eq(result.code, 1)
+    eq(findings(result.output), {
         "00000001 Backlog lacks a size",
         "00000002 Backlog lacks ## Change",
         "00000003 Backlog lacks Done when outcomes",
@@ -156,7 +157,7 @@ testing.test("lint reports one line per rule a card breaks and exits 1", functio
     })
 end)
 
-testing.test("lint open skips done cards and a named card", function()
+test("lint open skips done cards and a named card", function()
     -- Build an open card with no size and a Done card with an unticked outcome
     local cards = {
         card(1, NAME.BACKLOG, { color = false }),
@@ -164,87 +165,81 @@ testing.test("lint open skips done cards and a named card", function()
     }
 
     -- Leave the Done card out under --open
-    testing.eq(findings(cmd_board.run("lint", { "--open" }, backend(cards)).output), {
+    eq(findings(cmd_board.run("lint", { "--open" }, backend(cards)).output), {
         "00000001 Backlog lacks a size",
     })
 
     -- Hold both cards under --strict
-    testing.eq(findings(cmd_board.run("lint", { "--strict" }, backend(cards)).output), {
+    eq(findings(cmd_board.run("lint", { "--strict" }, backend(cards)).output), {
         "00000001 Backlog lacks a size",
         "00000002 Done 1 of 3 outcomes unticked",
     })
 
     -- Lint the named Done card alone even under --open
-    testing.eq(
+    eq(
         findings(cmd_board.run("lint", { "--open", "--strict", "00000002" }, backend(cards)).output),
         { "00000002 Done 1 of 3 outcomes unticked" }
     )
 end)
 
-testing.test(
-    "lint flags an empty Change or Out of scope and a Change: line under Problem",
-    function()
-        -- Write the descriptions that break the Change and Out of scope rules
-        local empty_change = table.concat({
-            "## Problem",
-            "why",
-            "",
-            "## Change",
-            "",
-            "## Out of scope",
-            "none",
-        }, "\n")
-        local line_in_problem = table.concat({
-            "## Problem",
-            "why",
-            "Change: rewrite it",
-            "",
-            "## Change",
-            "x",
-            "",
-            "## Out of scope",
-            "n",
-        }, "\n")
-        local scope_in_problem = table.concat({
-            "## Problem",
-            "why",
-            "Out of scope: docs",
-            "",
-            "## Change",
-            "x",
-            "",
-            "## Out of scope",
-            "n",
-        }, "\n")
+test("lint flags an empty Change or Out of scope and a Change: line under Problem", function()
+    -- Write the descriptions that break the Change and Out of scope rules
+    local empty_change = table.concat({
+        "## Problem",
+        "why",
+        "",
+        "## Change",
+        "",
+        "## Out of scope",
+        "none",
+    }, "\n")
+    local line_in_problem = table.concat({
+        "## Problem",
+        "why",
+        "Change: rewrite it",
+        "",
+        "## Change",
+        "x",
+        "",
+        "## Out of scope",
+        "n",
+    }, "\n")
+    local scope_in_problem = table.concat({
+        "## Problem",
+        "why",
+        "Out of scope: docs",
+        "",
+        "## Change",
+        "x",
+        "",
+        "## Out of scope",
+        "n",
+    }, "\n")
 
-        -- Spread them over open cards and one Done card
-        local cards = {
-            card(1, NAME.BACKLOG, { description = empty_change, outcomes = outcomes(0) }),
-            card(2, NAME.READY, { description = line_in_problem, outcomes = outcomes(0) }),
-            card(3, NAME.ICEBOX, { description = empty_change, outcomes = {} }),
-            card(4, NAME.BACKLOG, { description = scope_in_problem, outcomes = outcomes(0) }),
-            card(5, NAME.DONE, { description = empty_change }),
-        }
+    -- Spread them over open cards and one Done card
+    local cards = {
+        card(1, NAME.BACKLOG, { description = empty_change, outcomes = outcomes(0) }),
+        card(2, NAME.READY, { description = line_in_problem, outcomes = outcomes(0) }),
+        card(3, NAME.ICEBOX, { description = empty_change, outcomes = {} }),
+        card(4, NAME.BACKLOG, { description = scope_in_problem, outcomes = outcomes(0) }),
+        card(5, NAME.DONE, { description = empty_change }),
+    }
 
-        -- Flag the open cards by default
-        local result = cmd_board.run("lint", {}, backend(cards))
-        testing.eq(result.code, 1)
-        testing.eq(findings(result.output), {
-            "00000001 Backlog lacks " .. board.TEXT_UNDER .. "Change",
-            "00000002 Ready lacks " .. board.MISPLACED,
-            "00000004 Backlog lacks " .. board.MISPLACED,
-        })
+    -- Flag the open cards by default
+    local result = cmd_board.run("lint", {}, backend(cards))
+    eq(result.code, 1)
+    eq(findings(result.output), {
+        "00000001 Backlog lacks " .. board.TEXT_UNDER .. "Change",
+        "00000002 Ready lacks " .. board.MISPLACED,
+        "00000004 Backlog lacks " .. board.MISPLACED,
+    })
 
-        -- Flag the Done card only under --strict
-        result = cmd_board.run("lint", { "--strict" }, backend({ cards[5] }))
-        testing.eq(
-            findings(result.output),
-            { "00000005 Done lacks " .. board.TEXT_UNDER .. "Change" }
-        )
-    end
-)
+    -- Flag the Done card only under --strict
+    result = cmd_board.run("lint", { "--strict" }, backend({ cards[5] }))
+    eq(findings(result.output), { "00000005 Done lacks " .. board.TEXT_UNDER .. "Change" })
+end)
 
-testing.test("lint holds an epic to 1 to 3 outcomes and to its children", function()
+test("lint holds an epic to 1 to 3 outcomes and to its children", function()
     -- Build cards with too few and too many outcomes
     local cards = {
         card(1, NAME.BACKLOG, { outcomes = {} }),
@@ -283,7 +278,7 @@ testing.test("lint holds an epic to 1 to 3 outcomes and to its children", functi
 
     -- Lint strictly and expect the epic findings
     local result = cmd_board.run("lint", { "--strict" }, fake)
-    testing.eq(findings(result.output), {
+    eq(findings(result.output), {
         "00000002 Done 1 of 2 children open",
         "00000003 Done lacks Done when outcomes",
         "00000004 Backlog lacks Done when outcomes",
@@ -291,35 +286,32 @@ testing.test("lint holds an epic to 1 to 3 outcomes and to its children", functi
     })
 end)
 
-testing.test(
-    "lint refuses a childless epic with 4 outcomes through a fake that sets epic",
-    function()
-        -- Build a card with four outcomes
-        local cards = {
-            card(1, NAME.BACKLOG, {
-                outcomes = {
-                    { id = "o1", name = "a" },
-                    { id = "o2", name = "b" },
-                    { id = "o3", name = "c" },
-                    { id = "o4", name = "d" },
-                },
-            }),
-        }
+test("lint refuses a childless epic with 4 outcomes through a fake that sets epic", function()
+    -- Build a card with four outcomes
+    local cards = {
+        card(1, NAME.BACKLOG, {
+            outcomes = {
+                { id = "o1", name = "a" },
+                { id = "o2", name = "b" },
+                { id = "o3", name = "c" },
+                { id = "o4", name = "d" },
+            },
+        }),
+    }
 
-        -- Make the backend call the card an epic
-        local fake = backend(cards)
-        function fake:family()
-            return { epic = true }
-        end
-
-        -- Expect the epic outcome limit to apply
-        testing.eq(findings(cmd_board.run("lint", {}, fake).output), {
-            "00000001 Backlog lacks 1 to 3 Done when outcomes for an epic, not 4",
-        })
+    -- Make the backend call the card an epic
+    local fake = backend(cards)
+    function fake:family()
+        return { epic = true }
     end
-)
 
-testing.test("lint lets a Done epic with every child Done close without outcomes", function()
+    -- Expect the epic outcome limit to apply
+    eq(findings(cmd_board.run("lint", {}, fake).output), {
+        "00000001 Backlog lacks 1 to 3 Done when outcomes for an epic, not 4",
+    })
+end)
+
+test("lint lets a Done epic with every child Done close without outcomes", function()
     -- Build a Done card with no outcomes and two children
     local cards = { card(1, NAME.DONE, { outcomes = {} }) }
     local held = { children = { [cards[1].id] = 2 } }
@@ -332,10 +324,10 @@ testing.test("lint lets a Done epic with every child Done close without outcomes
 
     -- Expect no findings
     local result = cmd_board.run("lint", {}, fake)
-    testing.eq(result.output, "No findings.")
+    eq(result.output, "No findings.")
 end)
 
-testing.test("strict lint leaves an unsized Done epic with every child Done alone", function()
+test("strict lint leaves an unsized Done epic with every child Done alone", function()
     -- Build an unsized, section-less Done epic whose children are all Done
     local cards = { card(1, NAME.DONE, { color = false, description = "loose", outcomes = {} }) }
     local fake = backend(cards, { children = { [cards[1].id] = 2 } })
@@ -345,10 +337,10 @@ testing.test("strict lint leaves an unsized Done epic with every child Done alon
 
     -- Expect no findings
     local result = cmd_board.run("lint", { "--strict" }, fake)
-    testing.eq(findings(result.output), { "No findings." })
+    eq(findings(result.output), { "No findings." })
 end)
 
-testing.test("strict lint still reports an unsized Done epic with an open child", function()
+test("strict lint still reports an unsized Done epic with an open child", function()
     -- Build the same epic with one child still open
     local cards = { card(1, NAME.DONE, { color = false, description = "loose", outcomes = {} }) }
     local fake = backend(cards, { children = { [cards[1].id] = 2 } })
@@ -359,10 +351,10 @@ testing.test("strict lint still reports an unsized Done epic with an open child"
     -- Expect the missing size among the findings
     local result = cmd_board.run("lint", { "--strict" }, fake)
     local reported = findings(result.output)
-    testing.ok(table.concat(reported, "\n"):find("lacks a size", 1, true), result.output)
+    ok(table.concat(reported, "\n"):find("lacks a size", 1, true), result.output)
 end)
 
-testing.test("lint leaves a Done epic with every child Done and four outcomes alone", function()
+test("lint leaves a Done epic with every child Done and four outcomes alone", function()
     -- Build a Done card with four ticked outcomes and two children
     local cards = {
         card(1, NAME.DONE, {
@@ -384,10 +376,10 @@ testing.test("lint leaves a Done epic with every child Done and four outcomes al
 
     -- Expect no findings
     local result = cmd_board.run("lint", {}, fake)
-    testing.eq(findings(result.output), { "No findings." })
+    eq(findings(result.output), { "No findings." })
 end)
 
-testing.test("lint gives an epic no claimant exemption", function()
+test("lint gives an epic no claimant exemption", function()
     -- Build two unclaimed In Progress cards
     local cards = {
         card(1, NAME.PROGRESS, { claimant = false, outcomes = outcomes(2) }),
@@ -398,22 +390,22 @@ testing.test("lint gives an epic no claimant exemption", function()
     local fake = backend(cards, { children = { [cards[1].id] = 2 } })
 
     -- Expect both cards flagged
-    testing.eq(findings(cmd_board.run("lint", {}, fake).output), {
+    eq(findings(cmd_board.run("lint", {}, fake).output), {
         "00000001 In Progress in progress with no claimant",
         "00000002 In Progress in progress with no claimant",
     })
 end)
 
-testing.test("lint passes an In Progress run card with no claimant", function()
+test("lint passes an In Progress run card with no claimant", function()
     local cards = {
         card(1, NAME.PROGRESS, { claimant = false, labels = { board.RUN } }),
         card(2, NAME.PROGRESS, { claimant = false }),
     }
     local result = cmd_board.run("lint", {}, backend(cards))
-    testing.eq(findings(result.output), { "00000002 In Progress in progress with no claimant" })
+    eq(findings(result.output), { "00000002 In Progress in progress with no claimant" })
 end)
 
-testing.test("lint asks a card without children for a checks row and an epic for none", function()
+test("lint asks a card without children for a checks row and an epic for none", function()
     -- Build two In Progress cards with no checks row
     local cards = {
         card(1, NAME.PROGRESS, { outcomes = outcomes(2), checks = {} }),
@@ -424,13 +416,10 @@ testing.test("lint asks a card without children for a checks row and an epic for
     local fake = backend(cards, { children = { [cards[1].id] = 2 } })
 
     -- Expect only the card without children flagged
-    testing.eq(
-        findings(cmd_board.run("lint", {}, fake).output),
-        { "00000002 In Progress no checks row" }
-    )
+    eq(findings(cmd_board.run("lint", {}, fake).output), { "00000002 In Progress no checks row" })
 end)
 
-testing.test("lint asks a Verify card and a Release card for a checks row", function()
+test("lint asks a Verify card and a Release card for a checks row", function()
     -- Build Verify and Release cards with and without a checks row
     local cards = {
         card(1, NAME.VERIFY, { outcomes = outcomes(3), checks = {} }),
@@ -440,7 +429,7 @@ testing.test("lint asks a Verify card and a Release card for a checks row", func
     local fake = backend(cards)
 
     -- Expect the two cards with no row flagged
-    testing.eq(
+    eq(
         findings(cmd_board.run("lint", {}, fake).output),
         { "00000001 Verify no checks row", "00000002 Release no checks row" }
     )
@@ -471,17 +460,17 @@ local function required_cards()
     }
 end
 
-testing.test("lint reports an open card missing a required row", function()
+test("lint reports an open card missing a required row", function()
     local result = cmd_board.run("lint", {}, required_board(required_cards(), REQUIRED_CONFIG))
-    testing.eq(findings(result.output), {
+    eq(findings(result.output), {
         "00000001 Ready checks lack the required row: dev --remote test",
         "00000005 Review checks lack the required row: dev --remote lint",
         "00000005 Review checks lack the required row: dev --remote test",
     })
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 end)
 
-testing.test("lint skips a no-change card and still flags an unlabelled one", function()
+test("lint skips a no-change card and still flags an unlabelled one", function()
     -- Add a no-change card and an unlabelled twin to the required cards
     local cards = required_cards()
     cards[#cards + 1] = card(6, NAME.READY, {
@@ -496,7 +485,7 @@ testing.test("lint skips a no-change card and still flags an unlabelled one", fu
     local result = cmd_board.run("lint", {}, required_board(cards, REQUIRED_CONFIG))
 
     -- Expect the unlabelled card flagged and the no-change card passed
-    testing.eq(findings(result.output), {
+    eq(findings(result.output), {
         "00000001 Ready checks lack the required row: dev --remote test",
         "00000005 Review checks lack the required row: dev --remote lint",
         "00000005 Review checks lack the required row: dev --remote test",
@@ -504,13 +493,13 @@ testing.test("lint skips a no-change card and still flags an unlabelled one", fu
     })
 end)
 
-testing.test("lint without a required list keeps today's findings", function()
+test("lint without a required list keeps today's findings", function()
     local result = cmd_board.run("lint", {}, required_board(required_cards(), ""))
-    testing.eq(result.output, "No findings.")
-    testing.eq(result.code, nil)
+    eq(result.output, "No findings.")
+    eq(result.code, nil)
 end)
 
-testing.test("lint refuses a required setting that is not a list of commands", function()
+test("lint refuses a required setting that is not a list of commands", function()
     -- Configure a required setting that is a string
     local config = table.concat({
         "[board.lint]",
@@ -521,13 +510,10 @@ testing.test("lint refuses a required setting that is not a list of commands", f
 
     -- Lint and expect a refusal
     local result = cmd_board.run("lint", {}, fake)
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 
     -- Name the setting in the message
-    testing.eq(
-        result.message,
-        "The `required` setting of `[board.lint]` must be a list of commands."
-    )
+    eq(result.message, "The `required` setting of `[board.lint]` must be a list of commands.")
 end)
 
 local BARE_CONFIG = table.concat({
@@ -552,22 +538,22 @@ local function bare_cards()
     }
 end
 
-testing.test("lint reports an open card missing a bare row", function()
+test("lint reports an open card missing a bare row", function()
     local result = cmd_board.run("lint", {}, required_board(bare_cards(), BARE_CONFIG))
-    testing.eq(findings(result.output), {
+    eq(findings(result.output), {
         "00000001 Ready checks lack the bare row: dev --remote test",
         "00000005 Review checks lack the bare row: dev --remote test",
     })
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 end)
 
-testing.test("lint without a bare_rows list keeps today's findings", function()
+test("lint without a bare_rows list keeps today's findings", function()
     local result = cmd_board.run("lint", {}, required_board(bare_cards(), ""))
-    testing.eq(result.output, "No findings.")
-    testing.eq(result.code, nil)
+    eq(result.output, "No findings.")
+    eq(result.code, nil)
 end)
 
-testing.test("lint refuses a bare_rows setting that is not a list of commands", function()
+test("lint refuses a bare_rows setting that is not a list of commands", function()
     -- Configure a bare_rows setting that is a string
     local config = table.concat({
         "[board.lint]",
@@ -578,39 +564,33 @@ testing.test("lint refuses a bare_rows setting that is not a list of commands", 
 
     -- Lint and expect a refusal
     local result = cmd_board.run("lint", {}, fake)
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 
     -- Name the setting in the message
-    testing.eq(
-        result.message,
-        "The `bare_rows` setting of `[board.lint]` must be a list of commands."
-    )
+    eq(result.message, "The `bare_rows` setting of `[board.lint]` must be a list of commands.")
 end)
 
-testing.test(
-    "lint flags an outcome that names no deciding check in Ready and In Progress",
-    function()
-        -- Write one outcome that names a check and one that does not
-        local named = { { id = "o1", name = "x " .. board.CHECK_OPEN .. "test)", done = false } }
-        local bare = { { id = "o1", name = "bare", done = false } }
+test("lint flags an outcome that names no deciding check in Ready and In Progress", function()
+    -- Write one outcome that names a check and one that does not
+    local named = { { id = "o1", name = "x " .. board.CHECK_OPEN .. "test)", done = false } }
+    local bare = { { id = "o1", name = "bare", done = false } }
 
-        -- Spread them over Ready, In Progress and Backlog cards
-        local cards = {
-            card(1, NAME.READY, { outcomes = bare, claimant = false }),
-            card(2, NAME.READY, { outcomes = named, claimant = false }),
-            card(3, NAME.PROGRESS, { outcomes = bare }),
-            card(4, NAME.BACKLOG, { outcomes = bare }),
-        }
+    -- Spread them over Ready, In Progress and Backlog cards
+    local cards = {
+        card(1, NAME.READY, { outcomes = bare, claimant = false }),
+        card(2, NAME.READY, { outcomes = named, claimant = false }),
+        card(3, NAME.PROGRESS, { outcomes = bare }),
+        card(4, NAME.BACKLOG, { outcomes = bare }),
+    }
 
-        -- Expect only the Ready and In Progress bare outcomes flagged
-        testing.eq(findings(cmd_board.run("lint", {}, backend(cards)).output), {
-            "00000001 " .. NAME.READY .. " outcome names no deciding check: bare",
-            "00000003 " .. NAME.PROGRESS .. " outcome names no deciding check: bare",
-        })
-    end
-)
+    -- Expect only the Ready and In Progress bare outcomes flagged
+    eq(findings(cmd_board.run("lint", {}, backend(cards)).output), {
+        "00000001 " .. NAME.READY .. " outcome names no deciding check: bare",
+        "00000003 " .. NAME.PROGRESS .. " outcome names no deciding check: bare",
+    })
+end)
 
-testing.test("lint flags an outcome that requires the change on main", function()
+test("lint flags an outcome that requires the change on main", function()
     -- Write outcomes that wait for the change to reach main
     local on_main = { { id = "o1", name = "The change is on main", done = false } }
     local after = { { id = "o1", name = "It works after land", done = false } }
@@ -622,7 +602,7 @@ testing.test("lint flags an outcome that requires the change on main", function(
     }
 
     -- Expect both flagged
-    testing.eq(findings(cmd_board.run("lint", {}, backend(cards)).output), {
+    eq(findings(cmd_board.run("lint", {}, backend(cards)).output), {
         "00000001 "
             .. NAME.BACKLOG
             .. " outcome requires the change on main: The change is on main",
@@ -630,7 +610,7 @@ testing.test("lint flags an outcome that requires the change on main", function(
     })
 end)
 
-testing.test("lint passes an outcome that does not wait for land", function()
+test("lint passes an outcome that does not wait for land", function()
     -- Write a plain outcome and a ticked on-main outcome
     local plain = { { id = "o1", name = "The change is reviewed", done = false } }
     local ticked = { { id = "o1", name = "The change is on main", done = true } }
@@ -643,36 +623,30 @@ testing.test("lint passes an outcome that does not wait for land", function()
     }
 
     -- Expect no findings
-    testing.eq(findings(cmd_board.run("lint", {}, backend(cards)).output), { "No findings." })
+    eq(findings(cmd_board.run("lint", {}, backend(cards)).output), { "No findings." })
 end)
 
-testing.test(
-    "lint reports a Done card with an unticked on-main outcome only as unticked",
-    function()
-        -- Build a Done card with an unticked on-main outcome
-        local open = { { id = "o1", name = "The change is on main", done = false } }
-        local cards = { card(1, NAME.DONE, { outcomes = open }) }
+test("lint reports a Done card with an unticked on-main outcome only as unticked", function()
+    -- Build a Done card with an unticked on-main outcome
+    local open = { { id = "o1", name = "The change is on main", done = false } }
+    local cards = { card(1, NAME.DONE, { outcomes = open }) }
 
-        -- Expect the unticked finding alone
-        testing.eq(
-            findings(cmd_board.run("lint", { "--strict" }, backend(cards)).output),
-            { "00000001 Done 1 of 1 outcomes unticked" }
-        )
-    end
-)
+    -- Expect the unticked finding alone
+    eq(
+        findings(cmd_board.run("lint", { "--strict" }, backend(cards)).output),
+        { "00000001 Done 1 of 1 outcomes unticked" }
+    )
+end)
 
-testing.test("lint flags a Done card with outcomes and an open child", function()
+test("lint flags a Done card with outcomes and an open child", function()
     local fake = backend({ card(1, NAME.DONE) })
     function fake:family()
         return { children = { done = 1, total = 2 } }
     end
-    testing.eq(
-        findings(cmd_board.run("lint", {}, fake).output),
-        { "00000001 Done 1 of 2 children open" }
-    )
+    eq(findings(cmd_board.run("lint", {}, fake).output), { "00000001 Done 1 of 2 children open" })
 end)
 
-testing.test("lint fails when the children of a card cannot be read", function()
+test("lint fails when the children of a card cannot be read", function()
     -- Make the family read fail
     local fake = backend({ card(1, NAME.DONE) })
     function fake:family()
@@ -681,17 +655,17 @@ testing.test("lint fails when the children of a card cannot be read", function()
 
     -- Lint and expect a failure
     local result = cmd_board.run("lint", {}, fake)
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 
     -- Name the card and the cause
-    testing.ok(
+    ok(
         result.message:find("Could not read the family of 00000001-", 1, true)
             and result.message:find("aaaaaaaaaaaa. Pomb is down.", 1, true),
         result.message
     )
 end)
 
-testing.test("lint reports a card with a v1 checklist and no outcomes as lacking them", function()
+test("lint reports a card with a v1 checklist and no outcomes as lacking them", function()
     -- Build a card with a v1 checklist and no outcomes
     local cards = { card(1, NAME.BACKLOG, { description = V1, outcomes = {} }) }
 
@@ -699,11 +673,11 @@ testing.test("lint reports a card with a v1 checklist and no outcomes as lacking
     local result = cmd_board.run("lint", {}, backend(cards))
 
     -- Expect the missing outcomes flagged
-    testing.eq(result.code, 1)
-    testing.eq(findings(result.output), { "00000001 Backlog lacks Done when outcomes" })
+    eq(result.code, 1)
+    eq(findings(result.output), { "00000001 Backlog lacks Done when outcomes" })
 end)
 
-testing.test("lint passes a clean board with exit 0 and no code", function()
+test("lint passes a clean board with exit 0 and no code", function()
     -- Build cards that look broken but are exempt
     local cards = {
         card(1, NAME.ICEBOX, { description = false, color = false, outcomes = {} }),
@@ -729,12 +703,12 @@ testing.test("lint passes a clean board with exit 0 and no code", function()
 
     -- Expect a clean exit with no message
     local result = cmd_board.run("lint", {}, backend(cards, held))
-    testing.eq(result.output, "No findings.")
-    testing.eq(result.code, nil)
-    testing.eq(result.message, nil)
+    eq(result.output, "No findings.")
+    eq(result.code, nil)
+    eq(result.message, nil)
 end)
 
-testing.test("lint reads comments only for a Blocked card and writes nothing", function()
+test("lint reads comments only for a Blocked card and writes nothing", function()
     -- Build one card per column that lint reads differently
     local cards = {
         card(1, NAME.READY),
@@ -748,15 +722,15 @@ testing.test("lint reads comments only for a Blocked card and writes nothing", f
     cmd_board.run("lint", {}, fake)
 
     -- Expect comments and links read for the Blocked card alone
-    testing.eq(fake.calls, { "family", "family", "comments", "links", "family", "family" })
+    eq(fake.calls, { "family", "family", "comments", "links", "family", "family" })
 end)
 
-testing.test("lint refuses a second card and an unknown flag", function()
-    testing.eq(cmd_board.run("lint", { "00000001", "00000002" }, backend({})).code, 2)
-    testing.eq(cmd_board.run("lint", { "--loud" }, backend({})).code, 2)
+test("lint refuses a second card and an unknown flag", function()
+    eq(cmd_board.run("lint", { "00000001", "00000002" }, backend({})).code, 2)
+    eq(cmd_board.run("lint", { "--loud" }, backend({})).code, 2)
 end)
 
-testing.test("lint with a card reports only that card", function()
+test("lint with a card reports only that card", function()
     -- Build two cards with no checks row around a clean one
     local cards = {
         card(1, NAME.READY, { checks = {} }),
@@ -766,22 +740,22 @@ testing.test("lint with a card reports only that card", function()
 
     -- Lint the clean card and expect no findings
     local result = cmd_board.run("lint", { "00000002" }, backend(cards))
-    testing.eq(result.output, "No findings.")
-    testing.eq(result.code, nil)
+    eq(result.output, "No findings.")
+    eq(result.code, nil)
 
     -- Lint a broken card and expect its finding alone
     result = cmd_board.run("lint", { "00000003", "--strict" }, backend(cards))
-    testing.eq(result.code, 1)
-    testing.eq(findings(result.output), { "00000003 " .. NAME.READY .. " no checks row" })
+    eq(result.code, 1)
+    eq(findings(result.output), { "00000003 " .. NAME.READY .. " no checks row" })
 end)
 
-testing.test("lint with a card that matches none fails", function()
+test("lint with a card that matches none fails", function()
     local result = cmd_board.run("lint", { "00000009" }, backend({ card(1, NAME.READY) }))
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("No card starts with", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("No card starts with", 1, true), result.message)
 end)
 
-testing.test("lint fails when a card's comments cannot be read", function()
+test("lint fails when a card's comments cannot be read", function()
     -- Make the comments read fail
     local fake = backend({ card(1, NAME.BLOCKED) })
     function fake:comments()
@@ -790,17 +764,17 @@ testing.test("lint fails when a card's comments cannot be read", function()
 
     -- Lint and expect a failure
     local result = cmd_board.run("lint", {}, fake)
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 
     -- Name the card and the cause
-    testing.ok(
+    ok(
         result.message:find("Could not read the comments of 00000001-", 1, true)
             and result.message:find("aaaaaaaaaaaa. Pomb is down.", 1, true),
         result.message
     )
 end)
 
-testing.test("lint fails when the comments of a Done card cannot be read", function()
+test("lint fails when the comments of a Done card cannot be read", function()
     -- Make the comments read fail
     local fake = backend({ card(1, NAME.DONE) })
     function fake:comments()
@@ -809,10 +783,10 @@ testing.test("lint fails when the comments of a Done card cannot be read", funct
 
     -- Lint and expect a failure
     local result = cmd_board.run("lint", {}, fake)
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 
     -- Name the card and the cause
-    testing.ok(
+    ok(
         result.message:find("Could not read the comments of 00000001-", 1, true)
             and result.message:find("aaaaaaaaaaaa. Pomb is down.", 1, true),
         result.message
@@ -831,7 +805,7 @@ local function local_board(config)
 
     -- Create the board without its turn card
     local out, code = dev({ "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     support.drop_turn_card(support.board_file(home, "mine"))
 
     -- Hand back the runner and the board file
@@ -862,12 +836,12 @@ local function bare_done_card(dev, path)
         "--done-when",
         "a",
     })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Discard it into Done
     local id = assert(out:match("added (%x+)"), out)
     out, code = dev({ "board", "discard", id })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Strip its description in the board file
     local doc = assert(json.decode(assert(fs.read(path))))
@@ -875,12 +849,12 @@ local function bare_done_card(dev, path)
     assert(fs.write(path, assert(json.encode(doc))))
 end
 
-testing.test("dev board lint exits 1 on a bad local board and 0 on a clean one", function()
+test("dev board lint exits 1 on a bad local board and 0 on a clean one", function()
     -- Lint a fresh board
     local dev = local_board(LOCAL)
     local out, code = dev({ "board", "lint" })
-    testing.eq(code, 0, out)
-    testing.eq(out, "No findings.\n")
+    eq(code, 0, out)
+    eq(out, "No findings.\n")
 
     -- Add a card with an overlong problem
     out, code = dev({
@@ -900,25 +874,25 @@ testing.test("dev board lint exits 1 on a bad local board and 0 on a clean one",
         "--done-when",
         "ok",
     })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Expect the lint to fail on the long card
     out, code = dev({ "board", "lint" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("Backlog +over 400 words"), out)
+    eq(code, 1, out)
+    ok(out:find("Backlog +over 400 words"), out)
 end)
 
-testing.test("strict holds a Done card to the v3 sections, by flag and by the config", function()
+test("strict holds a Done card to the v3 sections, by flag and by the config", function()
     -- Pass a bare Done card by default
     local dev, path = local_board(LOCAL)
     bare_done_card(dev, path)
     local out, code = dev({ "board", "lint" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Fail it under the --strict flag
     out, code = dev({ "board", "lint", "--strict" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("Done +lacks ## Problem"), out)
+    eq(code, 1, out)
+    ok(out:find("Done +lacks ## Problem"), out)
 
     -- Fail it under the strict config alone
     local strict = table.concat({
@@ -930,11 +904,11 @@ testing.test("strict holds a Done card to the v3 sections, by flag and by the co
     dev, path = local_board(LOCAL .. strict)
     bare_done_card(dev, path)
     out, code = dev({ "board", "lint" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("Done +lacks ## Change"), out)
+    eq(code, 1, out)
+    ok(out:find("Done +lacks ## Change"), out)
 end)
 
-testing.test("lint holds a Done card to its outcomes only under strict", function()
+test("lint holds a Done card to its outcomes only under strict", function()
     -- Build Done cards with unticked, missing and discarded outcomes
     local cards = {
         card(1, NAME.DONE, { outcomes = outcomes(1) }),
@@ -944,19 +918,19 @@ testing.test("lint holds a Done card to its outcomes only under strict", functio
 
     -- Pass them all by default
     local result = cmd_board.run("lint", {}, backend(cards))
-    testing.eq(result.output, "No findings.")
-    testing.eq(result.code, nil)
+    eq(result.output, "No findings.")
+    eq(result.code, nil)
 
     -- Flag the first two under --strict
     result = cmd_board.run("lint", { "--strict" }, backend(cards))
-    testing.eq(result.code, 1)
-    testing.eq(findings(result.output), {
+    eq(result.code, 1)
+    eq(findings(result.output), {
         "00000001 Done 2 of 3 outcomes unticked",
         "00000002 Done lacks Done when outcomes",
     })
 end)
 
-testing.test("a strict setting that is not a boolean is refused", function()
+test("a strict setting that is not a boolean is refused", function()
     -- Configure a strict setting that is a string
     local strict = table.concat({
         "",
@@ -968,129 +942,111 @@ testing.test("a strict setting that is not a boolean is refused", function()
 
     -- Lint and expect a refusal
     local out, code = dev({ "board", "lint" })
-    testing.eq(code, 1, out)
+    eq(code, 1, out)
 
     -- Name the setting in the message
-    testing.ok(
-        out:find("The `strict` setting of `[board.lint]` must be true or false.", 1, true),
-        out
-    )
+    ok(out:find("The `strict` setting of `[board.lint]` must be true or false.", 1, true), out)
 end)
 
-testing.test(
-    "strict adds the sections to a Done card and a discarded one, and nothing else",
-    function()
-        -- Build Done, discarded and Icebox cards with no description
-        local cards = {
-            card(1, NAME.DONE, { description = false }),
-            card(2, NAME.DONE, { description = false, labels = { "discarded" }, outcomes = {} }),
-            card(3, NAME.ICEBOX, { description = false }),
-        }
+test("strict adds the sections to a Done card and a discarded one, and nothing else", function()
+    -- Build Done, discarded and Icebox cards with no description
+    local cards = {
+        card(1, NAME.DONE, { description = false }),
+        card(2, NAME.DONE, { description = false, labels = { "discarded" }, outcomes = {} }),
+        card(3, NAME.ICEBOX, { description = false }),
+    }
 
-        -- Pass them all by default
-        testing.eq(cmd_board.run("lint", {}, backend(cards)).output, "No findings.")
+    -- Pass them all by default
+    eq(cmd_board.run("lint", {}, backend(cards)).output, "No findings.")
 
-        -- Flag the Done and discarded cards under --strict
-        local result = cmd_board.run("lint", { "--strict" }, backend(cards))
-        testing.eq(result.code, 1)
-        testing.eq(findings(result.output), {
-            "00000001 Done lacks ## Problem",
-            "00000001 Done lacks ## Change",
-            "00000001 Done lacks ## Out of scope",
-            "00000002 Done lacks ## Problem",
-            "00000002 Done lacks ## Change",
-            "00000002 Done lacks ## Out of scope",
-        })
-    end
-)
+    -- Flag the Done and discarded cards under --strict
+    local result = cmd_board.run("lint", { "--strict" }, backend(cards))
+    eq(result.code, 1)
+    eq(findings(result.output), {
+        "00000001 Done lacks ## Problem",
+        "00000001 Done lacks ## Change",
+        "00000001 Done lacks ## Out of scope",
+        "00000002 Done lacks ## Problem",
+        "00000002 Done lacks ## Change",
+        "00000002 Done lacks ## Out of scope",
+    })
+end)
 
-testing.test(
-    "lint marks a finding only the owner can fix and exits 0 when only those are left",
-    function()
-        -- Build owner cards, one asked about and one missing sections
-        local problem_only = table.concat({
-            "## Problem",
-            "why",
-        }, "\n")
-        local cards = {
-            card(1, NAME.BLOCKED, { labels = { "needs:human" }, description = problem_only }),
-            card(2, NAME.ICEBOX, { labels = { "needs:human" } }),
-            card(3, NAME.BACKLOG),
-        }
-        local ask = { { kind = "question", body = "which?" } }
-        local held = { comments = { [cards[1].id] = ask, [cards[2].id] = ask } }
+test("lint marks a finding only the owner can fix and exits 0 when only those are left", function()
+    -- Build owner cards, one asked about and one missing sections
+    local problem_only = table.concat({
+        "## Problem",
+        "why",
+    }, "\n")
+    local cards = {
+        card(1, NAME.BLOCKED, { labels = { "needs:human" }, description = problem_only }),
+        card(2, NAME.ICEBOX, { labels = { "needs:human" } }),
+        card(3, NAME.BACKLOG),
+    }
+    local ask = { { kind = "question", body = "which?" } }
+    local held = { comments = { [cards[1].id] = ask, [cards[2].id] = ask } }
 
-        -- Mark the owner findings and keep the exit clean
-        local result = cmd_board.run("lint", {}, backend(cards, held))
-        testing.eq(result.code, nil)
-        testing.eq(findings(result.output), {
-            "00000001 Blocked lacks ## Change (owner)",
-            "00000001 Blocked lacks ## Out of scope (owner)",
-        })
+    -- Mark the owner findings and keep the exit clean
+    local result = cmd_board.run("lint", {}, backend(cards, held))
+    eq(result.code, nil)
+    eq(findings(result.output), {
+        "00000001 Blocked lacks ## Change (owner)",
+        "00000001 Blocked lacks ## Out of scope (owner)",
+    })
 
-        -- Keep the exit clean under --strict
-        result = cmd_board.run("lint", { "--strict" }, backend(cards, held))
-        testing.eq(result.code, nil)
-    end
-)
+    -- Keep the exit clean under --strict
+    result = cmd_board.run("lint", { "--strict" }, backend(cards, held))
+    eq(result.code, nil)
+end)
 
-testing.test(
-    "lint exits 1 for a missing size or a misplaced label on a needs:human card",
-    function()
-        -- Build an unsized Blocked card and a Ready card that carries the label
-        local sizeless = card(1, NAME.BLOCKED, { labels = { "needs:human" }, color = false })
-        local misplaced = card(2, NAME.READY, { labels = { "needs:human" } })
-        local held = { comments = { [sizeless.id] = { { kind = "question", body = "which?" } } } }
+test("lint exits 1 for a missing size or a misplaced label on a needs:human card", function()
+    -- Build an unsized Blocked card and a Ready card that carries the label
+    local sizeless = card(1, NAME.BLOCKED, { labels = { "needs:human" }, color = false })
+    local misplaced = card(2, NAME.READY, { labels = { "needs:human" } })
+    local held = { comments = { [sizeless.id] = { { kind = "question", body = "which?" } } } }
 
-        -- Fail on the missing size
-        local result = cmd_board.run("lint", {}, backend({ sizeless }, held))
-        testing.eq(result.code, 1)
-        testing.eq(findings(result.output), { "00000001 Blocked lacks a size" })
+    -- Fail on the missing size
+    local result = cmd_board.run("lint", {}, backend({ sizeless }, held))
+    eq(result.code, 1)
+    eq(findings(result.output), { "00000001 Blocked lacks a size" })
 
-        -- Fail on the misplaced label
-        local asked = { comments = { [misplaced.id] = { { kind = "question", body = "which?" } } } }
-        result = cmd_board.run("lint", {}, backend({ misplaced }, asked))
-        testing.eq(result.code, 1)
-        testing.eq(
-            findings(result.output),
-            { "00000002 Ready needs:human outside Blocked and Icebox" }
-        )
-    end
-)
+    -- Fail on the misplaced label
+    local asked = { comments = { [misplaced.id] = { { kind = "question", body = "which?" } } } }
+    result = cmd_board.run("lint", {}, backend({ misplaced }, asked))
+    eq(result.code, 1)
+    eq(findings(result.output), { "00000002 Ready needs:human outside Blocked and Icebox" })
+end)
 
-testing.test(
-    "lint lists an agent-asked needs:human card that is unsized or outside Blocked",
-    function()
-        -- Build three needs:human cards that break the size and column rules
-        local asked = { kind = "question", actor = "agent", question = { text = "which?" } }
-        local sizeless = card(1, NAME.BLOCKED, { labels = { "needs:human" }, color = false })
-        local misplaced = card(2, NAME.READY, { labels = { "needs:human" } })
-        local both = card(3, NAME.ICEBOX, { labels = { "needs:human" }, color = false })
+test("lint lists an agent-asked needs:human card that is unsized or outside Blocked", function()
+    -- Build three needs:human cards that break the size and column rules
+    local asked = { kind = "question", actor = "agent", question = { text = "which?" } }
+    local sizeless = card(1, NAME.BLOCKED, { labels = { "needs:human" }, color = false })
+    local misplaced = card(2, NAME.READY, { labels = { "needs:human" } })
+    local both = card(3, NAME.ICEBOX, { labels = { "needs:human" }, color = false })
 
-        -- Let the agent ask on each of them
-        local held = {
-            comments = {
-                [sizeless.id] = { asked },
-                [misplaced.id] = { asked },
-                [both.id] = { asked },
-            },
-        }
+    -- Let the agent ask on each of them
+    local held = {
+        comments = {
+            [sizeless.id] = { asked },
+            [misplaced.id] = { asked },
+            [both.id] = { asked },
+        },
+    }
 
-        -- Expect each broken rule listed
-        local result = cmd_board.run("lint", {}, backend({ sizeless, misplaced, both }, held))
-        testing.eq(result.code, 1)
-        testing.eq(findings(result.output), {
-            "00000001 Blocked lacks a size",
-            "00000001 Blocked agent question on an unsized card",
-            "00000002 Ready needs:human outside Blocked and Icebox",
-            "00000002 Ready agent question outside Blocked",
-            "00000003 Icebox agent question on an unsized card",
-            "00000003 Icebox agent question outside Blocked",
-        })
-    end
-)
+    -- Expect each broken rule listed
+    local result = cmd_board.run("lint", {}, backend({ sizeless, misplaced, both }, held))
+    eq(result.code, 1)
+    eq(findings(result.output), {
+        "00000001 Blocked lacks a size",
+        "00000001 Blocked agent question on an unsized card",
+        "00000002 Ready needs:human outside Blocked and Icebox",
+        "00000002 Ready agent question outside Blocked",
+        "00000003 Icebox agent question on an unsized card",
+        "00000003 Icebox agent question outside Blocked",
+    })
+end)
 
-testing.test("lint names a needs:human card that has no open question", function()
+test("lint names a needs:human card that has no open question", function()
     -- Build a card with no comment, one with an answered question and one with an open question
     local answered = { actor = "agent", question = { text = "which?", answer = { choice = 1 } } }
     local cards = {
@@ -1107,14 +1063,14 @@ testing.test("lint names a needs:human card that has no open question", function
 
     -- Expect a finding for the first two cards only
     local result = cmd_board.run("lint", {}, backend(cards, held))
-    testing.eq(result.code, 1)
-    testing.eq(findings(result.output), {
+    eq(result.code, 1)
+    eq(findings(result.output), {
         "00000001 Icebox needs:human with no open question, ask with dev board ask",
         "00000002 Icebox needs:human with no open question, ask with dev board ask",
     })
 end)
 
-testing.test("lint leaves an owner idea, an answered question and a planned ask alone", function()
+test("lint leaves an owner idea, an answered question and a planned ask alone", function()
     -- Write an owner idea, an answered question and a planned ask
     local owner = { actor = "human", question = { text = "which?" } }
     local answered = { actor = "agent", question = { text = "which?", answer = { choice = 1 } } }
@@ -1136,10 +1092,10 @@ testing.test("lint leaves an owner idea, an answered question and a planned ask 
 
     -- Expect no findings
     local result = cmd_board.run("lint", {}, backend(cards, held))
-    testing.eq(result.output, "No findings.")
+    eq(result.output, "No findings.")
 end)
 
-testing.test("lint exits 1 when an owner finding sits beside an agent finding", function()
+test("lint exits 1 when an owner finding sits beside an agent finding", function()
     -- Build an owner card missing sections beside an agent card missing checks
     local problem_only = table.concat({
         "## Problem",
@@ -1153,10 +1109,10 @@ testing.test("lint exits 1 when an owner finding sits beside an agent finding", 
 
     -- Lint and expect a failing exit
     local result = cmd_board.run("lint", {}, backend(cards, held))
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 
     -- List both kinds of finding
-    testing.eq(findings(result.output), {
+    eq(findings(result.output), {
         "00000001 Blocked lacks ## Change (owner)",
         "00000001 Blocked lacks ## Out of scope (owner)",
         "00000002 Ready no checks row",
@@ -1188,7 +1144,7 @@ local function done_card_with(builder, reviewer, opts)
         "--done-when",
         "a " .. board.JUDGEMENT,
     })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Move the card to its column and tick its outcome when that column is Done
     local doc = assert(json.decode(assert(fs.read(path))))
@@ -1221,7 +1177,7 @@ local function done_card_with(builder, reviewer, opts)
     return dev({ "board", "lint" })
 end
 
-testing.test("lint lists each name that built and reviewed a Done card once, sorted", function()
+test("lint lists each name that built and reviewed a Done card once, sorted", function()
     local out, code = done_card_with("project-run/zzzz", "project-run/zzzz", {
         records = {
             board.claim_record("project-run/aaaa"),
@@ -1229,53 +1185,53 @@ testing.test("lint lists each name that built and reviewed a Done card once, sor
             review.record(review.Kind.CODE, "project-run/zzzz", REV, review.Verdict.MINOR),
         },
     })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("same name: project%-run/aaaa, project%-run/zzzz\n"), out)
+    eq(code, 1, out)
+    ok(out:find("same name: project%-run/aaaa, project%-run/zzzz\n"), out)
 end)
 
-testing.test("lint flags a Done card whose builder also reviewed it", function()
+test("lint flags a Done card whose builder also reviewed it", function()
     local out, code = done_card_with("project-run/aaaa", "project-run/aaaa")
-    testing.eq(code, 1, out)
-    testing.ok(out:find("Done +built and reviewed by the same name: project%-run/aaaa"), out)
+    eq(code, 1, out)
+    ok(out:find("Done +built and reviewed by the same name: project%-run/aaaa"), out)
 end)
 
-testing.test("lint flags a Done card whose builder also ticked an outcome", function()
+test("lint flags a Done card whose builder also ticked an outcome", function()
     local out, code = done_card_with("project-run/aaaa", "project-run/rrrr", {
         records = { board.tick_record("project-run/aaaa", 1) },
     })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("built and verified by the same name: project%-run/aaaa"), out)
+    eq(code, 1, out)
+    ok(out:find("built and verified by the same name: project%-run/aaaa"), out)
 end)
 
-testing.test("lint stays clean for a verifier who never built the Done card", function()
+test("lint stays clean for a verifier who never built the Done card", function()
     local out, code = done_card_with("project-run/aaaa", "project-run/rrrr", {
         records = { board.tick_record("project-run/vvvv", 1) },
     })
-    testing.eq(code, 0, out)
-    testing.eq(out, "No findings.\n")
+    eq(code, 0, out)
+    eq(out, "No findings.\n")
 end)
 
-testing.test("lint leaves a card still in Review with the same builder and reviewer", function()
+test("lint leaves a card still in Review with the same builder and reviewer", function()
     local out, code =
         done_card_with("project-run/aaaa", "project-run/aaaa", { column = NAME.REVIEW })
-    testing.eq(code, 0, out)
-    testing.eq(out, "No findings.\n")
+    eq(code, 0, out)
+    eq(out, "No findings.\n")
 end)
 
-testing.test("lint leaves a discarded Done card with the same builder and reviewer", function()
+test("lint leaves a discarded Done card with the same builder and reviewer", function()
     local out, code =
         done_card_with("project-run/aaaa", "project-run/aaaa", { labels = { board.DISCARDED } })
-    testing.eq(code, 0, out)
-    testing.eq(out, "No findings.\n")
+    eq(code, 0, out)
+    eq(out, "No findings.\n")
 end)
 
-testing.test("lint passes a Done card whose builder and reviewers differ", function()
+test("lint passes a Done card whose builder and reviewers differ", function()
     local out, code = done_card_with("project-run/aaaa", "dotfiles/code-examiner/aaaa")
-    testing.eq(code, 0, out)
-    testing.eq(out, "No findings.\n")
+    eq(code, 0, out)
+    eq(out, "No findings.\n")
 end)
 
-testing.test("lint leaves the landing turn card with no findings", function()
+test("lint leaves the landing turn card with no findings", function()
     -- Build the turn card with every field bare
     local cards = {
         card(1, NAME.DONE, {
@@ -1289,22 +1245,22 @@ testing.test("lint leaves the landing turn card with no findings", function()
 
     -- Expect no findings
     local result = cmd_board.run("lint", {}, backend(cards))
-    testing.eq(result.output, "No findings.")
-    testing.eq(result.code, nil)
+    eq(result.output, "No findings.")
+    eq(result.code, nil)
 end)
 
-testing.test("lint skips the size of a discarded Done card and keeps it for another", function()
+test("lint skips the size of a discarded Done card and keeps it for another", function()
     -- Pass a discarded Done card with no size
     local discarded = {
         card(1, NAME.DONE, { labels = { board.DISCARDED }, color = false, outcomes = {} }),
     }
     local result = cmd_board.run("lint", {}, backend(discarded))
-    testing.eq(result.output, "No findings.")
-    testing.eq(result.code, nil)
+    eq(result.output, "No findings.")
+    eq(result.code, nil)
 
     -- Flag a kept Done card with no size
     local kept = { card(2, NAME.DONE, { color = false }) }
     result = cmd_board.run("lint", {}, backend(kept))
-    testing.eq(result.code, 1)
-    testing.eq(findings(result.output), { "00000002 Done lacks a size" })
+    eq(result.code, 1)
+    eq(findings(result.output), { "00000002 Done lacks a size" })
 end)

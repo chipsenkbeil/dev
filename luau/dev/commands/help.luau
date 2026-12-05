@@ -1,5 +1,5 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local complete = require("@dev/complete")
 local help = require("@dev/help")
 local registry = require("@dev/registry")
@@ -15,7 +15,7 @@ local function targets(ctx)
     return items
 end
 
-return dev_command({
+return command({
     summary = "Show the commands, the details of one command or a help page",
     hidden = true,
     remote = false,

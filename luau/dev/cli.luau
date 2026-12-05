@@ -2,7 +2,7 @@
 -- Strict typing is adopted folder by folder.
 local command = require("@dev/command")
 local config = require("@dev/config")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fetch = require("@dev/fetch")
 local fs = require("@dev/fs")
 local help = require("@dev/help")
@@ -12,12 +12,12 @@ local project = require("@dev/project")
 local registry = require("@dev/registry")
 local remote = require("@dev/remote")
 local root = require("@dev/root")
-local spec_check = require("@dev/spec")
+local spec = require("@dev/spec")
 local stack = require("@dev/stack")
 local vcs = require("@dev/vcs")
 local version = require("@dev/version")
 
-local stderr = dev_os.stderr
+local stderr = os.stderr
 local ROOT_REFUSAL = "As root, dev runs only `dev tools install` and `dev tools check`.\n"
 
 local M = {}
@@ -52,7 +52,7 @@ local function require_min_version(project_root)
 end
 
 local function remote_default(project_root, words, never_remote)
-    if dev_os.getuid() == 0 or never_remote then
+    if os.getuid() == 0 or never_remote then
         return false
     end
     return default_is_remote(project_root) and remote.has_default_job(project_root, words)
@@ -62,12 +62,12 @@ local function fetches(parsed, project_root)
     if parsed.remote then
         return true
     end
-    return not (parsed.local_flag or parsed.env_local or dev_os.getuid() == 0)
+    return not (parsed.local_flag or parsed.env_local or os.getuid() == 0)
         and default_is_remote(project_root)
 end
 
 local function refuse_agent_local(opts)
-    if (dev_os.getenv("DEV_AGENT") or "") == "" then
+    if (os.getenv("DEV_AGENT") or "") == "" then
         return
     end
     if remote.refuses_agent_local(opts.project_root, opts.words, opts.never_remote) then
@@ -80,7 +80,7 @@ local function refuse_agent_local(opts)
             advice = "`" .. name .. "` runs only here."
         end
         stderr:write("dev ", name, ": DEV_AGENT is set. ", advice, "\n")
-        dev_os.exit(2)
+        os.exit(2)
     end
 end
 
@@ -115,7 +115,7 @@ local function requires_word(requires, wanted)
 end
 
 local function refuse_agent_primary(project_root, words, requires)
-    local agent = dev_os.getenv("DEV_AGENT") or ""
+    local agent = os.getenv("DEV_AGENT") or ""
     if agent == "" then
         return
     end
@@ -158,28 +158,28 @@ local function refuse_agent_primary(project_root, words, requires)
         name,
         "` from your own workspace.\n"
     )
-    dev_os.exit(2)
+    os.exit(2)
 end
 
 local function root_gate(args)
-    if dev_os.getuid() ~= 0 then
+    if os.getuid() ~= 0 then
         return
     end
     if not root.allowed(args) then
         stderr:write(ROOT_REFUSAL)
-        dev_os.exit(2)
+        os.exit(2)
     end
-    if dev_os.name() ~= "Linux" then
+    if os.name() ~= "Linux" then
         stderr:write("As root, dev runs only on Linux.\n")
-        dev_os.exit(2)
+        os.exit(2)
     end
 end
 
 local function exec_or_exit(argv, opts)
-    dev_os.defaults.show = false
-    local _, message = dev_os.exec(argv, opts)
+    os.defaults.show = false
+    local _, message = os.exec(argv, opts)
     stderr:write("The command `", argv[1], "` could not run: ", message, ".\n")
-    dev_os.exit(dev_os.EXEC_FAILED)
+    os.exit(os.EXEC_FAILED)
 end
 
 local function tail(list, from)
@@ -205,7 +205,7 @@ end
 local function parent_usage_error(reg, words, message)
     stderr:write("dev ", table.concat(words, " "), ": ", message, "\n\n")
     help.parent(reg, words, { stderr = true })
-    dev_os.exit(2)
+    os.exit(2)
 end
 
 ---The words after the command words as the command's parser reads them, with `--` back in place
@@ -228,16 +228,16 @@ end
 
 ---Give the stripped verbosity words back to a command that opted out of the globals or declares
 ---its own `-v`, `-q` or `--quiet`, and return the level that is left.
----@param spec command.Spec? the spec of the resolved command
+---@param resolved_spec command.Spec? the spec of the resolved command
 ---@param parsed dev.globals the global flags, whose `args` get the words back
 ---@return integer level the verbosity after the retake
-local function retake_verbosity(spec, parsed)
+local function retake_verbosity(resolved_spec, parsed)
     local level = log.verbosity()
-    if not spec or #parsed.stripped == 0 then
+    if not resolved_spec or #parsed.stripped == 0 then
         return level
     end
     local owned = {}
-    for _, flag in ipairs(spec.flags or {}) do
+    for _, flag in ipairs(resolved_spec.flags or {}) do
         owned["--" .. flag.name] = true
         if flag.short then
             owned["-" .. flag.short] = true
@@ -246,7 +246,7 @@ local function retake_verbosity(spec, parsed)
     local entries, indexes = {}, {}
     for index, entry in ipairs(parsed.stripped) do
         local own = owned[entry.word] or (entry.word:find("^%-v+$") ~= nil and owned["-v"])
-        if spec.globals == false or own then
+        if resolved_spec.globals == false or own then
             entries[#entries + 1] = entry
             indexes[#indexes + 1] = index
         end
@@ -284,17 +284,17 @@ local function words_after_path(args, back, path_length)
 end
 
 local function prepare(ctx)
-    dev_os.defaults.env.DEV_ROOT = ctx.root
+    os.defaults.env.DEV_ROOT = ctx.root
     if ctx.verbose >= 1 then
-        dev_os.defaults.env.VERBOSE = tostring(ctx.verbose)
+        os.defaults.env.VERBOSE = tostring(ctx.verbose)
     else
-        dev_os.defaults.unset = { "VERBOSE" }
+        os.defaults.unset = { "VERBOSE" }
     end
 end
 
-local function flag_environment(spec, opts)
-    local unset = dev_os.defaults.unset or {}
-    for _, flag in ipairs(spec.flags or {}) do
+local function flag_environment(flag_spec, opts)
+    local unset = os.defaults.unset or {}
+    for _, flag in ipairs(flag_spec.flags or {}) do
         local value = opts[(flag.name:gsub("-", "_"))]
         local text
         if type(value) == "table" then
@@ -305,31 +305,31 @@ local function flag_environment(spec, opts)
             text = tostring(value)
         end
         local key = "DEV_FLAG_" .. flag.name:upper():gsub("-", "_")
-        dev_os.defaults.env[key] = text
+        os.defaults.env[key] = text
         if text == nil then
             unset[#unset + 1] = key
         end
     end
-    dev_os.defaults.unset = unset
+    os.defaults.unset = unset
 end
 
 ---Return the spec a `.sh` command's words are checked against, open to any words when the
 ---script declares no `# arg:` line.
-local function open_words_spec(spec)
-    if #spec.args > 0 then
-        return spec
+local function open_words_spec(base_spec)
+    if #base_spec.args > 0 then
+        return base_spec
     end
     local open = {}
-    for key, value in pairs(spec) do
+    for key, value in pairs(base_spec) do
         open[key] = value
     end
     open.args = { { name = "words", list = true } }
     return open
 end
 
-local function positional_words(spec, args, passthrough)
+local function positional_words(words_spec, args, passthrough)
     local words = {}
-    for _, arg in ipairs(spec.args) do
+    for _, arg in ipairs(words_spec.args) do
         local value = args[arg.name]
         if type(value) == "table" then
             for _, word in ipairs(value) do
@@ -345,15 +345,15 @@ local function positional_words(spec, args, passthrough)
     return words
 end
 
-local function run_shell(row, spec, ctx)
-    local checked = open_words_spec(spec)
-    local opts, args, passthrough = spec_check.parse(checked, ctx.argv)
-    ctx.usage = ctx.usage or command.usage_line(ctx.name, spec)
+local function run_shell(row, shell_spec, ctx)
+    local checked = open_words_spec(shell_spec)
+    local opts, args, passthrough = spec.parse(checked, ctx.argv)
+    ctx.usage = ctx.usage or command.usage_line(ctx.name, shell_spec)
     if not opts then
         command.usage_error(ctx, tostring(args))
     end
     prepare(ctx)
-    flag_environment(spec, opts)
+    flag_environment(shell_spec, opts)
     local words = positional_words(checked, args, passthrough)
     local relative = registry.relative(row, ctx.root)
     if ctx.verbose >= 1 then
@@ -361,7 +361,7 @@ local function run_shell(row, spec, ctx)
     end
     local argv
     if row.lang == "ps1" then
-        if dev_os.name() ~= "Windows" then
+        if os.name() ~= "Windows" then
             command.die("A .ps1 command runs only on Windows.")
         end
         argv = { "pwsh", "-File", row.script }
@@ -402,7 +402,7 @@ local function run_as_root(parsed)
     end
     if parsed.remote and not help_flag(rest, parsed.after) then
         local never_remote = reg:declared(words)
-        dev_os.exit(remote.run(ctx, words, tail(rest, math.max(1, #rest - parsed.after + 1)), {
+        os.exit(remote.run(ctx, words, tail(rest, math.max(1, #rest - parsed.after + 1)), {
             detach = parsed.detach,
             priority = parsed.priority,
             job_timeout = parsed.job_timeout,
@@ -416,23 +416,23 @@ end
 local function check_flags(parsed)
     if parsed.conflict then
         stderr:write("The flags `--local` and `--remote` cannot be used together.\n")
-        dev_os.exit(2)
+        os.exit(2)
     end
     if parsed.detach and not parsed.remote then
         stderr:write("The flag `--detach` needs `--remote`.\n")
-        dev_os.exit(2)
+        os.exit(2)
     end
     if parsed.priority and not parsed.remote then
         stderr:write("The flag `--priority` needs `--remote`.\n")
-        dev_os.exit(2)
+        os.exit(2)
     end
     if parsed.job_timeout and not parsed.remote then
         stderr:write("The flag `--job-timeout` needs `--remote`.\n")
-        dev_os.exit(2)
+        os.exit(2)
     end
     if parsed.job_timeout == "" then
         stderr:write("The flag `--job-timeout` needs a duration.\n")
-        dev_os.exit(2)
+        os.exit(2)
     end
 end
 
@@ -452,7 +452,7 @@ local function descend(reg, words, rest, parsed)
                 parent_usage_error(reg, words, "needs a subcommand")
             end
             if first == "help" or help_flag(rest, parsed.after) then
-                dev_os.exit(help.parent(reg, words))
+                os.exit(help.parent(reg, words))
             end
             parent_usage_error(reg, words, "unknown subcommand " .. first)
         end
@@ -472,10 +472,10 @@ end
 function M.main(parsed)
     check_flags(parsed)
     if parsed.local_flag then
-        dev_os.setenv("DEV_LOCAL", "1")
+        os.setenv("DEV_LOCAL", "1")
     end
     root_gate(parsed.args)
-    if dev_os.getuid() == 0 then
+    if os.getuid() == 0 then
         return run_as_root(parsed)
     end
     local on_remote_host = remote.is_remote_host()
@@ -495,11 +495,11 @@ function M.main(parsed)
         local found, reason = reg:find({ name })
         if not found then
             stderr:write(registry.sentence(reason), "\n")
-            dev_os.exit(2)
+            os.exit(2)
         end
         if parsed.remote then
             stderr:write("The flag `--remote` does not take a command with a source prefix.\n")
-            dev_os.exit(2)
+            os.exit(2)
         end
         reg, name = reg:view(source), bare
     end
@@ -531,14 +531,14 @@ function M.main(parsed)
         flag = rest[1]
     end
     local never_remote, requires = reg:declared(words)
-    local spec, broken
+    local row_spec, broken
     if row and row.script then
-        spec, broken = reg:spec(row)
+        row_spec, broken = reg:spec(row)
     end
-    local fetch_job = spec and spec.fetch
-    local patch_job = spec and spec.patch
-    local runs_local = spec ~= nil
-        and (spec.runs_local == true or fetch_job ~= nil or patch_job ~= nil)
+    local fetch_job = row_spec and row_spec.fetch
+    local patch_job = row_spec and row_spec.patch
+    local runs_local = row_spec ~= nil
+        and (row_spec.runs_local == true or fetch_job ~= nil or patch_job ~= nil)
     if flag then
         return help.command(ctx, reg, { words = words, short = flag == "-h" })
     end
@@ -551,7 +551,7 @@ function M.main(parsed)
     end
     if refusal then
         stderr:write(refusal, "\n")
-        dev_os.exit(1)
+        os.exit(1)
     end
     local failed = luautypes.refresh(project_root)
     if failed then
@@ -593,21 +593,21 @@ function M.main(parsed)
     if not (row and row.script) then
         help.usage_error(ctx, reg, "unknown command " .. name)
     end
-    if not spec then
+    if not row_spec then
         command.die(command.load_failure(ctx.name, broken))
     end
     if patch_job and not on_remote_host and fetches(parsed, project_root) then
         return fetch.apply(project_root, patch_job)
     end
     if fetch_job and not on_remote_host and fetches(parsed, project_root) then
-        dev_os.setenv(fetch.ENV, fetch.pull(project_root, fetch_job))
+        os.setenv(fetch.ENV, fetch.pull(project_root, fetch_job))
     end
     if row.lang == "luau" then
         prepare(ctx)
-        dev_os.defaults.show = ctx.verbose >= 1
-        return command.run(row.script, ctx, spec)
+        os.defaults.show = ctx.verbose >= 1
+        return command.run(row.script, ctx, row_spec)
     end
-    run_shell(row, spec, ctx)
+    run_shell(row, row_spec, ctx)
 end
 
 return M

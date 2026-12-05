@@ -1,10 +1,10 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local SHORT_CHARS = 12
 local MAIN_WORKSPACE = "default"
@@ -23,9 +23,9 @@ local function chomp(out)
     return (out:gsub("\n$", ""))
 end
 
-local function failed(main, command, out)
+local function failed(main, tool_name, out)
     local why = out and out ~= "" and ": " .. out or ""
-    return text.sentence("the " .. command .. " command failed in " .. main .. why), 1
+    return text.sentence("the " .. tool_name .. " command failed in " .. main .. why), 1
 end
 
 local function main_of_jj(root)
@@ -36,7 +36,7 @@ local function main_of_jj(root)
         "--name",
         MAIN_WORKSPACE
     )
-    local out, code = dev_os.capture(argv, { stderr = "null" })
+    local out, code = os.capture(argv, { stderr = "null" })
     if code ~= 0 or out == "" then
         return nil, Reason.NO_WORKSPACE
     end
@@ -46,7 +46,7 @@ end
 local function main_of_git(root)
     local argv =
         vcs.with(vcs.base(root, vcs.GIT), "rev-parse", "--path-format=absolute", "--git-common-dir")
-    local out, code = dev_os.capture(argv, { stderr = "null" })
+    local out, code = os.capture(argv, { stderr = "null" })
     local main = code == 0 and chomp(out):match("^(.*)/%.git$")
     if not main then
         return nil, Reason.NO_MAIN
@@ -82,7 +82,7 @@ local function main_refusal(root, err)
     elseif err == Reason.NO_MAIN then
         return "The git repository at " .. root .. " has no main checkout."
     end
-    return dev_command.vcs_sentence(err, root)
+    return command.vcs_sentence(err, root)
 end
 
 local function short(commit)
@@ -91,7 +91,7 @@ end
 
 local function runner(base)
     local function run(stderr, ...)
-        local out, code = dev_os.capture(vcs.with(base, ...), { stderr = stderr })
+        local out, code = os.capture(vcs.with(base, ...), { stderr = stderr })
         return chomp(out), code
     end
     return function(...)
@@ -119,7 +119,7 @@ local function jj_follow(main, rev)
     if #vcs.remotes(main, vcs.JJ) > 0 then
         out, code = jj("git", "fetch", "--all-remotes")
         if code ~= 0 and out:find(REF_RACE, 1, true) then
-            dev_os.nap(RETRY_PAUSE_SECS)
+            os.nap(RETRY_PAUSE_SECS)
             out, code = jj("git", "fetch", "--all-remotes")
         end
         if code ~= 0 then
@@ -246,7 +246,7 @@ end
 function M.follow(main, rev)
     local backend, err = vcs.require(main)
     if not backend then
-        return "Cannot follow " .. main .. ". " .. dev_command.vcs_sentence(err, main), 1
+        return "Cannot follow " .. main .. ". " .. command.vcs_sentence(err, main), 1
     end
     if backend == vcs.JJ then
         return jj_follow(main, rev)
@@ -274,24 +274,24 @@ end
 ---Move the repository's main checkout onto trunk.
 ---
 ---The folder the command runs in may be the main checkout, a jj workspace or a git worktree.
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.run(ctx)
     local main, err = M.main(ctx.root)
     if not main then
-        dev_command.note(main_refusal(ctx.root, err))
+        command.note(main_refusal(ctx.root, err))
         return 1
     end
-    local rev = dev_os.getenv(REV_ENV)
+    local rev = os.getenv(REV_ENV)
     if rev == "" then
         rev = nil
     end
     if rev and not rev:match("^%x+$") then
-        dev_command.note(text.sentence(REV_ENV .. " must be a commit id"))
+        command.note(text.sentence(REV_ENV .. " must be a commit id"))
         return 2
     end
     local line, code = M.follow(main, rev)
-    dev_command.say(line)
+    command.say(line)
     return code
 end
 
@@ -313,15 +313,15 @@ end
 ---@param landed commit the line names when the role leaves the checkout alone
 ---@return line what it printed, or why it did not run
 function M.launch(main: string, rev: string?, landed: string?): string
-    local role = dev_command.agent_role()
-    if role and dev_command.WORKSPACE_ROLES[role] then
+    local role = command.agent_role()
+    if role and command.WORKSPACE_ROLES[role] then
         return M.left_line(main, rev or landed)
     end
-    local launcher = dev_os.getenv("DEV_SELF") or ""
+    local launcher = os.getenv("DEV_SELF") or ""
     if launcher:sub(1, 1) ~= "/" or not fs.is_exec(launcher) then
         return "DEV_SELF is not the dev launcher. " .. main .. " was not moved."
     end
-    local out = dev_os.capture(
+    local out = os.capture(
         { launcher, "follow" },
         { cwd = main, stderr = "stdout", env = { [REV_ENV] = rev or "" } }
     )

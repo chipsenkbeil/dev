@@ -1,8 +1,8 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local follow = require("@dev/cmd/follow")
 
-return dev_command({
+return command({
     summary = "Move the main checkout onto trunk",
     group = "Share it",
     remote = false,

@@ -1,13 +1,13 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local http = require("@dev/http")
 local lib = require("@dev/pkg/lib")
 local note = require("@dev/command").note
 local runtime = require("@dev/runtime")
 
-local stdout = dev_os.stdout
+local stdout = os.stdout
 
 local LUA_SUFFIX = "%.luau?$"
 local URL = "^https?://"
@@ -79,7 +79,7 @@ function M.probe(package, opts)
     local cell = split(package)
     local argv = command(runner(cell), cell.source, cell)
     argv[#argv + 1] = "--check"
-    return dev_os.run(argv, {
+    return os.run(argv, {
         env = script_env(opts, { force = false }),
         stdin = "null",
         stdout = "null",

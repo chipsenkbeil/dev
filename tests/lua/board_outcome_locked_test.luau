@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local support = require("./support")
@@ -17,7 +18,7 @@ local outcomes = board_support.outcomes
 local as_agent = board_support.as_agent
 local PLANNER = board_support.PLANNER
 
-testing.test(
+test(
     "outcome --rename posts one decision note with the old text, the new text and the reason",
     function()
         -- Give a green card two outcomes
@@ -34,9 +35,9 @@ testing.test(
         )
 
         -- Expect one decision note that carries the old text, the new text and the reason
-        testing.eq(result.output, "outcome cccccccc 2 reworded")
-        testing.eq(#backend.calls, 2)
-        testing.eq(backend.calls[2], {
+        eq(result.output, "outcome cccccccc 2 reworded")
+        eq(#backend.calls, 2)
+        eq(backend.calls[2], {
             "note",
             ID_C,
             "Renamed outcome 2 from: " .. old .. " to: New words Reason: it was vague",
@@ -45,20 +46,20 @@ testing.test(
     end
 )
 
-testing.test("outcome refuses missing arguments, blank text and a missing card", function()
+test("outcome refuses missing arguments, blank text and a missing card", function()
     local card = colored("green")
     card.outcomes = outcomes(2)
     local backend = fake({ card })
-    testing.eq(cmd_board.run("outcome", { "cccccccc" }, backend).code, 2)
-    testing.eq(cmd_board.run("outcome", { "cccccccc", "--tick" }, backend).code, 2)
-    testing.eq(cmd_board.run("outcome", { "cccccccc", "--tick", "1", "2" }, backend).code, 2)
-    testing.eq(cmd_board.run("outcome", { "cccccccc", "--rename", "1" }, backend).code, 2)
-    testing.eq(cmd_board.run("outcome", { "cccccccc", "   " }, backend).code, 2)
-    testing.eq(cmd_board.run("outcome", { "deadbeef", "x" }, backend).code, 1)
-    testing.eq(#backend.calls, 0)
+    eq(cmd_board.run("outcome", { "cccccccc" }, backend).code, 2)
+    eq(cmd_board.run("outcome", { "cccccccc", "--tick" }, backend).code, 2)
+    eq(cmd_board.run("outcome", { "cccccccc", "--tick", "1", "2" }, backend).code, 2)
+    eq(cmd_board.run("outcome", { "cccccccc", "--rename", "1" }, backend).code, 2)
+    eq(cmd_board.run("outcome", { "cccccccc", "   " }, backend).code, 2)
+    eq(cmd_board.run("outcome", { "deadbeef", "x" }, backend).code, 1)
+    eq(#backend.calls, 0)
 end)
 
-testing.test(
+test(
     "a claimant cannot tick its card's outcome, another name can, and untick stays open",
     function()
         -- Give a green card two outcomes and a claimant
@@ -73,9 +74,9 @@ testing.test(
             { "cccccccc", "--tick", "1", "--as", "project-run/a" },
             backend
         )
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("claimed by project-run/a", 1, true), result.message)
-        testing.eq(#backend.calls, 0)
+        eq(result.code, 1)
+        ok(result.message:find("claimed by project-run/a", 1, true), result.message)
+        eq(#backend.calls, 0)
 
         -- Accept a tick by another name
         result = cmd_board.run(
@@ -83,12 +84,12 @@ testing.test(
             { "cccccccc", "--tick", "1", "--as", "project-run/b" },
             backend
         )
-        testing.eq(result.output, "outcome cccccccc 1 ticked by project-run/b")
-        testing.eq(backend.calls[1], { "set_outcome", ID_C, "s1", { done = true }, nil })
+        eq(result.output, "outcome cccccccc 1 ticked by project-run/b")
+        eq(backend.calls[1], { "set_outcome", ID_C, "s1", { done = true }, nil })
 
         -- Leave untick open to anyone
         result = cmd_board.run("outcome", { "cccccccc", "--untick", "1" }, backend)
-        testing.eq(result.output, "outcome cccccccc 1 unticked")
+        eq(result.output, "outcome cccccccc 1 unticked")
     end
 )
 
@@ -102,20 +103,20 @@ local function writes(backend)
     return calls
 end
 
-testing.test("size unsized is refused on a needs:human card for an agent", function()
+test("size unsized is refused on a needs:human card for an agent", function()
     local cards = sample()
     cards[3].column = support.COLUMN_NAME.ICEBOX
     cards[3].labels = { board.NEEDS_HUMAN }
     local backend = fake(cards)
     as_agent("dotfiles/implementer/95f0e009", function()
         local result = cmd_board.run("size", { "cccccccc", "unsized" }, backend)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find(board.NEEDS_HUMAN, 1, true), result.message)
-        testing.eq(#backend.calls, 0)
+        eq(result.code, 1)
+        ok(result.message:find(board.NEEDS_HUMAN, 1, true), result.message)
+        eq(#backend.calls, 0)
     end)
 end)
 
-testing.test("size 2 succeeds on a needs:human card in Blocked and Icebox", function()
+test("size 2 succeeds on a needs:human card in Blocked and Icebox", function()
     for _, column in ipairs({ support.COLUMN_NAME.BLOCKED, support.COLUMN_NAME.ICEBOX }) do
         local cards = sample()
         cards[3].column = column
@@ -123,13 +124,13 @@ testing.test("size 2 succeeds on a needs:human card in Blocked and Icebox", func
         local backend = fake(cards)
         as_agent("dotfiles/implementer/95f0e009", function()
             local result = cmd_board.run("size", { "cccccccc", "2" }, backend)
-            testing.eq(result.output, "sized cccccccc 2")
-            testing.eq(backend.calls[#backend.calls], { "set_size", ID_C, "green", nil })
+            eq(result.output, "sized cccccccc 2")
+            eq(backend.calls[#backend.calls], { "set_size", ID_C, "green", nil })
         end)
     end
 end)
 
-testing.test("outcome delete refuses a name that is not a lead", function()
+test("outcome delete refuses a name that is not a lead", function()
     -- Give a green card two outcomes
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -140,20 +141,17 @@ testing.test("outcome delete refuses a name that is not a lead", function()
         as_agent(name, function()
             local result =
                 cmd_board.run("outcome", { "cccccccc", "--delete", "1", "--reason", "x" }, backend)
-            testing.eq(result.code, 1)
-            testing.ok(
-                result.message:find("Only the lead deletes an outcome", 1, true),
-                result.message
-            )
-            testing.ok(result.message:find(name, 1, true), result.message)
+            eq(result.code, 1)
+            ok(result.message:find("Only the lead deletes an outcome", 1, true), result.message)
+            ok(result.message:find(name, 1, true), result.message)
         end)
     end
 
     -- Expect no write to reach the board
-    testing.eq(#backend.calls, 0)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("outcome delete by a lead notes the reason and the text", function()
+test("outcome delete by a lead notes the reason and the text", function()
     for _, column in ipairs({
         support.COLUMN_NAME.BACKLOG,
         support.COLUMN_NAME.BLOCKED,
@@ -172,48 +170,42 @@ testing.test("outcome delete by a lead notes the reason and the text", function(
                 { "cccccccc", "--delete", "2", "--reason", "never", "achievable" },
                 backend
             )
-            testing.eq(result.output, "outcome cccccccc 2 deleted")
+            eq(result.output, "outcome cccccccc 2 deleted")
         end)
 
         -- Expect the delete and a decision note with the reason and the old text
         local calls = writes(backend)
-        testing.eq(calls[1], { "delete_outcome", ID_C, "s2", nil })
-        testing.eq(
+        eq(calls[1], { "delete_outcome", ID_C, "s2", nil })
+        eq(
             calls[2][3],
             "Deleted outcome 2: " .. card.outcomes[2].name .. " Reason: never achievable"
         )
-        testing.eq(calls[2][4], { kind = "decision" })
+        eq(calls[2][4], { kind = "decision" })
     end
 end)
 
-testing.test(
-    "outcome --delete names the deleted text and the reason when the note fails",
-    function()
-        local card = colored("green")
-        card.column = support.COLUMN_NAME.BACKLOG
-        card.outcomes = outcomes(2)
-        local deleted = card.outcomes[2].name
-        local backend = fake({ card })
-        function backend:note()
-            return nil, "Board unavailable: cannot reach pomb."
-        end
-        as_agent(LEAD, function()
-            local result = cmd_board.run(
-                "outcome",
-                { "cccccccc", "--delete", "2", "--reason", "never achievable" },
-                backend
-            )
-            testing.eq(result.code, 1)
-            testing.eq(result.unqueued, true)
-            testing.ok(
-                result.message:find("was deleted, but the note failed", 1, true),
-                result.message
-            )
-            testing.ok(result.message:find(deleted, 1, true), result.message)
-            testing.ok(result.message:find("never achievable", 1, true), result.message)
-        end)
+test("outcome --delete names the deleted text and the reason when the note fails", function()
+    local card = colored("green")
+    card.column = support.COLUMN_NAME.BACKLOG
+    card.outcomes = outcomes(2)
+    local deleted = card.outcomes[2].name
+    local backend = fake({ card })
+    function backend:note()
+        return nil, "Board unavailable: cannot reach pomb."
     end
-)
+    as_agent(LEAD, function()
+        local result = cmd_board.run(
+            "outcome",
+            { "cccccccc", "--delete", "2", "--reason", "never achievable" },
+            backend
+        )
+        eq(result.code, 1)
+        eq(result.unqueued, true)
+        ok(result.message:find("was deleted, but the note failed", 1, true), result.message)
+        ok(result.message:find(deleted, 1, true), result.message)
+        ok(result.message:find("never achievable", 1, true), result.message)
+    end)
+end)
 
 local function delete_in(backend, id)
     local result
@@ -257,25 +249,25 @@ local function outcome_run(backend, args)
 end
 
 local function refused_in_locked(result, column)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find(column, 1, true), result.message)
-    testing.ok(result.message:find("locks outcomes", 1, true), result.message)
-    testing.ok(result.message:find("Move the card to Backlog first", 1, true), result.message)
-    testing.eq(result.unqueued, true)
+    eq(result.code, 1)
+    ok(result.message:find(column, 1, true), result.message)
+    ok(result.message:find("locks outcomes", 1, true), result.message)
+    ok(result.message:find("Move the card to Backlog first", 1, true), result.message)
+    eq(result.unqueued, true)
 end
 
-testing.test("an outcome add in a locked column is refused with the column named", function()
+test("an outcome add in a locked column is refused with the column named", function()
     for _, column in ipairs(LOCKED_COLUMNS) do
         local backend = locked_fake(column)
         refused_in_locked(outcome_run(backend, { "cccccccc", "A new outcome" }), column)
-        testing.eq(#writes(backend), 0)
+        eq(#writes(backend), 0)
         backend = locked_fake(column)
         refused_in_locked(outcome_run(backend, { "cccccccc", "--convert" }), column)
-        testing.eq(#writes(backend), 0)
+        eq(#writes(backend), 0)
     end
 end)
 
-testing.test("outcome rename and delete in a locked column are refused", function()
+test("outcome rename and delete in a locked column are refused", function()
     for _, column in ipairs(LOCKED_COLUMNS) do
         -- Lock the column
         local backend = locked_fake(column)
@@ -284,15 +276,15 @@ testing.test("outcome rename and delete in a locked column are refused", functio
         local renamed =
             outcome_run(backend, { "cccccccc", "--rename", "1", "New", "--reason", "why" })
         refused_in_locked(renamed, column)
-        testing.ok(renamed.message:find("rename is refused", 1, true), renamed.message)
+        ok(renamed.message:find("rename is refused", 1, true), renamed.message)
 
         -- Refuse a delete and expect no write
         refused_in_locked(delete_in(backend, "cccccccc"), column)
-        testing.eq(#writes(backend), 0)
+        eq(#writes(backend), 0)
     end
 end)
 
-testing.test("outcome add rename and delete work in an unlocked column", function()
+test("outcome add rename and delete work in an unlocked column", function()
     for _, column in ipairs({
         support.COLUMN_NAME.ICEBOX,
         support.COLUMN_NAME.BACKLOG,
@@ -303,23 +295,20 @@ testing.test("outcome add rename and delete work in an unlocked column", functio
         local backend = locked_fake(column)
 
         -- Add an outcome
-        testing.eq(
-            outcome_run(backend, { "cccccccc", "A new outcome" }).output,
-            "outcome cccccccc 3 added"
-        )
+        eq(outcome_run(backend, { "cccccccc", "A new outcome" }).output, "outcome cccccccc 3 added")
 
         -- Rename an outcome
-        testing.eq(
+        eq(
             outcome_run(backend, { "cccccccc", "--rename", "1", "New", "--reason", "why" }).output,
             "outcome cccccccc 1 reworded"
         )
 
         -- Delete an outcome
-        testing.eq(delete_in(backend, "cccccccc").output, "outcome cccccccc 1 deleted")
+        eq(delete_in(backend, "cccccccc").output, "outcome cccccccc 1 deleted")
     end
 end)
 
-testing.test("outcome tick and untick work in every column", function()
+test("outcome tick and untick work in every column", function()
     for _, column in ipairs({
         support.COLUMN_NAME.ICEBOX,
         support.COLUMN_NAME.BACKLOG,
@@ -334,15 +323,15 @@ testing.test("outcome tick and untick work in every column", function()
 
         -- Tick an outcome
         local ticked = cmd_board.run("outcome", { "cccccccc", "--tick", "1" }, backend)
-        testing.eq(ticked.output, "outcome cccccccc 1 ticked", column)
+        eq(ticked.output, "outcome cccccccc 1 ticked", column)
 
         -- Untick it again
         local unticked = cmd_board.run("outcome", { "cccccccc", "--untick", "1" }, backend)
-        testing.eq(unticked.output, "outcome cccccccc 1 unticked", column)
+        eq(unticked.output, "outcome cccccccc 1 unticked", column)
     end
 end)
 
-testing.test("outcome change reads the board's lock on its own column names", function()
+test("outcome change reads the board's lock on its own column names", function()
     -- Name the columns the board locks
     local custom = "Next"
     local cased = "Parked"
@@ -351,15 +340,15 @@ testing.test("outcome change reads the board's lock on its own column names", fu
     for _, column in ipairs({ custom, cased:lower(), "QA" }) do
         local backend = locked_fake(column, { custom, cased, "QA" })
         refused_in_locked(delete_in(backend, "cccccccc"), column)
-        testing.eq(#writes(backend), 0)
+        eq(#writes(backend), 0)
     end
 
     -- Allow a delete in a column the board does not lock
     local backend = locked_fake(support.COLUMN_NAME.READY, { custom })
-    testing.eq(delete_in(backend, "cccccccc").output, "outcome cccccccc 1 deleted")
+    eq(delete_in(backend, "cccccccc").output, "outcome cccccccc 1 deleted")
 end)
 
-testing.test("outcome change refuses when the board's columns cannot be read", function()
+test("outcome change refuses when the board's columns cannot be read", function()
     -- Give a Backlog card a board whose columns cannot be read
     local backend = locked_fake(support.COLUMN_NAME.BACKLOG)
     function backend:columns()
@@ -368,28 +357,28 @@ testing.test("outcome change refuses when the board's columns cannot be read", f
 
     -- Add an outcome and expect the refusal to carry the board's message
     local result = outcome_run(backend, { "cccccccc", "A new outcome" })
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("pomb is down", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("pomb is down", 1, true), result.message)
 
     -- Expect no write
-    testing.eq(#writes(backend), 0)
+    eq(#writes(backend), 0)
 end)
 
-testing.test("outcome delete is allowed in Blocked and Backlog", function()
+test("outcome delete is allowed in Blocked and Backlog", function()
     for _, column in ipairs({
         support.COLUMN_NAME.BLOCKED,
         support.COLUMN_NAME.BACKLOG,
         support.COLUMN_NAME.ICEBOX,
     }) do
         local backend = fake({ card_in(column) })
-        testing.eq(delete_in(backend, "cccccccc").output, "outcome cccccccc 1 deleted")
+        eq(delete_in(backend, "cccccccc").output, "outcome cccccccc 1 deleted")
         local calls = writes(backend)
-        testing.eq(calls[1], { "delete_outcome", ID_C, "s1", nil })
-        testing.eq(calls[2][4], { kind = "decision" })
+        eq(calls[1], { "delete_outcome", ID_C, "s1", nil })
+        eq(calls[2][4], { kind = "decision" })
     end
 end)
 
-testing.test("outcome delete by a lead needs a reason", function()
+test("outcome delete by a lead needs a reason", function()
     -- Give a green card two outcomes
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -397,12 +386,9 @@ testing.test("outcome delete by a lead needs a reason", function()
 
     -- Refuse a lead's delete that has no usable reason
     as_agent(LEAD, function()
-        testing.eq(cmd_board.run("outcome", { "cccccccc", "--delete", "1" }, backend).code, 2)
-        testing.eq(
-            cmd_board.run("outcome", { "cccccccc", "--delete", "1", "--reason" }, backend).code,
-            2
-        )
-        testing.eq(
+        eq(cmd_board.run("outcome", { "cccccccc", "--delete", "1" }, backend).code, 2)
+        eq(cmd_board.run("outcome", { "cccccccc", "--delete", "1", "--reason" }, backend).code, 2)
+        eq(
             cmd_board.run("outcome", { "cccccccc", "--delete", "1", "--reason", "  " }, backend).code,
             2
         )
@@ -410,40 +396,34 @@ testing.test("outcome delete by a lead needs a reason", function()
 
     -- Refuse the same delete from a name that is not a lead
     as_agent("dotfiles/implementer/95f0e009/1", function()
-        testing.eq(cmd_board.run("outcome", { "cccccccc", "--delete", "1" }, backend).code, 2)
+        eq(cmd_board.run("outcome", { "cccccccc", "--delete", "1" }, backend).code, 2)
     end)
 
     -- Expect no write
-    testing.eq(#backend.calls, 0)
+    eq(#backend.calls, 0)
 end)
 
-testing.test(
-    "outcome --delete by a lead needs a number, and a bad number deletes nothing",
-    function()
-        -- Give a green card two outcomes
-        local card = colored("green")
-        card.outcomes = outcomes(2)
-        local backend = fake({ card })
+test("outcome --delete by a lead needs a number, and a bad number deletes nothing", function()
+    -- Give a green card two outcomes
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    local backend = fake({ card })
 
-        -- Refuse a delete with no number, a stray word or a number past the last outcome
-        as_agent(LEAD, function()
-            testing.eq(cmd_board.run("outcome", { "cccccccc", "--delete" }, backend).code, 2)
-            testing.eq(
-                cmd_board.run("outcome", { "cccccccc", "--delete", "1", "why" }, backend).code,
-                2
-            )
-            testing.eq(
-                cmd_board.run("outcome", { "cccccccc", "--delete", "3", "--reason", "x" }, backend).code,
-                1
-            )
-        end)
+    -- Refuse a delete with no number, a stray word or a number past the last outcome
+    as_agent(LEAD, function()
+        eq(cmd_board.run("outcome", { "cccccccc", "--delete" }, backend).code, 2)
+        eq(cmd_board.run("outcome", { "cccccccc", "--delete", "1", "why" }, backend).code, 2)
+        eq(
+            cmd_board.run("outcome", { "cccccccc", "--delete", "3", "--reason", "x" }, backend).code,
+            1
+        )
+    end)
 
-        -- Expect nothing deleted
-        testing.eq(#writes(backend), 0)
-    end
-)
+    -- Expect nothing deleted
+    eq(#writes(backend), 0)
+end)
 
-testing.test("the claimant cannot delete an outcome under any name it is given", function()
+test("the claimant cannot delete an outcome under any name it is given", function()
     -- Give a green card two outcomes and a claimant
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -457,9 +437,9 @@ testing.test("the claimant cannot delete an outcome under any name it is given",
             { "cccccccc", "--delete", "1", "--reason", "x", "--as", "project-run/a" },
             backend
         )
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("claimed by project-run/a", 1, true), result.message)
-        testing.ok(result.message:find("Pass the change back", 1, true), result.message)
+        eq(result.code, 1)
+        ok(result.message:find("claimed by project-run/a", 1, true), result.message)
+        ok(result.message:find("Pass the change back", 1, true), result.message)
         only_comment_reads(backend)
 
         result = cmd_board.run(
@@ -467,7 +447,7 @@ testing.test("the claimant cannot delete an outcome under any name it is given",
             { "cccccccc", "--delete", "1", "--reason", "x", "--as", "project-run/b" },
             backend
         )
-        testing.eq(result.output, "outcome cccccccc 1 deleted")
+        eq(result.output, "outcome cccccccc 1 deleted")
     end)
 end)
 
@@ -478,7 +458,7 @@ local function claimed_card()
     return card
 end
 
-testing.test("planner edit on a claimed card is refused", function()
+test("planner edit on a claimed card is refused", function()
     local backend = fake({ claimed_card() })
     as_agent(PLANNER, function()
         local result = cmd_board.run(
@@ -486,25 +466,19 @@ testing.test("planner edit on a claimed card is refused", function()
             { "cccccccc", "--rename", "1", "New", "--reason", "x" },
             backend
         )
-        testing.eq(result.code, 1)
-        testing.ok(
-            result.message:find("claimed by dotfiles/implementer/a", 1, true),
-            result.message
-        )
-        testing.ok(result.message:find("Move the card to Backlog", 1, true), result.message)
+        eq(result.code, 1)
+        ok(result.message:find("claimed by dotfiles/implementer/a", 1, true), result.message)
+        ok(result.message:find("Move the card to Backlog", 1, true), result.message)
         only_comment_reads(backend)
     end)
 end)
 
-testing.test("planner checks on a claimed card is refused", function()
+test("planner checks on a claimed card is refused", function()
     local backend = fake({ claimed_card() })
     as_agent(PLANNER, function()
         local result = cmd_board.run("checks", { "cccccccc", "dev test" }, backend)
-        testing.eq(result.code, 1)
-        testing.ok(
-            result.message:find("claimed by dotfiles/implementer/a", 1, true),
-            result.message
-        )
+        eq(result.code, 1)
+        ok(result.message:find("claimed by dotfiles/implementer/a", 1, true), result.message)
         only_comment_reads(backend)
     end)
 end)
@@ -516,45 +490,42 @@ local GUARD_EDITS = {
     { "files", { "cccccccc", "src/a.rs" } },
 }
 
-testing.test("a claimed card refuses allow, tests and files from its claimant", function()
+test("a claimed card refuses allow, tests and files from its claimant", function()
     for _, edit in ipairs(GUARD_EDITS) do
         local backend = fake({ claimed_card() })
         as_agent("dotfiles/implementer/a", function()
             local result = cmd_board.run(edit[1], edit[2], backend)
-            testing.eq(result.code, 1)
-            testing.ok(
-                result.message:find("claimed by dotfiles/implementer/a", 1, true),
-                result.message
-            )
+            eq(result.code, 1)
+            ok(result.message:find("claimed by dotfiles/implementer/a", 1, true), result.message)
             only_comment_reads(backend)
         end)
     end
 end)
 
-testing.test("a claimed card refuses allow, tests and files from a non-lead name", function()
+test("a claimed card refuses allow, tests and files from a non-lead name", function()
     for _, edit in ipairs(GUARD_EDITS) do
         local backend = fake({ claimed_card() })
         as_agent(PLANNER, function()
             local result = cmd_board.run(edit[1], edit[2], backend)
-            testing.eq(result.code, 1)
-            testing.ok(result.message:find("Only the lead may", 1, true), result.message)
+            eq(result.code, 1)
+            ok(result.message:find("Only the lead may", 1, true), result.message)
             only_comment_reads(backend)
         end)
     end
 end)
 
-testing.test("an unclaimed card still takes allow, tests and files edits", function()
+test("an unclaimed card still takes allow, tests and files edits", function()
     for _, edit in ipairs(GUARD_EDITS) do
         local backend = fake({ colored("green") })
         as_agent(PLANNER, function()
             local result = cmd_board.run(edit[1], edit[2], backend)
-            testing.eq(result.code, nil, result.message)
-            testing.eq(backend.calls[#backend.calls][1], "set_field")
+            eq(result.code, nil, result.message)
+            eq(backend.calls[#backend.calls][1], "set_field")
         end)
     end
 end)
 
-testing.test("lead edits a claimed card", function()
+test("lead edits a claimed card", function()
     local backend = fake({ claimed_card() })
     as_agent(LEAD, function()
         local result = cmd_board.run(
@@ -562,8 +533,8 @@ testing.test("lead edits a claimed card", function()
             { "cccccccc", "--rename", "1", "New", "--reason", "x" },
             backend
         )
-        testing.eq(result.code, nil)
-        testing.eq(cmd_board.run("checks", { "cccccccc", "dev test" }, backend).code, nil)
+        eq(result.code, nil)
+        eq(cmd_board.run("checks", { "cccccccc", "dev test" }, backend).code, nil)
     end)
 end)
 
@@ -579,7 +550,7 @@ local function backend_with_released_claim(name, claimant)
     return backend
 end
 
-testing.test("a claim released with no work does not make a past claimant", function()
+test("a claim released with no work does not make a past claimant", function()
     local backend = backend_with_released_claim("project-run/main")
     backend.listed[2] = nil
     as_agent("project-run/main", function()
@@ -588,22 +559,22 @@ testing.test("a claim released with no work does not make a past claimant", func
             { "cccccccc", "--rename", "1", "New", "--reason", "x" },
             backend
         )
-        testing.eq(result.code, nil)
-        testing.eq(cmd_board.run("checks", { "cccccccc", "dev test" }, backend).code, nil)
+        eq(result.code, nil)
+        eq(cmd_board.run("checks", { "cccccccc", "dev test" }, backend).code, nil)
     end)
 end)
 
-testing.test("a later claimant's note does not make an idle claim a past claimant", function()
+test("a later claimant's note does not make an idle claim a past claimant", function()
     local backend = backend_with_released_claim("project-run/main")
     local other = board.claim_record("project-run/a")
     backend.listed[2] = { id = COMMENT_2, who = "human", body = other }
     backend.listed[3] = { id = COMMENT_1, who = "human", body = "Built the change." }
     as_agent("project-run/main", function()
-        testing.eq(cmd_board.run("checks", { "cccccccc", "dev test" }, backend).code, nil)
+        eq(cmd_board.run("checks", { "cccccccc", "dev test" }, backend).code, nil)
     end)
 end)
 
-testing.test("a name that released the card cannot reclaim the finish line", function()
+test("a name that released the card cannot reclaim the finish line", function()
     -- Release a card's claim after work was done
     local released = "project-run/a"
     local backend = backend_with_released_claim(released)
@@ -618,8 +589,8 @@ testing.test("a name that released the card cannot reclaim the finish line", fun
         }
         for _, run in ipairs(runs) do
             local result = cmd_board.run(run[1], run[2], backend)
-            testing.eq(result.code, 1, run[2][2])
-            testing.ok(result.message:find("was claimed by " .. released, 1, true), result.message)
+            eq(result.code, 1, run[2][2])
+            ok(result.message:find("was claimed by " .. released, 1, true), result.message)
         end
     end)
 
@@ -627,7 +598,7 @@ testing.test("a name that released the card cannot reclaim the finish line", fun
     only_comment_reads(backend)
 end)
 
-testing.test("a former lead or planner claimant may still change the finish line", function()
+test("a former lead or planner claimant may still change the finish line", function()
     for _, former in ipairs({ LEAD, PLANNER }) do
         local backend = backend_with_released_claim(former)
         as_agent(former, function()
@@ -636,14 +607,14 @@ testing.test("a former lead or planner claimant may still change the finish line
                 { "cccccccc", "--rename", "1", "New", "--reason", "x" },
                 backend
             )
-            testing.eq(renamed.code, nil, renamed.message)
+            eq(renamed.code, nil, renamed.message)
             local set = cmd_board.run("checks", { "cccccccc", "dev test" }, backend)
-            testing.eq(set.code, nil, set.message)
+            eq(set.code, nil, set.message)
         end)
     end
 end)
 
-testing.test("an --as name of a former claimant cannot reclaim the finish line", function()
+test("an --as name of a former claimant cannot reclaim the finish line", function()
     -- Release a card's claim after work was done
     local released = "project-run/a"
     local backend = backend_with_released_claim(released)
@@ -652,15 +623,15 @@ testing.test("an --as name of a former claimant cannot reclaim the finish line",
     as_agent("project-run/b", function()
         local result =
             cmd_board.run("outcome", { "cccccccc", "--convert", "--as", released }, backend)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("was claimed by " .. released, 1, true), result.message)
+        eq(result.code, 1)
+        ok(result.message:find("was claimed by " .. released, 1, true), result.message)
     end)
 
     -- Expect no write
     only_comment_reads(backend)
 end)
 
-testing.test("a failed comments read refuses the reclaim check with its message", function()
+test("a failed comments read refuses the reclaim check with its message", function()
     -- Give a released card a board whose comments cannot be read
     local backend = backend_with_released_claim("project-run/a")
     backend.listed_error = "comments are unavailable"
@@ -668,15 +639,15 @@ testing.test("a failed comments read refuses the reclaim check with its message"
     -- Set checks and expect the refusal to carry the board's message
     as_agent("project-run/b", function()
         local result = cmd_board.run("checks", { "cccccccc", "dev test" }, backend)
-        testing.eq(result.code, 1)
-        testing.eq(result.message, "Comments are unavailable.")
+        eq(result.code, 1)
+        eq(result.message, "Comments are unavailable.")
     end)
 
     -- Expect no write
     only_comment_reads(backend)
 end)
 
-testing.test("a failed comments read refuses a move out of Blocked with its message", function()
+test("a failed comments read refuses a move out of Blocked with its message", function()
     -- Give a Blocked card a board whose comments cannot be read
     local card = colored("green")
     card.column = support.COLUMN_NAME.BLOCKED
@@ -686,21 +657,21 @@ testing.test("a failed comments read refuses a move out of Blocked with its mess
     -- Move it out of Blocked and expect the refusal to carry the board's message
     as_agent("project-run/b", function()
         local result = cmd_board.run("move", { "cccccccc", support.Column.PROGRESS }, backend)
-        testing.eq(result.code, 1)
-        testing.eq(result.message, "Comments are unavailable.")
+        eq(result.code, 1)
+        eq(result.message, "Comments are unavailable.")
     end)
 
     -- Expect no write and the card unmoved and unclaimed
     only_comment_reads(backend)
-    testing.eq(card.column, support.COLUMN_NAME.BLOCKED)
-    testing.eq(card.claimant, nil)
+    eq(card.column, support.COLUMN_NAME.BLOCKED)
+    eq(card.claimant, nil)
 end)
 
-testing.test("a name that never claimed the card and the lead can still change it", function()
+test("a name that never claimed the card and the lead can still change it", function()
     -- Let a name that never claimed the card set checks
     local backend = backend_with_released_claim("project-run/a")
     as_agent("project-run/b", function()
-        testing.eq(cmd_board.run("checks", { "cccccccc", "dev test" }, backend).code, nil)
+        eq(cmd_board.run("checks", { "cccccccc", "dev test" }, backend).code, nil)
     end)
 
     -- Let the lead name rename an outcome
@@ -710,7 +681,7 @@ testing.test("a name that never claimed the card and the lead can still change i
             { "cccccccc", "--rename", "1", "New", "--reason", "x" },
             backend
         )
-        testing.eq(result.code, nil)
+        eq(result.code, nil)
     end)
 
     -- Let the lead rename an outcome on a card it had claimed
@@ -721,60 +692,53 @@ testing.test("a name that never claimed the card and the lead can still change i
             { "cccccccc", "--rename", "1", "New", "--reason", "x" },
             backend
         )
-        testing.eq(result.code, nil)
+        eq(result.code, nil)
     end)
 end)
 
-testing.test(
-    "review refuses the claimant for every kind and says a reviewer must record it",
-    function()
-        -- Give a green card a claimant
-        local card = colored("green")
-        card.claimant = "project-run/a"
-        local backend = fake({ card })
+test("review refuses the claimant for every kind and says a reviewer must record it", function()
+    -- Give a green card a claimant
+    local card = colored("green")
+    card.claimant = "project-run/a"
+    local backend = fake({ card })
 
-        -- Review it as the claimant for every kind and expect the refusal to name a reviewer
-        as_agent("", function()
-            for _, kind in ipairs({ "code", "style", "recheck" }) do
-                local result = cmd_board.run(
-                    "review",
-                    support.with_of(kind, {
-                        "cccccccc",
-                        "--kind",
-                        kind,
-                        "--by",
-                        "project-run/a",
-                        "--rev",
-                        "@",
-                        "--verdict",
-                        "clean",
-                    }),
-                    backend
-                )
-                testing.eq(result.code, 1)
-                testing.ok(
-                    result.message:find(
-                        "is claimed by project-run/a. project-run/a cannot review its own change",
-                        1,
-                        true
-                    ),
-                    result.message
-                )
-                testing.ok(
-                    result.message:find(
-                        " A reviewer other than project-run/a must record it",
-                        1,
-                        true
-                    ),
-                    result.message
-                )
-            end
-        end)
+    -- Review it as the claimant for every kind and expect the refusal to name a reviewer
+    as_agent("", function()
+        for _, kind in ipairs({ "code", "style", "recheck" }) do
+            local result = cmd_board.run(
+                "review",
+                support.with_of(kind, {
+                    "cccccccc",
+                    "--kind",
+                    kind,
+                    "--by",
+                    "project-run/a",
+                    "--rev",
+                    "@",
+                    "--verdict",
+                    "clean",
+                }),
+                backend
+            )
+            eq(result.code, 1)
+            ok(
+                result.message:find(
+                    "is claimed by project-run/a. project-run/a cannot review its own change",
+                    1,
+                    true
+                ),
+                result.message
+            )
+            ok(
+                result.message:find(" A reviewer other than project-run/a must record it", 1, true),
+                result.message
+            )
+        end
+    end)
 
-        -- Expect no write
-        only_comment_reads(backend)
-    end
-)
+    -- Expect no write
+    only_comment_reads(backend)
+end)
 
 local function review_by(backend, by)
     return cmd_board.run("review", {
@@ -790,29 +754,29 @@ local function review_by(backend, by)
     }, backend)
 end
 
-testing.test("review refuses a --by that is not the caller's name", function()
+test("review refuses a --by that is not the caller's name", function()
     local backend = fake({ colored("green") })
     as_agent("dotfiles/reviewer", function()
         local result = review_by(backend, "dotfiles/other")
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("cannot record a review by dotfiles/other", 1, true))
+        eq(result.code, 1)
+        ok(result.message:find("cannot record a review by dotfiles/other", 1, true))
     end)
-    testing.eq(#backend.calls, 0)
+    eq(#backend.calls, 0)
 end)
 
-testing.test("review records under the caller's own name, or any name with none set", function()
+test("review records under the caller's own name, or any name with none set", function()
     -- Give a green card a plain backend
     local backend = fake({ colored("green") })
 
     -- Record a review under the caller's own name
     as_agent("dotfiles/reviewer", function()
         local result = review_by(backend, "dotfiles/reviewer")
-        testing.ok(not result.message:find("cannot record a review", 1, true), result.message)
+        ok(not result.message:find("cannot record a review", 1, true), result.message)
     end)
 
     -- Record a review under another name when the caller sets none
     as_agent("", function()
         local result = review_by(backend, "dotfiles/other")
-        testing.ok(not result.message:find("cannot record a review", 1, true), result.message)
+        ok(not result.message:find("cannot record a review", 1, true), result.message)
     end)
 end)

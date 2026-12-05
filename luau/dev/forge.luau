@@ -1,5 +1,5 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
 
@@ -37,7 +37,7 @@ function M.resolve(root: string): (Forge?, string?, { string }?)
         return nil, err, nil
     end
     local remotes = vcs.remotes(root, backend)
-    local kind = dev_os.getenv("JJ_FORGE") or ""
+    local kind = os.getenv("JJ_FORGE") or ""
     local why = ""
     if kind ~= "" then
         why = "JJ_FORGE=" .. kind

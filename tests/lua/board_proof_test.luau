@@ -1,12 +1,13 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local check = require("@dev/board/check")
-local role_clock = require("@dev/board/clock")
+local clock = require("@dev/board/clock")
 local review = require("@dev/board/review")
 local cmd_board = require("@dev/cmd/board")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local support = require("./support")
 local board_support = require("./board_support")
 local ID_C = board_support.ID_C
@@ -54,43 +55,43 @@ local function proof_move(backend, column)
     return cmd_board.move(backend, { "cccccccc", column }, opts)
 end
 
-testing.test("a move into Release without a passing check is refused", function()
+test("a move into Release without a passing check is refused", function()
     local backend = proof_backend({ ticked = true, reviews = { "code", "style" } })
     local result = proof_move(backend, support.COLUMN_NAME.RELEASE)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("cannot move to Release", 1, true), result.message)
-    testing.ok(result.message:find("dev board check", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("cannot move to Release", 1, true), result.message)
+    ok(result.message:find("dev board check", 1, true), result.message)
     for _, call in ipairs(backend.calls) do
-        testing.ok(call[1] ~= "move", "the card moved")
+        ok(call[1] ~= "move", "the card moved")
     end
 end)
 
-testing.test("a move into Release without both reviews is refused", function()
+test("a move into Release without both reviews is refused", function()
     local backend = proof_backend({ ticked = true, check = true, reviews = { "code" } })
     local result = proof_move(backend, support.COLUMN_NAME.RELEASE)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("No style review", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("No style review", 1, true), result.message)
 end)
 
-testing.test("a move into Release with an unticked outcome is refused", function()
+test("a move into Release with an unticked outcome is refused", function()
     local backend = proof_backend({ check = true, reviews = { "code", "style" } })
     local result = proof_move(backend, support.COLUMN_NAME.RELEASE)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("1 of 1 outcomes are unticked", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("1 of 1 outcomes are unticked", 1, true), result.message)
 end)
 
-testing.test("a fully proven card moves into Release", function()
+test("a fully proven card moves into Release", function()
     local backend = proof_backend({ ticked = true, check = true, reviews = { "code", "style" } })
     local result = proof_move(backend, support.COLUMN_NAME.RELEASE)
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Release")
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Release")
 end)
 
-testing.test("a move into Done without a passing check is refused", function()
+test("a move into Done without a passing check is refused", function()
     local backend = proof_backend({ ticked = true, reviews = { "code", "style" } })
     local result = proof_move(backend, support.COLUMN_NAME.DONE)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("dev board check", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("dev board check", 1, true), result.message)
 end)
 
 local function empty_move(backend, column, holds, extra)
@@ -121,69 +122,63 @@ local function trunk_lacks()
 end
 
 for _, column in ipairs({ support.COLUMN_NAME.DONE, support.COLUMN_NAME.RELEASE }) do
-    testing.test("a landed card moves to " .. column .. " with an empty working copy", function()
+    test("a landed card moves to " .. column .. " with an empty working copy", function()
         local backend = proof_backend({ ticked = true, landed = true })
         local result = empty_move(backend, column, trunk_holds)
-        testing.eq(result.code, nil)
-        testing.eq(result.output, "moved cccccccc to " .. column)
+        eq(result.code, nil)
+        eq(result.output, "moved cccccccc to " .. column)
     end)
 end
 
-testing.test("a landed card asks whether trunk holds the commit its note names", function()
+test("a landed card asks whether trunk holds the commit its note names", function()
     local backend = proof_backend({ ticked = true, landed = true })
     local asked
     local result = empty_move(backend, nil, function(_, commit, rev)
         asked = { commit = commit, rev = rev }
         return true
     end)
-    testing.eq(result.code, nil)
-    testing.eq(asked.commit, "abcdef1234")
-    testing.eq(asked.rev, "trunk()")
+    eq(result.code, nil)
+    eq(asked.commit, "abcdef1234")
+    eq(asked.rev, "trunk()")
 end)
 
-testing.test("a card whose notes cannot be read is refused with an empty working copy", function()
+test("a card whose notes cannot be read is refused with an empty working copy", function()
     local backend = proof_backend({ ticked = true, landed = true })
     backend.listed_error = "no notes"
     local result = empty_move(backend, nil, trunk_holds)
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 end)
 
-testing.test(
-    "a card whose landed commit is not on trunk is refused with an empty working copy",
-    function()
-        local backend = proof_backend({ ticked = true, landed = true })
-        local result = empty_move(backend, nil, trunk_lacks)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("There is no change to land", 1, true), result.message)
-    end
-)
+test("a card whose landed commit is not on trunk is refused with an empty working copy", function()
+    local backend = proof_backend({ ticked = true, landed = true })
+    local result = empty_move(backend, nil, trunk_lacks)
+    eq(result.code, 1)
+    ok(result.message:find("There is no change to land", 1, true), result.message)
+end)
 
-testing.test("a card with no landed note is refused with an empty working copy", function()
+test("a card with no landed note is refused with an empty working copy", function()
     local backend = proof_backend({ ticked = true })
     local result = empty_move(backend, nil, trunk_holds)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("There is no change to land", 1, true), result.message)
-    testing.ok(result.message:find("dev board label cccccccc +no-change", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("There is no change to land", 1, true), result.message)
+    ok(result.message:find("dev board label cccccccc +no-change", 1, true), result.message)
 end)
 
-testing.test(
-    "a landed card with an unticked outcome is refused with an empty working copy",
-    function()
-        local backend = proof_backend({ landed = true })
-        local result = empty_move(backend, nil, trunk_holds)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("1 of 1 outcomes are unticked", 1, true), result.message)
-    end
-)
+test("a landed card with an unticked outcome is refused with an empty working copy", function()
+    local backend = proof_backend({ landed = true })
+    local result = empty_move(backend, nil, trunk_holds)
+    eq(result.code, 1)
+    ok(result.message:find("1 of 1 outcomes are unticked", 1, true), result.message)
+end)
 
-testing.test("a card labelled no-change moves to Done with an empty working copy", function()
+test("a card labelled no-change moves to Done with an empty working copy", function()
     local backend = proof_backend({ ticked = true, labels = { board.NO_CHANGE } })
     local result = empty_move(backend)
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Done")
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Done")
 end)
 
-testing.test("a no-change card moved to Done removes its workspace", function()
+test("a no-change card moved to Done removes its workspace", function()
     local backend = proof_backend({ ticked = true, labels = { board.NO_CHANGE } })
     backend.root = "/w/cccccccc"
     local cleaned = {}
@@ -200,15 +195,12 @@ testing.test("a no-change card moved to Done removes its workspace", function()
             }, "\n")
         end,
     })
-    testing.eq(result.code, nil)
-    testing.eq(
-        result.output,
-        "moved cccccccc to Done\nDeleted bookmark cccccccc\nThe workspace is gone."
-    )
-    testing.eq(cleaned, { { "/w/cccccccc", "cccccccc" } })
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Done\nDeleted bookmark cccccccc\nThe workspace is gone.")
+    eq(cleaned, { { "/w/cccccccc", "cccccccc" } })
 end)
 
-testing.test("a no-change card keeps a workspace with uncommitted changes", function()
+test("a no-change card keeps a workspace with uncommitted changes", function()
     local backend = proof_backend({ ticked = true, labels = { board.NO_CHANGE } })
     backend.root = "/w/cccccccc"
     local kept = "Kept the workspace. /w/cccccccc holds changes not in a commit."
@@ -220,12 +212,12 @@ testing.test("a no-change card keeps a workspace with uncommitted changes", func
             return "\n" .. kept
         end,
     })
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Done\n" .. kept)
-    testing.eq(backend.calls[#backend.calls - 1], { "move", ID_C, support.COLUMN_NAME.DONE })
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Done\n" .. kept)
+    eq(backend.calls[#backend.calls - 1], { "move", ID_C, support.COLUMN_NAME.DONE })
 end)
 
-testing.test("a no-change card moved from a git main checkout keeps workspaces", function()
+test("a no-change card moved from a git main checkout keeps workspaces", function()
     local backend = proof_backend({ ticked = true, labels = { board.NO_CHANGE } })
     backend.root = "/projects/repo"
     local result = empty_move(backend, nil, nil, {
@@ -233,15 +225,15 @@ testing.test("a no-change card moved from a git main checkout keeps workspaces",
             return nil
         end,
     })
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Done")
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Done")
 end)
 
-testing.test("a no-change card moved from another folder keeps workspaces", function()
+test("a no-change card moved from another folder keeps workspaces", function()
     local backend = proof_backend({ ticked = true, labels = { board.NO_CHANGE } })
     local result = empty_move(backend)
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Done")
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Done")
 end)
 
 local WORKSPACE = "/w/cccccccc"
@@ -267,16 +259,16 @@ local function done_move(backend, extra)
     return cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.DONE }, opts)
 end
 
-testing.test("a move to Done refuses a workspace that holds unlanded work", function()
+test("a move to Done refuses a workspace that holds unlanded work", function()
     local backend = proven_backend()
     local result = done_move(backend, {
         workspace_work = function(root, short)
-            testing.eq({ root, short }, { "/proof", "cccccccc" })
+            eq({ root, short }, { "/proof", "cccccccc" })
             return WORKSPACE, UNLANDED
         end,
     })
-    testing.eq(result.code, 1)
-    testing.eq(
+    eq(result.code, 1)
+    eq(
         result.message,
         "Card cccccccc cannot move to Done. Its workspace /w/cccccccc holds unlanded work: "
             .. "abc123 feat: x, uncommitted changes. "
@@ -284,24 +276,24 @@ testing.test("a move to Done refuses a workspace that holds unlanded work", func
             .. "after its push, or abandon it first."
     )
     for _, call in ipairs(backend.calls) do
-        testing.ok(call[1] ~= "move", "the card moved")
+        ok(call[1] ~= "move", "the card moved")
     end
 end)
 
-testing.test("a move to Done refuses a workspace it cannot read", function()
+test("a move to Done refuses a workspace it cannot read", function()
     local result = done_move(proven_backend(), {
         workspace_work = function()
             return WORKSPACE, nil, "no such repo"
         end,
     })
-    testing.eq(result.code, 1)
-    testing.ok(
+    eq(result.code, 1)
+    ok(
         result.message:find("Its workspace /w/cccccccc could not be read: No such repo.", 1, true),
         result.message
     )
 end)
 
-testing.test("a move to Done removes an empty workspace", function()
+test("a move to Done removes an empty workspace", function()
     local removed = {}
     local result = done_move(proven_backend(), {
         workspace_work = function()
@@ -312,22 +304,22 @@ testing.test("a move to Done removes an empty workspace", function()
             return "\nThe workspace is gone."
         end,
     })
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Done\nThe workspace is gone.")
-    testing.eq(removed, { { "/proof", "cccccccc" } })
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Done\nThe workspace is gone.")
+    eq(removed, { { "/proof", "cccccccc" } })
 end)
 
-testing.test("a card with no workspace moves to Done as before", function()
+test("a card with no workspace moves to Done as before", function()
     local result = done_move(proven_backend(), {
         workspace_work = function()
             return nil
         end,
     })
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Done")
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Done")
 end)
 
-testing.test("a landed move to Done leaves the workspace to land", function()
+test("a landed move to Done leaves the workspace to land", function()
     local backend = proof_backend({ ticked = true })
     local result = cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.DONE }, {
         landed = true,
@@ -335,11 +327,11 @@ testing.test("a landed move to Done leaves the workspace to land", function()
             error("the workspace was read")
         end,
     })
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Done")
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Done")
 end)
 
-testing.test("a move among In Progress, Review and Verify never reads the workspace", function()
+test("a move among In Progress, Review and Verify never reads the workspace", function()
     local backend = proof_backend({ ticked = true })
     local result = cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.REVIEW }, {
         workspace_work = function()
@@ -349,8 +341,8 @@ testing.test("a move among In Progress, Review and Verify never reads the worksp
             error("a workspace was removed")
         end,
     })
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Review")
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Review")
 end)
 
 local function leaving(opts)
@@ -370,7 +362,7 @@ for _, column in ipairs({
     support.COLUMN_NAME.BACKLOG,
     support.COLUMN_NAME.ICEBOX,
 }) do
-    testing.test("a move to " .. column .. " removes an empty workspace", function()
+    test("a move to " .. column .. " removes an empty workspace", function()
         local backend = leaving()
         local removed = {}
         local result = cmd_board.move(backend, { "cccccccc", column }, {
@@ -382,12 +374,12 @@ for _, column in ipairs({
                 return "\nThe workspace is gone."
             end,
         })
-        testing.eq(result.code, nil)
-        testing.eq(result.output, "moved cccccccc to " .. column .. "\nThe workspace is gone.")
-        testing.eq(removed, { { "/proof", "cccccccc" } })
+        eq(result.code, nil)
+        eq(result.output, "moved cccccccc to " .. column .. "\nThe workspace is gone.")
+        eq(removed, { { "/proof", "cccccccc" } })
     end)
 
-    testing.test("a move to " .. column .. " keeps a workspace that holds work", function()
+    test("a move to " .. column .. " keeps a workspace that holds work", function()
         local backend = leaving()
         local result = cmd_board.move(backend, { "cccccccc", column }, {
             workspace_work = function()
@@ -397,18 +389,18 @@ for _, column in ipairs({
                 error("a workspace was removed")
             end,
         })
-        testing.eq(result.code, nil)
-        testing.eq(
+        eq(result.code, nil)
+        eq(
             result.output,
             "moved cccccccc to "
                 .. column
                 .. "\nKept the workspace /w/cccccccc. It holds unlanded work."
         )
-        testing.eq(backend.calls[#backend.calls], { "move", ID_C, column })
+        eq(backend.calls[#backend.calls], { "move", ID_C, column })
     end)
 end
 
-testing.test("a move from In Progress to Ready removes an empty workspace", function()
+test("a move from In Progress to Ready removes an empty workspace", function()
     local backend = leaving({ planned = true })
     local removed = {}
     local result = cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.READY }, {
@@ -420,12 +412,12 @@ testing.test("a move from In Progress to Ready removes an empty workspace", func
             return "\nThe workspace is gone."
         end,
     })
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Ready\nThe workspace is gone.")
-    testing.eq(removed, { { "/proof", "cccccccc" } })
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Ready\nThe workspace is gone.")
+    eq(removed, { { "/proof", "cccccccc" } })
 end)
 
-testing.test("a move from Icebox to Ready keeps an empty workspace", function()
+test("a move from Icebox to Ready keeps an empty workspace", function()
     local backend = leaving({ from = support.COLUMN_NAME.ICEBOX, planned = true })
     local result = cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.READY }, {
         workspace_work = function()
@@ -435,63 +427,60 @@ testing.test("a move from Icebox to Ready keeps an empty workspace", function()
             error("a workspace was removed")
         end,
     })
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Ready")
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Ready")
 end)
 
-testing.test("a move to Blocked keeps a workspace it cannot read and says so", function()
+test("a move to Blocked keeps a workspace it cannot read and says so", function()
     local backend = leaving()
     local result = cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.BLOCKED }, {
         workspace_work = function()
             return WORKSPACE, nil, "jj broke"
         end,
     })
-    testing.eq(result.code, nil)
-    testing.eq(
+    eq(result.code, nil)
+    eq(
         result.output,
         "moved cccccccc to Blocked\nKept the workspace /w/cccccccc. It could not be read: jj broke."
     )
 end)
 
-testing.test("a move to Blocked of a card with no workspace prints one line", function()
+test("a move to Blocked of a card with no workspace prints one line", function()
     local backend = leaving()
     local result = cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.BLOCKED }, {
         workspace_work = function()
             return nil
         end,
     })
-    testing.eq(result.output, "moved cccccccc to Blocked")
+    eq(result.output, "moved cccccccc to Blocked")
 end)
 
-testing.test(
-    "an unlabelled card with an empty working copy is refused with the label route",
-    function()
-        local backend = proof_backend({ ticked = true })
-        local result = empty_move(backend)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("There is no change to land", 1, true), result.message)
-        testing.ok(
-            result.message:find("dev board label cccccccc +" .. board.NO_CHANGE, 1, true),
-            result.message
-        )
-        testing.ok(result.message:find("then move it to Done", 1, true), result.message)
-        for _, call in ipairs(backend.calls) do
-            testing.ok(call[1] ~= "move" and call[1] ~= "note", "the card moved or was noted")
-        end
+test("an unlabelled card with an empty working copy is refused with the label route", function()
+    local backend = proof_backend({ ticked = true })
+    local result = empty_move(backend)
+    eq(result.code, 1)
+    ok(result.message:find("There is no change to land", 1, true), result.message)
+    ok(
+        result.message:find("dev board label cccccccc +" .. board.NO_CHANGE, 1, true),
+        result.message
+    )
+    ok(result.message:find("then move it to Done", 1, true), result.message)
+    for _, call in ipairs(backend.calls) do
+        ok(call[1] ~= "move" and call[1] ~= "note", "the card moved or was noted")
     end
-)
+end)
 
-testing.test("a no-change card moved to Done writes the closed note after the move", function()
+test("a no-change card moved to Done writes the closed note after the move", function()
     local backend = proof_backend({ ticked = true, labels = { board.NO_CHANGE } })
     local result = empty_move(backend)
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
     local calls = backend.calls
-    testing.eq(calls[#calls][1], "note")
-    testing.ok(calls[#calls][3]:find("Closed with no change", 1, true))
-    testing.eq(calls[#calls - 1], { "move", ID_C, support.COLUMN_NAME.DONE })
+    eq(calls[#calls][1], "note")
+    ok(calls[#calls][3]:find("Closed with no change", 1, true))
+    eq(calls[#calls - 1], { "move", ID_C, support.COLUMN_NAME.DONE })
 end)
 
-testing.test("a card labelled no-change is still proven for a move into Release", function()
+test("a card labelled no-change is still proven for a move into Release", function()
     local backend = proof_backend({ labels = { board.NO_CHANGE } })
     local opts = {
         state = function()
@@ -499,8 +488,8 @@ testing.test("a card labelled no-change is still proven for a move into Release"
         end,
     }
     local result = cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.RELEASE }, opts)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("There is no change to land", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("There is no change to land", 1, true), result.message)
 end)
 
 local FAILED_ROWS = {
@@ -508,7 +497,7 @@ local FAILED_ROWS = {
     { run = "dev --remote test", result = check.Result.FAIL, run_id = "cd34" },
 }
 
-testing.test("a no-change card with a failed check row is refused a move into Done", function()
+test("a no-change card with a failed check row is refused a move into Done", function()
     local backend = proof_backend({
         ticked = true,
         labels = { board.NO_CHANGE },
@@ -516,25 +505,25 @@ testing.test("a no-change card with a failed check row is refused a move into Do
         checks = { "dev --remote lint", "dev --remote test" },
     })
     local result = empty_move(backend)
-    testing.eq(result.code, 1)
-    testing.ok(
+    eq(result.code, 1)
+    ok(
         result.message:find("Row 2, `dev --remote test`, ended with fail (run cd34)", 1, true),
         result.message
     )
-    testing.eq(result.message:find("Row 1", 1, true), nil)
+    eq(result.message:find("Row 1", 1, true), nil)
     for _, call in ipairs(backend.calls) do
-        testing.ok(call[1] ~= "move", "the card moved")
+        ok(call[1] ~= "move", "the card moved")
     end
 end)
 
-testing.test("a no-change card whose check passed every row moves to Done", function()
+test("a no-change card whose check passed every row moves to Done", function()
     local backend = proof_backend({ ticked = true, labels = { board.NO_CHANGE }, check = true })
     local result = empty_move(backend)
-    testing.eq(result.code, nil)
-    testing.eq(result.output, "moved cccccccc to Done")
+    eq(result.code, nil)
+    eq(result.output, "moved cccccccc to Done")
 end)
 
-testing.test("a no-change card reads only its newest check record", function()
+test("a no-change card reads only its newest check record", function()
     local backend = proof_backend({
         ticked = true,
         labels = { board.NO_CHANGE },
@@ -544,52 +533,49 @@ testing.test("a no-change card reads only its newest check record", function()
     backend.listed[#backend.listed + 1] = { body = check.record(PROOF, passed, false) }
     backend.listed[#backend.listed + 1] = { body = check.record(PROOF, FAILED_ROWS, true) }
     local result = empty_move(backend)
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
 end)
 
-testing.test("a discard of a no-change card with a failed check row is not refused", function()
+test("a discard of a no-change card with a failed check row is not refused", function()
     local backend =
         proof_backend({ ticked = true, labels = { board.NO_CHANGE }, check = FAILED_ROWS })
     local result = empty_move(backend, nil, nil, { drop = true })
-    testing.eq(result.code, nil, result.message)
+    eq(result.code, nil, result.message)
 end)
 
-testing.test("a card labelled no-change still needs every outcome ticked", function()
+test("a card labelled no-change still needs every outcome ticked", function()
     local backend = proof_backend({ labels = { board.NO_CHANGE } })
     local result = empty_move(backend)
-    testing.eq(result.code, 1)
-    testing.ok(result.message:find("1 of 1 outcomes are unticked", 1, true), result.message)
+    eq(result.code, 1)
+    ok(result.message:find("1 of 1 outcomes are unticked", 1, true), result.message)
 end)
 
-testing.test("a card in Release moves to Done without a new proof", function()
+test("a card in Release moves to Done without a new proof", function()
     local backend = proof_backend({ ticked = true, column = support.COLUMN_NAME.RELEASE })
     local result = proof_move(backend, support.COLUMN_NAME.DONE)
-    testing.eq(result.code, nil)
+    eq(result.code, nil)
 end)
 
-testing.test("stale lists a running clock", function()
+test("stale lists a running clock", function()
     -- Point the state at a fresh directory
-    local previous = dev_os.getenv("XDG_STATE_HOME") or ""
-    dev_os.setenv("XDG_STATE_HOME", support.tempdir())
+    local previous = os.getenv("XDG_STATE_HOME") or ""
+    os.setenv("XDG_STATE_HOME", support.tempdir())
 
     -- Start a card's clock and age it past half an hour
     local cards, times = aged({ support.COLUMN_NAME.PROGRESS }, { 0 })
     cards[1].size = "3 Pomodori"
-    local original = role_clock.now
-    role_clock.now = function()
+    local original = clock.now
+    clock.now = function()
         return NOW - 30 * 60
     end
-    local started = role_clock.start(cards[1], "implementer")
-    role_clock.now = original
+    local started = clock.start(cards[1], "implementer")
+    clock.now = original
 
     -- List the stale cards and restore the state
     local result = cmd_board.run("stale", {}, fake(cards, times), NOW)
-    dev_os.setenv("XDG_STATE_HOME", previous)
+    os.setenv("XDG_STATE_HOME", previous)
 
     -- Expect the running clock listed
-    testing.eq(started.code, nil, started.message)
-    testing.eq(
-        result.output:find("clocks running:\n00000001  implementer  30 min", 1, true) ~= nil,
-        true
-    )
+    eq(started.code, nil, started.message)
+    eq(result.output:find("clocks running:\n00000001  implementer  30 min", 1, true) ~= nil, true)
 end)

@@ -1,25 +1,25 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 
 local function execute(opts, args, ctx)
     local tool = if opts.zigbuild then "zigbuild" else "build"
     local argv = { "cargo", tool, "--release", "--locked", "--target", args.target }
-    dev_command.show(ctx, argv)
+    command.show(ctx, argv)
     local env = {}
     if opts.tag then
         env.DEV_RELEASE_TAG = opts.tag
     end
-    local code = dev_os.run(argv, { cwd = ctx.root, env = env })
+    local code = os.run(argv, { cwd = ctx.root, env = env })
     if code ~= 0 then
-        dev_command.die("The release build for " .. args.target .. " failed.")
+        command.die("The release build for " .. args.target .. " failed.")
     end
-    dev_command.say("target/" .. args.target .. "/release/dev")
+    command.say("target/" .. args.target .. "/release/dev")
     return 0
 end
 
-return dev_command({
+return command({
     summary = "Build the release binary for a Rust target",
     group = "Release",
     remote = false,

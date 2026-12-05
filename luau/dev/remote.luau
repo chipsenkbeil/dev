@@ -4,7 +4,7 @@ local runtime = require("@dev/runtime")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local pipelines = require("@dev/pipelines")
 local project = require("@dev/project")
 local shape = require("@dev/shape")
@@ -317,7 +317,7 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
     local pipeline = opts.pipeline
     local job = table.concat(run.words, "-")
     if not job:find(JOB_NAME) then
-        dev_command.die(
+        command.die(
             "The flag `--remote` needs a job name, not " .. table.concat(run.words, " ") .. "."
         )
     end
@@ -326,7 +326,7 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
         return 1
     end
     if not M.has_job(run.root, job, pipeline) then
-        dev_command.die(
+        command.die(
             "No job named "
                 .. job
                 .. " exists in the project's "
@@ -379,7 +379,7 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
         error(code, 0)
     end
     if code == nil then
-        dev_command.die("The command `ci` could not run.")
+        command.die("The command `ci` could not run.")
     end
     return code
 end
@@ -387,7 +387,7 @@ end
 local function file_runner(path: string, run: Run): number
     local source, reason = fs.read(path)
     if not source then
-        return dev_command.die(`The file {path} cannot be read: {tostring(reason)}.`)
+        return command.die(`The file {path} cannot be read: {tostring(reason)}.`)
     end
     local chunk, message = runtime.load(source, "@" .. path)
     local ok: boolean, runner: unknown = false, message
@@ -395,10 +395,10 @@ local function file_runner(path: string, run: Run): number
         ok, runner = pcall(chunk)
     end
     if not ok then
-        return dev_command.die(tostring(runner))
+        return command.die(tostring(runner))
     end
     if type(runner) ~= "function" then
-        return dev_command.die(`The file {path} must return a function.`)
+        return command.die(`The file {path} must return a function.`)
     end
 
     -- type() proved a function, and a runner file takes the run
@@ -407,13 +407,13 @@ local function file_runner(path: string, run: Run): number
         if is_interrupt(outcome) then
             return dev_os.interrupt_code()
         end
-        return dev_command.die(tostring(outcome))
+        return command.die(tostring(outcome))
     end
     if outcome == nil then
         return 0
     end
     if type(outcome) ~= "number" or outcome % 1 ~= 0 then
-        return dev_command.die(`The file {path} returned {tostring(outcome)}, not an exit code.`)
+        return command.die(`The file {path} returned {tostring(outcome)}, not an exit code.`)
     end
     return outcome % 256
 end
@@ -423,21 +423,21 @@ end
 ---The runner is `.dev/helpers/remote.luau` when the project has one, else `ci`. A
 ---command that declares `remote: false` is refused whatever the runner. Without a `--` every
 ---argument reaches the job. Arguments on both sides of a `--` are a usage error.
----@param ctx dev_command.Ctx the command's context, whose `args` are every argument after the command words
+---@param ctx command.Ctx the command's context, whose `args` are every argument after the command words
 ---@param words string[] the command words
 ---@param args string[] the arguments after `--`
 ---@param flags Flags how to start the job
 ---@return code the runner's exit code
-function M.run(ctx: dev_command.Ctx, words: { string }, args: { string }, flags: Flags): number
+function M.run(ctx: command.Ctx, words: { string }, args: { string }, flags: Flags): number
     if flags.never_remote then
-        return dev_command.usage_error(ctx, "runs on this machine only, so --remote does not apply")
+        return command.usage_error(ctx, "runs on this machine only, so --remote does not apply")
     end
     if ctx.dashed and #ctx.args > #args then
         local shown: { string } = {}
         for i, word in ipairs(ctx.args) do
             shown[i] = if word == "" or word:find(UNSAFE_WORD) then dev_os.quote(word) else word
         end
-        return dev_command.usage_error(
+        return command.usage_error(
             ctx,
             "--remote takes arguments on one side of -- only. Run `dev --remote "
                 .. table.concat(words, " ")

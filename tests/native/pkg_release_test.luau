@@ -1,9 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 
-if dev_os.stderr == nil or fs.mktemp == nil then
+if os.stderr == nil or fs.mktemp == nil then
     print("SKIP the native os and fs modules are not built into this binary yet")
     return
 end
@@ -72,5 +72,5 @@ end)
 
 fs.remove(dir, { recursive = true })
 if failures > 0 then
-    dev_os.exit(1)
+    os.exit(1)
 end

@@ -1,6 +1,6 @@
 --!strict
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
 local http = require("@dev/http")
@@ -22,7 +22,7 @@ local TRIPLES: { [string]: { [string]: string } } = {
 local M = { EXECUTABLE_MODE = EXECUTABLE_MODE, REPO = REPO }
 
 local function set(name: string): string?
-    local value = dev_os.getenv(name)
+    local value = os.getenv(name)
     if value == nil or value == "" then
         return nil
     end
@@ -45,7 +45,7 @@ local function fetch(url: string, path: string)
         connect_timeout = CONNECT_TIMEOUT_SECONDS,
     })
     if reply == nil or reply.status < 200 or reply.status >= 300 then
-        dev_command.die(`Could not download {url}.`)
+        command.die(`Could not download {url}.`)
     end
 end
 
@@ -56,7 +56,7 @@ local function listed(sums: string, name: string): string
             return digest:lower()
         end
     end
-    return dev_command.die(`SHA256SUMS does not list {name}.`)
+    return command.die(`SHA256SUMS does not list {name}.`)
 end
 
 ---Give the address of the API call that names the latest release.
@@ -69,10 +69,10 @@ end
 ---@param tag string the release tag
 ---@return string name the asset's file name
 function M.asset_name(tag: string): string
-    local system, arch = dev_os.name(), dev_os.arch()
+    local system, arch = os.name(), os.arch()
     local triple = TRIPLES[system] and TRIPLES[system][arch]
     if not triple then
-        return dev_command.die(`The release holds no binary for {system} on {arch}.`)
+        return command.die(`The release holds no binary for {system} on {arch}.`)
     end
     return `dev-{tag}-{triple}{if system == "Windows" then ".exe" else ""}`
 end
@@ -94,7 +94,7 @@ function M.download(tag: string, dir: string): (string, string, string)
     local want = listed(sums, name)
     local got = assert(hash.sha256_file(binary))
     if got ~= want then
-        dev_command.die(
+        command.die(
             `The asset {name} does not match SHA256SUMS: it lists {want}, the download is {got}.`
         )
     end
@@ -104,7 +104,7 @@ end
 ---Make a downloaded asset runnable on this machine.
 ---@param binary string path of the asset
 function M.make_runnable(binary: string)
-    if dev_os.name() ~= "Windows" then
+    if os.name() ~= "Windows" then
         assert(fs.chmod(binary, EXECUTABLE_MODE))
     end
 end
@@ -116,12 +116,9 @@ end
 ---@param cwd string? the folder to run it in
 ---@return string out the output without trailing white space
 function M.run_binary(binary: string, argv: { string }, what: string, cwd: string?): string
-    local out, code = dev_os.capture(
-        { binary, table.unpack(argv) },
-        { stderr = "stdout", cwd = cwd }
-    )
+    local out, code = os.capture({ binary, table.unpack(argv) }, { stderr = "stdout", cwd = cwd })
     if code ~= 0 then
-        dev_command.die(`The binary did not run {what}: {out}`)
+        command.die(`The binary did not run {what}: {out}`)
     end
     return (out:gsub("%s+$", ""))
 end

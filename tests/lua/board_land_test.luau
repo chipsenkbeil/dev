@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok, raises = testing.test, testing.eq, testing.ok, testing.raises
 
 -- dev-test-timeout: 7200
 local board = require("@dev/board")
@@ -199,7 +200,7 @@ end
 
 local STATE = { commit = COMMIT, change = "chg" }
 
-testing.test("check.parse reads what check.record wrote and nothing else", function()
+test("check.parse reads what check.record wrote and nothing else", function()
     -- Write a record and parse it back
     local rows = {
         { run_id = "8cb600", run = "dev lint", result = "pass", code = 0, tail = "" },
@@ -208,51 +209,51 @@ testing.test("check.parse reads what check.record wrote and nothing else", funct
     local record = check.parse(check.record(STATE, rows, true))
 
     -- Read every field of the record back
-    testing.eq(record.commit, COMMIT)
-    testing.eq(record.change, "chg")
-    testing.eq(record.mode, check.Mode.EXPECT_FAIL)
-    testing.eq(record.rows, {
+    eq(record.commit, COMMIT)
+    eq(record.change, "chg")
+    eq(record.mode, check.Mode.EXPECT_FAIL)
+    eq(record.rows, {
         { run_id = "8cb600", result = "pass" },
         { run_id = "-", result = "fail" },
     })
-    testing.eq(record.sum, check.fingerprint({ "dev lint", "dev test" }))
+    eq(record.sum, check.fingerprint({ "dev lint", "dev test" }))
 
     -- Refuse text that is not a well-formed record
     local head = "dev-check: commit=aa change=c mode=run rows="
-    testing.eq(check.parse("a note"), nil)
-    testing.eq(check.parse("dev-check: commit=zz change=c mode=run rows=0 sum=ab"), nil)
-    testing.eq(check.parse(table.concat({ head .. "1 sum=ab", "2 pass x" }, "\n")), nil)
-    testing.eq(check.parse(table.concat({ head .. "1 sum=ab", "1 pass dev lint" }, "\n")), nil)
-    testing.eq(check.parse(table.concat({ head .. "2 sum=ab", "1 pass 8cb600" }, "\n")), nil)
+    eq(check.parse("a note"), nil)
+    eq(check.parse("dev-check: commit=zz change=c mode=run rows=0 sum=ab"), nil)
+    eq(check.parse(table.concat({ head .. "1 sum=ab", "2 pass x" }, "\n")), nil)
+    eq(check.parse(table.concat({ head .. "1 sum=ab", "1 pass dev lint" }, "\n")), nil)
+    eq(check.parse(table.concat({ head .. "2 sum=ab", "1 pass 8cb600" }, "\n")), nil)
 end)
 
-testing.test("land reads a short check record and refuses rows that changed", function()
+test("land reads a short check record and refuses rows that changed", function()
     -- Accept a record whose rows match the configured ones
     local rows = { "dev lint", "dev test" }
     local pass = checked(COMMIT, check.Mode.RUN, { "pass 8cb600 dev lint", "pass 1f2e3d dev test" })
-    testing.eq(land.checks_problem({ pass }, STATE, rows), nil)
+    eq(land.checks_problem({ pass }, STATE, rows), nil)
 
     -- Refuse a record once a row's command changed
     local problem = land.checks_problem({ pass }, STATE, { "dev lint", "dev other" })
-    testing.ok(problem:find("checks rows changed", 1, true), problem)
-    testing.ok(problem:find("Run `dev board check` again", 1, true), problem)
+    ok(problem:find("checks rows changed", 1, true), problem)
+    ok(problem:find("Run `dev board check` again", 1, true), problem)
 
     -- Refuse a record once the rows swap order
     local swapped = land.checks_problem({ pass }, STATE, { "dev test", "dev lint" })
-    testing.ok(swapped:find("checks rows changed", 1, true), swapped)
+    ok(swapped:find("checks rows changed", 1, true), swapped)
 end)
 
-testing.test("land accepts a not-run row and still refuses a failed one", function()
+test("land accepts a not-run row and still refuses a failed one", function()
     local rows = { "dev lint", "dev test" }
     local skipped =
         checked(COMMIT, check.Mode.RUN, { "pass 8cb600 dev lint", "not-run - dev test" })
-    testing.eq(land.checks_problem({ skipped }, STATE, rows), nil)
+    eq(land.checks_problem({ skipped }, STATE, rows), nil)
     local failed = checked(COMMIT, check.Mode.RUN, { "not-run - dev lint", "fail 1f2e3d dev test" })
     local problem = land.checks_problem({ failed }, STATE, rows)
-    testing.ok(problem:find("Row 2, `dev test`, ended with fail.", 1, true), problem)
+    ok(problem:find("Row 2, `dev test`, ended with fail.", 1, true), problem)
 end)
 
-testing.test("an old check record is refused with a rerun sentence", function()
+test("an old check record is refused with a rerun sentence", function()
     local old = {
         body = table.concat({
             "dev-check: commit=" .. COMMIT .. " change=chg mode=run",
@@ -260,11 +261,11 @@ testing.test("an old check record is refused with a rerun sentence", function()
         }, "\n"),
     }
     local problem = land.checks_problem({ old }, STATE, { "dev lint" })
-    testing.ok(problem:find("could not be read", 1, true), problem)
-    testing.ok(problem:find("Run `dev board check` again.", 1, true), problem)
+    ok(problem:find("could not be read", 1, true), problem)
+    ok(problem:find("Run `dev board check` again.", 1, true), problem)
 end)
 
-testing.test("carry reads a short check record as the commit's own and does not carry", function()
+test("carry reads a short check record as the commit's own and does not carry", function()
     -- Record a passing check at the commit
     local pass = checked(COMMIT, check.Mode.RUN, { "pass 8cb600 dev lint" })
 
@@ -277,14 +278,14 @@ testing.test("carry reads a short check record as the commit's own and does not 
     }
 
     -- Read the record as the commit's own and carry nothing
-    testing.eq(check.parse(pass.body).commit, COMMIT)
-    testing.eq({ land.carry(opts) }, {})
+    eq(check.parse(pass.body).commit, COMMIT)
+    eq({ land.carry(opts) }, {})
 end)
 
-testing.test("review.parse reads what review.record wrote and nothing else", function()
+test("review.parse reads what review.record wrote and nothing else", function()
     -- Write a review with a verdict and parse it back
     local text = review.record("style", "rev1", { commit = COMMIT, change = "chg" }, "minor")
-    testing.eq(review.parse(text), {
+    eq(review.parse(text), {
         kind = "style",
         by = "rev1",
         commit = COMMIT,
@@ -293,33 +294,30 @@ testing.test("review.parse reads what review.record wrote and nothing else", fun
     })
 
     -- Read a review that carries no verdict
-    testing.eq(
+    eq(
         review.parse("dev-review: kind=code by=r commit=" .. COMMIT .. " change=chg"),
         { kind = "code", by = "r", commit = COMMIT, change = "chg" }
     )
 
     -- Refuse text that is not a whole review
-    testing.eq(review.parse("dev-review: kind=style"), nil)
-    testing.eq(review.parse("a note"), nil)
+    eq(review.parse("dev-review: kind=style"), nil)
+    eq(review.parse("a note"), nil)
 end)
 
-testing.test("missing_reviews wants a code and a style review of the change", function()
+test("missing_reviews wants a code and a style review of the change", function()
     -- Want nothing once both reviews are in
-    testing.eq(
-        land.missing_reviews({ reviewed("code", COMMIT), reviewed("style", COMMIT) }, STATE),
-        {}
-    )
+    eq(land.missing_reviews({ reviewed("code", COMMIT), reviewed("style", COMMIT) }, STATE), {})
 
     -- Name the one review that is missing
     local missing = land.missing_reviews({ reviewed("code", COMMIT) }, STATE)
-    testing.eq(#missing, 1)
-    testing.ok(missing[1]:find("No style review", 1, true), missing[1])
+    eq(#missing, 1)
+    ok(missing[1]:find("No style review", 1, true), missing[1])
 
     -- Want both reviews when none exist
-    testing.eq(#land.missing_reviews({}, STATE), 2)
+    eq(#land.missing_reviews({}, STATE), 2)
 
     -- Want both reviews again when they belong to another change
-    testing.eq(
+    eq(
         #land.missing_reviews(
             { reviewed("code", COMMIT), reviewed("style", COMMIT) },
             { commit = COMMIT, change = "other" }
@@ -339,61 +337,58 @@ local function exempt_check(commit, mode, bump)
     })
 end
 
-testing.test("a passed exempt row waives the code and style reviews and nothing else", function()
+test("a passed exempt row waives the code and style reviews and nothing else", function()
     -- Waive both required reviews when the row passed at the commit
-    testing.eq(land.missing_reviews({ exempt_check(COMMIT) }, STATE, nil, EXEMPT), {})
+    eq(land.missing_reviews({ exempt_check(COMMIT) }, STATE, nil, EXEMPT), {})
 
     -- Keep the test kind required once a test review sits at another commit
     local old_test = reviewed(review.Kind.TEST, OTHER)
     local missing = land.missing_reviews({ exempt_check(COMMIT), old_test }, STATE, nil, EXEMPT)
-    testing.eq(#missing, 1)
-    testing.ok(missing[1]:find("test review is of an earlier commit", 1, true), missing[1])
+    eq(#missing, 1)
+    ok(missing[1]:find("test review is of an earlier commit", 1, true), missing[1])
 
     -- Keep the test review rule for a change that edits a test
     local edits = { touched = { "tests/lua/x_test.luau" } }
     local problem = land.missing_test_review({ exempt_check(COMMIT) }, STATE, edits)
-    testing.ok(problem:find("no test review is recorded", 1, true), problem)
+    ok(problem:find("no test review is recorded", 1, true), problem)
 
     -- Keep refusing a recorded non-clean review, which refused_reviews names
     local minor = {
         body = review.record(review.Kind.CODE, "t1", STATE, review.Verdict.MINOR),
     }
-    testing.eq(#land.refused_reviews({ exempt_check(COMMIT), minor }, STATE), 1)
+    eq(#land.refused_reviews({ exempt_check(COMMIT), minor }, STATE), 1)
 end)
 
-testing.test("a union check's per-card record waives the reviews like a single check", function()
+test("a union check's per-card record waives the reviews like a single check", function()
     -- Write the record a union check leaves on a card that owns two of the rows
     local own = { "dev bump check foo", "dev --remote test" }
     local record = checked(COMMIT, check.Mode.RUN, {
         "pass 1f2e3d dev bump check foo",
         "pass 2a3b4c dev --remote test",
     })
-    testing.eq(
-        land.missing_reviews({ record }, STATE, nil, { prefix = "dev bump check", rows = own }),
-        {}
-    )
+    eq(land.missing_reviews({ record }, STATE, nil, { prefix = "dev bump check", rows = own }), {})
 end)
 
-testing.test("the exempt row never waives a review unless its record proves it", function()
+test("the exempt row never waives a review unless its record proves it", function()
     -- Count the reviews a waiver leaves missing
     local function lacking(comments, waiver)
         return #land.missing_reviews(comments, STATE, nil, waiver)
     end
 
     -- Refuse when the key is unset
-    testing.eq(lacking({ exempt_check(COMMIT) }, nil), 2)
+    eq(lacking({ exempt_check(COMMIT) }, nil), 2)
 
     -- Refuse when no check is recorded
-    testing.eq(lacking({}, EXEMPT), 2)
+    eq(lacking({}, EXEMPT), 2)
 
     -- Refuse when the card has no row that starts with the prefix
     local other = { prefix = "dev other", rows = EXEMPT_ROWS }
-    testing.eq(lacking({ exempt_check(COMMIT) }, other), 2)
+    eq(lacking({ exempt_check(COMMIT) }, other), 2)
 
     -- Refuse a row that failed, timed out or never ran
     for _, result in ipairs({ "fail 1f2e3d", "timeout 1f2e3d", "not-run -" }) do
         local record = exempt_check(COMMIT, nil, result)
-        testing.eq(lacking({ record }, EXEMPT), 2, result)
+        eq(lacking({ record }, EXEMPT), 2, result)
     end
 
     -- Refuse when any row that starts with the prefix failed
@@ -402,98 +397,87 @@ testing.test("the exempt row never waives a review unless its record proves it",
         "pass 1f2e3d dev bump check a",
         "fail 2a3b4c dev bump check b",
     })
-    testing.eq(lacking({ half }, { prefix = "dev bump check", rows = two }), 2)
+    eq(lacking({ half }, { prefix = "dev bump check", rows = two }), 2)
 
     -- Refuse a check at another commit
-    testing.eq(lacking({ exempt_check(OTHER) }, EXEMPT), 2)
+    eq(lacking({ exempt_check(OTHER) }, EXEMPT), 2)
 
     -- Refuse a record made with --expect-fail
-    testing.eq(lacking({ exempt_check(COMMIT, check.Mode.EXPECT_FAIL) }, EXEMPT), 2)
+    eq(lacking({ exempt_check(COMMIT, check.Mode.EXPECT_FAIL) }, EXEMPT), 2)
 
     -- Refuse a record made before the card's rows changed
     local fewer = { "dev --remote lint", "dev bump check foo" }
-    testing.eq(lacking({ exempt_check(COMMIT) }, { prefix = "dev bump check", rows = fewer }), 2)
+    eq(lacking({ exempt_check(COMMIT) }, { prefix = "dev bump check", rows = fewer }), 2)
 
     -- Refuse a record made for other commands when the row count is the same
     local renamed = { "dev --remote lint", "dev bump check bar", "dev --remote test" }
-    testing.eq(lacking({ exempt_check(COMMIT) }, { prefix = "dev bump check", rows = renamed }), 2)
+    eq(lacking({ exempt_check(COMMIT) }, { prefix = "dev bump check", rows = renamed }), 2)
 
     -- Keep the waiver when a newer expect-fail record or its unreadable head sits over a pass
     local trial = exempt_check(COMMIT, check.Mode.EXPECT_FAIL, "fail 1f2e3d")
-    testing.eq(lacking({ exempt_check(COMMIT), trial }, EXEMPT), 0)
+    eq(lacking({ exempt_check(COMMIT), trial }, EXEMPT), 0)
     local trial_head = { body = `dev-check: commit={COMMIT} change=chg mode=expect-fail` }
-    testing.eq(lacking({ exempt_check(COMMIT), trial_head }, EXEMPT), 0)
+    eq(lacking({ exempt_check(COMMIT), trial_head }, EXEMPT), 0)
 
     -- Refuse once a newer record fails the row after an older one passed it
     local failed = exempt_check(COMMIT, nil, "fail 1f2e3d")
-    testing.eq(lacking({ exempt_check(COMMIT), failed }, EXEMPT), 2)
+    eq(lacking({ exempt_check(COMMIT), failed }, EXEMPT), 2)
 
     -- Refuse when the newest record at the commit cannot be read
     local broken = { body = "dev-check: commit=" .. COMMIT .. " change=chg mode=run" }
-    testing.eq(lacking({ exempt_check(COMMIT), broken }, EXEMPT), 2)
+    eq(lacking({ exempt_check(COMMIT), broken }, EXEMPT), 2)
 
     -- Refuse a row that only contains the prefix and does not start with it
     local inside = { prefix = "bump check", rows = EXEMPT_ROWS }
-    testing.eq(lacking({ exempt_check(COMMIT) }, inside), 2)
+    eq(lacking({ exempt_check(COMMIT) }, inside), 2)
 
     -- Refuse an empty prefix
-    testing.eq(lacking({ exempt_check(COMMIT) }, { prefix = "", rows = EXEMPT_ROWS }), 2)
+    eq(lacking({ exempt_check(COMMIT) }, { prefix = "", rows = EXEMPT_ROWS }), 2)
 end)
 
-testing.test(
-    "missing_test_review wants a test review only of a change that edits a test",
-    function()
-        -- Describe a change that edits both source and a test
-        local edits = { touched = { "luau/dev/x.luau", "tests/lua/x_test.luau" } }
+test("missing_test_review wants a test review only of a change that edits a test", function()
+    -- Describe a change that edits both source and a test
+    local edits = { touched = { "luau/dev/x.luau", "tests/lua/x_test.luau" } }
 
-        -- Name the kind when a test is edited and no test review exists
-        local problem = land.missing_test_review({}, STATE, edits)
-        testing.ok(problem:find("tests/lua/x_test.luau", 1, true), problem)
-        testing.ok(problem:find("`dev board review --kind test`", 1, true), problem)
+    -- Name the kind when a test is edited and no test review exists
+    local problem = land.missing_test_review({}, STATE, edits)
+    ok(problem:find("tests/lua/x_test.luau", 1, true), problem)
+    ok(problem:find("`dev board review --kind test`", 1, true), problem)
 
-        -- Count only a test review or a test recheck of this change
-        testing.ok(land.missing_test_review({ reviewed("code", COMMIT) }, STATE, edits) ~= nil)
-        testing.ok(
-            land.missing_test_review({ reviewed("recheck", COMMIT, "code") }, STATE, edits) ~= nil
-        )
-        testing.ok(
-            land.missing_test_review(
-                { reviewed("test", COMMIT) },
-                { commit = COMMIT, change = "other" },
-                edits
-            ) ~= nil
-        )
-        testing.eq(land.missing_test_review({ reviewed("test", COMMIT) }, STATE, edits), nil)
-        testing.eq(
-            land.missing_test_review({ reviewed("recheck", COMMIT, "test") }, STATE, edits),
-            nil
-        )
+    -- Count only a test review or a test recheck of this change
+    ok(land.missing_test_review({ reviewed("code", COMMIT) }, STATE, edits) ~= nil)
+    ok(land.missing_test_review({ reviewed("recheck", COMMIT, "code") }, STATE, edits) ~= nil)
+    ok(
+        land.missing_test_review(
+            { reviewed("test", COMMIT) },
+            { commit = COMMIT, change = "other" },
+            edits
+        ) ~= nil
+    )
+    eq(land.missing_test_review({ reviewed("test", COMMIT) }, STATE, edits), nil)
+    eq(land.missing_test_review({ reviewed("recheck", COMMIT, "test") }, STATE, edits), nil)
 
-        -- Count a test review at the carried commit
-        local earlier = { reviewed("test", OTHER) }
-        testing.ok(land.missing_test_review(earlier, STATE, edits) ~= nil)
-        testing.eq(
-            land.missing_test_review(earlier, STATE, { touched = edits.touched, carried = OTHER }),
-            nil
-        )
+    -- Count a test review at the carried commit
+    local earlier = { reviewed("test", OTHER) }
+    ok(land.missing_test_review(earlier, STATE, edits) ~= nil)
+    eq(land.missing_test_review(earlier, STATE, { touched = edits.touched, carried = OTHER }), nil)
 
-        -- Leave a needs-work test review to refused_reviews
-        local needs = {
-            body = review.record("test", "r", { commit = COMMIT, change = "chg" }, "needs-work"),
-        }
-        testing.eq(land.missing_test_review({ needs }, STATE, edits), nil)
-        testing.eq(#land.refused_reviews({ needs }, STATE), 1)
+    -- Leave a needs-work test review to refused_reviews
+    local needs = {
+        body = review.record("test", "r", { commit = COMMIT, change = "chg" }, "needs-work"),
+    }
+    eq(land.missing_test_review({ needs }, STATE, edits), nil)
+    eq(#land.refused_reviews({ needs }, STATE), 1)
 
-        -- Count the other test files in the line
-        local many = { touched = { "tests/a_test.sh", "tests/b_test.sh", "tests/c_test.sh" } }
-        local line = land.missing_test_review({}, STATE, many)
-        testing.ok(line:find("tests/a_test.sh and 2 more test files", 1, true), line)
+    -- Count the other test files in the line
+    local many = { touched = { "tests/a_test.sh", "tests/b_test.sh", "tests/c_test.sh" } }
+    local line = land.missing_test_review({}, STATE, many)
+    ok(line:find("tests/a_test.sh and 2 more test files", 1, true), line)
 
-        -- Ask for nothing when no test is touched
-        testing.eq(land.missing_test_review({}, STATE, { touched = { "luau/dev/x.luau" } }), nil)
-        testing.eq(land.missing_test_review({}, STATE, { touched = {} }), nil)
-    end
-)
+    -- Ask for nothing when no test is touched
+    eq(land.missing_test_review({}, STATE, { touched = { "luau/dev/x.luau" } }), nil)
+    eq(land.missing_test_review({}, STATE, { touched = {} }), nil)
+end)
 
 local function judged(kind, commit, opts)
     return {
@@ -507,142 +491,138 @@ local function judged(kind, commit, opts)
     }
 end
 
-testing.test(
-    "refused_reviews names the reviewer whose latest verdict is minor or needs-work",
-    function()
-        -- Refuse nothing for a clean or verdictless review
-        local clean = judged("code", COMMIT, { by = "r1", verdict = "clean" })
-        testing.eq(land.refused_reviews({ clean }, STATE), {})
-        testing.eq(land.refused_reviews({ reviewed("code", COMMIT) }, STATE), {})
+test("refused_reviews names the reviewer whose latest verdict is minor or needs-work", function()
+    -- Refuse nothing for a clean or verdictless review
+    local clean = judged("code", COMMIT, { by = "r1", verdict = "clean" })
+    eq(land.refused_reviews({ clean }, STATE), {})
+    eq(land.refused_reviews({ reviewed("code", COMMIT) }, STATE), {})
 
-        -- Name the kind and the verdict of a minor review
-        local minor = judged("style", COMMIT, { by = "r2", verdict = review.Verdict.MINOR })
-        local minor_refused = land.refused_reviews({ minor }, STATE)
-        testing.eq(#minor_refused, 1)
-        testing.ok(minor_refused[1]:find("style review by r2", 1, true), minor_refused[1])
-        testing.ok(minor_refused[1]:find("says minor", 1, true), minor_refused[1])
+    -- Name the kind and the verdict of a minor review
+    local minor = judged("style", COMMIT, { by = "r2", verdict = review.Verdict.MINOR })
+    local minor_refused = land.refused_reviews({ minor }, STATE)
+    eq(#minor_refused, 1)
+    ok(minor_refused[1]:find("style review by r2", 1, true), minor_refused[1])
+    ok(minor_refused[1]:find("says minor", 1, true), minor_refused[1])
 
-        -- Name the kind a minor recheck covers, and accept a clean recheck after it
-        local minor_recheck =
-            judged("recheck", COMMIT, { by = "r5", verdict = review.Verdict.MINOR, of = "style" })
-        local recheck_refused = land.refused_reviews({ minor_recheck }, STATE)
-        testing.eq(#recheck_refused, 1)
-        testing.ok(recheck_refused[1]:find("recheck review of style by r5", 1, true))
-        testing.ok(recheck_refused[1]:find("says minor", 1, true), recheck_refused[1])
-        local lifted =
-            judged("recheck", COMMIT, { by = "r5", verdict = review.Verdict.CLEAN, of = "style" })
-        testing.eq(land.refused_reviews({ minor_recheck, lifted }, STATE), {})
+    -- Name the kind a minor recheck covers, and accept a clean recheck after it
+    local minor_recheck =
+        judged("recheck", COMMIT, { by = "r5", verdict = review.Verdict.MINOR, of = "style" })
+    local recheck_refused = land.refused_reviews({ minor_recheck }, STATE)
+    eq(#recheck_refused, 1)
+    ok(recheck_refused[1]:find("recheck review of style by r5", 1, true))
+    ok(recheck_refused[1]:find("says minor", 1, true), recheck_refused[1])
+    local lifted =
+        judged("recheck", COMMIT, { by = "r5", verdict = review.Verdict.CLEAN, of = "style" })
+    eq(land.refused_reviews({ minor_recheck, lifted }, STATE), {})
 
-        -- Name the reviewer of a style review that needs work
-        local style_needs = judged("style", COMMIT, { by = "r2", verdict = "needs-work" })
-        local refused = land.refused_reviews({ style_needs }, STATE)
-        testing.eq(#refused, 1)
-        testing.ok(refused[1]:find("style review by r2", 1, true), refused[1])
-        testing.ok(refused[1]:find("needs-work", 1, true), refused[1])
+    -- Name the reviewer of a style review that needs work
+    local style_needs = judged("style", COMMIT, { by = "r2", verdict = "needs-work" })
+    local refused = land.refused_reviews({ style_needs }, STATE)
+    eq(#refused, 1)
+    ok(refused[1]:find("style review by r2", 1, true), refused[1])
+    ok(refused[1]:find("needs-work", 1, true), refused[1])
 
-        -- Name the reviewer of a recheck that needs work
-        local recheck =
-            judged("recheck", COMMIT, { by = "r3", verdict = "needs-work", of = "code" })
-        refused = land.refused_reviews({ recheck }, STATE)
-        testing.ok(refused[1]:find("recheck review of code by r3", 1, true), refused[1])
+    -- Name the reviewer of a recheck that needs work
+    local recheck = judged("recheck", COMMIT, { by = "r3", verdict = "needs-work", of = "code" })
+    refused = land.refused_reviews({ recheck }, STATE)
+    ok(refused[1]:find("recheck review of code by r3", 1, true), refused[1])
 
-        -- Let a later clean review lift an earlier refusal
-        local code_needs = judged("code", COMMIT, { by = "r1", verdict = "needs-work" })
-        local code_clean = judged("code", COMMIT, { by = "r4", verdict = "clean" })
-        testing.eq(land.refused_reviews({ code_needs, code_clean }, STATE), {})
+    -- Let a later clean review lift an earlier refusal
+    local code_needs = judged("code", COMMIT, { by = "r1", verdict = "needs-work" })
+    local code_clean = judged("code", COMMIT, { by = "r4", verdict = "clean" })
+    eq(land.refused_reviews({ code_needs, code_clean }, STATE), {})
 
-        -- Ignore a refusal recorded at another commit
-        local other = judged("code", OTHER, { by = "r1", verdict = "needs-work" })
-        testing.eq(land.refused_reviews({ other }, STATE), {})
-    end
-)
-
-testing.test("a card with no test review asks nothing of the test kind", function()
-    local both = { reviewed("code", COMMIT), reviewed("style", COMMIT) }
-    testing.eq(land.missing_reviews(both, STATE), {})
-    testing.eq(land.refused_reviews(both, STATE), {})
+    -- Ignore a refusal recorded at another commit
+    local other = judged("code", OTHER, { by = "r1", verdict = "needs-work" })
+    eq(land.refused_reviews({ other }, STATE), {})
 end)
 
-testing.test("a minor test review refuses land and names the kind", function()
+test("a card with no test review asks nothing of the test kind", function()
+    local both = { reviewed("code", COMMIT), reviewed("style", COMMIT) }
+    eq(land.missing_reviews(both, STATE), {})
+    eq(land.refused_reviews(both, STATE), {})
+end)
+
+test("a minor test review refuses land and names the kind", function()
     local minor = judged("test", COMMIT, { by = "t1", verdict = review.Verdict.MINOR })
     local refused = land.refused_reviews({ minor }, STATE)
-    testing.eq(#refused, 1)
-    testing.ok(refused[1]:find("test review by t1", 1, true), refused[1])
-    testing.ok(refused[1]:find("says minor", 1, true), refused[1])
+    eq(#refused, 1)
+    ok(refused[1]:find("test review by t1", 1, true), refused[1])
+    ok(refused[1]:find("says minor", 1, true), refused[1])
 end)
 
-testing.test("a clean test recheck lifts a minor test recheck", function()
+test("a clean test recheck lifts a minor test recheck", function()
     local recheck =
         judged("recheck", COMMIT, { by = "t2", verdict = review.Verdict.MINOR, of = "test" })
     local refused = land.refused_reviews({ recheck }, STATE)
-    testing.eq(#refused, 1)
-    testing.ok(refused[1]:find("recheck review of test by t2", 1, true), refused[1])
+    eq(#refused, 1)
+    ok(refused[1]:find("recheck review of test by t2", 1, true), refused[1])
     local lifted =
         judged("recheck", COMMIT, { by = "t2", verdict = review.Verdict.CLEAN, of = "test" })
-    testing.eq(land.refused_reviews({ recheck, lifted }, STATE), {})
+    eq(land.refused_reviews({ recheck, lifted }, STATE), {})
 end)
 
-testing.test("a test review of an earlier commit needs a test recheck", function()
+test("a test review of an earlier commit needs a test recheck", function()
     local old = {
         reviewed("code", COMMIT),
         reviewed("style", COMMIT),
         reviewed("test", OTHER),
     }
     local missing = land.missing_reviews(old, STATE)
-    testing.eq(#missing, 1)
-    testing.ok(missing[1]:find("The test review is of an earlier commit", 1, true), missing[1])
-    testing.ok(missing[1]:find("--kind recheck --of test", 1, true), missing[1])
+    eq(#missing, 1)
+    ok(missing[1]:find("The test review is of an earlier commit", 1, true), missing[1])
+    ok(missing[1]:find("--kind recheck --of test", 1, true), missing[1])
     old[#old + 1] = reviewed("recheck", COMMIT, "test")
-    testing.eq(land.missing_reviews(old, STATE), {})
+    eq(land.missing_reviews(old, STATE), {})
 end)
 
-testing.test("the project recheck rule asks for the code and style kinds only", function()
+test("the project recheck rule asks for the code and style kinds only", function()
     local missing = land.required_rechecks({}, STATE)
-    testing.eq(#missing, 2)
-    testing.ok(missing[1]:find("--of code", 1, true), missing[1])
-    testing.ok(missing[2]:find("--of style", 1, true), missing[2])
+    eq(#missing, 2)
+    ok(missing[1]:find("--of code", 1, true), missing[1])
+    ok(missing[2]:find("--of style", 1, true), missing[2])
     for _, line in ipairs(missing) do
-        testing.ok(not line:find("--of test", 1, true), line)
+        ok(not line:find("--of test", 1, true), line)
     end
 end)
 
-testing.test("a review of an earlier commit needs a recheck at the landing commit", function()
+test("a review of an earlier commit needs a recheck at the landing commit", function()
     -- Want a recheck for reviews of an earlier commit
     local old = { reviewed("code", OTHER), reviewed("style", OTHER) }
     local missing = land.missing_reviews(old, STATE)
-    testing.eq(#missing, 2)
-    testing.ok(missing[1]:find("earlier commit", 1, true), missing[1])
+    eq(#missing, 2)
+    ok(missing[1]:find("earlier commit", 1, true), missing[1])
 
     -- Ignore a recheck made at that earlier commit
     old[#old + 1] = reviewed("recheck", OTHER, "code")
-    testing.eq(#land.missing_reviews(old, STATE), 2)
+    eq(#land.missing_reviews(old, STATE), 2)
 
     -- Accept rechecks made at the landing commit
     old[#old + 1] = reviewed("recheck", COMMIT, "code")
     old[#old + 1] = reviewed("recheck", COMMIT, "style")
-    testing.eq(land.missing_reviews(old, STATE), {})
+    eq(land.missing_reviews(old, STATE), {})
 end)
 
-testing.test("missing_reviews counts a recheck only for the kind it names", function()
+test("missing_reviews counts a recheck only for the kind it names", function()
     -- Count a recheck for the kind it names and still want the other
     local old = { reviewed("code", OTHER), reviewed("style", OTHER) }
     old[#old + 1] = reviewed("recheck", COMMIT, "code")
     local missing = land.missing_reviews(old, STATE)
-    testing.eq(#missing, 1)
-    testing.ok(missing[1]:find("The style review is of an earlier commit", 1, true), missing[1])
-    testing.ok(missing[1]:find("--kind recheck --of style", 1, true), missing[1])
+    eq(#missing, 1)
+    ok(missing[1]:find("The style review is of an earlier commit", 1, true), missing[1])
+    ok(missing[1]:find("--kind recheck --of style", 1, true), missing[1])
 
     -- Count a recheck without a kind toward neither
     local bare = { reviewed("code", OTHER), reviewed("style", OTHER), reviewed("recheck", COMMIT) }
-    testing.eq(#land.missing_reviews(bare, STATE), 2)
+    eq(#land.missing_reviews(bare, STATE), 2)
 
     -- Refuse on a recheck of one kind that needs work
     local lifted = { judged("recheck", COMMIT, { by = "r", verdict = "needs-work", of = "style" }) }
     lifted[#lifted + 1] =
         judged("recheck", COMMIT, { by = "r", verdict = review.Verdict.CLEAN, of = "code" })
     local refused = land.refused_reviews(lifted, STATE)
-    testing.eq(#refused, 1)
-    testing.ok(refused[1]:find("recheck review of style by r", 1, true), refused[1])
+    eq(#refused, 1)
+    ok(refused[1]:find("recheck review of style by r", 1, true), refused[1])
 end)
 
 local function on_credential(who, comment)
@@ -661,12 +641,12 @@ local function with_reviewer_token(set, run)
     assert(fs.write(home .. "/.config/dev/config.toml", text), "write failed")
     local previous = dev_os.getenv("HOME")
     dev_os.setenv("HOME", home)
-    local ok, err = pcall(run)
+    local passed, err = pcall(run)
     dev_os.setenv("HOME", previous)
-    assert(ok, err)
+    assert(passed, err)
 end
 
-testing.test("land refuses a review recorded on the claimant's credential", function()
+test("land refuses a review recorded on the claimant's credential", function()
     -- Record a claim and a review on the claimant's own credential
     local comments = {
         claimed_by("runner-token", "dotfiles/implementer/c1"),
@@ -674,7 +654,7 @@ testing.test("land refuses a review recorded on the claimant's credential", func
     }
 
     -- Find the review that shares the claimant's credential
-    testing.eq(
+    eq(
         land.shared_credentials(comments, STATE),
         { { kind = "code", by = "r", claimant = "dotfiles/implementer/c1" } }
     )
@@ -682,8 +662,8 @@ testing.test("land refuses a review recorded on the claimant's credential", func
     -- Turn the shared review into a landing problem once a reviewer token is set
     with_reviewer_token(true, function()
         local problems = wiring.credential_problems(comments, STATE)
-        testing.eq(#problems, 1)
-        testing.eq(
+        eq(#problems, 1)
+        eq(
             problems[1],
             "The code review by r was recorded on the credential of dotfiles/implementer/c1, "
                 .. "which claimed the card. Record a new code review from a reviewer credential, "
@@ -696,20 +676,20 @@ testing.test("land refuses a review recorded on the claimant's credential", func
     end)
 end)
 
-testing.test("the credential refusal names the kind to record again", function()
+test("the credential refusal names the kind to record again", function()
     local comments = {
         claimed_by("runner-token", "dotfiles/implementer/c1"),
         on_credential("runner-token", reviewed("style", COMMIT)),
     }
     with_reviewer_token(true, function()
         local problems = wiring.credential_problems(comments, STATE)
-        testing.eq(#problems, 1)
-        testing.ok(problems[1]:find("Record a new style review", 1, true), problems[1])
-        testing.ok(problems[1]:find("for example PROJECT/style-", 1, true), problems[1])
+        eq(#problems, 1)
+        ok(problems[1]:find("Record a new style review", 1, true), problems[1])
+        ok(problems[1]:find("for example PROJECT/style-", 1, true), problems[1])
     end)
 end)
 
-testing.test("land accepts a review recorded on another credential", function()
+test("land accepts a review recorded on another credential", function()
     -- Record a claim and a review on a credential other than the claimant's
     local comments = {
         claimed_by("runner-token", "dotfiles/implementer/c1"),
@@ -718,36 +698,33 @@ testing.test("land accepts a review recorded on another credential", function()
     }
 
     -- Find no review that shares the claimant's credential
-    testing.eq(land.shared_credentials(comments, STATE), {})
+    eq(land.shared_credentials(comments, STATE), {})
 
     -- Raise no landing problem once a reviewer token is set
     with_reviewer_token(true, function()
-        testing.eq(wiring.credential_problems(comments, STATE), {})
+        eq(wiring.credential_problems(comments, STATE), {})
     end)
 end)
 
-testing.test(
-    "an older shared review clears once a fresh review lands on another credential",
-    function()
-        -- Record a shared review and then a fresh one on another credential
-        local comments = {
-            claimed_by("runner-token", "dotfiles/implementer/c1"),
-            on_credential("runner-token", reviewed("code", COMMIT)),
-            on_credential("reviewer-token", reviewed("code", COMMIT)),
-            reviewed("style", COMMIT),
-        }
+test("an older shared review clears once a fresh review lands on another credential", function()
+    -- Record a shared review and then a fresh one on another credential
+    local comments = {
+        claimed_by("runner-token", "dotfiles/implementer/c1"),
+        on_credential("runner-token", reviewed("code", COMMIT)),
+        on_credential("reviewer-token", reviewed("code", COMMIT)),
+        reviewed("style", COMMIT),
+    }
 
-        -- Find no review that still shares the claimant's credential
-        testing.eq(land.shared_credentials(comments, STATE), {})
+    -- Find no review that still shares the claimant's credential
+    eq(land.shared_credentials(comments, STATE), {})
 
-        -- Raise no landing problem once a reviewer token is set
-        with_reviewer_token(true, function()
-            testing.eq(wiring.credential_problems(comments, STATE), {})
-        end)
-    end
-)
+    -- Raise no landing problem once a reviewer token is set
+    with_reviewer_token(true, function()
+        eq(wiring.credential_problems(comments, STATE), {})
+    end)
+end)
 
-testing.test("a.newer.review.under.another.name.clears.a.shared.one", function()
+test("a.newer.review.under.another.name.clears.a.shared.one", function()
     -- Record a shared review and a newer one under another name and credential
     local comments = {
         claimed_by("runner-token", "dotfiles/implementer/c1"),
@@ -757,15 +734,15 @@ testing.test("a.newer.review.under.another.name.clears.a.shared.one", function()
     }
 
     -- Find no review that still shares the claimant's credential
-    testing.eq(land.shared_credentials(comments, STATE), {})
+    eq(land.shared_credentials(comments, STATE), {})
 
     -- Raise no landing problem once a reviewer token is set
     with_reviewer_token(true, function()
-        testing.eq(wiring.credential_problems(comments, STATE), {})
+        eq(wiring.credential_problems(comments, STATE), {})
     end)
 end)
 
-testing.test("land refuses when the newest review shares the claimant credential", function()
+test("land refuses when the newest review shares the claimant credential", function()
     -- Record an own-credential review newer than the other credential's one
     local comments = {
         claimed_by("runner-token", "dotfiles/implementer/c1"),
@@ -775,36 +752,36 @@ testing.test("land refuses when the newest review shares the claimant credential
     }
 
     -- Find the newest review sharing the claimant's credential
-    testing.eq(
+    eq(
         land.shared_credentials(comments, STATE),
         { { kind = "code", by = "r", claimant = "dotfiles/implementer/c1" } }
     )
 
     -- Turn it into a landing problem once a reviewer token is set
     with_reviewer_token(true, function()
-        testing.eq(#wiring.credential_problems(comments, STATE), 1)
+        eq(#wiring.credential_problems(comments, STATE), 1)
     end)
 end)
 
-testing.test("a fresh recheck of one kind does not clear a shared recheck of the other", function()
+test("a fresh recheck of one kind does not clear a shared recheck of the other", function()
     local comments = {
         claimed_by("runner-token", "dotfiles/implementer/c1"),
         on_credential("runner-token", reviewed("recheck", COMMIT, "style")),
         on_credential("reviewer-token", reviewed("recheck", COMMIT, "code")),
     }
-    testing.eq(
+    eq(
         land.shared_credentials(comments, STATE),
         { { kind = "recheck", by = "r", claimant = "dotfiles/implementer/c1" } }
     )
 end)
 
-testing.test("land skips the credential check when no reviewer token is set", function()
+test("land skips the credential check when no reviewer token is set", function()
     local comments = {
         claimed_by("runner-token", "dotfiles/implementer/c1"),
         on_credential("runner-token", reviewed("code", COMMIT)),
     }
     with_reviewer_token(false, function()
-        testing.eq(wiring.credential_problems(comments, STATE), {})
+        eq(wiring.credential_problems(comments, STATE), {})
     end)
 end)
 
@@ -834,7 +811,7 @@ local function seat_opts(carried, comments)
     return { carried = carried, comments = comments or {} }
 end
 
-testing.test("a waived card skips the code and style seats and keeps the test seats", function()
+test("a waived card skips the code and style seats and keeps the test seats", function()
     local seats = {
         seat(review.Kind.CODE, nil, nil, "r"),
         seat(review.Kind.STYLE, nil, nil, "r"),
@@ -845,74 +822,71 @@ testing.test("a waived card skips the code and style seats and keeps the test se
         seat(RECHECK_TEST, nil, nil, "r"),
     }
     local opts = { comments = {}, waived = true }
-    testing.eq(land.seats_problem(seats, COMMIT, opts), {
+    eq(land.seats_problem(seats, COMMIT, opts), {
         "The reviewer seat test has not answered.",
         "The reviewer seat recheck-test has not answered.",
     })
-    testing.eq(#land.seats_problem(seats, COMMIT, seat_opts()), 7)
+    eq(#land.seats_problem(seats, COMMIT, seat_opts()), 7)
 end)
 
-testing.test("a seat that is still waiting refuses land", function()
+test("a seat that is still waiting refuses land", function()
     local problems = land.seats_problem({ seat("code", nil, nil, "r") }, COMMIT, seat_opts())
-    testing.eq(problems, { "The reviewer seat code has not answered." })
+    eq(problems, { "The reviewer seat code has not answered." })
     local style = with_seats({ seat("style", nil, nil, "r") })
-    testing.eq(wiring.seat_problems(style, { id = "c" }, STATE, seat_opts()), {
+    eq(wiring.seat_problems(style, { id = "c" }, STATE, seat_opts()), {
         "The reviewer seat style has not answered.",
     })
 end)
 
-testing.test("an.open.seat.asks.nothing", function()
+test("an.open.seat.asks.nothing", function()
     local open = with_seats({ seat("code") })
-    testing.eq(land.seats_problem({ seat("code") }, COMMIT, seat_opts()), {})
-    testing.eq(wiring.seat_problems(open, { id = "c" }, STATE, seat_opts()), {})
+    eq(land.seats_problem({ seat("code") }, COMMIT, seat_opts()), {})
+    eq(wiring.seat_problems(open, { id = "c" }, STATE, seat_opts()), {})
 end)
 
-testing.test("a.working.seat.has.not.answered", function()
+test("a.working.seat.has.not.answered", function()
     local problems = land.seats_problem({ seat("code", nil, nil, "r") }, COMMIT, seat_opts())
-    testing.eq(problems, { "The reviewer seat code has not answered." })
+    eq(problems, { "The reviewer seat code has not answered." })
 end)
 
-testing.test("a.reasked.seat.has.not.answered", function()
+test("a.reasked.seat.has.not.answered", function()
     local reasked = seat("code", nil, OTHER, "r")
-    testing.eq(
+    eq(
         land.seats_problem({ reasked }, COMMIT, seat_opts(OTHER)),
         { "The reviewer seat code has not answered." }
     )
-    testing.eq(
+    eq(
         wiring.seat_problems(with_seats({ reasked }), { id = "c" }, STATE, seat_opts(OTHER)),
         { "The reviewer seat code has not answered." }
     )
 end)
 
-testing.test("a seat that asks for changes refuses land", function()
+test("a seat that asks for changes refuses land", function()
     local problems = land.seats_problem(
         { seat("code", review.SeatVerdict.CHANGES_NEEDED, COMMIT) },
         COMMIT,
         seat_opts()
     )
-    testing.eq(problems, { "The reviewer seat code asks for changes." })
+    eq(problems, { "The reviewer seat code asks for changes." })
 end)
 
-testing.test("land.refuses.an.approval.of.an.older.revision", function()
+test("land.refuses.an.approval.of.an.older.revision", function()
     local problems = land.seats_problem(
         { seat("code", review.SeatVerdict.APPROVED, OTHER) },
         COMMIT,
         seat_opts()
     )
-    testing.eq(problems, {
+    eq(problems, {
         "The reviewer seat code approved commit "
             .. land.short(OTHER)
             .. ", not the commit "
             .. land.short(COMMIT)
             .. " that would land.",
     })
-    testing.eq(
-        #land.seats_problem({ seat("code", review.SeatVerdict.APPROVED) }, COMMIT, seat_opts()),
-        1
-    )
+    eq(#land.seats_problem({ seat("code", review.SeatVerdict.APPROVED) }, COMMIT, seat_opts()), 1)
 end)
 
-testing.test("land.lands.when.every.seat.approved.the.revision", function()
+test("land.lands.when.every.seat.approved.the.revision", function()
     -- Seat a reviewer that approved the commit and one that approved the carried one
     local seats = {
         seat("code", review.SeatVerdict.APPROVED, COMMIT),
@@ -922,25 +896,25 @@ testing.test("land.lands.when.every.seat.approved.the.revision", function()
     }
 
     -- Find no problem when the land module reads the seats
-    testing.eq(land.seats_problem(seats, COMMIT, seat_opts(OTHER)), {})
+    eq(land.seats_problem(seats, COMMIT, seat_opts(OTHER)), {})
 
     -- Find no problem when the wiring reads the seats
-    testing.eq(wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(OTHER)), {})
+    eq(wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(OTHER)), {})
 end)
 
-testing.test("land.asks.nothing.of.a.card.without.seats", function()
-    testing.eq(land.seats_problem({}, COMMIT, seat_opts()), {})
-    testing.eq(wiring.seat_problems(with_seats({}), { id = "c" }, STATE, seat_opts()), {})
-    testing.eq(wiring.seat_problems({}, { id = "c" }, STATE, seat_opts()), {})
+test("land.asks.nothing.of.a.card.without.seats", function()
+    eq(land.seats_problem({}, COMMIT, seat_opts()), {})
+    eq(wiring.seat_problems(with_seats({}), { id = "c" }, STATE, seat_opts()), {})
+    eq(wiring.seat_problems({}, { id = "c" }, STATE, seat_opts()), {})
 end)
 
-testing.test("land.names.a.failed.seat.read", function()
+test("land.names.a.failed.seat.read", function()
     local backend = {
         seats = function()
             return nil, "pomb answered 500"
         end,
     }
-    testing.eq(wiring.seat_problems(backend, { id = "c" }, STATE, seat_opts()), {
+    eq(wiring.seat_problems(backend, { id = "c" }, STATE, seat_opts()), {
         "The card's seats could not be read: pomb answered 500",
     })
 end)
@@ -957,16 +931,16 @@ local function rechecked_as(of, commit, verdict)
     }
 end
 
-testing.test("required_rechecks wants a clean recheck of each kind at the commit", function()
+test("required_rechecks wants a clean recheck of each kind at the commit", function()
     -- Name both kinds and the command when no recheck exists
     local none =
         land.required_rechecks({ reviewed("code", COMMIT), reviewed("style", COMMIT) }, STATE)
-    testing.eq(#none, 2)
-    testing.ok(none[1]:find("--kind recheck --of code --rev @", 1, true), none[1])
-    testing.ok(none[2]:find("--kind recheck --of style --rev @", 1, true), none[2])
+    eq(#none, 2)
+    ok(none[1]:find("--kind recheck --of code --rev @", 1, true), none[1])
+    ok(none[2]:find("--kind recheck --of style --rev @", 1, true), none[2])
 
     -- Want nothing once each kind has a clean recheck here
-    testing.eq(
+    eq(
         land.required_rechecks({
             rechecked_as("code", COMMIT, review.Verdict.CLEAN),
             rechecked_as("style", COMMIT, review.Verdict.CLEAN),
@@ -980,24 +954,24 @@ testing.test("required_rechecks wants a clean recheck of each kind at the commit
         rechecked_as("style", COMMIT, review.Verdict.MINOR),
     }
     local minor_missing = land.required_rechecks(minor, STATE)
-    testing.eq(#minor_missing, 1)
-    testing.ok(minor_missing[1]:find("--of style", 1, true), minor_missing[1])
+    eq(#minor_missing, 1)
+    ok(minor_missing[1]:find("--of style", 1, true), minor_missing[1])
     minor[#minor + 1] = rechecked_as("style", COMMIT, review.Verdict.CLEAN)
-    testing.eq(land.required_rechecks(minor, STATE), {})
+    eq(land.required_rechecks(minor, STATE), {})
 
     -- Name the kind whose recheck needs work
     local partial = land.required_rechecks({
         rechecked_as("code", COMMIT, review.Verdict.CLEAN),
         rechecked_as("style", COMMIT, "needs-work"),
     }, STATE)
-    testing.eq(#partial, 1)
-    testing.ok(partial[1]:find("--of style", 1, true), partial[1])
+    eq(#partial, 1)
+    ok(partial[1]:find("--of style", 1, true), partial[1])
 
     -- Ignore a recheck at another commit when no root can prove the patch matches
-    testing.eq(#land.required_rechecks({ rechecked_as("code", OTHER, "clean") }, STATE), 2)
+    eq(#land.required_rechecks({ rechecked_as("code", OTHER, "clean") }, STATE), 2)
 end)
 
-testing.test("a recheck of each kind covers the seats that answered an older commit", function()
+test("a recheck of each kind covers the seats that answered an older commit", function()
     -- Seat reviewers that answered at an older commit
     local seats = {
         seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER),
@@ -1011,33 +985,27 @@ testing.test("a recheck of each kind covers the seats that answered an older com
     }
 
     -- Find the rechecks cover both seats
-    testing.eq(land.seats_problem(seats, COMMIT, seat_opts(nil, comments)), {})
+    eq(land.seats_problem(seats, COMMIT, seat_opts(nil, comments)), {})
 end)
 
-testing.test(
-    "a clean test recheck covers a stale test seat and a stale recheck-test seat",
-    function()
-        local stale = {
-            seat(review.Kind.TEST, review.SeatVerdict.APPROVED, OTHER),
-            seat(
-                review.seat(review.Kind.RECHECK, review.Kind.TEST),
-                review.SeatVerdict.APPROVED,
-                OTHER
-            ),
-        }
-        local problems = land.seats_problem(stale, COMMIT, seat_opts())
-        testing.eq(#problems, 2)
-        testing.ok(problems[1]:find("reviewer seat test approved commit", 1, true), problems[1])
-        testing.ok(
-            problems[2]:find("reviewer seat recheck-test approved commit", 1, true),
-            problems[2]
-        )
-        local comments = { rechecked_as(review.Kind.TEST, COMMIT, review.Verdict.CLEAN) }
-        testing.eq(land.seats_problem(stale, COMMIT, seat_opts(nil, comments)), {})
-    end
-)
+test("a clean test recheck covers a stale test seat and a stale recheck-test seat", function()
+    local stale = {
+        seat(review.Kind.TEST, review.SeatVerdict.APPROVED, OTHER),
+        seat(
+            review.seat(review.Kind.RECHECK, review.Kind.TEST),
+            review.SeatVerdict.APPROVED,
+            OTHER
+        ),
+    }
+    local problems = land.seats_problem(stale, COMMIT, seat_opts())
+    eq(#problems, 2)
+    ok(problems[1]:find("reviewer seat test approved commit", 1, true), problems[1])
+    ok(problems[2]:find("reviewer seat recheck-test approved commit", 1, true), problems[2])
+    local comments = { rechecked_as(review.Kind.TEST, COMMIT, review.Verdict.CLEAN) }
+    eq(land.seats_problem(stale, COMMIT, seat_opts(nil, comments)), {})
+end)
 
-testing.test("land.takes.the.newest.recheck.of.a.kind", function()
+test("land.takes.the.newest.recheck.of.a.kind", function()
     -- Seat a reviewer that answered at an older commit
     local seats = { seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER) }
 
@@ -1048,7 +1016,7 @@ testing.test("land.takes.the.newest.recheck.of.a.kind", function()
     }
 
     -- Find the seat stale because the newest recheck wins
-    testing.eq(land.seats_problem(seats, COMMIT, seat_opts(nil, comments)), {
+    eq(land.seats_problem(seats, COMMIT, seat_opts(nil, comments)), {
         "The reviewer seat code approved commit "
             .. land.short(OTHER)
             .. ", not the commit "
@@ -1057,7 +1025,7 @@ testing.test("land.takes.the.newest.recheck.of.a.kind", function()
     })
 end)
 
-testing.test("land.refuses.a.recheck.that.cannot.cover.a.seat", function()
+test("land.refuses.a.recheck.that.cannot.cover.a.seat", function()
     -- Seat an approval at an older commit and word the stale problem
     local approved = seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER)
     local stale = "The reviewer seat code approved commit "
@@ -1067,7 +1035,7 @@ testing.test("land.refuses.a.recheck.that.cannot.cover.a.seat", function()
         .. " that would land."
 
     -- Refuse a recheck that needs work
-    testing.eq(
+    eq(
         land.seats_problem(
             { approved },
             COMMIT,
@@ -1077,7 +1045,7 @@ testing.test("land.refuses.a.recheck.that.cannot.cover.a.seat", function()
     )
 
     -- Refuse a recheck of another kind
-    testing.eq(
+    eq(
         land.seats_problem(
             { approved },
             COMMIT,
@@ -1087,7 +1055,7 @@ testing.test("land.refuses.a.recheck.that.cannot.cover.a.seat", function()
     )
 
     -- Refuse a recheck made at the older commit
-    testing.eq(
+    eq(
         land.seats_problem(
             { approved },
             COMMIT,
@@ -1097,7 +1065,7 @@ testing.test("land.refuses.a.recheck.that.cannot.cover.a.seat", function()
     )
 
     -- Keep a changes-requested seat refused despite a clean recheck
-    testing.eq(
+    eq(
         land.seats_problem(
             { seat(review.Kind.CODE, review.SeatVerdict.CHANGES_NEEDED, COMMIT) },
             COMMIT,
@@ -1107,7 +1075,7 @@ testing.test("land.refuses.a.recheck.that.cannot.cover.a.seat", function()
     )
 end)
 
-testing.test("land.lands.on.a.recheck.of.a.stale.seat", function()
+test("land.lands.on.a.recheck.of.a.stale.seat", function()
     -- Seat approvals at an older commit beside an idle recheck seat
     local seats = {
         seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER),
@@ -1123,16 +1091,13 @@ testing.test("land.lands.on.a.recheck.of.a.stale.seat", function()
     }
 
     -- Land on the rechecks
-    testing.eq(
-        wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(nil, comments)),
-        {}
-    )
+    eq(wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(nil, comments)), {})
 
     -- Refuse both stale seats without them
-    testing.eq(#wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts()), 2)
+    eq(#wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts()), 2)
 end)
 
-testing.test("a clean recheck of a kind meets that kind's stale recheck seat", function()
+test("a clean recheck of a kind meets that kind's stale recheck seat", function()
     -- Seat stale recheck reviewers of each kind and the rechecks that may meet them
     local stale = seat(RECHECK_CODE, review.SeatVerdict.APPROVED, OTHER)
     local changes = seat(RECHECK_CODE, review.SeatVerdict.CHANGES_NEEDED, OTHER)
@@ -1140,15 +1105,15 @@ testing.test("a clean recheck of a kind meets that kind's stale recheck seat", f
     local minor = { rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.MINOR) }
 
     -- Accept a clean recheck of the kind at the landing commit and refuse a minor one
-    testing.eq(land.seats_problem({ stale }, COMMIT, seat_opts(nil, clean)), {})
+    eq(land.seats_problem({ stale }, COMMIT, seat_opts(nil, clean)), {})
     local minor_problems = land.seats_problem({ stale }, COMMIT, seat_opts(nil, minor))
-    testing.eq(#minor_problems, 1)
-    testing.ok(minor_problems[1]:find("seat recheck-code", 1, true), minor_problems[1])
+    eq(#minor_problems, 1)
+    ok(minor_problems[1]:find("seat recheck-code", 1, true), minor_problems[1])
 
     -- Let a later clean recheck of the kind lift the minor one
     local lifted = { minor[1], clean[1] }
-    testing.eq(land.seats_problem({ stale }, COMMIT, seat_opts(nil, lifted)), {})
-    testing.eq(land.seats_problem({ changes }, COMMIT, seat_opts(nil, clean)), {})
+    eq(land.seats_problem({ stale }, COMMIT, seat_opts(nil, lifted)), {})
+    eq(land.seats_problem({ changes }, COMMIT, seat_opts(nil, clean)), {})
 
     -- Meet each kind's seat from its own recheck
     local both = {
@@ -1156,31 +1121,31 @@ testing.test("a clean recheck of a kind meets that kind's stale recheck seat", f
         rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.CLEAN),
     }
     local seats = { stale, seat(RECHECK_STYLE, review.SeatVerdict.APPROVED, OTHER) }
-    testing.eq(land.seats_problem(seats, COMMIT, seat_opts(nil, both)), {})
+    eq(land.seats_problem(seats, COMMIT, seat_opts(nil, both)), {})
 
     -- Keep a met code seat when the style recheck needs work
     local style_refused = {
         rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
         rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.NEEDS_WORK),
     }
-    testing.eq(#land.seats_problem(seats, COMMIT, seat_opts(nil, style_refused)), 1)
+    eq(#land.seats_problem(seats, COMMIT, seat_opts(nil, style_refused)), 1)
 
     -- Refuse a seat whose own kind has no recheck, or a recheck of the other kind only
     local only_style = { rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.CLEAN) }
-    testing.eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, only_style)), 1)
-    testing.eq(#land.seats_problem(seats, COMMIT, seat_opts(nil, clean)), 1)
+    eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, only_style)), 1)
+    eq(#land.seats_problem(seats, COMMIT, seat_opts(nil, clean)), 1)
 
     -- Refuse a recheck that needs work and a missing recheck
     local refused = { rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.NEEDS_WORK) }
-    testing.eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, refused)), 1)
-    testing.eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, {})), 1)
+    eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, refused)), 1)
+    eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, {})), 1)
 
     -- Refuse a recheck made at the older commit
     local older = { rechecked_as(review.Kind.CODE, OTHER, review.Verdict.CLEAN) }
-    testing.eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, older)), 1)
+    eq(#land.seats_problem({ stale }, COMMIT, seat_opts(nil, older)), 1)
 end)
 
-testing.test("a legacy recheck seat is met by clean rechecks of every kind", function()
+test("a legacy recheck seat is met by clean rechecks of every kind", function()
     -- Seat the single recheck seat a board made before the per-kind seats copies
     local legacy = { seat(review.Kind.RECHECK, review.SeatVerdict.APPROVED, OTHER) }
     local both = {
@@ -1189,7 +1154,7 @@ testing.test("a legacy recheck seat is met by clean rechecks of every kind", fun
     }
 
     -- Land on a clean recheck of each kind
-    testing.eq(land.seats_problem(legacy, COMMIT, seat_opts(nil, both)), {})
+    eq(land.seats_problem(legacy, COMMIT, seat_opts(nil, both)), {})
 
     -- Refuse a minor recheck, a needs-work recheck, a missing kind and no recheck
     local minor = {
@@ -1197,50 +1162,41 @@ testing.test("a legacy recheck seat is met by clean rechecks of every kind", fun
         rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.MINOR),
     }
     local legacy_minor = land.seats_problem(legacy, COMMIT, seat_opts(nil, minor))
-    testing.eq(#legacy_minor, 1)
-    testing.ok(legacy_minor[1]:find("seat recheck", 1, true), legacy_minor[1])
+    eq(#legacy_minor, 1)
+    ok(legacy_minor[1]:find("seat recheck", 1, true), legacy_minor[1])
     local refused = {
         rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
         rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.NEEDS_WORK),
     }
-    testing.eq(#land.seats_problem(legacy, COMMIT, seat_opts(nil, refused)), 1)
-    testing.eq(#land.seats_problem(legacy, COMMIT, seat_opts(nil, { both[1] })), 1)
-    testing.eq(#land.seats_problem(legacy, COMMIT, seat_opts(nil, {})), 1)
+    eq(#land.seats_problem(legacy, COMMIT, seat_opts(nil, refused)), 1)
+    eq(#land.seats_problem(legacy, COMMIT, seat_opts(nil, { both[1] })), 1)
+    eq(#land.seats_problem(legacy, COMMIT, seat_opts(nil, {})), 1)
 end)
 
-testing.test(
-    "a clean recheck at the landing commit meets a stale changes requested seat",
-    function()
-        -- Seat stale reviewers, one of which asked for changes
-        local seats = {
-            seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER),
-            seat(review.Kind.STYLE, review.SeatVerdict.CHANGES_NEEDED, OTHER),
-            seat(RECHECK_CODE, review.SeatVerdict.APPROVED, OTHER),
-        }
+test("a clean recheck at the landing commit meets a stale changes requested seat", function()
+    -- Seat stale reviewers, one of which asked for changes
+    local seats = {
+        seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER),
+        seat(review.Kind.STYLE, review.SeatVerdict.CHANGES_NEEDED, OTHER),
+        seat(RECHECK_CODE, review.SeatVerdict.APPROVED, OTHER),
+    }
 
-        -- Accept clean rechecks of both kinds at the landing commit
-        local comments = {
-            rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
-            rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.CLEAN),
-        }
-        testing.eq(
-            wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(nil, comments)),
-            {}
-        )
+    -- Accept clean rechecks of both kinds at the landing commit
+    local comments = {
+        rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
+        rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.CLEAN),
+    }
+    eq(wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(nil, comments)), {})
 
-        -- Refuse the seats when one recheck needs work
-        local bad = {
-            rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
-            rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.NEEDS_WORK),
-        }
-        testing.eq(
-            #wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(nil, bad)),
-            1
-        )
-    end
-)
+    -- Refuse the seats when one recheck needs work
+    local bad = {
+        rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN),
+        rechecked_as(review.Kind.STYLE, COMMIT, review.Verdict.NEEDS_WORK),
+    }
+    eq(#wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(nil, bad)), 1)
+end)
 
-testing.test("a recheck reviewer recheck meets a seat the code reviewer held", function()
+test("a recheck reviewer recheck meets a seat the code reviewer held", function()
     -- Seat a recheck reviewer that approved an older commit
     local seats = {
         seat(review.Kind.CODE, review.SeatVerdict.APPROVED, COMMIT),
@@ -1263,27 +1219,22 @@ testing.test("a recheck reviewer recheck meets a seat the code reviewer held", f
     }
 
     -- Accept the seat with the recheck
-    testing.eq(
-        wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(nil, comments)),
-        {}
-    )
+    eq(wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(nil, comments)), {})
 
     -- Refuse the seat without it
-    testing.eq(#wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts()), 1)
+    eq(#wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts()), 1)
 end)
 
-testing.test("checks_problem counts only the newest passing run at the commit", function()
+test("checks_problem counts only the newest passing run at the commit", function()
     -- Accept a passing run of every row
     local rows = { "dev lint", "dev test" }
     local pass = checked(COMMIT, check.Mode.RUN, { "pass - dev lint", "pass - dev test" })
-    testing.eq(land.checks_problem({ pass }, STATE, rows), nil)
+    eq(land.checks_problem({ pass }, STATE, rows), nil)
 
     -- Refuse a card without rows or without a run at this commit
-    testing.ok(
-        land.checks_problem({ pass }, STATE, {}):find("The card has no checks rows", 1, true)
-    )
-    testing.ok(land.checks_problem({}, STATE, rows):find("No run of `dev board check`", 1, true))
-    testing.ok(
+    ok(land.checks_problem({ pass }, STATE, {}):find("The card has no checks rows", 1, true))
+    ok(land.checks_problem({}, STATE, rows):find("No run of `dev board check`", 1, true))
+    ok(
         land.checks_problem(
             { checked(OTHER, check.Mode.RUN, { "pass - a", "pass - b" }) },
             STATE,
@@ -1294,25 +1245,25 @@ testing.test("checks_problem counts only the newest passing run at the commit", 
 
     -- Refuse a run that expected failure
     local expect = checked(COMMIT, check.Mode.EXPECT_FAIL, { "fail - dev lint", "fail - dev test" })
-    testing.ok(land.checks_problem({ expect }, STATE, rows):find("expect-fail", 1, true))
+    ok(land.checks_problem({ expect }, STATE, rows):find("expect-fail", 1, true))
 
     -- Count only the newest run, so a later failure refuses and a later pass accepts
     local failed = checked(COMMIT, check.Mode.RUN, { "pass - dev lint", "fail - dev test" })
-    testing.ok(
+    ok(
         land.checks_problem({ pass, failed }, STATE, rows)
             :find("Row 2, `dev test`, ended with fail.", 1, true)
     )
-    testing.eq(land.checks_problem({ failed, pass }, STATE, rows), nil)
+    eq(land.checks_problem({ failed, pass }, STATE, rows), nil)
 
     -- Refuse a run whose rows differ in count or command
-    testing.ok(land.checks_problem({ pass }, STATE, { "dev lint" }):find("has 2 rows", 1, true))
-    testing.ok(
+    ok(land.checks_problem({ pass }, STATE, { "dev lint" }):find("has 2 rows", 1, true))
+    ok(
         land.checks_problem({ pass }, STATE, { "dev lint", "dev x" })
             :find("checks rows changed", 1, true)
     )
 
     -- Refuse a run whose row timed out
-    testing.ok(
+    ok(
         land.checks_problem(
             { checked(COMMIT, check.Mode.RUN, { "timeout - dev lint" }) },
             STATE,
@@ -1321,57 +1272,49 @@ testing.test("checks_problem counts only the newest passing run at the commit", 
     )
 end)
 
-testing.test("checks_problem says a record it cannot read is unreadable, not missing", function()
+test("checks_problem says a record it cannot read is unreadable, not missing", function()
     -- Name the commit of a record that cannot be read
     local rows = { "dev lint", "dev test" }
     local unreadable =
         { body = checked(COMMIT, check.Mode.RUN, { "pass dev lint", "pass dev test" }).body }
     local problem = land.checks_problem({ unreadable }, STATE, rows)
-    testing.ok(problem:find("could not be read", 1, true), problem)
-    testing.ok(problem:find(land.short(COMMIT), 1, true), problem)
-    testing.ok(problem:find("Run `dev board check` again.", 1, true), problem)
-    testing.eq(check.unreadable(unreadable.body), COMMIT)
+    ok(problem:find("could not be read", 1, true), problem)
+    ok(problem:find(land.short(COMMIT), 1, true), problem)
+    ok(problem:find("Run `dev board check` again.", 1, true), problem)
+    eq(check.unreadable(unreadable.body), COMMIT)
 
     -- Call a record of another commit missing rather than unreadable
     local other = checked(OTHER, check.Mode.RUN, { "pass dev lint", "pass dev test" })
-    testing.ok(
-        land.checks_problem({ other }, STATE, rows):find("No run of `dev board check`", 1, true)
-    )
+    ok(land.checks_problem({ other }, STATE, rows):find("No run of `dev board check`", 1, true))
 
     -- Let a newer readable run override an older unreadable one only
     local pass = checked(COMMIT, check.Mode.RUN, { "pass - dev lint", "pass - dev test" })
-    testing.eq(land.checks_problem({ unreadable, pass }, STATE, rows), nil)
-    testing.ok(
-        land.checks_problem({ pass, unreadable }, STATE, rows):find("could not be read", 1, true)
-    )
+    eq(land.checks_problem({ unreadable, pass }, STATE, rows), nil)
+    ok(land.checks_problem({ pass, unreadable }, STATE, rows):find("could not be read", 1, true))
 
     -- Call readable records and plain notes not unreadable
-    testing.eq(check.unreadable(pass.body), nil)
-    testing.eq(check.unreadable("a note"), nil)
+    eq(check.unreadable(pass.body), nil)
+    eq(check.unreadable("a note"), nil)
 end)
 
-testing.test("an unreadable expect-fail record never refuses a landing", function()
+test("an unreadable expect-fail record never refuses a landing", function()
     -- Record a pass and an unreadable expect-fail run
     local rows = { "dev lint", "dev test" }
     local pass = checked(COMMIT, check.Mode.RUN, { "pass - dev lint", "pass - dev test" })
     local skipped = checked(COMMIT, check.Mode.EXPECT_FAIL, { "fail dev lint", "fail dev test" })
-    testing.eq(check.unreadable(skipped.body), COMMIT)
-    testing.eq(select(2, check.unreadable(skipped.body)), check.Mode.EXPECT_FAIL)
+    eq(check.unreadable(skipped.body), COMMIT)
+    eq(select(2, check.unreadable(skipped.body)), check.Mode.EXPECT_FAIL)
 
     -- Land whichever order the pass and the expect-fail record come in
-    testing.eq(land.checks_problem({ pass, skipped }, STATE, rows), nil)
-    testing.eq(land.checks_problem({ skipped, pass }, STATE, rows), nil)
+    eq(land.checks_problem({ pass, skipped }, STATE, rows), nil)
+    eq(land.checks_problem({ skipped, pass }, STATE, rows), nil)
 
     -- Still refuse an unreadable run of the ordinary mode
     local unreadable = checked(COMMIT, check.Mode.RUN, { "pass dev lint", "pass dev test" })
-    testing.ok(
-        land.checks_problem({ pass, unreadable }, STATE, rows):find("could not be read", 1, true)
-    )
+    ok(land.checks_problem({ pass, unreadable }, STATE, rows):find("could not be read", 1, true))
 
     -- Call an expect-fail record alone no run at all
-    testing.ok(
-        land.checks_problem({ skipped }, STATE, rows):find("No run of `dev board check`", 1, true)
-    )
+    ok(land.checks_problem({ skipped }, STATE, rows):find("No run of `dev board check`", 1, true))
 end)
 
 local function at_root(project, root)
@@ -1380,7 +1323,7 @@ end
 
 local function carried_note(body, from, lead)
     local short = from:sub(1, 12)
-    testing.ok(body:find((lead or "") .. "carried over from commit " .. short, 1, true), body)
+    ok(body:find((lead or "") .. "carried over from commit " .. short, 1, true), body)
 end
 
 local function dev(project, args, extra)
@@ -1604,37 +1547,37 @@ end
 local function refused(project, id, wanted, opts)
     -- Run land and expect it to refuse
     local out, code = dev(project, { "board", "land", id }, opts)
-    testing.eq(code, 1, out)
+    eq(code, 1, out)
 
     -- Find every wanted sentence in the refusal
     for _, text in ipairs(wanted) do
-        testing.ok(out:find(text, 1, true), text .. "\n" .. out)
+        ok(out:find(text, 1, true), text .. "\n" .. out)
     end
 
     -- Check nothing landed and the card stayed put
-    testing.eq(landed_calls(project.log), "")
-    testing.eq(out:find("landed " .. id, 1, true), nil)
-    testing.ok(column_of(project.home) ~= support.COLUMN_NAME.DONE, column_of(project.home))
+    eq(landed_calls(project.log), "")
+    eq(out:find("landed " .. id, 1, true), nil)
+    ok(column_of(project.home) ~= support.COLUMN_NAME.DONE, column_of(project.home))
     return out
 end
 
-testing.test("land refuses a caller with no name", function()
+test("land refuses a caller with no name", function()
     -- Add a card to land
     local project = setup()
     local id = new_card(project)
 
     -- Refuse a caller whose name is empty
     local out, code = dev(project, { "board", "land", id }, { DEV_AGENT = "" })
-    testing.eq(code, 2, out)
-    testing.ok(out:find("Needs DEV_AGENT", 1, true), out)
+    eq(code, 2, out)
+    ok(out:find("Needs DEV_AGENT", 1, true), out)
 
     -- Refuse a land that names no card
     out, code = dev(project, { "board", "land" })
-    testing.eq(code, 2, out)
-    testing.ok(out:find("Needs a card.", 1, true), out)
+    eq(code, 2, out)
+    ok(out:find("Needs a card.", 1, true), out)
 end)
 
-testing.test("land refuses an agent name that is not one word", function()
+test("land refuses an agent name that is not one word", function()
     -- Add a card to land
     local project = setup()
     local id = new_card(project)
@@ -1643,9 +1586,9 @@ testing.test("land refuses an agent name that is not one word", function()
     local out, code = dev(project, { "board", "land", id }, { DEV_AGENT = "two words" })
 
     -- Refuse the name and land nothing
-    testing.eq(code, 2, out)
-    testing.ok(out:find("An agent name is one word of letters, digits and . - _ /", 1, true), out)
-    testing.eq(landed_calls(project.log), "")
+    eq(code, 2, out)
+    ok(out:find("An agent name is one word of letters, digits and . - _ /", 1, true), out)
+    eq(landed_calls(project.log), "")
 end)
 
 local CARD_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -1703,11 +1646,11 @@ local function land_word(backend, word)
     dev_os.setenv("DEV_AGENT", "dotfiles/lander")
 
     -- Run land without letting an error skip the restore
-    local ok, result = pcall(cmd_board.run, "land", { word }, backend)
+    local passed, result = pcall(cmd_board.run, "land", { word }, backend)
 
     -- Put the caller's name back and surface any error
     dev_os.setenv("DEV_AGENT", previous)
-    assert(ok, result)
+    assert(passed, result)
     return result
 end
 
@@ -1715,38 +1658,38 @@ local function land_as_lander(backend)
     return land_word(backend, CARD_PREFIX)
 end
 
-testing.test("land refuses a card id that is too short or not hex", function()
+test("land refuses a card id that is too short or not hex", function()
     -- Serve a card from a backend with no project root
     local backend = fake_backend(nil)
 
     -- Refuse a word that is too short and one that is not hex
     for _, word in ipairs({ "aaa", "zzzzzzzz" }) do
         local result = land_word(backend, word)
-        testing.eq(result.code, 1)
-        testing.eq(
+        eq(result.code, 1)
+        eq(
             result.message,
             "A card id needs at least " .. board.MIN_PREFIX .. " hex characters: " .. word .. "."
         )
     end
 
     -- Write no note
-    testing.eq(backend.notes, {})
+    eq(backend.notes, {})
 end)
 
-testing.test("land refuses a card id that no card starts with", function()
+test("land refuses a card id that no card starts with", function()
     -- Serve a card from a backend with no project root
     local backend = fake_backend(nil)
 
     -- Land a prefix no card starts with
     local result = land_word(backend, "bbbbbbbb")
-    testing.eq(result.code, 1)
-    testing.eq(result.message, "No card starts with bbbbbbbb.")
+    eq(result.code, 1)
+    eq(result.message, "No card starts with bbbbbbbb.")
 
     -- Write no note
-    testing.eq(backend.notes, {})
+    eq(backend.notes, {})
 end)
 
-testing.test("land refuses a card id that more than one card starts with", function()
+test("land refuses a card id that more than one card starts with", function()
     -- Serve two cards that share a prefix
     local backend = fake_backend(nil)
     function backend:cards()
@@ -1758,14 +1701,14 @@ testing.test("land refuses a card id that more than one card starts with", funct
 
     -- Land the shared prefix
     local result = land_word(backend, "cccccccc")
-    testing.eq(result.code, 1)
-    testing.eq(result.message, "More than one card starts with cccccccc. Give more characters.")
+    eq(result.code, 1)
+    eq(result.message, "More than one card starts with cccccccc. Give more characters.")
 
     -- Write no note
-    testing.eq(backend.notes, {})
+    eq(backend.notes, {})
 end)
 
-testing.test("land on a board with In Review and no Verify names dev board init", function()
+test("land on a board with In Review and no Verify names dev board init", function()
     -- Serve a board whose columns lack Verify
     local backend = fake_backend("/nonexistent")
     backend.rows = {
@@ -1775,32 +1718,32 @@ testing.test("land on a board with In Review and no Verify names dev board init"
 
     -- Land the card and point at dev board init
     local result = land_as_lander(backend)
-    testing.eq(result.code, 1)
-    testing.ok(
+    eq(result.code, 1)
+    ok(
         result.message:find("Run `dev board init` to move the board to the stage columns.", 1, true),
         result.message
     )
 
     -- Write no note
-    testing.eq(backend.notes, {})
+    eq(backend.notes, {})
 end)
 
-testing.test("land refuses a board with no project root", function()
+test("land refuses a board with no project root", function()
     -- Serve a card from a backend with no project root
     local backend = fake_backend(nil)
 
     -- Land the card and name the missing root
     local result = land_as_lander(backend)
-    testing.eq(result.code, 1)
-    testing.eq(result.message, "`dev board land` needs the project's root.")
+    eq(result.code, 1)
+    eq(result.message, "`dev board land` needs the project's root.")
 
     -- Write no note
-    testing.eq(backend.notes, {})
+    eq(backend.notes, {})
 end)
 
 local CARRY_SCRIPT = table.concat({
-    'local dev_command = require("@dev/command")',
-    "return dev_command({",
+    'local command = require("@dev/command")',
+    "return command({",
     '    summary = "A test command",',
     '    args = { { name = "card", required = true } },',
     "    run = function(_, args, ctx)",
@@ -1931,7 +1874,7 @@ if has_jj then
         return holder
     end
 
-    testing.test("land refuses outside the workspace named for the card", function()
+    test("land refuses outside the workspace named for the card", function()
         -- Verify a card in its own project
         local project = jj_project()
         local id = verified_card(project)
@@ -1943,7 +1886,7 @@ if has_jj then
         refused(project, id, { "elsewhere", "dev ws new " .. id })
     end)
 
-    testing.test("land refuses when jj cannot read the workspace list", function()
+    test("land refuses when jj cannot read the workspace list", function()
         -- Verify a card and count its comments
         local project = jj_project()
         local id = verified_card(project)
@@ -1958,34 +1901,31 @@ if has_jj then
         )
 
         -- Leave the card in Verify with no new comment
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
-        testing.eq(#comments(project.home, id), before)
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
+        eq(#comments(project.home, id), before)
     end)
 
-    testing.test(
-        "workspace check passes when another workspace shares the working-copy commit",
-        function()
-            -- Name the card's workspace and add another beside it
-            local project = jj_project()
-            local id = new_card(project)
-            jj(project.root, "workspace", "rename", id)
-            local base = assert(fs.realpath(support.tempdir()))
-            local path = base .. "/other"
-            jj(project.root, "workspace", "add", "--name", "other", path)
+    test("workspace check passes when another workspace shares the working-copy commit", function()
+        -- Name the card's workspace and add another beside it
+        local project = jj_project()
+        local id = new_card(project)
+        jj(project.root, "workspace", "rename", id)
+        local base = assert(fs.realpath(support.tempdir()))
+        local path = base .. "/other"
+        jj(project.root, "workspace", "add", "--name", "other", path)
 
-            -- Share the working-copy commit between the two
-            local work = head(project.root)
-            jj(path, "edit", work)
-            testing.eq(head(path), work)
+        -- Share the working-copy commit between the two
+        local work = head(project.root)
+        jj(path, "edit", work)
+        eq(head(path), work)
 
-            -- Take and release the turn despite the shared commit
-            must(dev(project, { "board", "turn", id }))
-            local out, code = dev(project, { "board", "turn", id, "--release" })
-            testing.eq(code, 0, out)
-        end
-    )
+        -- Take and release the turn despite the shared commit
+        must(dev(project, { "board", "turn", id }))
+        local out, code = dev(project, { "board", "turn", id, "--release" })
+        eq(code, 0, out)
+    end)
 
-    testing.test("turn refuses outside the workspace named for the card", function()
+    test("turn refuses outside the workspace named for the card", function()
         -- Hold the turn for a new card
         local project = jj_project()
         local id = new_card(project)
@@ -1996,36 +1936,33 @@ if has_jj then
 
         -- Refuse a second take and keep the first holder
         local out, code = dev(project, { "board", "turn", id })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("elsewhere", 1, true), out)
-        testing.ok(out:find("dev ws new " .. id, 1, true), out)
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
+        eq(code, 1, out)
+        ok(out:find("elsewhere", 1, true), out)
+        ok(out:find("dev ws new " .. id, 1, true), out)
+        eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
 
         -- Release the turn from the misnamed workspace
         out, code = dev(project, { "board", "turn", id, "--release" })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Gave back the landing turn held for " .. id .. ".", 1, true), out)
-        testing.eq(turn_holder(project.home), nil)
+        eq(code, 0, out)
+        ok(out:find("Gave back the landing turn held for " .. id .. ".", 1, true), out)
+        eq(turn_holder(project.home), nil)
     end)
 
     local REQUIRE_RECHECK = table.concat({ "", "[board.land]", "require_recheck = true", "" }, "\n")
 
-    testing.test(
-        "with require_recheck, land refuses a card with no recheck at the commit",
-        function()
-            -- Verify a card whose reviews are current but never rechecked
-            local project = jj_project(REQUIRE_RECHECK)
-            local id = verified_card(project)
+    test("with require_recheck, land refuses a card with no recheck at the commit", function()
+        -- Verify a card whose reviews are current but never rechecked
+        local project = jj_project(REQUIRE_RECHECK)
+        local id = verified_card(project)
 
-            -- Refuse and name the recheck command of each kind
-            refused(project, id, {
-                "`dev board review --kind recheck --of code --rev @`",
-                "`dev board review --kind recheck --of style --rev @`",
-            })
-        end
-    )
+        -- Refuse and name the recheck command of each kind
+        refused(project, id, {
+            "`dev board review --kind recheck --of code --rev @`",
+            "`dev board review --kind recheck --of style --rev @`",
+        })
+    end)
 
-    testing.test("with require_recheck, land goes ahead once each kind is rechecked", function()
+    test("with require_recheck, land goes ahead once each kind is rechecked", function()
         -- Verify a card, then recheck both kinds at its commit
         local project = jj_project(REQUIRE_RECHECK)
         local id = verified_card(project)
@@ -2035,48 +1972,38 @@ if has_jj then
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("landed " .. id, 1, true), out)
+        eq(code, 0, out)
+        ok(out:find("landed " .. id, 1, true), out)
     end)
 
-    testing.test(
-        "a card that meets every condition lands, gets a done note and reaches Done",
-        function()
-            -- Verify a card and note the commit it lands
-            local project = jj_project()
-            local id = verified_card(project)
-            local commit = head(project.root)
+    test("a card that meets every condition lands, gets a done note and reaches Done", function()
+        -- Verify a card and note the commit it lands
+        local project = jj_project()
+        local id = verified_card(project)
+        local commit = head(project.root)
 
-            -- Land it through the stub
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
+        -- Land it through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
 
-            -- Report the landing and run the confirmed jj land
-            testing.eq(code, 0, out)
-            testing.ok(
-                out:find(
-                    "landed " .. id .. " at commit " .. commit:sub(1, 12) .. " and moved it to Done",
-                    1,
-                    true
-                ),
-                out
-            )
-            testing.ok(
-                landed_calls(project.log):find("land --yes", 1, true),
-                landed_calls(project.log)
-            )
+        -- Report the landing and run the confirmed jj land
+        eq(code, 0, out)
+        ok(
+            out:find(
+                "landed " .. id .. " at commit " .. commit:sub(1, 12) .. " and moved it to Done",
+                1,
+                true
+            ),
+            out
+        )
+        ok(landed_calls(project.log):find("land --yes", 1, true), landed_calls(project.log))
 
-            -- Leave a done note and move the card to Done
-            local list = comments(project.home)
-            local last = list[#list]
-            testing.eq(last.kind, KIND_DONE)
-            testing.ok(last.body:find("Landed commit " .. commit:sub(1, 12), 1, true), last.body)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
-        end
-    )
+        -- Leave a done note and move the card to Done
+        local list = comments(project.home)
+        local last = list[#list]
+        eq(last.kind, KIND_DONE)
+        ok(last.body:find("Landed commit " .. commit:sub(1, 12), 1, true), last.body)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
 
     local CI_STUB = table.concat({
         "#!/bin/sh",
@@ -2121,7 +2048,7 @@ if has_jj then
         return project, id, commit
     end
 
-    testing.test("with the opt-in, land refuses a rebased commit with no change run", function()
+    test("with the opt-in, land refuses a rebased commit with no change run", function()
         -- Verify a card whose only change run passed
         local project, id = gerrit_project(REQUIRE_RUN, "passed")
 
@@ -2137,7 +2064,7 @@ if has_jj then
         )
     end)
 
-    testing.test("with the opt-in, land refuses a change run still going", function()
+    test("with the opt-in, land refuses a change run still going", function()
         local project, id, commit = gerrit_project(REQUIRE_RUN, "running")
         refused(
             project,
@@ -2147,7 +2074,7 @@ if has_jj then
         )
     end)
 
-    testing.test("land refuses a card whose gerrit change run failed and names the run", function()
+    test("land refuses a card whose gerrit change run failed and names the run", function()
         -- Verify a card whose change run failed, then move trunk
         local project, id, commit = gerrit_project()
         trunk_moves(project, { ["moved.txt"] = "moved\n" })
@@ -2160,11 +2087,11 @@ if has_jj then
 
         -- Refuse, keeping the commit where it was
         refused(project, id, wanted, project.env)
-        testing.eq(head(project.root), commit)
+        eq(head(project.root), commit)
 
         -- Refuse again the same way
         refused(project, id, wanted, project.env)
-        testing.eq(head(project.root), commit)
+        eq(head(project.root), commit)
     end)
 
     local function lands_with_reason(argv)
@@ -2185,20 +2112,20 @@ if has_jj then
             words,
             { LAND_TRUNK = LAND_TRUNK_KEEP, FETCH_SKIP = "1", PATH = project.env.PATH }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Find the reason in the done note and the card in Done
         local list = comments(project.home)
         local last = list[#list]
-        testing.eq(last.kind, KIND_DONE)
-        testing.ok(
+        eq(last.kind, KIND_DONE)
+        ok(
             last.body:find("The change run check was skipped: windows runner is down.", 1, true),
             last.body
         )
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end
 
-    testing.test(
+    test(
         "board land with --ignore-change-run lands and puts the reason in the done note",
         function()
             lands_with_reason(function(id)
@@ -2207,7 +2134,7 @@ if has_jj then
         end
     )
 
-    testing.test("dev land passes --ignore-change-run on to the board land", function()
+    test("dev land passes --ignore-change-run on to the board land", function()
         lands_with_reason(function(id)
             return { "land", "--card", id }
         end)
@@ -2225,29 +2152,23 @@ if has_jj then
             { "land", "--card", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, FETCH_SKIP = "1", PATH = project.env.PATH }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
         return out
     end
 
-    testing.test(
-        "dev land prints no change run line when the project does not require one",
-        function()
-            testing.eq(land_without_run():find("No change run of commit", 1, true), nil)
-        end
-    )
+    test("dev land prints no change run line when the project does not require one", function()
+        eq(land_without_run():find("No change run of commit", 1, true), nil)
+    end)
 
-    testing.test(
-        "dev land prints the no change run line once when the project requires one",
-        function()
-            local out = land_without_run(REQUIRE_RUN)
+    test("dev land prints the no change run line once when the project requires one", function()
+        local out = land_without_run(REQUIRE_RUN)
 
-            -- Print the no-change-run line once
-            local line = "No change run of commit"
-            local first = out:find(line, 1, true)
-            testing.ok(first, out)
-            testing.eq(out:find(line, first + 1, true), nil, out)
-        end
-    )
+        -- Print the no-change-run line once
+        local line = "No change run of commit"
+        local first = out:find(line, 1, true)
+        ok(first, out)
+        eq(out:find(line, first + 1, true), nil, out)
+    end)
 
     local function second_card(project)
         -- Spell out the fields a card needs, outcomes included
@@ -2275,7 +2196,7 @@ if has_jj then
         return id
     end
 
-    testing.test("land with two cards on one change moves both to Done with a note", function()
+    test("land with two cards on one change moves both to Done with a note", function()
         -- Verify a first card
         local project = jj_project()
         local first = verified_card(project)
@@ -2294,18 +2215,18 @@ if has_jj then
             { "board", "land", first, second },
             { LAND_TRUNK = LAND_TRUNK_KEEP }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Find each card done with a landing note
         for _, id in ipairs({ first, second }) do
             local list = comments(project.home, id)
-            testing.eq(list[#list].kind, KIND_DONE)
-            testing.ok(list[#list].body:find("Landed commit " .. commit:sub(1, 12), 1, true))
-            testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+            eq(list[#list].kind, KIND_DONE)
+            ok(list[#list].body:find("Landed commit " .. commit:sub(1, 12), 1, true))
+            eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
         end
     end)
 
-    testing.test("land with a second card that fails its rules lands nothing", function()
+    test("land with a second card that fails its rules lands nothing", function()
         -- Verify one card
         local project = jj_project()
         local first = verified_card(project)
@@ -2320,28 +2241,28 @@ if has_jj then
             { "board", "land", first, second },
             { LAND_TRUNK = LAND_TRUNK_KEEP }
         )
-        testing.eq(code, 1, out)
-        testing.ok(out:find("cannot land", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("cannot land", 1, true), out)
 
         -- Leave both cards in Verify with nothing landed
-        testing.eq(landed_calls(project.log), "")
-        testing.eq(column_of(project.home, first), board.DEFAULT_NAMES.verify)
-        testing.eq(column_of(project.home, second), board.DEFAULT_NAMES.verify)
+        eq(landed_calls(project.log), "")
+        eq(column_of(project.home, first), board.DEFAULT_NAMES.verify)
+        eq(column_of(project.home, second), board.DEFAULT_NAMES.verify)
     end)
 
-    testing.test("land names the same card twice and lands nothing", function()
+    test("land names the same card twice and lands nothing", function()
         -- Verify a card
         local project = jj_project()
         local id = verified_card(project)
 
         -- Land it while naming it twice
         local out, code = dev(project, { "board", "land", id, id })
-        testing.eq(code, 2, out)
-        testing.ok(out:find("twice", 1, true), out)
+        eq(code, 2, out)
+        ok(out:find("twice", 1, true), out)
 
         -- Leave the card in Verify with nothing landed
-        testing.eq(landed_calls(project.log), "")
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
+        eq(landed_calls(project.log), "")
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
     end)
 
     local function holding_pair(project, row)
@@ -2371,24 +2292,24 @@ if has_jj then
         return found
     end
 
-    testing.test("land refuses while another card holds the next landing", function()
+    test("land refuses while another card holds the next landing", function()
         -- Let a first card hold the landing and a second card come to land
         local project = jj_project()
         local first, second, out, code = holding_pair(project)
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Refuse the second card with a sentence naming the holder
         local landed, landed_code = dev(project, { "board", "land", second })
-        testing.eq(landed_code, 1, landed)
-        testing.ok(landed:find(`Card {second} cannot land.`, 1, true), landed)
-        testing.ok(landed:find(`Card {first} holds the next landing`, 1, true), landed)
+        eq(landed_code, 1, landed)
+        ok(landed:find(`Card {second} cannot land.`, 1, true), landed)
+        ok(landed:find(`Card {first} holds the next landing`, 1, true), landed)
 
         -- Push nothing and leave the card in Verify
-        testing.eq(landed_calls(project.log), "")
-        testing.eq(column_of(project.home, second), board.DEFAULT_NAMES.verify)
+        eq(landed_calls(project.log), "")
+        eq(column_of(project.home, second), board.DEFAULT_NAMES.verify)
     end)
 
-    testing.test("land goes through once the hold on another card has lapsed", function()
+    test("land goes through once the hold on another card has lapsed", function()
         -- Let a first card hold the landing
         local project = jj_project()
         local first, second = holding_pair(project)
@@ -2404,7 +2325,7 @@ if has_jj then
             end
         end
         assert(fs.write(support.board_file(project.home, "mine"), json.encode(doc)), "write failed")
-        testing.eq(#hold_notes(project, first), 1)
+        eq(#hold_notes(project, first), 1)
 
         -- Land the second card past the lapsed hold
         local out, code = dev(
@@ -2412,20 +2333,20 @@ if has_jj then
             { "board", "land", second },
             { LAND_TRUNK = LAND_TRUNK_KEEP }
         )
-        testing.eq(code, 0, out)
-        testing.eq(column_of(project.home, second), support.COLUMN_NAME.DONE)
+        eq(code, 0, out)
+        eq(column_of(project.home, second), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("a failed check gives the hold back so another card lands", function()
+    test("a failed check gives the hold back so another card lands", function()
         -- Hold the landing for a card whose check fails
         local project = jj_project()
         local first, second, out, code = holding_pair(project, "false")
-        testing.eq(code, 1, out)
+        eq(code, 1, out)
 
         -- Find the release note after the hold
         local notes = hold_notes(project, first)
-        testing.eq(#notes, 2)
-        testing.ok(notes[2].body:find(`{HOLD_NOTE} released`, 1, true) == 1, notes[2].body)
+        eq(#notes, 2)
+        ok(notes[2].body:find(`{HOLD_NOTE} released`, 1, true) == 1, notes[2].body)
 
         -- Land the second card
         local landed, landed_code = dev(
@@ -2433,25 +2354,25 @@ if has_jj then
             { "board", "land", second },
             { LAND_TRUNK = LAND_TRUNK_KEEP }
         )
-        testing.eq(landed_code, 0, landed)
+        eq(landed_code, 0, landed)
     end)
 
-    testing.test("a card that lands gives its own hold back", function()
+    test("a card that lands gives its own hold back", function()
         -- Hold the landing for a card that is ready to land
         local project = jj_project()
         local id = verified_card(project)
         must(dev(project, { "board", "check", id, "--hold" }))
-        testing.eq(#hold_notes(project, id), 1)
+        eq(#hold_notes(project, id), 1)
 
         -- Land it past its own hold and find the release written
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
         local notes = hold_notes(project, id)
-        testing.eq(#notes, 2)
-        testing.ok(notes[2].body:find(`{HOLD_NOTE} released`, 1, true) == 1, notes[2].body)
+        eq(#notes, 2)
+        ok(notes[2].body:find(`{HOLD_NOTE} released`, 1, true) == 1, notes[2].body)
     end)
 
-    testing.test("a card that lands with the holder is not refused by its hold", function()
+    test("a card that lands with the holder is not refused by its hold", function()
         -- Hold the landing for a first card and bring a second card to Verify
         local project = jj_project()
         local first = verified_card(project)
@@ -2468,23 +2389,23 @@ if has_jj then
             { "board", "land", first, second },
             { LAND_TRUNK = LAND_TRUNK_KEEP }
         )
-        testing.eq(code, 0, out)
-        testing.eq(column_of(project.home, second), support.COLUMN_NAME.DONE)
+        eq(code, 0, out)
+        eq(column_of(project.home, second), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("check refuses hold on a card that is not in Review or Verify", function()
+    test("check refuses hold on a card that is not in Review or Verify", function()
         -- Ask a card still in Ready to hold
         local project = jj_project()
         local id = new_card(project)
         local out, code = dev(project, { "board", "check", id, "--hold" })
 
         -- Refuse it and post no hold
-        testing.eq(code, 1, out)
-        testing.ok(out:find("A hold counts only in", 1, true), out)
-        testing.eq(#hold_notes(project, id), 0)
+        eq(code, 1, out)
+        ok(out:find("A hold counts only in", 1, true), out)
+        eq(#hold_notes(project, id), 0)
     end)
 
-    testing.test("a land refused by a hold keeps the turn a caller took with turn", function()
+    test("a land refused by a hold keeps the turn a caller took with turn", function()
         -- Hold the landing for a first card and take the turn for the second
         local project = jj_project()
         local first, second = holding_pair(project)
@@ -2492,17 +2413,17 @@ if has_jj then
 
         -- Refuse the second card and say the turn stays held
         local out, code = dev(project, { "board", "land", second })
-        testing.eq(code, 1, out)
-        testing.ok(out:find(`Card {first} holds the next landing`, 1, true), out)
-        testing.ok(out:find("stays held", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find(`Card {first} holds the next landing`, 1, true), out)
+        ok(out:find("stays held", 1, true), out)
 
         -- Find the turn still held to give back
         out, code = dev(project, { "board", "turn", second, "--release" })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Gave back the landing turn", 1, true), out)
+        eq(code, 0, out)
+        ok(out:find("Gave back the landing turn", 1, true), out)
     end)
 
-    testing.test("a later check without hold that fails gives the hold back", function()
+    test("a later check without hold that fails gives the hold back", function()
         -- Give the card a row that passes while a marker file exists
         local project = jj_project()
         local id = new_card(project)
@@ -2513,19 +2434,19 @@ if has_jj then
 
         -- Hold the landing through a passing check
         must(dev(project, { "board", "check", id, "--hold" }))
-        testing.eq(#hold_notes(project, id), 1)
+        eq(#hold_notes(project, id), 1)
 
         -- Fail a plain check at a new commit once the marker is gone and find the hold given back
         must(dev_os.run({ "rm", marker }))
         assert(fs.write(project.root .. "/later.txt", "later\n"), "write failed")
         local out, code = dev(project, { "board", "check", id })
-        testing.eq(code, 1, out)
+        eq(code, 1, out)
         local notes = hold_notes(project, id)
-        testing.eq(#notes, 2)
-        testing.ok(notes[2].body:find(`{HOLD_NOTE} released`, 1, true) == 1, notes[2].body)
+        eq(#notes, 2)
+        ok(notes[2].body:find(`{HOLD_NOTE} released`, 1, true) == 1, notes[2].body)
     end)
 
-    testing.test("check refuses hold without DEV_AGENT", function()
+    test("check refuses hold without DEV_AGENT", function()
         -- Ask for a hold with no caller name
         local project = jj_project()
         local id = new_card(project)
@@ -2533,63 +2454,50 @@ if has_jj then
         local out, code = dev(project, { "board", "check", id, "--hold" }, { DEV_AGENT = "" })
 
         -- Refuse it as a usage error and post no hold
-        testing.eq(code, 2, out)
-        testing.ok(out:find("DEV_AGENT", 1, true), out)
-        testing.eq(#hold_notes(project, id), 0)
+        eq(code, 2, out)
+        ok(out:find("DEV_AGENT", 1, true), out)
+        eq(#hold_notes(project, id), 0)
     end)
 
-    testing.test("check refuses hold with run", function()
+    test("check refuses hold with run", function()
         -- Ask for a hold on a recording of an earlier run
         local project = jj_project()
         local id = new_card(project)
         local out, code = dev(project, { "board", "check", id, "--hold", "--run", "abc123" })
 
         -- Refuse it as a usage error and post no hold
-        testing.eq(code, 2, out)
-        testing.ok(out:find("--hold", 1, true), out)
-        testing.eq(#hold_notes(project, id), 0)
+        eq(code, 2, out)
+        ok(out:find("--hold", 1, true), out)
+        eq(#hold_notes(project, id), 0)
     end)
 
-    testing.test("check refuses hold with expect-fail", function()
+    test("check refuses hold with expect-fail", function()
         -- Ask for a hold on a baseline run
         local project = jj_project()
         local id = new_card(project)
         local out, code = dev(project, { "board", "check", id, "--hold", "--expect-fail" })
 
         -- Refuse it as a usage error and post no hold
-        testing.eq(code, 2, out)
-        testing.ok(out:find("--hold", 1, true), out)
-        testing.eq(#hold_notes(project, id), 0)
+        eq(code, 2, out)
+        ok(out:find("--hold", 1, true), out)
+        eq(#hold_notes(project, id), 0)
     end)
 
-    testing.test(
-        "land runs jj land with DEV_BOARD_LAND=1 so the jj guard lets it through",
-        function()
-            -- Verify a card
-            local project = jj_project()
-            local id = verified_card(project)
+    test("land runs jj land with DEV_BOARD_LAND=1 so the jj guard lets it through", function()
+        -- Verify a card
+        local project = jj_project()
+        local id = verified_card(project)
 
-            -- Land it through the stub
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
+        -- Land it through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
 
-            -- Find the guard variable on the confirmed jj land
-            testing.ok(
-                landed_calls(project.log):find("land --yes", 1, true),
-                landed_calls(project.log)
-            )
-            testing.ok(
-                landed_calls(project.log):find("DEV_BOARD_LAND=1", 1, true),
-                landed_calls(project.log)
-            )
-        end
-    )
+        -- Find the guard variable on the confirmed jj land
+        ok(landed_calls(project.log):find("land --yes", 1, true), landed_calls(project.log))
+        ok(landed_calls(project.log):find("DEV_BOARD_LAND=1", 1, true), landed_calls(project.log))
+    end)
 
-    testing.test("an old-shape claimant still checks and lands its claimed card", function()
+    test("an old-shape claimant still checks and lands its claimed card", function()
         -- Verify a card and claim it under an old-shape name
         local project = jj_project()
         local id = verified_card(project)
@@ -2606,16 +2514,16 @@ if has_jj then
         -- Check the card as that claimant
         local as_old = { DEV_AGENT = old, LAND_TRUNK = LAND_TRUNK_KEEP }
         local out, code = dev(project, { "board", "check", id }, as_old)
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Land it as that claimant
         out, code = dev(project, { "board", "land", id }, as_old)
-        testing.eq(code, 0, out)
-        testing.ok(out:find("landed " .. id, 1, true), out)
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+        eq(code, 0, out)
+        ok(out:find("landed " .. id, 1, true), out)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("land refuses a card in Review and names Verify", function()
+    test("land refuses a card in Review and names Verify", function()
         -- Bring a card to Review with its reviews and a check
         local project = jj_project()
         local id = new_card(project)
@@ -2631,93 +2539,80 @@ if has_jj then
         refused(project, id, { "It is in Review, and only a card in Verify lands." })
 
         -- Leave the card in Review
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.REVIEW)
+        eq(column_of(project.home, id), support.COLUMN_NAME.REVIEW)
     end)
 
-    testing.test(
-        "land refuses a repo that names its own land command and pushes nothing",
-        function()
-            -- Verify a card in a repo that names its own land command
-            local project = jj_project(table.concat({
-                "",
-                "[board.land]",
-                'command = "dev release land"',
-                "",
-            }, "\n"))
-            local id = verified_card(project)
+    test("land refuses a repo that names its own land command and pushes nothing", function()
+        -- Verify a card in a repo that names its own land command
+        local project = jj_project(table.concat({
+            "",
+            "[board.land]",
+            'command = "dev release land"',
+            "",
+        }, "\n"))
+        local id = verified_card(project)
 
-            -- Refuse to land it and name that command
-            local out = refused(project, id, { "`dev release land`", "refuses to land card" })
+        -- Refuse to land it and name that command
+        local out = refused(project, id, { "`dev release land`", "refuses to land card" })
 
-            -- Leave the card in Verify and point at the command
-            testing.eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
-            testing.eq(out:find("Run `dev release land` instead.", 1, true) ~= nil, true)
-        end
-    )
+        -- Leave the card in Verify and point at the command
+        eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
+        eq(out:find("Run `dev release land` instead.", 1, true) ~= nil, true)
+    end)
 
-    testing.test("land still lands a repo whose land command is empty", function()
+    test("land still lands a repo whose land command is empty", function()
         -- Verify a card in a repo whose land command is empty
         local project = jj_project(table.concat({ "", "[board.land]", 'command = ""', "" }, "\n"))
         local id = verified_card(project)
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Move the card to Done
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("land moves a verified card to Release when the project deploys", function()
+    test("land moves a verified card to Release when the project deploys", function()
         -- Verify a card in a project that deploys
         local project = jj_project(table.concat({ "", "[board.land]", "deploys = true", "" }, "\n"))
         local id = verified_card(project)
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("and moved it to Release", 1, true), out)
+        eq(code, 0, out)
+        ok(out:find("and moved it to Release", 1, true), out)
 
         -- Leave a done note that waits for the deploy
         local list = comments(project.home, id)
-        testing.eq(list[#list].kind, KIND_DONE)
-        testing.ok(
-            list[#list].body:find("waits in Release for the deploy", 1, true),
-            list[#list].body
-        )
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
+        eq(list[#list].kind, KIND_DONE)
+        ok(list[#list].body:find("waits in Release for the deploy", 1, true), list[#list].body)
+        eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
     end)
 
-    testing.test(
-        "land moves a card touching only unlisted paths to Done when it deploys",
-        function()
-            -- Verify a card in a project that deploys only some paths
-            local project = jj_project(table.concat({
-                "",
-                "[board.land]",
-                "deploys = true",
-                'deployed = ["lib/**", "bin/*"]',
-                "",
-            }, "\n"))
-            local id = verified_card(project)
+    test("land moves a card touching only unlisted paths to Done when it deploys", function()
+        -- Verify a card in a project that deploys only some paths
+        local project = jj_project(table.concat({
+            "",
+            "[board.land]",
+            "deploys = true",
+            'deployed = ["lib/**", "bin/*"]',
+            "",
+        }, "\n"))
+        local id = verified_card(project)
 
-            -- Land it through the stub
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
-            testing.ok(out:find("and moved it to Done", 1, true), out)
+        -- Land it through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        ok(out:find("and moved it to Done", 1, true), out)
 
-            -- Leave no note about waiting for a deploy
-            local list = comments(project.home, id)
-            testing.eq(list[#list].body:find("waits in Release", 1, true), nil)
-            testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
-        end
-    )
+        -- Leave no note about waiting for a deploy
+        local list = comments(project.home, id)
+        eq(list[#list].body:find("waits in Release", 1, true), nil)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+    end)
 
-    testing.test("land moves a card touching a listed path to Release", function()
+    test("land moves a card touching a listed path to Release", function()
         -- Verify a card in a project that deploys text files
         local project = jj_project(table.concat({
             "",
@@ -2730,28 +2625,28 @@ if has_jj then
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("and moved it to Release", 1, true), out)
+        eq(code, 0, out)
+        ok(out:find("and moved it to Release", 1, true), out)
 
         -- Move the card to Release
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
+        eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
     end)
 
-    testing.test("land moves a verified card to Done when the project does not deploy", function()
+    test("land moves a verified card to Done when the project does not deploy", function()
         -- Verify a card in a project that does not deploy
         local project = jj_project()
         local id = verified_card(project)
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("and moved it to Done", 1, true), out)
+        eq(code, 0, out)
+        ok(out:find("and moved it to Done", 1, true), out)
 
         -- Move the card to Done
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("a card in Release moves to Done once every outcome is ticked", function()
+    test("a card in Release moves to Done once every outcome is ticked", function()
         -- Place a verified card in Release with one outcome unticked
         local project = jj_project()
         local id = verified_card(project)
@@ -2760,17 +2655,17 @@ if has_jj then
 
         -- Refuse to move it to Done while an outcome is unticked
         local out, code = dev(project, { "board", "move", id, support.Column.DONE })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("1 of 3 outcomes are unticked", 1, true), out)
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
+        eq(code, 1, out)
+        ok(out:find("1 of 3 outcomes are unticked", 1, true), out)
+        eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
 
         -- Move it to Done once every outcome is ticked
         tick_all(project, id)
         must(dev(project, { "board", "move", id, support.Column.DONE }))
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("a land that rewrites the commit notes the commit on trunk", function()
+    test("a land that rewrites the commit notes the commit on trunk", function()
         -- Verify a card and note its commit
         local project = jj_project()
         local id = verified_card(project)
@@ -2778,24 +2673,24 @@ if has_jj then
 
         -- Land it through a stub that rewrites the commit
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_REWRITE })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Report the commit on trunk, not the old one
         local after =
             jj(project.root, "log", "-r", "master@origin", "--no-graph", "-T", "commit_id")
-        testing.ok(before ~= after, "the stub must rewrite the commit")
-        testing.ok(out:find("at commit " .. after:sub(1, 12) .. " and moved", 1, true), out)
-        testing.eq(out:find(before:sub(1, 12), 1, true), nil, out)
+        ok(before ~= after, "the stub must rewrite the commit")
+        ok(out:find("at commit " .. after:sub(1, 12) .. " and moved", 1, true), out)
+        eq(out:find(before:sub(1, 12), 1, true), nil, out)
 
         -- Put the commit on trunk in the done note
         local list = comments(project.home)
         local last = list[#list]
-        testing.ok(last.body:find("Landed commit " .. after:sub(1, 12), 1, true), last.body)
-        testing.eq(last.body:find(before:sub(1, 12), 1, true), nil, last.body)
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        ok(last.body:find("Landed commit " .. after:sub(1, 12), 1, true), last.body)
+        eq(last.body:find(before:sub(1, 12), 1, true), nil, last.body)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test(
+    test(
         "a land whose trunk cannot be read notes the earlier commit and still reaches Done",
         function()
             -- Verify a card and note its commit
@@ -2805,21 +2700,21 @@ if has_jj then
 
             -- Land it with no stub to move trunk
             local out, code = dev(project, { "board", "land", id })
-            testing.eq(code, 0, out)
-            testing.ok(out:find("at commit " .. commit:sub(1, 12), 1, true), out)
-            testing.ok(out:find("trunk could not be read", 1, true), out)
+            eq(code, 0, out)
+            ok(out:find("at commit " .. commit:sub(1, 12), 1, true), out)
+            ok(out:find("trunk could not be read", 1, true), out)
 
             -- Put the earlier commit in the done note and reach Done
             local list = comments(project.home)
             local last = list[#list]
-            testing.eq(last.kind, KIND_DONE)
-            testing.ok(last.body:find(commit:sub(1, 12), 1, true), last.body)
-            testing.ok(last.body:find("may differ", 1, true), last.body)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+            eq(last.kind, KIND_DONE)
+            ok(last.body:find(commit:sub(1, 12), 1, true), last.body)
+            ok(last.body:find("may differ", 1, true), last.body)
+            eq(column_of(project.home), support.COLUMN_NAME.DONE)
         end
     )
 
-    testing.test(
+    test(
         "land verdict refuses needs-work and minor, names the reviewer, and accepts clean",
         function()
             -- Verify a card and a way to record reviews on it
@@ -2840,47 +2735,44 @@ if has_jj then
             -- Land once a later review says clean
             judge("fine", "clean")
             local out, code = dev(project, { "board", "land", id })
-            testing.eq(code, 0, out)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+            eq(code, 0, out)
+            eq(column_of(project.home), support.COLUMN_NAME.DONE)
         end
     )
 
-    testing.test(
-        "land refuses a needs-work or minor style review and recheck of either kind",
-        function()
-            local cases = {
-                { kind = "style", by = "style-picky", label = "style review" },
-                {
-                    kind = "recheck",
-                    of = "code",
-                    by = "code-recheck-picky",
-                    label = "recheck review of code",
-                },
-                {
-                    kind = "recheck",
-                    of = "style",
-                    by = "style-recheck-picky",
-                    label = "recheck review of style",
-                },
-            }
-            for _, verdict in ipairs({ review.Verdict.NEEDS_WORK, review.Verdict.MINOR }) do
-                for _, case in ipairs(cases) do
-                    local project = jj_project()
-                    local id = verified_card(project)
-                    must(
-                        record_review(
-                            project,
-                            id,
-                            { kind = case.kind, of = case.of, by = case.by, verdict = verdict }
-                        )
+    test("land refuses a needs-work or minor style review and recheck of either kind", function()
+        local cases = {
+            { kind = "style", by = "style-picky", label = "style review" },
+            {
+                kind = "recheck",
+                of = "code",
+                by = "code-recheck-picky",
+                label = "recheck review of code",
+            },
+            {
+                kind = "recheck",
+                of = "style",
+                by = "style-recheck-picky",
+                label = "recheck review of style",
+            },
+        }
+        for _, verdict in ipairs({ review.Verdict.NEEDS_WORK, review.Verdict.MINOR }) do
+            for _, case in ipairs(cases) do
+                local project = jj_project()
+                local id = verified_card(project)
+                must(
+                    record_review(
+                        project,
+                        id,
+                        { kind = case.kind, of = case.of, by = case.by, verdict = verdict }
                     )
-                    refused(project, id, { case.label .. " by " .. case.by, "says " .. verdict })
-                end
+                )
+                refused(project, id, { case.label .. " by " .. case.by, "says " .. verdict })
             end
         end
-    )
+    end)
 
-    testing.test("a failed jj land leaves the card in Verify and exits non-zero", function()
+    test("a failed jj land leaves the card in Verify and exits non-zero", function()
         -- Verify a card and count its comments
         local project = jj_project()
         local id = verified_card(project)
@@ -2894,16 +2786,16 @@ if has_jj then
         )
 
         -- Report the failure and that land was attempted
-        testing.eq(code, 1, out)
-        testing.ok(out:find("stays in Verify", 1, true) and out:find("boom", 1, true), out)
-        testing.ok(landed_calls(project.log):find("land", 1, true))
+        eq(code, 1, out)
+        ok(out:find("stays in Verify", 1, true) and out:find("boom", 1, true), out)
+        ok(landed_calls(project.log):find("land", 1, true))
 
         -- Add no comment and leave the card in Verify
-        testing.eq(#comments(project.home), before)
-        testing.eq(column_of(project.home), support.COLUMN_NAME.VERIFY)
+        eq(#comments(project.home), before)
+        eq(column_of(project.home), support.COLUMN_NAME.VERIFY)
     end)
 
-    testing.test("land names every missing condition and runs nothing", function()
+    test("land names every missing condition and runs nothing", function()
         local project = jj_project()
         local id = new_card(project)
         refused(project, id, {
@@ -2915,7 +2807,7 @@ if has_jj then
         })
     end)
 
-    testing.test("land refuses another claimant's card", function()
+    test("land refuses another claimant's card", function()
         -- Add a card and claim it as the builder
         local project = jj_project()
         local id = new_card(project)
@@ -2928,7 +2820,7 @@ if has_jj then
         must(dev(project, { "board", "release", id }))
     end)
 
-    testing.test("land succeeds after a take --from handoff", function()
+    test("land succeeds after a take --from handoff", function()
         -- Verify a card and claim it as the builder
         local project = jj_project()
         local id = verified_card(project)
@@ -2939,16 +2831,16 @@ if has_jj then
 
         -- Take the claim over from the builder
         must(dev(project, { "board", "take", id, "--from", "dotfiles/builder" }))
-        testing.eq(claim_of(project.home, id).claimant, "dotfiles/lander")
+        eq(claim_of(project.home, id).claimant, "dotfiles/lander")
 
         -- Land the card
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("landed " .. id, 1, true), out)
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+        eq(code, 0, out)
+        ok(out:find("landed " .. id, 1, true), out)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("a claimed card's review comes from another name, never its claimant", function()
+    test("a claimed card's review comes from another name, never its claimant", function()
         -- Claim a card as the builder and count its comments
         local project = jj_project()
         local id = new_card(project)
@@ -2958,31 +2850,28 @@ if has_jj then
         -- Refuse every kind of review that the claimant names itself as the reviewer of
         for _, kind in ipairs({ "code", "style", "recheck" }) do
             local out, code = record_review(project, id, { kind = kind, by = "dotfiles/builder" })
-            testing.eq(code, 1, out)
-            testing.ok(
-                out:find("A reviewer other than dotfiles/builder must record it", 1, true),
-                out
-            )
+            eq(code, 1, out)
+            ok(out:find("A reviewer other than dotfiles/builder must record it", 1, true), out)
         end
 
         -- Refuse every kind that the claimant records under another name
         for _, kind in ipairs({ "code", "style", "recheck" }) do
             local out, code = record_review(project, id, { kind = kind, env = "dotfiles/builder" })
-            testing.eq(code, 1, out)
-            testing.ok(out:find("dotfiles/builder cannot record a review by rev", 1, true), out)
+            eq(code, 1, out)
+            ok(out:find("dotfiles/builder cannot record a review by rev", 1, true), out)
         end
 
         -- Leave the card's comments as they were
-        testing.eq(#comments(project.home, id), before)
+        eq(#comments(project.home, id), before)
 
         -- Accept a review from another name
         must(record_review(project, id))
         local list = comments(project.home, id)
-        testing.eq(#list, before + 1)
-        testing.ok(list[#list].body:find("dev-review: kind=code by=rev", 1, true), list[#list].body)
+        eq(#list, before + 1)
+        ok(list[#list].body:find("dev-review: kind=code by=rev", 1, true), list[#list].body)
     end)
 
-    testing.test("land refuses a working copy that is empty or undescribed", function()
+    test("land refuses a working copy that is empty or undescribed", function()
         -- Verify a card
         local project = jj_project()
         local id = verified_card(project)
@@ -2997,7 +2886,7 @@ if has_jj then
         refused(project, id, { "is empty" })
     end)
 
-    testing.test("a check run at an older commit or with a failing row does not count", function()
+    test("a check run at an older commit or with a failing row does not count", function()
         -- Verify a card and change its work after the check
         local project = jj_project()
         local id = verified_card(project)
@@ -3009,7 +2898,7 @@ if has_jj then
         -- Record a run whose row fails
         must(dev(project, { "board", "checks", id, "false" }))
         local _, code = dev(project, { "board", "check", id })
-        testing.eq(code, 1)
+        eq(code, 1)
 
         -- Refuse for the earlier commit and the failing row
         refused(project, id, {
@@ -3018,7 +2907,7 @@ if has_jj then
         })
     end)
 
-    testing.test("a stack note prints when the parent is off trunk", function()
+    test("a stack note prints when the parent is off trunk", function()
         -- Bring a card to Verify with its reviews
         local project = jj_project()
         local id = new_card(project)
@@ -3028,8 +2917,8 @@ if has_jj then
         -- Check from trunk's child and see no note and no fetch
         local reads = support.tempdir() .. "/fetch.log"
         local clean = dev(project, { "board", "check", id }, { FETCH_LOG = reads })
-        testing.eq(clean:find("squash the commits", 1, true), nil, clean)
-        testing.eq(fs.read(reads), nil)
+        eq(clean:find("squash the commits", 1, true), nil, clean)
+        eq(fs.read(reads), nil)
 
         -- Stack a second commit on the first
         jj(project.root, "new", "-m", "second")
@@ -3037,43 +2926,40 @@ if has_jj then
 
         -- Check again and see the stack note after one fetch
         local out, code = dev(project, { "board", "check", id }, { FETCH_LOG = reads })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("squash the commits into one change", 1, true), out)
-        testing.eq(fs.read(reads), "fetch\n")
+        eq(code, 0, out)
+        ok(out:find("squash the commits into one change", 1, true), out)
+        eq(fs.read(reads), "fetch\n")
     end)
 
-    testing.test(
-        "no stack note prints when the parent landed after the workspace was made",
-        function()
-            -- Bring a card to Verify with its reviews
-            local project = jj_project()
-            local id = new_card(project)
-            to_verify(project, id)
-            approve_reviews(project, id)
+    test("no stack note prints when the parent landed after the workspace was made", function()
+        -- Bring a card to Verify with its reviews
+        local project = jj_project()
+        local id = new_card(project)
+        to_verify(project, id)
+        approve_reviews(project, id)
 
-            -- Stack a second commit on the first
-            jj(project.root, "new", "-m", "second")
-            assert(fs.write(project.root .. "/more.txt", "two\n"), "write failed")
+        -- Stack a second commit on the first
+        jj(project.root, "new", "-m", "second")
+        assert(fs.write(project.root .. "/more.txt", "two\n"), "write failed")
 
-            -- Land the parent on trunk
-            local parent = jj(project.root, "log", "-r", "@-", "--no-graph", "-T", "commit_id")
-            must(dev_os.run({
-                "git",
-                "--git-dir=" .. project.root .. "/.git",
-                "push",
-                "-q",
-                project.bare,
-                parent .. ":refs/heads/master",
-            }, { stdout = "null", stderr = "null" }))
+        -- Land the parent on trunk
+        local parent = jj(project.root, "log", "-r", "@-", "--no-graph", "-T", "commit_id")
+        must(dev_os.run({
+            "git",
+            "--git-dir=" .. project.root .. "/.git",
+            "push",
+            "-q",
+            project.bare,
+            parent .. ":refs/heads/master",
+        }, { stdout = "null", stderr = "null" }))
 
-            -- Check and see no stack note
-            local out, code = dev(project, { "board", "check", id })
-            testing.eq(code, 0, out)
-            testing.eq(out:find("squash the commits", 1, true), nil, out)
-        end
-    )
+        -- Check and see no stack note
+        local out, code = dev(project, { "board", "check", id })
+        eq(code, 0, out)
+        eq(out:find("squash the commits", 1, true), nil, out)
+    end)
 
-    testing.test("an expect-fail record never counts as a passing check", function()
+    test("an expect-fail record never counts as a passing check", function()
         -- Bring a card whose check fails to Verify with its reviews
         local project = jj_project()
         local id = new_card(project)
@@ -3089,7 +2975,7 @@ if has_jj then
         refused(project, id, { "No run of `dev board check` is recorded", "expect-fail" })
     end)
 
-    testing.test("a change after the reviews needs a recheck at the landing commit", function()
+    test("a change after the reviews needs a recheck at the landing commit", function()
         -- Verify a card
         local project = jj_project()
         local id = verified_card(project)
@@ -3105,11 +2991,11 @@ if has_jj then
         for _, of in ipairs({ "code", "style" }) do
             must(record_review(project, id, { kind = "recheck", of = of }))
             local out, code = dev(project, { "board", "land", id })
-            testing.eq(code == 0, of == "style", out)
+            eq(code == 0, of == "style", out)
         end
     end)
 
-    testing.test("land rebases onto trunk under the turn when trunk has moved", function()
+    test("land rebases onto trunk under the turn when trunk has moved", function()
         -- Verify a card and move trunk under it
         local project = jj_project()
         local id = verified_card(project)
@@ -3117,48 +3003,45 @@ if has_jj then
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.eq(out:find("Trunk has moved", 1, true), nil, out)
+        eq(code, 0, out)
+        eq(out:find("Trunk has moved", 1, true), nil, out)
 
         -- Move the card to Done and give the turn back
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
-        testing.eq(turn_holder(project.home), nil)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(turn_holder(project.home), nil)
     end)
 
-    testing.test(
-        "land names the holder and since when while another card holds the turn",
-        function()
-            -- Verify a card while another card holds the turn
-            local project = jj_project()
-            local id = verified_card(project)
-            local held = hold_turn(project.home, "other", "cccc3333")
+    test("land names the holder and since when while another card holds the turn", function()
+        -- Verify a card while another card holds the turn
+        local project = jj_project()
+        local id = verified_card(project)
+        local held = hold_turn(project.home, "other", "cccc3333")
 
-            -- Refuse without waiting and name the holder
-            local out, code = dev(project, { "board", "land", id, "--wait", "0" })
-            testing.eq(code, 1, out)
-            testing.ok(out:find("held by other since 20", 1, true), out)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.VERIFY)
+        -- Refuse without waiting and name the holder
+        local out, code = dev(project, { "board", "land", id, "--wait", "0" })
+        eq(code, 1, out)
+        ok(out:find("held by other since 20", 1, true), out)
+        eq(column_of(project.home), support.COLUMN_NAME.VERIFY)
 
-            -- Refuse a wait that is not a number or is too long
-            _, code = dev(project, { "board", "land", id, "--wait", "x" })
-            testing.eq(code, 2)
-            _, code = dev(project, { "board", "land", id, "--wait", "999999999" })
-            testing.eq(code, 2)
+        -- Refuse a wait that is not a number or is too long
+        _, code = dev(project, { "board", "land", id, "--wait", "x" })
+        eq(code, 2)
+        _, code = dev(project, { "board", "land", id, "--wait", "999999999" })
+        eq(code, 2)
 
-            -- Land once the holder lets go
-            release_turn(project.home, held)
-            out, code = dev(
-                project,
-                { "board", "land", id, "--wait", "0" },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
-            testing.eq(turn_holder(project.home), nil)
-        end
-    )
+        -- Land once the holder lets go
+        release_turn(project.home, held)
+        out, code = dev(
+            project,
+            { "board", "land", id, "--wait", "0" },
+            { LAND_TRUNK = LAND_TRUNK_KEEP }
+        )
+        eq(code, 0, out)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(turn_holder(project.home), nil)
+    end)
 
-    testing.test("land leaves a change on an unlanded parent where it is", function()
+    test("land leaves a change on an unlanded parent where it is", function()
         -- Put the change on top of an unlanded parent
         local project = jj_project()
         jj(project.root, "new", "-m", "feat: child")
@@ -3171,8 +3054,8 @@ if has_jj then
 
         -- Refuse and leave the change where it was
         refused(project, id, { "sits on an unlanded parent" })
-        testing.eq(head(project.root), before)
-        testing.eq(turn_holder(project.home), nil)
+        eq(head(project.root), before)
+        eq(turn_holder(project.home), nil)
     end)
 
     local function stack_on_parent(project, parent)
@@ -3192,55 +3075,41 @@ if has_jj then
     ---The parent spec for an empty undescribed commit
     local EMPTY_PARENT = { args = {} }
 
-    testing.test(
-        "land accepts a change whose parent is an empty undescribed commit on trunk",
-        function()
-            -- Verify a change whose parent is empty and undescribed
-            local project = jj_project()
-            stack_on_parent(project, EMPTY_PARENT)
-            local id = verified_card(project)
+    test("land accepts a change whose parent is an empty undescribed commit on trunk", function()
+        -- Verify a change whose parent is empty and undescribed
+        local project = jj_project()
+        stack_on_parent(project, EMPTY_PARENT)
+        local id = verified_card(project)
 
-            -- Land it through the stub
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
+        -- Land it through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
 
-            -- Move the card to Done and give the turn back
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
-            testing.eq(turn_holder(project.home), nil)
-        end
-    )
+        -- Move the card to Done and give the turn back
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(turn_holder(project.home), nil)
+    end)
 
-    testing.test(
-        "land carries a check across the rebase past an empty undescribed parent",
-        function()
-            -- Verify a change whose parent is empty and undescribed
-            local project = jj_project()
-            stack_on_parent(project, EMPTY_PARENT)
-            local id = verified_card(project)
-            local before = head(project.root)
+    test("land carries a check across the rebase past an empty undescribed parent", function()
+        -- Verify a change whose parent is empty and undescribed
+        local project = jj_project()
+        stack_on_parent(project, EMPTY_PARENT)
+        local id = verified_card(project)
+        local before = head(project.root)
 
-            -- Land it through the stub
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
-            testing.ok(head(project.root) ~= before, "the rebase must rewrite the commit")
+        -- Land it through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        ok(head(project.root) ~= before, "the rebase must rewrite the commit")
 
-            -- Note in the done comment that the check was carried
-            local list = comments(project.home)
-            local last = list[#list]
-            testing.eq(last.kind, KIND_DONE)
-            carried_note(last.body, before)
-        end
-    )
+        -- Note in the done comment that the check was carried
+        local list = comments(project.home)
+        local last = list[#list]
+        eq(last.kind, KIND_DONE)
+        carried_note(last.body, before)
+    end)
 
-    testing.test("land abandons the empty undescribed parent it rebases past", function()
+    test("land abandons the empty undescribed parent it rebases past", function()
         -- Verify a change whose parent is empty and undescribed
         local project = jj_project()
         stack_on_parent(project, EMPTY_PARENT)
@@ -3249,33 +3118,30 @@ if has_jj then
         -- See the parent still visible before landing
         local parent = jj(project.root, "log", "-r", "@-", "--no-graph", "-T", "commit_id")
         local alive = "::visible_heads() & " .. parent
-        testing.eq(jj(project.root, "log", "-r", alive, "--no-graph", "-T", "commit_id"), parent)
+        eq(jj(project.root, "log", "-r", alive, "--no-graph", "-T", "commit_id"), parent)
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- See the parent abandoned
-        testing.eq(jj(project.root, "log", "-r", alive, "--no-graph", "-T", "commit_id"), "")
+        eq(jj(project.root, "log", "-r", alive, "--no-graph", "-T", "commit_id"), "")
     end)
 
-    testing.test(
-        "land refuses a change whose parent is an empty commit with a description",
-        function()
-            -- Verify a change whose parent is an empty described commit
-            local project = jj_project()
-            stack_on_parent(project, { args = { "-m", "docs: keep this" } })
-            local id = verified_card(project)
-            local before = head(project.root)
+    test("land refuses a change whose parent is an empty commit with a description", function()
+        -- Verify a change whose parent is an empty described commit
+        local project = jj_project()
+        stack_on_parent(project, { args = { "-m", "docs: keep this" } })
+        local id = verified_card(project)
+        local before = head(project.root)
 
-            -- Refuse and leave the change where it was
-            refused(project, id, { "sits on an unlanded parent" })
-            testing.eq(head(project.root), before)
-            testing.eq(turn_holder(project.home), nil)
-        end
-    )
+        -- Refuse and leave the change where it was
+        refused(project, id, { "sits on an unlanded parent" })
+        eq(head(project.root), before)
+        eq(turn_holder(project.home), nil)
+    end)
 
-    testing.test("land refuses a change whose parent is a non-empty undescribed commit", function()
+    test("land refuses a change whose parent is a non-empty undescribed commit", function()
         -- Verify a change whose parent is a non-empty undescribed commit
         local project = jj_project()
         stack_on_parent(project, { args = {}, body = "mid\n" })
@@ -3284,11 +3150,11 @@ if has_jj then
 
         -- Refuse and leave the change where it was
         refused(project, id, { "sits on an unlanded parent" })
-        testing.eq(head(project.root), before)
-        testing.eq(turn_holder(project.home), nil)
+        eq(head(project.root), before)
+        eq(turn_holder(project.home), nil)
     end)
 
-    testing.test("land waits up to the wait and then names the holder", function()
+    test("land waits up to the wait and then names the holder", function()
         -- Verify a card while another card holds the turn
         local project = jj_project()
         local id = verified_card(project)
@@ -3311,25 +3177,25 @@ if has_jj then
         -- Land as the lander with a one-second wait, then undo every override
         local previous = dev_os.getenv("DEV_AGENT") or ""
         dev_os.setenv("DEV_AGENT", "dotfiles/lander")
-        local ok, result = pcall(cmd_board.run, "land", { id, "--wait", "1" }, backend)
+        local passed, result = pcall(cmd_board.run, "land", { id, "--wait", "1" }, backend)
         dev_os.setenv("DEV_AGENT", previous)
         dev_os.nap = nap
         store.now = now
         restore()
-        assert(ok, result)
+        assert(passed, result)
 
         -- Refuse after waiting no longer than the deadline
-        testing.eq(result.code, 1, result.message)
-        testing.ok(result.message:find("held by other since", 1, true), result.message)
-        testing.ok(#naps > 0, "the wait never slept")
+        eq(result.code, 1, result.message)
+        ok(result.message:find("held by other since", 1, true), result.message)
+        ok(#naps > 0, "the wait never slept")
         for _, secs in ipairs(naps) do
-            testing.ok(secs <= 1, "the wait slept past its deadline: " .. secs)
+            ok(secs <= 1, "the wait slept past its deadline: " .. secs)
         end
-        testing.eq(assert(turn_holder(project.home)).name, "other")
+        eq(assert(turn_holder(project.home)).name, "other")
         release_turn(project.home, held)
     end)
 
-    testing.test("land with no wait refuses at once and names the holder", function()
+    test("land with no wait refuses at once and names the holder", function()
         -- Verify a card while another card holds the turn
         local project = jj_project()
         local id = verified_card(project)
@@ -3347,21 +3213,21 @@ if has_jj then
         -- Land as the lander with no wait, then undo every override
         local previous = dev_os.getenv("DEV_AGENT") or ""
         dev_os.setenv("DEV_AGENT", "dotfiles/lander")
-        local ok, result = pcall(cmd_board.run, "land", { id }, backend)
+        local passed, result = pcall(cmd_board.run, "land", { id }, backend)
         dev_os.setenv("DEV_AGENT", previous)
         dev_os.nap = nap
         restore()
-        assert(ok, result)
+        assert(passed, result)
 
         -- Refuse at once, with no nap, and leave the holder in place
-        testing.eq(result.code, 1, result.message)
-        testing.ok(result.message:find("held by other since", 1, true), result.message)
-        testing.eq(naps, 0)
-        testing.eq(assert(turn_holder(project.home)).name, "other")
+        eq(result.code, 1, result.message)
+        ok(result.message:find("held by other since", 1, true), result.message)
+        eq(naps, 0)
+        eq(assert(turn_holder(project.home)).name, "other")
         release_turn(project.home, held)
     end)
 
-    testing.test("land asks for no turn when it refuses", function()
+    test("land asks for no turn when it refuses", function()
         -- Bring a card to Verify with its outcomes ticked but no reviews
         local project = jj_project()
         local id = new_card(project)
@@ -3370,15 +3236,15 @@ if has_jj then
 
         -- Refuse to land it
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("No code review", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("No code review", 1, true), out)
 
         -- Leave no turn held or recorded
-        testing.ok(
+        ok(
             not fs.read(support.board_file(project.home, "mine"))
                 :find("dev-turn: holder=dotfiles/lander", 1, true)
         )
-        testing.eq(turn_holder(project.home), nil)
+        eq(turn_holder(project.home), nil)
     end)
 
     local function rebase_onto_trunk(root)
@@ -3416,19 +3282,16 @@ if has_jj then
         return id
     end
 
-    testing.test(
-        "land refuses a commit that adds a standalone file without standalone-ok",
-        function()
-            local project = jj_project()
-            local id = standalone_ready(project)
-            approve(project, id)
-            refused(project, id, {
-                "adds .dev/standalone/x.sh, which needs the standalone-ok label",
-            })
-        end
-    )
+    test("land refuses a commit that adds a standalone file without standalone-ok", function()
+        local project = jj_project()
+        local id = standalone_ready(project)
+        approve(project, id)
+        refused(project, id, {
+            "adds .dev/standalone/x.sh, which needs the standalone-ok label",
+        })
+    end)
 
-    testing.test("land refuses a commit that moves a file into .dev/standalone", function()
+    test("land refuses a commit that moves a file into .dev/standalone", function()
         -- Put a plain script on trunk
         local project = jj_project()
         jj(project.root, "describe", "-m", "base2")
@@ -3447,7 +3310,7 @@ if has_jj then
         refused(project, id, { "adds .dev/standalone/x.sh" })
     end)
 
-    testing.test(
+    test(
         "land lands a commit that adds a standalone file when the card has standalone-ok",
         function()
             -- Add a card whose change adds a standalone file
@@ -3464,8 +3327,8 @@ if has_jj then
                 { "board", "land", id },
                 { LAND_TRUNK = LAND_TRUNK_KEEP }
             )
-            testing.eq(code, 0, out)
-            testing.eq(column_of(project.home), board.DEFAULT_NAMES.done)
+            eq(code, 0, out)
+            eq(column_of(project.home), board.DEFAULT_NAMES.done)
         end
     )
 
@@ -3516,19 +3379,16 @@ if has_jj then
         }, "\n"))
     end
 
-    testing.test(
-        "land refuses a template change that calls a dev function the baked list lacks",
-        function()
-            local project = template_project()
-            local id = template_ready(project, { template = CALLS_EXISTS, baked = "dev.fs\n" })
-            refused(project, id, {
-                "The lint-set template calls dev.fs, dev.fs.exists, which .dev/baked.txt",
-                "rebuild the ci images, set sync.baked_rev",
-            })
-        end
-    )
+    test("land refuses a template change that calls a dev function the baked list lacks", function()
+        local project = template_project()
+        local id = template_ready(project, { template = CALLS_EXISTS, baked = "dev.fs\n" })
+        refused(project, id, {
+            "The lint-set template calls dev.fs, dev.fs.exists, which .dev/baked.txt",
+            "rebuild the ci images, set sync.baked_rev",
+        })
+    end)
 
-    testing.test("land refuses a template change whose commit adds the baked entries", function()
+    test("land refuses a template change whose commit adds the baked entries", function()
         -- Add the template and the entries it calls in one commit
         local project = template_project()
         local id = template_ready(project, {
@@ -3540,7 +3400,7 @@ if has_jj then
         refused(project, id, { "The lint-set template calls dev.fs, dev.fs.exists," })
     end)
 
-    testing.test("land refuses entries added since the sync.baked_rev rebuild", function()
+    test("land refuses entries added since the sync.baked_rev rebuild", function()
         -- Name the rebuild rev, which holds no entries yet
         local project = rebuilt_project("master@origin-")
         local id = template_ready(project, { template = CALLS_EXISTS })
@@ -3550,32 +3410,25 @@ if has_jj then
         refused(project, id, { "The lint-set template calls dev.fs, dev.fs.exists," })
     end)
 
-    testing.test(
-        "land lands a template change once the sync.baked_rev rev holds the entries",
-        function()
-            -- Rebuild after the entries reached trunk
-            local project = rebuilt_project("master@origin")
-            trunk_moves(project, { [".dev/baked.txt"] = "dev.fs\ndev.fs.exists\n" })
-            local id = template_ready(project, { template = CALLS_EXISTS })
+    test("land lands a template change once the sync.baked_rev rev holds the entries", function()
+        -- Rebuild after the entries reached trunk
+        local project = rebuilt_project("master@origin")
+        trunk_moves(project, { [".dev/baked.txt"] = "dev.fs\ndev.fs.exists\n" })
+        local id = template_ready(project, { template = CALLS_EXISTS })
 
-            -- Land it through the stub
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
-            testing.eq(column_of(project.home), board.DEFAULT_NAMES.done)
-        end
-    )
+        -- Land it through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        eq(column_of(project.home), board.DEFAULT_NAMES.done)
+    end)
 
-    testing.test("land refuses a template change when sync.baked_rev names no commit", function()
+    test("land refuses a template change when sync.baked_rev names no commit", function()
         local project = rebuilt_project("nowhere")
         local id = template_ready(project, { template = CALLS_EXISTS, baked = "dev.fs\n" })
         refused(project, id, { "The rev nowhere that sync.baked_rev names is not a known commit." })
     end)
 
-    testing.test("land refuses a template change from a subdirectory", function()
+    test("land refuses a template change from a subdirectory", function()
         local project = template_project()
         local id = template_ready(project, { template = CALLS_EXISTS, baked = "dev.fs\n" })
         local subdirectory = project.root .. "/" .. TEMPLATE_DIR
@@ -3585,34 +3438,28 @@ if has_jj then
         }, { cwd = subdirectory })
     end)
 
-    testing.test(
-        "land refuses a template change when the dev change is already on trunk",
-        function()
-            -- Open a project that guards its templates
-            local project = template_project()
+    test("land refuses a template change when the dev change is already on trunk", function()
+        -- Open a project that guards its templates
+        local project = template_project()
 
-            -- Put the dev function and its baked list on trunk
-            trunk_moves(project, {
-                ["lua/dev/fs.lua"] = "return {}\n",
-                [".dev/baked.txt"] = "dev.fs\n",
-            })
+        -- Put the dev function and its baked list on trunk
+        trunk_moves(project, {
+            ["lua/dev/fs.lua"] = "return {}\n",
+            [".dev/baked.txt"] = "dev.fs\n",
+        })
 
-            -- Change the template and refuse the landing
-            local id = template_ready(project, { template = CALLS_EXISTS })
-            refused(project, id, { "The lint-set template calls dev.fs.exists," })
-        end
-    )
+        -- Change the template and refuse the landing
+        local id = template_ready(project, { template = CALLS_EXISTS })
+        refused(project, id, { "The lint-set template calls dev.fs.exists," })
+    end)
 
-    testing.test(
-        "land refuses a template change that requires a module the baked list lacks",
-        function()
-            local project = template_project()
-            local id = template_ready(project, { template = CALLS_EXISTS })
-            refused(project, id, { "The lint-set template calls dev.fs, dev.fs.exists," })
-        end
-    )
+    test("land refuses a template change that requires a module the baked list lacks", function()
+        local project = template_project()
+        local id = template_ready(project, { template = CALLS_EXISTS })
+        refused(project, id, { "The lint-set template calls dev.fs, dev.fs.exists," })
+    end)
 
-    testing.test("land lands a template change whose dev calls the baked list holds", function()
+    test("land lands a template change whose dev calls the baked list holds", function()
         -- Put the baked list on trunk before the template change
         local project = template_project()
         trunk_moves(project, { [".dev/baked.txt"] = "dev.fs\ndev.fs.exists\n" })
@@ -3620,39 +3467,39 @@ if has_jj then
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Reach Done
-        testing.eq(column_of(project.home), board.DEFAULT_NAMES.done)
+        eq(column_of(project.home), board.DEFAULT_NAMES.done)
     end)
 
-    testing.test("land lands a template change that calls no dev function", function()
+    test("land lands a template change that calls no dev function", function()
         -- Add a template change that calls no dev function
         local project = template_project()
         local id = template_ready(project, { template = "return 1\n" })
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Reach Done
-        testing.eq(column_of(project.home), board.DEFAULT_NAMES.done)
+        eq(column_of(project.home), board.DEFAULT_NAMES.done)
     end)
 
-    testing.test("the template guard stays quiet without sync.templates", function()
+    test("the template guard stays quiet without sync.templates", function()
         -- Add a template change in a project with no template guard
         local project = jj_project()
         local id = template_ready(project, { template = CALLS_EXISTS })
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Reach Done
-        testing.eq(column_of(project.home), board.DEFAULT_NAMES.done)
+        eq(column_of(project.home), board.DEFAULT_NAMES.done)
     end)
 
-    testing.test("dev_calls lists the modules and functions a template takes from dev", function()
+    test("dev_calls lists the modules and functions a template takes from dev", function()
         local text = table.concat({
             'local fs = require("@dev/fs")',
             'local dev_os = require("@dev/os")',
@@ -3661,7 +3508,7 @@ if has_jj then
             "return fs.exists(a) and dev_os.run(b) and self.fs.read(c) and other.run(d)",
             "",
         }, "\n")
-        testing.eq(land.dev_calls(text), {
+        eq(land.dev_calls(text), {
             "dev.command",
             "dev.command.say",
             "dev.fs",
@@ -3672,108 +3519,87 @@ if has_jj then
         })
     end)
 
-    testing.test("dev_calls ignores a call named only in a comment", function()
+    test("dev_calls ignores a call named only in a comment", function()
         local text = table.concat({
             'local ui = require("@dev/ui")',
             "-- see ui.confirm",
             "    --- also ui.ask",
             "",
         }, "\n")
-        testing.eq(land.dev_calls(text), { "dev.ui" })
+        eq(land.dev_calls(text), { "dev.ui" })
     end)
 
-    testing.test("dev_calls lists nothing for a file that requires no dev module", function()
+    test("dev_calls lists nothing for a file that requires no dev module", function()
         local text = table.concat({ 'local fs = require("lfs")', "return fs.exists(a)", "" }, "\n")
-        testing.eq(land.dev_calls(text), {})
+        eq(land.dev_calls(text), {})
     end)
 
-    testing.test(
-        "land after another lander's turn ends rebases without a trunk-moved refusal",
-        function()
-            -- Verify a card while another card holds the turn
-            local project = jj_project()
-            local id = review_ready(project)
-            local held = hold_turn(project.home, "other", "cccc3333")
+    test("land after another lander's turn ends rebases without a trunk-moved refusal", function()
+        -- Verify a card while another card holds the turn
+        local project = jj_project()
+        local id = review_ready(project)
+        local held = hold_turn(project.home, "other", "cccc3333")
 
-            -- Refuse without waiting and name the holder
-            local first, first_code = dev(project, { "board", "land", id, "--wait", "0" })
-            testing.eq(first_code, 1, first)
-            testing.ok(first:find("held by other since", 1, true), first)
+        -- Refuse without waiting and name the holder
+        local first, first_code = dev(project, { "board", "land", id, "--wait", "0" })
+        eq(first_code, 1, first)
+        ok(first:find("held by other since", 1, true), first)
 
-            -- Move trunk and free the turn
-            trunk_moves(project, { ["docs.txt"] = "docs\n" })
-            release_turn(project.home, held)
+        -- Move trunk and free the turn
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        release_turn(project.home, held)
 
-            -- Land and rebase with no trunk-moved refusal
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
-            testing.ok(not out:find("Trunk has moved", 1, true), out)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
-            testing.eq(turn_holder(project.home), nil)
-        end
-    )
+        -- Land and rebase with no trunk-moved refusal
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        ok(not out:find("Trunk has moved", 1, true), out)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(turn_holder(project.home), nil)
+    end)
 
-    testing.test(
-        "land carries the check and reviews over a rebase past unrelated commits",
-        function()
-            -- Verify a card and note its commit
-            local project = jj_project()
-            local id = review_ready(project)
-            local before = head(project.root)
+    test("land carries the check and reviews over a rebase past unrelated commits", function()
+        -- Verify a card and note its commit
+        local project = jj_project()
+        local id = review_ready(project)
+        local before = head(project.root)
 
-            -- Move trunk and rebase the card onto it
-            trunk_moves(project, { ["docs.txt"] = "docs\n" })
-            rebase_onto_trunk(project.root)
-            testing.ok(head(project.root) ~= before, "the rebase must rewrite the commit")
+        -- Move trunk and rebase the card onto it
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+        ok(head(project.root) ~= before, "the rebase must rewrite the commit")
 
-            -- Land it through the stub
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
+        -- Land it through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
 
-            -- Note the carry in the done comment and reach Done
-            local list = comments(project.home)
-            local last = list[#list]
-            testing.eq(last.kind, KIND_DONE)
-            carried_note(last.body, before)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
-        end
-    )
+        -- Note the carry in the done comment and reach Done
+        local list = comments(project.home)
+        local last = list[#list]
+        eq(last.kind, KIND_DONE)
+        carried_note(last.body, before)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
 
-    testing.test(
-        "land carries the check past a trunk commit that touched the change's file",
-        function()
-            -- Verify a card that edits the shared file's last line
-            local project = jj_project()
-            local id = review_ready(project)
-            local before = head(project.root)
+    test("land carries the check past a trunk commit that touched the change's file", function()
+        -- Verify a card that edits the shared file's last line
+        local project = jj_project()
+        local id = review_ready(project)
+        local before = head(project.root)
 
-            -- Move trunk with an edit to the shared file's first line, and rebase onto it
-            trunk_moves(project, { ["shared.txt"] = FIRST_EDIT })
-            rebase_onto_trunk(project.root)
-            testing.ok(head(project.root) ~= before, "the rebase must rewrite the commit")
+        -- Move trunk with an edit to the shared file's first line, and rebase onto it
+        trunk_moves(project, { ["shared.txt"] = FIRST_EDIT })
+        rebase_onto_trunk(project.root)
+        ok(head(project.root) ~= before, "the rebase must rewrite the commit")
 
-            -- Land it and note the carry in the done comment
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
-            local list = comments(project.home)
-            carried_note(list[#list].body, before)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
-        end
-    )
+        -- Land it and note the carry in the done comment
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        local list = comments(project.home)
+        carried_note(list[#list].body, before)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
 
-    testing.test("land carries past two rebases the check and reviews", function()
+    test("land carries past two rebases the check and reviews", function()
         -- Verify a card and note its commit
         local project = jj_project()
         local id = review_ready(project)
@@ -3783,24 +3609,24 @@ if has_jj then
         trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
         local middle = head(project.root)
-        testing.ok(middle ~= before, "the first rebase must rewrite the commit")
+        ok(middle ~= before, "the first rebase must rewrite the commit")
 
         -- Rebase it past a second trunk move
         trunk_moves(project, { ["notes.txt"] = "notes\n" })
         rebase_onto_trunk(project.root)
-        testing.ok(head(project.root) ~= middle, "the second rebase must rewrite the commit")
+        ok(head(project.root) ~= middle, "the second rebase must rewrite the commit")
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Note the carry in the done comment and reach Done
         local list = comments(project.home)
         carried_note(list[#list].body, before, "The check and reviews were ")
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("land carries across a trunk merge commit", function()
+    test("land carries across a trunk merge commit", function()
         -- Verify a card and note its commit
         local project = jj_project()
         local id = review_ready(project)
@@ -3828,17 +3654,17 @@ if has_jj then
         -- Rebase the reviewed change onto the merged trunk
         jj(project.root, "git", "fetch", "--remote", "origin")
         rebase_onto_trunk(project.root)
-        testing.ok(head(project.root) ~= before, "the rebase must rewrite the commit")
+        ok(head(project.root) ~= before, "the rebase must rewrite the commit")
 
         -- Land it and check the carried note
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
         local list = comments(project.home)
         carried_note(list[#list].body, before, "The check and reviews were ")
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("land carries after a refusal between two rebases", function()
+    test("land carries after a refusal between two rebases", function()
         -- Verify a card and note its commit
         local project = jj_project()
         local id = review_ready(project)
@@ -3849,25 +3675,25 @@ if has_jj then
         rebase_onto_trunk(project.root)
         local held = hold_turn(project.home, "other", "cccc3333")
         local first, first_code = dev(project, { "board", "land", id, "--wait", "0" })
-        testing.eq(first_code, 1, first)
-        testing.ok(first:find("held by other since", 1, true), first)
+        eq(first_code, 1, first)
+        ok(first:find("held by other since", 1, true), first)
 
         -- Rebase again after the refusal
         local middle = head(project.root)
         trunk_moves(project, { ["notes.txt"] = "notes\n" })
         rebase_onto_trunk(project.root)
-        testing.ok(head(project.root) ~= middle, "the second rebase must rewrite the commit")
+        ok(head(project.root) ~= middle, "the second rebase must rewrite the commit")
 
         -- Release the turn and land
         release_turn(project.home, held)
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
         local list = comments(project.home)
         carried_note(list[#list].body, before, "The check and reviews were ")
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("land carries past three rebases through nested directories", function()
+    test("land carries past three rebases through nested directories", function()
         -- Verify a card whose check reads the shared file
         local project = jj_project()
         local id = review_ready(project, "rg -n G shared.txt")
@@ -3886,14 +3712,14 @@ if has_jj then
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Note the carry in the done comment
         local list = comments(project.home)
         carried_note(list[#list].body, before, "The check and reviews were ")
     end)
 
-    testing.test("land refuses a carry past two rebases when the checks rows changed", function()
+    test("land refuses a carry past two rebases when the checks rows changed", function()
         -- Verify a card whose check reads the shared file
         local project = jj_project()
         local id = review_ready(project, "rg -n G shared.txt")
@@ -3909,7 +3735,7 @@ if has_jj then
         refused(project, id, { "checks rows changed" }, { LAND_TRUNK = LAND_TRUNK_KEEP })
     end)
 
-    testing.test("a recheck keeps its of kind across a rebase carry-over", function()
+    test("a recheck keeps its of kind across a rebase carry-over", function()
         -- Build a card rechecked for the given kinds and then rebased
         local function rechecked(ofs)
             local project = jj_project()
@@ -3927,42 +3753,39 @@ if has_jj then
         -- Land a card rechecked for both kinds
         local project, id = rechecked({ "code", "style" })
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(code, 0, out)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
 
         -- Refuse a card rechecked for the code kind alone
         project, id = rechecked({ "code" })
         refused(project, id, { "--kind recheck --of style" }, { LAND_TRUNK = LAND_TRUNK_KEEP })
     end)
 
-    testing.test(
-        "land carries over a rebase with no interdiff that targets the working copy",
-        function()
-            -- Verify a card and note its commit
-            local project = jj_project()
-            local id = review_ready(project)
-            local before = head(project.root)
+    test("land carries over a rebase with no interdiff that targets the working copy", function()
+        -- Verify a card and note its commit
+        local project = jj_project()
+        local id = review_ready(project)
+        local before = head(project.root)
 
-            -- Move trunk and rebase the card onto it
-            trunk_moves(project, { ["docs.txt"] = "docs\n" })
-            rebase_onto_trunk(project.root)
+        -- Move trunk and rebase the card onto it
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
 
-            -- Land it with the interdiff to the working copy failing
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP, INTERDIFF_FAIL_AT = "--to @" }
-            )
-            testing.eq(code, 0, out)
+        -- Land it with the interdiff to the working copy failing
+        local out, code = dev(
+            project,
+            { "board", "land", id },
+            { LAND_TRUNK = LAND_TRUNK_KEEP, INTERDIFF_FAIL_AT = "--to @" }
+        )
+        eq(code, 0, out)
 
-            -- Note the carry in the done comment and reach Done
-            local list = comments(project.home)
-            carried_note(list[#list].body, before)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
-        end
-    )
+        -- Note the carry in the done comment and reach Done
+        local list = comments(project.home)
+        carried_note(list[#list].body, before)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
 
-    testing.test("land carries the check and reviews over the rebase it makes itself", function()
+    test("land carries the check and reviews over the rebase it makes itself", function()
         -- Verify a card and note its commit
         local project = jj_project()
         local id = review_ready(project)
@@ -3973,15 +3796,15 @@ if has_jj then
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Note the carry in the done comment and reach Done
         local list = comments(project.home)
         carried_note(list[#list].body, before)
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("land refuses when the recheck stretch loses the turn", function()
+    test("land refuses when the recheck stretch loses the turn", function()
         -- Verify a card and rebase it past a trunk move
         local project = jj_project()
         local id = review_ready(project)
@@ -4002,18 +3825,18 @@ if has_jj then
         -- Land as the lander, then undo every override
         local previous = dev_os.getenv("DEV_AGENT") or ""
         dev_os.setenv("DEV_AGENT", "dotfiles/lander")
-        local ok, result = pcall(cmd_board.run, "land", { id }, backend)
+        local passed, result = pcall(cmd_board.run, "land", { id }, backend)
         dev_os.setenv("DEV_AGENT", previous)
         turn.stretch = stretch
         restore()
-        assert(ok, result)
+        assert(passed, result)
 
         -- Refuse with the turn's message, landing nothing
-        testing.eq(result.code, 1, result.message)
-        testing.ok(result.message:find("The turn was lost.", 1, true), result.message)
-        testing.eq(landed_calls(project.log), "")
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
-        testing.eq(turn_holder(project.home), nil)
+        eq(result.code, 1, result.message)
+        ok(result.message:find("The turn was lost.", 1, true), result.message)
+        eq(landed_calls(project.log), "")
+        eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
+        eq(turn_holder(project.home), nil)
     end)
 
     local function carry_project()
@@ -4027,7 +3850,7 @@ if has_jj then
         return dev(project, { "board", "move", id, support.COLUMN_NAME.RELEASE })
     end
 
-    testing.test("carry_proof writes the records a rebased commit lacks", function()
+    test("carry_proof writes the records a rebased commit lacks", function()
         -- Verify a card and note its commit
         local project = carry_project()
         local id = review_ready(project)
@@ -4036,16 +3859,16 @@ if has_jj then
         -- Rebase it past a trunk move
         trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
-        testing.ok(head(project.root) ~= before, "the rebase must rewrite the commit")
+        ok(head(project.root) ~= before, "the rebase must rewrite the commit")
 
         -- Refuse the move to Release for want of records at the new commit
         local out, code = move_to_release(project, id)
-        testing.eq(code, 1, out)
-        testing.ok(out:find("No run of `dev board check`", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("No run of `dev board check`", 1, true), out)
 
         -- Carry the records over
         out = dev(project, { "carry", id })
-        testing.ok(out:find("carry: true", 1, true), out)
+        ok(out:find("carry: true", 1, true), out)
 
         -- Count the records written at the new commit
         local records = 0
@@ -4054,10 +3877,10 @@ if has_jj then
                 records = records + 1
             end
         end
-        testing.eq(records, 3)
+        eq(records, 3)
     end)
 
-    testing.test("a carried card's move to Release names only its change not on trunk", function()
+    test("a carried card's move to Release names only its change not on trunk", function()
         -- Verify a card and rebase it past a trunk move
         local project = carry_project()
         local id = review_ready(project)
@@ -4066,58 +3889,55 @@ if has_jj then
 
         -- Carry the records and count them
         local out = dev(project, { "carry", id })
-        testing.ok(out:find("carry: true", 1, true), out)
+        ok(out:find("carry: true", 1, true), out)
         local written = #comments(project.home, id)
 
         -- Carry again and write nothing new
         out = dev(project, { "carry", id })
-        testing.ok(out:find("carry: true", 1, true), out)
-        testing.eq(#comments(project.home, id), written)
+        ok(out:find("carry: true", 1, true), out)
+        eq(#comments(project.home, id), written)
 
         -- Refuse the move to Release, naming the change not on trunk
         local moved, code = move_to_release(project, id)
-        testing.eq(code, 1, moved)
-        testing.eq(moved:find("No run of `dev board check`", 1, true), nil, moved)
-        testing.ok(moved:find("not on trunk", 1, true), moved)
-        testing.ok(column_of(project.home, id) ~= support.COLUMN_NAME.RELEASE)
+        eq(code, 1, moved)
+        eq(moved:find("No run of `dev board check`", 1, true), nil, moved)
+        ok(moved:find("not on trunk", 1, true), moved)
+        ok(column_of(project.home, id) ~= support.COLUMN_NAME.RELEASE)
     end)
 
-    testing.test("a move to Done of a proven card not on trunk names dev board land", function()
+    test("a move to Done of a proven card not on trunk names dev board land", function()
         -- Verify a card whose change is not on trunk
         local project = jj_project()
         local id = verified_card(project)
 
         -- Try to move it to Done by hand and see the refusal
         local out, code = dev(project, { "board", "move", id, support.COLUMN_NAME.DONE })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("Its change is not on trunk.", 1, true), out)
-        testing.ok(out:find("Run `dev board land " .. id:sub(1, 8) .. "` first.", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("Its change is not on trunk.", 1, true), out)
+        ok(out:find("Run `dev board land " .. id:sub(1, 8) .. "` first.", 1, true), out)
 
         -- Leave the card out of Done
-        testing.ok(column_of(project.home, id) ~= support.COLUMN_NAME.DONE)
+        ok(column_of(project.home, id) ~= support.COLUMN_NAME.DONE)
     end)
 
     for _, label in ipairs({ board.NO_CHANGE, board.TRUNK_BLOCKER }) do
-        testing.test(
-            "a " .. label .. " card moves to Done though its change is not on trunk",
-            function()
-                -- Verify a card whose change is not on trunk
-                local project = jj_project()
-                local id = verified_card(project)
+        test("a " .. label .. " card moves to Done though its change is not on trunk", function()
+            -- Verify a card whose change is not on trunk
+            local project = jj_project()
+            local id = verified_card(project)
 
-                -- Give it the label that excuses that
-                must(dev(project, { "board", "label", id, "+" .. label }, { DEV_AGENT = "" }))
+            -- Give it the label that excuses that
+            must(dev(project, { "board", "label", id, "+" .. label }, { DEV_AGENT = "" }))
 
-                -- Move it to Done by hand and see it through
-                local out, code = dev(project, { "board", "move", id, support.COLUMN_NAME.DONE })
-                testing.eq(out:find("is not on trunk", 1, true), nil, out)
-                testing.eq(code, 0, out)
-                testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
-            end
-        )
+            -- Move it to Done by hand and see it through
+            local out, code = dev(project, { "board", "move", id, support.COLUMN_NAME.DONE })
+            eq(out:find("is not on trunk", 1, true), nil, out)
+            eq(code, 0, out)
+            eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+        end)
     end
 
-    testing.test("carry_proof writes nothing for a commit whose patch differs", function()
+    test("carry_proof writes nothing for a commit whose patch differs", function()
         -- Verify a card, then change its work so its patch differs
         local project = carry_project()
         local id = review_ready(project)
@@ -4130,13 +3950,13 @@ if has_jj then
 
         -- Carry and write nothing
         local out = dev(project, { "carry", id })
-        testing.ok(out:find("carry: nil", 1, true), out)
-        testing.eq(#comments(project.home, id), before)
+        ok(out:find("carry: nil", 1, true), out)
+        eq(#comments(project.home, id), before)
 
         -- Refuse the move to Release
         local moved, code = move_to_release(project, id)
-        testing.eq(code, 1, moved)
-        testing.ok(column_of(project.home, id) ~= support.COLUMN_NAME.RELEASE)
+        eq(code, 1, moved)
+        ok(column_of(project.home, id) ~= support.COLUMN_NAME.RELEASE)
     end)
 
     local function squashed_parent(project)
@@ -4149,11 +3969,11 @@ if has_jj then
 
         -- Squash the parent into the change
         jj(project.root, "squash", "--from", "@-", "--into", "@", "--use-destination-message")
-        testing.ok(head(project.root) ~= checked_at, "the squash must rewrite the commit")
+        ok(head(project.root) ~= checked_at, "the squash must rewrite the commit")
         return id, checked_at
     end
 
-    testing.test("land carries the check across a squash that leaves the tree identical", function()
+    test("land carries the check across a squash that leaves the tree identical", function()
         -- Squash the parent into a verified card
         local project = jj_project()
         local id, checked_at = squashed_parent(project)
@@ -4164,20 +3984,20 @@ if has_jj then
             "The code review is of an earlier commit",
             "The style review is of an earlier commit",
         })
-        testing.eq(out:find("No run of `dev board check`", 1, true), nil, out)
+        eq(out:find("No run of `dev board check`", 1, true), nil, out)
 
         -- Review it afresh and land it
         approve_reviews(project, id)
         local landed, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, landed)
+        eq(code, 0, landed)
 
         -- Note the carried check and reach Done
         local list = comments(project.home)
         carried_note(list[#list].body, checked_at, "The check was ")
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("land keeps the check stale after a squash that changes the tree", function()
+    test("land keeps the check stale after a squash that changes the tree", function()
         -- Squash the parent into a verified card
         local project = jj_project()
         local id = squashed_parent(project)
@@ -4187,10 +4007,10 @@ if has_jj then
 
         -- Refuse for want of a check run and say nothing carries over
         local out = refused(project, id, { "No run of `dev board check`" })
-        testing.eq(out:find("carries over", 1, true), nil, out)
+        eq(out:find("carries over", 1, true), nil, out)
     end)
 
-    testing.test("land keeps the reviews stale after a squash and says so", function()
+    test("land keeps the reviews stale after a squash and says so", function()
         local project = jj_project()
         local id = squashed_parent(project)
         refused(project, id, {
@@ -4200,7 +4020,7 @@ if has_jj then
         })
     end)
 
-    testing.test("land reads trunk before and under the turn, and after the land", function()
+    test("land reads trunk before and under the turn, and after the land", function()
         -- Move trunk over an unrelated file and rebase the reviewed change onto it
         local project = jj_project()
         local id = review_ready(project)
@@ -4215,15 +4035,12 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, FETCH_LOG = reads }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Check the carried check note and the five reads
         local list = comments(project.home)
         carried_note(list[#list].body, before)
-        testing.eq(
-            fs.read(reads),
-            table.concat({ "fetch", "fetch", "fetch", "fetch", "fetch", "" }, "\n")
-        )
+        eq(fs.read(reads), table.concat({ "fetch", "fetch", "fetch", "fetch", "fetch", "" }, "\n"))
     end)
 
     local function recheck_project(row, plain)
@@ -4237,7 +4054,7 @@ if has_jj then
         return project
     end
 
-    testing.test("land reruns the recheck rows when the change edits a check definition", function()
+    test("land reruns the recheck rows when the change edits a check definition", function()
         -- Set up a recheck row that leaves a marker
         local marker = support.tempdir() .. "/rechecked"
         local project = recheck_project("touch " .. marker)
@@ -4249,17 +4066,17 @@ if has_jj then
 
         -- Land it and look for the marker
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.ok(fs.is_file(marker), "the recheck row never ran")
+        eq(code, 0, out)
+        ok(fs.is_file(marker), "the recheck row never ran")
     end)
 
-    testing.test("land reruns the recheck rows when a binary file changes", function()
+    test("land reruns the recheck rows when a binary file changes", function()
         -- Check a commit that holds a binary file, then change the file's bytes
         local project = jj_project()
         assert(fs.write(project.root .. "/blob.bin", "a\0one\0"), "write failed")
         local before = head(project.root)
         assert(fs.write(project.root .. "/blob.bin", "a\0two\0"), "write failed")
-        testing.ok(head(project.root) ~= before, "the commit did not change")
+        ok(head(project.root) ~= before, "the commit did not change")
 
         -- Recheck the new commit and expect the row to run and fail
         local ran = 0
@@ -4272,8 +4089,8 @@ if has_jj then
                 ran = ran + 1
             end,
         })
-        testing.eq(ran, 1)
-        testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
+        eq(ran, 1)
+        ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
     end)
 
     local function recheck_after_reword(path, opts)
@@ -4287,7 +4104,7 @@ if has_jj then
         end
         local before = head(project.root)
         jj(project.root, "describe", "-m", "feat: reworded")
-        testing.ok(head(project.root) ~= before, "the commit did not change")
+        ok(head(project.root) ~= before, "the commit did not change")
 
         -- Recheck while counting the rows that run
         local ran = 0
@@ -4303,54 +4120,51 @@ if has_jj then
         return ran, problem
     end
 
-    testing.test("land reruns the recheck rows for an unchanged patch that edits lint", function()
+    test("land reruns the recheck rows for an unchanged patch that edits lint", function()
         local ran, problem = recheck_after_reword(".dev/project/lint.luau")
-        testing.eq(ran, 1)
-        testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
+        eq(ran, 1)
+        ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
     end)
 
-    testing.test(
-        "land runs no recheck row for an unchanged patch that edits no definition",
-        function()
-            local ran, problem = recheck_after_reword("docs/notes.txt")
-            testing.eq(ran, 0)
-            testing.eq(problem, nil)
-        end
-    )
+    test("land runs no recheck row for an unchanged patch that edits no definition", function()
+        local ran, problem = recheck_after_reword("docs/notes.txt")
+        eq(ran, 0)
+        eq(problem, nil)
+    end)
 
-    testing.test("land reruns the recheck rows for an unchanged patch that removes lint", function()
+    test("land reruns the recheck rows for an unchanged patch that removes lint", function()
         local ran, problem = recheck_after_reword(".dev/project/lint.luau", { remove = true })
-        testing.eq(ran, 1)
-        testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
+        eq(ran, 1)
+        ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
     end)
 
-    testing.test("land reruns the recheck rows when the touched files cannot be read", function()
+    test("land reruns the recheck rows when the touched files cannot be read", function()
         local card_touched = land.card_touched
         land.card_touched = function()
             return nil
         end
-        local ok, ran, problem = pcall(recheck_after_reword, "docs/notes.txt")
+        local passed, ran, problem = pcall(recheck_after_reword, "docs/notes.txt")
         land.card_touched = card_touched
-        assert(ok, ran)
-        testing.eq(ran, 1)
-        testing.ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
+        assert(passed, ran)
+        eq(ran, 1)
+        ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
     end)
 
-    testing.test("land counts every check definition path as a definition", function()
+    test("land counts every check definition path as a definition", function()
         for _, glob in ipairs(land.CHECK_DEFINITIONS) do
             local path = glob:gsub("%*%*", "x/y")
-            testing.ok(land.edits_check_definition({ "docs/a.md", path }), path)
+            ok(land.edits_check_definition({ "docs/a.md", path }), path)
         end
-        testing.ok(not land.edits_check_definition({ "docs/a.md", "luau/dev/board/land.luau" }))
-        testing.ok(not land.edits_check_definition({ ".dev/projects/x.luau", "crates/deny.toml" }))
-        testing.ok(
+        ok(not land.edits_check_definition({ "docs/a.md", "luau/dev/board/land.luau" }))
+        ok(not land.edits_check_definition({ ".dev/projects/x.luau", "crates/deny.toml" }))
+        ok(
             not land.edits_check_definition({ ".dev/commands/fmt.luau", ".dev/commands/tests.luau" })
         )
-        testing.ok(not land.edits_check_definition({ "crates/.luaurc", ".luaurc.json" }))
-        testing.ok(land.edits_check_definition(nil))
+        ok(not land.edits_check_definition({ "crates/.luaurc", ".luaurc.json" }))
+        ok(land.edits_check_definition(nil))
     end)
 
-    testing.test("land takes no turn while the recheck rows run", function()
+    test("land takes no turn while the recheck rows run", function()
         -- Set up a recheck row that copies the board while it runs
         local snapshot = support.tempdir() .. "/board.json"
         local project = recheck_project("bin/snap")
@@ -4371,19 +4185,19 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, SNAPSHOT = snapshot }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Check that the board copy shows the turn free and nobody holds it now
         local doc = assert(json.decode(assert(fs.read(snapshot))), "decode failed")
         for _, card in ipairs(doc.cards) do
             if card.name == turn.NAME then
-                testing.ok(card.claim == nil or card.claim == json.null, "the turn was held")
+                ok(card.claim == nil or card.claim == json.null, "the turn was held")
             end
         end
-        testing.eq(turn_holder(project.home), nil)
+        eq(turn_holder(project.home), nil)
     end)
 
-    testing.test("land runs the recheck rows with DEV_CI_PRIORITY set to 1", function()
+    test("land runs the recheck rows with DEV_CI_PRIORITY set to 1", function()
         -- Set up a recheck row that writes its priority variable to a file
         local mark = support.tempdir() .. "/priority"
         local project = recheck_project("bin/prio")
@@ -4404,10 +4218,10 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Check the row saw priority 1
-        testing.eq(fs.read(mark), "1")
+        eq(fs.read(mark), "1")
     end)
 
     local function compile_project(setting)
@@ -4420,7 +4234,7 @@ if has_jj then
         must(dev_os.run({ "chmod", "755", project.root .. "/bin/dev" }))
     end
 
-    testing.test("land refuses when a compile row fails past a moved trunk", function()
+    test("land refuses when a compile row fails past a moved trunk", function()
         -- Move trunk through an unrelated file, so the patch stays equal
         local project = compile_project('compile = ["false"]')
         local id = review_ready(project)
@@ -4434,37 +4248,29 @@ if has_jj then
         }, { LAND_TRUNK = LAND_TRUNK_KEEP })
     end)
 
-    testing.test(
-        "land reruns the compile rows past a moved trunk and says the rest carried",
-        function()
-            -- Set up two compile rows that leave markers
-            local marks = support.tempdir()
-            local project = compile_project(
-                'compile = ["touch ' .. marks .. '/one", "touch ' .. marks .. '/two"]'
-            )
-            local id = review_ready(project)
-            local before = head(project.root)
-            trunk_moves(project, { ["docs.txt"] = "docs\n" })
-            rebase_onto_trunk(project.root)
+    test("land reruns the compile rows past a moved trunk and says the rest carried", function()
+        -- Set up two compile rows that leave markers
+        local marks = support.tempdir()
+        local project =
+            compile_project('compile = ["touch ' .. marks .. '/one", "touch ' .. marks .. '/two"]')
+        local id = review_ready(project)
+        local before = head(project.root)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
 
-            -- Land it and look for both markers
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
-            testing.ok(fs.is_file(marks .. "/one") and fs.is_file(marks .. "/two"), out)
+        -- Land it and look for both markers
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        ok(fs.is_file(marks .. "/one") and fs.is_file(marks .. "/two"), out)
 
-            -- Name the rows and the carry in the output and the done note
-            local rows = "`touch " .. marks .. "/one` and `touch " .. marks .. "/two`"
-            testing.ok(out:find("Land reran " .. rows, 1, true), out)
-            testing.ok(out:find("the rest of the check carried over", 1, true), out)
-            local list = comments(project.home)
-            carried_note(list[#list].body, before)
-            testing.ok(list[#list].body:find("Land reran `touch", 1, true), list[#list].body)
-        end
-    )
+        -- Name the rows and the carry in the output and the done note
+        local rows = "`touch " .. marks .. "/one` and `touch " .. marks .. "/two`"
+        ok(out:find("Land reran " .. rows, 1, true), out)
+        ok(out:find("the rest of the check carried over", 1, true), out)
+        local list = comments(project.home)
+        carried_note(list[#list].body, before)
+        ok(list[#list].body:find("Land reran `touch", 1, true), list[#list].body)
+    end)
 
     local EXEMPT_SETTING = 'review_exempt_check = "true"'
 
@@ -4477,41 +4283,41 @@ if has_jj then
         return id
     end
 
-    testing.test("land accepts an exempt card with no code or style review", function()
+    test("land accepts an exempt card with no code or style review", function()
         -- Set the key on trunk and check a card whose row starts with it
         local project = compile_project(EXEMPT_SETTING)
         local id = checked_card(project)
 
         -- Land it with no review recorded
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
     end)
 
-    testing.test("land accepts an exempt card past require_recheck", function()
+    test("land accepts an exempt card past require_recheck", function()
         -- Require a recheck of every kind and land an exempt card that has none
         local project = compile_project(EXEMPT_SETTING .. "\nrequire_recheck = true")
         local id = checked_card(project)
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
     end)
 
-    testing.test("land accepts an exempt card after a reword that keeps the patch", function()
+    test("land accepts an exempt card after a reword that keeps the patch", function()
         -- Reword the checked commit so the check carries to a new commit id
         local project = compile_project(EXEMPT_SETTING)
         local id = checked_card(project)
         jj(project.root, "describe", "-m", "feat: reworded")
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
     end)
 
-    testing.test("land still wants the reviews when review_exempt_check is unset", function()
+    test("land still wants the reviews when review_exempt_check is unset", function()
         -- Check a card under a project that sets no key and expect both reviews wanted
         local project = jj_project()
         local id = checked_card(project)
         refused(project, id, { "No code review", "No style review" })
     end)
 
-    testing.test("land ignores a review_exempt_check that only the change sets", function()
+    test("land ignores a review_exempt_check that only the change sets", function()
         -- Leave trunk without the key and add it in the card's own working copy
         local project = jj_project()
         local path = project.root .. "/.dev/config.toml"
@@ -4521,17 +4327,17 @@ if has_jj then
         refused(project, id, { "No code review", "No style review" })
     end)
 
-    testing.test("land wants a test review of an exempt card that edits a test", function()
+    test("land wants a test review of an exempt card that edits a test", function()
         -- Edit a test file in the card's change under the exemption
         local project = compile_project(EXEMPT_SETTING)
         assert(fs.mkdir(project.root .. "/tests/lua", { parents = true }), "mkdir failed")
         assert(fs.write(project.root .. "/tests/lua/x_test.luau", "return 1\n"), "write failed")
         local id = checked_card(project)
         local out = refused(project, id, { "no test review is recorded" })
-        testing.eq(out:find("No code review", 1, true), nil, out)
+        eq(out:find("No code review", 1, true), nil, out)
     end)
 
-    testing.test("land runs no compile row when the trunk base did not move", function()
+    test("land runs no compile row when the trunk base did not move", function()
         -- Reword the checked commit over the same base, so the check carries
         local marker = support.tempdir() .. "/compiled"
         local project = compile_project('compile = ["touch ' .. marker .. '"]')
@@ -4540,12 +4346,12 @@ if has_jj then
 
         -- Land it and expect no marker and no rerun line
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.ok(not fs.is_file(marker), "the compile row ran")
-        testing.eq(out:find("Land reran", 1, true), nil, out)
+        eq(code, 0, out)
+        ok(not fs.is_file(marker), "the compile row ran")
+        eq(out:find("Land reran", 1, true), nil, out)
     end)
 
-    testing.test("land reruns no compile row when compile is unset", function()
+    test("land reruns no compile row when compile is unset", function()
         -- Leave the setting unset and stand a dev stub that records its arguments
         local mark = support.tempdir() .. "/args"
         local project = jj_project()
@@ -4561,12 +4367,12 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
         )
-        testing.eq(code, 0, out)
-        testing.ok(not fs.is_file(mark), "a default row ran")
-        testing.eq(out:find("Land reran", 1, true), nil, out)
+        eq(code, 0, out)
+        ok(not fs.is_file(mark), "a default row ran")
+        eq(out:find("Land reran", 1, true), nil, out)
     end)
 
-    testing.test("land reruns no compile row when compile is an explicit empty list", function()
+    test("land reruns no compile row when compile is an explicit empty list", function()
         -- Set the list empty in the project, a row in the user config, and stand a dev stub
         local mark = support.tempdir() .. "/args"
         local project = compile_project("compile = []")
@@ -4583,12 +4389,12 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
         )
-        testing.eq(code, 0, out)
-        testing.ok(not fs.is_file(mark), "the user config row ran")
-        testing.eq(out:find("Land reran", 1, true), nil, out)
+        eq(code, 0, out)
+        ok(not fs.is_file(mark), "the user config row ran")
+        eq(out:find("Land reran", 1, true), nil, out)
     end)
 
-    testing.test("land runs the compile rows only when the recheck rows did not run", function()
+    test("land runs the compile rows only when the recheck rows did not run", function()
         -- Set a recheck row and a compile row that each leave a marker
         local marks = support.tempdir()
         local project = jj_project(table.concat({
@@ -4605,12 +4411,12 @@ if has_jj then
 
         -- Land it and expect only the recheck marker
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.ok(fs.is_file(marks .. "/recheck"), "the recheck row never ran")
-        testing.ok(not fs.is_file(marks .. "/compile"), "the compile row ran")
+        eq(code, 0, out)
+        ok(fs.is_file(marks .. "/recheck"), "the recheck row never ran")
+        ok(not fs.is_file(marks .. "/compile"), "the compile row ran")
     end)
 
-    testing.test("land refuses a compile value that is not a list of commands", function()
+    test("land refuses a compile value that is not a list of commands", function()
         local cases = {
             { 'compile = "dev --remote lint"', "The `board.land.compile` setting must be a list" },
             {
@@ -4635,7 +4441,7 @@ if has_jj then
         end
     end)
 
-    testing.test("land runs an always row on an unmoved trunk and an unchanged patch", function()
+    test("land runs an always row on an unmoved trunk and an unchanged patch", function()
         -- Set an always row that leaves a marker and land the checked commit as it is
         local marker = support.tempdir() .. "/always"
         local project = compile_project(`always = ["touch {marker}"]`)
@@ -4643,15 +4449,15 @@ if has_jj then
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
 
         -- Expect the marker and the row named in the output and the done note
-        testing.eq(code, 0, out)
-        testing.ok(fs.is_file(marker), "the always row never ran")
+        eq(code, 0, out)
+        ok(fs.is_file(marker), "the always row never ran")
         local named = `Land ran the always rows \`touch {marker}\``
-        testing.ok(out:find(named, 1, true), out)
+        ok(out:find(named, 1, true), out)
         local list = comments(project.home)
-        testing.ok(list[#list].body:find(named, 1, true), list[#list].body)
+        ok(list[#list].body:find(named, 1, true), list[#list].body)
     end)
 
-    testing.test("land refuses when an always row fails", function()
+    test("land refuses when an always row fails", function()
         -- Set a failing always row on an unmoved trunk
         local project = compile_project('always = ["false"]')
         local id = review_ready(project)
@@ -4671,7 +4477,7 @@ if has_jj then
         return "sh " .. script
     end
 
-    testing.test("land runs an always row once when a compile row names it too", function()
+    test("land runs an always row once when a compile row names it too", function()
         -- Set the same command as a compile row and an always row, each logging a run
         local runs = support.tempdir() .. "/runs"
         local row = logging_row(runs)
@@ -4683,12 +4489,12 @@ if has_jj then
 
         -- Land past the moved trunk and count one run, with no always sentence
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.eq(fs.read(runs), "run\n")
-        testing.eq(out:find("always rows", 1, true), nil, out)
+        eq(code, 0, out)
+        eq(fs.read(runs), "run\n")
+        eq(out:find("always rows", 1, true), nil, out)
     end)
 
-    testing.test("land runs an always row once when a recheck row names it too", function()
+    test("land runs an always row once when a recheck row names it too", function()
         -- Set the same command as a recheck row and an always row, each logging a run
         local runs = support.tempdir() .. "/runs"
         local row = logging_row(runs)
@@ -4706,12 +4512,12 @@ if has_jj then
 
         -- Land and count one run
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.eq(fs.read(runs), "run\n")
-        testing.eq(out:find("always rows", 1, true), nil, out)
+        eq(code, 0, out)
+        eq(fs.read(runs), "run\n")
+        eq(out:find("always rows", 1, true), nil, out)
     end)
 
-    testing.test("land runs no always row when always is unset or an empty list", function()
+    test("land runs no always row when always is unset or an empty list", function()
         -- Land the checked commit with the setting unset and then empty
         for _, setting in ipairs({ "", "always = []" }) do
             local project = compile_project(setting)
@@ -4723,14 +4529,14 @@ if has_jj then
             )
 
             -- Expect no always sentence in the output or the done note
-            testing.eq(code, 0, out)
-            testing.eq(out:find("always rows", 1, true), nil, out)
+            eq(code, 0, out)
+            eq(out:find("always rows", 1, true), nil, out)
             local list = comments(project.home)
-            testing.eq(list[#list].body:find("always rows", 1, true), nil, list[#list].body)
+            eq(list[#list].body:find("always rows", 1, true), nil, list[#list].body)
         end
     end)
 
-    testing.test("land refuses an always value that is not a list of commands", function()
+    test("land refuses an always value that is not a list of commands", function()
         local cases = {
             { 'always = "dev sync --check"', "The `board.land.always` setting must be a list" },
             {
@@ -4781,7 +4587,7 @@ if has_jj then
         return project
     end
 
-    testing.test("land keeps a held turn and stretches it for the recheck", function()
+    test("land keeps a held turn and stretches it for the recheck", function()
         -- Set up a recheck row that copies the board while it runs
         local snapshot = support.tempdir() .. "/board.json"
         local project = recheck_project("bin/snap")
@@ -4803,7 +4609,7 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, SNAPSHOT = snapshot }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Check the board copy still shows a hold stretched past the lease
         local doc = assert(json.decode(assert(fs.read(snapshot))), "decode failed")
@@ -4813,14 +4619,11 @@ if has_jj then
                 claim = card.claim
             end
         end
-        testing.ok(type(claim) == "table", "the hold was not kept while the row ran")
-        testing.ok(
-            claim.expires_at > store.stamp(os.time() + turn.LEASE_SECONDS + 60),
-            claim.expires_at
-        )
+        ok(type(claim) == "table", "the hold was not kept while the row ran")
+        ok(claim.expires_at > store.stamp(os.time() + turn.LEASE_SECONDS + 60), claim.expires_at)
     end)
 
-    testing.test("land runs the always rows again after trunk moves during them", function()
+    test("land runs the always rows again after trunk moves during them", function()
         -- Set up an always row that logs each run and moves trunk on its first run only
         local runs = support.tempdir() .. "/runs"
         local project = counting_project(runs, "once", "always")
@@ -4830,12 +4633,12 @@ if has_jj then
 
         -- Land and expect two runs and the change on trunk
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.eq(fs.read(runs), table.concat({ "run", "run", "" }, "\n"))
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(code, 0, out)
+        eq(fs.read(runs), table.concat({ "run", "run", "" }, "\n"))
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("land refuses after trunk moves in every recheck", function()
+    test("land refuses after trunk moves in every recheck", function()
         -- Set up a row that moves trunk on every run
         local runs = support.tempdir() .. "/runs"
         local project = counting_project(runs, "always")
@@ -4845,16 +4648,16 @@ if has_jj then
 
         -- Land and expect the refusal
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 1, out)
+        eq(code, 1, out)
 
         -- Check five runs, no push and no turn left held
-        testing.ok(out:find("Trunk moved during each of 5 rechecks", 1, true), out)
-        testing.eq(fs.read(runs), string.rep("run\n", 5))
-        testing.eq(fs.read(project.log), nil)
-        testing.eq(turn_holder(project.home), nil)
+        ok(out:find("Trunk moved during each of 5 rechecks", 1, true), out)
+        eq(fs.read(runs), string.rep("run\n", 5))
+        eq(fs.read(project.log), nil)
+        eq(turn_holder(project.home), nil)
     end)
 
-    testing.test("land rechecks again when trunk moves during the recheck", function()
+    test("land rechecks again when trunk moves during the recheck", function()
         -- Set up a row that moves trunk on its first run only
         local runs = support.tempdir() .. "/runs"
         local project = counting_project(runs, "once")
@@ -4864,17 +4667,17 @@ if has_jj then
 
         -- Land and expect two runs
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.eq(fs.read(runs), table.concat({ "run", "run", "" }, "\n"))
+        eq(code, 0, out)
+        eq(fs.read(runs), table.concat({ "run", "run", "" }, "\n"))
 
         -- Check that both the moved trunk and the change landed
         local log = dev_os.capture({ "git", "-C", project.bare, "log", "master", "--format=%s" })
-        testing.ok(log:find("moved", 1, true), log)
-        testing.ok(log:find("feat: work", 1, true), log)
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        ok(log:find("moved", 1, true), log)
+        ok(log:find("feat: work", 1, true), log)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("land pushes after one recheck when trunk stays put", function()
+    test("land pushes after one recheck when trunk stays put", function()
         -- Set up a row that leaves trunk alone
         local runs = support.tempdir() .. "/runs"
         local project = counting_project(runs, false)
@@ -4884,14 +4687,14 @@ if has_jj then
 
         -- Land and expect one run
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.eq(fs.read(runs), "run\n")
+        eq(code, 0, out)
+        eq(fs.read(runs), "run\n")
 
         -- Check the card is Done
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("a failed recheck row refuses the land and leaves trunk alone", function()
+    test("a failed recheck row refuses the land and leaves trunk alone", function()
         -- Set up a recheck row that fails and move trunk through an unrelated file
         local project = recheck_project("false")
         local id = review_ready(project)
@@ -4900,16 +4703,16 @@ if has_jj then
 
         -- Land and expect the refusal naming the row
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("recheck row failed. Nothing was pushed.", 1, true), out)
-        testing.ok(out:find("fail - false", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("recheck row failed. Nothing was pushed.", 1, true), out)
+        ok(out:find("fail - false", 1, true), out)
 
         -- Check nothing was pushed and the card stays in Verify
-        testing.eq(fs.read(project.log), nil)
-        testing.eq(column_of(project.home), board.DEFAULT_NAMES.verify)
+        eq(fs.read(project.log), nil)
+        eq(column_of(project.home), board.DEFAULT_NAMES.verify)
     end)
 
-    testing.test("a failed recheck puts a hold back to its own lease", function()
+    test("a failed recheck puts a hold back to its own lease", function()
         -- Hold the turn, then land onto a moved trunk with a failing recheck row
         local project = recheck_project("false")
         local id = review_ready(project)
@@ -4917,7 +4720,7 @@ if has_jj then
         rebase_onto_trunk(project.root)
         must(dev(project, { "board", "turn", id }))
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 1, out)
+        eq(code, 1, out)
 
         -- Check the kept hold expires within its own lease plus a minute
         local doc = assert(
@@ -4930,14 +4733,11 @@ if has_jj then
                 claim = card.claim
             end
         end
-        testing.ok(type(claim) == "table", "the hold was not kept")
-        testing.ok(
-            claim.expires_at <= store.stamp(os.time() + turn.HOLD_SECONDS + 60),
-            claim.expires_at
-        )
+        ok(type(claim) == "table", "the hold was not kept")
+        ok(claim.expires_at <= store.stamp(os.time() + turn.HOLD_SECONDS + 60), claim.expires_at)
     end)
 
-    testing.test("land skips the recheck rows over unrelated trunk files", function()
+    test("land skips the recheck rows over unrelated trunk files", function()
         -- Set up a recheck row that leaves a marker and move trunk far from the patch
         local marker = support.tempdir() .. "/rechecked"
         local project = recheck_project("touch " .. marker, true)
@@ -4947,14 +4747,14 @@ if has_jj then
 
         -- Land it
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Check the row never ran and the card is Done
-        testing.ok(not fs.is_file(marker), "the recheck row ran")
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        ok(not fs.is_file(marker), "the recheck row ran")
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("land skips the recheck when the check sits on the current trunk", function()
+    test("land skips the recheck when the check sits on the current trunk", function()
         -- Set up a recheck row that leaves a marker and review the change on current trunk
         local marker = support.tempdir() .. "/rechecked"
         local project = recheck_project("touch " .. marker)
@@ -4962,13 +4762,13 @@ if has_jj then
 
         -- Land it with trunk unmoved
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Check the row never ran
-        testing.ok(not fs.is_file(marker), "the recheck row ran")
+        ok(not fs.is_file(marker), "the recheck row ran")
     end)
 
-    testing.test("land reruns trunk's recheck rows when the change empties its own", function()
+    test("land reruns trunk's recheck rows when the change empties its own", function()
         -- Set up a recheck row on trunk and a change that empties it
         local marker = support.tempdir() .. "/rechecked"
         local project = recheck_project("touch " .. marker)
@@ -4981,11 +4781,11 @@ if has_jj then
 
         -- Land it and look for the marker
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.ok(fs.is_file(marker), "trunk's recheck row never ran")
+        eq(code, 0, out)
+        ok(fs.is_file(marker), "trunk's recheck row never ran")
     end)
 
-    testing.test("land ignores a recheck row the change adds to its own config", function()
+    test("land ignores a recheck row the change adds to its own config", function()
         -- Give the change a config that adds a failing recheck row
         local project = jj_project()
         local config = table.concat({
@@ -5006,11 +4806,11 @@ if has_jj then
 
         -- Land it and check the row never failed the land
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.ok(not out:find("recheck row failed", 1, true), out)
+        eq(code, 0, out)
+        ok(not out:find("recheck row failed", 1, true), out)
     end)
 
-    testing.test("land stays put when the push after a carry is rejected", function()
+    test("land stays put when the push after a carry is rejected", function()
         -- Verify a card and rebase it past a trunk move
         local project = jj_project()
         local id = review_ready(project)
@@ -5024,13 +4824,13 @@ if has_jj then
         })
 
         -- Report the failed jj land and leave the card in Verify
-        testing.eq(code, 1, out)
-        testing.ok(out:find("`jj land` failed with this output.", 1, true), out)
-        testing.ok(out:find("push rejected: trunk moved", 1, true), out)
-        testing.eq(column_of(project.home), support.COLUMN_NAME.VERIFY)
+        eq(code, 1, out)
+        ok(out:find("`jj land` failed with this output.", 1, true), out)
+        ok(out:find("push rejected: trunk moved", 1, true), out)
+        eq(column_of(project.home), support.COLUMN_NAME.VERIFY)
     end)
 
-    testing.test("land does not carry a pass over a failed run at the rebased commit", function()
+    test("land does not carry a pass over a failed run at the rebased commit", function()
         -- Verify a card whose check fails once trunk adds the file, and rebase it
         local project = jj_project()
         local id = review_ready(project, "! test -e docs.txt")
@@ -5039,13 +4839,13 @@ if has_jj then
 
         -- Run the check at the rebased commit and see it fail
         local out, code = dev(project, { "board", "check", id })
-        testing.ok(code ~= 0, out)
+        ok(code ~= 0, out)
 
         -- Refuse the land for the failed row
         refused(project, id, { "did not pass every row" })
     end)
 
-    testing.test("land does not carry over an expect-fail record at the rebased commit", function()
+    test("land does not carry over an expect-fail record at the rebased commit", function()
         -- Verify a card and rebase it past a trunk move
         local project = jj_project()
         local id = review_ready(project)
@@ -5059,7 +4859,7 @@ if has_jj then
         refused(project, id, { "No run of `dev board check` is recorded" })
     end)
 
-    testing.test("land does not carry over an unreadable record at the rebased commit", function()
+    test("land does not carry over an unreadable record at the rebased commit", function()
         -- Verify a card and rebase it past a trunk move
         local project = jj_project()
         local id = review_ready(project)
@@ -5092,21 +4892,21 @@ if has_jj then
         return dir
     end
 
-    testing.test("land moves a child workspace onto the rebased commit and names it", function()
+    test("land moves a child workspace onto the rebased commit and names it", function()
         local project = jj_project()
         local id = review_ready(project)
         local dir = child_workspace(project, "my kid", { ["kid.txt"] = "kid\n" })
         trunk_moves(project, { ["docs.txt"] = "docs\n" })
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Moved the workspace my kid at " .. dir, 1, true), out)
+        eq(code, 0, out)
+        ok(out:find("Moved the workspace my kid at " .. dir, 1, true), out)
         local parent = jj(dir, "log", "-r", "@-", "--no-graph", "-T", "commit_id")
         local trunk = jj(dir, "log", "-r", "master", "--no-graph", "-T", "commit_id")
-        testing.eq(parent, trunk)
-        testing.eq(fs.read(dir .. "/kid.txt"), "kid\n")
+        eq(parent, trunk)
+        eq(fs.read(dir .. "/kid.txt"), "kid\n")
     end)
 
-    testing.test("land leaves a child workspace with conflicts alone and names it", function()
+    test("land leaves a child workspace with conflicts alone and names it", function()
         -- Verify a card and give a child workspace a clashing file
         local project = jj_project()
         local id = review_ready(project)
@@ -5115,15 +4915,15 @@ if has_jj then
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Name the workspace it left alone
         local left = "Left the workspace kid at " .. dir .. " alone: its commit has conflicts"
-        testing.ok(out:find(left, 1, true), out)
-        testing.eq(out:find("Moved the workspace kid", 1, true), nil, out)
+        ok(out:find(left, 1, true), out)
+        eq(out:find("Moved the workspace kid", 1, true), nil, out)
     end)
 
-    testing.test("a rebase that leaves a conflict does not carry the check", function()
+    test("a rebase that leaves a conflict does not carry the check", function()
         -- Verify a card
         local project = jj_project()
         local id = review_ready(project)
@@ -5139,33 +4939,30 @@ if has_jj then
         })
     end)
 
-    testing.test(
-        "land names only the unticked outcome after a rebase that the carry accepts",
-        function()
-            -- Put the shared file on trunk and rebase onto it
-            local project = jj_project()
-            trunk_moves(project, { ["shared.txt"] = SHARED })
-            rebase_onto_trunk(project.root)
+    test("land names only the unticked outcome after a rebase that the carry accepts", function()
+        -- Put the shared file on trunk and rebase onto it
+        local project = jj_project()
+        trunk_moves(project, { ["shared.txt"] = SHARED })
+        rebase_onto_trunk(project.root)
 
-            -- Change the file and bring a card to Verify with its reviews and check
-            assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
-            local id = new_card(project)
-            to_verify(project, id)
-            approve_reviews(project, id)
-            must(dev(project, { "board", "check", id }))
+        -- Change the file and bring a card to Verify with its reviews and check
+        assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
+        local id = new_card(project)
+        to_verify(project, id)
+        approve_reviews(project, id)
+        must(dev(project, { "board", "check", id }))
 
-            -- Move trunk and rebase again
-            trunk_moves(project, { ["docs.txt"] = "docs\n" })
-            rebase_onto_trunk(project.root)
+        -- Move trunk and rebase again
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
 
-            -- Refuse for the unticked outcomes alone
-            local out = refused(project, id, { "3 of 3 outcomes are unticked" })
-            testing.eq(out:find("review of", 1, true), nil, out)
-            testing.eq(out:find("No run of `dev board check`", 1, true), nil, out)
-        end
-    )
+        -- Refuse for the unticked outcomes alone
+        local out = refused(project, id, { "3 of 3 outcomes are unticked" })
+        eq(out:find("review of", 1, true), nil, out)
+        eq(out:find("No run of `dev board check`", 1, true), nil, out)
+    end)
 
-    testing.test("land names the column beside the carry after an accepted rebase", function()
+    test("land names the column beside the carry after an accepted rebase", function()
         -- Verify a card and move it back to In Progress
         local project = jj_project()
         local id = review_ready(project)
@@ -5177,11 +4974,11 @@ if has_jj then
 
         -- Refuse naming the column, not the carry
         local out = refused(project, id, { "only a card in" })
-        testing.eq(out:find("earlier commit", 1, true), nil, out)
-        testing.eq(out:find("No run of `dev board check`", 1, true), nil, out)
+        eq(out:find("earlier commit", 1, true), nil, out)
+        eq(out:find("No run of `dev board check`", 1, true), nil, out)
     end)
 
-    testing.test("land carries over a rebase past a changed former shared path", function()
+    test("land carries over a rebase past a changed former shared path", function()
         -- Verify a card and move trunk over a path it shares
         local project = jj_project()
         local id = review_ready(project)
@@ -5190,13 +4987,13 @@ if has_jj then
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Reach Done
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("land refuses the carry when jj cannot compare the checked commit", function()
+    test("land refuses the carry when jj cannot compare the checked commit", function()
         -- Verify a card
         local project = jj_project()
         local id = review_ready(project)
@@ -5214,111 +5011,91 @@ if has_jj then
         )
     end)
 
-    testing.test(
-        "land carries a child's check after its checked parent landed rewritten",
-        function()
-            -- Verify a change over a described parent and note its commit
-            local project = jj_project()
-            stack_on_parent(project, { args = { "-m", "feat: parent" }, body = "mid\n" })
-            local id = verified_card(project)
-            local before = head(project.root)
+    test("land carries a child's check after its checked parent landed rewritten", function()
+        -- Verify a change over a described parent and note its commit
+        local project = jj_project()
+        stack_on_parent(project, { args = { "-m", "feat: parent" }, body = "mid\n" })
+        local id = verified_card(project)
+        local before = head(project.root)
 
-            -- Land the parent on trunk rewritten
-            trunk_moves(project, { ["docs.txt"] = "docs\n" })
-            jj(project.root, "rebase", "-s", "@-", "-d", "master")
-            jj(project.root, "bookmark", "set", "master", "-r", "@-")
-            jj(project.root, "git", "push", "--remote", "origin", "--bookmark", "master")
-            testing.ok(head(project.root) ~= before, "the rebase must rewrite the child")
+        -- Land the parent on trunk rewritten
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        jj(project.root, "rebase", "-s", "@-", "-d", "master")
+        jj(project.root, "bookmark", "set", "master", "-r", "@-")
+        jj(project.root, "git", "push", "--remote", "origin", "--bookmark", "master")
+        ok(head(project.root) ~= before, "the rebase must rewrite the child")
 
-            -- Land the child through the stub
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
+        -- Land the child through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
 
-            -- Note the carry in the done comment and reach Done
-            local list = comments(project.home)
-            carried_note(list[#list].body, before)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
-        end
-    )
+        -- Note the carry in the done comment and reach Done
+        local list = comments(project.home)
+        carried_note(list[#list].body, before)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
 
-    testing.test(
-        "land carries a child's check past a trunk commit that its parent landed over",
-        function()
-            -- Put the shared file on trunk and verify a child that edits it over a parent
-            local project = jj_project()
-            trunk_moves(project, { ["shared.txt"] = SHARED })
-            stack_on_parent(project, { args = { "-m", "feat: parent" }, body = "mid\n" })
-            assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
-            local id = verified_card(project)
-            local before = head(project.root)
+    test("land carries a child's check past a trunk commit that its parent landed over", function()
+        -- Put the shared file on trunk and verify a child that edits it over a parent
+        local project = jj_project()
+        trunk_moves(project, { ["shared.txt"] = SHARED })
+        stack_on_parent(project, { args = { "-m", "feat: parent" }, body = "mid\n" })
+        assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
+        local id = verified_card(project)
+        local before = head(project.root)
 
-            -- Land the parent on a trunk that edited the shared file's first line
-            trunk_moves(project, { ["shared.txt"] = FIRST_EDIT })
-            jj(project.root, "rebase", "-s", "@-", "-d", "master")
-            jj(project.root, "bookmark", "set", "master", "-r", "@-")
-            jj(project.root, "git", "push", "--remote", "origin", "--bookmark", "master")
+        -- Land the parent on a trunk that edited the shared file's first line
+        trunk_moves(project, { ["shared.txt"] = FIRST_EDIT })
+        jj(project.root, "rebase", "-s", "@-", "-d", "master")
+        jj(project.root, "bookmark", "set", "master", "-r", "@-")
+        jj(project.root, "git", "push", "--remote", "origin", "--bookmark", "master")
 
-            -- Land the child and note the carry in the done comment
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
-            local list = comments(project.home)
-            carried_note(list[#list].body, before)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
-        end
-    )
+        -- Land the child and note the carry in the done comment
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        local list = comments(project.home)
+        carried_note(list[#list].body, before)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
 
-    testing.test(
-        "land refuses a rebase that changes the patch and names the checked commit",
-        function()
-            -- Verify a card and note its commit
-            local project = jj_project()
-            local id = review_ready(project)
-            local before = head(project.root)
+    test("land refuses a rebase that changes the patch and names the checked commit", function()
+        -- Verify a card and note its commit
+        local project = jj_project()
+        local id = review_ready(project)
+        local before = head(project.root)
 
-            -- Change the patch, then rebase onto a trunk edit
-            assert(fs.write(project.root .. "/shared.txt", LAST_OTHER), "write failed")
-            trunk_moves(project, { ["shared.txt"] = FIRST_EDIT })
-            rebase_onto_trunk(project.root)
+        -- Change the patch, then rebase onto a trunk edit
+        assert(fs.write(project.root .. "/shared.txt", LAST_OTHER), "write failed")
+        trunk_moves(project, { ["shared.txt"] = FIRST_EDIT })
+        rebase_onto_trunk(project.root)
 
-            -- Refuse, naming the checked commit
-            refused(project, id, {
-                "This commit differs from the checked commit " .. before:sub(1, 12),
-            })
-        end
-    )
+        -- Refuse, naming the checked commit
+        refused(project, id, {
+            "This commit differs from the checked commit " .. before:sub(1, 12),
+        })
+    end)
 
-    testing.test(
-        "land refuses the carry when the checked commit sat off trunk's ancestry",
-        function()
-            -- Put the shared file on trunk and start a side commit off it
-            local project = jj_project()
-            trunk_moves(project, { ["shared.txt"] = SHARED })
-            jj(project.root, "new", "master", "-m", "side")
-            assert(fs.write(project.root .. "/side.txt", "side\n"), "write failed")
+    test("land refuses the carry when the checked commit sat off trunk's ancestry", function()
+        -- Put the shared file on trunk and start a side commit off it
+        local project = jj_project()
+        trunk_moves(project, { ["shared.txt"] = SHARED })
+        jj(project.root, "new", "master", "-m", "side")
+        assert(fs.write(project.root .. "/side.txt", "side\n"), "write failed")
 
-            -- Start the work on the side commit and change the shared file
-            jj(project.root, "new", "-m", "feat: work")
-            assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
+        -- Start the work on the side commit and change the shared file
+        jj(project.root, "new", "-m", "feat: work")
+        assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
 
-            -- Verify the card, move trunk and rebase onto it
-            local id = verified_card(project)
-            trunk_moves(project, { ["docs.txt"] = "docs\n" })
-            rebase_onto_trunk(project.root)
+        -- Verify the card, move trunk and rebase onto it
+        local id = verified_card(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
 
-            -- Refuse, since the checked commit is off trunk's ancestry
-            refused(project, id, { "does not sit on a single ancestor of trunk" })
-        end
-    )
+        -- Refuse, since the checked commit is off trunk's ancestry
+        refused(project, id, { "does not sit on a single ancestor of trunk" })
+    end)
 
-    testing.test("land refuses a carry from a checked commit of another change", function()
+    test("land refuses a carry from a checked commit of another change", function()
         -- Bring a card to Verify with its outcomes ticked
         local project = jj_project()
         local id = new_card(project)
@@ -5351,8 +5128,8 @@ if has_jj then
         refused(project, id, {
             "The checked commit " .. trunk:sub(1, 12) .. " is not of change",
         })
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
-        testing.eq(#comments(project.home, id), before)
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
+        eq(#comments(project.home, id), before)
     end)
 
     local function reviewed_and_checked(opts)
@@ -5397,20 +5174,20 @@ if has_jj then
         return project, id, older, newer
     end
 
-    testing.test("land carries from an older checked commit when the newest one differs", function()
+    test("land carries from an older checked commit when the newest one differs", function()
         -- Build a card checked at two commits and rebased past a trunk move
         local project, id, older = carry_commits(LAST_EDIT)
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Note the carry from the older checked commit
         local list = comments(project.home)
         carried_note(list[#list].body, older)
     end)
 
-    testing.test("a commit with two passing runs still carries", function()
+    test("a commit with two passing runs still carries", function()
         -- Put the shared file on trunk and rebase onto it
         local project = jj_project()
         trunk_moves(project, { ["shared.txt"] = SHARED })
@@ -5437,45 +5214,38 @@ if has_jj then
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Note the carry from the first commit
         local list = comments(project.home)
         carried_note(list[#list].body, older)
     end)
 
-    testing.test(
-        "land carries a checked commit whose reviews sit at an earlier identical patch",
-        function()
-            -- Bring a card to Verify with its reviews
-            local project = jj_project()
-            local id = new_card(project)
-            to_verify(project, id)
-            tick_all(project, id)
-            approve_reviews(project, id)
+    test("land carries a checked commit whose reviews sit at an earlier identical patch", function()
+        -- Bring a card to Verify with its reviews
+        local project = jj_project()
+        local id = new_card(project)
+        to_verify(project, id)
+        tick_all(project, id)
+        approve_reviews(project, id)
 
-            -- Re-describe the commit and check it afresh
-            jj(project.root, "describe", "-m", "feat: work again")
-            must(dev(project, { "board", "check", id }))
-            local at_check = head(project.root)
+        -- Re-describe the commit and check it afresh
+        jj(project.root, "describe", "-m", "feat: work again")
+        must(dev(project, { "board", "check", id }))
+        local at_check = head(project.root)
 
-            -- Move trunk and rebase onto it
-            trunk_moves(project, { ["docs.txt"] = "docs\n" })
-            rebase_onto_trunk(project.root)
+        -- Move trunk and rebase onto it
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
 
-            -- Land it through the stub
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            testing.eq(code, 0, out)
+        -- Land it through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
 
-            -- Note the carry from the checked commit
-            local list = comments(project.home)
-            carried_note(list[#list].body, at_check)
-        end
-    )
+        -- Note the carry from the checked commit
+        local list = comments(project.home)
+        carried_note(list[#list].body, at_check)
+    end)
 
     local function seats_at(commit)
         return {
@@ -5496,34 +5266,34 @@ if has_jj then
             .. " that would land."
     end
 
-    testing.test("a seat that answered an earlier commit with an empty interdiff is met", function()
+    test("a seat that answered an earlier commit with an empty interdiff is met", function()
         local project = jj_project()
         local answered = head(project.root)
         jj(project.root, "describe", "-m", "feat: work again")
         local landing = head(project.root)
         local seats = seats_at(answered)
-        testing.eq(land.seats_problem(seats, landing, seat_opts()), {
+        eq(land.seats_problem(seats, landing, seat_opts()), {
             stale_line(review.Kind.CODE, answered, landing),
             stale_line(review.Kind.STYLE, answered, landing),
             stale_line(RECHECK_CODE, answered, landing),
             stale_line(RECHECK_STYLE, answered, landing),
         })
         local opts = { comments = {}, root = project.root }
-        testing.eq(land.seats_problem(seats, landing, opts), {})
+        eq(land.seats_problem(seats, landing, opts), {})
         local changes = seat(review.Kind.CODE, review.SeatVerdict.CHANGES_NEEDED, answered)
-        testing.eq(land.seats_problem({ changes }, landing, opts), {
+        eq(land.seats_problem({ changes }, landing, opts), {
             "The reviewer seat " .. review.Kind.CODE .. " asks for changes.",
         })
     end)
 
-    testing.test("a seat at an earlier commit with a changed patch is refused", function()
+    test("a seat at an earlier commit with a changed patch is refused", function()
         local project = jj_project()
         local answered = head(project.root)
         assert(fs.write(project.root .. "/more.txt", "more\n"), "write failed")
         local landing = head(project.root)
-        testing.ok(landing ~= answered)
+        ok(landing ~= answered)
         local opts = { comments = {}, root = project.root }
-        testing.eq(land.seats_problem(seats_at(answered), landing, opts), {
+        eq(land.seats_problem(seats_at(answered), landing, opts), {
             stale_line(review.Kind.CODE, answered, landing),
             stale_line(review.Kind.STYLE, answered, landing),
             stale_line(RECHECK_CODE, answered, landing),
@@ -5538,7 +5308,7 @@ if has_jj then
         }
     end
 
-    testing.test("a recheck on an identical earlier commit covers a stale seat", function()
+    test("a recheck on an identical earlier commit covers a stale seat", function()
         -- Review one commit, recheck a wording fix, then land a trunk-only rebase of it
         local project = jj_project()
         local reviewed = head(project.root)
@@ -5556,14 +5326,14 @@ if has_jj then
         }
 
         -- Cover the seats through the identical earlier recheck
-        testing.eq(land.seats_problem(seats, landing, opts), {})
+        eq(land.seats_problem(seats, landing, opts), {})
 
         -- Leave the seats stale when no root lets the patch compare
         opts.root = nil
-        testing.eq(#land.seats_problem(seats, landing, opts), 2)
+        eq(#land.seats_problem(seats, landing, opts), 2)
     end)
 
-    testing.test("required_rechecks counts a recheck on an identical earlier commit", function()
+    test("required_rechecks counts a recheck on an identical earlier commit", function()
         -- Recheck both kinds, then reword the commit
         local project = jj_project()
         local rechecked = head(project.root)
@@ -5573,16 +5343,16 @@ if has_jj then
         local state = { commit = landing, change = "chg" }
 
         -- Count the earlier recheck when the root lets the patch compare
-        testing.eq(land.required_rechecks(comments, state, project.root), {})
+        eq(land.required_rechecks(comments, state, project.root), {})
 
         -- Skip a kind whose command an earlier line already names
-        testing.eq(#land.required_rechecks({}, state, project.root), 2)
+        eq(#land.required_rechecks({}, state, project.root), 2)
         local reported =
             { "Record a recheck with `dev board review --kind recheck --of code --rev @`." }
-        testing.eq(#land.required_rechecks({}, state, project.root, reported), 1)
+        eq(#land.required_rechecks({}, state, project.root, reported), 1)
     end)
 
-    testing.test("a recheck on a commit with a different patch does not cover a seat", function()
+    test("a recheck on a commit with a different patch does not cover a seat", function()
         local project = jj_project()
         local reviewed = head(project.root)
         assert(fs.write(project.root .. "/more.txt", "more\n"), "write failed")
@@ -5594,38 +5364,35 @@ if has_jj then
             root = project.root,
         }
         local seats = { seat(review.Kind.CODE, review.SeatVerdict.APPROVED, reviewed) }
-        testing.eq(land.seats_problem(seats, landing, opts), {
+        eq(land.seats_problem(seats, landing, opts), {
             stale_line(review.Kind.CODE, reviewed, landing),
         })
     end)
 
-    testing.test(
-        "a minor seat cleared by a recheck stays cleared across a carried rebase",
-        function()
-            -- Ask for changes at one commit, recheck it clean, then reword it as a rebase does
-            local project = jj_project()
-            local reviewed = head(project.root)
-            jj(project.root, "describe", "-m", "feat: work again")
-            local landing = head(project.root)
-            local seats = { seat(review.Kind.STYLE, review.SeatVerdict.CHANGES_NEEDED, reviewed) }
+    test("a minor seat cleared by a recheck stays cleared across a carried rebase", function()
+        -- Ask for changes at one commit, recheck it clean, then reword it as a rebase does
+        local project = jj_project()
+        local reviewed = head(project.root)
+        jj(project.root, "describe", "-m", "feat: work again")
+        local landing = head(project.root)
+        local seats = { seat(review.Kind.STYLE, review.SeatVerdict.CHANGES_NEEDED, reviewed) }
 
-            -- Accept the clean recheck made before the rebase
-            local before =
-                { comments = recheck_both(reviewed, review.Verdict.CLEAN), root = project.root }
-            testing.eq(land.seats_problem(seats, landing, before), {})
+        -- Accept the clean recheck made before the rebase
+        local before =
+            { comments = recheck_both(reviewed, review.Verdict.CLEAN), root = project.root }
+        eq(land.seats_problem(seats, landing, before), {})
 
-            -- Accept the clean recheck made at the post-rebase commit
-            local after =
-                { comments = recheck_both(landing, review.Verdict.CLEAN), root = project.root }
-            testing.eq(land.seats_problem(seats, landing, after), {})
+        -- Accept the clean recheck made at the post-rebase commit
+        local after =
+            { comments = recheck_both(landing, review.Verdict.CLEAN), root = project.root }
+        eq(land.seats_problem(seats, landing, after), {})
 
-            -- Carry the same answer when the checked commit is named
-            local carried = { comments = before.comments, root = project.root, carried = reviewed }
-            testing.eq(land.seats_problem(seats, landing, carried), {})
-        end
-    )
+        -- Carry the same answer when the checked commit is named
+        local carried = { comments = before.comments, root = project.root, carried = reviewed }
+        eq(land.seats_problem(seats, landing, carried), {})
+    end)
 
-    testing.test("a clean recheck supersedes an older first-round minor of its kind", function()
+    test("a clean recheck supersedes an older first-round minor of its kind", function()
         -- Record a minor test review and a clean recheck, then reword the commit
         local project = jj_project()
         local reviewed_at = head(project.root)
@@ -5640,35 +5407,35 @@ if has_jj then
             judge(review.Kind.RECHECK, reviewed_at, review.Verdict.CLEAN, review.Kind.TEST)
 
         -- Accept the cleared minor before and after a recheck at the landing commit
-        testing.eq(land.refused_reviews({ minor, clean }, state, project.root), {})
+        eq(land.refused_reviews({ minor, clean }, state, project.root), {})
         local after = judge(review.Kind.RECHECK, landing, review.Verdict.CLEAN, review.Kind.TEST)
-        testing.eq(land.refused_reviews({ minor, after }, state, project.root), {})
+        eq(land.refused_reviews({ minor, after }, state, project.root), {})
 
         -- Refuse a minor with no recheck and name its kind and verdict
         local alone = land.refused_reviews({ minor }, state, project.root)
-        testing.eq(#alone, 1)
-        testing.ok(alone[1]:find("test review by r", 1, true), alone[1])
-        testing.ok(alone[1]:find("says minor", 1, true), alone[1])
+        eq(#alone, 1)
+        ok(alone[1]:find("test review by r", 1, true), alone[1])
+        ok(alone[1]:find("says minor", 1, true), alone[1])
 
         -- Refuse a minor beside a recheck of another kind
         local other = judge(review.Kind.RECHECK, landing, review.Verdict.CLEAN, review.Kind.CODE)
         local other_refused = land.refused_reviews({ minor, other }, state, project.root)
-        testing.eq(#other_refused, 1)
-        testing.ok(other_refused[1]:find("test review by r", 1, true), other_refused[1])
+        eq(#other_refused, 1)
+        ok(other_refused[1]:find("test review by r", 1, true), other_refused[1])
 
         -- Refuse a minor recorded after the clean recheck
         local later = land.refused_reviews({ clean, minor }, state, project.root)
-        testing.eq(#later, 1)
-        testing.ok(later[1]:find("says minor", 1, true), later[1])
+        eq(#later, 1)
+        ok(later[1]:find("says minor", 1, true), later[1])
 
         -- Refuse a minor at the landing commit itself despite a clean recheck there
         local here = judge(review.Kind.TEST, landing, review.Verdict.MINOR)
         local cleared_here =
             judge(review.Kind.RECHECK, landing, review.Verdict.CLEAN, review.Kind.TEST)
-        testing.eq(#land.refused_reviews({ here, cleared_here }, state, project.root), 1)
+        eq(#land.refused_reviews({ here, cleared_here }, state, project.root), 1)
     end)
 
-    testing.test("a recheck covers an earlier changes seat of its own kind only", function()
+    test("a recheck covers an earlier changes seat of its own kind only", function()
         -- Reword a reviewed commit and recheck both kinds clean at the landing commit
         local project = jj_project()
         local reviewed = head(project.root)
@@ -5685,16 +5452,16 @@ if has_jj then
             seat(RECHECK_STYLE, changes, reviewed),
             seat(review.Kind.RECHECK, changes, reviewed),
         }
-        testing.eq(land.seats_problem(seats, landing, opts), {})
+        eq(land.seats_problem(seats, landing, opts), {})
 
         -- Refuse a changes seat at the landing commit itself despite the recheck
         local here = { seat(review.Kind.STYLE, changes, landing) }
-        testing.eq(land.seats_problem(here, landing, opts), {
+        eq(land.seats_problem(here, landing, opts), {
             "The reviewer seat style asks for changes.",
         })
     end)
 
-    testing.test("a minor seat with no clean recheck still refuses after a rebase", function()
+    test("a minor seat with no clean recheck still refuses after a rebase", function()
         -- Ask for changes at one commit and reword it with no clean recheck anywhere
         local project = jj_project()
         local reviewed = head(project.root)
@@ -5704,25 +5471,16 @@ if has_jj then
         local refusal = { "The reviewer seat style asks for changes." }
 
         -- Refuse with no recheck and with a recheck that needs work
-        testing.eq(
-            land.seats_problem(seats, landing, { comments = {}, root = project.root }),
-            refusal
-        )
+        eq(land.seats_problem(seats, landing, { comments = {}, root = project.root }), refusal)
         local refused = recheck_both(landing, review.Verdict.NEEDS_WORK)
-        testing.eq(
-            land.seats_problem(seats, landing, { comments = refused, root = project.root }),
-            refusal
-        )
+        eq(land.seats_problem(seats, landing, { comments = refused, root = project.root }), refusal)
 
         -- Refuse with a clean recheck of the other kind only
         local other = { rechecked_as(review.Kind.CODE, landing, review.Verdict.CLEAN) }
-        testing.eq(
-            land.seats_problem(seats, landing, { comments = other, root = project.root }),
-            refusal
-        )
+        eq(land.seats_problem(seats, landing, { comments = other, root = project.root }), refusal)
     end)
 
-    testing.test("a newer needs-work recheck on an identical commit still refuses", function()
+    test("a newer needs-work recheck on an identical commit still refuses", function()
         local project = jj_project()
         local reviewed = head(project.root)
         assert(fs.write(project.root .. "/more.txt", "more\n"), "write failed")
@@ -5733,7 +5491,7 @@ if has_jj then
         comments[#comments + 1] = rechecked_as(review.Kind.CODE, landing, review.Verdict.NEEDS_WORK)
         local seats = { seat(review.Kind.CODE, review.SeatVerdict.APPROVED, reviewed) }
         local opts = { comments = comments, root = project.root }
-        testing.eq(land.seats_problem(seats, landing, opts), {
+        eq(land.seats_problem(seats, landing, opts), {
             stale_line(review.Kind.CODE, reviewed, landing),
         })
     end)
@@ -5753,7 +5511,7 @@ if has_jj then
         return id, head(project.root)
     end
 
-    testing.test(
+    test(
         "land carries only the check of a commit whose reviews sit at a different patch",
         function()
             -- Check a commit past its reviews
@@ -5769,11 +5527,11 @@ if has_jj then
                 "The check at commit " .. at_check:sub(1, 12) .. " carries over",
                 "The code review is of an earlier commit",
             })
-            testing.eq(out:find("No run of `dev board check`", 1, true), nil, out)
+            eq(out:find("No run of `dev board check`", 1, true), nil, out)
         end
     )
 
-    testing.test("land carries a check from a commit with no reviews", function()
+    test("land carries a check from a commit with no reviews", function()
         -- Check a commit past its reviews
         local project = jj_project()
         local id, at_check = checked_past_reviews(project)
@@ -5789,12 +5547,12 @@ if has_jj then
 
         -- Land it and note the carry from the checked commit
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.ok(code == 0, out)
+        ok(code == 0, out)
         local list = comments(project.home)
         carried_note(list[#list].body, at_check)
     end)
 
-    testing.test("land refuses a check with no reviews across a changed patch", function()
+    test("land refuses a check with no reviews across a changed patch", function()
         -- Check a commit past its reviews
         local project = jj_project()
         local id = checked_past_reviews(project)
@@ -5806,16 +5564,16 @@ if has_jj then
 
         -- Refuse for want of a run, with nothing carried over
         local out = refused(project, id, { "No run of `dev board check`" })
-        testing.eq(out:find("carried over", 1, true), nil, out)
+        eq(out:find("carried over", 1, true), nil, out)
     end)
 
-    testing.test("land names the newest checked commit when no candidate carries", function()
+    test("land names the newest checked commit when no candidate carries", function()
         local project, id, older, newer = carry_commits(LAST_ODD)
         local out = refused(project, id, { "differs from the checked commit " .. newer:sub(1, 12) })
-        testing.eq(out:find(older:sub(1, 12), 1, true), nil, out)
+        eq(out:find(older:sub(1, 12), 1, true), nil, out)
     end)
 
-    testing.test("land refuses at once when jj cannot read the newest checked commit", function()
+    test("land refuses at once when jj cannot read the newest checked commit", function()
         local project, id, older, newer = carry_commits(LAST_EDIT)
         local out = refused(
             project,
@@ -5823,22 +5581,19 @@ if has_jj then
             { "The `jj` command could not compare the checked commit " .. newer:sub(1, 12) },
             { INTERDIFF_FAIL_AT = newer }
         )
-        testing.eq(out:find(older:sub(1, 12), 1, true), nil, out)
+        eq(out:find(older:sub(1, 12), 1, true), nil, out)
     end)
 
-    testing.test(
-        "land refuses at once when jj cannot read the newest checked commit's change",
-        function()
-            local project, id, older, newer = carry_commits(LAST_EDIT)
-            local out = refused(
-                project,
-                id,
-                { "The `jj` command could not read the checked commit " .. newer:sub(1, 12) },
-                { LOG_FAIL_AT = newer }
-            )
-            testing.eq(out:find(older:sub(1, 12), 1, true), nil, out)
-        end
-    )
+    test("land refuses at once when jj cannot read the newest checked commit's change", function()
+        local project, id, older, newer = carry_commits(LAST_EDIT)
+        local out = refused(
+            project,
+            id,
+            { "The `jj` command could not read the checked commit " .. newer:sub(1, 12) },
+            { LOG_FAIL_AT = newer }
+        )
+        eq(out:find(older:sub(1, 12), 1, true), nil, out)
+    end)
 
     local failed_reads = {
         {
@@ -5853,15 +5608,15 @@ if has_jj then
         },
     }
     for _, case in ipairs(failed_reads) do
-        testing.test("land refuses at once when jj cannot read the older " .. case.name, function()
+        test("land refuses at once when jj cannot read the older " .. case.name, function()
             local project, id, older, newer = carry_commits(LAST_EDIT)
             local out = refused(project, id, { case.message }, { [case.switch] = older })
-            testing.eq(out:find("carried over", 1, true), nil, out)
-            testing.eq(out:find(newer:sub(1, 12), 1, true), nil, out)
+            eq(out:find("carried over", 1, true), nil, out)
+            eq(out:find(newer:sub(1, 12), 1, true), nil, out)
         end)
     end
 
-    testing.test("land names the older candidate when its interdiff read fails", function()
+    test("land names the older candidate when its interdiff read fails", function()
         local project, id, older = carry_commits(LAST_ODD)
         refused(
             project,
@@ -5871,7 +5626,7 @@ if has_jj then
         )
     end)
 
-    testing.test("land refuses a rebase of a commit that differs from the checked one", function()
+    test("land refuses a rebase of a commit that differs from the checked one", function()
         -- Verify a card and note its commit
         local project = jj_project()
         local id = review_ready(project)
@@ -5886,26 +5641,23 @@ if has_jj then
         refused(project, id, { "differs from the checked commit " .. before:sub(1, 12) })
     end)
 
-    testing.test(
-        "land refuses a duplicate of the checked change under another change id",
-        function()
-            -- Verify a card
-            local project = jj_project()
-            local id = review_ready(project)
+    test("land refuses a duplicate of the checked change under another change id", function()
+        -- Verify a card
+        local project = jj_project()
+        local id = review_ready(project)
 
-            -- Duplicate the change and edit the copy
-            jj(project.root, "duplicate", "@")
-            local copy =
-                jj(project.root, "log", "-r", "children(@-) ~ @", "--no-graph", "-T", "change_id")
-            jj(project.root, "edit", copy)
+        -- Duplicate the change and edit the copy
+        jj(project.root, "duplicate", "@")
+        local copy =
+            jj(project.root, "log", "-r", "children(@-) ~ @", "--no-graph", "-T", "change_id")
+        jj(project.root, "edit", copy)
 
-            -- Refuse since the copy has no reviews
-            local out = refused(project, id, { "No code review of change" })
-            testing.eq(out:find("carried over", 1, true), nil, out)
-        end
-    )
+        -- Refuse since the copy has no reviews
+        local out = refused(project, id, { "No code review of change" })
+        eq(out:find("carried over", 1, true), nil, out)
+    end)
 
-    testing.test(
+    test(
         "land carries only the check when a review was never recorded at the checked commit",
         function()
             -- Put the shared file on trunk and rebase onto it
@@ -5927,16 +5679,16 @@ if has_jj then
 
             -- Refuse once for the style review, with the check carried
             local out = refused(project, id, { "No style review of change" })
-            testing.ok(
+            ok(
                 out:find("The check at commit " .. at_check:sub(1, 12) .. " carries over", 1, true),
                 out
             )
             local _, repeats = out:gsub("No style review of change", "")
-            testing.eq(repeats, 1, out)
+            eq(repeats, 1, out)
         end
     )
 
-    testing.test("land refuses a working copy that holds conflicts", function()
+    test("land refuses a working copy that holds conflicts", function()
         -- Bring a card to Verify and note its change
         local project = jj_project()
         local id = new_card(project)
@@ -5955,7 +5707,7 @@ if has_jj then
         })
     end)
 
-    testing.test("land refuses a card labelled needs:human", function()
+    test("land refuses a card labelled needs:human", function()
         -- Move a card to Blocked
         local project = jj_project()
         local id = new_card(project)
@@ -5974,7 +5726,7 @@ if has_jj then
         refused(project, id, { "is labelled needs:human", "waits on the owner" })
     end)
 
-    testing.test("land refuses when the fetch from the remote of record fails", function()
+    test("land refuses when the fetch from the remote of record fails", function()
         -- Verify a card
         local project = jj_project()
         local id = verified_card(project)
@@ -5986,7 +5738,7 @@ if has_jj then
         refused(project, id, { "Trunk cannot be compared", "The fetch from origin failed" })
     end)
 
-    testing.test("land retries a refused ssh signature once", function()
+    test("land retries a refused ssh signature once", function()
         -- Verify a card and name a file that counts refusals
         local project = jj_project()
         local id = review_ready(project)
@@ -5998,14 +5750,14 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, FETCH_REFUSALS = "1", FETCH_COUNT = count }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- See one refusal and a landing after the retry
-        testing.eq(fs.read(count), "1\n")
-        testing.ok(out:find("landed " .. id, 1, true), out)
+        eq(fs.read(count), "1\n")
+        ok(out:find("landed " .. id, 1, true), out)
     end)
 
-    testing.test("land names the hardware key after a second refusal", function()
+    test("land names the hardware key after a second refusal", function()
         -- Verify a card and name a file that counts refusals
         local project = jj_project()
         local id = review_ready(project)
@@ -6019,10 +5771,10 @@ if has_jj then
         }, { FETCH_REFUSALS = "5", FETCH_COUNT = count })
 
         -- See exactly two attempts
-        testing.eq(fs.read(count), "2\n")
+        eq(fs.read(count), "2\n")
     end)
 
-    testing.test("land ends a hung fetch at a timeout", function()
+    test("land ends a hung fetch at a timeout", function()
         local project = jj_project()
         local id = review_ready(project)
         refused(project, id, {
@@ -6032,7 +5784,7 @@ if has_jj then
         }, { FETCH_HANG = "1", DEV_LAND_FETCH_SECONDS = "1" })
     end)
 
-    testing.test("land refuses when the card's comments cannot be read", function()
+    test("land refuses when the card's comments cannot be read", function()
         -- Make a project to land in
         local project = jj_project()
 
@@ -6044,14 +5796,14 @@ if has_jj then
 
         -- Land the card and name the outage
         local result = land_as_lander(backend)
-        testing.eq(result.code, 1)
-        testing.eq(result.message, "Board unavailable: comments timed out.")
+        eq(result.code, 1)
+        eq(result.message, "Board unavailable: comments timed out.")
 
         -- Write no note
-        testing.eq(backend.notes, {})
+        eq(backend.notes, {})
     end)
 
-    testing.test("land refuses when the board's cards cannot be read", function()
+    test("land refuses when the board's cards cannot be read", function()
         -- Make a project to land in
         local project = jj_project()
 
@@ -6063,14 +5815,14 @@ if has_jj then
 
         -- Land the card and name the outage
         local result = land_as_lander(backend)
-        testing.eq(result.code, 1)
-        testing.eq(result.message, "Board unavailable: cards timed out.")
+        eq(result.code, 1)
+        eq(result.message, "Board unavailable: cards timed out.")
 
         -- Write no note
-        testing.eq(backend.notes, {})
+        eq(backend.notes, {})
     end)
 
-    testing.test("land names outcomes that cannot be read and does not land", function()
+    test("land names outcomes that cannot be read and does not land", function()
         -- Make a project to land in
         local project = jj_project()
 
@@ -6079,8 +5831,8 @@ if has_jj then
 
         -- Land the card and name the reasons
         local result = land_as_lander(backend)
-        testing.eq(result.code, 1)
-        testing.ok(
+        eq(result.code, 1)
+        ok(
             result.message:find(
                 "Card " .. CARD_PREFIX .. " cannot land for these reasons.",
                 1,
@@ -6088,7 +5840,7 @@ if has_jj then
             ),
             result.message
         )
-        testing.ok(
+        ok(
             result.message:find(
                 "Its outcomes cannot be read from Pomb. They cannot be checked.",
                 1,
@@ -6098,10 +5850,10 @@ if has_jj then
         )
 
         -- Write no note
-        testing.eq(backend.notes, {})
+        eq(backend.notes, {})
     end)
 
-    testing.test("land names a renamed Done column for unreadable outcomes", function()
+    test("land names a renamed Done column for unreadable outcomes", function()
         -- Serve a card with unreadable outcomes and a renamed Done column
         local project = jj_project()
         local backend = fake_backend(project.root, { outcomes_unreadable = true })
@@ -6109,14 +5861,11 @@ if has_jj then
 
         -- Land the card and name the renamed column
         local result = land_as_lander(backend)
-        testing.eq(result.code, 1)
-        testing.ok(
-            result.message:find("cannot move to Shipped. Its outcomes", 1, true),
-            result.message
-        )
+        eq(result.code, 1)
+        ok(result.message:find("cannot move to Shipped. Its outcomes", 1, true), result.message)
     end)
 
-    testing.test("land names a renamed Done column for unticked outcomes", function()
+    test("land names a renamed Done column for unticked outcomes", function()
         -- Serve a card with an unticked outcome and a renamed Done column
         local project = jj_project()
         local backend = fake_backend(project.root, {
@@ -6126,14 +5875,11 @@ if has_jj then
 
         -- Land the card and name the renamed column
         local result = land_as_lander(backend)
-        testing.eq(result.code, 1)
-        testing.ok(
-            result.message:find("cannot move to Shipped. 1 of 1 outcomes", 1, true),
-            result.message
-        )
+        eq(result.code, 1)
+        ok(result.message:find("cannot move to Shipped. 1 of 1 outcomes", 1, true), result.message)
     end)
 
-    testing.test("land refuses a working copy that jj cannot read", function()
+    test("land refuses a working copy that jj cannot read", function()
         local project = jj_project()
         local id = verified_card(project)
         local out = refused(
@@ -6144,10 +5890,10 @@ if has_jj then
                 SHAPE_FAIL = "1",
             }
         )
-        testing.ok(out:find(project.root, 1, true), out)
+        ok(out:find(project.root, 1, true), out)
     end)
 
-    testing.test("land refuses when the rebase onto trunk fails", function()
+    test("land refuses when the rebase onto trunk fails", function()
         -- Verify a card and push trunk
         local project = jj_project()
         local id = verified_card(project)
@@ -6158,28 +5904,25 @@ if has_jj then
         refused(project, id, { "The rebase onto trunk failed" }, { LOG_FAIL_AT = FAIL_AT.REBASE })
 
         -- Leave the card in Verify and free the turn
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
-        testing.eq(turn_holder(project.home), nil)
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
+        eq(turn_holder(project.home), nil)
     end)
 
-    testing.test(
-        "land refuses a rebase of its own that leaves conflicts and frees the turn",
-        function()
-            -- Verify a card and move trunk over a line its patch changes
-            local project = jj_project()
-            local id = review_ready(project)
-            trunk_moves(project, { ["shared.txt"] = LAST_CLASH })
+    test("land refuses a rebase of its own that leaves conflicts and frees the turn", function()
+        -- Verify a card and move trunk over a line its patch changes
+        local project = jj_project()
+        local id = review_ready(project)
+        trunk_moves(project, { ["shared.txt"] = LAST_CLASH })
 
-            -- Refuse for the conflicts
-            refused(project, id, { "The working-copy commit has conflicts" })
+        -- Refuse for the conflicts
+        refused(project, id, { "The working-copy commit has conflicts" })
 
-            -- Leave the card in Verify and free the turn
-            testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
-            testing.eq(turn_holder(project.home), nil)
-        end
-    )
+        -- Leave the card in Verify and free the turn
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
+        eq(turn_holder(project.home), nil)
+    end)
 
-    testing.test("land refuses a remote of record that is not a remote of the project", function()
+    test("land refuses a remote of record that is not a remote of the project", function()
         local project = jj_project()
         local id = verified_card(project)
         refused(project, id, {
@@ -6187,7 +5930,7 @@ if has_jj then
         }, { JJ_FORGE = "gerrit" })
     end)
 
-    testing.test("land refuses a forge value that is not gerrit, github or plain", function()
+    test("land refuses a forge value that is not gerrit, github or plain", function()
         local project = jj_project()
         local id = verified_card(project)
         refused(project, id, {
@@ -6196,7 +5939,7 @@ if has_jj then
         }, { JJ_FORGE = "bogus" })
     end)
 
-    testing.test("land refuses when jj cannot name the working-copy commit", function()
+    test("land refuses when jj cannot name the working-copy commit", function()
         local project = jj_project()
         local id = verified_card(project)
         local out = refused(
@@ -6205,10 +5948,10 @@ if has_jj then
             { "The `jj` command could not name the working-copy commit of" },
             { LOG_FAIL_AT = "log" }
         )
-        testing.ok(out:find(project.root, 1, true), out)
+        ok(out:find(project.root, 1, true), out)
     end)
 
-    testing.test("land refuses a jj project when jj is not on PATH", function()
+    test("land refuses a jj project when jj is not on PATH", function()
         -- Serve a card and leave only sh on the path
         local project = jj_project()
         local backend = fake_backend(project.root)
@@ -6218,17 +5961,17 @@ if has_jj then
         dev_os.setenv("PATH", bare)
 
         -- Land the card and restore the path
-        local ok, result = pcall(land_as_lander, backend)
+        local passed, result = pcall(land_as_lander, backend)
         dev_os.setenv("PATH", original)
-        assert(ok, result)
+        assert(passed, result)
 
         -- Refuse naming the worktree and write no note
-        testing.eq(result.code, 1)
-        testing.ok(
+        eq(result.code, 1)
+        ok(
             result.message:find("could not read the worktree of " .. project.root, 1, true),
             result.message
         )
-        testing.eq(backend.notes, {})
+        eq(backend.notes, {})
     end)
 
     local function land_through_stub(project, id, wrap, opts)
@@ -6261,7 +6004,7 @@ if has_jj then
 
         -- Land the cards, from the project root when asked
         local ids = type(id) == "table" and id or { id }
-        local ok, result = pcall(function()
+        local passed, result = pcall(function()
             if not opts.in_root then
                 return cmd_board.run("land", ids, backend)
             end
@@ -6278,7 +6021,7 @@ if has_jj then
             dev_os.setenv(name, value)
         end
         restore()
-        assert(ok, result)
+        assert(passed, result)
         return result
     end
 
@@ -6286,52 +6029,49 @@ if has_jj then
         return landed_calls(project.log) ~= ""
     end
 
-    testing.test(
-        "a landed card that is no longer planned is named when its move to Done fails",
-        function()
-            -- Verify a card
-            local project = jj_project()
-            local id = verified_card(project)
+    test("a landed card that is no longer planned is named when its move to Done fails", function()
+        -- Verify a card
+        local project = jj_project()
+        local id = verified_card(project)
 
-            -- Land it with a board that drops the color of a landed card
-            local result = land_through_stub(project, id, function(backend)
-                local cards = backend.cards
-                function backend:cards()
-                    local list, message = cards(self)
-                    if not list or not has_landed(project) then
-                        return list, message
-                    end
-                    for _, card in ipairs(list) do
-                        card.color = nil
-                    end
-                    return list
+        -- Land it with a board that drops the color of a landed card
+        local result = land_through_stub(project, id, function(backend)
+            local cards = backend.cards
+            function backend:cards()
+                local list, message = cards(self)
+                if not list or not has_landed(project) then
+                    return list, message
                 end
-                local single = backend.card
-                function backend:card(...)
-                    local found, message = single(self, ...)
-                    if found and has_landed(project) then
-                        found.color = nil
-                    end
-                    return found, message
+                for _, card in ipairs(list) do
+                    card.color = nil
                 end
-            end)
+                return list
+            end
+            local single = backend.card
+            function backend:card(...)
+                local found, message = single(self, ...)
+                if found and has_landed(project) then
+                    found.color = nil
+                end
+                return found, message
+            end
+        end)
 
-            -- Name the failed move and its causes
-            testing.eq(result.code, 1, result.message)
-            testing.ok(result.message:find("The move to Done failed.", 1, true), result.message)
-            testing.ok(
-                result.message:find(
-                    "is not planned and cannot enter " .. support.COLUMN_NAME.DONE,
-                    1,
-                    true
-                ),
-                result.message
-            )
-            testing.ok(result.message:find("It lacks a size.", 1, true), result.message)
-        end
-    )
+        -- Name the failed move and its causes
+        eq(result.code, 1, result.message)
+        ok(result.message:find("The move to Done failed.", 1, true), result.message)
+        ok(
+            result.message:find(
+                "is not planned and cannot enter " .. support.COLUMN_NAME.DONE,
+                1,
+                true
+            ),
+            result.message
+        )
+        ok(result.message:find("It lacks a size.", 1, true), result.message)
+    end)
 
-    testing.test(
+    test(
         "a landed epic whose family cannot be read is named when its move to Done fails",
         function()
             -- Make an epic and approve it in Verify
@@ -6353,12 +6093,9 @@ if has_jj then
             end)
 
             -- Name the failed move and the outage
-            testing.eq(result.code, 1, result.message)
-            testing.ok(result.message:find("The move to Done failed.", 1, true), result.message)
-            testing.ok(
-                result.message:find("Board unavailable: family timed out.", 1, true),
-                result.message
-            )
+            eq(result.code, 1, result.message)
+            ok(result.message:find("The move to Done failed.", 1, true), result.message)
+            ok(result.message:find("Board unavailable: family timed out.", 1, true), result.message)
         end
     )
 
@@ -6377,30 +6114,27 @@ if has_jj then
         return first, second
     end
 
-    testing.test(
-        "land exits 1 and names the stop when the landing stopped without a word",
-        function()
-            -- Verify a card and make the landing stop without output
-            local project = jj_project()
-            local id = verified_card(project)
-            local held = wiring.land_held
-            wiring.land_held = function()
-                return { output = "" }
-            end
-
-            -- Land it and restore the wiring
-            local ok, result = pcall(land_through_stub, project, id, function() end)
-            wiring.land_held = held
-            assert(ok, result)
-
-            -- Name the stop and the card
-            testing.eq(result.code, 1, result.output)
-            testing.ok(result.message:find("landing stopped", 1, true), result.message)
-            testing.ok(result.message:find(id:sub(1, board.MIN_PREFIX), 1, true), result.message)
+    test("land exits 1 and names the stop when the landing stopped without a word", function()
+        -- Verify a card and make the landing stop without output
+        local project = jj_project()
+        local id = verified_card(project)
+        local held = wiring.land_held
+        wiring.land_held = function()
+            return { output = "" }
         end
-    )
 
-    testing.test("land retries after trunk moved and closes both cards", function()
+        -- Land it and restore the wiring
+        local passed, result = pcall(land_through_stub, project, id, function() end)
+        wiring.land_held = held
+        assert(passed, result)
+
+        -- Name the stop and the card
+        eq(result.code, 1, result.output)
+        ok(result.message:find("landing stopped", 1, true), result.message)
+        ok(result.message:find(id:sub(1, board.MIN_PREFIX), 1, true), result.message)
+    end)
+
+    test("land retries after trunk moved and closes both cards", function()
         -- Verify two cards and move trunk during the first attempt
         local project = jj_project("\n[board.land]\ncompile = []\n")
         local first, second = two_cards(project)
@@ -6415,25 +6149,31 @@ if has_jj then
         end
 
         -- Land both cards and restore the wiring
-        local ok, result = pcall(land_through_stub, project, { first, second }, function() end, {
-            env = { LAND_TRUNK = LAND_TRUNK_KEEP },
-            in_root = true,
-        })
+        local passed, result = pcall(
+            land_through_stub,
+            project,
+            { first, second },
+            function() end,
+            {
+                env = { LAND_TRUNK = LAND_TRUNK_KEEP },
+                in_root = true,
+            }
+        )
         wiring.land_held = held
-        assert(ok, result)
-        testing.ok(result.code == nil, result.message)
-        testing.eq(attempts, 2)
+        assert(passed, result)
+        ok(result.code == nil, result.message)
+        eq(attempts, 2)
 
         -- Settle each card in Done with its landed note
         for _, id in ipairs({ first, second }) do
             local list = comments(project.home, id)
-            testing.eq(list[#list].kind, KIND_DONE)
-            testing.ok(list[#list].body:find("Landed commit", 1, true), list[#list].body)
-            testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+            eq(list[#list].kind, KIND_DONE)
+            ok(list[#list].body:find("Landed commit", 1, true), list[#list].body)
+            eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
         end
     end)
 
-    testing.test("land reports a companion whose done note fails and the push stands", function()
+    test("land reports a companion whose done note fails and the push stands", function()
         -- Verify two cards
         local project = jj_project()
         local first, second = two_cards(project)
@@ -6450,8 +6190,8 @@ if has_jj then
         end, { env = { LAND_TRUNK = LAND_TRUNK_KEEP } })
 
         -- Name the missing note
-        testing.eq(result.code, 1, result.message)
-        testing.ok(
+        eq(result.code, 1, result.message)
+        ok(
             result.message:find(
                 "The done note was NOT written on card " .. second:sub(1, board.MIN_PREFIX),
                 1,
@@ -6459,48 +6199,39 @@ if has_jj then
             ),
             result.message
         )
-        testing.ok(
-            result.message:find("Board unavailable: note timed out.", 1, true),
-            result.message
-        )
+        ok(result.message:find("Board unavailable: note timed out.", 1, true), result.message)
 
         -- Let the push stand and move only the first card
-        testing.ok(has_landed(project), "the land never ran")
-        testing.eq(column_of(project.home, first), support.COLUMN_NAME.DONE)
-        testing.eq(column_of(project.home, second), board.DEFAULT_NAMES.verify)
+        ok(has_landed(project), "the land never ran")
+        eq(column_of(project.home, first), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home, second), board.DEFAULT_NAMES.verify)
     end)
 
-    testing.test(
-        "a landed commit whose done note was not written is named and exits non-zero",
-        function()
-            -- Verify a card and note its commit
-            local project = jj_project()
-            local id = verified_card(project)
-            local commit = head(project.root)
+    test("a landed commit whose done note was not written is named and exits non-zero", function()
+        -- Verify a card and note its commit
+        local project = jj_project()
+        local id = verified_card(project)
+        local commit = head(project.root)
 
-            -- Land it with a board file that breaks
-            local out, code = dev(project, { "board", "land", id }, {
-                LAND_TRUNK = LAND_TRUNK_KEEP,
-                BREAK_BOARD = support.board_file(project.home, "mine"),
-            })
-            testing.eq(code, 1, out)
+        -- Land it with a board file that breaks
+        local out, code = dev(project, { "board", "land", id }, {
+            LAND_TRUNK = LAND_TRUNK_KEEP,
+            BREAK_BOARD = support.board_file(project.home, "mine"),
+        })
+        eq(code, 1, out)
 
-            -- Name the landed commit and the missing note
-            testing.ok(
-                landed_calls(project.log):find("land --yes", 1, true),
-                landed_calls(project.log)
-            )
-            testing.ok(
-                out:find(
-                    "Landed commit " .. commit:sub(1, 12) .. ". The done note was NOT written",
-                    1,
-                    true
-                ),
-                out
-            )
-            testing.ok(out:find("and the card was not moved.", 1, true), out)
-        end
-    )
+        -- Name the landed commit and the missing note
+        ok(landed_calls(project.log):find("land --yes", 1, true), landed_calls(project.log))
+        ok(
+            out:find(
+                "Landed commit " .. commit:sub(1, 12) .. ". The done note was NOT written",
+                1,
+                true
+            ),
+            out
+        )
+        ok(out:find("and the card was not moved.", 1, true), out)
+    end)
 
     local function reached_trunk(project)
         jj(project.root, "bookmark", "set", "master", "-r", "@")
@@ -6512,7 +6243,7 @@ if has_jj then
         return jj(project.root, "log", "-r", "master@origin", "--no-graph", "-T", "commit_id")
     end
 
-    testing.test("a rerun of land finishes a card whose change already reached trunk", function()
+    test("a rerun of land finishes a card whose change already reached trunk", function()
         -- Verify a card and push its change to trunk
         local project = jj_project()
         local id = verified_card(project)
@@ -6521,19 +6252,19 @@ if has_jj then
 
         -- Rerun land and settle without landing again
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("settled " .. id, 1, true), out)
-        testing.ok(out:find("at commit " .. commit:sub(1, 12), 1, true), out)
-        testing.eq(landed_calls(project.log), "")
-        testing.eq(trunk_commit(project), commit)
+        eq(code, 0, out)
+        ok(out:find("settled " .. id, 1, true), out)
+        ok(out:find("at commit " .. commit:sub(1, 12), 1, true), out)
+        eq(landed_calls(project.log), "")
+        eq(trunk_commit(project), commit)
 
         -- Note the landing on the card and move it to Done
         local list = comments(project.home, id)
         local last = list[#list]
-        testing.eq(last.kind, KIND_DONE)
-        testing.ok(last.body:find("Landed commit " .. commit:sub(1, 12), 1, true), last.body)
-        testing.ok(last.body:find("after the first land's board call failed.", 1, true), last.body)
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+        eq(last.kind, KIND_DONE)
+        ok(last.body:find("Landed commit " .. commit:sub(1, 12), 1, true), last.body)
+        ok(last.body:find("after the first land's board call failed.", 1, true), last.body)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
     end)
 
     local function pushed_copy(project, edit)
@@ -6555,52 +6286,46 @@ if has_jj then
         return pushed
     end
 
-    testing.test(
-        "a rerun of land finishes a card whose pushed copy sits on a newer trunk",
-        function()
-            -- Verify a card and push a rebased copy of its change, leaving the old copy in the
-            -- workspace
-            local project = jj_project()
-            local id = verified_card(project)
-            local old = head(project.root)
-            local change = jj(project.root, "log", "-r", "@", "--no-graph", "-T", "change_id")
-            local pushed = pushed_copy(project)
-            testing.ok(pushed ~= old, "the copy was not rewritten")
-            testing.eq(support.rev(project.bare, "refs/heads/master"), pushed)
+    test("a rerun of land finishes a card whose pushed copy sits on a newer trunk", function()
+        -- Verify a card and push a rebased copy of its change, leaving the old copy in the
+        -- workspace
+        local project = jj_project()
+        local id = verified_card(project)
+        local old = head(project.root)
+        local change = jj(project.root, "log", "-r", "@", "--no-graph", "-T", "change_id")
+        local pushed = pushed_copy(project)
+        ok(pushed ~= old, "the copy was not rewritten")
+        eq(support.rev(project.bare, "refs/heads/master"), pushed)
 
-            -- Rerun land and settle with no second push
-            local out, code = dev(project, { "board", "land", id })
-            testing.eq(code, 0, out)
-            testing.ok(out:find(`settled {id}`, 1, true), out)
-            testing.ok(out:find(`at commit {pushed:sub(1, 12)}`, 1, true), out)
-            testing.ok(out:find(`Abandoned commit {old:sub(1, 12)}`, 1, true), out)
-            testing.eq(landed_calls(project.log), "")
-            testing.eq(support.rev(project.bare, "refs/heads/master"), pushed)
+        -- Rerun land and settle with no second push
+        local out, code = dev(project, { "board", "land", id })
+        eq(code, 0, out)
+        ok(out:find(`settled {id}`, 1, true), out)
+        ok(out:find(`at commit {pushed:sub(1, 12)}`, 1, true), out)
+        ok(out:find(`Abandoned commit {old:sub(1, 12)}`, 1, true), out)
+        eq(landed_calls(project.log), "")
+        eq(support.rev(project.bare, "refs/heads/master"), pushed)
 
-            -- Leave the trunk commit as the only visible copy of the change
-            local copies = jj(
-                project.root,
-                "log",
-                "-r",
-                `change_id({change})`,
-                "--no-graph",
-                "-T",
-                'commit_id ++ "\\n"'
-            )
-            testing.eq(copies, pushed .. "\n")
+        -- Leave the trunk commit as the only visible copy of the change
+        local copies = jj(
+            project.root,
+            "log",
+            "-r",
+            `change_id({change})`,
+            "--no-graph",
+            "-T",
+            'commit_id ++ "\\n"'
+        )
+        eq(copies, pushed .. "\n")
 
-            -- Note the trunk commit on the card and move it to Done
-            local list = comments(project.home, id)
-            local last = list[#list]
-            testing.eq(last.kind, KIND_DONE)
-            testing.ok(last.body:find(`Landed commit {pushed:sub(1, 12)}`, 1, true), last.body)
-            testing.ok(
-                last.body:find("after the first land stopped following its push.", 1, true),
-                last.body
-            )
-            testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
-        end
-    )
+        -- Note the trunk commit on the card and move it to Done
+        local list = comments(project.home, id)
+        local last = list[#list]
+        eq(last.kind, KIND_DONE)
+        ok(last.body:find(`Landed commit {pushed:sub(1, 12)}`, 1, true), last.body)
+        ok(last.body:find("after the first land stopped following its push.", 1, true), last.body)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+    end)
 
     local function rerun_with_stale_trunk(fetched)
         -- Push a rebased copy, then leave local trunk on the old copy while the remote moves on
@@ -6614,31 +6339,31 @@ if has_jj then
             jj(project.root, "git", "fetch", "--remote", "origin")
             local before =
                 jj(project.root, "bookmark", "list", "--conflicted", "-T", 'name ++ "\\n"')
-            testing.ok(before:find("master", 1, true), before)
+            ok(before:find("master", 1, true), before)
         end
 
         -- Rerun land and find local trunk at the remote trunk with no conflict
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Pointed master at master@origin", 1, true), out)
+        eq(code, 0, out)
+        ok(out:find("Pointed master at master@origin", 1, true), out)
         local after = jj(project.root, "bookmark", "list", "--conflicted", "-T", 'name ++ "\\n"')
-        testing.eq(after, "")
+        eq(after, "")
         local local_trunk = jj(project.root, "log", "-r", "master", "--no-graph", "-T", "commit_id")
         local remote_trunk =
             jj(project.root, "log", "-r", "master@origin", "--no-graph", "-T", "commit_id")
-        testing.eq(local_trunk, remote_trunk)
-        testing.ok(local_trunk ~= pushed, "the remote did not move past the pushed copy")
+        eq(local_trunk, remote_trunk)
+        ok(local_trunk ~= pushed, "the remote did not move past the pushed copy")
     end
 
-    testing.test("a rerun of land points a conflicted local trunk at the remote trunk", function()
+    test("a rerun of land points a conflicted local trunk at the remote trunk", function()
         rerun_with_stale_trunk(true)
     end)
 
-    testing.test("a rerun of land fetches before it points a stale local trunk", function()
+    test("a rerun of land fetches before it points a stale local trunk", function()
         rerun_with_stale_trunk(false)
     end)
 
-    testing.test("a change id on trunk with another patch is not a pushed copy", function()
+    test("a change id on trunk with another patch is not a pushed copy", function()
         -- Push a rebased copy of the change with an edit the workspace lacks
         local project = jj_project()
         verified_card(project)
@@ -6646,11 +6371,11 @@ if has_jj then
 
         -- Find no pushed copy for the old working copy
         local state = assert(land.state(project.root))
-        testing.eq(land.pushed_commit(project.root, state), nil)
-        testing.eq(support.rev(project.bare, "refs/heads/master"), pushed)
+        eq(land.pushed_commit(project.root, state), nil)
+        eq(support.rev(project.bare, "refs/heads/master"), pushed)
     end)
 
-    testing.test("a pushed copy is found for the working copy that holds the same patch", function()
+    test("a pushed copy is found for the working copy that holds the same patch", function()
         -- Push a rebased copy and keep the old one in the workspace
         local project = jj_project()
         verified_card(project)
@@ -6658,10 +6383,10 @@ if has_jj then
 
         -- Find the trunk commit for the old working copy
         local state = assert(land.state(project.root))
-        testing.eq(land.pushed_commit(project.root, state), pushed)
+        eq(land.pushed_commit(project.root, state), pushed)
     end)
 
-    testing.test("a rerun of land names a check that did not pass at the landed commit", function()
+    test("a rerun of land names a check that did not pass at the landed commit", function()
         -- Bring a card to Verify with a check that fails
         local project = jj_project()
         local id = new_card(project)
@@ -6669,7 +6394,7 @@ if has_jj then
         to_verify(project, id)
         approve_reviews(project, id)
         local _, failed = dev(project, { "board", "check", id })
-        testing.ok(failed ~= 0, "the check must fail")
+        ok(failed ~= 0, "the check must fail")
         tick_all(project, id)
 
         -- Push its change to trunk and rerun land
@@ -6677,13 +6402,13 @@ if has_jj then
         local out, code = dev(project, { "board", "land", id })
 
         -- Name the failing check and keep the card in Verify
-        testing.eq(code, 1, out)
-        testing.ok(out:find("its board half cannot finish", 1, true), out)
-        testing.ok(out:find("did not pass every row", 1, true), out)
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
+        eq(code, 1, out)
+        ok(out:find("its board half cannot finish", 1, true), out)
+        ok(out:find("did not pass every row", 1, true), out)
+        eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
     end)
 
-    testing.test("a rerun of land names the reviews a landed change lacks", function()
+    test("a rerun of land names the reviews a landed change lacks", function()
         -- Check a card in Verify without reviews and push its change to trunk
         local project = jj_project()
         local id = new_card(project)
@@ -6694,16 +6419,16 @@ if has_jj then
 
         -- Rerun land and name the missing reviews
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("its board half cannot finish", 1, true), out)
-        testing.ok(out:find("review", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("its board half cannot finish", 1, true), out)
+        ok(out:find("review", 1, true), out)
 
         -- Land nothing and keep the card in Verify
-        testing.eq(landed_calls(project.log), "")
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
+        eq(landed_calls(project.log), "")
+        eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
     end)
 
-    testing.test("a rerun of land names a missing check run on a card in Verify", function()
+    test("a rerun of land names a missing check run on a card in Verify", function()
         -- Review a card in Verify without a check and push its change to trunk
         local project = jj_project()
         local id = new_card(project)
@@ -6714,15 +6439,15 @@ if has_jj then
 
         -- Rerun land and name the missing run
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("No run of `dev board check` is recorded on the card", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("No run of `dev board check` is recorded on the card", 1, true), out)
 
         -- Land nothing and keep the card in Verify
-        testing.eq(landed_calls(project.log), "")
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
+        eq(landed_calls(project.log), "")
+        eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
     end)
 
-    testing.test("land names trunk when a settle finds the checked change missing there", function()
+    test("land names trunk when a settle finds the checked change missing there", function()
         -- Verify a card and move the working copy off its change
         local project = jj_project()
         local id = verified_card(project)
@@ -6730,15 +6455,15 @@ if has_jj then
 
         -- Rerun land and name trunk as the place the change is missing
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("The working-copy commit is empty", 1, true), out)
-        testing.ok(out:find("Trunk does not hold the change checked at commit", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("The working-copy commit is empty", 1, true), out)
+        ok(out:find("Trunk does not hold the change checked at commit", 1, true), out)
 
         -- Land nothing
-        testing.eq(landed_calls(project.log), "")
+        eq(landed_calls(project.log), "")
     end)
 
-    testing.test("a rerun of land leaves a card whose change is not on trunk in Verify", function()
+    test("a rerun of land leaves a card whose change is not on trunk in Verify", function()
         -- Verify a card and move the working copy off its change
         local project = jj_project()
         local id = verified_card(project)
@@ -6746,48 +6471,45 @@ if has_jj then
 
         -- Rerun land and name the empty working copy
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("The working-copy commit is empty", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("The working-copy commit is empty", 1, true), out)
 
         -- Land nothing and keep the card in Verify
-        testing.eq(landed_calls(project.log), "")
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
+        eq(landed_calls(project.log), "")
+        eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
     end)
 
-    testing.test(
-        "a fetch that fails after the land falls back to the commit from before it",
-        function()
-            -- Verify a card and note its commit
-            local project = jj_project()
-            local id = verified_card(project)
-            local before = head(project.root)
+    test("a fetch that fails after the land falls back to the commit from before it", function()
+        -- Verify a card and note its commit
+        local project = jj_project()
+        local id = verified_card(project)
+        local before = head(project.root)
 
-            -- Land it through a stub that rewrites the commit and fails the fetch
-            local out, code = dev(project, { "board", "land", id }, {
-                LAND_TRUNK = LAND_TRUNK_REWRITE,
-                FETCH_FAIL = "1",
-            })
-            testing.eq(code, 0, out)
-            local after =
-                jj(project.root, "log", "-r", "master@origin", "--no-graph", "-T", "commit_id")
-            testing.ok(before ~= after, "the stub must rewrite the commit")
+        -- Land it through a stub that rewrites the commit and fails the fetch
+        local out, code = dev(project, { "board", "land", id }, {
+            LAND_TRUNK = LAND_TRUNK_REWRITE,
+            FETCH_FAIL = "1",
+        })
+        eq(code, 0, out)
+        local after =
+            jj(project.root, "log", "-r", "master@origin", "--no-graph", "-T", "commit_id")
+        ok(before ~= after, "the stub must rewrite the commit")
 
-            -- Name the commit from before the land
-            testing.ok(out:find("at commit " .. before:sub(1, 12), 1, true), out)
-            testing.ok(out:find("trunk could not be read", 1, true), out)
-            testing.eq(out:find(after:sub(1, 12), 1, true), nil, out)
+        -- Name the commit from before the land
+        ok(out:find("at commit " .. before:sub(1, 12), 1, true), out)
+        ok(out:find("trunk could not be read", 1, true), out)
+        eq(out:find(after:sub(1, 12), 1, true), nil, out)
 
-            -- Note it as possibly different and reach Done
-            local list = comments(project.home)
-            local last = list[#list]
-            testing.eq(last.kind, KIND_DONE)
-            testing.ok(last.body:find(before:sub(1, 12), 1, true), last.body)
-            testing.ok(last.body:find("may differ", 1, true), last.body)
-            testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
-        end
-    )
+        -- Note it as possibly different and reach Done
+        local list = comments(project.home)
+        local last = list[#list]
+        eq(last.kind, KIND_DONE)
+        ok(last.body:find(before:sub(1, 12), 1, true), last.body)
+        ok(last.body:find("may differ", 1, true), last.body)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
 
-    testing.test("a landed card whose move to Done fails is named and exits non-zero", function()
+    test("a landed card whose move to Done fails is named and exits non-zero", function()
         -- Add a child card under an epic
         local project = jj_project()
         local id = new_card(project)
@@ -6819,10 +6541,10 @@ if has_jj then
         -- Land it with the child still open
         local code
         out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(turn_holder(project.home), nil)
-        testing.eq(code, 1, out)
-        testing.ok(landed_calls(project.log):find("land --yes", 1, true), landed_calls(project.log))
-        testing.ok(
+        eq(turn_holder(project.home), nil)
+        eq(code, 1, out)
+        ok(landed_calls(project.log):find("land --yes", 1, true), landed_calls(project.log))
+        ok(
             out:find(
                 "Landed commit " .. commit:sub(1, 12) .. " and noted it on card " .. id,
                 1,
@@ -6830,13 +6552,13 @@ if has_jj then
             ),
             out
         )
-        testing.ok(out:find("The move to Done failed.", 1, true), out)
-        testing.ok(out:find("1 of 1 children are open.", 1, true), out)
+        ok(out:find("The move to Done failed.", 1, true), out)
+        ok(out:find("1 of 1 children are open.", 1, true), out)
 
         -- Note the landing yet leave the card in Verify
         local list = comments(project.home, id)
-        testing.eq(list[#list].kind, KIND_DONE)
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
+        eq(list[#list].kind, KIND_DONE)
+        eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
     end)
 
     local function in_verify(project)
@@ -6845,20 +6567,20 @@ if has_jj then
         return id
     end
 
-    testing.test("a check gives back the landing turn the card holds", function()
+    test("a check gives back the landing turn the card holds", function()
         -- Take the landing turn for a card in Verify
         local project = jj_project()
         local id = in_verify(project)
         local out, code = dev(project, { "board", "turn", id })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Holding the landing turn for " .. id, 1, true), out)
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
+        eq(code, 0, out)
+        ok(out:find("Holding the landing turn for " .. id, 1, true), out)
+        eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
 
         -- Check the card and see the turn given back
         approve_reviews(project, id)
         out, code = dev(project, { "board", "check", id })
-        testing.eq(code, 0, out)
-        testing.ok(
+        eq(code, 0, out)
+        ok(
             out:find(
                 "A check never holds the landing turn. It was given back, and dev board land takes it again.",
                 1,
@@ -6866,26 +6588,26 @@ if has_jj then
             ),
             out
         )
-        testing.eq(turn_holder(project.home), nil)
+        eq(turn_holder(project.home), nil)
 
         -- Land the card, which takes the turn again
         tick_all(project, id)
         out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
-        testing.eq(turn_holder(project.home), nil)
+        eq(code, 0, out)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+        eq(turn_holder(project.home), nil)
     end)
 
-    testing.test("a check with no hold on the card prints nothing about the turn", function()
+    test("a check with no hold on the card prints nothing about the turn", function()
         local project = jj_project()
         local id = in_verify(project)
         approve_reviews(project, id)
         local out, code = dev(project, { "board", "check", id })
-        testing.eq(code, 0, out)
-        testing.eq(out:find("landing turn", 1, true), nil)
+        eq(code, 0, out)
+        eq(out:find("landing turn", 1, true), nil)
     end)
 
-    testing.test("a second runner is told who holds the turn and since when", function()
+    test("a second runner is told who holds the turn and since when", function()
         -- Take the turn for a card in Verify
         local project = jj_project()
         local id = in_verify(project)
@@ -6897,13 +6619,13 @@ if has_jj then
             { "board", "turn", id, "--wait", "0" },
             { DEV_AGENT = "dotfiles/other" }
         )
-        testing.eq(code, 1, out)
-        testing.ok(out:find("held by dotfiles/lander since 20", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("held by dotfiles/lander since 20", 1, true), out)
 
         -- Renew the hold as the holder
         out, code = dev(project, { "board", "turn", id, "--hold", "120" })
-        testing.eq(code, 0, out)
-        testing.ok(
+        eq(code, 0, out)
+        ok(
             out:find(
                 "Renewed the landing turn held for " .. id .. " for 120 more seconds.",
                 1,
@@ -6911,10 +6633,10 @@ if has_jj then
             ),
             out
         )
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
+        eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
     end)
 
-    testing.test("a turn wait that times out exits nonzero and names the holder", function()
+    test("a turn wait that times out exits nonzero and names the holder", function()
         -- Let another runner take the turn
         local project = jj_project()
         local id = in_verify(project)
@@ -6922,15 +6644,15 @@ if has_jj then
 
         -- Wait for the turn until the wait runs out
         local out, code = dev(project, { "board", "turn", id, "--wait", "1" })
-        testing.eq(code, 1, out)
+        eq(code, 1, out)
 
         -- Name the other holder and leave the turn with it
-        testing.ok(out:find("cannot take the landing turn", 1, true), out)
-        testing.ok(out:find("held by dotfiles/other since", 1, true), out)
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/other")
+        ok(out:find("cannot take the landing turn", 1, true), out)
+        ok(out:find("held by dotfiles/other since", 1, true), out)
+        eq(assert(turn_holder(project.home)).name, "dotfiles/other")
     end)
 
-    testing.test("land lands under a live claim whose hold note is stale", function()
+    test("land lands under a live claim whose hold note is stale", function()
         -- Hold the turn on an approved card and let the hold note lapse
         local project = jj_project()
         local id = in_verify(project)
@@ -6950,12 +6672,12 @@ if has_jj then
 
         -- Land the card under the live claim
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
-        testing.eq(turn_holder(project.home), nil)
+        eq(code, 0, out)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+        eq(turn_holder(project.home), nil)
     end)
 
-    testing.test("land refuses a hold that ran out and lands nothing", function()
+    test("land refuses a hold that ran out and lands nothing", function()
         -- Hold the turn on an approved card and let the hold lapse
         local project = jj_project()
         local id = in_verify(project)
@@ -6965,15 +6687,15 @@ if has_jj then
 
         -- Refuse the land
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("ran out or was taken by another", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("ran out or was taken by another", 1, true), out)
 
         -- Land nothing and keep the card in Verify
-        testing.eq(landed_calls(project.log), "")
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
+        eq(landed_calls(project.log), "")
+        eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
     end)
 
-    testing.test("land refuses a hold another runner took after it ran out", function()
+    test("land refuses a hold another runner took after it ran out", function()
         -- Hold the turn on an approved card and let the hold lapse
         local project = jj_project()
         local id = in_verify(project)
@@ -6986,10 +6708,10 @@ if has_jj then
 
         -- Refuse the land and leave the turn with the other runner
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("ran out or was taken by another", 1, true), out)
-        testing.eq(landed_calls(project.log), "")
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/other")
+        eq(code, 1, out)
+        ok(out:find("ran out or was taken by another", 1, true), out)
+        eq(landed_calls(project.log), "")
+        eq(assert(turn_holder(project.home)).name, "dotfiles/other")
     end)
 
     local function lost_hold_taken_by_other(project, id)
@@ -7006,16 +6728,16 @@ if has_jj then
         dev_os.setenv("DEV_AGENT", "dotfiles/lander")
 
         -- Land with a wait
-        local ok, result = pcall(cmd_board.run, "land", { id, "--wait", seconds }, backend)
+        local passed, result = pcall(cmd_board.run, "land", { id, "--wait", seconds }, backend)
 
         -- Restore the agent and the board
         dev_os.setenv("DEV_AGENT", previous)
         restore()
-        assert(ok, result)
+        assert(passed, result)
         return result
     end
 
-    testing.test("land --wait waits out another holder after its own hold ran out", function()
+    test("land --wait waits out another holder after its own hold ran out", function()
         -- Lose the hold to another runner
         local project = jj_project()
         local id = verified_card(project)
@@ -7039,14 +6761,14 @@ if has_jj then
         store.now = now
 
         -- Name the other holder after the wait ran out
-        testing.eq(result.code, 1, result.message)
-        testing.ok(result.message:find("held by dotfiles/other since", 1, true), result.message)
-        testing.eq(result.message:find("ran out or was taken", 1, true), nil)
-        testing.ok(naps > 0, "the wait never slept")
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/other")
+        eq(result.code, 1, result.message)
+        ok(result.message:find("held by dotfiles/other since", 1, true), result.message)
+        eq(result.message:find("ran out or was taken", 1, true), nil)
+        ok(naps > 0, "the wait never slept")
+        eq(assert(turn_holder(project.home)).name, "dotfiles/other")
     end)
 
-    testing.test("land --wait takes the turn once the other holder lets go", function()
+    test("land --wait takes the turn once the other holder lets go", function()
         -- Lose the hold to another runner
         local project = jj_project()
         local id = verified_card(project)
@@ -7066,10 +6788,10 @@ if has_jj then
         dev_os.nap = nap
 
         -- Refuse the blocked card after taking and freeing the turn
-        testing.eq(result.code, 1, result.message)
-        testing.ok(result.message:find("cannot land", 1, true), result.message)
-        testing.eq(result.message:find("ran out or was taken", 1, true), nil)
-        testing.eq(turn_holder(project.home), nil)
+        eq(result.code, 1, result.message)
+        ok(result.message:find("cannot land", 1, true), result.message)
+        eq(result.message:find("ran out or was taken", 1, true), nil)
+        eq(turn_holder(project.home), nil)
     end)
 
     local function shortened_claim(project, id)
@@ -7081,7 +6803,7 @@ if has_jj then
         return short
     end
 
-    testing.test("a check by the claimant renews its claim", function()
+    test("a check by the claimant renews its claim", function()
         -- Claim a card as the builder and shorten the claim
         local project = jj_project()
         local id = new_card(project)
@@ -7092,16 +6814,16 @@ if has_jj then
 
         -- Check the card as the builder
         local out, code = dev(project, { "board", "check", id }, builder)
-        testing.eq(code, 0, out)
-        testing.eq(out:find("not renewed", 1, true), nil, out)
+        eq(code, 0, out)
+        eq(out:find("not renewed", 1, true), nil, out)
 
         -- Keep the fence and push the expiry out
         local claim = claim_of(project.home, id)
-        testing.eq(claim.fence, fence)
-        testing.ok(claim.expires_at > short, claim.expires_at)
+        eq(claim.fence, fence)
+        ok(claim.expires_at > short, claim.expires_at)
     end)
 
-    testing.test("a check by another name renews no claim", function()
+    test("a check by another name renews no claim", function()
         -- Claim a card as the builder and shorten the claim
         local project = jj_project()
         local id = new_card(project)
@@ -7111,21 +6833,21 @@ if has_jj then
 
         -- Check the card as another runner
         local out, code = dev(project, { "board", "check", id }, { DEV_AGENT = "dotfiles/other" })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Leave the expiry as it was
-        testing.eq(claim_of(project.home, id).expires_at, short)
+        eq(claim_of(project.home, id).expires_at, short)
     end)
 
-    testing.test("a check on a card with no claim takes none", function()
+    test("a check on a card with no claim takes none", function()
         local project = jj_project()
         local id = new_card(project)
         local out, code = dev(project, { "board", "check", id }, { DEV_AGENT = "dotfiles/builder" })
-        testing.eq(code, 0, out)
-        testing.eq(claim_of(project.home, id), nil)
+        eq(code, 0, out)
+        eq(claim_of(project.home, id), nil)
     end)
 
-    testing.test("a land by the claimant renews its claim", function()
+    test("a land by the claimant renews its claim", function()
         -- Take a verified card and shorten the claim
         local project = jj_project()
         local id = verified_card(project)
@@ -7134,14 +6856,14 @@ if has_jj then
 
         -- Land it through a stub that fails
         local out, code = dev(project, { "board", "land", id }, { LAND_CODE = "1" })
-        testing.eq(code, 1, out)
-        testing.eq(out:find("not renewed", 1, true), nil, out)
+        eq(code, 1, out)
+        eq(out:find("not renewed", 1, true), nil, out)
 
         -- Push the expiry out
-        testing.ok(claim_of(project.home, id).expires_at > short, out)
+        ok(claim_of(project.home, id).expires_at > short, out)
     end)
 
-    testing.test("a review record leaves the claimant's claim as it was", function()
+    test("a review record leaves the claimant's claim as it was", function()
         -- Claim a card as the builder and shorten the claim
         local project = jj_project()
         local id = new_card(project)
@@ -7152,15 +6874,15 @@ if has_jj then
 
         -- Record a review by another name
         local out, code = record_review(project, id, { by = "dotfiles/code-examiner/x" })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Leave the claim untouched
         local claim = claim_of(project.home, id)
-        testing.eq(claim.fence, fence)
-        testing.eq(claim.expires_at, short)
+        eq(claim.fence, fence)
+        eq(claim.expires_at, short)
     end)
 
-    testing.test("a move by the claimant renews its claim", function()
+    test("a move by the claimant renews its claim", function()
         -- Claim a card as the builder, note it and shorten the claim
         local project = jj_project()
         local id = new_card(project)
@@ -7172,12 +6894,12 @@ if has_jj then
 
         -- Move the card as the builder
         local out, code = dev(project, { "board", "move", id, support.Column.BLOCKED }, builder)
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Keep the fence and push the expiry out
         local claim = claim_of(project.home, id)
-        testing.eq(claim.fence, fence)
-        testing.ok(claim.expires_at > short, claim.expires_at)
+        eq(claim.fence, fence)
+        ok(claim.expires_at > short, claim.expires_at)
     end)
 
     local function lander_asked(home)
@@ -7203,7 +6925,7 @@ if has_jj then
         return found
     end
 
-    testing.test("land --wait lands once the other holder gives the turn back", function()
+    test("land --wait lands once the other holder gives the turn back", function()
         -- Lose the hold to another runner and start a land that waits
         local project = jj_project()
         local id = verified_card(project)
@@ -7224,18 +6946,18 @@ if has_jj then
         })
 
         -- See the land queue behind the holder
-        testing.ok(lander_asked(project.home), "the land never joined the line")
-        testing.eq(running.finished(), false)
+        ok(lander_asked(project.home), "the land never joined the line")
+        eq(running.finished(), false)
 
         -- Release the turn and see the land finish
         must(dev(project, { "board", "turn", id, "--release" }, { DEV_AGENT = "dotfiles/other" }))
         local output, status = running.wait()
-        testing.eq(status, 0, output)
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
-        testing.eq(turn_holder(project.home), nil)
+        eq(status, 0, output)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+        eq(turn_holder(project.home), nil)
     end)
 
-    testing.test("a refused landing keeps the hold until it is released", function()
+    test("a refused landing keeps the hold until it is released", function()
         -- Take the turn on a card without reviews
         local project = jj_project()
         local id = in_verify(project)
@@ -7244,20 +6966,20 @@ if has_jj then
 
         -- Refuse the land and keep the hold
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("No code review", 1, true), out)
-        testing.ok(out:find("turn you hold for " .. id .. " stays held", 1, true), out)
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
+        eq(code, 1, out)
+        ok(out:find("No code review", 1, true), out)
+        ok(out:find("turn you hold for " .. id .. " stays held", 1, true), out)
+        eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
 
         -- Release the hold, then fail to release it again
         out, code = dev(project, { "board", "turn", id, "--release" })
-        testing.eq(code, 0, out)
-        testing.eq(turn_holder(project.home), nil)
+        eq(code, 0, out)
+        eq(turn_holder(project.home), nil)
         _, code = dev(project, { "board", "turn", id, "--release" })
-        testing.eq(code, 1)
+        eq(code, 1)
     end)
 
-    testing.test("land leaves no owner on the landed card", function()
+    test("land leaves no owner on the landed card", function()
         for _, deploys in ipairs({ "", DEPLOYS_CONFIG }) do
             -- Verify a card and claim it as the lander
             local project = jj_project(deploys)
@@ -7269,7 +6991,7 @@ if has_jj then
                 end
             end
             restore()
-            testing.ok(claim_of(project.home, id), "the card must be claimed before the land")
+            ok(claim_of(project.home, id), "the card must be claimed before the land")
 
             -- Land it and see the claim gone
             local out, code = dev(
@@ -7277,12 +6999,12 @@ if has_jj then
                 { "board", "land", id },
                 { LAND_TRUNK = LAND_TRUNK_KEEP }
             )
-            testing.eq(code, 0, out)
-            testing.eq(claim_of(project.home, id), nil)
+            eq(code, 0, out)
+            eq(claim_of(project.home, id), nil)
         end
     end)
 
-    testing.test("land refused before the move keeps its hold", function()
+    test("land refused before the move keeps its hold", function()
         -- Take the turn on a card without reviews
         local project = jj_project()
         local id = in_verify(project)
@@ -7291,14 +7013,14 @@ if has_jj then
 
         -- Refuse the land
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 1, out)
+        eq(code, 1, out)
 
         -- Keep the hold and the card in Verify
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
+        eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
     end)
 
-    testing.test("a landing refused before the turn is read says the hold is kept", function()
+    test("a landing refused before the turn is read says the hold is kept", function()
         -- Take the turn on a card in Verify
         local project = jj_project()
         local id = in_verify(project)
@@ -7306,47 +7028,44 @@ if has_jj then
 
         -- Refuse the land before the turn is read
         local out, code = dev(project, { "board", "land", id })
-        testing.eq(code, 1, out)
+        eq(code, 1, out)
 
         -- Say the hold is kept
-        testing.ok(out:find("turn you hold for " .. id .. " stays held", 1, true), out)
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
+        ok(out:find("turn you hold for " .. id .. " stays held", 1, true), out)
+        eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
     end)
 
-    testing.test("turn refuses a hold outside 1 to 3600 seconds", function()
+    test("turn refuses a hold outside 1 to 3600 seconds", function()
         local project = jj_project()
         local id = in_verify(project)
         for _, bad in ipairs({ "0", "3601", "x" }) do
             local out, code = dev(project, { "board", "turn", id, "--hold", bad })
-            testing.eq(code, 2, out)
+            eq(code, 2, out)
         end
         local _, code = dev(project, { "board", "turn", id, "--hold", "3600" })
-        testing.eq(code, 0)
+        eq(code, 0)
     end)
 
-    testing.test(
-        "release clears a hold that ran out, and land then asks for a fresh turn",
-        function()
-            -- Hold the turn on an approved card and let the hold lapse
-            local project = jj_project()
-            local id = in_verify(project)
-            approve(project, id)
-            must(dev(project, { "board", "turn", id, "--hold", "1" }))
-            lapse_hold(project)
+    test("release clears a hold that ran out, and land then asks for a fresh turn", function()
+        -- Hold the turn on an approved card and let the hold lapse
+        local project = jj_project()
+        local id = in_verify(project)
+        approve(project, id)
+        must(dev(project, { "board", "turn", id, "--hold", "1" }))
+        lapse_hold(project)
 
-            -- Release the lapsed hold
-            local out, code = dev(project, { "board", "turn", id, "--release" })
-            testing.eq(code, 0, out)
-            testing.ok(out:find("was already gone", 1, true), out)
+        -- Release the lapsed hold
+        local out, code = dev(project, { "board", "turn", id, "--release" })
+        eq(code, 0, out)
+        ok(out:find("was already gone", 1, true), out)
 
-            -- Land the card with a fresh turn
-            out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-            testing.eq(code, 0, out)
-            testing.eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
-        end
-    )
+        -- Land the card with a fresh turn
+        out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+    end)
 
-    testing.test("turn refuses a card that is already in Done", function()
+    test("turn refuses a card that is already in Done", function()
         -- Land an approved card
         local project = jj_project()
         local id = in_verify(project)
@@ -7355,9 +7074,9 @@ if has_jj then
 
         -- Refuse a turn on the card in Done
         local out, code = dev(project, { "board", "turn", id })
-        testing.eq(code, 1, out)
-        testing.ok(out:find("is done", 1, true), out)
-        testing.eq(turn_holder(project.home), nil)
+        eq(code, 1, out)
+        ok(out:find("is done", 1, true), out)
+        eq(turn_holder(project.home), nil)
     end)
 
     local function lander_ready(project)
@@ -7365,7 +7084,7 @@ if has_jj then
         return id
     end
 
-    testing.test("a land that waited keeps a hold taken meanwhile", function()
+    test("a land that waited keeps a hold taken meanwhile", function()
         -- Let another runner hold the turn on a verified card
         local project = jj_project()
         local id = lander_ready(project)
@@ -7385,25 +7104,25 @@ if has_jj then
         -- Land with a wait as the lander, then restore the fakes
         local previous = dev_os.getenv("DEV_AGENT") or ""
         dev_os.setenv("DEV_AGENT", "dotfiles/lander")
-        local ok, result = pcall(cmd_board.run, "land", { id, "--wait", "30" }, backend)
+        local passed, result = pcall(cmd_board.run, "land", { id, "--wait", "30" }, backend)
         dev_os.setenv("DEV_AGENT", previous)
         dev_os.nap = nap
         restore()
-        assert(ok, result)
+        assert(passed, result)
 
         -- Refuse the blocked card and keep the hold
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("cannot land", 1, true), result.message)
-        testing.ok(result.message:find("stays held", 1, true), result.message)
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
+        eq(result.code, 1)
+        ok(result.message:find("cannot land", 1, true), result.message)
+        ok(result.message:find("stays held", 1, true), result.message)
+        eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
 
         -- Release the hold
         local out, code = dev(project, { "board", "turn", id, "--release" })
-        testing.eq(code, 0, out)
-        testing.eq(turn_holder(project.home), nil)
+        eq(code, 0, out)
+        eq(turn_holder(project.home), nil)
     end)
 
-    testing.test("turn refuses a hold kept past its cap and frees the turn", function()
+    test("turn refuses a hold kept past its cap and frees the turn", function()
         -- Hold the turn on a verified card
         local project = jj_project()
         local id = in_verify(project)
@@ -7422,7 +7141,7 @@ if has_jj then
         -- Request the turn as the lander, then restore the fakes
         local previous = dev_os.getenv("DEV_AGENT") or ""
         dev_os.setenv("DEV_AGENT", "dotfiles/lander")
-        local ok, result =
+        local passed, result =
             pcall(cmd_board.run, "turn", { id, "--hold", tostring(TURN_CAP_SECONDS) }, backend)
         dev_os.setenv("DEV_AGENT", previous)
         turn.MAX_HOLD_SECONDS = cap
@@ -7430,18 +7149,18 @@ if has_jj then
         restore()
 
         -- Refuse the request and free the turn
-        assert(ok, result)
-        testing.eq(result.code, 1)
-        testing.ok(result.message:find("the most it may be kept", 1, true), result.message)
-        testing.eq(turn_holder(project.home), nil)
+        assert(passed, result)
+        eq(result.code, 1)
+        ok(result.message:find("the most it may be kept", 1, true), result.message)
+        eq(turn_holder(project.home), nil)
 
         -- Let another agent take the freed turn
         local out, code = dev(project, { "board", "turn", id }, { DEV_AGENT = "dotfiles/other" })
-        testing.eq(code, 0, out)
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/other")
+        eq(code, 0, out)
+        eq(assert(turn_holder(project.home)).name, "dotfiles/other")
     end)
 
-    testing.test("a failed jj land under a hold keeps the hold with the kept line", function()
+    test("a failed jj land under a hold keeps the hold with the kept line", function()
         -- Take the turn on a verified card
         local project = jj_project()
         local id = verified_card(project)
@@ -7453,16 +7172,16 @@ if has_jj then
             { "board", "land", id },
             { LAND_CODE = "1", LAND_MSG = "boom" }
         )
-        testing.eq(code, 1, out)
-        testing.ok(out:find("boom", 1, true), out)
-        testing.ok(out:find("turn you hold for " .. id .. " stays held", 1, true), out)
+        eq(code, 1, out)
+        ok(out:find("boom", 1, true), out)
+        ok(out:find("turn you hold for " .. id .. " stays held", 1, true), out)
 
         -- Keep the hold and the card in Verify
-        testing.eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
+        eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
+        eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
     end)
 
-    testing.test("another check does not block a land", function()
+    test("another check does not block a land", function()
         -- Add a second card
         local project = jj_project()
         local landing = lander_ready(project)
@@ -7527,20 +7246,20 @@ if has_jj then
         while not fs.exists(started) and os.time() < deadline do
             dev_os.nap(0.1)
         end
-        testing.ok(fs.exists(started), "the other card's check must be running")
+        ok(fs.exists(started), "the other card's check must be running")
 
         -- Land the first card while that check still runs
         local landed, code = dev(project, { "board", "land", landing, "--wait", "0" }, {
             LAND_TRUNK = LAND_TRUNK_KEEP,
         })
-        testing.eq(code, 0, landed)
-        testing.eq(column_of(project.home, landing), support.COLUMN_NAME.DONE)
-        testing.eq(running.finished(), false)
+        eq(code, 0, landed)
+        eq(column_of(project.home, landing), support.COLUMN_NAME.DONE)
+        eq(running.finished(), false)
 
         -- Stop the check and see it finish
         assert(fs.write(stop, ""), "write failed")
         local output, status = running.wait()
-        testing.eq(status, 0, output)
+        eq(status, 0, output)
     end)
 
     local function rebased_and_checked(project, id)
@@ -7548,27 +7267,27 @@ if has_jj then
         must(dev(project, { "board", "check", id }))
     end
 
-    testing.test("a clean rebase keeps its reviews", function()
+    test("a clean rebase keeps its reviews", function()
         -- Verify a card and rebase it onto a trunk move
         local project = jj_project()
         local id = review_ready(project)
         local before = head(project.root)
         trunk_moves(project, { ["lib/extra.txt"] = "extra\n" })
         rebased_and_checked(project, id)
-        testing.ok(head(project.root) ~= before, "the rebase must rewrite the commit")
+        ok(head(project.root) ~= before, "the rebase must rewrite the commit")
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Carry nothing over and reach Done
         local list = comments(project.home)
-        testing.eq(list[#list].kind, KIND_DONE)
-        testing.eq(list[#list].body:find("carried over", 1, true), nil, list[#list].body)
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(list[#list].kind, KIND_DONE)
+        eq(list[#list].body:find("carried over", 1, true), nil, list[#list].body)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("a rebase over edits to the same file keeps its reviews", function()
+    test("a rebase over edits to the same file keeps its reviews", function()
         -- Verify a card and rebase it onto an edit of the shared file
         local project = jj_project()
         local id = review_ready(project)
@@ -7577,11 +7296,11 @@ if has_jj then
 
         -- Land it and reach Done
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
-        testing.eq(code, 0, out)
-        testing.eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        eq(code, 0, out)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
     end)
 
-    testing.test("a changed patch still needs a recheck", function()
+    test("a changed patch still needs a recheck", function()
         -- Verify a card and change its patch
         local project = jj_project()
         local id = review_ready(project)
@@ -7598,7 +7317,7 @@ if has_jj then
         })
     end)
 
-    testing.test("a needs-work review of the same patch still refuses", function()
+    test("a needs-work review of the same patch still refuses", function()
         -- Verify a card and add a needs-work review
         local project = jj_project()
         local id = review_ready(project)
@@ -7634,7 +7353,7 @@ if has_jj then
         return project, id, path, base, inside
     end
 
-    testing.test("land removes the workspace and bookmark in a jj project", function()
+    test("land removes the workspace and bookmark in a jj project", function()
         -- Verify a card in its central workspace
         local project, id, path, base, inside = central_project()
 
@@ -7644,21 +7363,18 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, LAND_NEW = "1", DEV_WS_ROOT = base }
         )
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Deleted bookmark " .. id, 1, true), out)
-        testing.ok(out:find("Moved " .. path, 1, true), out)
+        eq(code, 0, out)
+        ok(out:find("Deleted bookmark " .. id, 1, true), out)
+        ok(out:find("Moved " .. path, 1, true), out)
 
         -- Remove the workspace and the bookmark
-        testing.eq(fs.exists(path), false)
-        testing.eq(
-            jj(project.root, "bookmark", "list", "-T", 'name ++ "\\n"'):find(id, 1, true),
-            nil
-        )
-        testing.eq(jj(project.root, "workspace", "list"):find(id .. ":", 1, true), nil)
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+        eq(fs.exists(path), false)
+        eq(jj(project.root, "bookmark", "list", "-T", 'name ++ "\\n"'):find(id, 1, true), nil)
+        eq(jj(project.root, "workspace", "list"):find(id .. ":", 1, true), nil)
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
     end)
 
-    testing.test("no-change move to Done removes a real jj workspace", function()
+    test("no-change move to Done removes a real jj workspace", function()
         -- Add a card and give it a central workspace with a bookmark
         local project = jj_project()
         local id = new_card(project)
@@ -7681,17 +7397,14 @@ if has_jj then
             { "board", "move", id, support.COLUMN_NAME.DONE },
             { DEV_WS_ROOT = base }
         )
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Moved " .. path, 1, true), out)
+        eq(code, 0, out)
+        ok(out:find("Moved " .. path, 1, true), out)
 
         -- Remove the workspace and the bookmark
-        testing.eq(fs.exists(path), false)
-        testing.eq(
-            jj(project.root, "bookmark", "list", "-T", 'name ++ "\\n"'):find(id, 1, true),
-            nil
-        )
-        testing.eq(jj(project.root, "workspace", "list"):find(id .. ":", 1, true), nil)
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+        eq(fs.exists(path), false)
+        eq(jj(project.root, "bookmark", "list", "-T", 'name ++ "\\n"'):find(id, 1, true), nil)
+        eq(jj(project.root, "workspace", "list"):find(id .. ":", 1, true), nil)
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
     end)
 
     local function follow_script(project)
@@ -7702,7 +7415,7 @@ if has_jj then
         must(dev_os.run({ "chmod", "755", script }))
     end
 
-    testing.test("land.runs.the.project.follow.script.on.a.board.with.no.release.column", function()
+    test("land.runs.the.project.follow.script.on.a.board.with.no.release.column", function()
         -- Verify a card in its central workspace and add a follow script
         local project, id, _, base, inside = central_project()
         follow_script(project)
@@ -7713,13 +7426,13 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, LAND_NEW = "1", DEV_WS_ROOT = base }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- See the script run in the main checkout
-        testing.ok(out:find("followed " .. project.root, 1, true), out)
+        ok(out:find("followed " .. project.root, 1, true), out)
     end)
 
-    testing.test("land.by.a.workspace.role.leaves.the.main.checkout.for.the.lead", function()
+    test("land.by.a.workspace.role.leaves.the.main.checkout.for.the.lead", function()
         -- Verify a card in its central workspace and add a follow script
         local project, id, _, base, inside = central_project()
         follow_script(project)
@@ -7731,22 +7444,22 @@ if has_jj then
             LAND_NEW = "1",
             DEV_WS_ROOT = base,
         })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- See no refusal and no script run, and the commit named for the lead
         local commit = out:match(" at commit (%x+)")
-        testing.ok(commit, out)
+        ok(commit, out)
         local left = "The primary checkout "
             .. project.root
             .. " was left for the lead to follow onto "
             .. commit:sub(1, 12)
             .. "."
-        testing.ok(out:find(left, 1, true), out)
-        testing.eq(out:find("followed", 1, true), nil, out)
-        testing.eq(out:find("never runs it", 1, true), nil, out)
+        ok(out:find(left, 1, true), out)
+        eq(out:find("followed", 1, true), nil, out)
+        eq(out:find("never runs it", 1, true), nil, out)
     end)
 
-    testing.test("land.by.the.lead.still.follows.the.main.checkout", function()
+    test("land.by.the.lead.still.follows.the.main.checkout", function()
         -- Verify a card in its central workspace and add a follow script
         local project, id, _, base, inside = central_project()
         follow_script(project)
@@ -7758,14 +7471,14 @@ if has_jj then
             LAND_NEW = "1",
             DEV_WS_ROOT = base,
         })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- See the script run in the main checkout
-        testing.ok(out:find("followed " .. project.root, 1, true), out)
-        testing.eq(out:find("was left for the lead", 1, true), nil, out)
+        ok(out:find("followed " .. project.root, 1, true), out)
+        eq(out:find("was left for the lead", 1, true), nil, out)
     end)
 
-    testing.test("land.leaves.a.main.checkout.with.edits.alone.and.says.why", function()
+    test("land.leaves.a.main.checkout.with.edits.alone.and.says.why", function()
         -- Verify a card in its central workspace
         local project, id, _, base, inside = central_project()
 
@@ -7775,17 +7488,14 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, LAND_NEW = "1", DEV_WS_ROOT = base }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Say why the checkout was left alone and reach Done
-        testing.ok(
-            out:find(project.root .. " was left alone: it has uncommitted changes.", 1, true),
-            out
-        )
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+        ok(out:find(project.root .. " was left alone: it has uncommitted changes.", 1, true), out)
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
     end)
 
-    testing.test("land.skips.follow.on.a.board.with.a.release.column", function()
+    test("land.skips.follow.on.a.board.with.a.release.column", function()
         -- Verify a card on a board with a release column and add a follow script
         local project, id, _, base, inside = central_project(DEPLOYS_CONFIG)
         follow_script(project)
@@ -7796,22 +7506,22 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, LAND_NEW = "1", DEV_WS_ROOT = base }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Run no script, name the checkout left for the lead and move the card to Release
-        testing.eq(out:find("followed", 1, true), nil, out)
+        eq(out:find("followed", 1, true), nil, out)
         local commit = out:match(" at commit (%x+)")
-        testing.ok(commit, out)
+        ok(commit, out)
         local left = "The primary checkout "
             .. project.root
             .. " was left for the lead to follow onto "
             .. commit:sub(1, 12)
             .. "."
-        testing.ok(out:find(left, 1, true), out)
-        testing.eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
+        ok(out:find(left, 1, true), out)
+        eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
     end)
 
-    testing.test("land moves the workspace off the landed change and removes it", function()
+    test("land moves the workspace off the landed change and removes it", function()
         -- Verify a card in its central workspace
         local project, id, path, base, inside = central_project()
 
@@ -7821,50 +7531,44 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, DEV_WS_ROOT = base }
         )
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Moved " .. path, 1, true), out)
-        testing.ok(out:find("Run the next command from another folder.", 1, true), out)
+        eq(code, 0, out)
+        ok(out:find("Moved " .. path, 1, true), out)
+        ok(out:find("Run the next command from another folder.", 1, true), out)
 
         -- Remove the workspace and reach Done
-        testing.eq(fs.exists(path), false)
-        testing.eq(jj(project.root, "workspace", "list"):find(id .. ":", 1, true), nil)
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+        eq(fs.exists(path), false)
+        eq(jj(project.root, "workspace", "list"):find(id .. ":", 1, true), nil)
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
     end)
 
-    testing.test(
-        "clean up refreshes a stale jj workspace and removes it with its bookmark",
-        function()
-            -- Land the workspace's change on trunk and rewrite it elsewhere
-            local project, id, path, base = central_project()
-            jj(path, "bookmark", "set", "master", "-r", "@")
-            jj(path, "git", "push", "--remote", "origin", "--bookmark", "master")
-            jj(path, "new")
-            jj(project.root, "--ignore-working-copy", "rebase", "-r", id .. "@", "-d", "root()")
+    test("clean up refreshes a stale jj workspace and removes it with its bookmark", function()
+        -- Land the workspace's change on trunk and rewrite it elsewhere
+        local project, id, path, base = central_project()
+        jj(path, "bookmark", "set", "master", "-r", "@")
+        jj(path, "git", "push", "--remote", "origin", "--bookmark", "master")
+        jj(path, "new")
+        jj(project.root, "--ignore-working-copy", "rebase", "-r", id .. "@", "-d", "root()")
 
-            -- Confirm the workspace is stale
-            local _, status = dev_os.capture(
-                { "jj", "--no-pager", "-R", path, "status" },
-                { stderr = "null", env = IDENT }
-            )
-            testing.ok(status ~= 0, "the workspace is not stale")
+        -- Confirm the workspace is stale
+        local _, status = dev_os.capture(
+            { "jj", "--no-pager", "-R", path, "status" },
+            { stderr = "null", env = IDENT }
+        )
+        ok(status ~= 0, "the workspace is not stale")
 
-            -- Clean it up under the workspace root
-            dev_os.setenv("DEV_WS_ROOT", base)
-            local lines = cmd_board.clean_up(path, id)
-            dev_os.setenv("DEV_WS_ROOT", "")
+        -- Clean it up under the workspace root
+        dev_os.setenv("DEV_WS_ROOT", base)
+        local lines = cmd_board.clean_up(path, id)
+        dev_os.setenv("DEV_WS_ROOT", "")
 
-            -- Delete the bookmark and the workspace without keeping any
-            testing.ok(lines:find("Deleted bookmark " .. id, 1, true), lines)
-            testing.ok(not lines:find("Kept", 1, true), lines)
-            testing.eq(fs.exists(path), false)
-            testing.eq(
-                jj(project.root, "bookmark", "list", "-T", 'name ++ "\\n"'):find(id, 1, true),
-                nil
-            )
-        end
-    )
+        -- Delete the bookmark and the workspace without keeping any
+        ok(lines:find("Deleted bookmark " .. id, 1, true), lines)
+        ok(not lines:find("Kept", 1, true), lines)
+        eq(fs.exists(path), false)
+        eq(jj(project.root, "bookmark", "list", "-T", 'name ++ "\\n"'):find(id, 1, true), nil)
+    end)
 
-    testing.test("clean up names the workspace path and the jj message when it keeps it", function()
+    test("clean up names the workspace path and the jj message when it keeps it", function()
         -- Put a jj on the path that refuses to forget a workspace
         local _, id, path, base = central_project()
         local bin = support.tempdir()
@@ -7895,7 +7599,7 @@ if has_jj then
         dev_os.setenv("DEV_WS_ROOT", "")
 
         -- Name the path and the jj message of the kept workspace
-        testing.ok(
+        ok(
             lines:find(
                 "Kept the workspace. The jj command exited 1: forget refused. The workspace is at "
                     .. path
@@ -7905,10 +7609,10 @@ if has_jj then
             ),
             lines
         )
-        testing.eq(fs.exists(path), true)
+        eq(fs.exists(path), true)
     end)
 
-    testing.test("land keeps a workspace with uncommitted changes", function()
+    test("land keeps a workspace with uncommitted changes", function()
         -- Verify a card in its central workspace
         local project, id, path, base, inside = central_project()
 
@@ -7919,20 +7623,20 @@ if has_jj then
             LAND_STRAY = "stray.txt",
             DEV_WS_ROOT = base,
         })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Keep the workspace with its file
-        testing.ok(out:find("Kept the workspace. " .. path .. " holds changes", 1, true), out)
-        testing.eq(out:find("Run the next command", 1, true), nil, out)
-        testing.eq(fs.exists(path .. "/stray.txt"), true)
-        testing.ok(
+        ok(out:find("Kept the workspace. " .. path .. " holds changes", 1, true), out)
+        eq(out:find("Run the next command", 1, true), nil, out)
+        eq(fs.exists(path .. "/stray.txt"), true)
+        ok(
             jj(project.root, "workspace", "list"):find(id .. ":", 1, true),
             "the workspace is forgotten"
         )
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
     end)
 
-    testing.test("land removes the workspace it runs in", function()
+    test("land removes the workspace it runs in", function()
         -- Verify a card in its central workspace
         local project, id, path, base, inside = central_project()
 
@@ -7942,17 +7646,17 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, LAND_NEW = "1", DEV_WS_ROOT = base }
         )
-        testing.eq(code, 0, out)
-        testing.ok(out:find("Run the next command from another folder.", 1, true), out)
+        eq(code, 0, out)
+        ok(out:find("Run the next command from another folder.", 1, true), out)
 
         -- Note the landing, reach Done and remove the workspace
         local list = comments(project.home, id)
-        testing.eq(list[#list].kind, board.NoteKind.DONE)
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
-        testing.eq(fs.exists(path), false)
+        eq(list[#list].kind, board.NoteKind.DONE)
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+        eq(fs.exists(path), false)
     end)
 
-    testing.test("land keeps a workspace outside the central root and says why", function()
+    test("land keeps a workspace outside the central root and says why", function()
         -- Verify a card and name a workspace root it does not sit in
         local project = jj_project()
         local id = verified_card(project)
@@ -7964,19 +7668,16 @@ if has_jj then
             { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, LAND_NEW = "1", DEV_WS_ROOT = base }
         )
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Keep the workspace and say why
-        testing.ok(
-            out:find("Kept the workspace. " .. project.root .. " is outside " .. base, 1, true),
-            out
-        )
-        testing.eq(fs.exists(project.root), true)
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+        ok(out:find("Kept the workspace. " .. project.root .. " is outside " .. base, 1, true), out)
+        eq(fs.exists(project.root), true)
+        eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
     end)
 end
 
-testing.test("land removes the worktree and branch in a git project", function()
+test("land removes the worktree and branch in a git project", function()
     -- Make a repo with a card worktree under the workspace root
     local base = assert(fs.realpath(support.tempdir()))
     local root = assert(fs.realpath(support.tempdir()))
@@ -7989,29 +7690,29 @@ testing.test("land removes the worktree and branch in a git project", function()
 
     -- Refuse to delete a branch that a worktree still holds
     local deleted, why = vcs.delete_branch(root, vcs.GIT, "card")
-    testing.eq(deleted, nil)
-    testing.ok(why:find("card", 1, true), why)
+    eq(deleted, nil)
+    ok(why:find("card", 1, true), why)
 
     -- Remove the worktree to the trash, then delete its branch once
     local result = ws.remove(root, "card", { inside = true })
-    testing.eq(result.ok, true, result.message)
+    eq(result.ok, true, result.message)
     local trash = base .. "/.trash/" .. fs.basename(root) .. "/card-"
-    testing.ok(result.message:find("Moved " .. path .. " to " .. trash, 1, true), result.message)
-    testing.eq(fs.exists(path), false)
-    testing.eq(vcs.delete_branch(root, vcs.GIT, "card"), true)
-    testing.eq(vcs.delete_branch(root, vcs.GIT, "card"), false)
+    ok(result.message:find("Moved " .. path .. " to " .. trash, 1, true), result.message)
+    eq(fs.exists(path), false)
+    eq(vcs.delete_branch(root, vcs.GIT, "card"), true)
+    eq(vcs.delete_branch(root, vcs.GIT, "card"), false)
 
     -- Clean up a fresh worktree of the same card in one step
     assert(fs.remove(base .. "/.trash", { recursive = true }))
     support.git(root, "worktree", "add", "-q", "-b", "card", path)
     local lines = cmd_board.clean_up(path, "card")
-    testing.ok(lines:find("Moved " .. path, 1, true), lines)
-    testing.ok(lines:find("Deleted branch card", 1, true), lines)
-    testing.eq(fs.exists(path), false)
+    ok(lines:find("Moved " .. path, 1, true), lines)
+    ok(lines:find("Deleted branch card", 1, true), lines)
+    eq(fs.exists(path), false)
     dev_os.setenv("DEV_WS_ROOT", "")
 end)
 
-testing.test("land cleanup leaves a stray file named like the card in place", function()
+test("land cleanup leaves a stray file named like the card in place", function()
     -- Make a repo with a stray file where the card worktree would sit
     local base = assert(fs.realpath(support.tempdir()))
     local root = assert(fs.realpath(support.tempdir()))
@@ -8028,8 +7729,8 @@ testing.test("land cleanup leaves a stray file named like the card in place", fu
     dev_os.setenv("DEV_WS_ROOT", "")
 
     -- Check the cleanup kept the file and said so
-    testing.ok(lines:find("Kept the workspace.", 1, true), lines)
-    testing.eq(fs.exists(stray), true)
+    ok(lines:find("Kept the workspace.", 1, true), lines)
+    eq(fs.exists(stray), true)
 end)
 
 local function git_dev(project, args, extra)
@@ -8118,32 +7819,29 @@ local function git_remote_master(project)
     return git_rev(project.bare, "refs/heads/master")
 end
 
-testing.test(
-    "land.git.a rerun of land finishes a card whose commit already reached trunk",
-    function()
-        -- Approve a card whose commit already reached trunk
-        local project = git_project()
-        local id = project.id
-        git_approve(project)
-        local landed = git_rev(project.root, "HEAD")
-        support.git(project.root, "push", "-q", "origin", "HEAD:master")
+test("land.git.a rerun of land finishes a card whose commit already reached trunk", function()
+    -- Approve a card whose commit already reached trunk
+    local project = git_project()
+    local id = project.id
+    git_approve(project)
+    local landed = git_rev(project.root, "HEAD")
+    support.git(project.root, "push", "-q", "origin", "HEAD:master")
 
-        -- Land it again
-        local out, code = git_dev(project, { "board", "land", id })
-        testing.eq(code, 0, out)
-        testing.ok(out:find("settled " .. id, 1, true), out)
-        testing.eq(git_remote_master(project), landed)
+    -- Land it again
+    local out, code = git_dev(project, { "board", "land", id })
+    eq(code, 0, out)
+    ok(out:find("settled " .. id, 1, true), out)
+    eq(git_remote_master(project), landed)
 
-        -- Check the card is done with a note naming the commit
-        local list = comments(project.home, id)
-        local note = list[#list]
-        testing.eq(note.kind, board.NoteKind.DONE)
-        testing.ok(note.body:find("Landed commit " .. landed:sub(1, 12), 1, true), note.body)
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
-    end
-)
+    -- Check the card is done with a note naming the commit
+    local list = comments(project.home, id)
+    local note = list[#list]
+    eq(note.kind, board.NoteKind.DONE)
+    ok(note.body:find("Landed commit " .. landed:sub(1, 12), 1, true), note.body)
+    eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+end)
 
-testing.test("land.git.lands rebases a card onto fetched trunk and pushes it", function()
+test("land.git.lands rebases a card onto fetched trunk and pushes it", function()
     -- Approve a card, then move trunk past its base
     local project = git_project()
     local id = project.id
@@ -8153,21 +7851,21 @@ testing.test("land.git.lands rebases a card onto fetched trunk and pushes it", f
 
     -- Land it and check it sits on the new trunk
     local out, code = git_dev(project, { "board", "land", id })
-    testing.eq(code, 0, out)
-    testing.ok(out:find("landed " .. id, 1, true), out)
+    eq(code, 0, out)
+    ok(out:find("landed " .. id, 1, true), out)
     local landed = git_rev(project.root, "HEAD")
-    testing.eq(git_remote_master(project), landed)
-    testing.eq(git_rev(project.root, "HEAD~1"), trunk)
+    eq(git_remote_master(project), landed)
+    eq(git_rev(project.root, "HEAD~1"), trunk)
 
     -- Check the card is done with a note naming the commit
     local list = comments(project.home, id)
     local note = list[#list]
-    testing.eq(note.kind, board.NoteKind.DONE)
-    testing.ok(note.body:find("Landed commit " .. landed:sub(1, 12), 1, true), note.body)
-    testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+    eq(note.kind, board.NoteKind.DONE)
+    ok(note.body:find("Landed commit " .. landed:sub(1, 12), 1, true), note.body)
+    eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
 end)
 
-testing.test("land.git.recheck reruns trunk's rows when the change empties its own", function()
+test("land.git.recheck reruns trunk's rows when the change empties its own", function()
     -- Narrow the change's own config so it empties the recheck rows
     local marker = support.tempdir() .. "/rechecked"
     local project = git_project(table.concat({
@@ -8188,11 +7886,11 @@ testing.test("land.git.recheck reruns trunk's rows when the change empties its o
 
     -- Land and check trunk's row ran
     local out, code = git_dev(project, { "board", "land", id })
-    testing.eq(code, 0, out)
-    testing.ok(fs.is_file(marker), "trunk's recheck row never ran")
+    eq(code, 0, out)
+    ok(fs.is_file(marker), "trunk's recheck row never ran")
 end)
 
-testing.test("land.git.recheck skips the rows when the patch is unchanged", function()
+test("land.git.recheck skips the rows when the patch is unchanged", function()
     -- Approve a card in a project with a recheck row, then move trunk
     local marker = support.tempdir() .. "/rechecked"
     local project = git_project(table.concat({
@@ -8207,12 +7905,12 @@ testing.test("land.git.recheck skips the rows when the patch is unchanged", func
 
     -- Land it and check the row never ran
     local out, code = git_dev(project, { "board", "land", id })
-    testing.eq(code, 0, out)
-    testing.ok(not fs.is_file(marker), "the recheck row ran")
-    testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+    eq(code, 0, out)
+    ok(not fs.is_file(marker), "the recheck row ran")
+    eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
 end)
 
-testing.test("land.git.refused names a failed fetch or rebase and keeps the card", function()
+test("land.git.refused names a failed fetch or rebase and keeps the card", function()
     -- Approve a card, then move trunk to clash with its file
     local project = git_project()
     local id = project.id
@@ -8223,19 +7921,19 @@ testing.test("land.git.refused names a failed fetch or rebase and keeps the card
 
     -- Check a failed rebase refuses and leaves card and trunk alone
     local out, code = git_dev(project, { "board", "land", id })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("The rebase onto trunk failed", 1, true), out)
-    testing.eq(git_rev(project.root, "HEAD"), before)
-    testing.eq(git_remote_master(project), trunk)
-    testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
+    eq(code, 1, out)
+    ok(out:find("The rebase onto trunk failed", 1, true), out)
+    eq(git_rev(project.root, "HEAD"), before)
+    eq(git_remote_master(project), trunk)
+    eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
 
     -- Check a failed fetch refuses and leaves card and trunk alone
     support.git(project.root, "remote", "set-url", "origin", project.bare .. "/missing")
     out, code = git_dev(project, { "board", "land", id })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("The fetch from origin failed", 1, true), out)
-    testing.eq(git_remote_master(project), trunk)
-    testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
+    eq(code, 1, out)
+    ok(out:find("The fetch from origin failed", 1, true), out)
+    eq(git_remote_master(project), trunk)
+    eq(column_of(project.home, id), board.DEFAULT_NAMES.verify)
 end)
 
 local function linked_worktree(prepare)
@@ -8262,7 +7960,7 @@ local function linked_worktree(prepare)
     return project, tree, base, path
 end
 
-testing.test("land.git.worktree lands a linked worktree and removes it", function()
+test("land.git.worktree lands a linked worktree and removes it", function()
     -- Approve a card that lives in a linked worktree
     local project, tree, base, path = linked_worktree()
     local id = project.id
@@ -8270,17 +7968,17 @@ testing.test("land.git.worktree lands a linked worktree and removes it", functio
 
     -- Land it from inside the worktree
     local out, code = git_dev(tree, { "board", "land", id }, { DEV_WS_ROOT = base })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check the worktree and branch are gone and trunk holds the commit
-    testing.ok(out:find("Moved " .. path, 1, true), out)
-    testing.ok(out:find("Deleted branch " .. id, 1, true), out)
-    testing.eq(fs.exists(path), false)
-    testing.eq(git_remote_master(project), landed)
-    testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+    ok(out:find("Moved " .. path, 1, true), out)
+    ok(out:find("Deleted branch " .. id, 1, true), out)
+    eq(fs.exists(path), false)
+    eq(git_remote_master(project), landed)
+    eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
 end)
 
-testing.test("no-change move to Done removes a real git worktree", function()
+test("no-change move to Done removes a real git worktree", function()
     -- Put a card with no change in a linked worktree
     local project = git_project()
     local id = project.id
@@ -8308,12 +8006,12 @@ testing.test("no-change move to Done removes a real git worktree", function()
     )
 
     -- Check the worktree and branch are gone
-    testing.eq(code, 0, out)
-    testing.ok(out:find("Moved " .. path, 1, true), out)
-    testing.eq(fs.exists(path), false)
+    eq(code, 0, out)
+    ok(out:find("Moved " .. path, 1, true), out)
+    eq(fs.exists(path), false)
     local branches = dev_os.capture({ "git", "-C", main, "branch", "--list", id })
-    testing.eq(branches:find(id, 1, true), nil, branches)
-    testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+    eq(branches:find(id, 1, true), nil, branches)
+    eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
 end)
 
 local function land_kept_worktree(prepare)
@@ -8326,31 +8024,31 @@ local function land_kept_worktree(prepare)
     local out, code = git_dev(tree, { "board", "land", id }, { DEV_WS_ROOT = base })
 
     -- Check the card landed and the worktree stayed
-    testing.eq(code, 0, out)
-    testing.eq(fs.exists(path), true)
-    testing.eq(out:find("The workspace is gone", 1, true), nil, out)
-    testing.eq(git_remote_master(project), landed)
-    testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+    eq(code, 0, out)
+    eq(fs.exists(path), true)
+    eq(out:find("The workspace is gone", 1, true), nil, out)
+    eq(git_remote_master(project), landed)
+    eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
     return out, path
 end
 
-testing.test("land.git.worktree.keeps.a.locked worktree and says why", function()
+test("land.git.worktree.keeps.a.locked worktree and says why", function()
     local out, path = land_kept_worktree(function(main, _, tree)
         support.git(main, "worktree", "lock", tree)
     end)
     local reason = path .. " is a locked git worktree. Run git worktree unlock first."
-    testing.ok(out:find("Kept the workspace. " .. reason, 1, true), out)
+    ok(out:find("Kept the workspace. " .. reason, 1, true), out)
 end)
 
-testing.test("land.test.card.lookup.fails.naming.an.id that matches no card", function()
+test("land.test.card.lookup.fails.naming.an.id that matches no card", function()
     local doc = { cards = { { id = "abc123", name = "Card" } } }
-    testing.eq(board_card(doc, "abc").id, "abc123")
-    testing.raises(function()
+    eq(board_card(doc, "abc").id, "abc123")
+    raises(function()
         board_card(doc, "zzz999")
     end, "no card starts with zzz999")
 end)
 
-testing.test("land.git.worktree.keeps.one.beside.a.prunable sibling and says why", function()
+test("land.git.worktree.keeps.one.beside.a.prunable sibling and says why", function()
     -- Land a card beside a sibling worktree whose folder is gone
     local sibling
     local out = land_kept_worktree(function(main, folder)
@@ -8363,10 +8061,10 @@ testing.test("land.git.worktree.keeps.one.beside.a.prunable sibling and says why
     local reason = "Git worktree prune would also drop the record of "
         .. sibling
         .. ", which git marks prunable. Run git worktree prune first."
-    testing.ok(out:find("Kept the workspace. " .. reason, 1, true), out)
+    ok(out:find("Kept the workspace. " .. reason, 1, true), out)
 end)
 
-testing.test("land.template.drift names drift the commit does not touch", function()
+test("land.template.drift names drift the commit does not touch", function()
     -- Report drift in two template files and one the commit touches
     local output = table.concat({
         "lint failed",
@@ -8380,27 +8078,27 @@ testing.test("land.template.drift names drift the commit does not touch", functi
     local advice = land.template_drift(output, { "mine.lua" })
 
     -- Check the advice names the two untouched files and the sync command
-    testing.ok(advice:find(".dev/lint.lua, .dev/lintset.lua", 1, true), advice)
-    testing.ok(advice:find("run `dev sync`", 1, true), advice)
-    testing.eq(advice:find("mine.lua", 1, true), nil, advice)
+    ok(advice:find(".dev/lint.lua, .dev/lintset.lua", 1, true), advice)
+    ok(advice:find("run `dev sync`", 1, true), advice)
+    eq(advice:find("mine.lua", 1, true), nil, advice)
 end)
 
-testing.test("land.template.drift says nothing when the commit caused the drift", function()
-    testing.eq(land.template_drift("differs: a.lua\n", { "a.lua" }), nil)
-    testing.eq(land.template_drift("push rejected\n", {}), nil)
+test("land.template.drift says nothing when the commit caused the drift", function()
+    eq(land.template_drift("differs: a.lua\n", { "a.lua" }), nil)
+    eq(land.template_drift("push rejected\n", {}), nil)
 end)
 
-testing.test("land.template.drift matches the path before a sync line's suffix", function()
+test("land.template.drift matches the path before a sync line's suffix", function()
     -- Check a touched path with a suffix raises no advice
     local readme = 'differs: .dev/README.md above "marker"\n'
-    testing.eq(land.template_drift(readme, { ".dev/README.md" }), nil)
+    eq(land.template_drift(readme, { ".dev/README.md" }), nil)
 
     -- Add a second drifting line the commit does not touch
     local advice = land.template_drift(readme .. "differs: [workspace.lints] block in x\n", {})
 
     -- Check the advice names both paths without the suffix
-    testing.ok(advice:find(".dev/README.md, [workspace.lints]", 1, true), advice)
-    testing.eq(advice:find("above", 1, true), nil, advice)
+    ok(advice:find(".dev/README.md, [workspace.lints]", 1, true), advice)
+    eq(advice:find("above", 1, true), nil, advice)
 end)
 
 local function as_jj_records(project)
@@ -8413,46 +8111,40 @@ local function as_jj_records(project)
     assert(fs.write(support.board_file(project.home, "mine"), json.encode(doc)), "write failed")
 end
 
-testing.test(
-    "land.git.lands a card whose records name a jj change at an identical patch",
-    function()
-        -- Approve a card, rewrite its records as a jj workspace wrote them and move trunk
-        local project = git_project()
-        local id = project.id
-        git_approve(project)
-        as_jj_records(project)
-        git_trunk_moves(project, "other.txt", "other\n")
+test("land.git.lands a card whose records name a jj change at an identical patch", function()
+    -- Approve a card, rewrite its records as a jj workspace wrote them and move trunk
+    local project = git_project()
+    local id = project.id
+    git_approve(project)
+    as_jj_records(project)
+    git_trunk_moves(project, "other.txt", "other\n")
 
-        -- Land it and see it done
-        local out, code = git_dev(project, { "board", "land", id })
-        testing.eq(code, 0, out)
-        testing.eq(git_remote_master(project), git_rev(project.root, "HEAD"))
-        testing.eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
-    end
-)
+    -- Land it and see it done
+    local out, code = git_dev(project, { "board", "land", id })
+    eq(code, 0, out)
+    eq(git_remote_master(project), git_rev(project.root, "HEAD"))
+    eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+end)
 
-testing.test(
-    "land.git.refuses jj records of a commit whose patch differs, naming the commit",
-    function()
-        -- Approve a card, rewrite its records as a jj workspace wrote them and change the patch
-        local project = git_project()
-        local id = project.id
-        git_approve(project)
-        as_jj_records(project)
-        assert(fs.write(project.root .. "/work.txt", "two\n"), "write failed")
-        support.git(project.root, "commit", "-q", "-a", "--amend", "--no-edit")
+test("land.git.refuses jj records of a commit whose patch differs, naming the commit", function()
+    -- Approve a card, rewrite its records as a jj workspace wrote them and change the patch
+    local project = git_project()
+    local id = project.id
+    git_approve(project)
+    as_jj_records(project)
+    assert(fs.write(project.root .. "/work.txt", "two\n"), "write failed")
+    support.git(project.root, "commit", "-q", "-a", "--amend", "--no-edit")
 
-        -- Land it and see the refusal name the commit
-        local out, code = git_dev(project, { "board", "land", id })
-        testing.eq(code, 1, out)
-        local commit = git_rev(project.root, "HEAD"):sub(1, 12)
-        testing.ok(out:find("No code review of commit " .. commit, 1, true), out)
-        testing.eq(out:find("change -", 1, true), nil, out)
-        testing.ok(column_of(project.home, id) ~= board.DEFAULT_NAMES.done)
-    end
-)
+    -- Land it and see the refusal name the commit
+    local out, code = git_dev(project, { "board", "land", id })
+    eq(code, 1, out)
+    local commit = git_rev(project.root, "HEAD"):sub(1, 12)
+    ok(out:find("No code review of commit " .. commit, 1, true), out)
+    eq(out:find("change -", 1, true), nil, out)
+    ok(column_of(project.home, id) ~= board.DEFAULT_NAMES.done)
+end)
 
-testing.test("carry_proof.git carries jj records into a rebased commit", function()
+test("carry_proof.git carries jj records into a rebased commit", function()
     -- Approve a card in a project with a carry command, rewrite its records and rebase it
     local project = git_project()
     local id = project.id
@@ -8468,7 +8160,7 @@ testing.test("carry_proof.git carries jj records into a rebased commit", functio
 
     -- Carry the records and see them written at the new commit
     local out = git_dev(project, { "carry", id })
-    testing.ok(out:find("carry: true", 1, true), out)
+    ok(out:find("carry: true", 1, true), out)
     local records = 0
     for index = before + 1, #comments(project.home, id) do
         local body = comments(project.home, id)[index].body
@@ -8479,5 +8171,5 @@ testing.test("carry_proof.git carries jj records into a rebased commit", functio
             records = records + 1
         end
     end
-    testing.eq(records, 3)
+    eq(records, 3)
 end)

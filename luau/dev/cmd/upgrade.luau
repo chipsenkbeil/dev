@@ -1,8 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
-local dev_text = require("@dev/text")
+local command = require("@dev/command")
+local os = require("@dev/os")
+local text = require("@dev/text")
 local fs = require("@dev/fs")
 local http = require("@dev/http")
 local json = require("@dev/json")
@@ -57,16 +57,16 @@ local function latest()
     local url = releasefile.api_url()
     local reply = http.request({ method = "GET", url = url, timeout = LATEST_SECONDS })
     if reply == nil or reply.status < 200 or reply.status >= 300 then
-        dev_command.die(`Could not read the latest release from {url}.`)
+        command.die(`Could not read the latest release from {url}.`)
     end
     local doc = json.decode(reply.body)
     local tag = type(doc) == "table" and doc.tag_name
     if type(tag) ~= "string" then
-        dev_command.die(`The reply from {url} names no release tag.`)
+        command.die(`The reply from {url} names no release tag.`)
     end
     local bare = tag:gsub("^v", "")
     if not version.compare(bare, bare) then
-        dev_command.die(`The latest release tag {tag} is not a MAJOR.MINOR.PATCH version.`)
+        command.die(`The latest release tag {tag} is not a MAJOR.MINOR.PATCH version.`)
     end
     return tag, bare
 end
@@ -87,25 +87,25 @@ function M.swap(
     fs.remove(old)
     local moved, why = move(binary, staged)
     if not moved then
-        return dev_text.sentence(`Could not place the new binary beside {exe}: {why}`)
+        return text.sentence(`Could not place the new binary beside {exe}: {why}`)
     end
     releasefile.make_runnable(staged)
 
     local aside, aside_why = move(exe, old)
     if not aside then
         fs.remove(staged)
-        return dev_text.sentence(`Could not move {exe} aside: {aside_why}`)
+        return text.sentence(`Could not move {exe} aside: {aside_why}`)
     end
     local placed, placed_why = move(staged, exe)
     if not placed then
         local restored, restored_why = move(old, exe)
         fs.remove(staged)
         if not restored then
-            return dev_text.sentence(
+            return text.sentence(
                 `Could not replace {exe}: {placed_why}. Moving the old binary back failed too: {restored_why}. Restore it by hand from {old}`
             )
         end
-        return dev_text.sentence(`Could not replace {exe}. The old binary stays: {placed_why}`)
+        return text.sentence(`Could not replace {exe}. The old binary stays: {placed_why}`)
     end
     fs.remove(old)
     return nil
@@ -117,45 +117,45 @@ function M.run()
     -- Refuse to replace a binary that is not an installed release
     local exe = runtime.exe
     if exe == "" then
-        dev_command.die("dev cannot tell where it is installed, so it will not replace itself.")
+        command.die("dev cannot tell where it is installed, so it will not replace itself.")
     end
     if M.cargo_build(exe) then
-        dev_command.die(`{exe} is a cargo build, not an installed release binary.`)
+        command.die(`{exe} is a cargo build, not an installed release binary.`)
     end
 
     -- Stop when the installed release is already the latest
     local tag, bare = latest()
-    local printed = dev_os.capture({ exe, "--version" }, { stderr = "null" }):gsub("%s+$", "")
+    local printed = os.capture({ exe, "--version" }, { stderr = "null" }):gsub("%s+$", "")
     local current, reason = M.is_current(printed, bare)
     if current == nil then
-        dev_command.die(reason)
+        command.die(reason)
     end
     if current then
-        dev_command.say(`{printed} is current, the latest release is {tag}.`)
+        command.say(`{printed} is current, the latest release is {tag}.`)
         return 0
     end
 
     -- Fetch the release into a directory removed on exit
     local dir = assert(fs.mktemp({ prefix = "upgrade", dir = true }))
-    dev_os.on_exit(function()
+    os.on_exit(function()
         fs.remove(dir, { recursive = true })
     end)
     local binary, got, name = releasefile.download(tag, dir)
-    dev_command.say(`checksum {got}  {name}`)
+    command.say(`checksum {got}  {name}`)
 
     -- Check the download is the release it claims before it replaces anything
     releasefile.make_runnable(binary)
     local new = releasefile.run_binary(binary, { "--version" }, "--version", dir)
     if new ~= "dev " .. tag then
-        dev_command.die(`The binary prints {new} from --version, not dev {tag}.`)
+        command.die(`The binary prints {new} from --version, not dev {tag}.`)
     end
 
     -- Swap the new binary in only after it has run
     local problem = M.swap(binary, exe)
     if problem then
-        dev_command.die(problem)
+        command.die(problem)
     end
-    dev_command.say(`{printed} upgraded to {new} at {exe}.`)
+    command.say(`{printed} upgraded to {new} at {exe}.`)
     return 0
 end
 

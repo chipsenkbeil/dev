@@ -1,8 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local init = require("@dev/board/init")
 local pomb = require("@dev/board/pomb")
@@ -356,13 +357,13 @@ local function color(layout, value)
     end
 end
 
-testing.test("a fresh board has one landing turn card after init", function()
+test("a fresh board has one landing turn card after init", function()
     -- Run init on a missing board and check the report names the turn card
     local layout = fake_layout({ exists = false })
     local _, message, lines = run(layout)
-    testing.eq(message, nil)
+    eq(message, nil)
     local said = 'created the "' .. board.TURN_NAME .. '" card'
-    testing.ok(table.concat(lines, "\n"):find(said, 1, true))
+    ok(table.concat(lines, "\n"):find(said, 1, true))
 
     -- Count the turn cards in the layout and check where the first one sits
     local function count()
@@ -372,61 +373,61 @@ testing.test("a fresh board has one landing turn card after init", function()
         end
         return found
     end
-    testing.eq(count(), 1)
-    testing.eq(layout.state.cards[1].column, support.COLUMN_NAME.ICEBOX)
+    eq(count(), 1)
+    eq(layout.state.cards[1].column, support.COLUMN_NAME.ICEBOX)
 
     -- Run init again and expect still one turn card
     run(layout)
-    testing.eq(count(), 1)
+    eq(count(), 1)
 end)
 
-testing.test("a missing board ends in the standard state", function()
+test("a missing board ends in the standard state", function()
     -- Run init on a board that does not exist yet
     local layout = fake_layout({ exists = false })
     local changes, message, lines = run(layout)
-    testing.eq(message, nil)
+    eq(message, nil)
 
     -- Check the board ends with the standard columns
-    testing.eq(names(layout.state.columns), STANDARD)
-    testing.eq(layout.state.columns[9].is_done, true)
+    eq(names(layout.state.columns), STANDARD)
+    eq(layout.state.columns[9].is_done, true)
 
     -- Check each colour carries its size label and white is the default
-    testing.eq(color(layout, "yellow").label, "1 Pomodoro")
-    testing.eq(color(layout, "green").label, "2 Pomodori")
-    testing.eq(color(layout, "blue").label, "3 Pomodori")
-    testing.eq(color(layout, "red").label, ">3 Pomodori")
-    testing.eq(color(layout, "white").label, "Unsized")
-    testing.eq(color(layout, "white").is_default, true)
-    testing.eq(color(layout, "yellow").is_default, false)
+    eq(color(layout, "yellow").label, "1 Pomodoro")
+    eq(color(layout, "green").label, "2 Pomodori")
+    eq(color(layout, "blue").label, "3 Pomodori")
+    eq(color(layout, "red").label, ">3 Pomodori")
+    eq(color(layout, "white").label, "Unsized")
+    eq(color(layout, "white").is_default, true)
+    eq(color(layout, "yellow").is_default, false)
 
     -- Check the report opens with the creation and counts every line
-    testing.eq(lines[1], "created board demo from the agent project template")
-    testing.eq(changes, #lines)
+    eq(lines[1], "created board demo from the agent project template")
+    eq(changes, #lines)
 end)
 
-testing.test("a board without the checks field gains it once and keeps it", function()
+test("a board without the checks field gains it once and keeps it", function()
     -- Run init on a board that lacks the checks field
     local layout = fake_layout({ has_checks = false, columns = template_columns() })
     local changes, message, lines
     support.with_user_config("", function()
         changes, message, lines = run(layout)
     end)
-    testing.eq(message, nil)
-    testing.ok(changes >= 1)
+    eq(message, nil)
+    ok(changes >= 1)
 
     -- Check the report names the field once
     local said = 0
     for _, line in ipairs(lines) do
         said = said + (line == "added the checks field dev.checks" and 1 or 0)
     end
-    testing.eq(said, 1)
+    eq(said, 1)
 
     -- Check the field was written once
     local added = 0
     for _, write in ipairs(layout.state.writes) do
         added = added + (write[1] == "add_checks_field" and 1 or 0)
     end
-    testing.eq(added, 1)
+    eq(added, 1)
 
     -- Run again and check no second write follows
     run(layout)
@@ -434,10 +435,10 @@ testing.test("a board without the checks field gains it once and keeps it", func
     for _, write in ipairs(layout.state.writes) do
         added = added + (write[1] == "add_checks_field" and 1 or 0)
     end
-    testing.eq(added, 1)
+    eq(added, 1)
 end)
 
-testing.test("init defines the missing card fields, one change each", function()
+test("init defines the missing card fields, one change each", function()
     local cases = {
         { held = {}, want = { board.ALLOW_FIELD, board.TESTS_FIELD, board.FILES_FIELD } },
         {
@@ -453,7 +454,7 @@ testing.test("init defines the missing card fields, one change each", function()
         support.with_user_config("", function()
             before, message, lines = run(layout)
         end)
-        testing.eq(message, nil)
+        eq(message, nil)
 
         -- Check only the missing fields were written
         local added = {}
@@ -462,7 +463,7 @@ testing.test("init defines the missing card fields, one change each", function()
                 added[#added + 1] = write[2]
             end
         end
-        testing.eq(added, want)
+        eq(added, want)
 
         -- Check the report names only the missing fields
         local said = {}
@@ -471,12 +472,12 @@ testing.test("init defines the missing card fields, one change each", function()
                 said[#said + 1] = line:match("added the field dev%.(%S+)")
             end
         end
-        testing.eq(said, want)
-        testing.ok(before >= #want)
+        eq(said, want)
+        ok(before >= #want)
     end
 end)
 
-testing.test("init leaves a board with every card field alone", function()
+test("init leaves a board with every card field alone", function()
     -- Bring a board up to standard and note how many writes that took
     local layout = fake_layout({ columns = template_columns() })
     support.with_user_config("", function()
@@ -489,17 +490,17 @@ testing.test("init leaves a board with every card field alone", function()
     support.with_user_config("", function()
         changes, message, lines = run(layout)
     end)
-    testing.eq(message, nil)
+    eq(message, nil)
 
     -- Check the second run wrote and said nothing
-    testing.eq(#layout.state.writes, writes)
+    eq(#layout.state.writes, writes)
     for _, line in ipairs(lines) do
-        testing.eq(line:find("added the field", 1, true), nil)
+        eq(line:find("added the field", 1, true), nil)
     end
-    testing.eq(changes, 0)
+    eq(changes, 0)
 end)
 
-testing.test("a second run changes nothing and says nothing", function()
+test("a second run changes nothing and says nothing", function()
     -- Create a board and note how many writes that took
     local layout = fake_layout({ exists = false })
     run(layout)
@@ -507,25 +508,25 @@ testing.test("a second run changes nothing and says nothing", function()
 
     -- Run init again on the finished board
     local changes, message, lines = run(layout)
-    testing.eq(message, nil)
+    eq(message, nil)
 
     -- Check the second run changed, said and wrote nothing
-    testing.eq(changes, 0)
-    testing.eq(lines, {})
-    testing.eq(#layout.state.writes, writes)
+    eq(changes, 0)
+    eq(lines, {})
+    eq(#layout.state.writes, writes)
 end)
 
-testing.test("a new board leaves the three standard labels highlighted in their colours", function()
+test("a new board leaves the three standard labels highlighted in their colours", function()
     local layout = fake_layout({ exists = false, highlights = {} })
     local _, message, lines = run(layout)
-    testing.eq(message, nil)
-    testing.eq(lines[#lines - 2], "highlighted needs:human")
-    testing.eq(lines[#lines - 1], "highlighted needs:lead")
-    testing.eq(lines[#lines], "highlighted needs:planner")
-    testing.eq(layout.state.highlights, init.HIGHLIGHTS)
+    eq(message, nil)
+    eq(lines[#lines - 2], "highlighted needs:human")
+    eq(lines[#lines - 1], "highlighted needs:lead")
+    eq(lines[#lines], "highlighted needs:planner")
+    eq(layout.state.highlights, init.HIGHLIGHTS)
 end)
 
-testing.test("a board with no highlights gains the three standard ones", function()
+test("a board with no highlights gains the three standard ones", function()
     -- Strip every highlight from a finished board
     local layout = fake_layout()
     run(layout)
@@ -533,17 +534,17 @@ testing.test("a board with no highlights gains the three standard ones", functio
 
     -- Run init and check it reports the three standard ones
     local changes, message, lines = run(layout)
-    testing.eq(message, nil)
-    testing.eq(changes, 3)
-    testing.eq(lines, {
+    eq(message, nil)
+    eq(changes, 3)
+    eq(lines, {
         "highlighted needs:human",
         "highlighted needs:lead",
         "highlighted needs:planner",
     })
-    testing.eq(layout.state.highlights, init.HIGHLIGHTS)
+    eq(layout.state.highlights, init.HIGHLIGHTS)
 end)
 
-testing.test("a board with custom highlights keeps them and gains only the missing ones", function()
+test("a board with custom highlights keeps them and gains only the missing ones", function()
     -- Give a finished board its own highlights
     local custom = {
         { label = "idea", color = "#112233" },
@@ -555,12 +556,12 @@ testing.test("a board with custom highlights keeps them and gains only the missi
 
     -- Run init and check it reports only the missing ones
     local changes, message, lines = run(layout)
-    testing.eq(message, nil)
-    testing.eq(changes, 2)
-    testing.eq(lines, { "highlighted needs:human", "highlighted needs:planner" })
+    eq(message, nil)
+    eq(changes, 2)
+    eq(lines, { "highlighted needs:human", "highlighted needs:planner" })
 
     -- Check the custom highlights stay and the missing ones follow
-    testing.eq(layout.state.highlights, {
+    eq(layout.state.highlights, {
         { label = "idea", color = "#112233" },
         { label = board.NEEDS_LEAD, color = "#abcdef" },
         init.HIGHLIGHTS[1],
@@ -568,7 +569,7 @@ testing.test("a board with custom highlights keeps them and gains only the missi
     })
 end)
 
-testing.test("a second run highlights nothing and writes nothing", function()
+test("a second run highlights nothing and writes nothing", function()
     -- Bring a board without highlights up to standard
     local layout = fake_layout({ highlights = {} })
     run(layout)
@@ -576,15 +577,15 @@ testing.test("a second run highlights nothing and writes nothing", function()
 
     -- Run init again on the finished board
     local changes, message, lines = run(layout)
-    testing.eq(message, nil)
+    eq(message, nil)
 
     -- Check the second run changed, said and wrote nothing
-    testing.eq(changes, 0)
-    testing.eq(lines, {})
-    testing.eq(#layout.state.writes, writes)
+    eq(changes, 0)
+    eq(lines, {})
+    eq(#layout.state.writes, writes)
 end)
 
-testing.test("a token that may not change the highlights leaves them and carries on", function()
+test("a token that may not change the highlights leaves them and carries on", function()
     -- Make the highlight write answer with a refusal
     local layout = fake_layout()
     run(layout)
@@ -594,28 +595,28 @@ testing.test("a token that may not change the highlights leaves them and carries
 
     -- Run init and check it carries on without a change
     local changes, message, lines, warnings, _, warned = run(layout)
-    testing.eq(message, nil)
-    testing.eq(changes, 0)
-    testing.eq(lines, {})
+    eq(message, nil)
+    eq(changes, 0)
+    eq(lines, {})
 
     -- Check the warning says the token may not change them
-    testing.eq(warnings, {
+    eq(warnings, {
         "Left the highlighted labels as they are, since this token may not change them.",
     })
-    testing.eq(warned, { init.Reason.NEEDS_ADMIN })
+    eq(warned, { init.Reason.NEEDS_ADMIN })
 end)
 
-testing.test("a failed highlight write that is not a refusal ends the run", function()
+test("a failed highlight write that is not a refusal ends the run", function()
     local layout = fake_layout({ highlights = {} })
     function layout:add_highlights()
         return nil, "pomb answered 500"
     end
     local changes, message = run(layout)
-    testing.eq(changes, nil)
-    testing.eq(message, "pomb answered 500")
+    eq(changes, nil)
+    eq(message, "pomb answered 500")
 end)
 
-testing.test("an old board keeps its cards and gains what is missing", function()
+test("an old board keeps its cards and gains what is missing", function()
     -- Run init on a board with three columns out of order
     local layout = fake_layout({
         columns = {
@@ -625,10 +626,10 @@ testing.test("an old board keeps its cards and gains what is missing", function(
         },
     })
     local changes, message = run(layout)
-    testing.eq(message, nil)
+    eq(message, nil)
 
     -- Check the missing columns join in the standard order
-    testing.eq(names(layout.state.columns), {
+    eq(names(layout.state.columns), {
         support.COLUMN_NAME.ICEBOX,
         support.COLUMN_NAME.BACKLOG,
         support.Column.READY,
@@ -639,149 +640,143 @@ testing.test("an old board keeps its cards and gains what is missing", function(
         support.COLUMN_NAME.BLOCKED,
         support.COLUMN_NAME.DONE,
     })
-    testing.ok(changes > 0)
+    ok(changes > 0)
 
     -- Run init again and check it changes nothing
     local again = run(layout)
-    testing.eq(again, 0)
+    eq(again, 0)
 end)
 
-testing.test("a legacy review column is renamed to Review with its id and cards kept", function()
+test("a legacy review column is renamed to Review with its id and cards kept", function()
     -- Run init on a board that still has the legacy review column
     local layout = fake_layout({ columns = template_columns() })
     local _, message, lines = run(layout)
-    testing.eq(message, nil)
+    eq(message, nil)
 
     -- Check the column keeps its id and takes the new name
-    testing.eq(names(layout.state.columns), STANDARD)
+    eq(names(layout.state.columns), STANDARD)
     local review = layout.state.columns[5]
-    testing.eq(review.id, "col-" .. support.COLUMN_NAME.IN_REVIEW)
-    testing.eq(lines[1], "renamed column " .. support.COLUMN_NAME.IN_REVIEW .. " to Review")
+    eq(review.id, "col-" .. support.COLUMN_NAME.IN_REVIEW)
+    eq(lines[1], "renamed column " .. support.COLUMN_NAME.IN_REVIEW .. " to Review")
 
     -- Check the rename was written once
     local renames = 0
     for _, write in ipairs(layout.state.writes) do
         renames = renames + (write[1] == "rename_column" and 1 or 0)
     end
-    testing.eq(renames, 1)
+    eq(renames, 1)
 
     -- Run again and check nothing more happens
     local again, _, said = run(layout)
-    testing.eq(again, 0)
-    testing.eq(said, {})
+    eq(again, 0)
+    eq(said, {})
 end)
 
-testing.test("a board with both a legacy review column and Review renames nothing", function()
+test("a board with both a legacy review column and Review renames nothing", function()
     local columns = template_columns()
     columns[#columns + 1] =
         { id = "col-Review", name = support.COLUMN_NAME.REVIEW, is_done = false }
     local layout = fake_layout({ columns = columns })
     run(layout)
     for _, write in ipairs(layout.state.writes) do
-        testing.ok(write[1] ~= "rename_column")
+        ok(write[1] ~= "rename_column")
     end
 end)
 
-testing.test("a column init does not recognise is reported and kept where it was named", function()
+test("a column init does not recognise is reported and kept where it was named", function()
     -- Run init on a board with a column outside the standard
     local columns = template_columns()
     table.insert(columns, 3, { id = "col-odd", name = "Someday", is_done = false })
     local layout = fake_layout({ columns = columns })
     local _, message, lines, warnings = run(layout)
-    testing.eq(message, nil)
+    eq(message, nil)
 
     -- Check the column is warned about, kept and left unrenamed
-    testing.eq(warnings, { 'Kept column "Someday", which is not part of the standard board.' })
+    eq(warnings, { 'Kept column "Someday", which is not part of the standard board.' })
     for _, line in ipairs(lines) do
-        testing.eq(line:find("Kept column", 1, true), nil, line)
+        eq(line:find("Kept column", 1, true), nil, line)
     end
-    testing.eq(layout.state.columns[#layout.state.columns].name, "Someday")
-    testing.eq(layout.state.columns[#layout.state.columns].id, "col-odd")
+    eq(layout.state.columns[#layout.state.columns].name, "Someday")
+    eq(layout.state.columns[#layout.state.columns].id, "col-odd")
     for _, write in ipairs(layout.state.writes) do
-        testing.ok(write[1] ~= "rename")
+        ok(write[1] ~= "rename")
     end
 
     -- Run again and check the warning repeats with no report lines
     local _, _, second, second_warnings = run(layout)
-    testing.eq(second, {})
-    testing.eq(#second_warnings, 1)
-    testing.ok(second_warnings[1]:find("Kept column", 1, true))
-    testing.eq(#layout.state.writes > 0, true)
+    eq(second, {})
+    eq(#second_warnings, 1)
+    ok(second_warnings[1]:find("Kept column", 1, true))
+    eq(#layout.state.writes > 0, true)
 end)
 
-testing.test("a Done column that does not count as done is marked", function()
+test("a Done column that does not count as done is marked", function()
     local columns = template_columns()
     columns[6].is_done = false
     local layout = fake_layout({ columns = columns })
     local _, _, lines = run(layout)
-    testing.eq(layout.state.columns[9].is_done, true)
-    testing.ok(table.concat(lines, "\n"):find("marked Done", 1, true), lines[1])
+    eq(layout.state.columns[9].is_done, true)
+    ok(table.concat(lines, "\n"):find("marked Done", 1, true), lines[1])
 end)
 
-testing.test(
-    "size words come off names and set the colour of a card still at the default",
-    function()
-        -- Run init on cards that carry size words in their names
-        local layout = fake_layout({
-            columns = template_columns(),
-            cards = {
-                { id = "aaaaaaaa-1", name = "Plain card", color_id = "yellow-id" },
-                { id = "bbbbbbbb-1", name = "Make it (blue)", color_id = "yellow-id" },
-                { id = "cccccccc-1", name = "Big thing (red, split)", color_id = nil },
-                { id = "dddddddd-1", name = "Chosen (yellow)", color_id = "green-id" },
-                { id = "eeeeeeee-1", name = "Small (green)", color_id = "white-id" },
-                { id = "ffffffff-1", name = "(blue)", color_id = nil },
-            },
-        })
-        local _, message, lines, warnings = run(layout)
-        testing.eq(message, nil)
+test("size words come off names and set the colour of a card still at the default", function()
+    -- Run init on cards that carry size words in their names
+    local layout = fake_layout({
+        columns = template_columns(),
+        cards = {
+            { id = "aaaaaaaa-1", name = "Plain card", color_id = "yellow-id" },
+            { id = "bbbbbbbb-1", name = "Make it (blue)", color_id = "yellow-id" },
+            { id = "cccccccc-1", name = "Big thing (red, split)", color_id = nil },
+            { id = "dddddddd-1", name = "Chosen (yellow)", color_id = "green-id" },
+            { id = "eeeeeeee-1", name = "Small (green)", color_id = "white-id" },
+            { id = "ffffffff-1", name = "(blue)", color_id = nil },
+        },
+    })
+    local _, message, lines, warnings = run(layout)
+    eq(message, nil)
 
-        -- Check each card lost its size word and took the colour only at the default
-        local cards = layout.state.cards
-        testing.eq(cards[1].name, "Plain card")
-        testing.eq(cards[2].name, "Make it")
-        testing.eq(cards[2].color_id, "blue-id")
-        testing.eq(cards[3].name, "Big thing")
-        testing.eq(cards[3].color_id, "red-id")
-        testing.eq(cards[4].name, "Chosen")
-        testing.eq(cards[4].color_id, "green-id")
-        testing.eq(cards[5].name, "Small")
-        testing.eq(cards[5].color_id, "green-id")
-        testing.eq(cards[6].name, "(blue)")
+    -- Check each card lost its size word and took the colour only at the default
+    local cards = layout.state.cards
+    eq(cards[1].name, "Plain card")
+    eq(cards[2].name, "Make it")
+    eq(cards[2].color_id, "blue-id")
+    eq(cards[3].name, "Big thing")
+    eq(cards[3].color_id, "red-id")
+    eq(cards[4].name, "Chosen")
+    eq(cards[4].color_id, "green-id")
+    eq(cards[5].name, "Small")
+    eq(cards[5].color_id, "green-id")
+    eq(cards[6].name, "(blue)")
 
-        -- Check the report names each rename and warns about the card it kept
-        local joined = table.concat(lines, "\n")
-        testing.ok(
-            joined:find('renamed card bbbbbbbb to "Make it" and coloured it blue', 1, true),
-            joined
-        )
-        testing.ok(
-            joined:find('renamed card dddddddd to "Chosen"\n', 1, true)
-                or joined:find('renamed card dddddddd to "Chosen"$'),
-            joined
-        )
-        testing.eq(joined:find("Kept card", 1, true), nil, joined)
-        testing.ok(table.concat(warnings, "\n"):find("Kept card ffffffff", 1, true), warnings[1])
+    -- Check the report names each rename and warns about the card it kept
+    local joined = table.concat(lines, "\n")
+    ok(joined:find('renamed card bbbbbbbb to "Make it" and coloured it blue', 1, true), joined)
+    ok(
+        joined:find('renamed card dddddddd to "Chosen"\n', 1, true)
+            or joined:find('renamed card dddddddd to "Chosen"$'),
+        joined
+    )
+    eq(joined:find("Kept card", 1, true), nil, joined)
+    ok(table.concat(warnings, "\n"):find("Kept card ffffffff", 1, true), warnings[1])
 
-        -- Run again and check nothing more changes
-        local again = run(layout)
-        testing.eq(again, 0)
-    end
-)
-
-testing.test("split_size takes the five trailing size words and nothing else", function()
-    testing.eq({ init.split_size("A (yellow)") }, { "A", "yellow" })
-    testing.eq({ init.split_size("A (green)") }, { "A", "green" })
-    testing.eq({ init.split_size("A b (blue)") }, { "A b", "blue" })
-    testing.eq({ init.split_size("A (red)") }, { "A", "red" })
-    testing.eq({ init.split_size("A (red, split)") }, { "A", "red" })
-    testing.eq({ init.split_size("A (red) (blue)") }, { "A", "blue" })
-    testing.eq(init.split_size("A (blue) later"), nil)
-    testing.eq(init.split_size("A (purple)"), nil)
-    testing.eq(init.split_size("A blue"), nil)
+    -- Run again and check nothing more changes
+    local again = run(layout)
+    eq(again, 0)
 end)
 
-testing.test("run returns the needs-admin reason on a 403", function()
+test("split_size takes the five trailing size words and nothing else", function()
+    eq({ init.split_size("A (yellow)") }, { "A", "yellow" })
+    eq({ init.split_size("A (green)") }, { "A", "green" })
+    eq({ init.split_size("A b (blue)") }, { "A b", "blue" })
+    eq({ init.split_size("A (red)") }, { "A", "red" })
+    eq({ init.split_size("A (red, split)") }, { "A", "red" })
+    eq({ init.split_size("A (red) (blue)") }, { "A", "blue" })
+    eq(init.split_size("A (blue) later"), nil)
+    eq(init.split_size("A (purple)"), nil)
+    eq(init.split_size("A blue"), nil)
+end)
+
+test("run returns the needs-admin reason on a 403", function()
     -- Make the colour write answer with a scope refusal
     local layout = fake_layout({ columns = template_columns() })
     function layout:set_color()
@@ -797,13 +792,13 @@ testing.test("run returns the needs-admin reason on a 403", function()
     end, { warn = function() end })
 
     -- Check the run finishes with the needs-admin reason and the changes that ran
-    testing.eq(message, nil)
-    testing.ok(changes > 0)
-    testing.eq(reason, init.Reason.NEEDS_ADMIN)
-    testing.eq(lines[2], "added column Icebox")
+    eq(message, nil)
+    ok(changes > 0)
+    eq(reason, init.Reason.NEEDS_ADMIN)
+    eq(lines[2], "added column Icebox")
 end)
 
-testing.test("run names no reason for a failure that is not a refusal", function()
+test("run names no reason for a failure that is not a refusal", function()
     -- Make the colour write answer with a server error
     local layout = fake_layout({ columns = template_columns() })
     function layout:set_color()
@@ -816,9 +811,9 @@ testing.test("run names no reason for a failure that is not a refusal", function
     })
 
     -- Check the run ends with the error and names no reason
-    testing.eq(changes, nil)
-    testing.eq(message, "Pomb answered 500.")
-    testing.eq(reason, nil)
+    eq(changes, nil)
+    eq(message, "Pomb answered 500.")
+    eq(reason, nil)
 end)
 
 local PERMISSIONS = '[{"name":"cards.read","presets":["read","work","lead","admin"]},'
@@ -1031,7 +1026,7 @@ local function sync(root)
 end
 local function executable(path, body)
     assert(fs.write(path, body))
-    assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+    assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
 end
 
 local function sandbox(opts)
@@ -1091,7 +1086,7 @@ local function sandbox(opts)
         root .. "/bin/sleep",
         table.concat({
             "#!/bin/sh",
-            "exec " .. dev_os.which("sleep") .. " 0.1",
+            "exec " .. os.which("sleep") .. " 0.1",
             "",
         }, "\n")
     )
@@ -1189,45 +1184,45 @@ local function writes(root)
     return count
 end
 
-testing.test("init on a board already at the standard says so and writes nothing", function()
+test("init on a board already at the standard says so and writes nothing", function()
     -- Run init on a board already at the standard
     local root, home, tmp = sandbox()
     local out, code = dev(root, home, tmp, { "board", "init" })
 
     -- Check it says so and writes nothing
-    testing.eq(code, 0)
-    testing.eq(out, STANDARD_OUT)
-    testing.eq(writes(root), 0)
+    eq(code, 0)
+    eq(out, STANDARD_OUT)
+    eq(writes(root), 0)
 
     -- Check the lead token came from pass and rode the request
-    testing.ok(read(root, "calls"):find("pass show secrets/lead/token/pomb", 1, true))
-    testing.eq(stdin_of(root), 'header = "Authorization: Bearer ' .. TOKEN .. '"\n')
+    ok(read(root, "calls"):find("pass show secrets/lead/token/pomb", 1, true))
+    eq(stdin_of(root), 'header = "Authorization: Bearer ' .. TOKEN .. '"\n')
 end)
 
-testing.test("init reads a red label holding > back as written and does not rename it", function()
+test("init reads a red label holding > back as written and does not rename it", function()
     -- Run init on a board whose red colour already holds the standard label
     local root, home, tmp = sandbox()
     local out, code = dev(root, home, tmp, { "board", "init" })
 
     -- Check the label held as > is left alone and nothing in the output is escaped
-    testing.eq(code, 0)
-    testing.eq(calls_of(root):find("colors/red-id", 1, true), nil)
-    testing.eq(out:find("named red", 1, true), nil)
-    testing.eq(out:find("&gt;", 1, true), nil)
+    eq(code, 0)
+    eq(calls_of(root):find("colors/red-id", 1, true), nil)
+    eq(out:find("named red", 1, true), nil)
+    eq(out:find("&gt;", 1, true), nil)
 end)
 
-testing.test("init refuses a name that is not a lead", function()
+test("init refuses a name that is not a lead", function()
     -- Run init as an implementer
     local root, home, tmp = sandbox()
     local out, code = dev(root, home, tmp, { "board", "init" }, "dotfiles/implementer/abc12345")
 
     -- Check the run refuses and sends no call
-    testing.eq(code, 1)
-    testing.ok(out:find("Only the lead initializes a board.", 1, true), out)
-    testing.eq(calls_of(root), "")
+    eq(code, 1)
+    ok(out:find("Only the lead initializes a board.", 1, true), out)
+    eq(calls_of(root), "")
 end)
 
-testing.test("init --admin pairs through pending, slow_down and success", function()
+test("init --admin pairs through pending, slow_down and success", function()
     -- Script a sign-in that waits, slows down, waits again and then succeeds
     local root, home, tmp = sandbox({
         script = table.concat({
@@ -1241,8 +1236,8 @@ testing.test("init --admin pairs through pending, slow_down and success", functi
     local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
 
     -- Check the run prints the sign-in prompt and polls four times
-    testing.eq(code, 0)
-    testing.eq(
+    eq(code, 0)
+    eq(
         out,
         table.concat({
             "Open https://pomb.example/device to approve the admin sign-in.",
@@ -1252,39 +1247,36 @@ testing.test("init --admin pairs through pending, slow_down and success", functi
             "",
         }, "\n")
     )
-    testing.eq(polls_of(root), 4)
+    eq(polls_of(root), 4)
 
     -- Check the requests carry the admin sign-in and the admin token
     local calls = calls_of(root)
-    testing.ok(calls:find('"client_name":"dev-board-init@', 1, true), calls)
-    testing.ok(calls:find('"scopes":["admin"]', 1, true), calls)
-    testing.eq(calls:find("pass show", 1, true), nil)
-    testing.eq(stdin_of(root), 'header = "Authorization: Bearer ' .. ADMIN_TOKEN .. '"\n')
+    ok(calls:find('"client_name":"dev-board-init@', 1, true), calls)
+    ok(calls:find('"scopes":["admin"]', 1, true), calls)
+    eq(calls:find("pass show", 1, true), nil)
+    eq(stdin_of(root), 'header = "Authorization: Bearer ' .. ADMIN_TOKEN .. '"\n')
 end)
 
-testing.test(
-    "the device token never reaches argv, the environment, a file or the output",
-    function()
-        -- Run a verbose admin init
-        local root, home, tmp = sandbox()
-        local out = dev(root, home, tmp, { "-vv", "board", "init", "--admin" })
+test("the device token never reaches argv, the environment, a file or the output", function()
+    -- Run a verbose admin init
+    local root, home, tmp = sandbox()
+    local out = dev(root, home, tmp, { "-vv", "board", "init", "--admin" })
 
-        -- Check neither secret shows in the output or the logged calls
-        testing.eq(out:find(ADMIN_TOKEN, 1, true), nil)
-        testing.eq(read(root, "calls"):find(ADMIN_TOKEN, 1, true), nil)
-        testing.eq(read(root, "calls"):find(DEVICE_CODE, 1, true), nil)
-        testing.ok(SERVERS[root]:requests():find(DEVICE_CODE, 1, true))
-        testing.eq(SERVERS[root]:requests():match("body=[^\n]*" .. ADMIN_TOKEN), nil)
+    -- Check neither secret shows in the output or the logged calls
+    eq(out:find(ADMIN_TOKEN, 1, true), nil)
+    eq(read(root, "calls"):find(ADMIN_TOKEN, 1, true), nil)
+    eq(read(root, "calls"):find(DEVICE_CODE, 1, true), nil)
+    ok(SERVERS[root]:requests():find(DEVICE_CODE, 1, true))
+    eq(SERVERS[root]:requests():match("body=[^\n]*" .. ADMIN_TOKEN), nil)
 
-        -- Check no file in the temp or state directories holds the token
-        testing.eq(fs.list(tmp), {})
-        testing.eq(fs.list(home .. "/state") == nil or #fs.list(home .. "/state") == 0, true)
-        local found = dev_os.capture({ "grep", "-rl", ADMIN_TOKEN, home, tmp })
-        testing.eq(found, "")
-    end
-)
+    -- Check no file in the temp or state directories holds the token
+    eq(fs.list(tmp), {})
+    eq(fs.list(home .. "/state") == nil or #fs.list(home .. "/state") == 0, true)
+    local found = os.capture({ "grep", "-rl", ADMIN_TOKEN, home, tmp })
+    eq(found, "")
+end)
 
-testing.test("a denied sign-in ends the run with no board call", function()
+test("a denied sign-in ends the run with no board call", function()
     -- Script a sign-in that the approver denies
     local root, home, tmp = sandbox({
         script = '403|{"code":"access_denied","message":"no"}\n',
@@ -1292,13 +1284,13 @@ testing.test("a denied sign-in ends the run with no board call", function()
     local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
 
     -- Check the run says so and leaves the board alone
-    testing.eq(code, 1)
-    testing.ok(out:find("The sign-in was denied.", 1, true), out)
-    testing.eq(calls_of(root):find("/api/boards", 1, true), nil)
-    testing.eq(fs.list(tmp), {})
+    eq(code, 1)
+    ok(out:find("The sign-in was denied.", 1, true), out)
+    eq(calls_of(root):find("/api/boards", 1, true), nil)
+    eq(fs.list(tmp), {})
 end)
 
-testing.test("an expired or unknown sign-in ends the run", function()
+test("an expired or unknown sign-in ends the run", function()
     for _, case in ipairs({
         {
             '410|{"code":"device_code_expired","message":"x"}\n',
@@ -1313,12 +1305,12 @@ testing.test("an expired or unknown sign-in ends the run", function()
         local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
 
         -- Check the run ends with the reason
-        testing.eq(code, 1)
-        testing.ok(out:find(case[2], 1, true), out)
+        eq(code, 1)
+        ok(out:find(case[2], 1, true), out)
     end
 end)
 
-testing.test("sign-in refusal names each reason", function()
+test("sign-in refusal names each reason", function()
     for _, case in ipairs({
         { '403|{"code":"access_denied","message":"x"}\n', "The sign-in was denied.\n" },
         {
@@ -1343,25 +1335,25 @@ testing.test("sign-in refusal names each reason", function()
         local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
 
         -- Check the run ends with the reason and no doubled full stop
-        testing.eq(code, 1)
-        testing.ok(out:find(case[2], 1, true), out)
-        testing.eq(out:find("..", 1, true), nil)
+        eq(code, 1)
+        ok(out:find(case[2], 1, true), out)
+        eq(out:find("..", 1, true), nil)
     end
 end)
 
 local function refused_sign_in(opts, sentence)
     local root, home, tmp = sandbox(opts)
     local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
-    testing.eq(code, 1)
-    testing.ok(out:find((sentence:gsub("URL", (URLS[root]:gsub("%%", "%%%%")))), 1, true), out)
-    testing.eq(calls_of(root):find("/api/boards", 1, true), nil)
+    eq(code, 1)
+    ok(out:find((sentence:gsub("URL", (URLS[root]:gsub("%%", "%%%%")))), 1, true), out)
+    eq(calls_of(root):find("/api/boards", 1, true), nil)
 end
 
-testing.test("sign-in refusal names an unreachable Pomb", function()
+test("sign-in refusal names an unreachable Pomb", function()
     refused_sign_in({ dead = true }, "Cannot reach URL/api/v1/auth/device (curl exit 7).\n")
 end)
 
-testing.test("sign-in refusal names a sign-in with no code", function()
+test("sign-in refusal names a sign-in with no code", function()
     -- Make Pomb answer the sign-in with no device code
     local root, home, tmp = sandbox()
     assert(fs.write(root .. "/device.json", "{}"))
@@ -1370,12 +1362,12 @@ testing.test("sign-in refusal names a sign-in with no code", function()
     local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
 
     -- Check the run names the missing code and leaves the board alone
-    testing.eq(code, 1)
-    testing.ok(out:find("Pomb sent a sign-in with no code.\n", 1, true), out)
-    testing.eq(calls_of(root):find("/api/boards", 1, true), nil)
+    eq(code, 1)
+    ok(out:find("Pomb sent a sign-in with no code.\n", 1, true), out)
+    eq(calls_of(root):find("/api/boards", 1, true), nil)
 end)
 
-testing.test("a token the approver lowered is refused", function()
+test("a token the approver lowered is refused", function()
     -- Make the approved token a work-scope one
     local root, home, tmp = sandbox()
     assert(fs.write(root .. "/whoami.json", '{"kind":"token","name":"x","scope":"work"}'))
@@ -1384,12 +1376,12 @@ testing.test("a token the approver lowered is refused", function()
     local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
 
     -- Check the run refuses the token and writes nothing
-    testing.eq(code, 1)
-    testing.ok(out:find("The approved token has the work scope, init needs admin.", 1, true), out)
-    testing.eq(writes(root), 0)
+    eq(code, 1)
+    ok(out:find("The approved token has the work scope, init needs admin.", 1, true), out)
+    eq(writes(root), 0)
 end)
 
-testing.test("init tells a token that may not change the board to use --admin", function()
+test("init tells a token that may not change the board to use --admin", function()
     -- Make the colour write fail on scope
     local root, home, tmp = sandbox()
     assert(fs.write(root .. "/colors.fail", '403|{"code":"insufficient_scope","message":"no"}\n'))
@@ -1398,8 +1390,8 @@ testing.test("init tells a token that may not change the board to use --admin", 
     local out, code = dev(root, home, tmp, { "board", "init" })
 
     -- Check the run points at the admin sign-in
-    testing.eq(code, 1)
-    testing.ok(
+    eq(code, 1)
+    ok(
         out:find(
             ". This token may not change this board, so run `dev board init --admin`.\n",
             1,
@@ -1409,7 +1401,7 @@ testing.test("init tells a token that may not change the board to use --admin", 
     )
 end)
 
-testing.test("init writes the hint after the warning when the highlights are refused", function()
+test("init writes the hint after the warning when the highlights are refused", function()
     -- Make the highlight write fail on scope
     local root, home, tmp = sandbox({ labels = '{"highlights":[],"show_all":false,"added":[]}' })
     assert(fs.write(root .. "/labels.fail", '403|{"code":"insufficient_scope","message":"no"}\n'))
@@ -1418,7 +1410,7 @@ testing.test("init writes the hint after the warning when the highlights are ref
     local out = dev(root, home, tmp, { "board", "init" })
 
     -- Check the hint follows the warning
-    testing.ok(
+    ok(
         out:find(
             "Left the highlighted labels as they are, since this token may not change them."
                 .. " This token may not change this board, so run `dev board init --admin`.\n",
@@ -1429,7 +1421,7 @@ testing.test("init writes the hint after the warning when the highlights are ref
     )
 end)
 
-testing.test("init without a lead token or --admin says what to set", function()
+test("init without a lead token or --admin says what to set", function()
     -- Give the user config no lead token
     local root, home, tmp = sandbox({
         user = table.concat({
@@ -1441,23 +1433,23 @@ testing.test("init without a lead token or --admin says what to set", function()
 
     -- Run init and check it says which setting is missing
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 1)
-    testing.ok(out:find("`lead_token` setting of `[board.pomb]` is not set", 1, true), out)
+    eq(code, 1)
+    ok(out:find("`lead_token` setting of `[board.pomb]` is not set", 1, true), out)
 end)
 
-testing.test("a project with no [board] section needs --name and then gets one", function()
+test("a project with no [board] section needs --name and then gets one", function()
     -- Run init on a project with an empty config and no name
     local root, home, tmp = sandbox({ project = "" })
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 1)
-    testing.ok(out:find("Pass `--name N`", 1, true), out)
-    testing.eq(read(root, ".dev/config.toml"), "")
+    eq(code, 1)
+    ok(out:find("Pass `--name N`", 1, true), out)
+    eq(read(root, ".dev/config.toml"), "")
 
     -- Run init again with a name and check the section is written
     out, code = dev(root, home, tmp, { "board", "init", "--name", "demo" })
-    testing.eq(code, 0)
-    testing.eq(out, WROTE_CONFIG_OUT)
-    testing.eq(
+    eq(code, 0)
+    eq(out, WROTE_CONFIG_OUT)
+    eq(
         read(root, ".dev/config.toml"),
         table.concat({
             "[board]",
@@ -1469,23 +1461,23 @@ testing.test("a project with no [board] section needs --name and then gets one",
 
     -- Check the board status reads the new section
     out, code = dev(root, home, tmp, { "board", "status" })
-    testing.eq(out, table.concat({ "backend: pomb", "board: demo", "" }, "\n"))
+    eq(out, table.concat({ "backend: pomb", "board: demo", "" }, "\n"))
 end)
 
-testing.test("a project with no .dev/config.toml takes --name and gets the file", function()
+test("a project with no .dev/config.toml takes --name and gets the file", function()
     -- Run init on a project with no config file and no name
     local root, home, tmp = sandbox({ project = false })
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 1)
-    testing.ok(out:find("Pass `--name N`", 1, true), out)
+    eq(code, 1)
+    ok(out:find("Pass `--name N`", 1, true), out)
 
     -- Run init again with a name
     out, code = dev(root, home, tmp, { "board", "init", "--name", "demo" })
-    testing.eq(code, 0)
-    testing.eq(out, WROTE_CONFIG_OUT)
+    eq(code, 0)
+    eq(out, WROTE_CONFIG_OUT)
 
     -- Check the file holds the new section
-    testing.eq(
+    eq(
         read(root, ".dev/config.toml"),
         table.concat({
             "[board]",
@@ -1496,19 +1488,19 @@ testing.test("a project with no .dev/config.toml takes --name and gets the file"
     )
 end)
 
-testing.test("a project with no .dev directory gets it and the file", function()
+test("a project with no .dev directory gets it and the file", function()
     -- Remove the .dev directory from a project
     local root, home, tmp = sandbox({ project = false })
     assert(fs.remove(root .. "/.dev", { recursive = true }))
 
     -- Run init with a name
     local out, code = dev(root, home, tmp, { "board", "init", "--name", "demo" })
-    testing.eq(code, 0, out)
-    testing.eq(out, WROTE_CONFIG_OUT)
+    eq(code, 0, out)
+    eq(out, WROTE_CONFIG_OUT)
 
     -- Check the directory and the file came back
-    testing.ok(fs.is_dir(root .. "/.dev"))
-    testing.eq(
+    ok(fs.is_dir(root .. "/.dev"))
+    eq(
         read(root, ".dev/config.toml"),
         table.concat({
             "[board]",
@@ -1519,7 +1511,7 @@ testing.test("a project with no .dev directory gets it and the file", function()
     )
 end)
 
-testing.test("the section is appended after other config", function()
+test("the section is appended after other config", function()
     local root, home, tmp = sandbox({
         project = table.concat({
             "[remote]",
@@ -1527,7 +1519,7 @@ testing.test("the section is appended after other config", function()
         }, "\n"),
     })
     dev(root, home, tmp, { "board", "init", "--name", "demo" })
-    testing.eq(
+    eq(
         read(root, ".dev/config.toml"),
         table.concat({
             "[remote]",
@@ -1541,23 +1533,23 @@ testing.test("the section is appended after other config", function()
     )
 end)
 
-testing.test("--name that disagrees with the [board] name is a usage error", function()
+test("--name that disagrees with the [board] name is a usage error", function()
     local root, home, tmp = sandbox()
     local out, code = dev(root, home, tmp, { "board", "init", "--name", "other" })
-    testing.eq(code, 2)
-    testing.ok(out:find("--name other is not the [board] name demo", 1, true), out)
-    testing.eq(calls_of(root), "")
+    eq(code, 2)
+    ok(out:find("--name other is not the [board] name demo", 1, true), out)
+    eq(calls_of(root), "")
 end)
 
-testing.test("init refuses an unknown flag and a stray argument", function()
+test("init refuses an unknown flag and a stray argument", function()
     local root, home, tmp = sandbox()
     local _, code = dev(root, home, tmp, { "board", "init", "--bogus" })
-    testing.eq(code, 2)
+    eq(code, 2)
     _, code = dev(root, home, tmp, { "board", "init", "extra" })
-    testing.eq(code, 2)
+    eq(code, 2)
 end)
 
-testing.test("init on Pomb posts a landing turn card only when no open one exists", function()
+test("init on Pomb posts a landing turn card only when no open one exists", function()
     local function posts(export)
         -- Run init against an export of cards
         local root, home, tmp = sandbox()
@@ -1576,17 +1568,17 @@ testing.test("init on Pomb posts a landing turn card only when no open one exist
     end
     local open = turn_row(support.COLUMN_NAME.ICEBOX)
     local done = turn_row(support.COLUMN_NAME.DONE)
-    testing.eq(posts('{"tasks":[' .. open .. "]}"), 0)
-    testing.eq(posts('{"tasks":[]}'), 1)
-    testing.eq(posts('{"tasks":[' .. done .. "]}"), 1)
+    eq(posts('{"tasks":[' .. open .. "]}"), 0)
+    eq(posts('{"tasks":[]}'), 1)
+    eq(posts('{"tasks":[' .. done .. "]}"), 1)
 end)
 
-testing.test("init defines the checks field once with the runner definition", function()
+test("init defines the checks field once with the runner definition", function()
     -- Run init on a board that holds no card fields
     local root, home, tmp = sandbox({ fields = "[]" })
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         table.concat({
             UNCHANGED_LINE,
@@ -1604,7 +1596,7 @@ testing.test("init defines the checks field once with the runner definition", fu
         .. '"options":[],"required":true},'
         .. '{"key":"on","kind":"multiselect","label":"On","options":["local"],"required":false}],'
         .. '"key":"runner.checks","kind":"table","label":"Checks","required":true}'
-    testing.ok(
+    ok(
         calls_of(root):find(
             "--data-raw " .. body .. " https://pomb.example/api/boards/board-1/fields",
             1,
@@ -1612,21 +1604,21 @@ testing.test("init defines the checks field once with the runner definition", fu
         ),
         calls_of(root)
     )
-    testing.eq(writes(root), 4)
+    eq(writes(root), 4)
 
     -- Run init on a board that holds every field and check it writes nothing
     root, home, tmp = sandbox()
     out = dev(root, home, tmp, { "board", "init" })
-    testing.eq(out, STANDARD_OUT)
-    testing.eq(writes(root), 0)
+    eq(out, STANDARD_OUT)
+    eq(writes(root), 0)
 end)
 
-testing.test("init posts only the card fields a Pomb board lacks", function()
+test("init posts only the card fields a Pomb board lacks", function()
     -- Run init on a board that holds only the checks field
     local root, home, tmp = sandbox({ fields = CHECKS_ONLY })
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         table.concat({
             UNCHANGED_LINE,
@@ -1641,7 +1633,7 @@ testing.test("init posts only the card fields a Pomb board lacks", function()
     -- Check the allow field was posted with its options
     local allow = '{"key":"runner.allow","kind":"multiselect","label":"Allow",'
         .. '"options":["test-edits","ci-edits"],"required":false}'
-    testing.ok(
+    ok(
         calls_of(root):find(
             "--data-raw " .. allow .. " https://pomb.example/api/boards/board-1/fields",
             1,
@@ -1651,10 +1643,10 @@ testing.test("init posts only the card fields a Pomb board lacks", function()
     )
 
     -- Check only the three missing fields were written
-    testing.eq(writes(root), 3)
+    eq(writes(root), 3)
 end)
 
-testing.test("init sends the changes an old board needs as the API's own calls", function()
+test("init sends the changes an old board needs as the API's own calls", function()
     -- Lay out an old board with a stock palette and one card to rename
     local root, home, tmp = sandbox()
     local last = DETAIL
@@ -1694,10 +1686,10 @@ testing.test("init sends the changes an old board needs as the API's own calls",
 
     -- Run init and check the calls it sent
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0)
+    eq(code, 0)
     local calls = calls_of(root)
-    testing.ok(calls:find("-X POST", 1, true), calls)
-    testing.ok(
+    ok(calls:find("-X POST", 1, true), calls)
+    ok(
         calls:find(
             '--data-raw {"position":0} https://pomb.example/api/columns/col-Icebox/move',
             1,
@@ -1705,8 +1697,8 @@ testing.test("init sends the changes an old board needs as the API's own calls",
         ),
         calls
     )
-    testing.ok(calls:find("-X PATCH", 1, true), calls)
-    testing.ok(
+    ok(calls:find("-X PATCH", 1, true), calls)
+    ok(
         calls:find(
             '--data-raw {"description":"One pomodoro or less","label":"1 Pomodoro"} '
                 .. "https://pomb.example/api/boards/board-1/colors/yellow-id",
@@ -1715,7 +1707,7 @@ testing.test("init sends the changes an old board needs as the API's own calls",
         ),
         calls
     )
-    testing.ok(
+    ok(
         calls:find(
             '--data-raw {"description":"More than three, split it first","label":">3 Pomodori"} '
                 .. "https://pomb.example/api/boards/board-1/colors/red-id",
@@ -1724,7 +1716,7 @@ testing.test("init sends the changes an old board needs as the API's own calls",
         ),
         calls
     )
-    testing.ok(
+    ok(
         calls:find(
             '--data-raw {"is_default":true} '
                 .. "https://pomb.example/api/boards/board-1/colors/white-id",
@@ -1733,7 +1725,7 @@ testing.test("init sends the changes an old board needs as the API's own calls",
         ),
         calls
     )
-    testing.ok(
+    ok(
         calls:find(
             '--data-raw {"color_id":"blue-id","name":"Keep it"} '
                 .. "https://pomb.example/api/tasks/11111111-aaaa",
@@ -1744,15 +1736,15 @@ testing.test("init sends the changes an old board needs as the API's own calls",
     )
 
     -- Check the report names each change and never the token
-    testing.ok(out:find("moved column Icebox to position 0\n", 1, true), out)
-    testing.ok(out:find('named yellow "1 Pomodoro"\n', 1, true), out)
-    testing.ok(out:find('named red ">3 Pomodori"\n', 1, true), out)
-    testing.ok(out:find("made white the default colour\n", 1, true), out)
-    testing.ok(out:find('renamed card 11111111 to "Keep it" and coloured it blue\n', 1, true), out)
-    testing.eq(out:find(TOKEN, 1, true), nil)
+    ok(out:find("moved column Icebox to position 0\n", 1, true), out)
+    ok(out:find('named yellow "1 Pomodoro"\n', 1, true), out)
+    ok(out:find('named red ">3 Pomodori"\n', 1, true), out)
+    ok(out:find("made white the default colour\n", 1, true), out)
+    ok(out:find('renamed card 11111111 to "Keep it" and coloured it blue\n', 1, true), out)
+    eq(out:find(TOKEN, 1, true), nil)
 end)
 
-testing.test("init puts the missing highlights after the custom ones and keeps the rest", function()
+test("init puts the missing highlights after the custom ones and keeps the rest", function()
     -- Give the board custom highlights
     local root, home, tmp = sandbox({
         labels = '{"highlights":[{"label":"idea","color":"#112233"},'
@@ -1761,9 +1753,9 @@ testing.test("init puts the missing highlights after the custom ones and keeps t
 
     -- Run init and check it sends one update that keeps the custom ones first
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0)
+    eq(code, 0)
     local calls = calls_of(root)
-    testing.ok(
+    ok(
         calls:find(
             '%-X PUT[^\n]*%-%-data%-raw {"added":%["later"%],"highlights":'
                 .. '%[{"color":"#112233","label":"idea"},{"color":"#abcdef","label":"needs:lead"},'
@@ -1775,7 +1767,7 @@ testing.test("init puts the missing highlights after the custom ones and keeps t
     )
 
     -- Check the report names only the two it added
-    testing.ok(
+    ok(
         out:find(
             table.concat({
                 "highlighted needs:human",
@@ -1787,18 +1779,18 @@ testing.test("init puts the missing highlights after the custom ones and keeps t
         ),
         out
     )
-    testing.eq(out:find("highlighted needs:lead", 1, true), nil)
-    testing.eq(writes(root), 1)
+    eq(out:find("highlighted needs:lead", 1, true), nil)
+    eq(writes(root), 1)
 end)
 
-testing.test("init on a board with no highlights sets all three and a rerun sets none", function()
+test("init on a board with no highlights sets all three and a rerun sets none", function()
     -- Run init on a board with no highlights
     local root, home, tmp = sandbox({
         labels = '{"highlights":[],"show_all":false,"added":[]}',
     })
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0)
-    testing.ok(
+    eq(code, 0)
+    ok(
         out:find(
             table.concat({
                 "highlighted needs:human",
@@ -1811,17 +1803,17 @@ testing.test("init on a board with no highlights sets all three and a rerun sets
         ),
         out
     )
-    testing.eq(writes(root), 1)
+    eq(writes(root), 1)
 
     -- Run init on a board that holds them and check it sets none
     root, home, tmp = sandbox()
     out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0)
-    testing.eq(out:find("highlighted", 1, true), nil)
-    testing.eq(writes(root), 0)
+    eq(code, 0)
+    eq(out:find("highlighted", 1, true), nil)
+    eq(writes(root), 0)
 end)
 
-testing.test("init renames a legacy review column to Review through the column update", function()
+test("init renames a legacy review column to Review through the column update", function()
     -- Give the board a legacy review column
     local root, home, tmp = sandbox()
     local parts = {}
@@ -1843,8 +1835,8 @@ testing.test("init renames a legacy review column to Review through the column u
 
     -- Run init and check the rename goes through the column update
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.ok(
+    eq(code, 0, out)
+    ok(
         calls_of(root):find(
             '--data-raw {"name":"Review"} https://pomb.example/api/columns/col-InReview',
             1,
@@ -1852,13 +1844,10 @@ testing.test("init renames a legacy review column to Review through the column u
         ),
         calls_of(root)
     )
-    testing.ok(
-        out:find("renamed column " .. support.COLUMN_NAME.IN_REVIEW .. " to Review\n", 1, true),
-        out
-    )
+    ok(out:find("renamed column " .. support.COLUMN_NAME.IN_REVIEW .. " to Review\n", 1, true), out)
 end)
 
-testing.test("init makes a missing board from the agent project template", function()
+test("init makes a missing board from the agent project template", function()
     -- List no boards
     local root, home, tmp = sandbox()
     assert(fs.write(root .. "/boards.json", "[]"))
@@ -1867,7 +1856,7 @@ testing.test("init makes a missing board from the agent project template", funct
     local out, code = dev(root, home, tmp, { "board", "init" })
     assert(code == 0, out)
     local calls = calls_of(root)
-    testing.ok(
+    ok(
         calls:find(
             '--data-raw {"name":"demo","template_id":"tpl-1"} https://pomb.example/api/boards',
             1,
@@ -1877,10 +1866,10 @@ testing.test("init makes a missing board from the agent project template", funct
     )
 
     -- Check the report says the board was created
-    testing.ok(out:find("created board demo from the agent project template\n", 1, true), out)
+    ok(out:find("created board demo from the agent project template\n", 1, true), out)
 end)
 
-testing.test("init adds a column with the done flag where it belongs", function()
+test("init adds a column with the done flag where it belongs", function()
     -- Give the board a Backlog column and nothing else
     local root, home, tmp = sandbox()
     assert(
@@ -1893,9 +1882,9 @@ testing.test("init adds a column with the done flag where it belongs", function(
 
     -- Run init and check the Done column is posted with its flag
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 1)
+    eq(code, 1)
     local calls = calls_of(root)
-    testing.ok(
+    ok(
         calls:find(
             '--data-raw {"board_id":"board-1","is_done":true,"name":"Done"} '
                 .. "https://pomb.example/api/columns",
@@ -1906,16 +1895,16 @@ testing.test("init adds a column with the done flag where it belongs", function(
     )
 
     -- Check the Icebox column is posted and the report names the gap
-    testing.ok(calls:find('"is_done":false,"name":"Icebox"', 1, true), calls)
-    testing.ok(out:find("added column Icebox\n", 1, true), out)
-    testing.ok(out:find("still has no Icebox column", 1, true), out)
+    ok(calls:find('"is_done":false,"name":"Icebox"', 1, true), calls)
+    ok(out:find("added column Icebox\n", 1, true), out)
+    ok(out:find("still has no Icebox column", 1, true), out)
 end)
 
-testing.test("board names the columns init lays out", function()
-    testing.eq(board.stages().list, STANDARD)
+test("board names the columns init lays out", function()
+    eq(board.stages().list, STANDARD)
 end)
 
-testing.test("a run that stops while stripping can be repeated without losing a size", function()
+test("a run that stops while stripping can be repeated without losing a size", function()
     -- Make the card update fail partway through
     local layout = fake_layout({
         columns = template_columns(),
@@ -1926,18 +1915,18 @@ testing.test("a run that stops while stripping can be repeated without losing a 
         return nil, "Board unavailable: pomb answered 503: down"
     end
     local changes = run(layout)
-    testing.eq(changes, nil)
+    eq(changes, nil)
 
     -- Repair the update and run again
     layout.set_card = set_card
     run(layout)
 
     -- Check the card lost its size word and took the size colour
-    testing.eq(layout.state.cards[1].name, "Thing")
-    testing.eq(layout.state.cards[1].color_id, "red-id")
+    eq(layout.state.cards[1].name, "Thing")
+    eq(layout.state.cards[1].color_id, "red-id")
 end)
 
-testing.test("colours outside the size palette are disabled and the five are enabled", function()
+test("colours outside the size palette are disabled and the five are enabled", function()
     -- Add two stray colours to the palette and disable white
     local colors = stock_palette()
     for _, value in ipairs({ "purple", "brown" }) do
@@ -1955,7 +1944,7 @@ testing.test("colours outside the size palette are disabled and the five are ena
     -- Run init and check the report names each colour it enabled or disabled
     local layout = fake_layout({ columns = template_columns(), colors = colors })
     local _, message, lines = run(layout)
-    testing.eq(message, nil)
+    eq(message, nil)
     local joined = table.concat(lines, "\n")
     for _, line in ipairs({
         "enabled white",
@@ -1963,24 +1952,24 @@ testing.test("colours outside the size palette are disabled and the five are ena
         "disabled purple",
         "disabled brown",
     }) do
-        testing.ok(joined:find(line .. "\n", 1, true) or joined:find(line .. "$"), joined)
+        ok(joined:find(line .. "\n", 1, true) or joined:find(line .. "$"), joined)
     end
 
     -- Check the five size colours are on and the rest are off
     for _, value in ipairs({ "yellow", "green", "blue", "red", "white" }) do
-        testing.eq(color(layout, value).enabled, true)
+        eq(color(layout, value).enabled, true)
     end
     for _, value in ipairs({ "orange", "purple", "brown" }) do
-        testing.eq(color(layout, value).enabled, false)
+        eq(color(layout, value).enabled, false)
     end
 
     -- Run again and check nothing more changes
     local again, _, second = run(layout)
-    testing.eq(again, 0)
-    testing.eq(second, {})
+    eq(again, 0)
+    eq(second, {})
 end)
 
-testing.test("a card wearing a disabled colour is reported on every run and left alone", function()
+test("a card wearing a disabled colour is reported on every run and left alone", function()
     -- Run init on a card that wears a colour the board disables
     local layout = fake_layout({
         columns = template_columns(),
@@ -1990,18 +1979,18 @@ testing.test("a card wearing a disabled colour is reported on every run and left
 
     -- Check the card is warned about and left alone
     local report = "Card aaaaaaaa wears the disabled colour orange and was left as it is."
-    testing.eq(warnings, { report })
-    testing.eq(lines[#lines] ~= report, true)
-    testing.eq(layout.state.cards[1].color_id, "orange-id")
+    eq(warnings, { report })
+    eq(lines[#lines] ~= report, true)
+    eq(layout.state.cards[1].color_id, "orange-id")
 
     -- Run again and check the warning repeats with no change
     local changes, _, second, second_warnings = run(layout)
-    testing.eq(changes, 0)
-    testing.eq(second, {})
-    testing.eq(second_warnings, { report })
+    eq(changes, 0)
+    eq(second, {})
+    eq(second_warnings, { report })
 end)
 
-testing.test("an unreadable roles list warns with the warning and the read failure", function()
+test("an unreadable roles list warns with the warning and the read failure", function()
     -- Make the roles read fail
     local layout = fake_layout({ columns = template_columns() })
     function layout:add_roles()
@@ -2017,11 +2006,11 @@ testing.test("an unreadable roles list warns with the warning and the read failu
     })
 
     -- Check the run carries on with the one warning and the failure
-    testing.ok(changes ~= nil)
-    testing.eq(calls, { { init.Warning.ROLES_UNREADABLE, "Pomb answered 500" } })
+    ok(changes ~= nil)
+    eq(calls, { { init.Warning.ROLES_UNREADABLE, "Pomb answered 500" } })
 end)
 
-testing.test("a token that may not enable colours leaves them and carries on", function()
+test("a token that may not enable colours leaves them and carries on", function()
     -- Make enabling a colour answer with a scope refusal
     local layout = fake_layout({ columns = template_columns() })
     local set_color = layout.set_color
@@ -2034,22 +2023,22 @@ testing.test("a token that may not enable colours leaves them and carries on", f
 
     -- Run init and check it carries on with a warning
     local changes, message, lines, warnings, _, warned = run(layout)
-    testing.eq(message, nil)
-    testing.ok(changes > 0)
-    testing.eq(warnings, {
+    eq(message, nil)
+    ok(changes > 0)
+    eq(warnings, {
         "Left the colours enabled as they are, since this token may not change them.",
     })
-    testing.eq(warned, { init.Reason.NEEDS_ADMIN })
+    eq(warned, { init.Reason.NEEDS_ADMIN })
     for _, line in ipairs(lines) do
-        testing.eq(line:find("dev board init --admin", 1, true), nil, line)
+        eq(line:find("dev board init --admin", 1, true), nil, line)
     end
 
     -- Check the colours stay as they were
-    testing.eq(color(layout, "orange").enabled, true)
-    testing.eq(color(layout, "white").is_default, true)
+    eq(color(layout, "orange").enabled, true)
+    eq(color(layout, "white").is_default, true)
 end)
 
-testing.test("init sends enabled through the palette PATCH for each colour", function()
+test("init sends enabled through the palette PATCH for each colour", function()
     -- Add an orange colour to the board palette
     local root, home, tmp = sandbox()
     local orange = ',{"id":"orange-id","value":"orange","label":"Orange",'
@@ -2058,13 +2047,13 @@ testing.test("init sends enabled through the palette PATCH for each colour", fun
 
     -- Run init and check orange is disabled through the palette PATCH
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0)
+    eq(code, 0)
     local patch = '--data-raw {"enabled":false} '
         .. "https://pomb.example/api/boards/board-1/colors/orange-id"
-    testing.ok(calls_of(root):find(patch, 1, true), calls_of(root))
+    ok(calls_of(root):find(patch, 1, true), calls_of(root))
 
     -- Check the report names the change
-    testing.eq(
+    eq(
         out,
         table.concat({
             UNCHANGED_LINE,
@@ -2075,60 +2064,54 @@ testing.test("init sends enabled through the palette PATCH for each colour", fun
     )
 end)
 
-testing.test(
-    "default-seats: the step names the seats it created and says nothing on a rerun",
-    function()
-        -- Run init on a board without the default seats
-        local layout = fake_layout({ columns = template_columns() })
-        local lines = {}
+test("default-seats: the step names the seats it created and says nothing on a rerun", function()
+    -- Run init on a board without the default seats
+    local layout = fake_layout({ columns = template_columns() })
+    local lines = {}
+    init.run(layout, "demo", function(line)
+        lines[#lines + 1] = line
+    end)
+
+    -- Check the report names the seats it created
+    ok(
+        table
+            .concat(lines, "\n")
+            :find("created default seats " .. table.concat(init.SEATS, ", "), 1, true)
+    )
+
+    -- Run again and check it changes and says nothing
+    lines = {}
+    eq(
         init.run(layout, "demo", function(line)
             lines[#lines + 1] = line
-        end)
+        end),
+        0
+    )
+    eq(lines, { UNCHANGED_LINE })
+end)
 
-        -- Check the report names the seats it created
-        testing.ok(
-            table
-                .concat(lines, "\n")
-                :find("created default seats " .. table.concat(init.SEATS, ", "), 1, true)
-        )
+test("default-seats: a first init through Pomb PUTs the seats and counts one change", function()
+    -- Run init on a board that holds no seats
+    local root, home, tmp = sandbox({ seats = '{"seats":[]}' })
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    eq(code, 0, out)
 
-        -- Run again and check it changes and says nothing
-        lines = {}
-        testing.eq(
-            init.run(layout, "demo", function(line)
-                lines[#lines + 1] = line
-            end),
-            0
-        )
-        testing.eq(lines, { UNCHANGED_LINE })
-    end
-)
+    -- Check the report names the seats and counts one change
+    eq(
+        out,
+        table.concat({
+            UNCHANGED_LINE,
+            "created default seats " .. table.concat(init.SEATS, ", "),
+            "board demo: 1 change",
+            "",
+        }, "\n")
+    )
 
-testing.test(
-    "default-seats: a first init through Pomb PUTs the seats and counts one change",
-    function()
-        -- Run init on a board that holds no seats
-        local root, home, tmp = sandbox({ seats = '{"seats":[]}' })
-        local out, code = dev(root, home, tmp, { "board", "init" })
-        testing.eq(code, 0, out)
+    -- Check the seats went out in a PUT
+    ok(calls_of(root):find("-X PUT", 1, true), calls_of(root))
+end)
 
-        -- Check the report names the seats and counts one change
-        testing.eq(
-            out,
-            table.concat({
-                UNCHANGED_LINE,
-                "created default seats " .. table.concat(init.SEATS, ", "),
-                "board demo: 1 change",
-                "",
-            }, "\n")
-        )
-
-        -- Check the seats went out in a PUT
-        testing.ok(calls_of(root):find("-X PUT", 1, true), calls_of(root))
-    end
-)
-
-testing.test("default-seats: a 403 on the PUT warns for the admin run and init goes on", function()
+test("default-seats: a 403 on the PUT warns for the admin run and init goes on", function()
     -- Make the seats PUT fail on permission
     local root, home, tmp = sandbox({ seats = '{"seats":[]}' })
     assert(
@@ -2139,11 +2122,11 @@ testing.test("default-seats: a 403 on the PUT warns for the admin run and init g
     local out, code = dev(root, home, tmp, { "board", "init" })
 
     -- Check the run warns and goes on
-    testing.eq(code, 0, out)
-    testing.ok(out:find("The default seats are left for `dev board init --admin`.", 1, true), out)
+    eq(code, 0, out)
+    ok(out:find("The default seats are left for `dev board init --admin`.", 1, true), out)
 end)
 
-testing.test("default-seats: any other refusal of the PUT stops init", function()
+test("default-seats: any other refusal of the PUT stops init", function()
     -- Make the seats PUT fail with a server error
     local root, home, tmp = sandbox({ seats = '{"seats":[]}' })
     assert(fs.write(root .. "/seats.fail", '500|{"message":"boom"}\n'))
@@ -2152,11 +2135,11 @@ testing.test("default-seats: any other refusal of the PUT stops init", function(
     local out, code = dev(root, home, tmp, { "board", "init" })
 
     -- Check the run stops and names the failure
-    testing.eq(code, 1, out)
-    testing.ok(out:find("boom", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("boom", 1, true), out)
 end)
 
-testing.test("agent-roles-create: a first init posts the board id and prints names", function()
+test("agent-roles-create: a first init posts the board id and prints names", function()
     -- Make Pomb answer that it created the standard roles
     local root, home, tmp = sandbox({
         roles = '200|{"created":["'
@@ -2164,10 +2147,10 @@ testing.test("agent-roles-create: a first init posts the board id and prints nam
             .. '"],"roles":[]}\n',
     })
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check the report names the roles
-    testing.eq(
+    eq(
         out,
         table.concat({
             "created agent roles " .. table.concat(pomb.STANDARD_ROLE_KEYS, ", "),
@@ -2177,7 +2160,7 @@ testing.test("agent-roles-create: a first init posts the board id and prints nam
     )
 
     -- Check the board id was posted
-    testing.ok(
+    ok(
         calls_of(root):find(
             '--data-raw {"boards":["board-1"]} https://pomb.example/api/v1/agent-roles/standard',
             1,
@@ -2187,20 +2170,20 @@ testing.test("agent-roles-create: a first init posts the board id and prints nam
     )
 end)
 
-testing.test("agent-roles-unchanged: a rerun prints unchanged and counts no change", function()
+test("agent-roles-unchanged: a rerun prints unchanged and counts no change", function()
     -- Run init on a board that already holds the roles
     local root, home, tmp = sandbox()
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check the report counts no change
-    testing.eq(out, STANDARD_OUT)
+    eq(out, STANDARD_OUT)
 
     -- Check the roles post still went out
-    testing.ok(calls_of(root):find("/api/v1/agent-roles/standard", 1, true), calls_of(root))
+    ok(calls_of(root):find("/api/v1/agent-roles/standard", 1, true), calls_of(root))
 end)
 
-testing.test("agent-roles-create: the step runs once through a layout", function()
+test("agent-roles-create: the step runs once through a layout", function()
     -- Run init on a board without the roles
     local layout = fake_layout({ columns = template_columns() })
     local lines = {}
@@ -2209,8 +2192,8 @@ testing.test("agent-roles-create: the step runs once through a layout", function
     end)
 
     -- Check the report names the roles it created
-    testing.ok(changes >= 1)
-    testing.ok(
+    ok(changes >= 1)
+    ok(
         table
             .concat(lines, "\n")
             :find("created agent roles " .. table.concat(pomb.STANDARD_ROLE_KEYS, ", "), 1, true)
@@ -2218,27 +2201,27 @@ testing.test("agent-roles-create: the step runs once through a layout", function
 
     -- Run again and check it changes nothing
     lines = {}
-    testing.eq(
+    eq(
         init.run(layout, "demo", function(line)
             lines[#lines + 1] = line
         end),
         0
     )
-    testing.eq(lines, { UNCHANGED_LINE })
+    eq(lines, { UNCHANGED_LINE })
 end)
 
-testing.test("a board with no roles says nothing about them", function()
+test("a board with no roles says nothing about them", function()
     local layout = fake_layout({ columns = template_columns(), roles = false })
     local lines = {}
     init.run(layout, "demo", function(line)
         lines[#lines + 1] = line
     end)
     for _, line in ipairs(lines) do
-        testing.eq(line:find("agent roles", 1, true), nil, line)
+        eq(line:find("agent roles", 1, true), nil, line)
     end
 end)
 
-testing.test("agent-roles-exceeds-grant: a board the init token does not hold is named", function()
+test("agent-roles-exceeds-grant: a board the init token does not hold is named", function()
     -- Make Pomb refuse the roles call for a board the token does not hold
     local root, home, tmp = sandbox({
         roles = '403|{"code":"exceeds_grant",'
@@ -2247,10 +2230,10 @@ testing.test("agent-roles-exceeds-grant: a board the init token does not hold is
     local out, code = dev(root, home, tmp, { "board", "init" })
 
     -- Check the run names the board and does not suggest the admin sign-in
-    testing.eq(code, 1)
-    testing.ok(out:find("The token does not hold board demo (board-1)", 1, true), out)
-    testing.ok(out:find("Add the board to the token", 1, true), out)
-    testing.eq(out:find("--admin", 1, true), nil)
+    eq(code, 1)
+    ok(out:find("The token does not hold board demo (board-1)", 1, true), out)
+    ok(out:find("Add the board to the token", 1, true), out)
+    eq(out:find("--admin", 1, true), nil)
 
     -- Check only whoami reads follow the refusal and nothing was written
     local after = {}
@@ -2261,14 +2244,14 @@ testing.test("agent-roles-exceeds-grant: a board the init token does not hold is
         end
         seen = seen or line:find("/api/v1/agent-roles/standard", 1, true) ~= nil
     end
-    testing.ok(seen)
+    ok(seen)
     for _, line in ipairs(after) do
-        testing.ok(line:find("-X GET", 1, true) and line:find("/api/v1/auth/whoami", 1, true), line)
+        ok(line:find("-X GET", 1, true) and line:find("/api/v1/auth/whoami", 1, true), line)
     end
-    testing.eq(writes(root), 0)
+    eq(writes(root), 0)
 end)
 
-testing.test("agent-roles-missing-board: a 404 names the board missing on Pomb", function()
+test("agent-roles-missing-board: a 404 names the board missing on Pomb", function()
     -- Make Pomb answer the roles call with a missing board
     local root, home, tmp = sandbox({
         roles = '404|{"code":"not_found","message":"no such board"}\n',
@@ -2276,12 +2259,12 @@ testing.test("agent-roles-missing-board: a 404 names the board missing on Pomb",
     local out, code = dev(root, home, tmp, { "board", "init" })
 
     -- Check the run names the board and the reason
-    testing.eq(code, 1)
-    testing.ok(out:find("Board demo does not exist on Pomb", 1, true), out)
-    testing.ok(out:find("no such board", 1, true), out)
+    eq(code, 1)
+    ok(out:find("Board demo does not exist on Pomb", 1, true), out)
+    ok(out:find("no such board", 1, true), out)
 end)
 
-testing.test("agent-roles-quota: a 409 quota_exceeded names the account over its quota", function()
+test("agent-roles-quota: a 409 quota_exceeded names the account over its quota", function()
     -- Make Pomb answer the roles call with a quota refusal
     local root, home, tmp = sandbox({
         roles = '409|{"code":"quota_exceeded","message":"roles limit is 20"}\n',
@@ -2289,12 +2272,12 @@ testing.test("agent-roles-quota: a 409 quota_exceeded names the account over its
     local out, code = dev(root, home, tmp, { "board", "init" })
 
     -- Check the run names the quota and the limit
-    testing.eq(code, 1)
-    testing.ok(out:find("The account is over its quota", 1, true), out)
-    testing.ok(out:find("roles limit is 20", 1, true), out)
+    eq(code, 1)
+    ok(out:find("The account is over its quota", 1, true), out)
+    ok(out:find("roles limit is 20", 1, true), out)
 end)
 
-testing.test("agent-roles-denied: a permission_denied names the missing permission", function()
+test("agent-roles-denied: a permission_denied names the missing permission", function()
     -- Make Pomb answer the roles call with a denied permission
     local root, home, tmp = sandbox({
         roles = '403|{"code":"permission_denied","message":"no","permission":"settings.write",'
@@ -2303,13 +2286,13 @@ testing.test("agent-roles-denied: a permission_denied names the missing permissi
     local out, code = dev(root, home, tmp, { "board", "init" })
 
     -- Check the run names the skipped step and the missing permission
-    testing.eq(code, 1)
-    testing.ok(out:find("The agent roles step is left for `dev board init --admin`.", 1, true), out)
-    testing.ok(out:find("lacks the settings.write permission", 1, true), out)
+    eq(code, 1)
+    ok(out:find("The agent roles step is left for `dev board init --admin`.", 1, true), out)
+    ok(out:find("lacks the settings.write permission", 1, true), out)
 
     -- Check the run counts the changes that ran and points at the admin sign-in
-    testing.ok(out:find("board demo: 0 changes\n", 1, true), out)
-    testing.ok(
+    ok(out:find("board demo: 0 changes\n", 1, true), out)
+    ok(
         out:find(
             "Some steps were left undone. This token may not change this board, so run"
                 .. " `dev board init --admin`.\n",
@@ -2318,29 +2301,26 @@ testing.test("agent-roles-denied: a permission_denied names the missing permissi
         ),
         out
     )
-    testing.eq(out:find("already follows the standard", 1, true), nil, out)
+    eq(out:find("already follows the standard", 1, true), nil, out)
 end)
 
-testing.test(
-    "init --admin accepts a token with the admin preset's permissions on every board",
-    function()
-        -- Make the approved token hold the admin permissions on every board
-        local root, home, tmp = sandbox()
-        assert(
-            fs.write(
-                root .. "/whoami.json",
-                '{"permissions":["cards.read","boards.write","templates.write"],"boards":"all"}'
-            )
+test("init --admin accepts a token with the admin preset's permissions on every board", function()
+    -- Make the approved token hold the admin permissions on every board
+    local root, home, tmp = sandbox()
+    assert(
+        fs.write(
+            root .. "/whoami.json",
+            '{"permissions":["cards.read","boards.write","templates.write"],"boards":"all"}'
         )
+    )
 
-        -- Run an admin init and check it accepts the token
-        local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
-        testing.eq(code, 0)
-        testing.ok(out:find("already follows the standard", 1, true), out)
-    end
-)
+    -- Run an admin init and check it accepts the token
+    local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
+    eq(code, 0)
+    ok(out:find("already follows the standard", 1, true), out)
+end)
 
-testing.test("init --admin refuses a token missing an admin permission or some boards", function()
+test("init --admin refuses a token missing an admin permission or some boards", function()
     for _, case in ipairs({
         {
             '{"permissions":["cards.read","boards.write"],"boards":"all"}',
@@ -2358,13 +2338,13 @@ testing.test("init --admin refuses a token missing an admin permission or some b
 
         -- Run an admin init and check it refuses the token and writes nothing
         local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
-        testing.eq(code, 1)
-        testing.ok(out:find(case[2], 1, true), out)
-        testing.eq(writes(root), 0)
+        eq(code, 1)
+        ok(out:find(case[2], 1, true), out)
+        eq(writes(root), 0)
     end
 end)
 
-testing.test("init --admin refuses a catalog that lists no admin preset", function()
+test("init --admin refuses a catalog that lists no admin preset", function()
     -- Make the catalog list no presets
     local root, home, tmp = sandbox()
     assert(fs.write(root .. "/whoami.json", '{"permissions":[],"boards":"all"}'))
@@ -2372,42 +2352,36 @@ testing.test("init --admin refuses a catalog that lists no admin preset", functi
 
     -- Run an admin init and check it refuses and writes nothing
     local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
-    testing.eq(code, 1)
-    testing.ok(out:find("lists no admin preset", 1, true), out)
-    testing.eq(writes(root), 0)
+    eq(code, 1)
+    ok(out:find("lists no admin preset", 1, true), out)
+    eq(writes(root), 0)
 end)
 
-testing.test(
-    "init on a permission_denied with no board suggests --admin, with a board does not",
-    function()
-        -- Refuse a colour write on a permission with no board
-        local layout = fake_layout({ columns = template_columns() })
-        function layout:set_color()
-            return nil,
-                board.transport_refusal(
-                    board.TransportReason.DENIED,
-                    { permission = "boards.write" }
-                )
-        end
-
-        -- Check the run suggests the admin sign-in
-        local _, _, _, _, reason = run(layout)
-        testing.eq(reason, init.Reason.NEEDS_ADMIN)
-
-        -- Refuse the write on a permission with a board and check it suggests nothing
-        function layout:set_color()
-            return nil,
-                board.transport_refusal(
-                    board.TransportReason.UNASSIGNED,
-                    { permission = "boards.write", board_id = "b" }
-                )
-        end
-        _, _, _, _, reason = run(layout)
-        testing.eq(reason, nil)
+test("init on a permission_denied with no board suggests --admin, with a board does not", function()
+    -- Refuse a colour write on a permission with no board
+    local layout = fake_layout({ columns = template_columns() })
+    function layout:set_color()
+        return nil,
+            board.transport_refusal(board.TransportReason.DENIED, { permission = "boards.write" })
     end
-)
 
-testing.test("needs_admin reads the recorded status and ignores the wording", function()
+    -- Check the run suggests the admin sign-in
+    local _, _, _, _, reason = run(layout)
+    eq(reason, init.Reason.NEEDS_ADMIN)
+
+    -- Refuse the write on a permission with a board and check it suggests nothing
+    function layout:set_color()
+        return nil,
+            board.transport_refusal(
+                board.TransportReason.UNASSIGNED,
+                { permission = "boards.write", board_id = "b" }
+            )
+    end
+    _, _, _, _, reason = run(layout)
+    eq(reason, nil)
+end)
+
+test("needs_admin reads the recorded status and ignores the wording", function()
     -- Record a 403 behind wording that does not mention one
     local layout = fake_layout({ columns = template_columns() })
     function layout:set_color()
@@ -2422,9 +2396,9 @@ testing.test("needs_admin reads the recorded status and ignores the wording", fu
         function() end,
         { warn = function() end }
     )
-    testing.ok(changes ~= nil)
-    testing.eq(message, nil)
-    testing.eq(reason, init.Reason.NEEDS_ADMIN)
+    ok(changes ~= nil)
+    eq(message, nil)
+    eq(reason, init.Reason.NEEDS_ADMIN)
 
     -- Record a 409 behind wording that names a 403 and check no reason follows
     function layout:set_color()
@@ -2434,17 +2408,17 @@ testing.test("needs_admin reads the recorded status and ignores the wording", fu
         return { reason = board.TransportReason.REFUSED, detail = { status = 409 } }
     end
     _, _, reason = init.run(layout, "demo", function() end, { warn = function() end })
-    testing.eq(reason, nil)
+    eq(reason, nil)
 
     -- Record no failure at all and check no reason follows
     function layout:failure()
         return nil
     end
     _, _, reason = init.run(layout, "demo", function() end, { warn = function() end })
-    testing.eq(reason, nil)
+    eq(reason, nil)
 end)
 
-testing.test("init marks blocked on a new board", function()
+test("init marks blocked on a new board", function()
     -- Create a board whose columns come unmarked
     local layout = fake_layout({ exists = false })
     local create = layout.create
@@ -2458,19 +2432,19 @@ testing.test("init marks blocked on a new board", function()
 
     -- Run init and check the Blocked column is marked
     local changes, message, lines = run(layout)
-    testing.eq(message, nil)
-    testing.eq(layout.state.columns[8].is_blocked, true)
+    eq(message, nil)
+    eq(layout.state.columns[8].is_blocked, true)
 
     -- Check the report says so
-    testing.ok(
+    ok(
         table
             .concat(lines, "\n")
             :find("marked Blocked as the column of cards waiting on an answer", 1, true)
     )
-    testing.ok(changes > 0)
+    ok(changes > 0)
 end)
 
-testing.test("init blocked rerun says nothing", function()
+test("init blocked rerun says nothing", function()
     -- Run init on a board whose columns are all unmarked
     local columns = template_columns()
     for _, column in ipairs(columns) do
@@ -2478,24 +2452,24 @@ testing.test("init blocked rerun says nothing", function()
     end
     local layout = fake_layout({ columns = columns })
     local first = run(layout)
-    testing.eq(layout.state.columns[8].is_blocked, true)
+    eq(layout.state.columns[8].is_blocked, true)
 
     -- Run again and check it changes and says nothing
     local again, message, said = run(layout)
-    testing.eq(message, nil)
-    testing.eq(again, 0)
-    testing.eq(said, {})
-    testing.ok(first > 0)
+    eq(message, nil)
+    eq(again, 0)
+    eq(said, {})
+    ok(first > 0)
 
     -- Check the mark was written once
     local marks = 0
     for _, write in ipairs(layout.state.writes) do
         marks = marks + (write[1] == "mark_blocked" and 1 or 0)
     end
-    testing.eq(marks, 1)
+    eq(marks, 1)
 end)
 
-testing.test("init refuses when pomb lacks is blocked", function()
+test("init refuses when pomb lacks is blocked", function()
     -- Give the board columns with no blocked flag
     local columns = template_columns()
     for _, column in ipairs(columns) do
@@ -2505,17 +2479,17 @@ testing.test("init refuses when pomb lacks is blocked", function()
     local changes, message = run(layout)
 
     -- Check the run stops and says what to do
-    testing.eq(changes, nil)
-    testing.ok(message:find("cannot mark a Blocked column", 1, true), message)
-    testing.ok(message:find("dev board ask", 1, true), message)
+    eq(changes, nil)
+    ok(message:find("cannot mark a Blocked column", 1, true), message)
+    ok(message:find("dev board ask", 1, true), message)
 
     -- Check nothing was marked
     for _, write in ipairs(layout.state.writes) do
-        testing.ok(write[1] ~= "mark_blocked")
+        ok(write[1] ~= "mark_blocked")
     end
 end)
 
-testing.test("init sends is blocked through the column update", function()
+test("init sends is blocked through the column update", function()
     -- Unmark the Blocked column in the board detail
     local root, home, tmp = sandbox()
     local unmarked = detail():gsub(
@@ -2526,8 +2500,8 @@ testing.test("init sends is blocked through the column update", function()
 
     -- Run init and check the mark goes through the column update
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.ok(
+    eq(code, 0, out)
+    ok(
         calls_of(root):find(
             '%-X PATCH[^\n]*%-%-data%-raw {"is_blocked":true} '
                 .. "https://pomb%.example/api/columns/col%-Blocked"
@@ -2536,13 +2510,10 @@ testing.test("init sends is blocked through the column update", function()
     )
 
     -- Check the report says so
-    testing.ok(
-        out:find("marked Blocked as the column of cards waiting on an answer\n", 1, true),
-        out
-    )
+    ok(out:find("marked Blocked as the column of cards waiting on an answer\n", 1, true), out)
 end)
 
-testing.test("init stops before any write when the column views carry no is blocked", function()
+test("init stops before any write when the column views carry no is blocked", function()
     -- Strip the blocked flag from the board detail
     local root, home, tmp = sandbox()
     local bare = detail():gsub(',"is_blocked":%a+', "")
@@ -2550,9 +2521,9 @@ testing.test("init stops before any write when the column views carry no is bloc
 
     -- Run init and check it stops before any write
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 1)
-    testing.ok(out:find("cannot mark a Blocked column yet", 1, true), out)
-    testing.eq(writes(root), 0)
+    eq(code, 1)
+    ok(out:find("cannot mark a Blocked column yet", 1, true), out)
+    eq(writes(root), 0)
 end)
 
 local STAGE_CALLS = {
@@ -2571,27 +2542,24 @@ local function stage_patch(root, call)
     )
 end
 
-testing.test("init sets the five stages on columns that hold none and says each", function()
+test("init sets the five stages on columns that hold none and says each", function()
     -- Strip the stages from the board detail
     local root, home, tmp = sandbox()
     assert(fs.write(root .. "/detail.json", (detail():gsub(',"stage":"[a-z_]+"', ',"stage":null'))))
 
     -- Run init and check each stage was set and reported
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     for _, call in ipairs(STAGE_CALLS) do
-        testing.ok(stage_patch(root, call), calls_of(root))
-        testing.ok(
-            out:find("set the " .. call.stage .. " stage on " .. call.column .. "\n", 1, true),
-            out
-        )
+        ok(stage_patch(root, call), calls_of(root))
+        ok(out:find("set the " .. call.stage .. " stage on " .. call.column .. "\n", 1, true), out)
     end
 
     -- Check one write per stage went out
-    testing.eq(writes(root), #STAGE_CALLS)
+    eq(writes(root), #STAGE_CALLS)
 end)
 
-testing.test("init locks outcomes on the working and stage columns and says each", function()
+test("init locks outcomes on the working and stage columns and says each", function()
     -- Unlock the outcomes in the board detail
     local root, home, tmp = sandbox()
     local unlocked = detail():gsub('"outcomes_locked":true', '"outcomes_locked":false')
@@ -2599,9 +2567,9 @@ testing.test("init locks outcomes on the working and stage columns and says each
 
     -- Run init and check each column was locked and reported
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     for _, call in ipairs(STAGE_CALLS) do
-        testing.ok(
+        ok(
             calls_of(root):find(
                 '--data-raw {"outcomes_locked":true} https://pomb.example/api/columns/' .. call.id,
                 1,
@@ -2609,56 +2577,50 @@ testing.test("init locks outcomes on the working and stage columns and says each
             ),
             calls_of(root)
         )
-        testing.ok(out:find("locked the outcomes of " .. call.column .. "\n", 1, true), out)
+        ok(out:find("locked the outcomes of " .. call.column .. "\n", 1, true), out)
     end
-    testing.eq(writes(root), #STAGE_CALLS)
+    eq(writes(root), #STAGE_CALLS)
 end)
 
-testing.test(
-    "init locks outcomes on the working and stage columns and a rerun changes nothing",
-    function()
-        -- Run init on a board whose outcomes are unlocked
-        local layout = fake_layout({ columns = template_columns() })
-        local _, message, lines = run(layout)
-        testing.eq(message, nil)
+test("init locks outcomes on the working and stage columns and a rerun changes nothing", function()
+    -- Run init on a board whose outcomes are unlocked
+    local layout = fake_layout({ columns = template_columns() })
+    local _, message, lines = run(layout)
+    eq(message, nil)
 
-        -- Check the report names the locked columns
-        local text = table.concat(lines, "\n")
-        testing.ok(
-            text:find("locked the outcomes of " .. support.COLUMN_NAME.PROGRESS, 1, true),
-            text
-        )
+    -- Check the report names the locked columns
+    local text = table.concat(lines, "\n")
+    ok(text:find("locked the outcomes of " .. support.COLUMN_NAME.PROGRESS, 1, true), text)
 
-        -- Run again and check it changes and says nothing
-        local again, _, said = run(layout)
-        testing.eq(again, 0)
-        testing.eq(said, {})
-    end
-)
+    -- Run again and check it changes and says nothing
+    local again, _, said = run(layout)
+    eq(again, 0)
+    eq(said, {})
+end)
 
-testing.test("init sends no outcome lock write when every lock is set", function()
+test("init sends no outcome lock write when every lock is set", function()
     -- Run init on a board whose outcomes are all locked
     local root, home, tmp = sandbox()
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check it says and writes nothing about locks
-    testing.eq(out:find("locked the outcomes", 1, true), nil)
-    testing.eq(writes(root), 0)
+    eq(out:find("locked the outcomes", 1, true), nil)
+    eq(writes(root), 0)
 end)
 
-testing.test("init sends no stage write when every stage is set", function()
+test("init sends no stage write when every stage is set", function()
     -- Run init on a board whose stages are all set
     local root, home, tmp = sandbox()
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check it says and writes nothing about stages
-    testing.eq(out:find("stage on", 1, true), nil)
-    testing.eq(writes(root), 0)
+    eq(out:find("stage on", 1, true), nil)
+    eq(writes(root), 0)
 end)
 
-testing.test("init leaves a column that holds another stage as it is", function()
+test("init leaves a column that holds another stage as it is", function()
     -- Give the Ready column another stage
     local root, home, tmp = sandbox()
     local other = detail():gsub('("id":"col%-Ready".-"stage":)"ready"', '%1"verify"', 1)
@@ -2666,27 +2628,27 @@ testing.test("init leaves a column that holds another stage as it is", function(
 
     -- Run init and check it leaves the column alone
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.eq(calls_of(root):find("api/columns/col-Ready", 1, true), nil)
-    testing.eq(writes(root), 0)
+    eq(code, 0, out)
+    eq(calls_of(root):find("api/columns/col-Ready", 1, true), nil)
+    eq(writes(root), 0)
 end)
 
-testing.test("init sets the stage of the columns that hold none and then says nothing", function()
+test("init sets the stage of the columns that hold none and then says nothing", function()
     -- Run init on a board where the Ready column already holds a stage
     local layout = fake_layout({ columns = template_columns() })
     layout.state.columns[2].stage = "review"
     local _, message, lines = run(layout)
-    testing.eq(message, nil)
+    eq(message, nil)
 
     -- Check the report names the columns that gained a stage
     local text = table.concat(lines, "\n")
-    testing.ok(text:find("set the in_progress stage on In Progress", 1, true), text)
-    testing.eq(text:find("on Ready", 1, true), nil)
+    ok(text:find("set the in_progress stage on In Progress", 1, true), text)
+    eq(text:find("on Ready", 1, true), nil)
 
     -- Run again and check it changes and says nothing
     local again, _, said = run(layout)
-    testing.eq(again, 0)
-    testing.eq(said, {})
+    eq(again, 0)
+    eq(said, {})
 end)
 
 local function limit_posts(root)
@@ -2698,16 +2660,16 @@ local function limit_posts(root)
     return count
 end
 
-testing.test("init creates the limit group of 4 on a board that has none", function()
+test("init creates the limit group of 4 on a board that has none", function()
     -- Strip the limit groups from the board detail
     local root, home, tmp = sandbox()
     assert(fs.write(root .. "/detail.json", (detail():gsub(',"limit_groups":%b[]', ""))))
 
     -- Run init and check it posts the limit group once
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.eq(limit_posts(root), 1)
-    testing.ok(
+    eq(code, 0, out)
+    eq(limit_posts(root), 1)
+    ok(
         calls_of(root):find(
             '--data-raw {"column_ids":["col-InProgress","col-Review"],"limit":4} '
                 .. "https://pomb.example/api/boards/board-1/limit-groups",
@@ -2718,8 +2680,8 @@ testing.test("init creates the limit group of 4 on a board that has none", funct
     )
 
     -- Check the report names the group and counts one change
-    testing.ok(out:find("created limit group In Progress and Review at 4\n", 1, true), out)
-    testing.ok(out:find("board demo: 1 change\n", 1, true), out)
+    ok(out:find("created limit group In Progress and Review at 4\n", 1, true), out)
+    ok(out:find("board demo: 1 change\n", 1, true), out)
 end)
 
 local function granted_roles(skip)
@@ -2742,28 +2704,25 @@ local function roles_posts(root)
     return calls_of(root):find("/api/v1/agent-roles/standard", 1, true)
 end
 
-testing.test(
-    "agent-roles-granted-sends-no-post: every standard role on the board skips it",
-    function()
-        -- Make every standard role granted on the board
-        local root, home, tmp = sandbox({ rolelist = granted_roles() })
-        local out, code = dev(root, home, tmp, { "board", "init" })
-        testing.eq(code, 0, out)
-
-        -- Check init sends no roles post and says nothing about roles
-        testing.eq(roles_posts(root), nil, calls_of(root))
-        testing.eq(out, STANDARD_OUT)
-    end
-)
-
-testing.test("agent-roles-missing-still-posts: one role off the board sends the post", function()
-    local root, home, tmp = sandbox({ rolelist = granted_roles("verifier") })
+test("agent-roles-granted-sends-no-post: every standard role on the board skips it", function()
+    -- Make every standard role granted on the board
+    local root, home, tmp = sandbox({ rolelist = granted_roles() })
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.ok(roles_posts(root), calls_of(root))
+    eq(code, 0, out)
+
+    -- Check init sends no roles post and says nothing about roles
+    eq(roles_posts(root), nil, calls_of(root))
+    eq(out, STANDARD_OUT)
 end)
 
-testing.test("agent-roles-granted-reaches-limits: a refused post is never sent", function()
+test("agent-roles-missing-still-posts: one role off the board sends the post", function()
+    local root, home, tmp = sandbox({ rolelist = granted_roles("verifier") })
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    eq(code, 0, out)
+    ok(roles_posts(root), calls_of(root))
+end)
+
+test("agent-roles-granted-reaches-limits: a refused post is never sent", function()
     -- Grant every role, refuse the roles post and strip the limit groups
     local root, home, tmp = sandbox({
         rolelist = granted_roles(),
@@ -2772,11 +2731,11 @@ testing.test("agent-roles-granted-reaches-limits: a refused post is never sent",
     })
     assert(fs.write(root .. "/detail.json", (detail():gsub(',"limit_groups":%b[]', ""))))
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check no roles post went out and the limit group still did
-    testing.eq(roles_posts(root), nil, calls_of(root))
-    testing.eq(limit_posts(root), 1)
+    eq(roles_posts(root), nil, calls_of(root))
+    eq(limit_posts(root), 1)
 end)
 
 local function mode_puts(root)
@@ -2788,17 +2747,17 @@ local function mode_puts(root)
     return count
 end
 
-testing.test("init sets the limit mode to refuse on a board whose mode is unset or warn", function()
+test("init sets the limit mode to refuse on a board whose mode is unset or warn", function()
     for _, mode in ipairs({ "unset", "warn" }) do
         -- Serve a board in the mode and run init
         local root, home, tmp = sandbox()
         assert(fs.write(root .. "/detail.json", detail(mode)))
         local out, code = dev(root, home, tmp, { "board", "init" })
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
 
         -- Check one put carries refuse and the report says so
-        testing.eq(mode_puts(root), 1, calls_of(root))
-        testing.ok(
+        eq(mode_puts(root), 1, calls_of(root))
+        ok(
             calls_of(root):find(
                 '--data-raw {"limit_mode":"refuse"} '
                     .. "https://pomb.example/api/boards/board-1/limit-mode",
@@ -2807,23 +2766,23 @@ testing.test("init sets the limit mode to refuse on a board whose mode is unset 
             ),
             calls_of(root)
         )
-        testing.ok(out:find("set limit mode to refuse\n", 1, true), out)
-        testing.ok(out:find("board demo: 1 change\n", 1, true), out)
+        ok(out:find("set limit mode to refuse\n", 1, true), out)
+        ok(out:find("board demo: 1 change\n", 1, true), out)
     end
 end)
 
-testing.test("init sends no limit mode put to a board already on refuse", function()
+test("init sends no limit mode put to a board already on refuse", function()
     -- Run init on a board that holds refuse
     local root, home, tmp = sandbox()
     local out, code = dev(root, home, tmp, { "board", "init" })
 
     -- Check no put went out and the report says nothing about the mode
-    testing.eq(code, 0, out)
-    testing.eq(mode_puts(root), 0, calls_of(root))
-    testing.eq(out:find("limit mode", 1, true), nil)
+    eq(code, 0, out)
+    eq(mode_puts(root), 0, calls_of(root))
+    eq(out:find("limit mode", 1, true), nil)
 end)
 
-testing.test("init prints a notice and keeps its exit code when the mode put is refused", function()
+test("init prints a notice and keeps its exit code when the mode put is refused", function()
     -- Refuse the mode put with 403 on a board in warn
     local layout = fake_layout({ columns = template_columns(), mode = "warn" })
     function layout:set_limit_mode()
@@ -2832,37 +2791,37 @@ testing.test("init prints a notice and keeps its exit code when the mode put is 
 
     -- Run init and check it ends without a failure and warns once
     local changes, message, _, warnings, reason, warned = run(layout)
-    testing.eq(message, nil)
-    testing.eq(reason, nil)
-    testing.ok(changes > 0)
+    eq(message, nil)
+    eq(reason, nil)
+    ok(changes > 0)
     local text = table.concat(warnings, "\n")
-    testing.ok(text:find("Left the limit mode as it is", 1, true), text)
-    testing.eq(warned, { init.Reason.NEEDS_ADMIN })
+    ok(text:find("Left the limit mode as it is", 1, true), text)
+    eq(warned, { init.Reason.NEEDS_ADMIN })
 end)
 
-testing.test("init sets the limit mode of a layout after it made the group", function()
+test("init sets the limit mode of a layout after it made the group", function()
     -- Run init on a layout with no group and a mode of warn
     local layout = fake_layout({ columns = template_columns(), mode = "warn" })
     local _, message, lines = run(layout)
 
     -- Check the mode was set once and the report names it
-    testing.eq(message, nil)
-    testing.eq(layout.state.mode, "refuse")
-    testing.ok(table.concat(lines, "\n"):find("set limit mode to refuse", 1, true))
+    eq(message, nil)
+    eq(layout.state.mode, "refuse")
+    ok(table.concat(lines, "\n"):find("set limit mode to refuse", 1, true))
 end)
 
-testing.test("init leaves a board that has a limit group alone and says nothing", function()
+test("init leaves a board that has a limit group alone and says nothing", function()
     -- Run init on a board that has a limit group
     local root, home, tmp = sandbox()
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check it posts and says nothing about limit groups
-    testing.eq(limit_posts(root), 0)
-    testing.eq(out:find("limit group", 1, true), nil)
+    eq(limit_posts(root), 0)
+    eq(out:find("limit group", 1, true), nil)
 end)
 
-testing.test("init leaves a board with any other limit group alone", function()
+test("init leaves a board with any other limit group alone", function()
     -- Give the board a limit group over other columns
     local root, home, tmp = sandbox()
     local other = detail():gsub('"column_ids":%b[]', '"column_ids":["col-Ready","col-InProgress"]')
@@ -2870,8 +2829,8 @@ testing.test("init leaves a board with any other limit group alone", function()
 
     -- Run init and check it posts no limit group
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.eq(limit_posts(root), 0)
+    eq(code, 0, out)
+    eq(limit_posts(root), 0)
 end)
 
 local PROGRESS, REVIEW, VERIFY =
@@ -2898,28 +2857,25 @@ local function wide_group_layout(extra)
     })
 end
 
-testing.test(
-    "init narrows a limit group of In Progress, Review and Verify and keeps its limit",
-    function()
-        -- Run init on a board whose one group also holds Verify
-        local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
-        local _, message, lines = run(layout)
+test("init narrows a limit group of In Progress, Review and Verify and keeps its limit", function()
+    -- Run init on a board whose one group also holds Verify
+    local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
+    local _, message, lines = run(layout)
 
-        -- Check the group was narrowed at its own limit and the report names the dropped column
-        testing.eq(message, nil)
-        local narrowed = {}
-        for _, written in ipairs(layout.state.writes) do
-            if written[1] == "narrow_limit_group" then
-                narrowed[#narrowed + 1] = written
-            end
+    -- Check the group was narrowed at its own limit and the report names the dropped column
+    eq(message, nil)
+    local narrowed = {}
+    for _, written in ipairs(layout.state.writes) do
+        if written[1] == "narrow_limit_group" then
+            narrowed[#narrowed + 1] = written
         end
-        testing.eq(narrowed, { { "narrow_limit_group", "g1", PROGRESS .. "," .. REVIEW, 7 } })
-        local said = `narrowed limit group to {PROGRESS} and {REVIEW}, dropped {VERIFY}`
-        testing.ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
     end
-)
+    eq(narrowed, { { "narrow_limit_group", "g1", PROGRESS .. "," .. REVIEW, 7 } })
+    local said = `narrowed limit group to {PROGRESS} and {REVIEW}, dropped {VERIFY}`
+    ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
+end)
 
-testing.test("init counts the narrowing as a change and a second run changes nothing", function()
+test("init counts the narrowing as a change and a second run changes nothing", function()
     -- Run init twice on the same board
     local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
     local first = run(layout)
@@ -2927,14 +2883,14 @@ testing.test("init counts the narrowing as a change and a second run changes not
 
     -- Check the narrowing is one change more than a board holding the narrow group
     local baseline = run(wide_group_layout({ PROGRESS, REVIEW }))
-    testing.eq(first, baseline + 1)
+    eq(first, baseline + 1)
 
     -- Check the second run narrows nothing and says nothing
-    testing.eq(second, 0)
-    testing.eq(lines, {})
+    eq(second, 0)
+    eq(lines, {})
 end)
 
-testing.test("init keeps a group that is not In Progress and Review plus other columns", function()
+test("init keeps a group that is not In Progress and Review plus other columns", function()
     -- Hold the narrow group, a group of one of the two columns and a group of neither
     local kept = {
         { PROGRESS, REVIEW },
@@ -2946,14 +2902,14 @@ testing.test("init keeps a group that is not In Progress and Review plus other c
         local _, _, lines = run(layout)
 
         -- Check no narrowing was written or said
-        testing.eq(table.concat(lines, "\n"):find("narrowed", 1, true), nil)
+        eq(table.concat(lines, "\n"):find("narrowed", 1, true), nil)
         for _, written in ipairs(layout.state.writes) do
-            testing.ok(written[1] ~= "narrow_limit_group")
+            ok(written[1] ~= "narrow_limit_group")
         end
     end
 end)
 
-testing.test("init runs past a refused field create and names the skipped step", function()
+test("init runs past a refused field create and names the skipped step", function()
     -- Hold no card fields, refuse every field create and give the board a wide group in warn mode
     local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
     layout.state.card_fields = {}
@@ -2965,29 +2921,23 @@ testing.test("init runs past a refused field create and names the skipped step",
 
     -- Run init and check it ends with the needs-admin reason and the changes that ran
     local changes, message, lines, warnings, reason = run(layout)
-    testing.eq(message, nil)
-    testing.eq(reason, init.Reason.NEEDS_ADMIN)
-    testing.eq(#warnings, 1)
-    testing.eq(
-        warnings[1]:find("The card fields step is left for `dev board init --admin`. ", 1, true),
-        1
-    )
+    eq(message, nil)
+    eq(reason, init.Reason.NEEDS_ADMIN)
+    eq(#warnings, 1)
+    eq(warnings[1]:find("The card fields step is left for `dev board init --admin`. ", 1, true), 1)
 
     -- Check the later steps still ran and the refused step added nothing
     local written = {}
     for _, entry in ipairs(layout.state.writes) do
         written[#written + 1] = entry[1]
     end
-    testing.ok(
-        table.concat(written, ","):find("narrow_limit_group", 1, true),
-        table.concat(written, ",")
-    )
-    testing.eq(layout.state.mode, "refuse")
-    testing.ok(table.concat(lines, "\n"):find("set limit mode to refuse", 1, true))
-    testing.ok(changes > 0)
+    ok(table.concat(written, ","):find("narrow_limit_group", 1, true), table.concat(written, ","))
+    eq(layout.state.mode, "refuse")
+    ok(table.concat(lines, "\n"):find("set limit mode to refuse", 1, true))
+    ok(changes > 0)
 end)
 
-testing.test("init still stops on a refusal that is not a missing permission", function()
+test("init still stops on a refusal that is not a missing permission", function()
     -- Fail the field create with a server error on a board that also needs a narrowing
     local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
     layout.state.card_fields = {}
@@ -2997,16 +2947,16 @@ testing.test("init still stops on a refusal that is not a missing permission", f
 
     -- Run init and check it stops there with no reason and narrows nothing
     local changes, message, _, warnings, reason = run(layout)
-    testing.eq(changes, nil)
-    testing.eq(message, "Pomb answered 500.")
-    testing.eq(reason, nil)
-    testing.eq(warnings, {})
+    eq(changes, nil)
+    eq(message, "Pomb answered 500.")
+    eq(reason, nil)
+    eq(warnings, {})
     for _, written in ipairs(layout.state.writes) do
-        testing.ok(written[1] ~= "narrow_limit_group")
+        ok(written[1] ~= "narrow_limit_group")
     end
 end)
 
-testing.test("init leaves the group narrowing for --admin when Pomb refuses it", function()
+test("init leaves the group narrowing for --admin when Pomb refuses it", function()
     -- Refuse the write that narrows the group
     local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
     function layout:narrow_limit_group()
@@ -3015,16 +2965,16 @@ testing.test("init leaves the group narrowing for --admin when Pomb refuses it",
 
     -- Run init and check it finishes with the needs-admin reason and names the step
     local changes, message, _, warnings, reason = run(layout)
-    testing.ok(changes ~= nil)
-    testing.eq(message, nil)
-    testing.eq(reason, init.Reason.NEEDS_ADMIN)
-    testing.eq(warnings, {
+    ok(changes ~= nil)
+    eq(message, nil)
+    eq(reason, init.Reason.NEEDS_ADMIN)
+    eq(warnings, {
         "The limit groups step is left for `dev board init --admin`."
             .. " Board refused: Pomb answered 403: insufficient_scope.",
     })
 end)
 
-testing.test("init warns and narrows nothing when two groups hold In Progress or Review", function()
+test("init warns and narrows nothing when two groups hold In Progress or Review", function()
     -- Give the board a second group over Review and Verify
     local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
     layout.state.groups[2] = {
@@ -3035,43 +2985,40 @@ testing.test("init warns and narrows nothing when two groups hold In Progress or
 
     -- Run init and check it warns once and writes no narrowing
     local _, _, _, warnings = run(layout)
-    testing.eq(#warnings, 1)
-    testing.ok(warnings[1]:find("Left the limit groups as they are", 1, true), warnings[1])
+    eq(#warnings, 1)
+    ok(warnings[1]:find("Left the limit groups as they are", 1, true), warnings[1])
     for _, written in ipairs(layout.state.writes) do
-        testing.ok(written[1] ~= "narrow_limit_group")
+        ok(written[1] ~= "narrow_limit_group")
     end
 end)
 
-testing.test(
-    "init patches the old group of an HTTP board down to In Progress and Review",
-    function()
-        -- Give the board a group that also holds Verify
-        local root, home, tmp = sandbox()
-        local wide = detail():gsub(
-            '"column_ids":%b[]',
-            '"column_ids":["col-InProgress","col-Review","col-Verify"]'
-        )
-        assert(fs.write(root .. "/detail.json", wide))
+test("init patches the old group of an HTTP board down to In Progress and Review", function()
+    -- Give the board a group that also holds Verify
+    local root, home, tmp = sandbox()
+    local wide = detail():gsub(
+        '"column_ids":%b[]',
+        '"column_ids":["col-InProgress","col-Review","col-Verify"]'
+    )
+    assert(fs.write(root .. "/detail.json", wide))
 
-        -- Run init and check the patch keeps the limit and the report names the drop
-        local out, code = dev(root, home, tmp, { "board", "init" })
-        testing.eq(code, 0, out)
-        testing.ok(
-            calls_of(root):find(
-                '-X PATCH --data-raw {"column_ids":["col-InProgress","col-Review"],"limit":4} '
-                    .. "https://pomb.example/api/boards/board-1/limit-groups/g1",
-                1,
-                true
-            ),
-            calls_of(root)
-        )
-        local said = `narrowed limit group to {PROGRESS} and {REVIEW}, dropped {VERIFY}\n`
-        testing.ok(out:find(said, 1, true), out)
-        testing.eq(limit_posts(root), 0)
-    end
-)
+    -- Run init and check the patch keeps the limit and the report names the drop
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    eq(code, 0, out)
+    ok(
+        calls_of(root):find(
+            '-X PATCH --data-raw {"column_ids":["col-InProgress","col-Review"],"limit":4} '
+                .. "https://pomb.example/api/boards/board-1/limit-groups/g1",
+            1,
+            true
+        ),
+        calls_of(root)
+    )
+    local said = `narrowed limit group to {PROGRESS} and {REVIEW}, dropped {VERIFY}\n`
+    ok(out:find(said, 1, true), out)
+    eq(limit_posts(root), 0)
+end)
 
-testing.test("init leaves the limit group for --admin when Pomb refuses it", function()
+test("init leaves the limit group for --admin when Pomb refuses it", function()
     -- Hold no limit groups and refuse the write that adds one
     local layout = fake_layout({ columns = template_columns() })
     function layout:limit_groups()
@@ -3083,12 +3030,12 @@ testing.test("init leaves the limit group for --admin when Pomb refuses it", fun
 
     -- Run init and check it finishes with the needs-admin reason
     local changes, message, _, _, reason = run(layout)
-    testing.ok(changes ~= nil)
-    testing.eq(message, nil)
-    testing.eq(reason, init.Reason.NEEDS_ADMIN)
+    ok(changes ~= nil)
+    eq(message, nil)
+    eq(reason, init.Reason.NEEDS_ADMIN)
 end)
 
-testing.test("a layout with no limits gets no limit group", function()
+test("a layout with no limits gets no limit group", function()
     -- Make the layout hold no limits and fail on a group write
     local layout = fake_layout({ columns = template_columns() })
     function layout:limit_groups()
@@ -3100,11 +3047,11 @@ testing.test("a layout with no limits gets no limit group", function()
 
     -- Run init and check it ends without a failure
     local changes, message = run(layout)
-    testing.eq(message, nil)
-    testing.ok(changes > 0)
+    eq(message, nil)
+    ok(changes > 0)
 end)
 
-testing.test("a missing board gets one limit group once", function()
+test("a missing board gets one limit group once", function()
     -- Run init on a board that does not exist yet
     local layout = fake_layout({ exists = false })
     local _, _, lines = run(layout)
@@ -3114,11 +3061,11 @@ testing.test("a missing board gets one limit group once", function()
     for _, line in ipairs(lines) do
         said = said + (line == "created limit group In Progress and Review at 4" and 1 or 0)
     end
-    testing.eq(said, 1)
+    eq(said, 1)
 
     -- Check the group holds In Progress and Review at four
-    testing.eq(layout.state.groups[1].limit, 4)
-    testing.eq(
+    eq(layout.state.groups[1].limit, 4)
+    eq(
         layout.state.groups[1].column_names,
         { support.COLUMN_NAME.PROGRESS, support.COLUMN_NAME.REVIEW }
     )
@@ -3126,8 +3073,8 @@ testing.test("a missing board gets one limit group once", function()
     -- Run again and check it changes and says nothing
     local changes
     changes, _, lines = run(layout)
-    testing.eq(changes, 0)
-    testing.eq(#lines, 0)
+    eq(changes, 0)
+    eq(#lines, 0)
 end)
 
 local function narrow_writes(layout)
@@ -3140,64 +3087,61 @@ local function narrow_writes(layout)
     return found
 end
 
-testing.test("init leaves a group of the three named stages alone and says nothing", function()
+test("init leaves a group of the three named stages alone and says nothing", function()
     -- Run init with the three stages named on a board whose group holds exactly them
     local layout = wide_group_layout({ PROGRESS, REVIEW, VERIFY })
     local _, message, lines = run(layout, THREE_STAGES)
 
     -- Check it wrote no group change and said nothing about limit groups
-    testing.eq(message, nil)
-    testing.eq(narrow_writes(layout), {})
-    testing.eq(table.concat(lines, "\n"):find("limit group", 1, true), nil)
+    eq(message, nil)
+    eq(narrow_writes(layout), {})
+    eq(table.concat(lines, "\n"):find("limit group", 1, true), nil)
 end)
 
-testing.test("init widens a two-column group to the three named stages at its limit", function()
+test("init widens a two-column group to the three named stages at its limit", function()
     -- Run init with the three stages named on a board whose group holds two of them
     local layout = wide_group_layout({ PROGRESS, REVIEW })
     local first, message, lines = run(layout, THREE_STAGES)
 
     -- Check the group was set to all three at its own limit and the report names the added column
-    testing.eq(message, nil)
-    testing.eq(
-        narrow_writes(layout),
-        { { "narrow_limit_group", "g1", `{PROGRESS},{REVIEW},{VERIFY}`, 7 } }
-    )
+    eq(message, nil)
+    eq(narrow_writes(layout), { { "narrow_limit_group", "g1", `{PROGRESS},{REVIEW},{VERIFY}`, 7 } })
     local said = `widened limit group to {PROGRESS}, {REVIEW} and {VERIFY}, added {VERIFY}`
-    testing.ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
+    ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
 
     -- Check it counts one change more than a board already holding the three, and a rerun is quiet
     local baseline = run(wide_group_layout({ PROGRESS, REVIEW, VERIFY }), THREE_STAGES)
-    testing.eq(first, baseline + 1)
+    eq(first, baseline + 1)
     local second, _, again = run(layout, THREE_STAGES)
-    testing.eq(second, 0)
-    testing.eq(again, {})
+    eq(second, 0)
+    eq(again, {})
 end)
 
-testing.test("init names both the added and the dropped column when it sets a group", function()
+test("init names both the added and the dropped column when it sets a group", function()
     -- Run init with the three stages named on a board whose group holds Ready in place of Verify
     local READY = support.COLUMN_NAME.READY
     local layout = wide_group_layout({ PROGRESS, REVIEW, READY })
     local _, _, lines = run(layout, THREE_STAGES)
 
     -- Check the one write and the report that names both columns
-    testing.eq(#narrow_writes(layout), 1)
+    eq(#narrow_writes(layout), 1)
     local said =
         `set limit group to {PROGRESS}, {REVIEW} and {VERIFY}, added {VERIFY}, dropped {READY}`
-    testing.ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
+    ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
 end)
 
-testing.test("init creates the limit group over the three named stages", function()
+test("init creates the limit group over the three named stages", function()
     -- Run init on a missing board with the three stages named
     local layout = fake_layout({ exists = false })
     local _, _, lines = run(layout, THREE_STAGES)
 
     -- Check the group holds the three columns and the report names them
-    testing.eq(
+    eq(
         layout.state.groups[1].column_names,
         { support.COLUMN_NAME.PROGRESS, support.COLUMN_NAME.REVIEW, support.COLUMN_NAME.VERIFY }
     )
     local said = `created limit group {PROGRESS}, {REVIEW} and {VERIFY} at 4`
-    testing.ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
+    ok(table.concat(lines, "\n"):find(said, 1, true), table.concat(lines, "\n"))
 end)
 
 local function limits_project(stages)
@@ -3212,15 +3156,15 @@ local function limits_project(stages)
     }, "\n")
 end
 
-testing.test("init reads board.limits stages from the project file and widens the group", function()
+test("init reads board.limits stages from the project file and widens the group", function()
     -- Name the three stages in the project file and give the board its two-column group
     local root, home, tmp =
         sandbox({ project = limits_project('["progress", "review", "verify"]') })
 
     -- Run init and check the patch holds the three columns at the group's limit
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.ok(
+    eq(code, 0, out)
+    ok(
         calls_of(root):find(
             '-X PATCH --data-raw {"column_ids":["col-InProgress","col-Review","col-Verify"],"limit":4} '
                 .. "https://pomb.example/api/boards/board-1/limit-groups/g1",
@@ -3229,10 +3173,10 @@ testing.test("init reads board.limits stages from the project file and widens th
         ),
         calls_of(root)
     )
-    testing.ok(out:find(`widened limit group to {PROGRESS}, {REVIEW} and {VERIFY}`, 1, true), out)
+    ok(out:find(`widened limit group to {PROGRESS}, {REVIEW} and {VERIFY}`, 1, true), out)
 end)
 
-testing.test("init leaves an HTTP group of the three named stages alone", function()
+test("init leaves an HTTP group of the three named stages alone", function()
     -- Name the three stages and give the board a group that holds them
     local root, home, tmp =
         sandbox({ project = limits_project('["progress", "review", "verify"]') })
@@ -3244,19 +3188,19 @@ testing.test("init leaves an HTTP group of the three named stages alone", functi
 
     -- Run init and check no limit group was written
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.eq(calls_of(root):find("/limit-groups", 1, true), nil)
-    testing.eq(out:find("limit group", 1, true), nil)
+    eq(code, 0, out)
+    eq(calls_of(root):find("/limit-groups", 1, true), nil)
+    eq(out:find("limit group", 1, true), nil)
 end)
 
-testing.test("init refuses board.limits stages that name an unknown stage word", function()
+test("init refuses board.limits stages that name an unknown stage word", function()
     -- Name a word that is not a stage
     local root, home, tmp = sandbox({ project = limits_project('["progress", "qa"]') })
 
     -- Run init and check it refuses before any write and names the word
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 1, out)
-    testing.ok(
+    eq(code, 1, out)
+    ok(
         out:find(
             "The stage `qa` in the `stages` setting of `[board.limits]` is not a stage word in `.dev/config.toml`.",
             1,
@@ -3264,28 +3208,28 @@ testing.test("init refuses board.limits stages that name an unknown stage word",
         ),
         out
     )
-    testing.eq(writes(root), 0)
+    eq(writes(root), 0)
 end)
 
-testing.test("init refuses board.limits stages that hold a value that is not a word", function()
+test("init refuses board.limits stages that hold a value that is not a word", function()
     -- Name a number in the list
     local root, home, tmp = sandbox({ project = limits_project('["progress", 1]') })
 
     -- Run init and check it refuses before any write and names the value
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("The stage `1` in the `stages` setting of `[board.limits]`", 1, true), out)
-    testing.eq(writes(root), 0)
+    eq(code, 1, out)
+    ok(out:find("The stage `1` in the `stages` setting of `[board.limits]`", 1, true), out)
+    eq(writes(root), 0)
 end)
 
-testing.test("init refuses board.limits stages that leave out progress", function()
+test("init refuses board.limits stages that leave out progress", function()
     -- Name stages without progress
     local root, home, tmp = sandbox({ project = limits_project('["review", "verify"]') })
 
     -- Run init and check it refuses before any write and names the stage
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 1, out)
-    testing.ok(
+    eq(code, 1, out)
+    ok(
         out:find(
             "The `stages` setting of `[board.limits]` must list the stage `progress` in `.dev/config.toml`.",
             1,
@@ -3293,17 +3237,17 @@ testing.test("init refuses board.limits stages that leave out progress", functio
         ),
         out
     )
-    testing.eq(writes(root), 0)
+    eq(writes(root), 0)
 end)
 
-testing.test("init refuses board.limits stages that is not a list of words", function()
+test("init refuses board.limits stages that is not a list of words", function()
     -- Name a single string in place of a list
     local root, home, tmp = sandbox({ project = limits_project('"progress"') })
 
     -- Run init and check it refuses before any write
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 1, out)
-    testing.ok(
+    eq(code, 1, out)
+    ok(
         out:find(
             "The `stages` setting of `[board.limits]` must be a list of stage words in `.dev/config.toml`.",
             1,
@@ -3311,7 +3255,7 @@ testing.test("init refuses board.limits stages that is not a list of words", fun
         ),
         out
     )
-    testing.eq(writes(root), 0)
+    eq(writes(root), 0)
 end)
 
 local LANES_PROJECT = table.concat({
@@ -3329,12 +3273,12 @@ local function with_lanes(root, json)
     assert(fs.write(root .. "/detail.json", text))
 end
 
-testing.test("init creates the lanes the board config lists", function()
+test("init creates the lanes the board config lists", function()
     -- Run init on a project whose config lists three lanes
     local root, home, tmp = sandbox({ project = LANES_PROJECT })
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         table.concat({
             UNCHANGED_LINE,
@@ -3353,22 +3297,22 @@ testing.test("init creates the lanes the board config lists", function()
         local body = '{"board_id":"board-1","name":"' .. lane .. '"}'
         local sent = "--data-raw " .. body .. " https://pomb.example/api/swimlanes"
         local from = calls:find(sent, at, true)
-        testing.ok(from, calls)
+        ok(from, calls)
         at = from + 1
     end
 
     -- Check one write per lane went out under the lead token
-    testing.eq(writes(root), 3)
-    testing.eq(stdin_of(root), 'header = "Authorization: Bearer ' .. TOKEN .. '"\n')
+    eq(writes(root), 3)
+    eq(stdin_of(root), 'header = "Authorization: Bearer ' .. TOKEN .. '"\n')
 end)
 
-testing.test("init leaves the lanes that exist alone", function()
+test("init leaves the lanes that exist alone", function()
     -- Run init on a board that holds two of the three lanes
     local root, home, tmp = sandbox({ project = LANES_PROJECT })
     with_lanes(root, '[{"id":"l1","name":"parity"},{"id":"l2","name":"Fixes"}]')
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         table.concat({
             UNCHANGED_LINE,
@@ -3377,7 +3321,7 @@ testing.test("init leaves the lanes that exist alone", function()
             "",
         }, "\n")
     )
-    testing.eq(writes(root), 1)
+    eq(writes(root), 1)
 
     -- Run init on a board that holds all three and check it writes nothing
     root, home, tmp = sandbox({ project = LANES_PROJECT })
@@ -3386,17 +3330,17 @@ testing.test("init leaves the lanes that exist alone", function()
         '[{"id":"l1","name":"Parity"},{"id":"l2","name":"Fixes"},{"id":"l3","name":"Features"}]'
     )
     out = dev(root, home, tmp, { "board", "init" })
-    testing.eq(out, STANDARD_OUT)
-    testing.eq(writes(root), 0)
+    eq(out, STANDARD_OUT)
+    eq(writes(root), 0)
 end)
 
-testing.test("init warns when the first lane is not in the lanes list", function()
+test("init warns when the first lane is not in the lanes list", function()
     -- Expect the warning after the new lanes on a Pomb board with an unlisted first lane
     local root, home, tmp = sandbox({ project = LANES_PROJECT })
     with_lanes(root, '[{"id":"l1","name":"Default"}]')
     local out, code, errors = dev_split(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         table.concat({
             UNCHANGED_LINE,
@@ -3407,7 +3351,7 @@ testing.test("init warns when the first lane is not in the lanes list", function
             "",
         }, "\n")
     )
-    testing.eq(
+    eq(
         errors,
         'The first lane "Default" is not in the [board] lanes list. '
             .. "Cards filed without --lane land in it. "
@@ -3426,28 +3370,28 @@ testing.test("init warns when the first lane is not in the lanes list", function
             warnings[#warnings + 1] = line
         end,
     })
-    testing.eq(warnings, {})
+    eq(warnings, {})
     for _, line in ipairs(lines) do
-        testing.eq(line:find("first lane", 1, true), nil, line)
+        eq(line:find("first lane", 1, true), nil, line)
     end
 
     -- Expect no warning without a lanes list, even with an unlisted first lane
     local plain_root, plain_home, plain_tmp = sandbox()
     with_lanes(plain_root, '[{"id":"l1","name":"Default"}]')
     local plain_out, plain_code = dev(plain_root, plain_home, plain_tmp, { "board", "init" })
-    testing.eq(plain_code, 0, plain_out)
-    testing.eq(plain_out, STANDARD_OUT)
+    eq(plain_code, 0, plain_out)
+    eq(plain_out, STANDARD_OUT)
 end)
 
-testing.test("init stays silent when the first lane is listed", function()
+test("init stays silent when the first lane is listed", function()
     -- Give the board a first lane that the config lists
     local root, home, tmp = sandbox({ project = LANES_PROJECT })
     with_lanes(root, '[{"id":"l1","name":"parity"},{"id":"l2","name":"Extra"}]')
 
     -- Run init and check it creates only the missing lanes
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         table.concat({
             UNCHANGED_LINE,
@@ -3459,35 +3403,35 @@ testing.test("init stays silent when the first lane is listed", function()
     )
 end)
 
-testing.test("a worker token is refused a lane", function()
+test("a worker token is refused a lane", function()
     -- Run an admin init on a project whose config lists lanes
     local root, home, tmp = sandbox({ project = LANES_PROJECT })
     local out, code = dev(root, home, tmp, { "board", "init", "--admin" })
 
     -- Check the run names the missing permission and posts no lane
-    testing.eq(code, 1, out)
-    testing.ok(out:find("swimlanes.create", 1, true), out)
-    testing.ok(out:find("lead token", 1, true), out)
-    testing.eq(calls_of(root):find("/api/swimlanes", 1, true), nil)
-    testing.eq(writes(root), 0)
+    eq(code, 1, out)
+    ok(out:find("swimlanes.create", 1, true), out)
+    ok(out:find("lead token", 1, true), out)
+    eq(calls_of(root):find("/api/swimlanes", 1, true), nil)
+    eq(writes(root), 0)
 end)
 
-testing.test("init-lead-without-roles-grant-creates-lanes", function()
+test("init-lead-without-roles-grant-creates-lanes", function()
     -- Run init on a lanes project whose token may not grant roles
     local root, home, tmp = sandbox({ project = LANES_PROJECT, roles = NO_ROLES_GRANT })
     local out, code, errors = dev_split(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check every lane was posted
     local calls = calls_of(root)
     for _, lane in ipairs({ "Parity", "Fixes", "Features" }) do
         local body = '{"board_id":"board-1","name":"' .. lane .. '"}'
         local sent = "--data-raw " .. body .. " https://pomb.example/api/swimlanes"
-        testing.ok(calls:find(sent, 1, true), calls)
+        ok(calls:find(sent, 1, true), calls)
     end
 
     -- Check the report names the lanes and the warning names the roles step
-    testing.eq(
+    eq(
         out,
         table.concat({
             'created lane "Parity"',
@@ -3497,10 +3441,10 @@ testing.test("init-lead-without-roles-grant-creates-lanes", function()
             "",
         }, "\n")
     )
-    testing.eq(errors, "The agent roles are left for `dev board init --admin`.\n")
+    eq(errors, "The agent roles are left for `dev board init --admin`.\n")
 end)
 
-testing.test("init-lead-without-roles-grant-names-the-roles-step", function()
+test("init-lead-without-roles-grant-names-the-roles-step", function()
     -- Refuse the roles step on the roles.grant permission
     local layout = fake_layout({ columns = template_columns() })
     function layout:add_roles()
@@ -3511,12 +3455,12 @@ testing.test("init-lead-without-roles-grant-names-the-roles-step", function()
 
     -- Run init and check it carries on with a warning naming the step
     local changes, message, _, warnings = run(layout)
-    testing.eq(message, nil)
-    testing.ok(changes > 0)
-    testing.eq(warnings, { "The agent roles are left for `dev board init --admin`." })
+    eq(message, nil)
+    ok(changes > 0)
+    eq(warnings, { "The agent roles are left for `dev board init --admin`." })
 end)
 
-testing.test("init-lead-roles-read-fails-names-the-failure", function()
+test("init-lead-roles-read-fails-names-the-failure", function()
     -- Refuse the roles post and the roles list read
     local root, home, tmp = sandbox({ project = LANES_PROJECT, roles = NO_ROLES_GRANT })
     assert(
@@ -3527,19 +3471,16 @@ testing.test("init-lead-roles-read-fails-names-the-failure", function()
         )
     )
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check the report names the read failure and the post still went out
-    testing.ok(
-        out:find("Agent roles were not checked. The roles list could not be read. ", 1, true),
-        out
-    )
-    testing.ok(out:find("settings.read", 1, true), out)
-    testing.eq(out:find("left for `dev board init --admin`", 1, true), nil, out)
-    testing.eq(roles_posts(root) ~= nil, true, calls_of(root))
+    ok(out:find("Agent roles were not checked. The roles list could not be read. ", 1, true), out)
+    ok(out:find("settings.read", 1, true), out)
+    eq(out:find("left for `dev board init --admin`", 1, true), nil, out)
+    eq(roles_posts(root) ~= nil, true, calls_of(root))
 end)
 
-testing.test("init-lead-roles-list-that-is-not-a-list-names-the-fallback", function()
+test("init-lead-roles-list-that-is-not-a-list-names-the-fallback", function()
     -- Make the roles list a string and refuse the roles post
     local root, home, tmp = sandbox({
         project = LANES_PROJECT,
@@ -3547,10 +3488,10 @@ testing.test("init-lead-roles-list-that-is-not-a-list-names-the-fallback", funct
         rolelist = '"nope"',
     })
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check the report names the fallback
-    testing.ok(
+    ok(
         out:find(
             "Agent roles were not checked. The roles list could not be read. "
                 .. "Pomb sent a roles list dev cannot read.",
@@ -3561,7 +3502,7 @@ testing.test("init-lead-roles-list-that-is-not-a-list-names-the-fallback", funct
     )
 end)
 
-testing.test("init-lead-roles-missing-after-a-read-still-names-the-admin-step", function()
+test("init-lead-roles-missing-after-a-read-still-names-the-admin-step", function()
     -- Leave one role off the board and refuse the roles post
     local root, home, tmp = sandbox({
         project = LANES_PROJECT,
@@ -3569,14 +3510,14 @@ testing.test("init-lead-roles-missing-after-a-read-still-names-the-admin-step", 
         rolelist = granted_roles("verifier"),
     })
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check the report names the admin step and not a read failure
-    testing.ok(out:find("The agent roles are left for `dev board init --admin`.\n", 1, true), out)
-    testing.eq(out:find("could not be read", 1, true), nil, out)
+    ok(out:find("The agent roles are left for `dev board init --admin`.\n", 1, true), out)
+    eq(out:find("could not be read", 1, true), nil, out)
 end)
 
-testing.test("init refuses a lanes value that is not a list", function()
+test("init refuses a lanes value that is not a list", function()
     -- Give the project config a lanes value that is a string
     local root, home, tmp = sandbox({
         project = table.concat({
@@ -3590,12 +3531,12 @@ testing.test("init refuses a lanes value that is not a list", function()
 
     -- Run init and check it refuses before any write
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find(LANES_DIE, 1, true), out)
-    testing.eq(writes(root), 0)
+    eq(code, 1, out)
+    ok(out:find(LANES_DIE, 1, true), out)
+    eq(writes(root), 0)
 end)
 
-testing.test("init refuses a lane name that is empty", function()
+test("init refuses a lane name that is empty", function()
     -- Give the project config a lanes list with an empty name
     local root, home, tmp = sandbox({
         project = table.concat({
@@ -3609,7 +3550,7 @@ testing.test("init refuses a lane name that is empty", function()
 
     -- Run init and check it refuses before any write
     local out, code = dev(root, home, tmp, { "board", "init" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find(LANES_DIE, 1, true), out)
-    testing.eq(writes(root), 0)
+    eq(code, 1, out)
+    ok(out:find(LANES_DIE, 1, true), out)
+    eq(writes(root), 0)
 end)

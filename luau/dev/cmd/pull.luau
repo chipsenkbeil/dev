@@ -1,9 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local M = {}
 
@@ -14,7 +14,7 @@ local function resolve(root)
     end
     local base = vcs.base(root, backend)
     if backend == vcs.JJ then
-        local has_sync = dev_os.run(
+        local has_sync = os.run(
             vcs.with(base, "config", "get", "aliases.sync"),
             { stdout = "null", stderr = "null" }
         ) == 0
@@ -26,11 +26,11 @@ local function resolve(root)
             vcs.with(base, "rebase", "-o", "trunk()", "--skip-emptied"),
         }
     end
-    local branch, code = dev_os.capture(vcs.with(base, "symbolic-ref", "--short", "-q", "HEAD"))
+    local branch, code = os.capture(vcs.with(base, "symbolic-ref", "--short", "-q", "HEAD"))
     if code ~= 0 then
         return nil, "HEAD is detached in " .. root .. ", and a pull needs a branch"
     end
-    local dirty = dev_os.capture(vcs.with(base, "status", "--porcelain", "--untracked-files=no"))
+    local dirty = os.capture(vcs.with(base, "status", "--porcelain", "--untracked-files=no"))
     if dirty ~= "" then
         return nil, root .. " has uncommitted changes, commit or stash them before pulling"
     end
@@ -43,7 +43,7 @@ end
 function M.commands(root)
     local steps, err = resolve(root)
     if not steps then
-        return { dev_command.vcs_sentence(err, root) }
+        return { command.vcs_sentence(err, root) }
     end
     local lines = {}
     for _, argv in ipairs(steps) do
@@ -56,16 +56,16 @@ end
 ---
 ---The first command that fails ends the run with its exit code. An argument
 ---is refused before this runs.
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code the exit code
 function M.run(ctx)
     local steps, err = resolve(ctx.root)
     if not steps then
-        dev_command.die(dev_command.vcs_sentence(err, ctx.root))
+        command.die(command.vcs_sentence(err, ctx.root))
     end
     for _, argv in ipairs(steps) do
-        dev_command.show(ctx, argv)
-        local code = dev_os.run(argv) or 1
+        command.show(ctx, argv)
+        local code = os.run(argv) or 1
         if code ~= 0 then
             return code
         end

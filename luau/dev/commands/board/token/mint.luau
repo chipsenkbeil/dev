@@ -1,7 +1,7 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     group = "Share it",
     remote = false,
     summary = "Issue a role token to a runner the lead starts by hand",

@@ -1,7 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
 
@@ -102,7 +103,7 @@ local PASS = table.concat({
 
 local function executable(path, body)
     assert(fs.write(path, body))
-    assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+    assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
 end
 
 local function uuid(letter)
@@ -197,11 +198,11 @@ end
 
 local function at(text, needle)
     local found = text:find(needle, 1, true)
-    testing.ok(found, needle .. " is missing from " .. text)
+    ok(found, needle .. " is missing from " .. text)
     return found
 end
 
-testing.test("status --all lists cards of two boards newest first across pages", function()
+test("status --all lists cards of two boards newest first across pages", function()
     -- Serve two boards' cards over two search pages
     local box = sandbox({
         ["search1.json"] = page({
@@ -216,16 +217,16 @@ testing.test("status --all lists cards of two boards newest first across pages",
 
     -- List the cards of every board
     local out, code = dev(box, { "board", "status", "--all" })
-    testing.eq(code, 0, out)
-    testing.ok(out:find("backend: pomb", 1, true), out)
+    eq(code, 0, out)
+    ok(out:find("backend: pomb", 1, true), out)
 
     -- Order the cards newest first and name their boards and epics
     local newest, middle, oldest = at(out, "bbbbbbbb"), at(out, "cccccccc"), at(out, "aaaaaaaa")
-    testing.ok(newest < middle and middle < oldest, out)
+    ok(newest < middle and middle < oldest, out)
     at(out, "other")
     at(out, "Big epic")
     at(out, "Newest card")
-    testing.eq(out:find("unreadable", 1, true), nil)
+    eq(out:find("unreadable", 1, true), nil)
 
     -- Follow the search cursor to the second page
     local calls = box.server:requests()
@@ -233,7 +234,7 @@ testing.test("status --all lists cards of two boards newest first across pages",
     at(calls, "cursor=c2")
 end)
 
-testing.test("status --all names a board it cannot read and lists the rest", function()
+test("status --all names a board it cannot read and lists the rest", function()
     -- Serve a card on a board the token cannot read
     local box = sandbox({
         ["search1.json"] = page({
@@ -245,7 +246,7 @@ testing.test("status --all names a board it cannot read and lists the rest", fun
 
     -- List the cards of every board
     local out, code = dev(box, { "board", "status", "--all" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Name the unreadable board beside the readable cards
     at(out, "Readable card")
@@ -253,19 +254,19 @@ testing.test("status --all names a board it cannot read and lists the rest", fun
     at(out, "unreadable: secret")
 end)
 
-testing.test("status --all with no cards says so", function()
+test("status --all with no cards says so", function()
     -- Serve a search with no hits
     local box = sandbox({ ["search1.json"] = page({}) })
 
     -- List the cards of every board
     local out, code = dev(box, { "board", "status", "--all" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Say that no cards exist
     at(out, "No cards.")
 end)
 
-testing.test("show on an epic names the board of a child on another board", function()
+test("show on an epic names the board of a child on another board", function()
     -- Build an epic whose children sit on two boards
     local epic = uuid("e")
     local children = string.format(
@@ -295,7 +296,7 @@ testing.test("show on an epic names the board of a child on another board", func
 
     -- Show the epic
     local out, code = dev(box, { "board", "show", "eeeeeeee" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Mark the child of the other board with its board name
     at(out, "children: 1 of 2 done")

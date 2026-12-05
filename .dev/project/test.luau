@@ -1,8 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder
 local checks = require("@lib/devrepo/checks")
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
 local supervise = require("@lib/devrepo/supervise")
@@ -37,34 +37,34 @@ local function suite_paths(words: { string }): { string }
     return paths
 end
 
-local function execute(ctx: dev_command.Ctx, words: { string }): number?
+local function execute(ctx: command.Ctx, words: { string }): number?
     -- Leave a run that only filters Rust tests to nextest
     local paths = suite_paths(words)
     if #words > 0 and #paths == 0 then
         return 0
     end
-    dev_command.need("bats", "brew install bats-core")
+    command.need("bats", "brew install bats-core")
 
     -- Keep the tallies the summary and the rerun hint read
     local root = ctx.root
-    local stdout = dev_os.stdout
+    local stdout = os.stdout
     local passed, failed, skipped = 0, 0, 0
     local failed_names = {}
 
     -- Count a suite as passed, skipped or failed by its exit code
     local function record_result(name, code, why)
         if why then
-            dev_command.say(`FAIL {name} ({why})`)
+            command.say(`FAIL {name} ({why})`)
             failed += 1
             failed_names[#failed_names + 1] = name
         elseif code == 0 then
-            dev_command.say(`PASS {name}`)
+            command.say(`PASS {name}`)
             passed += 1
         elseif code == SKIPPED then
-            dev_command.say(`SKIP {name} (every case skipped)`)
+            command.say(`SKIP {name} (every case skipped)`)
             skipped += 1
         else
-            dev_command.say(`FAIL {name}`)
+            command.say(`FAIL {name}`)
             failed += 1
             failed_names[#failed_names + 1] = name
         end
@@ -82,18 +82,16 @@ local function execute(ctx: dev_command.Ctx, words: { string }): number?
 
     -- Default the pool to the core count unless DEV_TEST_JOBS sets it
     local function job_count()
-        local set = dev_os.getenv("DEV_TEST_JOBS")
+        local set = os.getenv("DEV_TEST_JOBS")
         if set and set ~= "" then
             local jobs = set:match("^%d+$") and tonumber(set)
             if not jobs or jobs < 1 then
-                dev_command.die(`DEV_TEST_JOBS must be a whole number of 1 or more, got {set}.`)
+                command.die(`DEV_TEST_JOBS must be a whole number of 1 or more, got {set}.`)
             end
             return jobs
         end
-        local probe = if dev_os.name() == "Darwin"
-            then { "sysctl", "-n", "hw.ncpu" }
-            else { "nproc" }
-        local out, code = dev_os.capture(probe, { stderr = "null" })
+        local probe = if os.name() == "Darwin" then { "sysctl", "-n", "hw.ncpu" } else { "nproc" }
+        local out, code = os.capture(probe, { stderr = "null" })
         local cores = if code == 0 then tonumber(out:match("%d+")) or 1 else 1
         return math.max(cores, 1)
     end
@@ -102,14 +100,14 @@ local function execute(ctx: dev_command.Ctx, words: { string }): number?
     local function whole_seconds(text, what)
         local secs = text:match("^%d+$") and tonumber(text)
         if not secs or secs < 1 then
-            dev_command.die(`{what} must be a whole number of 1 or more, got {text}.`)
+            command.die(`{what} must be a whole number of 1 or more, got {text}.`)
         end
         return secs
     end
 
     -- Let DEV_TEST_TIMEOUT override the default suite limit
     local function default_timeout()
-        local set = dev_os.getenv("DEV_TEST_TIMEOUT")
+        local set = os.getenv("DEV_TEST_TIMEOUT")
         if set and set ~= "" then
             return whole_seconds(set, "DEV_TEST_TIMEOUT")
         end
@@ -185,7 +183,7 @@ local function execute(ctx: dev_command.Ctx, words: { string }): number?
                 end
             end
             if not found then
-                dev_command.usage_error(ctx, `There is no suite at {arg}.`)
+                command.usage_error(ctx, `There is no suite at {arg}.`)
             end
         end
         local kept = {}
@@ -211,9 +209,9 @@ local function execute(ctx: dev_command.Ctx, words: { string }): number?
     -- Print a finished suite and count it, treating a bats file that ran no case as skipped
     local function report(suite, code)
         local output = fs.read(suite.out) or ""
-        dev_command.say(`> {suite.name}`)
+        command.say(`> {suite.name}`)
         if suite.bats or output ~= "" then
-            dev_command.say((output:gsub("\n$", "")))
+            command.say((output:gsub("\n$", "")))
         end
         if suite.bats and code == 0 and not ran_a_case(output) then
             code = SKIPPED
@@ -232,7 +230,7 @@ local function execute(ctx: dev_command.Ctx, words: { string }): number?
             for _, suite in ipairs(suites) do
                 if suite.started and not suite.code then
                     suite.code = supervisor:finished(suite, check_alive)
-                    if not suite.code and dev_os.monotonic() - suite.started_at > suite.timeout then
+                    if not suite.code and os.monotonic() - suite.started_at > suite.timeout then
                         supervisor:expire(suite)
                         suite.timed_out = true
                         suite.code = 1
@@ -260,7 +258,7 @@ local function execute(ctx: dev_command.Ctx, words: { string }): number?
                 stdout:flush()
             end
             if done < total then
-                dev_os.nap(POLL_SECS)
+                os.nap(POLL_SECS)
             end
         end
     end
@@ -273,16 +271,16 @@ local function execute(ctx: dev_command.Ctx, words: { string }): number?
     supervisor:cleanup()
     if not ok then
         if tostring(err):find("interrupted!", 1, true) then
-            dev_os.exit(dev_os.SIGNAL_EXIT_BASE + SIGINT)
+            os.exit(os.SIGNAL_EXIT_BASE + SIGINT)
         end
         error(err, 0)
     end
 
     -- Summarize the run and say what the laptop could not cover
-    dev_command.say(string.format("\n%d passed, %d failed, %d skipped", passed, failed, skipped))
+    command.say(string.format("\n%d passed, %d failed, %d skipped", passed, failed, skipped))
     stdout:flush()
-    if dev_os.getuid() ~= 0 or dev_os.name() ~= "Linux" then
-        dev_command.note(
+    if os.getuid() ~= 0 or os.name() ~= "Linux" then
+        command.note(
             `The real-root cases of tests/dev/root_test.sh and tests/dev/tools_test.sh were skipped. Run \`dev --remote test\` for them.`
         )
     end
@@ -291,8 +289,8 @@ local function execute(ctx: dev_command.Ctx, words: { string }): number?
         for _, name in ipairs(failed_names) do
             words[#words + 1] = if name:find(" ", 1, true) then `'{name}'` else name
         end
-        dev_command.say("\nRerun only the failed suites with `dev --remote test -- PATHS`:")
-        dev_command.say(table.concat(words, " "))
+        command.say("\nRerun only the failed suites with `dev --remote test -- PATHS`:")
+        command.say(table.concat(words, " "))
         stdout:flush()
     end
     return if failed == 0 then 0 else 1

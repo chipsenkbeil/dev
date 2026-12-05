@@ -1,10 +1,10 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local forge = require("@dev/forge")
 local json = require("@dev/json")
 local vcs = require("@dev/vcs")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local M = {}
 
@@ -36,8 +36,8 @@ local function ssh(ctx, port, host, args)
     for _, arg in ipairs(args) do
         argv[#argv + 1] = arg
     end
-    dev_command.show(ctx, argv)
-    return dev_os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
+    command.show(ctx, argv)
+    return os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
 end
 
 local function find_change(out)
@@ -60,29 +60,27 @@ end
 ---sends `gerrit review --abandon`, with `--reason TEXT` as the message.
 ---@param change string the change number or Change-Id
 ---@param reason string? the message to abandon with
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code 0 when the change was abandoned, 1 otherwise
 function M.run(change, reason, ctx)
     if not change:match("^[%w]+$") then
-        dev_command.usage_error(ctx, change .. " is not a change number or Change-Id.")
+        command.usage_error(ctx, change .. " is not a change number or Change-Id.")
     end
     local backend, err = vcs.require(ctx.root)
     if not backend then
-        dev_command.die(dev_command.vcs_sentence(err, ctx.root))
+        command.die(command.vcs_sentence(err, ctx.root))
     end
     local found, ferr = forge.resolve(ctx.root)
     if not found then
-        dev_command.die(dev_command.vcs_sentence(ferr, ctx.root))
+        command.die(command.vcs_sentence(ferr, ctx.root))
     end
     if found.kind ~= forge.Kind.GERRIT then
-        dev_command.die(
-            "The forge is " .. found.kind .. ", and only a gerrit change can be abandoned."
-        )
+        command.die("The forge is " .. found.kind .. ", and only a gerrit change can be abandoned.")
     end
     local url = vcs.config(ctx.root, backend, "remote." .. found.remote .. ".url")
     local port, host, project = M.parse_url(url)
     if not port then
-        dev_command.die(
+        command.die(
             "The remote "
                 .. found.remote
                 .. " has the URL "
@@ -98,14 +96,14 @@ function M.run(change, reason, ctx)
         "change:" .. change,
     })
     if code ~= 0 then
-        dev_command.die("The query of change " .. change .. " failed.\n" .. out)
+        command.die("The query of change " .. change .. " failed.\n" .. out)
     end
     local row = find_change(out)
     if not row then
-        dev_command.die("Gerrit has no change " .. change .. " in project " .. project .. ".")
+        command.die("Gerrit has no change " .. change .. " in project " .. project .. ".")
     end
     if row.status ~= "NEW" then
-        dev_command.die(
+        command.die(
             "Change " .. change .. " is " .. row.status .. ", not NEW. Nothing was abandoned."
         )
     end
@@ -117,9 +115,9 @@ function M.run(change, reason, ctx)
     review[#review + 1] = row.currentPatchSet.revision
     out, code = ssh(ctx, port, host, review)
     if code ~= 0 then
-        dev_command.die("The abandon of change " .. change .. " failed.\n" .. out)
+        command.die("The abandon of change " .. change .. " failed.\n" .. out)
     end
-    dev_command.say("Abandoned change " .. change .. ".")
+    command.say("Abandoned change " .. change .. ".")
     return 0
 end
 

@@ -1,11 +1,11 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local board_setup = require("@dev/board/setup")
+local core = require("@dev/board/core")
+local setup = require("@dev/board/setup")
 local config = require("@dev/config")
-local dev_command = require("@dev/command")
-local dev_config = require("@dev/cmd/config")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local cmd_config = require("@dev/cmd/config")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
 local localboard = require("@dev/board/localboard")
@@ -67,14 +67,11 @@ local function standing_key(token_key, agent)
 end
 
 local function open_backend(settings, token_key, named)
-    if settings.backend == board.Backend.LOCAL then
+    if settings.backend == core.Backend.LOCAL then
         if settings.path then
             return localboard.new({ name = settings.name, path = settings.path })
         end
-        if
-            not settings.name:find(LOCAL_NAME_PATTERN)
-            or #settings.name > board_setup.NAME_CHARS
-        then
+        if not settings.name:find(LOCAL_NAME_PATTERN) or #settings.name > setup.NAME_CHARS then
             return nil,
                 "A local board's name must be letters, digits, dots, dashes and underscores to name its file. Otherwise set the `path` setting of `[board]`."
         end
@@ -84,14 +81,14 @@ local function open_backend(settings, token_key, named)
             private = true,
         })
     end
-    local key = standing_key(token_key, dev_os.getenv("DEV_AGENT") or "")
+    local key = standing_key(token_key, os.getenv("DEV_AGENT") or "")
     if named and token_key ~= M.LEAD_TOKEN_KEY then
         key = token_key
     end
     local standing = key ~= nil and config.user("board.pomb." .. key) ~= nil
     local url = config.user("board.pomb.url")
     if url == nil then
-        url = dev_config.prompt("board.pomb.url")
+        url = cmd_config.prompt("board.pomb.url")
     end
     local backend, reason = pomb.new({
         url = url,
@@ -110,14 +107,14 @@ end
 ---Build the backend a project's board uses.
 ---@param settings Settings the board's backend and name
 ---@param opts OpenOpts? the token key to read, token when nil
----@return board.Backend? backend the backend
+---@return core.Backend? backend the backend
 ---@return string? message why there is none
 function M.open(settings, opts)
     local TOKEN_KEY = "token"
     local token_key = opts and opts.token_key or TOKEN_KEY
     local backend, message = open_backend(settings, token_key, opts and opts.named)
     if backend then
-        board.retarget(backend, settings.columns, settings.root)
+        core.retarget(backend, settings.columns, settings.root)
     end
     return backend, message
 end
@@ -127,7 +124,7 @@ end
 ---@return columns the configured name of each stage
 function M.column_map(root)
     local columns = {}
-    for _, stage in ipairs(board.STAGES) do
+    for _, stage in ipairs(core.STAGES) do
         columns[stage] = config.get(root, "board.columns." .. stage)
     end
     columns.done = config.get(root, "board.columns.done")
@@ -140,10 +137,10 @@ end
 function M.settings(ctx)
     local backend = config.get(ctx.root, "board.backend")
     if backend == nil then
-        dev_command.die(NO_BOARD)
+        command.die(NO_BOARD)
     end
-    if backend ~= board.Backend.POMB and backend ~= board.Backend.LOCAL then
-        dev_command.die(
+    if backend ~= core.Backend.POMB and backend ~= core.Backend.LOCAL then
+        command.die(
             'The `backend` setting of `[board]` must be "pomb" or "local" in `.dev/config.toml`.'
         )
     end
@@ -152,14 +149,14 @@ function M.settings(ctx)
         name = fs.basename(ctx.root)
     end
     if type(name) ~= "string" or name == "" then
-        dev_command.die(
+        command.die(
             "The `name` setting of `[board]` must be a non-empty string in `.dev/config.toml`."
         )
     end
     local path = config.get(ctx.root, "board.path")
     if path ~= nil then
-        if backend ~= board.Backend.LOCAL then
-            dev_command.die('The `path` setting of `[board]` only applies to `backend = "local"`.')
+        if backend ~= core.Backend.LOCAL then
+            command.die('The `path` setting of `[board]` only applies to `backend = "local"`.')
         end
         if
             type(path) ~= "string"
@@ -167,16 +164,16 @@ function M.settings(ctx)
             or path:find("..", 1, true)
             or path:find("//", 1, true)
         then
-            dev_command.die(
+            command.die(
                 "The `path` setting of `[board]` must be a relative path inside the project, such as `.dev/board.json`."
             )
         end
         path = ctx.root .. "/" .. path
     end
     local columns = M.column_map(ctx.root)
-    local collision = board.column_collision(columns)
+    local collision = core.column_collision(columns)
     if collision then
-        dev_command.die(collision)
+        command.die(collision)
     end
     return {
         backend = backend,
@@ -189,7 +186,7 @@ end
 
 ---Build the backend of the board a project root configures.
 ---@param root string the project root
----@return board.Backend? backend the board's backend
+---@return core.Backend? backend the board's backend
 ---@return string? message why there is none
 function M.backend_at(root)
     if config.get(root, "board.backend") == nil then
@@ -217,7 +214,7 @@ function M.finished(root)
     local finished = {}
     for _, card in ipairs(cards) do
         if card.done then
-            finished[card.id:sub(1, board.MIN_PREFIX)] = true
+            finished[card.id:sub(1, core.MIN_PREFIX)] = true
         end
     end
     return finished

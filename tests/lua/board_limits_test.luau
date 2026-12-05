@@ -1,8 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
 
@@ -74,7 +75,7 @@ local PASS = string.format(
 
 local function executable(path, body)
     assert(fs.write(path, body))
-    assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+    assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
 end
 
 local SERVERS = {}
@@ -265,7 +266,7 @@ local function sandbox(opts)
         root .. "/bin/sleep",
         table.concat({
             "#!/bin/sh",
-            "exec " .. dev_os.which("sleep") .. " 0.2",
+            "exec " .. os.which("sleep") .. " 0.2",
             "",
         }, "\n")
     )
@@ -292,7 +293,7 @@ local function read(box, name)
     return assert(fs.read(box.root .. "/" .. name))
 end
 
-testing.test("take refuses at the group limit and names the cards", function()
+test("take refuses at the group limit and names the cards", function()
     -- Open a board whose limit group is full
     local box = sandbox({
         project = POMB,
@@ -304,12 +305,12 @@ testing.test("take refuses at the group limit and names the cards", function()
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
 
     -- Expect a refusal that names the cards and no claim
-    testing.eq(code, 3, out)
-    testing.eq(out, IN_FLIGHT)
-    testing.eq(requests(box):find("/owner", 1, true), nil)
+    eq(code, 3, out)
+    eq(out, IN_FLIGHT)
+    eq(requests(box):find("/owner", 1, true), nil)
 end)
 
-testing.test("take refuses at a column limit with room in its group", function()
+test("take refuses at a column limit with room in its group", function()
     -- Open a board whose Progress column is full but whose group has room
     local box = sandbox({
         project = POMB,
@@ -321,15 +322,12 @@ testing.test("take refuses at a column limit with room in its group", function()
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
 
     -- Expect a refusal that names the column and no claim
-    testing.eq(code, 3, out)
-    testing.eq(
-        out,
-        NAME.PROGRESS .. " holds 1 card (aaaaaaaa), at its limit of 1. Land one first.\n"
-    )
-    testing.eq(requests(box):find("/owner", 1, true), nil)
+    eq(code, 3, out)
+    eq(out, NAME.PROGRESS .. " holds 1 card (aaaaaaaa), at its limit of 1. Land one first.\n")
+    eq(requests(box):find("/owner", 1, true), nil)
 end)
 
-testing.test("a count limit still refuses at its limit", function()
+test("a count limit still refuses at its limit", function()
     -- Open a board whose Progress column has a count limit of one
     local box = sandbox({
         project = POMB,
@@ -341,14 +339,11 @@ testing.test("a count limit still refuses at its limit", function()
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
 
     -- Expect a refusal that names the column
-    testing.eq(code, 3, out)
-    testing.eq(
-        out,
-        NAME.PROGRESS .. " holds 1 card (aaaaaaaa), at its limit of 1. Land one first.\n"
-    )
+    eq(code, 3, out)
+    eq(out, NAME.PROGRESS .. " holds 1 card (aaaaaaaa), at its limit of 1. Land one first.\n")
 end)
 
-testing.test("an hours limit never refuses a take or move", function()
+test("an hours limit never refuses a take or move", function()
     -- Open a board whose Progress column has an hours limit of one
     local box = sandbox({
         project = POMB,
@@ -358,30 +353,30 @@ testing.test("an hours limit never refuses a take or move", function()
 
     -- Take a Ready card and expect the take to go through
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
-    testing.eq(code, 0, out)
-    testing.ok(out:find("took dddddddd", 1, true), out)
+    eq(code, 0, out)
+    ok(out:find("took dddddddd", 1, true), out)
 
     -- Release the card and move it into Progress
     dev(box, { "board", "release", "dddddddd" }, "")
     out, code = dev(box, { "board", "move", "dddddddd", Column.PROGRESS }, NEW)
-    testing.eq(code, 0, out)
-    testing.ok(requests(box):find("/move", 1, true), requests(box))
+    eq(code, 0, out)
+    ok(requests(box):find("/move", 1, true), requests(box))
 end)
 
-testing.test("a board with no limits is uncapped", function()
+test("a board with no limits is uncapped", function()
     -- Open a board with no limits
     local box = sandbox({ project = POMB, detail = detail({}), export = export(FLIGHT) })
 
     -- Take a Ready card and expect the take to go through
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
-    testing.eq(code, 0, out)
-    testing.ok(out:find("took dddddddd", 1, true), out)
+    eq(code, 0, out)
+    ok(out:find("took dddddddd", 1, true), out)
 
     -- Release the card
     dev(box, { "board", "release", "dddddddd" }, "")
 end)
 
-testing.test("an epic in the group is not counted", function()
+test("an epic in the group is not counted", function()
     -- Open a board whose group holds one task and an epic
     local box = sandbox({
         project = POMB,
@@ -396,13 +391,13 @@ testing.test("an epic in the group is not counted", function()
 
     -- Take a Ready card and expect the take to go through
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Release the card
     dev(box, { "board", "release", "dddddddd" }, "")
 end)
 
-testing.test("a run card in the group is not counted", function()
+test("a run card in the group is not counted", function()
     -- Open a board whose group holds one task and a run card
     local box = sandbox({
         project = POMB,
@@ -417,13 +412,13 @@ testing.test("a run card in the group is not counted", function()
 
     -- Take a Ready card and expect the take to go through
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Release the card
     dev(box, { "board", "release", "dddddddd" }, "")
 end)
 
-testing.test("move refuses a card entering a full group and names the cards", function()
+test("move refuses a card entering a full group and names the cards", function()
     -- Open a board whose limit group is full
     local box = sandbox({
         project = POMB,
@@ -435,9 +430,9 @@ testing.test("move refuses a card entering a full group and names the cards", fu
     local out, code = dev(box, { "board", "move", "dddddddd", Column.REVIEW }, "")
 
     -- Expect a refusal that names the cards and no move request
-    testing.eq(code, 3, out)
-    testing.eq(out, IN_FLIGHT)
-    testing.eq(requests(box):find("/move", 1, true), nil)
+    eq(code, 3, out)
+    eq(out, IN_FLIGHT)
+    eq(requests(box):find("/move", 1, true), nil)
 end)
 
 local function flight_with(labels)
@@ -449,7 +444,7 @@ local function flight_with(labels)
     }
 end
 
-testing.test("take and move accept a trunk-blocker card at the group limit", function()
+test("take and move accept a trunk-blocker card at the group limit", function()
     -- Open a full group whose Ready card is a trunk blocker
     local box = sandbox({
         project = POMB,
@@ -459,20 +454,20 @@ testing.test("take and move accept a trunk-blocker card at the group limit", fun
 
     -- Take the card and expect a forced move
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
-    testing.eq(code, 0, out)
-    testing.ok(out:find("took dddddddd", 1, true), out)
+    eq(code, 0, out)
+    ok(out:find("took dddddddd", 1, true), out)
     local calls = requests(box)
-    testing.ok(calls:find("/move?force=true", 1, true), calls)
+    ok(calls:find("/move?force=true", 1, true), calls)
 
     -- Move the card and expect a forced move through the query alone
     out, code = dev(box, { "board", "move", "dddddddd", Column.PROGRESS }, NEW)
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     calls = requests(box)
-    testing.ok(calls:find("/move?force=true", 1, true), calls)
-    testing.eq(calls:find('"force"', 1, true), nil)
+    ok(calls:find("/move?force=true", 1, true), calls)
+    eq(calls:find('"force"', 1, true), nil)
 end)
 
-testing.test("a second trunk-blocker card at the group limit is refused", function()
+test("a second trunk-blocker card at the group limit is refused", function()
     -- Open a full group whose In Progress and Ready cards are both trunk blockers
     local box = sandbox({
         project = POMB,
@@ -487,16 +482,16 @@ testing.test("a second trunk-blocker card at the group limit is refused", functi
 
     -- Expect the take to be refused
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
-    testing.eq(code, 3, out)
-    testing.eq(out, IN_FLIGHT)
+    eq(code, 3, out)
+    eq(out, IN_FLIGHT)
 
     -- Expect the move to be refused with no move request
     out, code = dev(box, { "board", "move", "dddddddd", Column.PROGRESS }, NEW)
-    testing.eq(code, 3, out)
-    testing.eq(requests(box):find("/move", 1, true), nil)
+    eq(code, 3, out)
+    eq(requests(box):find("/move", 1, true), nil)
 end)
 
-testing.test("a card with another label is still refused at the group limit", function()
+test("a card with another label is still refused at the group limit", function()
     -- Open a full group whose Ready card carries an ordinary label
     local box = sandbox({
         project = POMB,
@@ -506,30 +501,30 @@ testing.test("a card with another label is still refused at the group limit", fu
 
     -- Expect the take to be refused
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
-    testing.eq(code, 3, out)
-    testing.eq(out, IN_FLIGHT)
+    eq(code, 3, out)
+    eq(out, IN_FLIGHT)
 
     -- Expect the move to be refused with no move request
     out, code = dev(box, { "board", "move", "dddddddd", Column.PROGRESS }, NEW)
-    testing.eq(code, 3, out)
-    testing.eq(requests(box):find("/move", 1, true), nil)
+    eq(code, 3, out)
+    eq(requests(box):find("/move", 1, true), nil)
 end)
 
-testing.test("a plain move sends no force", function()
+test("a plain move sends no force", function()
     -- Open a board with no limits
     local box = sandbox({ project = POMB, detail = detail({}), export = export(FLIGHT) })
 
     -- Move a Ready card into Progress
     local out, code = dev(box, { "board", "move", "dddddddd", Column.PROGRESS }, NEW)
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Expect the move to name the column and carry no force
     local calls = requests(box)
-    testing.ok(calls:find('"column_id":"' .. ID.PROGRESS .. '"', 1, true), calls)
-    testing.eq(calls:find("force", 1, true), nil)
+    ok(calls:find('"column_id":"' .. ID.PROGRESS .. '"', 1, true), calls)
+    eq(calls:find("force", 1, true), nil)
 end)
 
-testing.test("move refuses a card entering a full column", function()
+test("move refuses a card entering a full column", function()
     -- Open a board whose Review column is full but whose group has room
     local box = sandbox({
         project = POMB,
@@ -541,12 +536,12 @@ testing.test("move refuses a card entering a full column", function()
     local out, code = dev(box, { "board", "move", "dddddddd", Column.REVIEW }, "")
 
     -- Expect a refusal that names the column and no move request
-    testing.eq(code, 3, out)
-    testing.eq(out, NAME.REVIEW .. " holds 1 card (bbbbbbbb), at its limit of 1. Land one first.\n")
-    testing.eq(requests(box):find("/move", 1, true), nil)
+    eq(code, 3, out)
+    eq(out, NAME.REVIEW .. " holds 1 card (bbbbbbbb), at its limit of 1. Land one first.\n")
+    eq(requests(box):find("/move", 1, true), nil)
 end)
 
-testing.test("a move inside the group is not counted", function()
+test("a move inside the group is not counted", function()
     -- Open a board whose group limit is below its count
     local box = sandbox({
         project = POMB,
@@ -558,12 +553,12 @@ testing.test("a move inside the group is not counted", function()
     local out, code = dev(box, { "board", "move", "bbbbbbbb", Column.PROGRESS }, NEW)
 
     -- Expect the move to go through
-    testing.eq(code, 0, out)
-    testing.eq(out:sub(1, 31), "moved bbbbbbbb to In Progress\n\n")
-    testing.ok(requests(box):find("/move", 1, true), requests(box))
+    eq(code, 0, out)
+    eq(out:sub(1, 31), "moved bbbbbbbb to In Progress\n\n")
+    ok(requests(box):find("/move", 1, true), requests(box))
 end)
 
-testing.test("a card in Verify holds no slot in the group", function()
+test("a card in Verify holds no slot in the group", function()
     -- Open a board whose group holds one task beside two cards in Verify
     local box = sandbox({
         project = POMB,
@@ -578,13 +573,13 @@ testing.test("a card in Verify holds no slot in the group", function()
 
     -- Take a Ready card and expect the take to go through
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Release the card
     dev(box, { "board", "release", "dddddddd" }, "")
 end)
 
-testing.test("a 409 wip_limit_reached becomes the refusal and move releases the claim", function()
+test("a 409 wip_limit_reached becomes the refusal and move releases the claim", function()
     -- Open a board whose server refuses the move
     local box = sandbox({ project = POMB, detail = detail({}), export = export(FLIGHT) })
     assert(fs.write(box.root .. "/move_refusal", LIMIT_BODY))
@@ -593,17 +588,17 @@ testing.test("a 409 wip_limit_reached becomes the refusal and move releases the 
     local out, code = dev(box, { "board", "move", "dddddddd", Column.PROGRESS }, NEW)
 
     -- Expect the server's refusal as the answer
-    testing.eq(code, 3, out)
-    testing.eq(out, "Pomb refused the move: " .. LIMIT_TEXT .. "\n")
+    eq(code, 3, out)
+    eq(out, "Pomb refused the move: " .. LIMIT_TEXT .. "\n")
 
     -- Expect the claim released with no force and no local claim left
     local calls = requests(box)
-    testing.ok(calls:find("/api/tasks/" .. uuid("d") .. "/owner/release", 1, true), calls)
-    testing.eq(calls:find("force", 1, true), nil)
-    testing.eq(fs.exists(box.home .. "/state/dev/board/" .. uuid("d")), false)
+    ok(calls:find("/api/tasks/" .. uuid("d") .. "/owner/release", 1, true), calls)
+    eq(calls:find("force", 1, true), nil)
+    eq(fs.exists(box.home .. "/state/dev/board/" .. uuid("d")), false)
 end)
 
-testing.test("take of a Ready card whose move is refused releases the claim", function()
+test("take of a Ready card whose move is refused releases the claim", function()
     -- Open a board whose server refuses the move
     local box = sandbox({ project = POMB, detail = detail({}), export = export(FLIGHT) })
     assert(fs.write(box.root .. "/move_refusal", LIMIT_BODY))
@@ -612,16 +607,16 @@ testing.test("take of a Ready card whose move is refused releases the claim", fu
     local out, code = dev(box, { "board", "take", "dddddddd", "--as", NEW }, "")
 
     -- Expect the take to fail with the server's text
-    testing.eq(code, 1, out)
-    testing.ok(out:find(LIMIT_TEXT, 1, true), out)
+    eq(code, 1, out)
+    ok(out:find(LIMIT_TEXT, 1, true), out)
 
     -- Expect the claim released and no local claim left
     local calls = requests(box)
-    testing.ok(calls:find("/api/tasks/" .. uuid("d") .. "/owner/release", 1, true), calls)
-    testing.eq(fs.exists(box.home .. "/state/dev/board/" .. uuid("d")), false)
+    ok(calls:find("/api/tasks/" .. uuid("d") .. "/owner/release", 1, true), calls)
+    eq(fs.exists(box.home .. "/state/dev/board/" .. uuid("d")), false)
 end)
 
-testing.test("a local board is uncapped", function()
+test("a local board is uncapped", function()
     -- Open a local board
     local box = sandbox({
         project = LOCAL,
@@ -631,7 +626,7 @@ testing.test("a local board is uncapped", function()
 
     -- Create its files
     local out, code = dev(box, { "board", "init" }, "")
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Add six cards and move each into Progress
     for index = 1, 6 do
@@ -655,16 +650,16 @@ testing.test("a local board is uncapped", function()
             args[#args + 1] = row
         end
         out, code = dev(box, args, "")
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
         local id = assert(out:match("added (%x+)"), out)
         out, code = dev(box, { "board", "move", id, Column.PROGRESS }, NEW .. "/" .. index)
-        testing.eq(code, 0, out)
+        eq(code, 0, out)
     end
 end)
 
 local UNITS = '"limit":4,"limit_unit":"count","count":2}]'
 
-testing.test("limits prints each column limit with its unit and each group", function()
+test("limits prints each column limit with its unit and each group", function()
     -- Open a board with an hours limit on Progress and a group
     local box = sandbox({
         project = POMB,
@@ -679,8 +674,8 @@ testing.test("limits prints each column limit with its unit and each group", fun
     local out, code = dev(box, { "board", "limits" }, "")
 
     -- Expect the column limit and the group line
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         table.concat({
             "mode: refuse",
@@ -691,7 +686,7 @@ testing.test("limits prints each column limit with its unit and each group", fun
     )
 end)
 
-testing.test("limits --set patches the group with its columns and the new limit", function()
+test("limits --set patches the group with its columns and the new limit", function()
     -- Open a board with a limit group
     local box = sandbox({
         project = POMB,
@@ -703,17 +698,17 @@ testing.test("limits --set patches the group with its columns and the new limit"
     local out, code = dev(box, { "board", "limits", "--set", "6" }, LEAD)
 
     -- Expect a confirmation that names the columns
-    testing.eq(code, 0, out)
-    testing.eq(out, string.format("Set the limit of %s and %s to 6.\n", NAME.PROGRESS, NAME.REVIEW))
+    eq(code, 0, out)
+    eq(out, string.format("Set the limit of %s and %s to 6.\n", NAME.PROGRESS, NAME.REVIEW))
 
     -- Expect a patch that carries the columns and the new limit
     local want = "PATCH /api/boards/board-1/limit-groups/g1 body="
         .. string.format('{"column_ids":["%s","%s"],"limit":6}', ID.PROGRESS, ID.REVIEW)
-    testing.ok(requests(box):find("PATCH /", 1, true), requests(box))
-    testing.ok(requests(box):find(want, 1, true), requests(box))
+    ok(requests(box):find("PATCH /", 1, true), requests(box))
+    ok(requests(box):find(want, 1, true), requests(box))
 end)
 
-testing.test("limits --set names the lead token when Pomb answers 403", function()
+test("limits --set names the lead token when Pomb answers 403", function()
     -- Open a board whose server refuses the limit change
     local box = sandbox({
         project = POMB,
@@ -726,28 +721,28 @@ testing.test("limits --set names the lead token when Pomb answers 403", function
     local out, code = dev(box, { "board", "limits", "--set", "6" }, LEAD)
 
     -- Expect a failure that names the lead token
-    testing.eq(code, 1, out)
-    testing.ok(out:find("use a lead token, which holds columns.edit.", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("use a lead token, which holds columns.edit.", 1, true), out)
 end)
 
-testing.test("limits --set refuses a board with no group and a bad number", function()
+test("limits --set refuses a board with no group and a bad number", function()
     -- Open a board with no limit group
     local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
 
     -- Expect a refusal that names the missing group
     local out, code = dev(box, { "board", "limits", "--set", "6" }, LEAD)
-    testing.eq(code, 1, out)
-    testing.ok(out:find("has no limit group that holds", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("has no limit group that holds", 1, true), out)
 
     -- Expect a usage error for each bad number
     for _, bad in ipairs({ "0", "x", "2.5" }) do
         out, code = dev(box, { "board", "limits", "--set", bad }, LEAD)
-        testing.eq(code, 2, out)
-        testing.ok(out:find("needs a whole number", 1, true), out)
+        eq(code, 2, out)
+        ok(out:find("needs a whole number", 1, true), out)
     end
 end)
 
-testing.test("limits --set refuses a board name beside it", function()
+test("limits --set refuses a board name beside it", function()
     -- Open a board with no limit group
     local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
 
@@ -755,11 +750,11 @@ testing.test("limits --set refuses a board name beside it", function()
     local out, code = dev(box, { "board", "limits", "other", "--set", "6" }, LEAD)
 
     -- Expect a usage error that names the flag
-    testing.eq(code, 2, out)
-    testing.ok(out:find("The --set flag changes only this project's board.", 1, true), out)
+    eq(code, 2, out)
+    ok(out:find("The --set flag changes only this project's board.", 1, true), out)
 end)
 
-testing.test("limits --set under a lead name sends the lead token", function()
+test("limits --set under a lead name sends the lead token", function()
     -- Open a board with a limit group
     local box = sandbox({
         project = POMB,
@@ -771,11 +766,11 @@ testing.test("limits --set under a lead name sends the lead token", function()
     local out, code = dev(box, { "board", "limits", "--set", "6" }, LEAD)
 
     -- Expect the patch to carry the lead token
-    testing.eq(code, 0, out)
-    testing.ok(entry_of(box, "PATCH").text:find(LEAD_SECRET, 1, true), requests(box))
+    eq(code, 0, out)
+    ok(entry_of(box, "PATCH").text:find(LEAD_SECRET, 1, true), requests(box))
 end)
 
-testing.test("column under a lead name sends the lead token to the column", function()
+test("column under a lead name sends the lead token to the column", function()
     -- Open a board with a limit group
     local box = sandbox({
         project = POMB,
@@ -787,13 +782,13 @@ testing.test("column under a lead name sends the lead token to the column", func
     local out, code = dev(box, { "board", "column", NAME.REVIEW, "--blocked", "on" }, LEAD)
 
     -- Expect a patch to the column that carries the lead token
-    testing.eq(code, 0, out)
-    testing.ok(requests(box):find("PATCH /", 1, true), requests(box))
-    testing.ok(requests(box):find("/api/columns/" .. ID.REVIEW, 1, true), requests(box))
-    testing.ok(entry_of(box, "PATCH").text:find(LEAD_SECRET, 1, true), requests(box))
+    eq(code, 0, out)
+    ok(requests(box):find("PATCH /", 1, true), requests(box))
+    ok(requests(box):find("/api/columns/" .. ID.REVIEW, 1, true), requests(box))
+    ok(entry_of(box, "PATCH").text:find(LEAD_SECRET, 1, true), requests(box))
 end)
 
-testing.test("limits without --set under a lead name sends the worker token", function()
+test("limits without --set under a lead name sends the worker token", function()
     -- Open a board with a limit group
     local box = sandbox({
         project = POMB,
@@ -803,15 +798,15 @@ testing.test("limits without --set under a lead name sends the worker token", fu
 
     -- Print the limits as the lead
     local out, code = dev(box, { "board", "limits" }, LEAD)
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Expect the worker token on the wire and the lead token nowhere
     local sent = requests(box)
-    testing.ok(sent:find(TOKEN, 1, true), sent)
-    testing.eq(sent:find(LEAD_SECRET, 1, true), nil)
+    ok(sent:find(TOKEN, 1, true), sent)
+    eq(sent:find(LEAD_SECRET, 1, true), nil)
 end)
 
-testing.test("limits --set under a non-lead name is refused before any request", function()
+test("limits --set under a non-lead name is refused before any request", function()
     -- Open a board with a limit group
     local box = sandbox({
         project = POMB,
@@ -823,12 +818,12 @@ testing.test("limits --set under a non-lead name is refused before any request",
     local out, code = dev(box, { "board", "limits", "--set", "6" }, NEW)
 
     -- Expect a refusal and no request
-    testing.eq(code, 1, out)
-    testing.ok(out:find("Only the lead sets a limit.", 1, true), out)
-    testing.eq(requests(box), "")
+    eq(code, 1, out)
+    ok(out:find("Only the lead sets a limit.", 1, true), out)
+    eq(requests(box), "")
 end)
 
-testing.test("limits --set refuses a local board with a sentence", function()
+test("limits --set refuses a local board with a sentence", function()
     -- Open a local board
     local box = sandbox({
         project = LOCAL,
@@ -840,11 +835,11 @@ testing.test("limits --set refuses a local board with a sentence", function()
     local out, code = dev(box, { "board", "limits", "--set", "6" }, LEAD)
 
     -- Expect a refusal that says a local board has no group
-    testing.eq(code, 1, out)
-    testing.ok(out:find("A local board has no limit group to set.", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("A local board has no limit group to set.", 1, true), out)
 end)
 
-testing.test("limits reads a missing limit_mode as warn and a refuse as refuse", function()
+test("limits reads a missing limit_mode as warn and a refuse as refuse", function()
     for _, case in ipairs({ { nil, "mode: warn\n" }, { "refuse", "mode: refuse\n" } }) do
         -- Open a board with a group and the mode
         local box = sandbox({
@@ -855,28 +850,28 @@ testing.test("limits reads a missing limit_mode as warn and a refuse as refuse",
 
         -- Expect the mode line first
         local out, code = dev(box, { "board", "limits" }, "")
-        testing.eq(code, 0, out)
-        testing.eq(out:sub(1, #case[2]), case[2])
+        eq(code, 0, out)
+        eq(out:sub(1, #case[2]), case[2])
     end
 end)
 
-testing.test("limits --mode puts the mode with the lead token", function()
+test("limits --mode puts the mode with the lead token", function()
     for _, mode in ipairs({ "refuse", "warn" }) do
         -- Set the mode as the lead
         local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
         local out, code = dev(box, { "board", "limits", "--mode", mode }, LEAD)
 
         -- Expect a confirmation and one put with the body and the lead token
-        testing.eq(code, 0, out)
-        testing.eq(out, "Set the limit mode to " .. mode .. ".\n")
+        eq(code, 0, out)
+        eq(out, "Set the limit mode to " .. mode .. ".\n")
         local put = entry_of(box, "PUT")
-        testing.ok(put.text:find("/api/boards/board-1/limit-mode", 1, true), requests(box))
-        testing.ok(put.text:find('{"limit_mode":"' .. mode .. '"}', 1, true), requests(box))
-        testing.ok(put.text:find(LEAD_SECRET, 1, true), requests(box))
+        ok(put.text:find("/api/boards/board-1/limit-mode", 1, true), requests(box))
+        ok(put.text:find('{"limit_mode":"' .. mode .. '"}', 1, true), requests(box))
+        ok(put.text:find(LEAD_SECRET, 1, true), requests(box))
     end
 end)
 
-testing.test("limits --mode names the lead token when refuse answers 403", function()
+test("limits --mode names the lead token when refuse answers 403", function()
     -- Open a board whose server refuses the mode
     local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
     assert(fs.write(box.root .. "/mode_refusal", "x"))
@@ -885,11 +880,11 @@ testing.test("limits --mode names the lead token when refuse answers 403", funct
     local out, code = dev(box, { "board", "limits", "--mode", "refuse" }, LEAD)
 
     -- Expect a failure that names columns.edit
-    testing.eq(code, 1, out)
-    testing.ok(out:find("which holds columns.edit.", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("which holds columns.edit.", 1, true), out)
 end)
 
-testing.test("limits --mode warn says it needs boards.configure on a 403", function()
+test("limits --mode warn says it needs boards.configure on a 403", function()
     -- Open a board whose server refuses the mode
     local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
     assert(fs.write(box.root .. "/mode_refusal", "x"))
@@ -898,44 +893,44 @@ testing.test("limits --mode warn says it needs boards.configure on a 403", funct
     local out, code = dev(box, { "board", "limits", "--mode", "warn" }, LEAD)
 
     -- Expect a failure that names the admin permission
-    testing.eq(code, 1, out)
-    testing.ok(out:find("Setting the mode to warn needs an admin token", 1, true), out)
-    testing.ok(out:find("boards.configure", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("Setting the mode to warn needs an admin token", 1, true), out)
+    ok(out:find("boards.configure", 1, true), out)
 end)
 
-testing.test("limits --mode refuses a bad value, a board name and --set beside it", function()
+test("limits --mode refuses a bad value, a board name and --set beside it", function()
     -- Give the project a Pomb board so the mode and set flags are checked
     local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
 
     -- Expect a usage error for a value other than refuse or warn
     local out, code = dev(box, { "board", "limits", "--mode", "strict" }, LEAD)
-    testing.eq(code, 2, out)
-    testing.ok(out:find("The --mode flag takes refuse or warn.", 1, true), out)
+    eq(code, 2, out)
+    ok(out:find("The --mode flag takes refuse or warn.", 1, true), out)
 
     -- Expect a usage error for a board name beside it
     out, code = dev(box, { "board", "limits", "other", "--mode", "refuse" }, LEAD)
-    testing.eq(code, 2, out)
-    testing.ok(out:find("The --mode flag changes only this project's board.", 1, true), out)
+    eq(code, 2, out)
+    ok(out:find("The --mode flag changes only this project's board.", 1, true), out)
 
     -- Expect a usage error for --set beside it
     out, code = dev(box, { "board", "limits", "--set", "6", "--mode", "refuse" }, LEAD)
-    testing.eq(code, 2, out)
-    testing.ok(out:find("do not combine", 1, true), out)
-    testing.eq(requests(box):find("PUT /", 1, true), nil)
+    eq(code, 2, out)
+    ok(out:find("do not combine", 1, true), out)
+    eq(requests(box):find("PUT /", 1, true), nil)
 end)
 
-testing.test("limits --mode under a non-lead name is refused before any request", function()
+test("limits --mode under a non-lead name is refused before any request", function()
     -- Set the mode as an implementer
     local box = sandbox({ project = POMB, detail = detail({}), export = export({}) })
     local out, code = dev(box, { "board", "limits", "--mode", "refuse" }, NEW)
 
     -- Expect a refusal and no request
-    testing.eq(code, 1, out)
-    testing.ok(out:find("Only the lead sets a limit mode.", 1, true), out)
-    testing.eq(requests(box), "")
+    eq(code, 1, out)
+    ok(out:find("Only the lead sets a limit mode.", 1, true), out)
+    eq(requests(box), "")
 end)
 
-testing.test("limits --mode refuses a local board with a sentence", function()
+test("limits --mode refuses a local board with a sentence", function()
     -- Open a local board
     local box = sandbox({ project = LOCAL, detail = detail({}), export = export({}) })
 
@@ -943,11 +938,11 @@ testing.test("limits --mode refuses a local board with a sentence", function()
     local out, code = dev(box, { "board", "limits", "--mode", "refuse" }, LEAD)
 
     -- Expect a refusal that says a local board has no mode
-    testing.eq(code, 1, out)
-    testing.ok(out:find("A local board has no limit mode to set.", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("A local board has no limit mode to set.", 1, true), out)
 end)
 
-testing.test("limits exits 1 with no limit group when the board has none", function()
+test("limits exits 1 with no limit group when the board has none", function()
     -- Open a board with an empty group list
     local box = sandbox({
         project = POMB,
@@ -959,11 +954,11 @@ testing.test("limits exits 1 with no limit group when the board has none", funct
     local out, code = dev(box, { "board", "limits" }, "")
 
     -- Expect a failure that says the board has no group
-    testing.eq(code, 1, out)
-    testing.eq(out, "mode: warn\nThe board has no limit group.\n")
+    eq(code, 1, out)
+    eq(out, "mode: warn\nThe board has no limit group.\n")
 end)
 
-testing.test("limits names a column limit with no group and still exits 1", function()
+test("limits names a column limit with no group and still exits 1", function()
     -- Open a board with a column limit and no group
     local box = sandbox({
         project = POMB,
@@ -975,8 +970,8 @@ testing.test("limits names a column limit with no group and still exits 1", func
     local out, code = dev(box, { "board", "limits", "dotfiles" }, "")
 
     -- Expect the column limit and the missing group
-    testing.eq(code, 1, out)
-    testing.eq(
+    eq(code, 1, out)
+    eq(
         out,
         table.concat({
             "mode: warn",
@@ -987,7 +982,7 @@ testing.test("limits names a column limit with no group and still exits 1", func
     )
 end)
 
-testing.test("limits names another board and reads its limits", function()
+test("limits names another board and reads its limits", function()
     -- Open a project board and a second board with a group
     local box = sandbox({
         project = POMB,
@@ -1000,6 +995,6 @@ testing.test("limits names another board and reads its limits", function()
     local out, code = dev(box, { "board", "limits", "other" }, "")
 
     -- Expect its group line
-    testing.eq(code, 0, out)
-    testing.eq(out, `mode: warn\n{NAME.PROGRESS}, {NAME.REVIEW}: 4 (2 in flight)\n`)
+    eq(code, 0, out)
+    eq(out, `mode: warn\n{NAME.PROGRESS}, {NAME.REVIEW}: 4 (2 in flight)\n`)
 end)

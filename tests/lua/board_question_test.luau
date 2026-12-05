@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
@@ -26,30 +27,30 @@ local DECIDED = { id = "dddddddd-1", kind = Kind.DECISION, actor = AGENT, body =
 local OWNER = { id = "hhhhhhhh-1", actor = board.ACTOR.HUMAN, body = "go" }
 local STATUS = { id = "ssssssss-1", kind = Kind.STATUS, actor = AGENT, body = "working" }
 
-testing.test("open_question finds the newest question nothing follows", function()
-    testing.eq(board.open_question({ STATUS, ASKED, STATUS }), ASKED)
+test("open_question finds the newest question nothing follows", function()
+    eq(board.open_question({ STATUS, ASKED, STATUS }), ASKED)
 end)
 
-testing.test("open_question is nil when a decision note follows the question", function()
-    testing.eq(board.open_question({ ASKED, DECIDED }), nil)
+test("open_question is nil when a decision note follows the question", function()
+    eq(board.open_question({ ASKED, DECIDED }), nil)
 end)
 
-testing.test("open_question is nil when an owner comment follows the question", function()
-    testing.eq(board.open_question({ ASKED, OWNER }), nil)
+test("open_question is nil when an owner comment follows the question", function()
+    eq(board.open_question({ ASKED, OWNER }), nil)
 end)
 
-testing.test("open_question is nil when the question carries an answer", function()
+test("open_question is nil when the question carries an answer", function()
     local answered = { id = "qqqqqqqq-2", question = { text = "which?", answer = { choice = 1 } } }
-    testing.eq(board.open_question({ answered }), nil)
+    eq(board.open_question({ answered }), nil)
 end)
 
-testing.test("open_question holds a structured question with no answer", function()
+test("open_question holds a structured question with no answer", function()
     local open = { id = "qqqqqqqq-3", question = { text = "which?" } }
-    testing.eq(board.open_question({ open }), open)
+    eq(board.open_question({ open }), open)
 end)
 
-testing.test("open_question is nil with no comments", function()
-    testing.eq(board.open_question({}), nil)
+test("open_question is nil with no comments", function()
+    eq(board.open_question({}), nil)
 end)
 
 local function setup()
@@ -88,7 +89,7 @@ local function setup()
 
     -- Start the board with no turn card
     local out, code = dev({ "board", "init" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     local tracked = root .. "/.dev/board.json"
     support.drop_turn_card(fs.exists(tracked) and tracked or support.board_file(home, "mine"))
 
@@ -116,7 +117,7 @@ local function planned_card(dev, column)
         "--checks",
         "dev test",
     })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     return assert(out:match("added (%x+)"), out)
 end
 
@@ -136,7 +137,7 @@ local function stored(comment, who)
     }
 end
 
-testing.test("move to Ready refuses a card with an unanswered question and names it", function()
+test("move to Ready refuses a card with an unanswered question and names it", function()
     -- Plan a card and leave a question on it
     local dev, path = setup()
     local id = planned_card(dev, Column.BACKLOG)
@@ -146,11 +147,11 @@ testing.test("move to Ready refuses a card with an unanswered question and names
     local out, code = dev({ "board", "move", id, Column.READY })
 
     -- Refuse the move and name the question
-    testing.eq(code, 1, out)
-    testing.ok(out:find("unanswered question, comment qqqqqqqq", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("unanswered question, comment qqqqqqqq", 1, true), out)
 end)
 
-testing.test("move to Ready passes once a decision note follows the question", function()
+test("move to Ready passes once a decision note follows the question", function()
     -- Plan a card and leave a question and its decision on it
     local dev, path = setup()
     local id = planned_card(dev, Column.BACKLOG)
@@ -158,10 +159,10 @@ testing.test("move to Ready passes once a decision note follows the question", f
 
     -- Move it to Ready and pass
     local out, code = dev({ "board", "move", id, Column.READY })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 end)
 
-testing.test("next skips a Ready card whose question is unanswered", function()
+test("next skips a Ready card whose question is unanswered", function()
     -- Leave a question on a Ready card
     local dev, path = setup()
     planned_card(dev, Column.READY)
@@ -169,10 +170,10 @@ testing.test("next skips a Ready card whose question is unanswered", function()
 
     -- Skip the card while the question is open
     local out = dev({ "board", "next" })
-    testing.eq(out, "No ready cards.\n")
+    eq(out, "No ready cards.\n")
 
     -- Offer the card once a decision follows
     comment_on(path, { stored(ASKED, AGENT), stored(STATUS, AGENT), stored(DECIDED, AGENT) })
     out = dev({ "board", "next" })
-    testing.ok(out:find("Card", 1, true), out)
+    ok(out:find("Card", 1, true), out)
 end)

@@ -1,13 +1,14 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
 local testenv = require("@dev/testenv")
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local support = require("./support")
 
-local REPO = dev_os.capture({ "pwd" }):gsub("\n$", "")
+local REPO = os.capture({ "pwd" }):gsub("\n$", "")
 local TAG = "v0.1.0-pre.1"
 local LINUX = "dev-" .. TAG .. "-x86_64-unknown-linux-musl"
 local MACOS = "dev-" .. TAG .. "-aarch64-apple-darwin"
@@ -15,7 +16,7 @@ local MACOS = "dev-" .. TAG .. "-aarch64-apple-darwin"
 local function script(root, name, body)
     local path = root .. "/bin/" .. name
     assert(fs.write(path, table.concat({ "#!/bin/sh", body, "" }, "\n")))
-    assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+    assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
 end
 
 local function fake_gh(root)
@@ -68,33 +69,33 @@ local function artifacts(root)
     return dir
 end
 
-testing.test("build runs the one cargo line with the tag in the environment", function()
+test("build runs the one cargo line with the tag in the environment", function()
     local root = project()
     local out, code = release(root, { "build", "aarch64-apple-darwin", "--tag", TAG })
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         testenv.calls(root, "cargo"),
         { "build --release --locked --target aarch64-apple-darwin tag=" .. TAG }
     )
-    testing.ok(out:find("target/aarch64-apple-darwin/release/dev", 1, true), out)
+    ok(out:find("target/aarch64-apple-darwin/release/dev", 1, true), out)
 end)
 
-testing.test("build leaves the tag unset without the flag and zigbuilds on request", function()
+test("build leaves the tag unset without the flag and zigbuilds on request", function()
     local root = project()
     local out, code = release(root, { "build", "x86_64-unknown-linux-musl", "--zigbuild" })
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         testenv.calls(root, "cargo"),
         { "zigbuild --release --locked --target x86_64-unknown-linux-musl tag=" }
     )
 end)
 
-testing.test("build exits 1 when cargo fails", function()
+test("build exits 1 when cargo fails", function()
     local root = project()
     script(root, "cargo", "exit 1")
     local out, code = release(root, { "build", "aarch64-apple-darwin" })
-    testing.eq(code, 1)
-    testing.ok(out:find("The release build for aarch64-apple-darwin failed.", 1, true), out)
+    eq(code, 1)
+    ok(out:find("The release build for aarch64-apple-darwin failed.", 1, true), out)
 end)
 
 local function fake_binary(root, version, suite_code)
@@ -111,44 +112,44 @@ local function fake_binary(root, version, suite_code)
     return root .. "/bin/fakedev"
 end
 
-testing.test("test runs --version then the native suite on the binary", function()
+test("test runs --version then the native suite on the binary", function()
     local root = project()
     local binary = fake_binary(root, TAG, 0)
     local out, code = release(root, { "test", binary, "--tag", TAG })
-    testing.eq(code, 0, out)
-    testing.ok(out:find("dev " .. TAG, 1, true), out)
-    testing.eq(fs.read(root .. "/suite.log"), "-l tests/native/runtime_test.luau\n")
+    eq(code, 0, out)
+    ok(out:find("dev " .. TAG, 1, true), out)
+    eq(fs.read(root .. "/suite.log"), "-l tests/native/runtime_test.luau\n")
 end)
 
-testing.test("test refuses a binary whose version is not the tag", function()
+test("test refuses a binary whose version is not the tag", function()
     local root = project()
     local binary = fake_binary(root, "0.1.0", 0)
     local out, code = release(root, { "test", binary, "--tag", TAG })
-    testing.eq(code, 1)
-    testing.ok(out:find("prints dev 0.1.0 from --version, not dev " .. TAG, 1, true), out)
-    testing.ok(not fs.exists(root .. "/suite.log"))
+    eq(code, 1)
+    ok(out:find("prints dev 0.1.0 from --version, not dev " .. TAG, 1, true), out)
+    ok(not fs.exists(root .. "/suite.log"))
 end)
 
-testing.test("test fails when the native suite fails", function()
+test("test fails when the native suite fails", function()
     local root = project()
     local binary = fake_binary(root, TAG, 1)
     local out, code = release(root, { "test", binary })
-    testing.eq(code, 1)
-    testing.ok(out:find("The native suite failed", 1, true), out)
+    eq(code, 1)
+    ok(out:find("The native suite failed", 1, true), out)
 end)
 
-testing.test("publish creates a pre-release with SHA256SUMS over the tag's assets", function()
+test("publish creates a pre-release with SHA256SUMS over the tag's assets", function()
     -- Publish the tag's artifacts
     local root = project()
     local dir = artifacts(root)
     local out, code = release(root, { "publish", TAG, "--dir", dir })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check the release create call names the staged assets
     local create = testenv.calls(root, "gh")[2]
     local stage = create:match("^release create %S+ (%S+)/" .. MACOS:gsub("%p", "%%%0") .. " ")
-    testing.ok(stage, create)
-    testing.eq(
+    ok(stage, create)
+    eq(
         create,
         table.concat({
             "release create " .. TAG,
@@ -166,50 +167,47 @@ testing.test("publish creates a pre-release with SHA256SUMS over the tag's asset
         hash.sha256("binary-" .. LINUX) .. "  " .. LINUX,
         "",
     }, "\n")
-    testing.eq(fs.read(stage .. "/SHA256SUMS"), want)
+    eq(fs.read(stage .. "/SHA256SUMS"), want)
 
     -- Check the output links the release
-    testing.ok(out:find("releases/tag/" .. TAG, 1, true), out)
+    ok(out:find("releases/tag/" .. TAG, 1, true), out)
 end)
 
-testing.test("publish marks no pre-release for a plain tag", function()
+test("publish marks no pre-release for a plain tag", function()
     local root = project()
     local dir = root .. "/artifacts"
     assert(fs.mkdir(dir .. "/dev-v1.0.0-x", { parents = true }))
     assert(fs.write(dir .. "/dev-v1.0.0-x/dev", "bin"))
     local out, code = release(root, { "publish", "v1.0.0", "--dir", dir })
-    testing.eq(code, 0, out)
-    testing.ok(not testenv.calls(root, "gh")[2]:find("--prerelease", 1, true))
+    eq(code, 0, out)
+    ok(not testenv.calls(root, "gh")[2]:find("--prerelease", 1, true))
 end)
 
-testing.test("publish uploads to a release that exists and refuses a held asset", function()
+test("publish uploads to a release that exists and refuses a held asset", function()
     local root = project()
     local dir = artifacts(root)
     assert(fs.write(root .. "/held", '{"assets":[{"name":"other"}]}'))
     local out, code = release(root, { "publish", TAG, "--dir", dir })
-    testing.eq(code, 0, out)
-    testing.ok(
-        testenv.calls(root, "gh")[2]:find("release upload " .. TAG .. " ", 1, true) == 1,
-        out
-    )
+    eq(code, 0, out)
+    ok(testenv.calls(root, "gh")[2]:find("release upload " .. TAG .. " ", 1, true) == 1, out)
 
     assert(fs.write(root .. "/held", '{"assets":[{"name":"' .. MACOS .. '"}]}'))
     out, code = release(root, { "publish", TAG, "--dir", dir })
-    testing.eq(code, 1)
-    testing.ok(out:find("already holds the asset " .. MACOS, 1, true), out)
-    testing.eq(#testenv.calls(root, "gh"), 3)
+    eq(code, 1)
+    ok(out:find("already holds the asset " .. MACOS, 1, true), out)
+    eq(#testenv.calls(root, "gh"), 3)
 end)
 
-testing.test("publish refuses a folder with no artifact of the tag", function()
+test("publish refuses a folder with no artifact of the tag", function()
     local root = project()
     local dir = artifacts(root)
     local out, code = release(root, { "publish", "v0.2.0", "--dir", dir })
-    testing.eq(code, 1)
-    testing.ok(out:find("holds no dev-v0.2.0-TRIPLE artifact", 1, true), out)
-    testing.eq(#testenv.calls(root, "gh"), 0)
+    eq(code, 1)
+    ok(out:find("holds no dev-v0.2.0-TRIPLE artifact", 1, true), out)
+    eq(#testenv.calls(root, "gh"), 0)
 end)
 
-testing.test("publish refuses when gh is missing", function()
+test("publish refuses when gh is missing", function()
     local root = project()
     local dir = artifacts(root)
     local out, code = release(
@@ -217,6 +215,6 @@ testing.test("publish refuses when gh is missing", function()
         { "publish", TAG, "--dir", dir },
         { FAKE_DEV = "1", FAKE_HIDE = "gh" }
     )
-    testing.eq(code, 1)
-    testing.ok(out:find("The gh client is not on PATH.", 1, true), out)
+    eq(code, 1)
+    ok(out:find("The gh client is not on PATH.", 1, true), out)
 end)

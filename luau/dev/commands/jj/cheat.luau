@@ -1,9 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local jj = require("@dev/cmd/jj")
 
-return dev_command({
+return command({
     summary = "Show the jj cheatsheet's mapping tables, or the rows that match a query",
     group = "Set up a machine or project",
     remote = false,

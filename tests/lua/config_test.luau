@@ -1,7 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
 local toml = require("@dev/toml")
@@ -31,52 +32,51 @@ local function get(root, home, key)
         root,
         key
     )
-    local out, code =
-        dev_os.capture(support.eval(script), { stderr = "stdout", env = { HOME = home } })
+    local out, code = os.capture(support.eval(script), { stderr = "stdout", env = { HOME = home } })
     return out, code
 end
 
-testing.test("get reads the user file", function()
+test("get reads the user file", function()
     local root, home = tree(nil, table.concat({ "[remote]", 'runner = "ci"', "" }, "\n"))
-    testing.eq(get(root, home, "remote.runner"), "string:ci")
-    testing.eq(get(root, home, "remote.other"), "nil:nil")
-    testing.eq(get(root, home, "remote.runner.deeper"), "nil:nil")
+    eq(get(root, home, "remote.runner"), "string:ci")
+    eq(get(root, home, "remote.other"), "nil:nil")
+    eq(get(root, home, "remote.runner.deeper"), "nil:nil")
 end)
 
-testing.test("a project value beats the user value and the rest falls through", function()
+test("a project value beats the user value and the rest falls through", function()
     local root, home = tree(
         table.concat({ "[remote]", 'runner = "mine"', "" }, "\n"),
         table.concat({ "[remote]", 'runner = "ci"', "other = 2", "" }, "\n")
     )
-    testing.eq(get(root, home, "remote.runner"), "string:mine")
-    testing.eq(get(root, home, "remote.other"), "number:2")
+    eq(get(root, home, "remote.runner"), "string:mine")
+    eq(get(root, home, "remote.other"), "number:2")
 end)
 
-testing.test("a project false still beats the user value", function()
+test("a project false still beats the user value", function()
     local root, home = tree("flag = false\n", "flag = true\n")
-    testing.eq(get(root, home, "flag"), "boolean:false")
+    eq(get(root, home, "flag"), "boolean:false")
 end)
 
-testing.test("get reads a nested table across the two files", function()
+test("get reads a nested table across the two files", function()
     local root, home = tree(
         table.concat({ "[board]", 'backend = "pomb"', 'name = "dotfiles"', "" }, "\n"),
         table.concat({ "[board.pomb]", 'url = "https://x"', 'token = "pass:Agents/t"', "" }, "\n")
     )
-    testing.eq(get(root, home, "board.backend"), "string:pomb")
-    testing.eq(get(root, home, "board.pomb.url"), "string:https://x")
-    testing.eq(get(root, home, "board.pomb.token"), "string:pass:Agents/t")
+    eq(get(root, home, "board.backend"), "string:pomb")
+    eq(get(root, home, "board.pomb.url"), "string:https://x")
+    eq(get(root, home, "board.pomb.token"), "string:pass:Agents/t")
 end)
 
-testing.test("get is nil with no files", function()
+test("get is nil with no files", function()
     local root, home = tree()
-    testing.eq(get(root, home, "remote.runner"), "nil:nil")
+    eq(get(root, home, "remote.runner"), "nil:nil")
 end)
 
-testing.test("get ends with the path, line and exit 1 for a malformed project file", function()
+test("get ends with the path, line and exit 1 for a malformed project file", function()
     local root, home = tree(table.concat({ "a = 1", "b = ", "" }, "\n"), nil)
     local out, code = get(root, home, "a")
-    testing.eq(code, 1)
-    testing.ok(out:find(root .. "/.dev/config.toml:2:", 1, true), out)
+    eq(code, 1)
+    ok(out:find(root .. "/.dev/config.toml:2:", 1, true), out)
 end)
 
 local function lines(list)
@@ -119,141 +119,129 @@ local function wizard(user, terminal, input)
     return out, code, fs.read(path)
 end
 
-testing.test(
-    "dev config asks for each missing key on a terminal and appends the answers",
-    function()
-        -- Run the wizard on a config that has only the host
-        local out, code, body = wizard(
-            lines({ "# mine", "[gerrit]", 'host = "h"', "" }),
-            true,
-            lines({ "https://pomb.example", "pass:dev/pomb", "", "29418", "src/, lib/", "" })
-        )
-        testing.eq(code, 0)
+test("dev config asks for each missing key on a terminal and appends the answers", function()
+    -- Run the wizard on a config that has only the host
+    local out, code, body = wizard(
+        lines({ "# mine", "[gerrit]", 'host = "h"', "" }),
+        true,
+        lines({ "https://pomb.example", "pass:dev/pomb", "", "29418", "src/, lib/", "" })
+    )
+    eq(code, 0)
 
-        -- Ask only for the keys that are missing
-        testing.ok(out:find("gerrit.host: set", 1, true), out)
-        testing.ok(out:find("Wrote board.pomb.url to ", 1, true), out)
+    -- Ask only for the keys that are missing
+    ok(out:find("gerrit.host: set", 1, true), out)
+    ok(out:find("Wrote board.pomb.url to ", 1, true), out)
 
-        -- Append the answers and keep the comment
-        testing.ok(body:find("# mine\n", 1, true), body)
-        testing.eq(assert(toml.parse(body)), {
-            gerrit = { host = "h", port = 29418 },
-            board = {
-                pomb = { url = "https://pomb.example", token = "pass:dev/pomb" },
-                ship = { source_roots = { "src/", "lib/" } },
-            },
-        })
-    end
-)
+    -- Append the answers and keep the comment
+    ok(body:find("# mine\n", 1, true), body)
+    eq(assert(toml.parse(body)), {
+        gerrit = { host = "h", port = 29418 },
+        board = {
+            pomb = { url = "https://pomb.example", token = "pass:dev/pomb" },
+            ship = { source_roots = { "src/", "lib/" } },
+        },
+    })
+end)
 
-testing.test("dev config asks a required key again after a blank answer", function()
+test("dev config asks a required key again after a blank answer", function()
     local input = lines({ "", "https://u", "pass:a/b", "host.example", "", "", "", "" })
     local _, code, body = wizard(nil, true, input)
-    testing.eq(code, 0)
-    testing.eq(assert(toml.parse(body)).gerrit, { host = "host.example" })
+    eq(code, 0)
+    eq(assert(toml.parse(body)).gerrit, { host = "host.example" })
 end)
 
-testing.test("dev config exits 0 with no gerrit.host when the required keys are set", function()
+test("dev config exits 0 with no gerrit.host when the required keys are set", function()
     local out, code = wizard(lines({ "[board.pomb]", 'url = "u"', 'token = "pass:a"', "" }), false)
-    testing.eq(code, 0)
-    testing.ok(out:find("gerrit.host: unset\n", 1, true), out)
+    eq(code, 0)
+    ok(out:find("gerrit.host: unset\n", 1, true), out)
 end)
 
-testing.test(
-    "dev config lists each key without a terminal and exits 1 for a required one",
-    function()
-        -- Run the wizard without a terminal
-        local out, code, body = wizard(HOST_ONLY, false)
-        testing.eq(code, 1)
+test("dev config lists each key without a terminal and exits 1 for a required one", function()
+    -- Run the wizard without a terminal
+    local out, code, body = wizard(HOST_ONLY, false)
+    eq(code, 1)
 
-        -- List each key and mark the required ones that are unset
-        testing.eq(
-            out,
-            table.concat({
-                "board.pomb.url: unset, required",
-                "board.pomb.token: unset, required",
-                "gerrit.host: set",
-                "board.pomb.field_prefix: unset",
-                "gerrit.port: unset",
-                "board.ship.source_roots: unset",
-                "",
-            }, "\n")
-        )
+    -- List each key and mark the required ones that are unset
+    eq(
+        out,
+        table.concat({
+            "board.pomb.url: unset, required",
+            "board.pomb.token: unset, required",
+            "gerrit.host: set",
+            "board.pomb.field_prefix: unset",
+            "gerrit.port: unset",
+            "board.ship.source_roots: unset",
+            "",
+        }, "\n")
+    )
 
-        -- Leave the file as it was
-        testing.eq(body, HOST_ONLY)
-    end
-)
+    -- Leave the file as it was
+    eq(body, HOST_ONLY)
+end)
 
-testing.test(
+test(
     "dev config lists each key without a terminal and exits 0 when the required are set",
     function()
         local out, code = wizard(REQUIRED_SET, false)
-        testing.eq(code, 0)
-        testing.ok(out:find("board.pomb.token: set\n", 1, true), out)
+        eq(code, 0)
+        ok(out:find("board.pomb.token: set\n", 1, true), out)
     end
 )
 
-testing.test(
-    "dev config refuses a token that is not a pass reference and writes nothing for it",
-    function()
-        -- Answer the token with a raw value
-        local out, code, body = wizard(nil, true, lines({ "https://u", "raw-made-up-value", "" }))
-        testing.eq(code, 1)
+test("dev config refuses a token that is not a pass reference and writes nothing for it", function()
+    -- Answer the token with a raw value
+    local out, code, body = wizard(nil, true, lines({ "https://u", "raw-made-up-value", "" }))
+    eq(code, 1)
 
-        -- Refuse it without echoing it
-        testing.ok(out:find("takes only a pass:<entry> reference", 1, true), out)
-        testing.eq(out:find("raw-made-up-value", 1, true), nil)
+    -- Refuse it without echoing it
+    ok(out:find("takes only a pass:<entry> reference", 1, true), out)
+    eq(out:find("raw-made-up-value", 1, true), nil)
 
-        -- Write the url and no token
-        testing.eq(assert(toml.parse(body)), { board = { pomb = { url = "https://u" } } })
-        testing.eq(body:find("token", 1, true), nil)
-    end
-)
+    -- Write the url and no token
+    eq(assert(toml.parse(body)), { board = { pomb = { url = "https://u" } } })
+    eq(body:find("token", 1, true), nil)
+end)
 
-testing.test("dev config takes a pass reference after it refused another answer", function()
+test("dev config takes a pass reference after it refused another answer", function()
     -- Answer the token with two bad references and then a good one
     local input = lines({ "https://u", "pass:", "pass:../x", "pass:ok/ref", "h", "", "", "", "" })
     local out, code, body = wizard(nil, true, input)
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Keep the reference out of the output
-    testing.eq(out:find("pass:ok/ref", 1, true), nil)
+    eq(out:find("pass:ok/ref", 1, true), nil)
 
     -- Write the good reference
-    testing.eq(assert(toml.parse(body)).board.pomb.token, "pass:ok/ref")
+    eq(assert(toml.parse(body)).board.pomb.token, "pass:ok/ref")
 end)
 
-testing.test("dev config refuses a port that is not in range", function()
+test("dev config refuses a port that is not in range", function()
     local input = lines({ "", "abc", "1000000000000000000", "70000", "22", "", "" })
     local out, _, body = wizard(REQUIRED_SET, true, input)
-    testing.ok(out:find("gerrit.port takes a whole number from 1 to 65535.", 1, true), out)
-    testing.eq(assert(toml.parse(body)).gerrit, { host = "h", port = 22 })
+    ok(out:find("gerrit.port takes a whole number from 1 to 65535.", 1, true), out)
+    eq(assert(toml.parse(body)).gerrit, { host = "h", port = 22 })
 end)
 
-testing.test("dev config refusals for a bad port and a bad list open with a word", function()
+test("dev config refusals for a bad port and a bad list open with a word", function()
     -- Answer a bad port and a bad list, then good answers
     local input = lines({ "", "abc", "70000", "22", ",", "src/", "" })
     local out, code, body = wizard(REQUIRED_SET, true, input)
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Open both refusals with a word, not the key name
-    testing.ok(out:find("The key gerrit.port takes a whole number from 1 to 65535.", 1, true), out)
-    testing.ok(
-        out:find("The key board.ship.source_roots takes a comma separated list.", 1, true),
-        out
-    )
+    ok(out:find("The key gerrit.port takes a whole number from 1 to 65535.", 1, true), out)
+    ok(out:find("The key board.ship.source_roots takes a comma separated list.", 1, true), out)
 
     -- Write the good answers
-    testing.eq(assert(toml.parse(body)).gerrit, { host = "h", port = 22 })
-    testing.eq(assert(toml.parse(body)).board.ship.source_roots, { "src/" })
+    eq(assert(toml.parse(body)).gerrit, { host = "h", port = 22 })
+    eq(assert(toml.parse(body)).board.ship.source_roots, { "src/" })
 end)
 
-testing.test("dev config stops with a sentence when the key cannot be added to the file", function()
+test("dev config stops with a sentence when the key cannot be added to the file", function()
     local user = lines({ '[board."pomb"]', 'url = "u"', "" })
     local out, code = wizard(user, true, lines({ "pass:a", "h", "", "", "" }))
-    testing.eq(code, 1)
-    testing.ok(out:find("config.toml: board.pomb.token: The file would not parse", 1, true), out)
+    eq(code, 1)
+    ok(out:find("config.toml: board.pomb.token: The file would not parse", 1, true), out)
 end)
 
 local function board_without_url(opts)
@@ -284,48 +272,42 @@ local function board_without_url(opts)
     return out, code, fs.read(home .. "/.config/dev/config.toml")
 end
 
-testing.test(
-    "a missing Pomb url starts the prompt on a terminal and the command carries on",
-    function()
-        -- Run a board command on a terminal with no url
-        local out, _, body = board_without_url({ terminal = true, agent = "" })
+test("a missing Pomb url starts the prompt on a terminal and the command carries on", function()
+    -- Run a board command on a terminal with no url
+    local out, _, body = board_without_url({ terminal = true, agent = "" })
 
-        -- Prompt for the url and say where it went
-        testing.ok(out:find("Pomb URL: ", 1, true), out)
-        testing.ok(out:find("Wrote board.pomb.url to ", 1, true), out)
+    -- Prompt for the url and say where it went
+    ok(out:find("Pomb URL: ", 1, true), out)
+    ok(out:find("Wrote board.pomb.url to ", 1, true), out)
 
-        -- Write the answer and accept it
-        testing.eq(
-            assert(toml.parse(body)),
-            { board = { pomb = { url = "https://pomb.example" } } }
-        )
-        testing.eq(out:find("must be an http or https address", 1, true), nil)
-    end
-)
+    -- Write the answer and accept it
+    eq(assert(toml.parse(body)), { board = { pomb = { url = "https://pomb.example" } } })
+    eq(out:find("must be an http or https address", 1, true), nil)
+end)
 
-testing.test("a missing Pomb url refuses with the dev config sentence without a prompt", function()
+test("a missing Pomb url refuses with the dev config sentence without a prompt", function()
     local cases = {
         { terminal = false, agent = "" },
         { terminal = true, agent = "x/implementer/y" },
     }
     for _, case in ipairs(cases) do
         local out, code, body = board_without_url(case)
-        testing.eq(code, 1, out)
-        testing.ok(out:find("Run `dev config` to set it.", 1, true), out)
-        testing.eq(out:find("Pomb URL: ", 1, true), nil)
-        testing.eq(body, nil)
+        eq(code, 1, out)
+        ok(out:find("Run `dev config` to set it.", 1, true), out)
+        eq(out:find("Pomb URL: ", 1, true), nil)
+        eq(body, nil)
     end
 end)
 
-testing.test("dev config refuses an argument", function()
+test("dev config refuses an argument", function()
     local root = support.sandbox({}, {})
     local _, code = support.dev(root, { "config", "extra" }, { env = { HOME = support.tempdir() } })
-    testing.eq(code, 2)
+    eq(code, 2)
 end)
 
-testing.test("get validates the user file even when the project sets the key", function()
+test("get validates the user file even when the project sets the key", function()
     local root, home = tree("x = 1\n", "x = \n")
     local out, code = get(root, home, "x")
-    testing.eq(code, 1)
-    testing.ok(out:find(home .. "/.config/dev/config.toml:1:", 1, true), out)
+    eq(code, 1)
+    ok(out:find(home .. "/.config/dev/config.toml:1:", 1, true), out)
 end)

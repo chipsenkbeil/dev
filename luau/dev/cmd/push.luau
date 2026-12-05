@@ -1,10 +1,10 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local forge = require("@dev/forge")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 local REMOTE_NAMES = { "origin", "gerrit" }
 
@@ -43,12 +43,12 @@ local function resolve(root, tags_only)
         end
     else
         local branch, code =
-            dev_os.capture({ "git", "-C", root, "symbolic-ref", "--short", "-q", "HEAD" })
+            os.capture({ "git", "-C", root, "symbolic-ref", "--short", "-q", "HEAD" })
         if code ~= 0 and not tags_only then
             return nil, Reason.DETACHED
         end
         plan.ref = text.trim(branch)
-        plan.sha = text.trim(dev_os.capture({ "git", "-C", root, "rev-parse", "HEAD" }))
+        plan.sha = text.trim(os.capture({ "git", "-C", root, "rev-parse", "HEAD" }))
     end
     local remotes
     plan.forge, err, remotes = forge.resolve(root)
@@ -80,7 +80,7 @@ local function refusal(root, err)
     elseif err == Reason.NO_REMOTE then
         return "No origin or gerrit remote."
     end
-    return dev_command.vcs_sentence(err, root)
+    return command.vcs_sentence(err, root)
 end
 
 local function argv_for(root, plan, remote)
@@ -102,7 +102,7 @@ local function store_dir(root, plan)
     if plan.backend ~= vcs.JJ then
         return nil
     end
-    local dir = dev_os.capture(vcs.with(vcs.base(root, plan.backend), "git", "root"))
+    local dir = os.capture(vcs.with(vcs.base(root, plan.backend), "git", "root"))
     return text.trim(dir)
 end
 
@@ -122,12 +122,12 @@ end
 local function check_tags(git, tags, remotes)
     local shas = {}
     for _, tag in ipairs(tags) do
-        local sha, code = dev_os.capture(
+        local sha, code = os.capture(
             vcs.with(git, "rev-parse", "-q", "--verify", "refs/tags/" .. tag .. "^{commit}"),
             { stderr = "null" }
         )
         if code ~= 0 then
-            dev_command.die("There is no local tag " .. tag .. ". No tag was pushed.")
+            command.die("There is no local tag " .. tag .. ". No tag was pushed.")
         end
         shas[tag] = text.trim(sha)
     end
@@ -139,11 +139,11 @@ local function check_tags(git, tags, remotes)
             local out, code, err = vcs.read(vcs.with(git, "ls-remote", remote, ref, ref .. "^{}"))
             if code ~= 0 then
                 local detail = if err ~= "" then err else out
-                dev_command.die(`The tags of {remote} cannot be read. No tag was pushed.\n{detail}`)
+                command.die(`The tags of {remote} cannot be read. No tag was pushed.\n{detail}`)
             end
             local held = peeled(out, ref)
             if held and held ~= shas[tag] then
-                dev_command.die(
+                command.die(
                     "The remote "
                         .. remote
                         .. " holds tag "
@@ -171,7 +171,7 @@ local function push_tags(ctx, plan, tags, remotes)
     for _, remote in ipairs(remotes) do
         for _, tag in ipairs(tags) do
             if not text.contains(todo[remote], tag) then
-                dev_command.say("Tag " .. tag .. " is already on " .. remote .. ".")
+                command.say("Tag " .. tag .. " is already on " .. remote .. ".")
             end
         end
         if #todo[remote] > 0 then
@@ -180,18 +180,18 @@ local function push_tags(ctx, plan, tags, remotes)
                 refspecs[#refspecs + 1] = `refs/tags/{tag}:refs/tags/{tag}`
             end
             local argv = vcs.git_push(remote, refspecs, { git_dir = dir })
-            dev_command.show(ctx, argv)
-            local out, code = dev_os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
+            command.show(ctx, argv)
+            local out, code = os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
             local shown = table.concat(todo[remote], " ")
             if code == 0 then
-                dev_command.say("Pushed tags " .. shown .. " to " .. remote .. ".")
+                command.say("Pushed tags " .. shown .. " to " .. remote .. ".")
             else
-                dev_command.say("The push of tags " .. shown .. " to " .. remote .. " failed.")
+                command.say("The push of tags " .. shown .. " to " .. remote .. " failed.")
                 status = 1
             end
             out = out:gsub("\n+$", "")
             if out ~= "" then
-                dev_os.stdout:write("    ", (out:gsub("\n", "\n    ")), "\n")
+                os.stdout:write("    ", (out:gsub("\n", "\n    ")), "\n")
             end
         end
     end
@@ -221,7 +221,7 @@ end
 ---command's output indented under it.
 ---@param opts { tag: string[]? } the flags
 ---@param args string[] the remote names to push to, empty for the remote of record
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code 0, or 1 when a push fails
 function M.run(opts, args, ctx)
     local tags, names = {}, args
@@ -232,14 +232,14 @@ function M.run(opts, args, ctx)
     end
     local plan, err = resolve(ctx.root, #tags > 0)
     if not plan then
-        dev_command.die(refusal(ctx.root, err))
+        command.die(refusal(ctx.root, err))
     end
     local remotes = plan.remotes
     if #names > 0 then
         remotes = {}
         for _, name in ipairs(names) do
             if not text.contains(plan.named, name) then
-                dev_command.usage_error(
+                command.usage_error(
                     ctx,
                     "no remote "
                         .. name
@@ -251,7 +251,7 @@ function M.run(opts, args, ctx)
             remotes[#remotes + 1] = name
         end
     end
-    dev_os.stdout:write(
+    os.stdout:write(
         "forge ",
         plan.forge.kind,
         ", remote of record ",
@@ -266,17 +266,17 @@ function M.run(opts, args, ctx)
     local status = 0
     for _, remote in ipairs(remotes) do
         local argv = argv_for(ctx.root, plan, remote)
-        dev_command.show(ctx, argv)
-        local out, code = dev_os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
+        command.show(ctx, argv)
+        local out, code = os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
         if code == 0 then
-            dev_command.say("Pushed " .. plan.ref .. " to " .. remote .. ".")
+            command.say("Pushed " .. plan.ref .. " to " .. remote .. ".")
         else
-            dev_command.say("The push of " .. plan.ref .. " to " .. remote .. " failed.")
+            command.say("The push of " .. plan.ref .. " to " .. remote .. " failed.")
             status = 1
         end
         out = out:gsub("\n+$", "")
         if out ~= "" then
-            dev_os.stdout:write("    ", (out:gsub("\n", "\n    ")), "\n")
+            os.stdout:write("    ", (out:gsub("\n", "\n    ")), "\n")
         end
     end
     return status

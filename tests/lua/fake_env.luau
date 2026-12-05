@@ -1,26 +1,26 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 
-local uid = dev_os.getenv("FAKE_UID")
-if uid and dev_os.getuid() ~= 0 then
-    dev_os.getuid = function()
+local uid = os.getenv("FAKE_UID")
+if uid and os.getuid() ~= 0 then
+    os.getuid = function()
         return tonumber(uid)
     end
 end
 
-local name = dev_os.getenv("FAKE_OS")
+local name = os.getenv("FAKE_OS")
 if name then
-    dev_os.name = function()
+    os.name = function()
         return name
     end
 end
 
-local hidden = dev_os.getenv("FAKE_HIDE")
+local hidden = os.getenv("FAKE_HIDE")
 if hidden then
-    local which = dev_os.which
-    dev_os.which = function(tool)
+    local which = os.which
+    os.which = function(tool)
         if (" " .. hidden .. " "):find(" " .. tool .. " ", 1, true) then
             return nil
         end
@@ -28,7 +28,7 @@ if hidden then
     end
 end
 
-local pick = dev_os.getenv("FAKE_PICK")
+local pick = os.getenv("FAKE_PICK")
 if pick then
     local picker = require("@dev/ui/picker")
     local queue = {}
@@ -38,7 +38,7 @@ if pick then
     local used = 0
     picker.run = function(_, items, opts)
         -- Log the picker and its rows when asked
-        local log = dev_os.getenv("PICK_LOG")
+        local log = os.getenv("PICK_LOG")
         if log then
             local lines = { "picker title=" .. opts.title .. " auto=" .. tostring(opts.auto) }
             if opts.note then
@@ -75,7 +75,7 @@ if pick then
             for word in pick:gmatch("%S+") do
                 values[#values + 1] = word
             end
-            for word in (dev_os.getenv("FAKE_PICK_TOGGLES") or ""):gmatch("%S+") do
+            for word in (os.getenv("FAKE_PICK_TOGGLES") or ""):gmatch("%S+") do
                 toggles[#toggles + 1] = word
             end
             return { values = values, toggles = toggles }
@@ -86,13 +86,13 @@ if pick then
     end
 end
 
-local tty = dev_os.getenv("FAKE_TTY")
+local tty = os.getenv("FAKE_TTY")
 if tty then
     require("@dev/cmd/box").interactive = function()
         return tty == "1"
     end
-    local real_isatty = dev_os.isatty
-    dev_os.isatty = function(fd)
+    local real_isatty = os.isatty
+    os.isatty = function(fd)
         if fd == 0 then
             return tty == "1"
         end
@@ -100,7 +100,7 @@ if tty then
     end
 end
 
-if dev_os.getenv("FAKE_SAFE_EXE") then
+if os.getenv("FAKE_SAFE_EXE") then
     require("@dev/cmd/tools").unsafe_binary = function()
         return nil
     end

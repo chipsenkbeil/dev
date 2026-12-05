@@ -1,12 +1,13 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local runtime = require("@dev/runtime")
 local fs = require("@dev/fs")
 local support = require("./support")
 
-local REPO = dev_os.capture({ "pwd" }):gsub("\n$", "")
+local REPO = os.capture({ "pwd" }):gsub("\n$", "")
 local SHA = string.rep("a", 64)
 
 local UNAME = table.concat({
@@ -32,7 +33,7 @@ local MANIFEST = table.concat({
 
 local function executable(path, text)
     assert(fs.write(path, text))
-    assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+    assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
 end
 
 local function sandbox(manifest)
@@ -60,10 +61,10 @@ local function run(dir, kernel, arch, args)
     local argv = { runtime.exe, "__pkg", table.unpack(args) }
     argv[#argv + 1] = "--manifest"
     argv[#argv + 1] = dir .. "/tools.tsv"
-    return dev_os.capture(argv, {
+    return os.capture(argv, {
         stderr = "stdout",
         env = {
-            PATH = dir .. "/stubs:" .. dev_os.getenv("PATH"),
+            PATH = dir .. "/stubs:" .. os.getenv("PATH"),
             FAKE_KERNEL = kernel,
             FAKE_ARCH = arch,
             BREW_LOG = dir .. "/brew.log",
@@ -72,34 +73,31 @@ local function run(dir, kernel, arch, args)
     })
 end
 
-testing.test("Darwin x86_64 reads its own column and never calls brew", function()
+test("Darwin x86_64 reads its own column and never calls brew", function()
     local dir = sandbox()
     local out, code = run(dir, "Darwin", "x86_64", { "install", "--dry-run" })
-    testing.eq(code, 0)
-    testing.ok(out:find("shipped installed outside dev tools", 1, true), out)
-    testing.ok(out:find("pinned (dry-run)", 1, true), out)
-    testing.ok(not out:find("brew-", 1, true), out)
-    testing.ok(not fs.exists(dir .. "/brew.log"), "brew must not run")
+    eq(code, 0)
+    ok(out:find("shipped installed outside dev tools", 1, true), out)
+    ok(out:find("pinned (dry-run)", 1, true), out)
+    ok(not out:find("brew-", 1, true), out)
+    ok(not fs.exists(dir .. "/brew.log"), "brew must not run")
     fs.remove(dir, { recursive = true })
 end)
 
-testing.test(
-    "a dash cell is skipped by install and check, and a system cell is only probed",
-    function()
-        local dir = sandbox()
-        local out, code = run(dir, "Darwin", "x86_64", { "check" })
-        testing.eq(code, 1)
-        testing.ok(out:find("[x] shipped", 1, true), out)
-        testing.ok(out:find("[ ] missing", 1, true), out)
-        testing.ok(not out:find("dropped", 1, true), out)
-        out, code = run(dir, "Darwin", "x86_64", { "install", "--dry-run" })
-        testing.ok(not out:find("dropped", 1, true), out)
-        testing.ok(out:find("= missing installed outside dev tools", 1, true), out)
-        fs.remove(dir, { recursive = true })
-    end
-)
+test("a dash cell is skipped by install and check, and a system cell is only probed", function()
+    local dir = sandbox()
+    local out, code = run(dir, "Darwin", "x86_64", { "check" })
+    eq(code, 1)
+    ok(out:find("[x] shipped", 1, true), out)
+    ok(out:find("[ ] missing", 1, true), out)
+    ok(not out:find("dropped", 1, true), out)
+    out, code = run(dir, "Darwin", "x86_64", { "install", "--dry-run" })
+    ok(not out:find("dropped", 1, true), out)
+    ok(out:find("= missing installed outside dev tools", 1, true), out)
+    fs.remove(dir, { recursive = true })
+end)
 
-testing.test("a bare package in the darwin-x86_64 column is an error naming the row", function()
+test("a bare package in the darwin-x86_64 column is an error naming the row", function()
     -- Install from a manifest whose darwin cell is a bare package
     local dir = sandbox(table.concat({
         "name binary brew darwin-x86_64 groups",
@@ -107,16 +105,16 @@ testing.test("a bare package in the darwin-x86_64 column is an error naming the 
         "",
     }, "\n"))
     local out, code = run(dir, "Darwin", "x86_64", { "install", "--dry-run" })
-    testing.eq(code, 1)
-    testing.ok(out:find("! bare-row: a darwin-x86_64 cell takes", 1, true), out)
+    eq(code, 1)
+    ok(out:find("! bare-row: a darwin-x86_64 cell takes", 1, true), out)
 
     -- Check the same manifest
     out, code = run(dir, "Darwin", "x86_64", { "check" })
-    testing.eq(code, 1)
-    testing.ok(out:find("[ ] bare-row", 1, true), out)
+    eq(code, 1)
+    ok(out:find("[ ] bare-row", 1, true), out)
 
     -- Confirm brew never ran
-    testing.ok(not fs.exists(dir .. "/brew.log"), "brew must not run")
+    ok(not fs.exists(dir .. "/brew.log"), "brew must not run")
     fs.remove(dir, { recursive = true })
 end)
 
@@ -154,14 +152,14 @@ local function tap_sandbox(present, trust_fails)
     return dir
 end
 
-testing.test("a tap row trusts its formula between the tap and the install", function()
+test("a tap row trusts its formula between the tap and the install", function()
     -- Install the three rows with brew listing nothing
     local dir = tap_sandbox(false)
     local _, code = run(dir, "Darwin", "arm64", { "install" })
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Check only the tap row runs a trust and every spawn carries the ask setting
-    testing.eq(
+    eq(
         fs.read(dir .. "/brew.log"),
         table.concat({
             "tap owner/formulae ask=1",
@@ -175,15 +173,15 @@ testing.test("a tap row trusts its formula between the tap and the install", fun
     fs.remove(dir, { recursive = true })
 end)
 
-testing.test("a forced reinstall of a tap row trusts before it reinstalls", function()
+test("a forced reinstall of a tap row trusts before it reinstalls", function()
     -- Reinstall the three rows with brew listing every package
     local dir = tap_sandbox(true)
     local _, code =
         run(dir, "Darwin", "arm64", { "install", "--force", "tapped", "bare", "casked" })
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Check the trust still follows the tap and precedes the reinstall
-    testing.eq(
+    eq(
         fs.read(dir .. "/brew.log"),
         table.concat({
             "tap owner/formulae ask=1",
@@ -197,55 +195,55 @@ testing.test("a forced reinstall of a tap row trusts before it reinstalls", func
     fs.remove(dir, { recursive = true })
 end)
 
-testing.test("a failed trust stops the tap row before its install", function()
+test("a failed trust stops the tap row before its install", function()
     -- Install the tap row with a brew that refuses the trust
     local dir = tap_sandbox(false, true)
     local out, code = run(dir, "Darwin", "arm64", { "install", "tapped" })
-    testing.eq(code, 1)
+    eq(code, 1)
 
     -- Check the row is reported failed and the install never ran
-    testing.ok(out:find("brew trust --formula owner/formulae/tapped-pkg", 1, true), out)
-    testing.eq(
+    ok(out:find("brew trust --formula owner/formulae/tapped-pkg", 1, true), out)
+    eq(
         fs.read(dir .. "/brew.log"),
         "tap owner/formulae ask=1\ntrust --formula owner/formulae/tapped-pkg ask=1\n"
     )
     fs.remove(dir, { recursive = true })
 end)
 
-testing.test("a dry run lists the trust line between the tap and the install", function()
+test("a dry run lists the trust line between the tap and the install", function()
     -- Dry run the tap row only
     local dir = tap_sandbox(false)
     local out, code = run(dir, "Darwin", "arm64", { "install", "--dry-run", "tapped" })
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Check the order of the printed lines and that brew never ran
     local tap = assert(out:find("brew tap owner/formulae", 1, true), out)
     local trust = assert(out:find("brew trust --formula owner/formulae/tapped-pkg", 1, true), out)
     local install = assert(out:find("brew install tapped-pkg", 1, true), out)
-    testing.ok(tap < trust and trust < install, out)
-    testing.ok(not fs.exists(dir .. "/brew.log"), "brew must not run")
+    ok(tap < trust and trust < install, out)
+    ok(not fs.exists(dir .. "/brew.log"), "brew must not run")
     fs.remove(dir, { recursive = true })
 end)
 
-testing.test("Apple Silicon still reads the brew column", function()
+test("Apple Silicon still reads the brew column", function()
     local dir = sandbox()
     local out, code = run(dir, "Darwin", "arm64", { "check" })
-    testing.eq(code, 1)
-    testing.ok(fs.exists(dir .. "/brew.log"), "brew must run")
-    testing.ok(out:find("[ ] dropped", 1, true), out)
+    eq(code, 1)
+    ok(fs.exists(dir .. "/brew.log"), "brew must run")
+    ok(out:find("[ ] dropped", 1, true), out)
     fs.remove(dir, { recursive = true })
 end)
 
-testing.test("Linux still reads its own manager column", function()
+test("Linux still reads its own manager column", function()
     local dir = sandbox()
     local out = run(dir, "Linux", "x86_64", { "install", "--dry-run" })
-    testing.ok(out:find("pacman-pkg", 1, true), out)
-    testing.ok(not out:find("brew-", 1, true), out)
-    testing.ok(not fs.exists(dir .. "/brew.log"), "brew must not run")
+    ok(out:find("pacman-pkg", 1, true), out)
+    ok(not out:find("brew-", 1, true), out)
+    ok(not fs.exists(dir .. "/brew.log"), "brew must not run")
     fs.remove(dir, { recursive = true })
 end)
 
-testing.test("Linux with only apt-get reads the apt column", function()
+test("Linux with only apt-get reads the apt column", function()
     -- Make a manifest with an apt column
     local dir = sandbox(table.concat({
         "name binary apt pacman groups",
@@ -257,7 +255,7 @@ testing.test("Linux with only apt-get reads the apt column", function()
     }, "\n"))
 
     -- Leave apt-get as the only package manager
-    assert(dev_os.run({ "rm", dir .. "/stubs/pacman", dir .. "/stubs/brew" }) == 0, "rm failed")
+    assert(os.run({ "rm", dir .. "/stubs/pacman", dir .. "/stubs/brew" }) == 0, "rm failed")
     executable(
         dir .. "/stubs/dpkg-query",
         table.concat({
@@ -268,10 +266,10 @@ testing.test("Linux with only apt-get reads the apt column", function()
     )
     executable(dir .. "/stubs/apt-get", table.concat({ "#!/bin/sh", "exit 0", "" }, "\n"))
     assert(fs.mkdir(dir .. "/sys"))
-    assert(dev_os.run({ "ln", "-s", "/bin/sh", dir .. "/sys/sh" }) == 0, "ln failed")
+    assert(os.run({ "ln", "-s", "/bin/sh", dir .. "/sys/sh" }) == 0, "ln failed")
 
     -- Install in a dry run on Linux
-    local out, code = dev_os.capture({
+    local out, code = os.capture({
         runtime.exe,
         "__pkg",
         "install",
@@ -287,44 +285,44 @@ testing.test("Linux with only apt-get reads the apt column", function()
             DEV_TOOLS_BIN = dir .. "/bin",
         },
     })
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Check the plan updates once and installs only the missing package
     local _, updates = out:gsub("apt%-get update", "")
-    testing.eq(updates, 1)
-    testing.ok(out:find("apt-get install -y -- apt-fresh", 1, true), out)
-    testing.ok(out:find("present already installed via apt", 1, true), out)
-    testing.ok(not out:find("pacman", 1, true), out)
-    testing.ok(out:find("pinned (dry-run):", 1, true), out)
+    eq(updates, 1)
+    ok(out:find("apt-get install -y -- apt-fresh", 1, true), out)
+    ok(out:find("present already installed via apt", 1, true), out)
+    ok(not out:find("pacman", 1, true), out)
+    ok(out:find("pinned (dry-run):", 1, true), out)
     fs.remove(dir, { recursive = true })
 end)
 
-testing.test("an unknown kernel has no package manager to use", function()
+test("an unknown kernel has no package manager to use", function()
     local dir = sandbox()
     for _, command in ipairs({ "check", "install" }) do
         local out, code = run(dir, "Plan9", "x86_64", { command })
-        testing.eq(code, 1)
-        testing.eq(out, "No supported package manager is detected on this OS.\n")
+        eq(code, 1)
+        eq(out, "No supported package manager is detected on this OS.\n")
     end
     fs.remove(dir, { recursive = true })
 end)
 
-testing.test("a manifest without the manager column names the column", function()
+test("a manifest without the manager column names the column", function()
     local dir = sandbox(table.concat({ "name binary groups", "sh sh base", "" }, "\n"))
     local out, code = run(dir, "Darwin", "arm64", { "check" })
-    testing.eq(code, 1)
-    testing.eq(out, 'Manager column "brew" not found in ' .. dir .. "/tools.tsv header.\n")
+    eq(code, 1)
+    eq(out, 'Manager column "brew" not found in ' .. dir .. "/tools.tsv header.\n")
     fs.remove(dir, { recursive = true })
 end)
 
-testing.test("a channel with no driver module fails its row", function()
+test("a channel with no driver module fails its row", function()
     local dir = sandbox(table.concat({
         "name binary brew groups",
         "widget widget-zzz flatpak:org.widget base",
         "",
     }, "\n"))
     local out, code = run(dir, "Darwin", "arm64", { "install", "--scope", "user" })
-    testing.eq(code, 1)
-    testing.ok(out:find("No driver named flatpak.\n", 1, true), out)
+    eq(code, 1)
+    ok(out:find("No driver named flatpak.\n", 1, true), out)
     fs.remove(dir, { recursive = true })
 end)

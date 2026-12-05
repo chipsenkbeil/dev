@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local dev_os = require("@dev/os")
+local core = require("@dev/board/core")
+local os = require("@dev/os")
 local store = require("@dev/board/store")
 
 local ENTROPY_BYTES = 4
@@ -9,7 +9,7 @@ local ENTROPY_BYTES = 4
 ---The landing turn, the claim on a card named `landing turn`.
 local M = {}
 
-M.NAME = board.TURN_NAME
+M.NAME = core.TURN_NAME
 
 M.LEASE_SECONDS = 900
 
@@ -31,7 +31,7 @@ M.MAX_HOLD_SECONDS = 3600
 
 M.MAX_NOTES = 500
 
-local RECORD_PREFIX = board.TURN_PREFIX .. " "
+local RECORD_PREFIX = core.TURN_PREFIX .. " "
 local HOLDER_PATTERN =
     "^dev%-turn: holder=(%S+) card=(%S+) taken=(%S+) fence=(%d+) lease=(%d+) hold=([01])$"
 local LEFT_PATTERN = "^dev%-turn: left holder=(%S+) card=(%S+)$"
@@ -136,7 +136,7 @@ local function find(cards)
 end
 
 ---The id of the turn card each backend read last.
-local remembered: { [board.Backend]: string } = setmetatable({}, { __mode = "k" })
+local remembered: { [core.Backend]: string } = setmetatable({}, { __mode = "k" })
 
 type LookupOpts = {
     ---true to list the board even when a turn card is remembered
@@ -206,7 +206,7 @@ end
 
 type OwnClaimOpts = {
     ---the turn card
-    holding: board.Card,
+    holding: core.Card,
     ---the notes of the turn card, oldest first
     comments: { { body: string } },
     ---the name that may hold the claim
@@ -240,7 +240,7 @@ end
 ---
 ---The hold counts when its claimant is `name` and the newest holder note of `name` is a hold
 ---for `card`, so a stale fence or a `left` note does not hide it.
----@param backend board.Backend the board backend
+---@param backend core.Backend the board backend
 ---@param name string the name that holds
 ---@param card string the short id of the card the claim was taken for
 ---@return Turn? turn the claim under its live fence, nil when `name` has none
@@ -273,7 +273,7 @@ local function holder_of(backend, card)
 end
 
 ---Read who holds the turn.
----@param backend board.Backend the board backend
+---@param backend core.Backend the board backend
 ---@return Holder? holder who holds it, nil when no one does
 ---@return string? message why the board could not be read
 function M.holder(backend)
@@ -350,7 +350,7 @@ local function note_ask(backend, id, asker)
             asker.expires
         ),
         nil,
-        { kind = board.NoteKind.STATUS }
+        { kind = core.NoteKind.STATUS }
     )
 end
 
@@ -373,7 +373,7 @@ local function rotate(backend, card, comments)
     if not moved then
         return nil,
             "The full landing turn card could not be retired." .. sentence_after(
-                message or board.move_refusal(reason, nil, done)
+                message or core.move_refusal(reason, nil, done)
             )
     end
     local fresh_card
@@ -425,7 +425,7 @@ type AskOpts = {
 }
 
 ---Join the line for the turn.
----@param backend board.Backend the board backend
+---@param backend core.Backend the board backend
 ---@param opts AskOpts the asker and how long it waits
 ---@return true? ok true once the ask is on the board
 ---@return string? message why it could not be written
@@ -439,7 +439,7 @@ function M.ask(backend, opts)
 end
 
 ---Leave the line for the turn, which a live hold of the same name and card survives.
----@param backend board.Backend the board backend
+---@param backend core.Backend the board backend
 ---@param name string the name that waited
 ---@param card string the short id of the card that wanted to land
 function M.leave(backend, name, card)
@@ -449,7 +449,7 @@ function M.leave(backend, name, card)
             holding.id,
             string.format("%sleft holder=%s card=%s", RECORD_PREFIX, name, card),
             nil,
-            { kind = board.NoteKind.STATUS }
+            { kind = core.NoteKind.STATUS }
         )
     end
 end
@@ -468,7 +468,7 @@ local function note_holder(backend, held)
             held.hold and 1 or 0
         ),
         held.fence,
-        { kind = board.NoteKind.STATUS }
+        { kind = core.NoteKind.STATUS }
     )
 end
 
@@ -480,7 +480,7 @@ export type TakeOpts = {
 }
 
 ---Ask for the turn once, which only the first card in line gets.
----@param backend board.Backend the board backend
+---@param backend core.Backend the board backend
 ---@param name string the name that asks
 ---@param card string the short id of the card that wants to land
 ---@param opts TakeOpts? a hold and how long its lease lasts
@@ -576,7 +576,7 @@ export type Poll = typeof(setmetatable({} :: PollFields, Poll))
 ---Draw a number in [0, 1) from the system's random bytes.
 ---@return number fraction the number drawn
 function M.entropy()
-    local bytes = assert(dev_os.random_bytes(ENTROPY_BYTES))
+    local bytes = assert(os.random_bytes(ENTROPY_BYTES))
     local n = 0
     for i = 1, ENTROPY_BYTES do
         n = n * 256 + bytes:byte(i)
@@ -614,7 +614,7 @@ end
 ---A hold stays on the board until its holder lands, gives it back or loses it,
 ---so a hold whose claim is gone is reported as lost, and a card that never
 ---held one gets neither a turn nor a message.
----@param backend board.Backend the board backend
+---@param backend core.Backend the board backend
 ---@param name string the name that holds
 ---@param card string the short id of the card the hold is for
 ---@return Turn? turn the turn in hand, nil with no live hold
@@ -697,7 +697,7 @@ export type Extension = Renewal & {
 }
 
 ---Renew `turn`, which fails once another card has it.
----@param backend board.Backend the board backend
+---@param backend core.Backend the board backend
 ---@param turn Turn the turn in hand
 ---@return Renewal result the renewal and why it failed
 function M.renew(backend, turn)
@@ -737,7 +737,7 @@ function M.renew(backend, turn)
 end
 
 ---Renew `turn` for at least `seconds`, then go back to the lease the holder asked for.
----@param backend board.Backend the board backend
+---@param backend core.Backend the board backend
 ---@param turn Turn the turn in hand
 ---@param seconds integer the lease of this one renewal, never below the turn's own lease
 ---@return Renewal result the renewal and why it failed
@@ -752,7 +752,7 @@ end
 ---Renew a hold for `seconds` and record that lease, so a later landing renews to it.
 ---
 ---Sets `held.lease` to `seconds` before renewing and keeps it when the renewal fails.
----@param backend board.Backend the board backend
+---@param backend core.Backend the board backend
 ---@param held Turn the hold in hand
 ---@param seconds integer the new lease
 ---@return Extension result the extension and why it failed
@@ -776,7 +776,7 @@ function M.extend(backend, held, seconds)
 end
 
 ---Give `turn` back, and end a hold on the board too, so a later `held` finds nothing.
----@param backend board.Backend the board backend
+---@param backend core.Backend the board backend
 ---@param turn Turn the turn in hand
 ---@return true? ok true when the claim was released
 ---@return string? message why the claim was not released
@@ -786,7 +786,7 @@ function M.release(backend, turn)
         M.leave(backend, turn.holder, turn.for_card)
     end
     if not released then
-        local why = message or board.release_refusal(reason, nil, detail, turn.fence)
+        local why = message or core.release_refusal(reason, nil, detail, turn.fence)
         return nil, "The landing turn could not be released." .. sentence_after(why)
     end
     return released

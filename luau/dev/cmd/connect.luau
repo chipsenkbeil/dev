@@ -6,7 +6,7 @@ local fs = require("@dev/fs")
 local json = require("@dev/json")
 local picker = require("@dev/ui/picker")
 local ui = require("@dev/ui")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local xdg = require("@dev/xdg")
 
 local present = json.present
@@ -31,7 +31,7 @@ type AttachOpts = {
 ---Say why connecting stops.
 ---@param message string what is wrong, as a sentence
 local function say(message)
-    dev_command.note(message)
+    command.note(message)
 end
 
 ---Say why a box cannot be connected to yet and exit.
@@ -88,7 +88,7 @@ end
 ---@return integer code the exit code of a command that could not start
 local function exec(argv)
     local _, message = dev_os.exec(argv)
-    dev_command.note("Cannot run " .. argv[1] .. ". " .. message)
+    command.note("Cannot run " .. argv[1] .. ". " .. message)
     return dev_os.EXEC_FAILED
 end
 
@@ -232,7 +232,7 @@ local function connect_failed(raw)
     end
     message = shown
     if message ~= "" then
-        dev_command.note("Ci said: " .. message:gsub("[^\32-\126]", " "))
+        command.note("Ci said: " .. message:gsub("[^\32-\126]", " "))
     end
 end
 
@@ -261,7 +261,7 @@ end
 local function capture_ci(argv)
     local errfile = fs.mktemp({ prefix = "dev-connect" })
     if not errfile then
-        dev_command.note(
+        command.note(
             "Cannot make a temporary path for the standard error of ci. Ci will write it to the terminal."
         )
         return dev_os.capture(argv)
@@ -295,7 +295,7 @@ local function connectables(opts)
         raw, code = capture_ci({ "ci", "ssh", "ls", "--json" })
     end
     if code == NO_CONNECT or old_ci then
-        dev_command.note("This ci has no ssh command, so only the boxes are listed.")
+        command.note("This ci has no ssh command, so only the boxes are listed.")
         return {}
     end
     if code ~= 0 then
@@ -307,11 +307,11 @@ local function connectables(opts)
     end
     local doc = json.decode((raw:gsub("\n+$", "")))
     if type(doc) ~= "table" then
-        dev_command.die("The `ci ssh ls` command printed no document.")
+        command.die("The `ci ssh ls` command printed no document.")
     end
     for _, note in ipairs(type(doc.notes) == "table" and doc.notes or {}) do
         if type(note) == "string" then
-            dev_command.note("Ci said: " .. plain(note))
+            command.note("Ci said: " .. plain(note))
         end
     end
     local found = {}
@@ -320,7 +320,7 @@ local function connectables(opts)
             if safe_name(entry.name) then
                 found[#found + 1] = entry
             else
-                dev_command.note("Skipping a connectable with an invalid name.")
+                command.note("Skipping a connectable with an invalid name.")
             end
         end
     end
@@ -332,7 +332,7 @@ local function connectables(opts)
     for _, entry in ipairs(found) do
         local reached = alias(entry.name)
         if reached ~= entry.name and listed[reached] then
-            dev_command.note(
+            command.note(
                 "Skipping "
                     .. entry.name
                     .. ", because its alias "
@@ -415,11 +415,11 @@ end
 local function choose(boxes, others, project)
     local items = items_for(boxes, others, project)
     if #items == 0 then
-        dev_command.note("There are no boxes. Create one with dev box create.")
+        command.note("There are no boxes. Create one with dev box create.")
         dev_os.exit(Exit.FAILED)
     end
     if not box.interactive() then
-        dev_command.usage_error(
+        command.usage_error(
             { name = "box connect" },
             "No box given and no terminal to pick one. Pass a name, like dev box connect ci-example."
         )
@@ -455,13 +455,13 @@ end
 ---Connect to a box or a connectable, picking, resuming or creating one first.
 ---@param opts box.Flags the parsed flags
 ---@param args box.Words the parsed arguments
----@param ctx dev_command.Ctx the context of `connect` or `box connect`
+---@param ctx command.Ctx the context of `connect` or `box connect`
 ---@return integer code the exit code of a hand-off that could not start
 local function run(opts, args, ctx)
     ctx.name = "box connect"
     local parsed = box.gather(ctx, opts, args)
     if #parsed.pos > 1 then
-        dev_command.usage_error(ctx, "unexpected argument " .. parsed.pos[2])
+        command.usage_error(ctx, "unexpected argument " .. parsed.pos[2])
     end
     local given
     if #parsed.pos == 1 then

@@ -1,11 +1,11 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local kinds = require("@dev/pkg/kinds")
 local lib = require("@dev/pkg/lib")
 local note = require("@dev/command").note
 
-local stdout = dev_os.stdout
+local stdout = os.stdout
 local Channel, Verb = kinds.Channel, kinds.Verb
 
 local M = {}
@@ -25,7 +25,7 @@ local function ensure_copr_plugin()
     if lib.succeeds({ "dnf", "copr", "--help" }) then
         return true
     end
-    return dev_os.run(lib.privileged({ "dnf", "install", "-y", "dnf-plugins-core" })) == 0
+    return os.run(lib.privileged({ "dnf", "install", "-y", "dnf-plugins-core" })) == 0
 end
 
 local function plan(row, step)

@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local json = require("@dev/json")
 
 local failures = 0
@@ -255,5 +255,5 @@ end)
 
 if failures > 0 then
     print(failures .. " failed")
-    dev_os.exit(1)
+    os.exit(1)
 end

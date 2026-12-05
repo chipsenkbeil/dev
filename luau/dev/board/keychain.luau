@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 
 local TIMEOUT_SECONDS = 3
 local NOT_FOUND = 44
@@ -17,11 +17,11 @@ local CHILD_UNSET = { "BASH_ENV", "ENV", "PS4", "VERBOSE" }
 local M = {}
 
 local function account()
-    local user = dev_os.getenv("USER")
+    local user = os.getenv("USER")
     if user and user ~= "" then
         return user
     end
-    local out = dev_os.capture({ "id", "-un" }, { stderr = "null" })
+    local out = os.capture({ "id", "-un" }, { stderr = "null" })
     return (out:gsub("\n$", ""))
 end
 
@@ -30,7 +30,7 @@ local function security(args, input)
     for _, word in ipairs(args) do
         argv[#argv + 1] = word
     end
-    return dev_os.capture_timed(
+    return os.capture_timed(
         argv,
         TIMEOUT_SECONDS,
         { input = input, unset = CHILD_UNSET, stderr = "null" }
@@ -38,7 +38,7 @@ local function security(args, input)
 end
 
 local function usable(entry)
-    return dev_os.which("security") ~= nil
+    return os.which("security") ~= nil
         and type(entry) == "string"
         and entry:find(ENTRY_PATTERN) ~= nil
 end
@@ -110,10 +110,10 @@ function M.main(subcommand, entry)
     end
     if subcommand == "get" then
         local out, code = M.get(entry)
-        dev_os.stdout:write(out)
+        os.stdout:write(out)
         return code
     elseif subcommand == "put" then
-        return M.put(entry, dev_os.stdin:read("*l") or "")
+        return M.put(entry, os.stdin:read("*l") or "")
     elseif subcommand == "drop" then
         return M.drop(entry)
     end

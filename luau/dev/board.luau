@@ -1,12 +1,12 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board_open = require("@dev/board/open")
+local open = require("@dev/board/open")
 local check = require("@dev/board/check")
 local claims = require("@dev/board/claims")
-local cmd_board = require("@dev/cmd/board")
+local board = require("@dev/cmd/board")
 local core = require("@dev/board/core")
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local land = require("@dev/board/land")
 local review = require("@dev/board/review")
 local text = require("@dev/text")
@@ -87,7 +87,7 @@ export type CardHandle = typeof(setmetatable({} :: CardHandleFields, CardHandle)
 ---@return Board? found the board
 ---@return string? message why the project has none
 function M.find(workspace)
-    local backend, message = board_open.backend_at(workspace.root)
+    local backend, message = open.backend_at(workspace.root)
     if not backend then
         return nil, message
     end
@@ -138,7 +138,7 @@ function CardHandle:land_problem(ignore_change_run)
         return text.sentence(message)
     end
     local problems = wiring.land_problems(backend, self.card, {
-        name = dev_os.getenv("DEV_AGENT") or "",
+        name = os.getenv("DEV_AGENT") or "",
         comments = comments,
         untaken = true,
         ignore_change_run = ignore_change_run,
@@ -214,7 +214,7 @@ function CardHandle:carry_proof()
     local root = backend.root
     local state, why = land.state(root)
     if not state then
-        return nil, dev_command.vcs_sentence(why, root)
+        return nil, command.vcs_sentence(why, root)
     end
     local comments, message = backend:comments(self.card.id)
     if not comments then
@@ -288,7 +288,7 @@ function CardHandle:move_to(column, state)
             end,
         }
     end
-    local result = cmd_board.move(self.board.backend, { self.card.id, column }, opts)
+    local result = board.move(self.board.backend, { self.card.id, column }, opts)
     if result.code then
         return nil, result.message
     end

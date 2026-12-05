@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local runtime = require("@dev/runtime")
 
 local ROOT = "luau/dev"
@@ -87,29 +88,29 @@ for name in pairs(sources) do
 end
 table.sort(names)
 
-testing.test("no module under luau/dev reaches itself through require", function()
+test("no module under luau/dev reaches itself through require", function()
     -- Build the graph of the modules that dev embeds, a require inside a function included
     local graph: { [string]: { string } } = {}
     for name, source in pairs(sources) do
         graph[name] = requires(source, names)
     end
-    testing.ok(#(graph["@dev/board/core"] or {}) > 0, "the board core module has no edges")
-    testing.ok(#graph["@dev/board"] > 0, "the board module has no edges")
+    ok(#(graph["@dev/board/core"] or {}) > 0, "the board core module has no edges")
+    ok(#graph["@dev/board"] > 0, "the board module has no edges")
 
     -- Expect no module on a cycle
-    testing.eq(cycle(graph), nil)
+    eq(cycle(graph), nil)
 end)
 
-testing.test("a cycle and a self-require are found", function()
+test("a cycle and a self-require are found", function()
     -- Find a cycle through two modules, and one through a module and itself
-    testing.eq(cycle({ a = { "b" }, b = { "a" } }), { "a", "b" })
-    testing.eq(cycle({ a = { "b" }, b = { "c" }, c = {}, d = { "d" } }), { "d" })
+    eq(cycle({ a = { "b" }, b = { "a" } }), { "a", "b" })
+    eq(cycle({ a = { "b" }, b = { "c" }, c = {}, d = { "d" } }), { "d" })
 
     -- Expect a graph with no cycle to find none
-    testing.eq(cycle({ a = { "b", "c" }, b = { "c" }, c = {} }), nil)
+    eq(cycle({ a = { "b", "c" }, b = { "c" }, c = {} }), nil)
 end)
 
-testing.test("a require outside a comment line is read, as is one that joins a name", function()
+test("a require outside a comment line is read, as is one that joins a name", function()
     -- Read a source with a plain require, a commented one and a joined one
     local source = table.concat({
         'local a = require("@dev/one")',
@@ -120,10 +121,10 @@ testing.test("a require outside a comment line is read, as is one that joins a n
     local found = requires(source, { "@dev/dir/x", "@dev/dir/y", "@dev/other" })
 
     -- Expect the plain require and every module of the joined folder
-    testing.eq(found, { "@dev/one", "@dev/dir/x", "@dev/dir/y" })
+    eq(found, { "@dev/one", "@dev/dir/x", "@dev/dir/y" })
 end)
 
-testing.test("no board module and no board command requires @dev/board", function()
+test("no board module and no board command requires @dev/board", function()
     -- Gather the board modules and the commands that run them
     local board = { "@dev/cmd/board", "@dev/cmd/ws" }
     for _, name in ipairs(names) do
@@ -139,5 +140,5 @@ testing.test("no board module and no board command requires @dev/board", functio
             reaching[#reaching + 1] = name
         end
     end
-    testing.eq(reaching, {})
+    eq(reaching, {})
 end)

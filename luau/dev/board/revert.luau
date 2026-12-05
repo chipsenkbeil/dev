@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local vcs = require("@dev/vcs")
 
 ---The red notes a red ship leaves on its suspects, and the revert of a suspect's landed commit.
@@ -141,13 +141,13 @@ function M.apply(root, commit)
     if vcs.backend(root) == vcs.GIT then
         local base = vcs.base(root, vcs.GIT)
         local out, code =
-            dev_os.capture(vcs.with(base, "revert", "--no-edit", commit), { stderr = "stdout" })
+            os.capture(vcs.with(base, "revert", "--no-edit", commit), { stderr = "stdout" })
         if code ~= 0 then
-            local _, pending = dev_os.capture(
+            local _, pending = os.capture(
                 vcs.with(base, "rev-parse", "-q", "--verify", "REVERT_HEAD"),
                 { stderr = "null" }
             )
-            dev_os.capture(vcs.with(base, "revert", "--abort"), { stderr = "null" })
+            os.capture(vcs.with(base, "revert", "--abort"), { stderr = "null" })
             if pending == 0 then
                 return false, M.Reason.CONFLICT
             end
@@ -156,19 +156,19 @@ function M.apply(root, commit)
         return true
     end
     local base = vcs.base(root, vcs.JJ, { quiet = true })
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         vcs.with(base, "revert", "-r", commit, "--insert-before", "@"),
         { stderr = "stdout" }
     )
     if code ~= 0 then
         return false, M.Reason.FAILED, last_line(out)
     end
-    local state = dev_os.capture(
+    local state = os.capture(
         vcs.with(base, "log", "-r", "@-", "--no-graph", "-T", 'if(conflict, "conflict", "clean")'),
         { stderr = "null" }
     )
     if state ~= "clean" then
-        dev_os.capture(vcs.with(base, "abandon", "@-"), { stderr = "null" })
+        os.capture(vcs.with(base, "abandon", "@-"), { stderr = "null" })
         return false, M.Reason.CONFLICT
     end
     return true
@@ -186,14 +186,14 @@ function M.newest_first(root, entries)
     if vcs.backend(root) == vcs.GIT then
         local base = vcs.base(root, vcs.GIT)
         out, code =
-            dev_os.capture(vcs.with(base, "rev-list", "--topo-order", "HEAD"), { stderr = "null" })
+            os.capture(vcs.with(base, "rev-list", "--topo-order", "HEAD"), { stderr = "null" })
     else
         local commits = {}
         for _, entry in ipairs(entries) do
             commits[#commits + 1] = entry.landed
         end
         local base = vcs.base(root, vcs.JJ, { quiet = true })
-        out, code = dev_os.capture(
+        out, code = os.capture(
             vcs.with(
                 base,
                 "log",

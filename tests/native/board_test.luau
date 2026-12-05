@@ -1,11 +1,11 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local runtime = require("@dev/runtime")
 
 local failures = 0
 
-local function check(name, body)
+local function case(name, body)
     local ok, err = pcall(body)
     if ok then
         print("ok   " .. name)
@@ -21,7 +21,7 @@ local function same(actual, expected)
     end
 end
 
-check("every board module and helper command compiles as Luau", function()
+case("every board module and helper command compiles as Luau", function()
     local files = { "luau/dev/board.luau" }
     for _, dir in ipairs({ "luau/dev/board", "luau/dev/commands/__board" }) do
         for _, name in ipairs(runtime.assets(dir)) do
@@ -41,7 +41,7 @@ check("every board module and helper command compiles as Luau", function()
     end
 end)
 
-check("%z splits NUL-separated output the way the board's git readers expect", function()
+case("%z splits NUL-separated output the way the board's git readers expect", function()
     local words = {}
     for word in ("a b\0c\0"):gmatch("([^%z]+)%z") do
         words[#words + 1] = word
@@ -52,14 +52,14 @@ check("%z splits NUL-separated output the way the board's git readers expect", f
     same((("x\0y"):gsub("%z", "\n")), "x\ny")
 end)
 
-check("the checks fingerprint keeps the LuaJIT values under bit32", function()
-    local board_check = require("@dev/board/check")
-    same(board_check.fingerprint({}), "811c9dc5")
-    same(board_check.fingerprint({ "a" }), "2524c6d2")
-    same(board_check.fingerprint({ "dev lint", "dev test" }), "29343d7a")
+case("the checks fingerprint keeps the LuaJIT values under bit32", function()
+    local check = require("@dev/board/check")
+    same(check.fingerprint({}), "811c9dc5")
+    same(check.fingerprint({ "a" }), "2524c6d2")
+    same(check.fingerprint({ "dev lint", "dev test" }), "29343d7a")
 end)
 
-check("a dev.http failure kind names the curl exit the messages keep", function()
+case("a dev.http failure kind names the curl exit the messages keep", function()
     local board = require("@dev/board")
     same(board.curl_exit("resolve"), 6)
     same(board.curl_exit("connect"), 7)
@@ -71,5 +71,5 @@ end)
 
 if failures > 0 then
     print(failures .. " failed")
-    dev_os.exit(1)
+    os.exit(1)
 end

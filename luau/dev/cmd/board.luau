@@ -1,18 +1,18 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local board_open = require("@dev/board/open")
-local board_setup = require("@dev/board/setup")
+local core = require("@dev/board/core")
+local open = require("@dev/board/open")
+local setup = require("@dev/board/setup")
 local check = require("@dev/board/check")
 local claims = require("@dev/board/claims")
-local role_clock = require("@dev/board/clock")
+local clock = require("@dev/board/clock")
 local config = require("@dev/config")
 local device = require("@dev/board/device")
 local dev_os = require("@dev/os")
 local follow = require("@dev/cmd/follow")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
-local landing_hold = require("@dev/board/hold")
+local hold = require("@dev/board/hold")
 local init = require("@dev/board/init")
 local json = require("@dev/json")
 local land = require("@dev/board/land")
@@ -27,15 +27,15 @@ local ship = require("@dev/board/ship")
 local stale = require("@dev/board/stale")
 local store = require("@dev/board/store")
 local tokenfile = require("@dev/board/tokenfile")
-local dev_text = require("@dev/text")
-local text_width = dev_text.width
+local text = require("@dev/text")
+local text_width = text.width
 local turn = require("@dev/board/turn")
 local ui = require("@dev/ui")
 local vcs = require("@dev/vcs")
-local dev_command = require("@dev/command")
-local dev_spec = require("@dev/spec")
+local command = require("@dev/command")
+local spec = require("@dev/spec")
 local runtime = require("@dev/runtime")
-local board_wait = require("@dev/board/wait")
+local wait = require("@dev/board/wait")
 local wiring = require("@dev/board/wiring")
 
 local UNKNOWN_COLUMN = "?"
@@ -45,18 +45,18 @@ local usage = guards.usage
 local failure = guards.failure
 
 local function clock_note(opening, reason, detail)
-    local text = opening .. " " .. detail
-    if reason == role_clock.Reason.DROPPED then
-        text = text .. " The clock was dropped."
+    local note_text = opening .. " " .. detail
+    if reason == clock.Reason.DROPPED then
+        note_text = note_text .. " The clock was dropped."
     end
-    return text
+    return note_text
 end
 
 local function queue_unreadable(path, reason, message)
     if reason == queue.Reason.READ then
-        return "Cannot read the queue at " .. path .. ". " .. dev_text.sentence(message)
+        return "Cannot read the queue at " .. path .. ". " .. text.sentence(message)
     end
-    return dev_text.sentence(message)
+    return text.sentence(message)
 end
 
 ---Write the refusal of a command that only a lead runs.
@@ -94,25 +94,25 @@ local WAIT_FLAG = "--wait"
 local FROM_FLAG = "--from"
 local ON_FLAG = "--on"
 local IGNORE_CHANGE_RUN_FLAG = "--ignore-change-run"
-local LEAD_TOKEN_KEY = board_open.LEAD_TOKEN_KEY
-local REVIEWER_TOKEN_KEY = board_open.REVIEWER_TOKEN_KEY
-local VERIFIER_TOKEN_KEY = board_open.VERIFIER_TOKEN_KEY
+local LEAD_TOKEN_KEY = open.LEAD_TOKEN_KEY
+local REVIEWER_TOKEN_KEY = open.REVIEWER_TOKEN_KEY
+local VERIFIER_TOKEN_KEY = open.VERIFIER_TOKEN_KEY
 local CLEARS_BLOCKERS_FLAG = "--clears-blockers"
 local BLOCKED_FLAG = "--blocked"
 local MAX_WAIT_SECONDS = 86400
 local MAX_LAND_ATTEMPTS = 5
 local RESERVED_NOTE = "A note cannot begin with "
-    .. board.CHECK_PREFIX
+    .. core.CHECK_PREFIX
     .. ", which `dev board check` writes, "
-    .. board.REVIEW_PREFIX
+    .. core.REVIEW_PREFIX
     .. ", which `dev board review` writes, "
-    .. board.CLAIM_PREFIX
+    .. core.CLAIM_PREFIX
     .. ", which taking a card writes, "
-    .. board.TICK_PREFIX
+    .. core.TICK_PREFIX
     .. ", which ticking an outcome writes, or "
-    .. board.HOLD_PREFIX
+    .. core.HOLD_PREFIX
     .. ", which `dev board check --hold` writes."
-local LINK_HELP = table.concat(board.LINK_KINDS, ", ")
+local LINK_HELP = table.concat(core.LINK_KINDS, ", ")
 local EDIT_FLAG = "--edit"
 local DELETE_FLAG = "--delete"
 local NO_BIN = "This board keeps no recycle bin. Dev cannot delete a card from it."
@@ -203,7 +203,7 @@ local function spec_of(sub)
         specs[sub] = false
         return nil
     end
-    local env = setmetatable({ dev_command = dev_command }, { __index = _G })
+    local env = setmetatable({ command = command }, { __index = _G })
     local chunk, why = runtime.load(source, "@" .. path, env)
     if not chunk then
         error(why)
@@ -219,8 +219,8 @@ end
 ---@return table<string, any>|Result args the named arguments, or the usage error
 ---@return string[]? passthrough the words after `--`
 local function reparse(sub, argv)
-    local spec = spec_of(sub)
-    local opts, args, passthrough = dev_spec.parse(spec, argv)
+    local flag_spec = spec_of(sub)
+    local opts, args, passthrough = spec.parse(flag_spec, argv)
     if not opts then
         return nil, usage(args)
     end
@@ -263,10 +263,10 @@ local function listed(values)
 end
 
 ---Find the board a command names with `--board` or a `BOARD:CARD` word.
----@param backend board.Backend the board the command ran against
+---@param backend core.Backend the board the command ran against
 ---@param card string? the card word
 ---@param board_name string? the value of `--board`
----@return board.Backend? home the board the card is on, nil when refused
+---@return core.Backend? home the board the card is on, nil when refused
 ---@return string? word the card word without its board prefix
 ---@return Result? refused the usage error or failure, set when home is nil
 local function home_of(backend, card, board_name)
@@ -311,24 +311,24 @@ local function named_lane(backend, word)
 end
 
 local function sized(word)
-    local color = board.size_color(word)
+    local color = core.size_color(word)
     if not color then
-        return nil, usage("Unknown size " .. word .. ". The sizes are " .. board.size_help() .. ".")
+        return nil, usage("Unknown size " .. word .. ". The sizes are " .. core.size_help() .. ".")
     end
     return color
 end
 
 local function unready(color)
-    return color == nil or color == board.SIZES.unsized or color == board.SIZES["3+"]
+    return color == nil or color == core.SIZES.unsized or color == core.SIZES["3+"]
 end
 
 ---Refusal messages for reserved card fields, by key
 local FIELD_REFUSALS = {
-    [board.CHECKS_FIELD] = "The board has no checks field. Run `dev board init` to add it.",
+    [core.CHECKS_FIELD] = "The board has no checks field. Run `dev board init` to add it.",
 }
 
 ---Say why a card cannot take a custom field: the board does not define it.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param key string the field's key
 ---@return string? message the reason, nil when the board has the field
 ---@return Result? err the failure when the board could not be asked
@@ -340,7 +340,7 @@ local function named_field_problem(backend, key)
     if not has then
         return FIELD_REFUSALS[key]
             or "The board has no "
-                .. board.field_key(key)
+                .. core.field_key(key)
                 .. " field. Run `dev board init` to add it."
     end
 end
@@ -353,12 +353,12 @@ local function plain(label)
 end
 
 local function card_line(card)
-    return board.table_lines({ board.cells(card, { lanes = card.lane ~= nil }) })[1]
+    return core.table_lines({ core.cells(card, { lanes = card.lane ~= nil }) })[1]
 end
 
 ---Build the link line for `card`.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@return string lines the card's link line behind a newline, empty when the board has no host
 local function link_suffix(backend, card)
     if not backend.card_url then
@@ -368,7 +368,7 @@ local function link_suffix(backend, card)
 end
 
 local function find_card(backend, word)
-    if board.is_card_prefix(word) then
+    if core.is_card_prefix(word) then
         local card = backend:card(word:lower())
         if card and card.column ~= UNKNOWN_COLUMN then
             return card
@@ -378,7 +378,7 @@ local function find_card(backend, word)
     if not cards then
         return nil, failure(message)
     end
-    local found, why = board.resolve(cards, word)
+    local found, why = core.resolve(cards, word)
     if not found then
         local unresolved = failure(why)
         unresolved.unresolved = true
@@ -410,7 +410,7 @@ local function other_card(backend, word)
         end
         return nil, nil, err
     end
-    return other, (other_name and other_name .. ":" or "") .. other.id:sub(1, board.MIN_PREFIX)
+    return other, (other_name and other_name .. ":" or "") .. other.id:sub(1, core.MIN_PREFIX)
 end
 
 local commands = {}
@@ -455,7 +455,7 @@ function commands.ls(backend, opts, _, _, screen)
             end
         end
         if shown and color then
-            shown = board.has_color(card, color)
+            shown = core.has_color(card, color)
         end
         if shown and lane then
             shown = card.lane == lane
@@ -483,16 +483,16 @@ function commands.ls(backend, opts, _, _, screen)
     local rows = {}
     for _, card in ipairs(shown_cards) do
         rows[#rows + 1] =
-            board.cells(card, { holders = holders, progress = progress, lanes = lanes })
+            core.cells(card, { holders = holders, progress = progress, lanes = lanes })
     end
-    return { output = table.concat(board.table_lines(rows), "\n") }
+    return { output = table.concat(core.table_lines(rows), "\n") }
 end
 
 type ChainHead = {
     ---the unblocked card that ends the chain
-    head: board.Card,
+    head: core.Card,
     ---the Ready card the chain holds up
-    start: board.Card,
+    start: core.Card,
 }
 
 ---Find the card a runner may start that holds up the first blocked Ready card.
@@ -502,26 +502,26 @@ type ChainHead = {
 ---@param backend the board
 ---@return the head and the card it holds up, nil when there is none
 ---@return why the cards or links could not be read
-local function chain_head(backend: board.Backend): (ChainHead?, string?)
+local function chain_head(backend: core.Backend): (ChainHead?, string?)
     -- Index the cards by id to follow blocked_by links
     local cards, message = backend:cards()
     if not cards then
         return nil, message
     end
     local stages = backend.stages
-    local by_id: { [string]: board.Card } = {}
+    local by_id: { [string]: core.Card } = {}
     for _, card in ipairs(cards) do
         by_id[card.id] = card
     end
 
     -- Name the columns and states a head must be in for a runner to start it
-    local function startable(card: board.Card): boolean
+    local function startable(card: core.Card): boolean
         return (card.column == stages.ready or card.column == stages.backlog)
             and not card.claimant
-            and not board.labelled(card, board.NEEDS_HUMAN)
-            and not board.labelled(card, board.RUN)
-            and not board.is_turn_card(card)
-            and board.open_children(card.epic) == 0
+            and not core.labelled(card, core.NEEDS_HUMAN)
+            and not core.labelled(card, core.RUN)
+            and not core.is_turn_card(card)
+            and core.open_children(card.epic) == 0
     end
 
     -- Walk each Ready card's blocked_by chain to its end
@@ -536,9 +536,9 @@ local function chain_head(backend: board.Backend): (ChainHead?, string?)
                 if not links then
                     return nil, message
                 end
-                local held: board.Card?
+                local held: core.Card?
                 for _, link in ipairs(links) do
-                    local blocker = link.kind == board.LinkKind.BLOCKED_BY
+                    local blocker = link.kind == core.LinkKind.BLOCKED_BY
                         and not link.board
                         and by_id[link.id]
                     if blocker and not (blocker.done or blocker.column == stages.release) then
@@ -597,11 +597,11 @@ function commands.next(backend, opts)
         column = named
     end
     local asked = opts["for"] and opts["for"]:lower()
-    if asked and (column ~= stages.blocked or not board.BLOCKED_LABELS[asked]) then
+    if asked and (column ~= stages.blocked or not core.BLOCKED_LABELS[asked]) then
         return usage("Next --for takes planner or lead, with --column Blocked.")
     end
     local card, message = backend:next(column, {
-        label = column == stages.blocked and board.BLOCKED_LABELS[asked or "lead"] or nil,
+        label = column == stages.blocked and core.BLOCKED_LABELS[asked or "lead"] or nil,
         max_size = limit,
         lane = lane,
     })
@@ -618,7 +618,7 @@ function commands.next(backend, opts)
                 return failure(why)
             end
             if found then
-                local held = found.start.id:sub(1, board.MIN_PREFIX)
+                local held = found.start.id:sub(1, core.MIN_PREFIX)
                 local line = card_line(found.head) .. link_suffix(backend, found.head)
                 return {
                     output = `No ready card is free. The head of the first blocked chain, which holds up {held}, is:\n{line}`,
@@ -650,21 +650,21 @@ function commands.next(backend, opts)
 end
 
 ---Link a new card as blocked by each blocker, and name the first link that fails.
----@param backend board.Backend the board the card is on
----@param card board.Card the card just added
----@param blockers board.Card[] the cards that block it
+---@param backend core.Backend the board the card is on
+---@param card core.Card the card just added
+---@param blockers core.Card[] the cards that block it
 ---@return Result? refused the failure, nil when every link is made
 local function link_blockers(backend, card, blockers)
-    local card_prefix = card.id:sub(1, board.MIN_PREFIX)
+    local card_prefix = card.id:sub(1, core.MIN_PREFIX)
     for linked, blocker in ipairs(blockers) do
-        local ok, why = backend:link(card.id, board.LinkKind.BLOCKED_BY, blocker.id)
+        local ok, why = backend:link(card.id, core.LinkKind.BLOCKED_BY, blocker.id)
         if not ok then
             return {
                 message = card_prefix
                     .. " was added to "
                     .. card.column
                     .. " but its blocked_by link to "
-                    .. blocker.id:sub(1, board.MIN_PREFIX)
+                    .. blocker.id:sub(1, core.MIN_PREFIX)
                     .. " was not. "
                     .. (linked - 1)
                     .. " of "
@@ -699,7 +699,7 @@ local function written_warnings(findings)
 end
 
 ---Add a card, and record in `held` whether the parsed flags hold the --id-only switch.
----@param backend board.Backend the board to add the card to
+---@param backend core.Backend the board to add the card to
 ---@param args string[] the arguments after `add`
 ---@param opts table<string, any> the parsed flags of `add`
 ---@param args table<string, any> the parsed arguments of `add`
@@ -744,8 +744,8 @@ local function add_card(backend, opts, args, held)
     if changes then
         local lines = {}
         for i, line in ipairs(changes) do
-            local text = line:match("^%s*(.-)%s*$")
-            lines[i] = text:find("^%- ") and text or "- " .. text
+            local line_text = line:match("^%s*(.-)%s*$")
+            lines[i] = line_text:find("^%- ") and line_text or "- " .. line_text
         end
         change = table.concat(lines, "\n")
     end
@@ -789,8 +789,8 @@ local function add_card(backend, opts, args, held)
         end
         outcomes[#outcomes + 1] = item
     end
-    if #outcomes > board.MAX_OUTCOMES then
-        return usage("A card has at most " .. board.MAX_OUTCOMES .. " --done-when outcomes.")
+    if #outcomes > core.MAX_OUTCOMES then
+        return usage("A card has at most " .. core.MAX_OUTCOMES .. " --done-when outcomes.")
     end
     local color
     if opts.size then
@@ -818,13 +818,13 @@ local function add_card(backend, opts, args, held)
         lane = named
     end
     if
-        index_of(labels or {}, board.NEEDS_HUMAN)
+        index_of(labels or {}, core.NEEDS_HUMAN)
         and column ~= stages.blocked
         and column ~= stages.icebox
     then
         return usage(
             "The "
-                .. board.NEEDS_HUMAN
+                .. core.NEEDS_HUMAN
                 .. " label lives only in Blocked or Icebox, so add the card there with --column."
         )
     end
@@ -836,12 +836,12 @@ local function add_card(backend, opts, args, held)
     end
     local description = opts.description
     if sectioned then
-        description = board.compose(problem, change, out_of_scope, source)
+        description = core.compose(problem, change, out_of_scope, source)
     elseif column ~= stages.icebox then
-        description = board.scaffold(description)
+        description = core.scaffold(description)
     end
     if column ~= stages.icebox and column ~= stages.ready then
-        local missing = board.unplanned({
+        local missing = core.unplanned({
             color = color,
             description = description,
             outcomes = #outcomes,
@@ -862,7 +862,7 @@ local function add_card(backend, opts, args, held)
         end
     end
     if column == stages.ready then
-        local missing = board.missing(description, #outcomes, 0, opts.epic)
+        local missing = core.missing(description, #outcomes, 0, opts.epic)
         if #missing > 0 then
             return usage(
                 "A card needs card format v4 before it enters Ready, and this one lacks "
@@ -873,7 +873,7 @@ local function add_card(backend, opts, args, held)
         end
     end
     if #checks > 0 or column == stages.ready then
-        local why, err = named_field_problem(backend, board.CHECKS_FIELD)
+        local why, err = named_field_problem(backend, core.CHECKS_FIELD)
         if err then
             return err
         end
@@ -889,16 +889,16 @@ local function add_card(backend, opts, args, held)
         for i, item in ipairs(outcomes) do
             named[i] = { name = item }
         end
-        local unnamed = board.unnamed_checks(named, checks)
+        local unnamed = core.unnamed_checks(named, checks)
         if #unnamed > 0 then
             return usage(
                 "An outcome needs a deciding check before the card enters Ready. "
                     .. "These outcomes lack one: "
                     .. table.concat(unnamed, ", ")
                     .. ". End each with "
-                    .. board.CHECK_OPEN
+                    .. core.CHECK_OPEN
                     .. "ROW) naming part of a checks row, or with "
-                    .. board.JUDGEMENT
+                    .. core.JUDGEMENT
                     .. "."
             )
         end
@@ -935,14 +935,14 @@ local function add_card(backend, opts, args, held)
                 return failure(why)
             end
             local anchor
-            anchor, why = board.resolve(cards, anchor_word)
+            anchor, why = core.resolve(cards, anchor_word)
             if not anchor then
                 return failure(why)
             end
             if anchor.column ~= column then
                 return usage(
                     "Card "
-                        .. anchor.id:sub(1, board.MIN_PREFIX)
+                        .. anchor.id:sub(1, core.MIN_PREFIX)
                         .. " is in "
                         .. anchor.column
                         .. ". The new card goes to "
@@ -953,7 +953,7 @@ local function add_card(backend, opts, args, held)
             if lane and anchor.lane ~= lane then
                 return usage(
                     "Card "
-                        .. anchor.id:sub(1, board.MIN_PREFIX)
+                        .. anchor.id:sub(1, core.MIN_PREFIX)
                         .. " is in lane "
                         .. (anchor.lane or "none")
                         .. ". The new card goes to lane "
@@ -987,20 +987,20 @@ local function add_card(backend, opts, args, held)
     if not card then
         return failure(message)
     end
-    local card_prefix = card.id:sub(1, board.MIN_PREFIX)
+    local card_prefix = card.id:sub(1, core.MIN_PREFIX)
     local refused = link_blockers(backend, card, blockers)
     if refused then
         return refused
     end
     if origin and not seen[origin.id] then
-        local ok, why = backend:link(card.id, board.LinkKind.RELATED, origin.id)
+        local ok, why = backend:link(card.id, core.LinkKind.RELATED, origin.id)
         if not ok then
             return {
                 message = card_prefix
                     .. " was added to "
                     .. card.column
                     .. " but its related link to "
-                    .. origin.id:sub(1, board.MIN_PREFIX)
+                    .. origin.id:sub(1, core.MIN_PREFIX)
                     .. " was not: "
                     .. why,
                 code = 1,
@@ -1017,7 +1017,7 @@ local function add_card(backend, opts, args, held)
                     .. " was added to "
                     .. card.column
                     .. " but not placed. "
-                    .. board.move_refusal(reason, why, card.column),
+                    .. core.move_refusal(reason, why, card.column),
                 code = 1,
                 unqueued = true,
             }
@@ -1027,16 +1027,16 @@ local function add_card(backend, opts, args, held)
     if #outcomes > 0 then
         prose = (prose or "") .. "\n## Done when\n" .. table.concat(outcomes, "\n")
     end
-    local warnings = written_warnings(board.prose_warnings(prose))
-    if index_of(labels or {}, board.NEEDS_HUMAN) then
-        warnings[#warnings + 1] = `Card {card_prefix} carries {board.NEEDS_HUMAN}`
+    local warnings = written_warnings(core.prose_warnings(prose))
+    if index_of(labels or {}, core.NEEDS_HUMAN) then
+        warnings[#warnings + 1] = `Card {card_prefix} carries {core.NEEDS_HUMAN}`
             .. " with no open question for the owner to answer."
             .. " Run `dev board ask CARD --question TEXT --choice COLUMN=LABEL...` to post one."
     end
     return {
         output = opts.id_only and card.id
             or "added "
-                .. card.id:sub(1, board.MIN_PREFIX)
+                .. card.id:sub(1, core.MIN_PREFIX)
                 .. " "
                 .. card.column
                 .. link_suffix(backend, card),
@@ -1058,7 +1058,7 @@ local function find_comment(backend, card, word)
     if not list then
         return nil, failure(message)
     end
-    local comment, why = board.resolve(list, word, "comment")
+    local comment, why = core.resolve(list, word, "comment")
     if not comment then
         return nil, failure(why)
     end
@@ -1067,9 +1067,9 @@ end
 
 local function changed(verb_word, card, comment)
     return {
-        output = verb_word .. " " .. card.id:sub(1, board.MIN_PREFIX) .. " " .. comment.id:sub(
+        output = verb_word .. " " .. card.id:sub(1, core.MIN_PREFIX) .. " " .. comment.id:sub(
             1,
-            board.MIN_PREFIX
+            core.MIN_PREFIX
         ),
     }
 end
@@ -1088,11 +1088,11 @@ local function edit_note(backend, opts, args)
     if not comment then
         return err
     end
-    local text = table.concat(words, " ")
-    if board.reserved(comment.body) or board.reserved(text) then
+    local edit_text = table.concat(words, " ")
+    if core.reserved(comment.body) or core.reserved(edit_text) then
         return failure(RESERVED_NOTE)
     end
-    local ok, message = backend:edit_note(card.id, comment.id, text)
+    local ok, message = backend:edit_note(card.id, comment.id, edit_text)
     if not ok then
         return failure(message)
     end
@@ -1115,7 +1115,7 @@ local function delete_note(backend, opts, args)
     if not comment then
         return err
     end
-    if board.reserved(comment.body) then
+    if core.reserved(comment.body) then
         return failure(RESERVED_NOTE)
     end
     local ok, message = backend:delete_note(card.id, comment.id)
@@ -1139,7 +1139,7 @@ local function body_column(rows)
     for i, row in ipairs(rows) do
         marked[i] = { row[1], row[2], row[3], row[4], row[5], "x" }
     end
-    return text_width(board.table_lines(marked)[1]) - text_width("x")
+    return text_width(core.table_lines(marked)[1]) - text_width("x")
 end
 
 ---Add each row's command to a `dev-check:` record that ran the card's current checks rows.
@@ -1198,7 +1198,7 @@ local function answer_lines(question: {
 end
 
 ---Format the comments as aligned table rows, one per comment.
----@param list board.Comment[]
+---@param list core.Comment[]
 ---@param opts? { whole?: boolean, checks?: string[] } `whole` prints every line of each body, not only the first, and `checks` names each row of a matching `dev-check:` record
 ---@return string
 local function comment_lines(list, opts)
@@ -1212,7 +1212,7 @@ local function comment_lines(list, opts)
             lines = named_rows(lines, comment.body, opts.checks)
         end
         rows[i] = {
-            comment.id:sub(1, board.MIN_PREFIX),
+            comment.id:sub(1, core.MIN_PREFIX),
             comment.who,
             comment.kind or "-",
             comment.author or "-",
@@ -1243,7 +1243,7 @@ local function comment_lines(list, opts)
     end
     local indent = string.rep(" ", body_column(rows))
     local out = {}
-    for i, line in ipairs(board.table_lines(rows)) do
+    for i, line in ipairs(core.table_lines(rows)) do
         out[#out + 1] = line
         for _, rest in ipairs(rests[i]) do
             out[#out + 1] = rest:match("^%s*$") and "" or indent .. rest
@@ -1312,14 +1312,14 @@ function commands.flow(backend)
     return { output = table.concat(lines, "\n") }
 end
 
----@param family board.Family
+---@param family core.Family
 ---@return string
 local function kin_lines(family)
     local lines = ""
     if family.parent then
         lines = lines
             .. "parent: "
-            .. family.parent.id:sub(1, board.MIN_PREFIX)
+            .. family.parent.id:sub(1, core.MIN_PREFIX)
             .. " "
             .. family.parent.name
             .. "\n"
@@ -1335,7 +1335,7 @@ local function kin_lines(family)
             lines = lines
                 .. "- "
                 .. (child.board and "[" .. child.board .. "] " or "")
-                .. child.id:sub(1, board.MIN_PREFIX)
+                .. child.id:sub(1, core.MIN_PREFIX)
                 .. " "
                 .. child.name
                 .. (child.column and " (" .. child.column .. ")" or "")
@@ -1346,8 +1346,8 @@ local function kin_lines(family)
 end
 
 ---Format a card as `show` prints it, with every comment in full.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@return string? view the card line, kin, description, outcomes, blocks and comments
 ---@return Result? err the failure when the comments or family could not be read
 local function card_view(backend, card)
@@ -1362,8 +1362,11 @@ local function card_view(backend, card)
     end
     local kin = kin_lines(family)
     if family.epic then
-        local open = board.open_children(family.children)
-        kin = "kind: epic" .. (open > 0 and ", " .. open .. " open" or "") .. "\n" .. kin
+        local open_count = core.open_children(family.children)
+        kin = "kind: epic"
+            .. (open_count > 0 and ", " .. open_count .. " open" or "")
+            .. "\n"
+            .. kin
     end
     if card.responsible then
         kin = "responsible: " .. card.responsible .. "\n" .. kin
@@ -1373,7 +1376,7 @@ local function card_view(backend, card)
     end
     local description = (card.description or ""):match("^%s*(.-)%s*$")
     if #card.outcomes > 0 then
-        local _, rest = board.split_checklist(description)
+        local _, rest = core.split_checklist(description)
         description = rest or description
     end
     if description == "" then
@@ -1388,7 +1391,7 @@ local function card_view(backend, card)
         outcomes = "done when:\n" .. table.concat(lines, "\n") .. "\n\n"
     end
     local blocks = ""
-    for _, field in ipairs(board.BLOCK_FIELDS) do
+    for _, field in ipairs(core.BLOCK_FIELDS) do
         local names = card[field]
         if names and #names > 0 then
             blocks = blocks .. field .. ":\n- " .. table.concat(names, "\n- ") .. "\n\n"
@@ -1427,16 +1430,16 @@ function commands.show(backend, opts, args)
 end
 
 ---Append the card as `show` prints it to the output of a claim that just succeeded.
----@param backend board.Backend the board
----@param card board.Card the claimed card
+---@param backend core.Backend the board
+---@param card core.Card the claimed card
 ---@param result Result the claim's result
 ---@return Result result the claim's result with the card view after its line
 local function claimed_view(backend, card, result)
     local view, err = card_view(backend, card)
     if not view then
-        dev_command.note(
+        command.note(
             "Took card "
-                .. card.id:sub(1, board.MIN_PREFIX)
+                .. card.id:sub(1, core.MIN_PREFIX)
                 .. ", but its view failed. "
                 .. err.message
         )
@@ -1450,7 +1453,7 @@ local function note_opts(opts)
     local note = {}
     if opts.kind then
         note.kind = opts.kind:lower()
-        if note.kind == board.NoteKind.QUESTION then
+        if note.kind == core.NoteKind.QUESTION then
             return nil,
                 usage(
                     "Question is not a note kind. Ask the owner with "
@@ -1458,13 +1461,13 @@ local function note_opts(opts)
                         .. "--recommend N --why TEXT."
                 )
         end
-        if not index_of(board.NOTE_KINDS, note.kind) then
+        if not index_of(core.NOTE_KINDS, note.kind) then
             return nil,
                 usage(
                     "Unknown kind "
                         .. opts.kind
                         .. ". The kinds are "
-                        .. table.concat(board.NOTE_KINDS, ", ")
+                        .. table.concat(core.NOTE_KINDS, ", ")
                         .. "."
                 )
         end
@@ -1475,13 +1478,13 @@ local function note_opts(opts)
             return nil,
                 usage("The " .. AS_FLAG .. " flag needs a label with no control characters.")
         end
-        if #note.author > board.AUTHOR_CHARS then
+        if #note.author > core.AUTHOR_CHARS then
             return nil,
                 usage(
                     "The "
                         .. AS_FLAG
                         .. " flag takes at most "
-                        .. board.AUTHOR_CHARS
+                        .. core.AUTHOR_CHARS
                         .. " characters."
                 )
         end
@@ -1525,26 +1528,26 @@ function commands.note(backend, opts, args)
     if not card then
         return err
     end
-    local text = table.concat(words, " ")
-    if board.reserved(text) then
+    local note_text = table.concat(words, " ")
+    if core.reserved(note_text) then
         return failure(RESERVED_NOTE)
     end
-    if board.mostly_ids(text) then
+    if core.mostly_ids(note_text) then
         return usage(
             "That note is mostly ids, hashes and paths. Write two or three sentences for a person."
         )
     end
     local held = claims.read(card.id)
-    local ok, message = home:note(card.id, text, held and held.fence, note)
+    local ok, message = home:note(card.id, note_text, held and held.fence, note)
     if not ok then
         return failure(message)
     end
-    return { output = "noted " .. card.id:sub(1, board.MIN_PREFIX) }
+    return { output = "noted " .. card.id:sub(1, core.MIN_PREFIX) }
 end
 
 ---Refuse a move that takes a card out of In Progress before its claimant has noted.
----@param backend board.Backend the board
----@param card board.Card the card being moved
+---@param backend core.Backend the board
+---@param card core.Card the card being moved
 ---@param column string the column it moves to
 ---@return Result? refused the failure, nil when the move may go on
 local function unnoted(backend, card, column)
@@ -1558,8 +1561,8 @@ local function unnoted(backend, card, column)
     if not past then
         return failure(why)
     end
-    if board.noted_since_claim(past, card.claimant) == false then
-        local short: string = card.id:sub(1, board.MIN_PREFIX)
+    if core.noted_since_claim(past, card.claimant) == false then
+        local short: string = card.id:sub(1, core.MIN_PREFIX)
         return failure(
             string.format(
                 "Card %s has no note from its claimant %s since the claim. "
@@ -1577,8 +1580,8 @@ end
 ---
 ---Nothing applies when the card does not sit in Blocked or its newest claim record names the
 ---caller or no one.
----@param backend board.Backend the board
----@param card board.Card the card, which holds no live claim
+---@param backend core.Backend the board
+---@param card core.Card the card, which holds no live claim
 ---@param name string the caller's agent name
 ---@return string? last the other name, nil when the move claims the card as usual
 ---@return Result? refused the failure, nil when the comments were read
@@ -1590,7 +1593,7 @@ local function blocked_holder(backend, card, name)
     if not past then
         return nil, failure(why)
     end
-    local last = board.last_claimant(past)
+    local last = core.last_claimant(past)
     if last and last ~= runner.claimant(name) then
         return last
     end
@@ -1602,8 +1605,8 @@ end
 ---A card whose claim lapsed during a long ci wait has no claimant, and the card's newest claim
 ---record still names who held it. Only that name takes the claim again, after the same note rule
 ---that a live claim meets. Any other caller, and a card another claimant holds, change nothing.
----@param backend board.Backend the board
----@param card board.Card the card, whose claimant this sets when it takes the claim
+---@param backend core.Backend the board
+---@param card core.Card the card, whose claimant this sets when it takes the claim
 ---@param column string the column the card moves to
 ---@return Result? refused the failure, nil when nothing applied or the claim was taken
 ---@return boolean? retaken true when the claim was taken again, after the note rule passed
@@ -1621,10 +1624,10 @@ local function retake_lapsed(backend, card, column)
         return failure(why)
     end
     local who = runner.claimant(name)
-    local last = board.last_claimant(past)
+    local last = core.last_claimant(past)
     if last ~= who then
         if last and column == stages.review then
-            local short = card.id:sub(1, board.MIN_PREFIX)
+            local short = card.id:sub(1, core.MIN_PREFIX)
             return failure(
                 string.format(
                     "The claim of %s lapsed. Take card %s again with `dev board take %s`.",
@@ -1651,30 +1654,30 @@ local function retake_lapsed(backend, card, column)
 end
 
 ---Refuse a card whose size cannot enter Ready.
----@param card board.Card the card
+---@param card core.Card the card
 ---@return Result? refused the failure, nil when the card has a size of 1 to 3
 local function size_refusal(card)
     if not unready(card.color) then
         return nil
     end
-    local why = card.color == board.SIZES["3+"]
+    local why = card.color == core.SIZES["3+"]
             and " is red, more than 3 Pomodori. Split it, since a red card cannot enter Ready."
         or " has no size. It cannot enter Ready."
     return failure(
         "Card "
-            .. card.id:sub(1, board.MIN_PREFIX)
+            .. card.id:sub(1, core.MIN_PREFIX)
             .. why
             .. " Size it with `dev board size CARD 1`, `2` or `3`."
     )
 end
 
 ---Count a card's children and say whether it is an epic.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@return {children: integer, epic: boolean}? shape the card's family, nil when the board failed
 ---@return string? why the reason the board could not be read
 local function family_shape(backend, card)
-    if card.epic == nil and card.kind ~= board.Kind.EPIC then
+    if card.epic == nil and card.kind ~= core.Kind.EPIC then
         return { children = 0, epic = false }
     end
     local family, why = backend:family(card.id)
@@ -1685,8 +1688,8 @@ local function family_shape(backend, card)
 end
 
 ---Say whether a card sits in a column where work has not started.
----@param stages board.Stages the board's columns
----@param card board.Card the card
+---@param stages core.Stages the board's columns
+---@param card core.Card the card
 ---@return boolean before true in Icebox, Backlog or Ready
 local function before_work(stages, card)
     return card.column == stages.icebox
@@ -1695,9 +1698,9 @@ local function before_work(stages, card)
 end
 
 ---Refuse a card that has not started while an open card blocks it.
----@param backend board.Backend the board
----@param card board.Card the card
----@param on board.Card? nil when unset, the card the take starts on, which may block it
+---@param backend core.Backend the board
+---@param card core.Card the card
+---@param on core.Card? nil when unset, the card the take starts on, which may block it
 ---@return Result? refused the failure, nil when the card has started or is free
 local function blocker_refusal(backend, card, on)
     if not before_work(backend.stages, card) then
@@ -1711,9 +1714,9 @@ local function blocker_refusal(backend, card, on)
         if not blocked then
             return failure(
                 "Card "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " is not blocked by card "
-                    .. on.id:sub(1, board.MIN_PREFIX)
+                    .. on.id:sub(1, core.MIN_PREFIX)
                     .. ". "
                     .. ON_FLAG
                     .. " starts a card on the open card that blocks it."
@@ -1733,7 +1736,7 @@ local function blocker_refusal(backend, card, on)
     end
     return failure(
         "Card "
-            .. card.id:sub(1, board.MIN_PREFIX)
+            .. card.id:sub(1, core.MIN_PREFIX)
             .. " is blocked by open card "
             .. blocker
             .. ". Finish that card first."
@@ -1744,26 +1747,26 @@ end
 local PLANNING_ROLES = { planner = true, scoper = true }
 
 ---Say whether a planner or scoper takes a card in the column where it plans.
----@param stages board.Stages the board's columns
----@param card board.Card the card
+---@param stages core.Stages the board's columns
+---@param card core.Card the card
 ---@param name string? the agent name from --as, nil for the environment's
 ---@return boolean plans true for a planner or scoper taking an Icebox or Backlog card
 local function plans_card(stages, card, name)
-    local role = board.agent_role(name or claimant())
+    local role = core.agent_role(name or claimant())
     return PLANNING_ROLES[role] == true
         and (card.column == stages.icebox or card.column == stages.backlog)
 end
 
 ---Refuse a card with no checks row and no children.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@param children integer how many children the card has
 ---@return Result? refused the failure, nil when the card has a row or children
 local function checks_refusal(backend, card, children)
     if #card.checks > 0 or children > 0 then
         return nil
     end
-    local why, problem = named_field_problem(backend, board.CHECKS_FIELD)
+    local why, problem = named_field_problem(backend, core.CHECKS_FIELD)
     if problem then
         return problem
     end
@@ -1771,14 +1774,14 @@ local function checks_refusal(backend, card, children)
         why
             or (
                 "Card "
-                .. card.id:sub(1, board.MIN_PREFIX)
+                .. card.id:sub(1, core.MIN_PREFIX)
                 .. " has no checks row and cannot enter Ready. Give it one with `dev board checks CARD CMD`."
             )
     )
 end
 
 ---Read a list of checks rows from the `[board.lint]` table.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param key string the setting, `required` or `bare_rows`
 ---@return string[]? rows the listed rows, nil when the project lists none
 ---@return Result? err the failure when the setting is not a list of commands
@@ -1803,24 +1806,24 @@ local function lint_rows(backend, key)
 end
 
 ---Refuse a card whose checks lack a row the project requires.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@return Result? refused the failure, nil when the card holds every required row or is no-change
 local function required_refusal(backend, card)
-    if board.labelled(card, board.NO_CHANGE) then
+    if core.labelled(card, core.NO_CHANGE) then
         return nil
     end
     local required, err = lint_rows(backend, "required")
     if err then
         return err
     end
-    local missing = board.missing_rows(card.checks, required or {})
+    local missing = core.missing_rows(card.checks, required or {})
     if #missing == 0 then
         return nil
     end
     return failure(
         "Card "
-            .. card.id:sub(1, board.MIN_PREFIX)
+            .. card.id:sub(1, core.MIN_PREFIX)
             .. " lacks the required row "
             .. table.concat(missing, ", ")
             .. " and cannot enter Ready. Add it with `dev board checks CARD CMD...`."
@@ -1828,8 +1831,8 @@ local function required_refusal(backend, card)
 end
 
 ---Refuse a card whose checks lack a bare row the project lists in `bare_rows`.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@param action string what the refusal says the card cannot do, such as `enter Ready`
 ---@return Result? refused the failure, nil when the card holds every bare row
 local function bare_refusal(backend, card, action)
@@ -1837,13 +1840,13 @@ local function bare_refusal(backend, card, action)
     if err then
         return err
     end
-    local missing = board.missing_bare_rows(card.checks, bare or {})
+    local missing = core.missing_bare_rows(card.checks, bare or {})
     if #missing == 0 then
         return nil
     end
     return failure(
         "Card "
-            .. card.id:sub(1, board.MIN_PREFIX)
+            .. card.id:sub(1, core.MIN_PREFIX)
             .. " lacks the bare row "
             .. table.concat(missing, ", ")
             .. " and cannot "
@@ -1855,8 +1858,8 @@ local function bare_refusal(backend, card, action)
 end
 
 ---Refuse a card that fails the Ready requirements past its size.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@param shape {children: integer, epic: boolean} the card's children and whether it is an epic
 ---@return Result? refused the failure, nil when the card meets them
 local function ready_refusal(backend, card, shape)
@@ -1866,11 +1869,11 @@ local function ready_refusal(backend, card, shape)
     if unreadable then
         return unreadable
     end
-    local missing = board.missing(card.description, #card.outcomes, children, epic)
+    local missing = core.missing(card.description, #card.outcomes, children, epic)
     if #missing > 0 then
         return failure(
             "Card "
-                .. card.id:sub(1, board.MIN_PREFIX)
+                .. card.id:sub(1, core.MIN_PREFIX)
                 .. " is not in card format v4 and cannot enter Ready. It lacks "
                 .. table.concat(missing, ", ")
                 .. ". Add outcomes with `dev board outcome` and fix the description with `dev board edit`."
@@ -1891,18 +1894,18 @@ local function ready_refusal(backend, card, shape)
         end
     end
     if children == 0 and not epic and not card.outcomes_unreadable then
-        local unnamed = board.unnamed_checks(card.outcomes, card.checks)
+        local unnamed = core.unnamed_checks(card.outcomes, card.checks)
         if #unnamed > 0 then
             return failure(
                 "Card "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " has an outcome that names no deciding check and cannot enter Ready. "
                     .. "These outcomes lack one: "
                     .. table.concat(unnamed, ", ")
                     .. ". End each with "
-                    .. board.CHECK_OPEN
+                    .. core.CHECK_OPEN
                     .. "ROW) naming part of a checks row, or with "
-                    .. board.JUDGEMENT
+                    .. core.JUDGEMENT
                     .. "."
             )
         end
@@ -1912,7 +1915,7 @@ local function ready_refusal(backend, card, shape)
         if unrunnable then
             return failure(
                 "Card "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " has a checks row that cannot run and cannot enter Ready. "
                     .. unrunnable.message
             )
@@ -1922,13 +1925,13 @@ local function ready_refusal(backend, card, shape)
     if not comments then
         return failure(why)
     end
-    local asked = board.open_question(comments)
+    local asked = core.open_question(comments)
     if asked then
         return failure(
             "Card "
-                .. card.id:sub(1, board.MIN_PREFIX)
+                .. card.id:sub(1, core.MIN_PREFIX)
                 .. " has an unanswered question, comment "
-                .. asked.id:sub(1, board.MIN_PREFIX)
+                .. asked.id:sub(1, core.MIN_PREFIX)
                 .. ", and cannot enter Ready. Answer it with a decision note first."
         )
     end
@@ -1938,15 +1941,15 @@ end
 ---
 ---Only the card's own workspace goes: the working copy must sit in a folder named for the card, and
 ---`land.workspace_problem` must find it to be the card's.
----@param backend board.Backend the board
----@param card board.Card the card that moved
+---@param backend core.Backend the board
+---@param card core.Card the card that moved
 ---@param opts MoveOpts? the checks and the removal, injected by tests
 ---@return string lines the cleanup's lines behind a newline, empty when nothing was removed or kept
 local function no_change_clean_up(backend, card, opts)
-    if not (backend.root and board.labelled(card, board.NO_CHANGE)) then
+    if not (backend.root and core.labelled(card, core.NO_CHANGE)) then
         return ""
     end
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     local folder = fs.realpath(backend.root) or backend.root
     if fs.basename(folder) ~= short then
         return ""
@@ -1958,7 +1961,7 @@ local function no_change_clean_up(backend, card, opts)
 end
 
 ---Say whether a column keeps the workspace of the card in it.
----@param stages board.Stages the board's columns
+---@param stages core.Stages the board's columns
 ---@param column string the column
 ---@return boolean keeps true for In Progress, Review and Verify
 local function keeps_workspace(stages, column)
@@ -1966,8 +1969,8 @@ local function keeps_workspace(stages, column)
 end
 
 ---Read what the card's workspace holds that has not landed.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@param opts MoveOpts? the read, injected by tests
 ---@return string? path the workspace folder, nil when the card has none
 ---@return string[]? work one line per unlanded commit or change, nil when it could not be read
@@ -1977,12 +1980,12 @@ local function workspace_work(backend, card, opts)
         return nil
     end
     local read = opts and opts.workspace_work or M.workspace_work
-    return read(backend.root, card.id:sub(1, board.MIN_PREFIX))
+    return read(backend.root, card.id:sub(1, core.MIN_PREFIX))
 end
 
 ---Refuse to close a card whose workspace holds unlanded work.
----@param backend board.Backend the board
----@param card board.Card the card
+---@param backend core.Backend the board
+---@param card core.Card the card
 ---@param verb string what the card cannot do, such as "move to Done"
 ---@param opts MoveOpts? the read, injected by tests
 ---@return Result? refusal naming the work, nil when the workspace is empty or absent
@@ -1991,7 +1994,7 @@ local function unlanded_refusal(backend, card, verb, opts)
     if not path then
         return nil
     end
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     if not work then
         return failure(
             string.format(
@@ -1999,7 +2002,7 @@ local function unlanded_refusal(backend, card, verb, opts)
                 short,
                 verb,
                 path,
-                dev_text.sentence(why or "unknown error")
+                text.sentence(why or "unknown error")
             )
         )
     end
@@ -2025,8 +2028,8 @@ end
 ---
 ---A move between columns that keep none leaves the workspace alone, and a workspace that holds
 ---work stays, with one line naming it.
----@param backend board.Backend the board
----@param card board.Card the card, still in the column it left
+---@param backend core.Backend the board
+---@param card core.Card the card, still in the column it left
 ---@param column string the column it moved to
 ---@param opts MoveOpts? the read and the removal, injected by tests
 ---@return string lines the removal or the kept line behind a newline, empty when no workspace
@@ -2043,21 +2046,18 @@ local function leave_workspace(backend, card, column, opts)
         return ""
     end
     if work and #work == 0 then
-        return (opts and opts.clean_up or M.clean_up)(
-            backend.root,
-            card.id:sub(1, board.MIN_PREFIX)
-        )
+        return (opts and opts.clean_up or M.clean_up)(backend.root, card.id:sub(1, core.MIN_PREFIX))
     end
     return string.format(
         "\nKept the workspace %s. %s",
         path,
         work and "It holds unlanded work."
-            or dev_text.sentence("It could not be read: " .. (why or "unknown error"))
+            or text.sentence("It could not be read: " .. (why or "unknown error"))
     )
 end
 
 ---Move a card to a column, checking its outcomes first when the column is Done.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param flags table<string, any> the parsed flags of the move
 ---@param words table<string, any> the parsed arguments, `card` and the `column` word list
 ---@param opts {drop: boolean?}? `drop` skips the outcome check, and the planning check from Icebox
@@ -2129,13 +2129,13 @@ local function move_once(backend, flags, words, opts)
     end
     local proving = (column == stages.release or to_done)
         and card.column ~= stages.release
-        and card.kind ~= board.Kind.EPIC
+        and card.kind ~= core.Kind.EPIC
         and not (opts and (opts.landed or opts.drop))
-        and not board.labelled(card, board.TRUNK_BLOCKER)
-        and not (to_done and board.labelled(card, board.NO_CHANGE))
+        and not core.labelled(card, core.TRUNK_BLOCKER)
+        and not (to_done and core.labelled(card, core.NO_CHANGE))
     local no_change_close = to_done
         and card.column ~= column
-        and board.labelled(card, board.NO_CHANGE)
+        and core.labelled(card, core.NO_CHANGE)
         and not (opts and (opts.landed or opts.drop))
     if no_change_close then
         local refused = guards.no_change_check_refusal(backend, card, column)
@@ -2156,7 +2156,7 @@ local function move_once(backend, flags, words, opts)
             return to_done and unqueued(refused) or refused
         end
     end
-    local epic = card.epic ~= nil or card.kind == board.Kind.EPIC
+    local epic = card.epic ~= nil or card.kind == core.Kind.EPIC
     local kids
     if epic then
         local family, why = backend:family(card.id)
@@ -2166,7 +2166,7 @@ local function move_once(backend, flags, words, opts)
         kids = family.children
     end
     local children = kids and kids.total or 0
-    local closing = to_done and board.children_closed(kids)
+    local closing = to_done and core.children_closed(kids)
     if column == stages.ready then
         local refused = size_refusal(card)
         if refused then
@@ -2191,11 +2191,11 @@ local function move_once(backend, flags, words, opts)
             epic = epic,
             shapes = not (opts and opts.drop),
         }
-        local missing = board.unplanned(facts)
+        local missing = core.unplanned(facts)
         if #missing > 0 then
             return failure(
                 "Card "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " is not planned and cannot enter "
                     .. column
                     .. ". It lacks "
@@ -2265,8 +2265,8 @@ local function move_once(backend, flags, words, opts)
             return refused
         end
         if last then
-            local short = card.id:sub(1, board.MIN_PREFIX)
-            dev_command.note(
+            local short = card.id:sub(1, core.MIN_PREFIX)
+            command.note(
                 string.format(
                     "Moved without a claim: the last claimant of %s is %s. "
                         .. "Take it with `dev board take %s`.",
@@ -2297,45 +2297,45 @@ local function move_once(backend, flags, words, opts)
         local own = backend:family(card.id)
         local parent = own and own.parent
         local siblings = parent and backend:family(parent.id)
-        if siblings and siblings.children and board.open_children(siblings.children) == 1 then
+        if siblings and siblings.children and core.open_children(siblings.children) == 1 then
             closes = parent.id
         end
     end
     local ok, message, refusal = backend:move(card.id, column, {
         fence = held and held.fence,
         lane = lane,
-        force = board.labelled(card, board.TRUNK_BLOCKER) or nil,
+        force = core.labelled(card, core.TRUNK_BLOCKER) or nil,
     })
     if not ok then
         if started then
             claims.stop(card.id)
             backend:release(card.id, held.fence)
         end
-        if refusal == board.MoveReason.FULL then
+        if refusal == core.MoveReason.FULL then
             return runner.full(runner.limits.REFUSED .. message)
         end
-        local refused = board.move_refusal(refusal, message, column, lane)
+        local refused = core.move_refusal(refusal, message, column, lane)
         return to_done and unqueued(failure(refused)) or failure(refused)
     end
     local carried: boolean?
     local carry_failed: string?
     if column == stages.review and card.column == stages.progress and #card.outcomes > 0 then
-        local open = false
+        local any_open = false
         for _, outcome in ipairs(card.outcomes) do
-            open = open or not outcome.done
+            any_open = any_open or not outcome.done
         end
-        if not open then
+        if not any_open then
             local moved, why, refusal =
                 backend:move(card.id, stages.verify, { fence = held and held.fence })
             if moved then
                 carried = true
             else
                 carry_failed = "moved "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " to "
                     .. column
                     .. ", but the move to Verify failed. "
-                    .. board.move_refusal(refusal, why, stages.verify)
+                    .. core.move_refusal(refusal, why, stages.verify)
             end
         end
     end
@@ -2344,23 +2344,21 @@ local function move_once(backend, flags, words, opts)
             card.id,
             "Closed with no change. The card carries the no-change label.",
             held and held.fence,
-            { kind = board.NoteKind.DONE }
+            { kind = core.NoteKind.DONE }
         )
         if not noted then
-            dev_command.note(
-                "Moved, but the done note was not written. " .. dev_text.sentence(why or "")
-            )
+            command.note("Moved, but the done note was not written. " .. text.sentence(why or ""))
         end
     end
     if own_claim then
-        local reason, detail = role_clock.follow(
+        local reason, detail = clock.follow(
             backend,
             card,
             carried and stages.verify or column,
             claimant((agent_name()))
         )
         if reason then
-            dev_command.note(clock_note("Moved, but its clock did not follow.", reason, detail))
+            command.note(clock_note("Moved, but its clock did not follow.", reason, detail))
         end
     end
     if own_claim and column ~= stages.progress and column ~= stages.blocked then
@@ -2368,27 +2366,27 @@ local function move_once(backend, flags, words, opts)
         local release_fence = held and held.fence
         local released, why, why_reason, why_detail = backend:release(card.id, release_fence)
         if not released then
-            dev_command.note(
+            command.note(
                 "Moved, but the claim was not released. "
-                    .. board.release_refusal(why_reason, why, why_detail, release_fence)
+                    .. core.release_refusal(why_reason, why, why_detail, release_fence)
             )
         end
     end
     if carry_failed then
         return failure(carry_failed)
     end
-    local result = { output = "moved " .. card.id:sub(1, board.MIN_PREFIX) .. " to " .. column }
+    local result = { output = "moved " .. card.id:sub(1, core.MIN_PREFIX) .. " to " .. column }
     if carried then
         result.output = result.output
             .. "\nmoved "
-            .. card.id:sub(1, board.MIN_PREFIX)
+            .. card.id:sub(1, core.MIN_PREFIX)
             .. " to "
             .. stages.verify
     end
     if closes then
         result.output = result.output
             .. "\nEpic "
-            .. closes:sub(1, board.MIN_PREFIX)
+            .. closes:sub(1, core.MIN_PREFIX)
             .. " has every child Done and can close now."
     end
     if card.column ~= column and not (opts and opts.landed) then
@@ -2455,18 +2453,18 @@ local function wait_seconds(opts)
 end
 
 ---Run `try` again after a growing pause while it answers a full column, until `wait` seconds pass.
----@param wait integer the seconds to keep trying, 0 for one try
+---@param wait_secs integer the seconds to keep trying, 0 for one try
 ---@param opts MoveOpts? how to sleep and tell time
 ---@param try fun(): Result one whole try
 ---@return Result result the result of the last try
-local function until_room(wait, opts, try)
+local function until_room(wait_secs, opts, try)
     local nap = opts and opts.nap or dev_os.nap
-    local clock = opts and opts.now or store.now
+    local now_fn = opts and opts.now or store.now
     local poll = turn.poller({ random = opts and opts.random })
-    local deadline = clock() + wait
+    local deadline = now_fn() + wait_secs
     while true do
         local result = try()
-        local left = deadline - clock()
+        local left = deadline - now_fn()
         if result.code ~= runner.FULL or left <= 0 then
             return result
         end
@@ -2475,7 +2473,7 @@ local function until_room(wait, opts, try)
 end
 
 ---Move a card to a column of another board, which only Pomb can do.
----@param backend board.Backend the board the card sits on
+---@param backend core.Backend the board the card sits on
 ---@param flags table<string, any> the parsed flags
 ---@param words table<string, any> the parsed arguments, `card` and the `column` word list
 ---@return Result result the output, or a message and the exit code
@@ -2503,14 +2501,14 @@ local function move_across(backend, flags, words)
         { fence = held and held.fence, closed = card.done }
     )
     if not ok then
-        return failure(reason and board.cross_move_refusal(reason, detail, name, column) or message)
+        return failure(reason and core.cross_move_refusal(reason, detail, name, column) or message)
     end
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     return { output = "moved " .. short .. " to " .. column .. " on board " .. name }
 end
 
 ---Move a card, and with `--wait SECONDS` try again while its column is full.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param flags table<string, any> the parsed flags
 ---@param words table<string, any> the parsed arguments, `card` and the `column` word list
 ---@param opts MoveOpts? the options of `move_once` and the clock
@@ -2519,17 +2517,17 @@ local function move_parsed(backend, flags, words, opts)
     if flags.to_board then
         return move_across(backend, flags, words)
     end
-    local wait, bad_wait = wait_seconds(flags)
-    if not wait then
+    local move_wait, bad_wait = wait_seconds(flags)
+    if not move_wait then
         return bad_wait
     end
-    return until_room(wait, opts, function()
+    return until_room(move_wait, opts, function()
         return move_once(backend, flags, words, opts)
     end)
 end
 
 ---Move a card from the words of a call, which may name another board in the card word.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param args string[] the card, the column and the flags
 ---@param opts MoveOpts? the options of `move_once` and the clock
 ---@return Result result the result of the last try
@@ -2557,18 +2555,17 @@ function commands.move(backend, opts, args)
 end
 
 ---Move a card, retrying a full column until room frees when `--wait` is given.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param args string[] the arguments after `move`
 ---@param opts MoveOpts? how to sleep and tell time
 ---@return Result result the result of the last try
 function M.move(backend, args, opts)
-    backend.stages = backend.stages
-        or board.stages(backend.column_map, backend:done_columns() or {})
+    backend.stages = backend.stages or core.stages(backend.column_map, backend:done_columns() or {})
     return move_card(backend, args, opts)
 end
 
 ---Tell whether a move args list closes an epic, a move of an epic into the Done column.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param args string[] the arguments after `move`
 ---@return boolean
 local function closes_epic(backend, args)
@@ -2580,13 +2577,13 @@ local function closes_epic(backend, args)
     if not flags or not words.card or not listed(words.column) then
         return false
     end
-    home.stages = home.stages or board.stages(home.column_map, home:done_columns() or {})
+    home.stages = home.stages or core.stages(home.column_map, home:done_columns() or {})
     local column = named_column(home, table.concat(words.column, " "))
     if not column or column ~= home.stages:done_column() then
         return false
     end
     local card = find_card(home, words.card)
-    return card ~= nil and (card.epic ~= nil or card.kind == board.Kind.EPIC)
+    return card ~= nil and (card.epic ~= nil or card.kind == core.Kind.EPIC)
 end
 
 function commands.order(backend, opts, args)
@@ -2600,21 +2597,21 @@ function commands.order(backend, opts, args)
     end
     local named, seen, column = {}, {}, nil
     for _, word in ipairs(words) do
-        local card, why = board.resolve(cards, word)
+        local card, why = core.resolve(cards, word)
         if not card then
             return failure(why)
         end
         if seen[card.id] then
-            return failure("Card " .. card.id:sub(1, board.MIN_PREFIX) .. " is named twice.")
+            return failure("Card " .. card.id:sub(1, core.MIN_PREFIX) .. " is named twice.")
         end
         if column and card.column ~= column then
             return failure(
                 "Order takes cards of one column, but card "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " is in "
                     .. card.column
                     .. " and card "
-                    .. named[1].id:sub(1, board.MIN_PREFIX)
+                    .. named[1].id:sub(1, core.MIN_PREFIX)
                     .. " is in "
                     .. column
                     .. "."
@@ -2623,11 +2620,11 @@ function commands.order(backend, opts, args)
         if named[1] and card.lane ~= named[1].lane then
             return failure(
                 "Order takes cards of one lane, but card "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " is in lane "
                     .. (card.lane or "none")
                     .. " and card "
-                    .. named[1].id:sub(1, board.MIN_PREFIX)
+                    .. named[1].id:sub(1, core.MIN_PREFIX)
                     .. " is in lane "
                     .. (named[1].lane or "none")
                     .. "."
@@ -2659,7 +2656,7 @@ function commands.order(backend, opts, args)
                 { fence = held and held.fence, position = end_place or position - 1 }
             )
             if not ok then
-                return failure(board.move_refusal(reason, why, column))
+                return failure(core.move_refusal(reason, why, column))
             end
         end
         after, message = backend:cards()
@@ -2677,7 +2674,7 @@ function commands.order(backend, opts, args)
         for position, card in ipairs(named) do
             local placed = places[first + position]
             if placed and placed.id ~= card.id then
-                strays[#strays + 1] = placed.id:sub(1, board.MIN_PREFIX)
+                strays[#strays + 1] = placed.id:sub(1, core.MIN_PREFIX)
             end
         end
         if #strays == 0 then
@@ -2701,7 +2698,7 @@ function commands.order(backend, opts, args)
     return { output = table.concat(rows, "\n") }
 end
 
-local DISCARD_LABEL = board.DISCARDED
+local DISCARD_LABEL = core.DISCARDED
 
 ---Close a card as dropped: the reason as a decision note, the label, then the move to Done.
 ---Each step is a command of its own, so when Pomb cannot take a step the steps left are queued.
@@ -2735,7 +2732,7 @@ function commands.discard(backend, opts, args)
     end
     local missing = {}
     if not (reason and card.column == backend.stages.icebox) then
-        missing = board.unplanned({
+        missing = core.unplanned({
             color = card.color,
             description = card.description,
             outcomes = #card.outcomes,
@@ -2747,7 +2744,7 @@ function commands.discard(backend, opts, args)
     if #missing > 0 then
         return failure(
             "Card "
-                .. card.id:sub(1, board.MIN_PREFIX)
+                .. card.id:sub(1, core.MIN_PREFIX)
                 .. " is not planned and cannot be discarded. It lacks "
                 .. table.concat(missing, ", ")
                 .. ". Fix it with `dev board size` and `dev board edit`."
@@ -2756,7 +2753,7 @@ function commands.discard(backend, opts, args)
     local steps = {}
     if reason then
         steps[#steps + 1] =
-            { sub = "note", args = { word, KIND_FLAG, board.NoteKind.DECISION, reason } }
+            { sub = "note", args = { word, KIND_FLAG, core.NoteKind.DECISION, reason } }
     end
     steps[#steps + 1] = { sub = "label", args = { word, DISCARD_LABEL } }
     steps[#steps + 1] = { sub = "discard_move", args = { word, backend.stages:done_column() } }
@@ -2778,7 +2775,7 @@ function commands.discard(backend, opts, args)
         end
     end
     return {
-        output = "discarded " .. card.id:sub(1, board.MIN_PREFIX),
+        output = "discarded " .. card.id:sub(1, core.MIN_PREFIX),
         warnings = warnings,
     }
 end
@@ -2786,7 +2783,7 @@ end
 local internal = {}
 
 ---Move a card to Done without the outcome check, as a discard does.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param args string[] the card and the column
 ---@return Result result the output, or a message and the exit code
 function internal.discard_move(backend, args)
@@ -2807,22 +2804,22 @@ function commands.size(backend, _, args)
         return err
     end
     if
-        color == board.SIZES.unsized
+        color == core.SIZES.unsized
         and (dev_os.getenv("DEV_AGENT") or "") ~= ""
-        and index_of(card.labels, board.NEEDS_HUMAN)
+        and index_of(card.labels, core.NEEDS_HUMAN)
     then
         return failure(
             "Card "
-                .. card.id:sub(1, board.MIN_PREFIX)
+                .. card.id:sub(1, core.MIN_PREFIX)
                 .. " carries "
-                .. board.NEEDS_HUMAN
+                .. core.NEEDS_HUMAN
                 .. " and keeps the owner's size. Only the owner sets it unsized."
         )
     end
-    if color == board.SIZES.unsized and card.column ~= backend.stages.icebox then
+    if color == core.SIZES.unsized and card.column ~= backend.stages.icebox then
         return failure(
             "Card "
-                .. card.id:sub(1, board.MIN_PREFIX)
+                .. card.id:sub(1, core.MIN_PREFIX)
                 .. " is outside "
                 .. backend.stages.icebox
                 .. " and keeps a size. Move it to "
@@ -2835,7 +2832,7 @@ function commands.size(backend, _, args)
     if not ok then
         return failure(message)
     end
-    return { output = "sized " .. card.id:sub(1, board.MIN_PREFIX) .. " " .. args.size:lower() }
+    return { output = "sized " .. card.id:sub(1, core.MIN_PREFIX) .. " " .. args.size:lower() }
 end
 
 ---Tell whether a word is a real calendar date written `YYYY-MM-DD`.
@@ -2861,7 +2858,7 @@ local LENGTH_BUCKETS = {
 ---Print one UTC day's time entries as a total and counts by length and by role.
 ---@param backend the board
 ---@param day the UTC day, written `YYYY-MM-DD`
-local function time_report(backend: board.Backend, day: string): Result
+local function time_report(backend: core.Backend, day: string): Result
     -- Fetch the day's entries
     local entries, message = backend:time_entries(day)
     if not entries then
@@ -2909,7 +2906,6 @@ local function time_report(backend: board.Backend, day: string): Result
 end
 
 function commands.time(backend, opts, args)
-    local clock = require("@dev/board/clock")
     local positional = {}
     for _, word in ipairs({ args.first, args.second }) do
         positional[#positional + 1] = word
@@ -2950,7 +2946,7 @@ function commands.time(backend, opts, args)
     return {
         output = "logged " .. minutes .. " minutes as " .. role .. " on " .. card.id:sub(
             1,
-            board.MIN_PREFIX
+            core.MIN_PREFIX
         ),
     }
 end
@@ -2990,12 +2986,12 @@ function commands.label(backend, opts, args)
         labels[i] = label
     end
     for _, change in ipairs(edits) do
-        if change.add and change.word == board.NEEDS_HUMAN then
+        if change.add and change.word == core.NEEDS_HUMAN then
             return failure(
                 "Card "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " cannot take "
-                    .. board.NEEDS_HUMAN
+                    .. core.NEEDS_HUMAN
                     .. " by label. Pomb locks the card and refuses the question after it."
                     .. " Run `dev board ask CARD --question TEXT --choice COLUMN=LABEL...` instead,"
                     .. " which posts the question and sets the label in one write."
@@ -3020,7 +3016,7 @@ function commands.label(backend, opts, args)
         end
     end
     local shown = #labels > 0 and table.concat(labels, ",") or "-"
-    return { output = "labelled " .. card.id:sub(1, board.MIN_PREFIX) .. " " .. shown }
+    return { output = "labelled " .. card.id:sub(1, core.MIN_PREFIX) .. " " .. shown }
 end
 
 local Owner = {}
@@ -3072,14 +3068,14 @@ function commands.ask(backend, opts, args)
     if not card then
         return err
     end
-    if not addressee and index_of(card.labels, board.NEEDS_HUMAN) then
-        local answered, why = board_wait.commented(backend, card)
+    if not addressee and index_of(card.labels, core.NEEDS_HUMAN) then
+        local answered, why = wait.commented(backend, card)
         if answered == nil then
             return failure(why)
         end
         if not answered then
-            local short = card.id:sub(1, board.MIN_PREFIX)
-            local label = board.NEEDS_HUMAN
+            local short = card.id:sub(1, core.MIN_PREFIX)
+            local label = core.NEEDS_HUMAN
             return failure(
                 "Card "
                     .. short
@@ -3094,7 +3090,7 @@ function commands.ask(backend, opts, args)
             )
         end
     end
-    local missing = board.unplanned({
+    local missing = core.unplanned({
         color = card.color,
         description = card.description,
         outcomes = #card.outcomes,
@@ -3104,7 +3100,7 @@ function commands.ask(backend, opts, args)
     if #missing > 0 then
         return failure(
             "Card "
-                .. card.id:sub(1, board.MIN_PREFIX)
+                .. card.id:sub(1, core.MIN_PREFIX)
                 .. " is not planned, and a question locks it against the edits that would plan it."
                 .. " It lacks "
                 .. table.concat(missing, ", ")
@@ -3119,22 +3115,22 @@ function commands.ask(backend, opts, args)
     end
     if addressee then
         return {
-            output = `asked {card.id:sub(1, board.MIN_PREFIX)} of {addressee}\nNo {board.NEEDS_HUMAN} label was added, and the card stays where it is.`,
+            output = `asked {card.id:sub(1, core.MIN_PREFIX)} of {addressee}\nNo {core.NEEDS_HUMAN} label was added, and the card stays where it is.`,
         }
     end
     if held then
         claims.stop(card.id)
         local released, why, why_reason, why_detail = backend:release(card.id, held.fence)
-        if not released and why_reason ~= board.ReleaseReason.NOT_HELD then
-            dev_command.note(
+        if not released and why_reason ~= core.ReleaseReason.NOT_HELD then
+            command.note(
                 "Asked, but the claim was not released. "
-                    .. board.release_refusal(why_reason, why, why_detail, held.fence)
+                    .. core.release_refusal(why_reason, why, why_detail, held.fence)
             )
         end
     end
     return {
         output = "asked "
-            .. card.id:sub(1, board.MIN_PREFIX)
+            .. card.id:sub(1, core.MIN_PREFIX)
             .. leave_workspace(backend, card, backend.stages.blocked),
     }
 end
@@ -3144,15 +3140,15 @@ end
 ---@param prefix the `--question` prefix, nil for every open question
 ---@return the open questions, oldest first
 local function answerable(comments, prefix)
-    local open = {}
+    local open_rows = {}
     for _, comment in ipairs(comments) do
         local wanted = prefix and prefix:lower()
         local named = not wanted or comment.id:lower():sub(1, #wanted) == wanted
         if comment.question and not comment.question.answer and named then
-            open[#open + 1] = comment
+            open_rows[#open_rows + 1] = comment
         end
     end
-    return open
+    return open_rows
 end
 
 function commands.answer(backend, opts, args)
@@ -3177,26 +3173,26 @@ function commands.answer(backend, opts, args)
         end
         quote = quote:match("^%s*(.-)%s*$")
     end
-    if opts.question and #opts.question < board.MIN_PREFIX then
+    if opts.question and #opts.question < core.MIN_PREFIX then
         return usage(
-            "The --question flag needs at least " .. board.MIN_PREFIX .. " characters of an id."
+            "The --question flag needs at least " .. core.MIN_PREFIX .. " characters of an id."
         )
     end
     local card, err = find_card(backend, args.card)
     if not card then
         return err
     end
-    local prefix = card.id:sub(1, board.MIN_PREFIX)
+    local prefix = card.id:sub(1, core.MIN_PREFIX)
     local comments, why = backend:comments(card.id)
     if not comments then
         return failure(why)
     end
-    local open = answerable(comments, opts.question)
-    if #open == 0 and not index_of(card.labels, board.NEEDS_HUMAN) then
+    local answer_rows = answerable(comments, opts.question)
+    if #answer_rows == 0 and not index_of(card.labels, core.NEEDS_HUMAN) then
         return failure(`Card {prefix} holds no open question. Nothing waits on an answer.`)
     end
-    local owner_asked = #open == 0
-    for _, comment in ipairs(open) do
+    local owner_asked = #answer_rows == 0
+    for _, comment in ipairs(answer_rows) do
         local addressee = comment.question.addressee
         if type(addressee) ~= "string" or addressee == "" then
             owner_asked = true
@@ -3238,13 +3234,13 @@ function commands.escalate(backend, opts, args)
     if not card then
         return err
     end
-    local prefix = card.id:sub(1, board.MIN_PREFIX)
-    if not index_of(card.labels, board.NEEDS_PLANNER) then
+    local prefix = card.id:sub(1, core.MIN_PREFIX)
+    if not index_of(card.labels, core.NEEDS_PLANNER) then
         return failure(
             "Card "
                 .. prefix
                 .. " is not "
-                .. board.NEEDS_PLANNER
+                .. core.NEEDS_PLANNER
                 .. ". There is nothing to escalate."
         )
     end
@@ -3255,11 +3251,11 @@ function commands.escalate(backend, opts, args)
                 .. " is in "
                 .. tostring(card.column)
                 .. ". A "
-                .. board.NEEDS_PLANNER
+                .. core.NEEDS_PLANNER
                 .. " card waits in Blocked, so move it there first."
         )
     end
-    if board.reserved(why) then
+    if core.reserved(why) then
         return failure(RESERVED_NOTE)
     end
     local held = claims.read(card.id)
@@ -3268,7 +3264,7 @@ function commands.escalate(backend, opts, args)
     if not ok then
         return failure(message)
     end
-    return { output = "escalated " .. prefix .. " to " .. board.NEEDS_LEAD }
+    return { output = "escalated " .. prefix .. " to " .. core.NEEDS_LEAD }
 end
 
 ---Past-tense word reported for each outcome mode
@@ -3325,8 +3321,8 @@ function M.outcome_mode(opts)
 end
 
 ---Refuse an outcome change on a card in a column the board locks.
----@param backend board.Backend the board
----@param card board.Card the card whose outcomes change
+---@param backend core.Backend the board
+---@param card core.Card the card whose outcomes change
 ---@param what string the change, as the refusal names it
 ---@return Result? refusal nil when the card's outcomes may change
 local function outcomes_locked_refusal(backend, card, what)
@@ -3345,13 +3341,13 @@ end
 
 local function convert_outcomes(backend, card, opts)
     local fence = opts.fence
-    local prefix = card.id:sub(1, board.MIN_PREFIX)
+    local prefix = card.id:sub(1, core.MIN_PREFIX)
     if #card.outcomes > 0 then
         return {
             output = "Outcomes of card " .. prefix .. " are left alone. It already has outcomes.",
         }
     end
-    local items, rest = board.split_checklist(card.description)
+    local items, rest = core.split_checklist(card.description)
     if not items then
         return {
             output = "Outcomes of card "
@@ -3380,7 +3376,7 @@ local function convert_outcomes(backend, card, opts)
     if not cards then
         return failure(why)
     end
-    local fresh = board.resolve(cards, card.id)
+    local fresh = core.resolve(cards, card.id)
     if not fresh or #fresh.outcomes ~= #items then
         return failure("The outcomes were added but could not be read back to tick them.")
     end
@@ -3394,9 +3390,9 @@ local function convert_outcomes(backend, card, opts)
             if ticker then
                 ok, message = backend:note(
                     card.id,
-                    board.tick_record(ticker, i),
+                    core.tick_record(ticker, i),
                     fence,
-                    { kind = board.NoteKind.STATUS }
+                    { kind = core.NoteKind.STATUS }
                 )
                 if not ok then
                     return failure(message)
@@ -3480,7 +3476,7 @@ function commands.outcome(backend, opts, args)
                 .. "--tick N, --untick N, --delete N --reason TEXT or --convert."
         )
     end
-    local text, word, reason
+    local outcome_text, word, reason
     if mode == CONVERT_MODE then
         if args.text then
             return usage("The " .. CONVERT_FLAG .. " flag takes only the card.")
@@ -3508,7 +3504,7 @@ function commands.outcome(backend, opts, args)
         if #rest > 0 then
             return usage(MULTI_TEXT_USAGE)
         end
-        text = args.text
+        outcome_text = args.text
     elseif mode == OutcomeMode.RENAME then
         if not args.text then
             return usage("The --rename flag needs an outcome number and the new text.")
@@ -3523,7 +3519,7 @@ function commands.outcome(backend, opts, args)
                     .. " flag each take one argument. Quote an outcome or a reason of more than one word."
             )
         end
-        word, text = opts.rename, args.text
+        word, outcome_text = opts.rename, args.text
         reason = opts.reason
         if not reason:find("%S") then
             return usage("The " .. REASON_FLAG .. " flag needs the reason.")
@@ -3546,8 +3542,8 @@ function commands.outcome(backend, opts, args)
         for _, more in ipairs(rest) do
             words[#words + 1] = more
         end
-        text = table.concat(words, " ")
-        if not text:find("%S") then
+        outcome_text = table.concat(words, " ")
+        if not outcome_text:find("%S") then
             return usage("The " .. REASON_FLAG .. " flag needs the reason.")
         end
         local agent = dev_os.getenv("DEV_AGENT") or ""
@@ -3566,7 +3562,7 @@ function commands.outcome(backend, opts, args)
         end
         word = opts[mode]
     end
-    if text and not text:find("%S") then
+    if outcome_text and not outcome_text:find("%S") then
         return usage("The outcome text is empty.")
     end
     local card, err = find_card(backend, args.card)
@@ -3600,16 +3596,16 @@ function commands.outcome(backend, opts, args)
     end
     local held = claims.read(card.id)
     local fence = held and held.fence
-    local prefix = card.id:sub(1, board.MIN_PREFIX)
+    local prefix = card.id:sub(1, core.MIN_PREFIX)
     local ok, message
     if mode == OutcomeMode.ADD then
-        ok, message = backend:add_outcome(card.id, text, fence)
+        ok, message = backend:add_outcome(card.id, outcome_text, fence)
         if not ok then
             return failure(message)
         end
         return {
             output = "outcome " .. prefix .. " " .. (#card.outcomes + 1) .. " added",
-            warnings = written_warnings(board.text_warnings(text)),
+            warnings = written_warnings(core.text_warnings(outcome_text)),
         }
     end
     local number
@@ -3624,8 +3620,13 @@ function commands.outcome(backend, opts, args)
         if not ok then
             return unqueued(failure(message))
         end
-        local body = "Deleted outcome " .. number .. ": " .. deleted_text .. " Reason: " .. text
-        ok, message = backend:note(card.id, body, fence, { kind = board.NoteKind.DECISION })
+        local body = "Deleted outcome "
+            .. number
+            .. ": "
+            .. deleted_text
+            .. " Reason: "
+            .. outcome_text
+        ok, message = backend:note(card.id, body, fence, { kind = core.NoteKind.DECISION })
         if not ok then
             return unqueued(
                 failure(
@@ -3638,14 +3639,14 @@ function commands.outcome(backend, opts, args)
                         .. ' Its text was "'
                         .. deleted_text
                         .. '". Its reason was "'
-                        .. text
+                        .. outcome_text
                         .. '".'
                 )
             )
         end
         return { output = "outcome " .. prefix .. " " .. number .. " deleted" }
     end
-    local fields = { name = text }
+    local fields = { name = outcome_text }
     if mode ~= OutcomeMode.RENAME then
         fields = { done = mode == OutcomeMode.TICK }
     end
@@ -3661,9 +3662,9 @@ function commands.outcome(backend, opts, args)
     if mode == OutcomeMode.TICK and ticker then
         ok, message = backend:note(
             card.id,
-            board.tick_record(ticker, number),
+            core.tick_record(ticker, number),
             fence,
-            { kind = board.NoteKind.STATUS }
+            { kind = core.NoteKind.STATUS }
         )
         if not ok then
             return unqueued(
@@ -3684,13 +3685,13 @@ function commands.outcome(backend, opts, args)
             .. " from: "
             .. old_text
             .. " to: "
-            .. text
+            .. outcome_text
             .. " Reason: "
             .. reason
         if cleared then
             body = body .. " The tick was cleared."
         end
-        ok, message = backend:note(card.id, body, fence, { kind = board.NoteKind.DECISION })
+        ok, message = backend:note(card.id, body, fence, { kind = core.NoteKind.DECISION })
         if not ok then
             return unqueued(
                 failure(
@@ -3716,26 +3717,26 @@ function commands.outcome(backend, opts, args)
     if mode == OutcomeMode.TICK and ticker then
         result.output = result.output .. " by " .. ticker
     end
-    local stages = backend.stages or board.stages()
+    local stages = backend.stages or core.stages()
     if mode == OutcomeMode.TICK and card.column == stages.review then
-        local open = false
+        local others_open = false
         for i, outcome in ipairs(card.outcomes) do
-            open = open or (i ~= number and not outcome.done)
+            others_open = others_open or (i ~= number and not outcome.done)
         end
-        if not open then
+        if not others_open then
             local moved, why, refusal = backend:move(card.id, stages.verify, { fence = fence })
             if not moved then
                 return failure(
                     result.output
                         .. ", but the move to Verify failed. "
-                        .. board.move_refusal(refusal, why, stages.verify)
+                        .. core.move_refusal(refusal, why, stages.verify)
                 )
             end
             result.output = result.output .. "\nmoved " .. prefix .. " to " .. stages.verify
         end
     end
-    if text then
-        result.warnings = written_warnings(board.text_warnings(text))
+    if outcome_text then
+        result.warnings = written_warnings(core.text_warnings(outcome_text))
     end
     return result
 end
@@ -3746,8 +3747,8 @@ function commands.edit(backend, opts, args)
         return refused
     end
     backend = home
-    local text = args.text
-    if not word or not text then
+    local desc_text = args.text
+    if not word or not desc_text then
         return usage("Needs a card and the new description.")
     end
     local card, err = find_card(backend, word)
@@ -3758,7 +3759,7 @@ function commands.edit(backend, opts, args)
     if held_back then
         return held_back
     end
-    local rendered = board.rendered_blocks(text)
+    local rendered = core.rendered_blocks(desc_text)
     if rendered then
         return failure(
             "The text holds the rendered line `"
@@ -3768,11 +3769,11 @@ function commands.edit(backend, opts, args)
         )
     end
     if card.column ~= backend.stages.icebox then
-        local missing = board.backlog_missing(text)
+        local missing = core.backlog_missing(desc_text)
         if #missing > 0 then
             return failure(
                 "Card "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " is outside "
                     .. backend.stages.icebox
                     .. " and keeps card format v4. That text lacks "
@@ -3782,13 +3783,13 @@ function commands.edit(backend, opts, args)
         end
     end
     local held = claims.read(card.id)
-    local ok, message = backend:set_description(card.id, text, held and held.fence)
+    local ok, message = backend:set_description(card.id, desc_text, held and held.fence)
     if not ok then
         return failure(message)
     end
     return {
-        output = "edited " .. card.id:sub(1, board.MIN_PREFIX),
-        warnings = written_warnings(board.prose_warnings(text)),
+        output = "edited " .. card.id:sub(1, core.MIN_PREFIX),
+        warnings = written_warnings(core.prose_warnings(desc_text)),
     }
 end
 
@@ -3797,14 +3798,10 @@ function commands.rename(backend, _, args)
         return usage("Needs a card and the new title.")
     end
     local name = table.concat(args.title, " ")
-    if
-        not name:find("%S")
-        or #name > board_setup.NAME_CHARS
-        or not name:find(board_setup.NAME_PATTERN)
-    then
+    if not name:find("%S") or #name > setup.NAME_CHARS or not name:find(setup.NAME_PATTERN) then
         return usage(
             "A title is one line of up to "
-                .. board_setup.NAME_CHARS
+                .. setup.NAME_CHARS
                 .. " characters, with no quotes or backslashes."
         )
     end
@@ -3821,15 +3818,15 @@ function commands.rename(backend, _, args)
     if not ok then
         return failure(message)
     end
-    return { output = "renamed " .. card.id:sub(1, board.MIN_PREFIX) }
+    return { output = "renamed " .. card.id:sub(1, core.MIN_PREFIX) }
 end
 
 ---Find a card and replace one of its custom fields under its claim's fence.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param ref string the card
 ---@param key string the field's key
 ---@param write fun(id: string, fence: integer?): boolean?, string? the write to send
----@return board.Card? card the card, nil on failure
+---@return core.Card? card the card, nil on failure
 ---@return string|Result? short the card's short id, or the failure
 local function write_field(backend, ref, key, write)
     local card, err = find_card(backend, ref)
@@ -3848,7 +3845,7 @@ local function write_field(backend, ref, key, write)
     if not ok then
         return nil, failure(message)
     end
-    return card, card.id:sub(1, board.MIN_PREFIX)
+    return card, card.id:sub(1, core.MIN_PREFIX)
 end
 
 function commands.checks(backend, _, args)
@@ -3873,22 +3870,22 @@ function commands.checks(backend, _, args)
     if refused then
         return refused
     end
-    local card, short = write_field(backend, args.card, board.CHECKS_FIELD, function(id, fence)
+    local card, short = write_field(backend, args.card, core.CHECKS_FIELD, function(id, fence)
         return backend:set_checks(id, runs, fence)
     end)
     if not card then
         return short
     end
-    return { output = "set checks " .. short .. ", " .. dev_text.count(#runs, "row") }
+    return { output = "set checks " .. short .. ", " .. text.count(#runs, "row") }
 end
 
 type CheckUnion = {
     ---the first card with the rows of every card, each once
-    card: board.Card,
+    card: core.Card,
     ---one command line per row
     argvs: { { string } },
     ---each card with its places among the rows
-    members: { { card: board.Card, places: { number } } },
+    members: { { card: core.Card, places: { number } } },
 }
 
 ---Read each card after the first that a call names, once each and free of an owner's hold.
@@ -3899,11 +3896,11 @@ type CheckUnion = {
 ---@return cards the other cards, nil on a refusal
 ---@return err the refusal
 local function extra_cards(
-    backend: board.Backend,
+    backend: core.Backend,
     words: { string },
-    primary: board.Card,
-    each: (board.Card, string) -> Result?
-): ({ board.Card }?, Result?)
+    primary: core.Card,
+    each: (core.Card, string) -> Result?
+): ({ core.Card }?, Result?)
     local cards = {}
     local seen = { [primary.id] = true }
     for i = 2, #words do
@@ -3911,7 +3908,7 @@ local function extra_cards(
         if not card then
             return nil, err
         end
-        local short = card.id:sub(1, board.MIN_PREFIX)
+        local short = card.id:sub(1, core.MIN_PREFIX)
         if seen[card.id] then
             return nil, usage("Names card " .. short .. " twice.")
         end
@@ -3936,8 +3933,8 @@ end
 ---@param name the caller's agent name
 ---@return refused the refusal, nil when the card may join
 local function check_joiner_refusal(
-    backend: board.Backend,
-    card: board.Card,
+    backend: core.Backend,
+    card: core.Card,
     short: string,
     name: string
 ): Result?
@@ -3956,7 +3953,7 @@ local function check_joiner_refusal(
             `Card {short} has its own workspace at {own}. Check it from there, or end that workspace first.`
         )
     end
-    if card.epic == nil and card.kind ~= board.Kind.EPIC then
+    if card.epic == nil and card.kind ~= core.Kind.EPIC then
         return bare_refusal(backend, card, "be checked")
     end
     return nil
@@ -3967,10 +3964,10 @@ end
 ---@param cards every card the check carries, the first card included
 ---@return union the rows and where each card's rows sit among them, nil on a refusal
 ---@return err the refusal
-local function join_check_rows(primary: board.Card, cards: { board.Card }): (CheckUnion?, Result?)
+local function join_check_rows(primary: core.Card, cards: { core.Card }): (CheckUnion?, Result?)
     local commands, argvs, at, members = {}, {}, {}, {}
     for _, card in ipairs(cards) do
-        local short = card.id:sub(1, board.MIN_PREFIX)
+        local short = card.id:sub(1, core.MIN_PREFIX)
         local places = {}
         for i, run in ipairs(card.checks) do
             local place = at[run]
@@ -4005,9 +4002,9 @@ end
 ---@return union the rows and where each card's rows sit among them, nil on a refusal
 ---@return err the refusal
 local function check_union(
-    backend: board.Backend,
+    backend: core.Backend,
     words: { string },
-    primary: board.Card,
+    primary: core.Card,
     name: string?
 ): (CheckUnion?, Result?)
     if not name then
@@ -4036,7 +4033,7 @@ function commands.check(backend, given, args)
     if not card then
         return err
     end
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     if not opts.expect_fail then
         local elsewhere = guards.workspace_refusal(backend, short)
         if elsewhere and #words > 1 then
@@ -4054,7 +4051,7 @@ function commands.check(backend, given, args)
     if #card.checks == 0 then
         return failure("Card " .. short .. " has no checks rows. Set them with `dev board checks`.")
     end
-    if card.epic == nil and card.kind ~= board.Kind.EPIC then
+    if card.epic == nil and card.kind ~= core.Kind.EPIC then
         local unbare = bare_refusal(backend, card, "be checked")
         if unbare then
             return unbare
@@ -4075,13 +4072,13 @@ function commands.check(backend, given, args)
     end
     local before, message = check.state(backend.root)
     if not before then
-        return failure(dev_command.vcs_sentence(message, backend.root))
+        return failure(command.vcs_sentence(message, backend.root))
     end
     local stack = land.stack_note(backend.root)
     if stack then
-        dev_command.note(stack)
+        command.note(stack)
     end
-    local exempt = opts.expect_fail or board.labelled(card, board.NO_CHANGE)
+    local exempt = opts.expect_fail or core.labelled(card, core.NO_CHANGE)
     local empty = not exempt and check.empty_refusal(backend.root, short)
     if empty then
         return failure(empty)
@@ -4096,16 +4093,16 @@ function commands.check(backend, given, args)
         card, argvs, members = union.card, union.argvs, union.members
     end
     if name then
-        local hold, held_why = turn.held(backend, name, short)
-        if not hold and held_why then
-            dev_command.note(held_why)
+        local held_turn, held_why = turn.held(backend, name, short)
+        if not held_turn and held_why then
+            command.note(held_why)
         end
-        if hold then
-            local released, reason = turn.release(backend, hold)
+        if held_turn then
+            local released, reason = turn.release(backend, held_turn)
             if not released then
                 return failure(reason)
             end
-            dev_command.note(
+            command.note(
                 "A check never holds the landing turn. It was given back, and dev board land takes it again."
             )
         end
@@ -4124,14 +4121,14 @@ function commands.check(backend, given, args)
     if not opts.hold then
         local result = rows()
         if result.code then
-            landing_hold.give_back(backend, card)
+            hold.give_back(backend, card)
         end
         return result
     end
     if not name then
         return usage("Set `DEV_AGENT` to the name that holds the next landing.")
     end
-    return landing_hold.during(backend, card, name, before.commit, rows)
+    return hold.during(backend, card, name, before.commit, rows)
 end
 
 function commands.review(backend, opts, args)
@@ -4196,13 +4193,13 @@ function commands.review(backend, opts, args)
     if not card then
         return err
     end
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     local caller = named or claimant()
     local past, comments_why = backend:comments(card.id)
     if not past then
         return failure(comments_why)
     end
-    local claimed = board.claimants(past)
+    local claimed = core.claimants(past)
     local owner = card.claimant
     for _, name in ipairs({ by, caller }) do
         if name == owner or claimed[name] then
@@ -4225,7 +4222,7 @@ function commands.review(backend, opts, args)
     end
     local rev, message = review.resolve(backend.root, opts.rev)
     if not rev then
-        return failure(dev_command.vcs_sentence(message, backend.root))
+        return failure(command.vcs_sentence(message, backend.root))
     end
     local recorded
     for _, comment in ipairs(past) do
@@ -4267,7 +4264,7 @@ function commands.review(backend, opts, args)
             )
         elseif not ok then
             local detail =
-                board.seat_refusal(held and board.SeatReason.HELD or refusal, message, seat, short)
+                core.seat_refusal(held and core.SeatReason.HELD or refusal, message, seat, short)
             if (message or ""):find(OWNER_SEAT_CODE, 1, true) and not tokenfile.read(by) then
                 detail = string.format(
                     "%s No minted reviewer token file was found for %s. The lead mints one with `dev board token mint --role reviewer --as %s`, or sets `%s` in `[board.pomb]`.",
@@ -4292,7 +4289,7 @@ function commands.review(backend, opts, args)
         card.id,
         review.record(kind, by, rev, verdict, of),
         held and held.fence,
-        { kind = board.NoteKind.STATUS }
+        { kind = core.NoteKind.STATUS }
     )
     if not ok then
         return failure(
@@ -4428,18 +4425,18 @@ end
 
 type CompanionCardsOpts = {
     ---the board
-    backend: board.Backend,
+    backend: core.Backend,
     ---the card words, the first of which names the workspace's card
     words: { string },
     ---the card the first word names
-    primary: board.Card,
+    primary: core.Card,
     ---the caller's agent name
     name: string,
 }
 
 ---Read the other cards that land with the first one, each held to the same early rules.
 ---@param opts CompanionCardsOpts the board, the words and the caller
----@return board.Card[]? cards the other cards, nil on a refusal
+---@return core.Card[]? cards the other cards, nil on a refusal
 ---@return Result? err the refusal
 local function companion_cards(opts)
     local backend, words, primary, name = opts.backend, opts.words, opts.primary, opts.name
@@ -4459,12 +4456,12 @@ local function companion_cards(opts)
     end)
 end
 
-local function hold_refusal(backend: board.Backend, landing: { string }, short: string): Result?
-    local keeping, unread = landing_hold.blocking(backend, landing)
+local function hold_refusal(backend: core.Backend, landing: { string }, short: string): Result?
+    local keeping, unread = hold.blocking(backend, landing)
     if unread then
-        dev_command.note(`The landing holds were not read. {dev_text.sentence(unread)}`)
+        command.note(`The landing holds were not read. {text.sentence(unread)}`)
     end
-    return keeping and failure(landing_hold.refusal(keeping, short))
+    return keeping and failure(hold.refusal(keeping, short))
 end
 
 function commands.land(backend, opts, args)
@@ -4472,8 +4469,8 @@ function commands.land(backend, opts, args)
         return usage("Needs a card.")
     end
     local words = { args.card, table.unpack(listed(args.rest) or {}) }
-    local wait, bad_wait = wait_seconds(opts)
-    if not wait then
+    local land_wait, bad_wait = wait_seconds(opts)
+    if not land_wait then
         return bad_wait
     end
     local ignore = opts.ignore_change_run
@@ -4495,7 +4492,7 @@ function commands.land(backend, opts, args)
     if not card then
         return err
     end
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     local elsewhere = guards.workspace_refusal(backend, short)
     if elsewhere then
         return elsewhere
@@ -4575,24 +4572,24 @@ function commands.land(backend, opts, args)
     for _, other in ipairs(companions) do
         landing[#landing + 1] = other.id
     end
-    local hold, lost
-    hold, message, lost = turn.held(backend, name, short)
+    local landing_turn, lost
+    landing_turn, message, lost = turn.held(backend, name, short)
     if lost then
         local claimed, claim_message = turn.claimed(backend, name, short)
         if claim_message then
             return failure("Card " .. short .. " cannot land. " .. claim_message)
         end
         if claimed then
-            hold, message = claimed, nil
+            landing_turn, message = claimed, nil
         end
     end
-    if lost and wait > 0 and not hold then
+    if lost and land_wait > 0 and not landing_turn then
         message = nil
     end
     if message then
         return failure("Card " .. short .. " cannot land. " .. message)
     end
-    local held_early = hold
+    local held_early = landing_turn
     local waiting = not held_early and hold_refusal(backend, landing, short)
     if waiting then
         return waiting
@@ -4623,32 +4620,32 @@ function commands.land(backend, opts, args)
             end
             return refused
         end
-        hold = held_early
-        if not hold then
-            hold, message = wiring.await_turn({
+        landing_turn = held_early
+        if not landing_turn then
+            landing_turn, message = wiring.await_turn({
                 backend = backend,
                 name = name,
                 id = card.id,
                 short = short,
-                wait = wait,
+                wait = land_wait,
             })
         end
-        if not hold then
+        if not landing_turn then
             return failure("Card " .. short .. " cannot land. " .. message)
         end
         local keeping = hold_refusal(backend, landing, short)
         if keeping then
-            if hold.hold then
+            if landing_turn.hold then
                 keeping.message = keeping.message .. wiring.kept_note(short)
             else
-                turn.release(backend, hold)
+                turn.release(backend, landing_turn)
             end
             return keeping
         end
         current, message = find_card(backend, words[1])
         if not current then
-            if not hold.hold then
-                turn.release(backend, hold)
+            if not landing_turn.hold then
+                turn.release(backend, landing_turn)
             end
             return message
         end
@@ -4656,7 +4653,7 @@ function commands.land(backend, opts, args)
             backend = backend,
             card = current,
             name = name,
-            hold = hold,
+            hold = landing_turn,
             prepared = prepared,
             move = function(home, move_words)
                 return move_card(home, move_words, { landed = true })
@@ -4674,11 +4671,11 @@ function commands.land(backend, opts, args)
                         .. "` again."
                 )
             end
-            if hold.hold and result.code and not result.landed and not result.lost then
+            if landing_turn.hold and result.code and not result.landed and not result.lost then
                 result.message = result.message .. wiring.kept_note(short)
                 return result
             end
-            turn.release(backend, hold)
+            turn.release(backend, landing_turn)
             if main and not result.code then
                 local landed = result.output:match(" at commit (%x+)")
                 result.output = result.output
@@ -4690,10 +4687,10 @@ function commands.land(backend, opts, args)
             end
             return result
         end
-        if not hold.hold then
-            turn.release(backend, hold)
+        if not landing_turn.hold then
+            turn.release(backend, landing_turn)
         end
-        dev_command.note("Trunk moved while the card was rechecked. Rebasing and rechecking again.")
+        command.note("Trunk moved while the card was rechecked. Rebasing and rechecking again.")
     end
     return failure(
         "Card "
@@ -4711,7 +4708,7 @@ function commands.ship(backend, opts, _, _, _, raw)
         outcome = function(home, argv)
             return M.run("outcome", argv, home)
         end,
-        count_text = dev_text.count,
+        count_text = text.count,
     })
 end
 
@@ -4731,8 +4728,8 @@ function commands.turn(backend, opts, args)
             )
         end
     end
-    local wait, bad_wait = wait_seconds(opts)
-    if not wait then
+    local turn_wait, bad_wait = wait_seconds(opts)
+    if not turn_wait then
         return bad_wait
     end
     local name, why = agent_name()
@@ -4746,35 +4743,35 @@ function commands.turn(backend, opts, args)
     if not card then
         return err
     end
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     if not releasing then
         local elsewhere = guards.workspace_refusal(backend, short)
         if elsewhere then
             return elsewhere
         end
     end
-    local hold, message, lost = turn.held(backend, name, short)
+    local taken_turn, message, lost = turn.held(backend, name, short)
     if releasing then
         if message and not lost then
             return failure(message)
         end
         local claimed, claim_message
-        if not hold then
+        if not taken_turn then
             claimed, claim_message = turn.claimed(backend, name, short)
         end
         if claim_message then
             return failure(claim_message)
         end
-        hold = hold or claimed
-        if not hold and message then
+        taken_turn = taken_turn or claimed
+        if not taken_turn and message then
             turn.leave(backend, name, short)
             return { output = "The landing turn held for " .. short .. " was already gone." }
         end
-        if not hold then
+        if not taken_turn then
             turn.leave(backend, name, short)
             return failure("Agent " .. name .. " holds no landing turn for card " .. short .. ".")
         end
-        local released, reason = turn.release(backend, hold)
+        local released, reason = turn.release(backend, taken_turn)
         if not released then
             return failure(reason)
         end
@@ -4786,11 +4783,11 @@ function commands.turn(backend, opts, args)
     if card.done then
         return failure("Card " .. short .. " is done. There is nothing to land.")
     end
-    if hold then
-        local extension = turn.extend(backend, hold, seconds)
+    if taken_turn then
+        local extension = turn.extend(backend, taken_turn, seconds)
         message = extension.message
         if extension.capped then
-            turn.release(backend, hold)
+            turn.release(backend, taken_turn)
             return failure(message)
         end
         if extension.renewed then
@@ -4809,15 +4806,15 @@ function commands.turn(backend, opts, args)
             return failure(message)
         end
     end
-    hold, message = wiring.await_turn({
+    taken_turn, message = wiring.await_turn({
         backend = backend,
         name = name,
         id = card.id,
         short = short,
-        wait = wait,
+        wait = turn_wait,
         take = { hold = true, seconds = seconds },
     })
-    if not hold then
+    if not taken_turn then
         return failure("Card " .. short .. " cannot take the landing turn. " .. message)
     end
     return {
@@ -4840,9 +4837,9 @@ local function allow_words(given)
         return nil,
             usage(
                 "Needs a card and one or more of "
-                    .. table.concat(board.ALLOW_WORDS, ", ")
+                    .. table.concat(core.ALLOW_WORDS, ", ")
                     .. " or "
-                    .. board.ALLOW_NONE
+                    .. core.ALLOW_NONE
                     .. "."
             )
     end
@@ -4850,17 +4847,17 @@ local function allow_words(given)
     local seen = {}
     local none = false
     for _, word in ipairs(given) do
-        if word == board.ALLOW_NONE then
+        if word == core.ALLOW_NONE then
             none = true
-        elseif not index_of(board.ALLOW_WORDS, word) then
+        elseif not index_of(core.ALLOW_WORDS, word) then
             return nil,
                 usage(
                     "Unknown allow word "
                         .. word
                         .. ". The words are "
-                        .. table.concat(board.ALLOW_WORDS, ", ")
+                        .. table.concat(core.ALLOW_WORDS, ", ")
                         .. " and "
-                        .. board.ALLOW_NONE
+                        .. core.ALLOW_NONE
                         .. "."
                 )
         elseif not seen[word] then
@@ -4871,16 +4868,14 @@ local function allow_words(given)
     if none and #given > 1 then
         return nil,
             usage(
-                "The word "
-                    .. board.ALLOW_NONE
-                    .. " clears the allow field and takes no other word."
+                "The word " .. core.ALLOW_NONE .. " clears the allow field and takes no other word."
             )
     end
     return words, none
 end
 
 ---Find a card and refuse the change when its claim bars the caller.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param ref string the card
 ---@param what string the change refused, for the message
 ---@return Result? err the failure or refusal, nil when the caller may change the card
@@ -4901,8 +4896,8 @@ function commands.allow(backend, _, args)
     if refused then
         return refused
     end
-    local card, short = write_field(backend, args.card, board.ALLOW_FIELD, function(id, fence)
-        return backend:set_field(id, board.ALLOW_FIELD, none and json.null or words, fence)
+    local card, short = write_field(backend, args.card, core.ALLOW_FIELD, function(id, fence)
+        return backend:set_field(id, core.ALLOW_FIELD, none and json.null or words, fence)
     end)
     if not card then
         return short
@@ -4914,7 +4909,7 @@ function commands.allow(backend, _, args)
 end
 
 ---Replace a card's multiline name field with one name per line.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param args table<string, any> the parsed arguments, `card` and the `names` list
 ---@param key string the field's key
 ---@param noun string what a name is, for the messages
@@ -4939,26 +4934,26 @@ local function set_names(backend, args, key, noun)
     if not card then
         return short
     end
-    return { output = "set " .. noun .. "s " .. short .. ", " .. dev_text.count(#names, "name") }
+    return { output = "set " .. noun .. "s " .. short .. ", " .. text.count(#names, "name") }
 end
 
 function commands.tests(backend, _, args)
-    return set_names(backend, args, board.TESTS_FIELD, "test")
+    return set_names(backend, args, core.TESTS_FIELD, "test")
 end
 
 function commands.files(backend, _, args)
-    return set_names(backend, args, board.FILES_FIELD, "file")
+    return set_names(backend, args, core.FILES_FIELD, "file")
 end
 
 local function link_rows(list, columns)
     local rows = {}
     for at, link in ipairs(list) do
-        rows[#rows + 1] = { link.kind, link.id:sub(1, board.MIN_PREFIX), link.board or "-" }
+        rows[#rows + 1] = { link.kind, link.id:sub(1, core.MIN_PREFIX), link.board or "-" }
         if columns then
             rows[#rows][4] = columns[at]
         end
     end
-    return table.concat(board.table_lines(rows), "\n")
+    return table.concat(core.table_lines(rows), "\n")
 end
 
 local function link_columns(backend, list)
@@ -4984,7 +4979,7 @@ local function link_ends(backend, args)
             nil,
             usage("Needs a card, a kind (" .. LINK_HELP .. ") and the other card.")
     end
-    if not index_of(board.LINK_KINDS, args.kind) then
+    if not index_of(core.LINK_KINDS, args.kind) then
         return nil,
             nil,
             nil,
@@ -5007,8 +5002,8 @@ function commands.link(backend, _, args)
     if not card then
         return err
     end
-    if args.kind == board.LinkKind.PARENT and other.kind ~= board.Kind.EPIC then
-        local prefix = other.id:sub(1, board.MIN_PREFIX)
+    if args.kind == core.LinkKind.PARENT and other.kind ~= core.Kind.EPIC then
+        local prefix = other.id:sub(1, core.MIN_PREFIX)
         return failure(
             "Card "
                 .. shown
@@ -5024,7 +5019,7 @@ function commands.link(backend, _, args)
         return failure(message)
     end
     return {
-        output = "linked " .. card.id:sub(1, board.MIN_PREFIX) .. " " .. args.kind .. " " .. shown,
+        output = "linked " .. card.id:sub(1, core.MIN_PREFIX) .. " " .. args.kind .. " " .. shown,
     }
 end
 
@@ -5041,7 +5036,7 @@ function commands.epic(backend, _, args)
     if not ok then
         return failure(message)
     end
-    return { output = "made " .. card.id:sub(1, board.MIN_PREFIX) .. " an epic" }
+    return { output = "made " .. card.id:sub(1, core.MIN_PREFIX) .. " an epic" }
 end
 
 function commands.responsible(backend, opts, args)
@@ -5052,7 +5047,7 @@ function commands.responsible(backend, opts, args)
     if not card then
         return err
     end
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     if not args.name and not opts.clear then
         return { output = short .. " " .. (card.responsible or "none") }
     end
@@ -5083,7 +5078,7 @@ function commands.due(backend, opts, args)
     if not card then
         return err
     end
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     if not date and not opts.clear then
         if card.due then
             return { output = short .. " due " .. card.due }
@@ -5112,15 +5107,15 @@ function commands.delete(backend, opts, args)
     if not backend.bin then
         return failure(NO_BIN)
     end
-    local text = "the lead deletes this card, reason: " .. reason
-    if board.reserved(text) then
+    local reason_text = "the lead deletes this card, reason: " .. reason
+    if core.reserved(reason_text) then
         return failure(RESERVED_NOTE)
     end
     local card, err = find_card(backend, args.card)
     if not card then
         return err
     end
-    local ok, message = backend:note(card.id, text, nil, { kind = board.NoteKind.DECISION })
+    local ok, message = backend:note(card.id, reason_text, nil, { kind = core.NoteKind.DECISION })
     if not ok then
         return failure(message)
     end
@@ -5128,7 +5123,7 @@ function commands.delete(backend, opts, args)
     if not ok then
         return failure(message)
     end
-    return { output = "moved " .. card.id:sub(1, board.MIN_PREFIX) .. " to the bin" }
+    return { output = "moved " .. card.id:sub(1, core.MIN_PREFIX) .. " to the bin" }
 end
 
 function commands.restore(backend, _, args)
@@ -5142,7 +5137,7 @@ function commands.restore(backend, _, args)
     if not binned then
         return failure(message)
     end
-    local item, why = board.resolve(binned, args.card, "card in the bin")
+    local item, why = core.resolve(binned, args.card, "card in the bin")
     if not item then
         return failure(why)
     end
@@ -5153,7 +5148,7 @@ function commands.restore(backend, _, args)
     end
     return {
         output = "restored "
-            .. item.id:sub(1, board.MIN_PREFIX)
+            .. item.id:sub(1, core.MIN_PREFIX)
             .. " to "
             .. column
             .. ". The links the delete dropped stay dropped. Add them again with `dev board link`.",
@@ -5178,7 +5173,7 @@ function commands.unlink(backend, _, args)
             end
             return {
                 output = "unlinked "
-                    .. card.id:sub(1, board.MIN_PREFIX)
+                    .. card.id:sub(1, core.MIN_PREFIX)
                     .. " "
                     .. args.kind
                     .. " "
@@ -5225,7 +5220,7 @@ function commands.attach(backend, _, args)
             if made then
                 names[name] = true
                 lines[#lines + 1] = "attached "
-                    .. made.id:sub(1, board.MIN_PREFIX)
+                    .. made.id:sub(1, core.MIN_PREFIX)
                     .. " "
                     .. made.name
             else
@@ -5257,7 +5252,7 @@ function commands.attachments(backend, _, args)
     end
     local lines = {}
     for _, attachment in ipairs(held) do
-        lines[#lines + 1] = attachment.id:sub(1, board.MIN_PREFIX)
+        lines[#lines + 1] = attachment.id:sub(1, core.MIN_PREFIX)
             .. "  "
             .. string.format("%d", attachment.size)
             .. "  "
@@ -5296,7 +5291,7 @@ function commands.detach(backend, _, args)
         return failure(message)
     end
     return {
-        output = "detached " .. match.id:sub(1, board.MIN_PREFIX) .. " " .. match.name,
+        output = "detached " .. match.id:sub(1, core.MIN_PREFIX) .. " " .. match.name,
     }
 end
 
@@ -5443,11 +5438,11 @@ function commands.columns(backend, _, args)
 end
 
 ---Fail a board edit, naming the lead token when Pomb refused it.
----@param backend board.Backend the board that refused
+---@param backend core.Backend the board that refused
 ---@param message string the backend's reason
 ---@return Result result the failure
 local function board_edit_failure(backend, message)
-    if board.forbidden(backend:failure(message)) then
+    if core.forbidden(backend:failure(message)) then
         return failure(
             "Pomb refused the change. This token may not edit the board, "
                 .. "so use a lead token, which holds columns.edit."
@@ -5525,7 +5520,7 @@ local function set_limit(backend, value, board_name)
 end
 
 local function set_limit_mode(backend, value, board_name)
-    if value ~= board.LimitMode.REFUSE and value ~= board.LimitMode.WARN then
+    if value ~= core.LimitMode.REFUSE and value ~= core.LimitMode.WARN then
         return usage("The --mode flag takes refuse or warn.")
     end
     if board_name ~= nil then
@@ -5533,7 +5528,7 @@ local function set_limit_mode(backend, value, board_name)
     end
     local done, message = backend:set_limit_mode(value)
     if not done then
-        if value == board.LimitMode.WARN and board.forbidden(backend:failure(message)) then
+        if value == core.LimitMode.WARN and core.forbidden(backend:failure(message)) then
             return failure(
                 "Pomb refused the change. Setting the mode to warn needs an admin token "
                     .. "that holds boards.configure."
@@ -5617,18 +5612,18 @@ local function age_text(seconds)
 end
 
 function commands.questions(backend)
-    local open, message = backend:questions()
-    if not open then
+    local open_questions, message = backend:questions()
+    if not open_questions then
         return failure(message)
     end
-    if #open == 0 then
+    if #open_questions == 0 then
         return { output = "No question is open." }
     end
     local rows = {}
-    for _, question in ipairs(open) do
+    for _, question in ipairs(open_questions) do
         rows[#rows + 1] = {
-            question.card:sub(1, board.MIN_PREFIX),
-            question.comment:sub(1, board.MIN_PREFIX),
+            question.card:sub(1, core.MIN_PREFIX),
+            question.comment:sub(1, core.MIN_PREFIX),
             question.board,
             question.column,
             question.asker,
@@ -5636,7 +5631,7 @@ function commands.questions(backend)
             question.title,
         }
     end
-    return { output = table.concat(board.table_lines(rows), "\n") }
+    return { output = table.concat(core.table_lines(rows), "\n") }
 end
 
 function commands.stale(backend, opts, _, now)
@@ -5663,7 +5658,7 @@ function commands.lint(backend, opts, args)
         return failure(message)
     end
     if args.card then
-        local only, why = board.resolve(cards, args.card)
+        local only, why = core.resolve(cards, args.card)
         if not only then
             return failure(why)
         end
@@ -5721,34 +5716,34 @@ function commands.lint(backend, opts, args)
             else
                 fixable = true
             end
-            rows[#rows + 1] = { card.id:sub(1, board.MIN_PREFIX), card.column, rule }
+            rows[#rows + 1] = { card.id:sub(1, core.MIN_PREFIX), card.column, rule }
         end
     end
     if #rows == 0 then
         return { output = "No findings." }
     end
     return {
-        output = table.concat(board.table_lines(rows), "\n"),
+        output = table.concat(core.table_lines(rows), "\n"),
         code = fixable and FAILURE or nil,
     }
 end
 
 ---Read the card that a take with `--on` starts on, refusing one that is not in flight or has no
 ---workspace.
----@param backend board.Backend the board
----@param card board.Card the card being taken
+---@param backend core.Backend the board
+---@param card core.Card the card being taken
 ---@param word string the card word that `--on` names
----@param clock MoveOpts? the workspace finder, injected by tests
----@return board.Card? base the card to start on
+---@param finder_opts MoveOpts? the workspace finder, injected by tests
+---@return core.Card? base the card to start on
 ---@return Result? refused the failure
-local function stack_base(backend, card, word, clock)
+local function stack_base(backend, card, word, finder_opts)
     local stages = backend.stages
     local base, err = find_card(backend, word)
     if not base then
         return nil, err
     end
-    local short = card.id:sub(1, board.MIN_PREFIX)
-    local under = base.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
+    local under = base.id:sub(1, core.MIN_PREFIX)
     if base.id == card.id then
         return nil, failure("Card " .. short .. " cannot start on itself.")
     end
@@ -5771,7 +5766,9 @@ local function stack_base(backend, card, word, clock)
             )
     end
     if backend.root and vcs.backend(backend.root) then
-        local find = if clock and clock.workspace_of then clock.workspace_of else M.workspace_of
+        local find = if finder_opts and finder_opts.workspace_of
+            then finder_opts.workspace_of
+            else M.workspace_of
         if not find(backend.root, under) then
             return nil,
                 failure(
@@ -5788,19 +5785,19 @@ end
 
 type NoteStackOpts = {
     ---the card that took
-    card: board.Card,
+    card: core.Card,
     ---the card its workspace starts on
-    on: board.Card,
+    on: core.Card,
     ---the fence of the taker's claim
     fence: number,
 }
 
 ---Note on both cards that the taken card's workspace starts on the other card's change.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param opts NoteStackOpts the two cards and the claim
 local function note_stack(backend, opts)
-    local short = opts.card.id:sub(1, board.MIN_PREFIX)
-    local under = opts.on.id:sub(1, board.MIN_PREFIX)
+    local short = opts.card.id:sub(1, core.MIN_PREFIX)
+    local under = opts.on.id:sub(1, core.MIN_PREFIX)
     local notes = {
         {
             opts.card.id,
@@ -5810,7 +5807,7 @@ local function note_stack(backend, opts)
                 under
             ),
             opts.fence,
-            { kind = board.NoteKind.STATUS },
+            { kind = core.NoteKind.STATUS },
         },
         {
             opts.on.id,
@@ -5825,7 +5822,7 @@ local function note_stack(backend, opts)
     for _, args in ipairs(notes) do
         local ok, message = backend:note(table.unpack(args))
         if not ok then
-            dev_command.note(
+            command.note(
                 "Card "
                     .. short
                     .. " is stacked on "
@@ -5838,12 +5835,12 @@ local function note_stack(backend, opts)
 end
 
 ---Claim a card once, refusing with the full-column code when the in-flight limit is full.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param opts table<string, any> the parsed flags
 ---@param args table<string, any> the parsed arguments
----@param clock MoveOpts? the workspace maker, injected by tests
+---@param maker_opts MoveOpts? the workspace maker, injected by tests
 ---@return Result result the output, or a message and the exit code
-local function take_once(backend, opts, args, clock)
+local function take_once(backend, opts, args, maker_opts)
     if args.card == nil then
         return usage("Needs a card.")
     end
@@ -5860,7 +5857,7 @@ local function take_once(backend, opts, args, clock)
         return err
     end
     local from = opts.from
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     if from then
         if card.claimant == nil then
             return failure(
@@ -5879,7 +5876,7 @@ local function take_once(backend, opts, args, clock)
     local on
     if opts.on then
         local why_on
-        on, why_on = stack_base(backend, card, opts.on, clock)
+        on, why_on = stack_base(backend, card, opts.on, maker_opts)
         if not on then
             return why_on
         end
@@ -5928,7 +5925,7 @@ local function take_once(backend, opts, args, clock)
         local fence = held and held.fence
         local released, stuck, reason, detail = backend:release(card.id, fence, from)
         if not released then
-            return failure(board.release_refusal(reason, stuck, detail, fence))
+            return failure(core.release_refusal(reason, stuck, detail, fence))
         end
         claims.stop(card.id)
     end
@@ -5950,18 +5947,18 @@ local function take_once(backend, opts, args, clock)
     if card.column == stages.ready then
         local moved, stuck, refusal = backend:move(card.id, stages.progress, {
             fence = fence,
-            force = board.labelled(card, board.TRUNK_BLOCKER) or nil,
+            force = core.labelled(card, core.TRUNK_BLOCKER) or nil,
         })
         if not moved then
             claims.stop(card.id)
             backend:release(card.id, fence)
-            return failure(board.move_refusal(refusal, stuck, stages.progress))
+            return failure(core.move_refusal(refusal, stuck, stages.progress))
         end
         card.column = stages.progress
     end
-    local reason, detail = role_clock.follow(backend, card, card.column, claimant(name))
+    local reason, detail = clock.follow(backend, card, card.column, claimant(name))
     if reason then
-        dev_command.note(
+        command.note(
             clock_note("Took card " .. short .. ", but its clock did not follow.", reason, detail)
         )
     end
@@ -5970,17 +5967,19 @@ local function take_once(backend, opts, args, clock)
             card.id,
             string.format("handoff: %s released the claim and %s took it", from, claimant(name)),
             fence,
-            { kind = board.NoteKind.STATUS }
+            { kind = core.NoteKind.STATUS }
         )
         if not ok then
-            dev_command.note(
+            command.note(
                 "Took card " .. short .. ", but the handoff note was not posted. " .. message
             )
         end
     end
-    if backend.root and card.column == stages.progress and card.kind ~= board.Kind.EPIC then
-        local under = on and on.id:sub(1, board.MIN_PREFIX)
-        local make = if clock and clock.new_workspace then clock.new_workspace else M.new_workspace
+    if backend.root and card.column == stages.progress and card.kind ~= core.Kind.EPIC then
+        local under = on and on.id:sub(1, core.MIN_PREFIX)
+        local make = if maker_opts and maker_opts.new_workspace
+            then maker_opts.new_workspace
+            else M.new_workspace
         local path, why, fresh = make(backend.root, short, under)
         if path then
             result.output ..= "\nworkspace " .. path
@@ -5988,7 +5987,7 @@ local function take_once(backend, opts, args, clock)
                 result.output ..= "\nstacked on " .. under
                 note_stack(backend, { card = card, on = on, fence = fence })
             elseif on then
-                dev_command.note(
+                command.note(
                     "Card "
                         .. short
                         .. " already had a workspace, so "
@@ -5999,11 +5998,8 @@ local function take_once(backend, opts, args, clock)
                 )
             end
         elseif why then
-            dev_command.note(
-                "Took card "
-                    .. short
-                    .. ", but its workspace was not made. "
-                    .. dev_text.sentence(why)
+            command.note(
+                "Took card " .. short .. ", but its workspace was not made. " .. text.sentence(why)
             )
         end
     end
@@ -6011,18 +6007,18 @@ local function take_once(backend, opts, args, clock)
 end
 
 ---Claim a card, and with `--wait SECONDS` try again while the in-flight limit is full.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param opts table<string, any> the parsed flags
 ---@param args table<string, any> the parsed arguments
----@param clock MoveOpts? how to sleep and tell time
+---@param time_opts MoveOpts? how to sleep and tell time
 ---@return Result result the result of the last try
-local function take_card(backend, opts, args, clock)
-    local wait, bad_wait = wait_seconds(opts)
-    if not wait then
+local function take_card(backend, opts, args, time_opts)
+    local take_wait, bad_wait = wait_seconds(opts)
+    if not take_wait then
         return bad_wait
     end
-    return until_room(wait, clock, function()
-        return take_once(backend, opts, args, clock)
+    return until_room(take_wait, time_opts, function()
+        return take_once(backend, opts, args, time_opts)
     end)
 end
 
@@ -6031,18 +6027,17 @@ function commands.take(backend, opts, args)
 end
 
 ---Claim a card, retrying a full in-flight limit until room frees when `--wait` is given.
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param argv string[] the arguments after `take`
----@param clock MoveOpts? how to sleep and tell time
+---@param take_opts MoveOpts? how to sleep and tell time
 ---@return Result result the result of the last try
-function M.take(backend, argv, clock)
-    backend.stages = backend.stages
-        or board.stages(backend.column_map, backend:done_columns() or {})
+function M.take(backend, argv, take_opts)
+    backend.stages = backend.stages or core.stages(backend.column_map, backend:done_columns() or {})
     local opts, args = reparse("take", argv)
     if not opts then
         return args
     end
-    return take_card(backend, opts, args, clock)
+    return take_card(backend, opts, args, take_opts)
 end
 
 function commands.release(backend, _, args)
@@ -6059,17 +6054,17 @@ function commands.release(backend, _, args)
     end
     local ok, message, reason, detail = backend:release(card.id, held.fence)
     if not ok then
-        return failure(board.release_refusal(reason, message, detail, held.fence))
+        return failure(core.release_refusal(reason, message, detail, held.fence))
     end
     claims.stop(card.id)
-    local stuck, cause = role_clock.follow(backend, card, nil, "")
+    local stuck, cause = clock.follow(backend, card, nil, "")
     if stuck then
-        dev_command.note(clock_note("Released, but the clock did not stop.", stuck, cause))
+        command.note(clock_note("Released, but the clock did not stop.", stuck, cause))
     end
     return {
         output = string.format(
             "released %s, fence %d",
-            card.id:sub(1, board.MIN_PREFIX),
+            card.id:sub(1, core.MIN_PREFIX),
             held.fence
         ),
     }
@@ -6083,20 +6078,20 @@ function commands.run(backend, opts)
         end,
         find_card = find_card,
         card_line = card_line,
-        name_chars = board_setup.NAME_CHARS,
+        name_chars = setup.NAME_CHARS,
     })
 end
 
 ---Run one board subcommand against a backend, parsing its words through the subcommand's spec.
 ---@param sub string the subcommand, such as `ls`, `move` or `outcome`
 ---@param argv string[] the words after the subcommand
----@param backend board.Backend the board
+---@param backend core.Backend the board
 ---@param now integer? the time in seconds since the epoch that `stale` counts from, the clock when nil
 ---@param screen ui.Context? the terminal `ls` draws for, left nil for the plain lines
 ---@return Result result the output, or a message and the exit code
 function M.run(sub, argv, backend, now, screen)
     local finished = backend:done_columns() or {}
-    board.retarget(backend, backend.column_map, backend.root, finished)
+    core.retarget(backend, backend.column_map, backend.root, finished)
     if internal[sub] then
         return internal[sub](backend, argv, now, screen)
     end
@@ -6114,8 +6109,8 @@ function M.run(sub, argv, backend, now, screen)
     )
 end
 
-local column_map = board_open.column_map
-local settings = board_open.settings
+local column_map = open.column_map
+local settings = open.settings
 
 ---Write why the layout change stopped.
 ---@param message string the backend's message
@@ -6123,10 +6118,10 @@ local settings = board_open.settings
 ---@return string message the sentence
 local function init_refusal(message, reason)
     if reason == init.Reason.NEEDS_ADMIN then
-        return (dev_text.sentence(message):gsub("%.$", ""))
+        return (text.sentence(message):gsub("%.$", ""))
             .. ". This token may not change this board, so run `dev board init --admin`."
     end
-    return dev_text.sentence(message)
+    return text.sentence(message)
 end
 
 ---Print one warning from the layout change, with the hint when the token may not change the board.
@@ -6137,36 +6132,36 @@ local function init_warning(line, detail, reason)
     if line == init.Warning.ROLES_UNREADABLE then
         line = "Agent roles were not checked. The roles list could not be read. " .. detail
     end
-    dev_command.note(reason and init_refusal(line, reason) or line)
+    command.note(reason and init_refusal(line, reason) or line)
 end
 
 local function init_local(ctx, flags, admin)
     if admin then
-        dev_command.usage_error(ctx, "--admin applies to a Pomb board, not a local one")
+        command.usage_error(ctx, "--admin applies to a Pomb board, not a local one")
     end
     local found = settings(ctx)
     if flags["--name"] and flags["--name"] ~= found.name then
-        dev_command.usage_error(
+        command.usage_error(
             ctx,
             "--name " .. flags["--name"] .. " is not the [board] name " .. found.name
         )
     end
-    local backend, message = board_open.open(found)
+    local backend, message = open.open(found)
     if not backend then
-        dev_command.die(message)
+        command.die(message)
     end
     local changes, reason
-    changes, message, reason = init.run(backend, found.name, dev_command.say, {
+    changes, message, reason = init.run(backend, found.name, command.say, {
         stages = backend.stages,
-        limit_stages = board_setup.config_limit_stages(ctx),
-        lanes = board_setup.config_lanes(ctx),
+        limit_stages = setup.config_limit_stages(ctx),
+        lanes = setup.config_lanes(ctx),
         warn_first_lane = false,
         warn = init_warning,
     })
     if not changes then
-        dev_command.die(init_refusal(message, reason))
+        command.die(init_refusal(message, reason))
     end
-    dev_command.say(
+    command.say(
         changes == 0
                 and ("Board " .. found.name .. " already follows the standard. Nothing changed.")
             or (
@@ -6212,20 +6207,20 @@ local function sign_in_refusal(reason, detail)
 end
 
 ---Make or bring a board to the standard, for `dev board init`.
----@param ctx dev_command.Ctx the command context
+---@param ctx command.Ctx the command context
 ---@param init_opts table<string, any> the parsed flags, `name` and `admin`
 ---@return integer code the exit code
 local function run_init(ctx, init_opts)
     local admin = init_opts.admin == true
     local flags = { ["--name"] = init_opts.name }
-    if config.get(ctx.root, "board.backend") == board.Backend.LOCAL then
+    if config.get(ctx.root, "board.backend") == core.Backend.LOCAL then
         return init_local(ctx, flags, admin)
     end
-    local limit_stages = board_setup.config_limit_stages(ctx)
+    local limit_stages = setup.config_limit_stages(ctx)
     if not admin and guards.delete_refusal() == guards.Refusal.NOT_LEAD then
-        dev_command.die(not_lead_message("initializes a board"))
+        command.die(not_lead_message("initializes a board"))
     end
-    local name, missing = board_setup.board_name(ctx, flags)
+    local name, missing = setup.board_name(ctx, flags)
     local opts = {
         url = config.user("board.pomb.url"),
         token = config.user("board.pomb.lead_token"),
@@ -6233,62 +6228,62 @@ local function run_init(ctx, init_opts)
         lead = not admin,
     }
     if not admin and opts.token == nil then
-        dev_command.die(
+        command.die(
             "The `lead_token` setting of `[board.pomb]` is not set in `~/.config/dev/config.toml`. "
                 .. "Set it to `pass:<entry>` or run with `--admin`."
         )
     end
     local backend, reason = pomb.new(opts)
     if not backend then
-        dev_command.die(board_open.POMB_REFUSALS[reason])
+        command.die(open.POMB_REFUSALS[reason])
     end
-    backend.stages = board.stages(column_map(ctx.root))
+    backend.stages = core.stages(column_map(ctx.root))
     local message
     if admin then
         local secret, sign_in_reason, detail = device.pair({
             url = opts.url,
-            client_name = ("dev-board-init@" .. board_setup.host()):sub(1, CLIENT_CHARS),
+            client_name = ("dev-board-init@" .. setup.host()):sub(1, CLIENT_CHARS),
             scope = ADMIN_SCOPE,
             say = print,
         })
         if not secret then
-            dev_command.die(sign_in_refusal(sign_in_reason, detail))
+            command.die(sign_in_refusal(sign_in_reason, detail))
         end
         backend:authorize(secret)
         local ok
         ok, message = backend:admin()
         if not ok then
-            dev_command.die(message)
+            command.die(message)
         end
     end
     local changes, init_reason
-    changes, message, init_reason = init.run(backend, name, dev_command.say, {
+    changes, message, init_reason = init.run(backend, name, command.say, {
         stages = backend.stages,
         limit_stages = limit_stages,
-        lanes = board_setup.config_lanes(ctx),
+        lanes = setup.config_lanes(ctx),
         warn_first_lane = true,
         warn = init_warning,
     })
     if not changes then
-        dev_command.die(init_refusal(message, init_reason))
+        command.die(init_refusal(message, init_reason))
     end
     if missing then
-        local written, failed = board_setup.write_section(ctx.root, name)
+        local written, failed = setup.write_section(ctx.root, name)
         if not written then
-            dev_command.die(
-                "Cannot write " .. ctx.root .. "/.dev/config.toml. " .. dev_text.sentence(failed)
+            command.die(
+                "Cannot write " .. ctx.root .. "/.dev/config.toml. " .. text.sentence(failed)
             )
         end
-        dev_command.say("wrote [board] to .dev/config.toml")
+        command.say("wrote [board] to .dev/config.toml")
     end
-    dev_command.say(
+    command.say(
         changes == 0
                 and not init_reason
                 and ("Board " .. name .. " already follows the standard. Nothing changed.")
             or ("board " .. name .. ": " .. changes .. (changes == 1 and " change" or " changes"))
     )
     if init_reason then
-        dev_command.die(init_refusal("Some steps were left undone", init_reason))
+        command.die(init_refusal("Some steps were left undone", init_reason))
     end
     return 0
 end
@@ -6301,25 +6296,25 @@ local function description_args(argv)
     if args.card == nil or args.text ~= nil then
         return nil, "Needs a card, and the description from --file PATH or standard input."
     end
-    local text, message
+    local body_text, message
     if opts.file then
-        text, message = fs.read(opts.file)
-        if not text then
+        body_text, message = fs.read(opts.file)
+        if not body_text then
             return nil, "Cannot read " .. opts.file .. ": " .. tostring(message) .. "."
         end
     elseif dev_os.isatty(0) then
         return nil, "Needs the description from --file PATH or standard input."
     else
-        text = dev_os.stdin:read("*a")
+        body_text = dev_os.stdin:read("*a")
     end
-    text = text:gsub("%s+$", "")
-    if text == "" then
+    body_text = body_text:gsub("%s+$", "")
+    if body_text == "" then
         return nil, "The new description is empty."
     end
     if opts.board then
-        return { args.card, "--board", opts.board, text }
+        return { args.card, "--board", opts.board, body_text }
     end
-    return { args.card, text }
+    return { args.card, body_text }
 end
 
 local function brief(entry)
@@ -6330,7 +6325,7 @@ end
 ---
 ---A change Pomb refuses is reported and dropped. A change that finds Pomb
 ---unreachable again stays queued with the ones behind it.
----@param backend board.Backend the Pomb board
+---@param backend core.Backend the Pomb board
 ---@param pending queue.Queue the board's queue
 ---@param say fun(line: string) prints one line
 ---@return integer? left how many changes are still queued, nil when the queue could not be used
@@ -6362,7 +6357,7 @@ local function replay(backend, pending, say)
 end
 
 local function stderr_line(line)
-    dev_command.note(line)
+    command.note(line)
 end
 
 local function stderr_news(line)
@@ -6373,12 +6368,12 @@ end
 
 local function open_board(ctx)
     local found = settings(ctx)
-    local backend, message = board_open.open(found)
+    local backend, message = open.open(found)
     if not backend then
-        dev_command.die(message)
+        command.die(message)
     end
     local pending
-    if found.backend == board.Backend.POMB then
+    if found.backend == core.Backend.POMB then
         pending = queue.new(found.name)
         local waiting, why, reason = pending:count()
         if not waiting then
@@ -6394,14 +6389,14 @@ end
 
 local function open_lead(ctx, action, permission)
     if guards.delete_refusal() == guards.Refusal.NOT_LEAD then
-        dev_command.die(not_lead_message(action))
+        command.die(not_lead_message(action))
     end
     local found = settings(ctx)
-    if found.backend ~= board.Backend.POMB then
-        dev_command.die(NO_BIN)
+    if found.backend ~= core.Backend.POMB then
+        command.die(NO_BIN)
     end
     if config.user("board.pomb." .. LEAD_TOKEN_KEY) == nil then
-        dev_command.die(
+        command.die(
             "The `lead_token` setting of `[board.pomb]` is not set in `~/.config/dev/config.toml`."
                 .. (
                     permission
@@ -6410,9 +6405,9 @@ local function open_lead(ctx, action, permission)
                 )
         )
     end
-    local backend, message = board_open.open(found, { token_key = LEAD_TOKEN_KEY })
+    local backend, message = open.open(found, { token_key = LEAD_TOKEN_KEY })
     if not backend then
-        dev_command.die(message)
+        command.die(message)
     end
     return backend
 end
@@ -6429,43 +6424,40 @@ local function unknown_credential(name: string): string
 end
 
 ---Open the board with the token one setting names, whatever the agent is called.
-local function open_credential(ctx, key: string): board.Backend
+local function open_credential(ctx, key: string): core.Backend
     if key == LEAD_TOKEN_KEY then
         return open_lead(ctx, "shows the lead credential")
     end
     if config.user("board.pomb." .. key) == nil then
-        dev_command.die(
+        command.die(
             "The `"
                 .. key
                 .. "` setting of `[board.pomb]` is not set in `~/.config/dev/config.toml`."
         )
     end
-    local backend, message = board_open.open(settings(ctx), { token_key = key, named = true })
+    local backend, message = open.open(settings(ctx), { token_key = key, named = true })
     if not backend then
-        dev_command.die(message)
+        command.die(message)
     end
     return backend
 end
 
 local function run_token_mint(ctx, opts)
     if not opts.role or not opts.as or opts.as == "" then
-        dev_command.usage_error(ctx, "needs --role ROLE and --as NAME")
+        command.usage_error(ctx, "needs --role ROLE and --as NAME")
     end
     local hours = opts.hours and opts.hours:match("^%d+$") and tonumber(opts.hours)
     if opts.hours and (not hours or hours < 1 or hours > pomb.MAX_TOKEN_HOURS) then
-        dev_command.usage_error(
-            ctx,
-            "--hours takes a whole number from 1 to " .. pomb.MAX_TOKEN_HOURS
-        )
+        command.usage_error(ctx, "--hours takes a whole number from 1 to " .. pomb.MAX_TOKEN_HOURS)
     end
     local backend = open_lead(ctx, "mints a role token")
     local issued, message =
         backend:mint(opts.role, opts.as, { hours = hours, renew = opts.renew == true })
     if not issued then
-        dev_command.die(message)
+        command.die(message)
     end
     local stamp = issued.expires > 0 and os.date("!%Y-%m-%dT%H:%M:%SZ", issued.expires) or "never"
-    dev_command.say(
+    command.say(
         string.format(
             "minted role %s as %s, label %s, expires %s",
             issued.role,
@@ -6479,14 +6471,14 @@ end
 
 local function run_token_revoke(ctx, opts)
     if not opts.as or opts.as == "" then
-        dev_command.usage_error(ctx, "needs --as NAME")
+        command.usage_error(ctx, "needs --as NAME")
     end
     local backend = open_lead(ctx, "revokes a role token")
     local done, message = backend:revoke(opts.as)
     if not done then
-        dev_command.die(message)
+        command.die(message)
     end
-    dev_command.say(
+    command.say(
         done.revoked and ("Revoked the role token of " .. opts.as)
             or ("Nothing was left to revoke for " .. opts.as .. ".")
     )
@@ -6495,28 +6487,25 @@ end
 
 local function run_seat_reset(ctx, _, args)
     if args.card == nil or args.seat == nil then
-        dev_command.usage_error(ctx, "needs CARD and SEAT")
+        command.usage_error(ctx, "needs CARD and SEAT")
     elseif not args.seat:find(SEAT_NAME_PATTERN) then
-        dev_command.usage_error(
-            ctx,
-            "SEAT is a seat name such as code, style, test or recheck-code"
-        )
+        command.usage_error(ctx, "SEAT is a seat name such as code, style, test or recheck-code")
     end
     local found = settings(ctx)
-    if found.backend ~= board.Backend.POMB then
-        dev_command.die("A local board has no seats to reset.")
+    if found.backend ~= core.Backend.POMB then
+        command.die("A local board has no seats to reset.")
     end
     local backend = open_lead(ctx, "resets a seat", "seats.manage")
     local card, err = find_card(backend, args.card)
     if not card then
-        dev_command.die(err.message)
+        command.die(err.message)
     end
-    local short = card.id:sub(1, board.MIN_PREFIX)
+    local short = card.id:sub(1, core.MIN_PREFIX)
     local seat = args.seat
     local done, why, missing, previous = backend:reset_seat(card.id, seat)
     if not done then
         if missing then
-            dev_command.die(
+            command.die(
                 string.format(
                     "The reset of seat %s on card %s needs the %s permission, and Pomb refused this token (%s).",
                     seat,
@@ -6526,13 +6515,13 @@ local function run_seat_reset(ctx, _, args)
                 )
             )
         end
-        dev_command.die(why)
+        command.die(why)
     end
     if not previous then
-        dev_command.say(string.format("Added seat %s to card %s, open.", seat, short))
+        command.say(string.format("Added seat %s to card %s, open.", seat, short))
         return 0
     end
-    dev_command.say(
+    command.say(
         string.format(
             "Reset seat %s on card %s. It was held by %s with verdict %s, and is open again.",
             seat,
@@ -6546,72 +6535,77 @@ end
 
 local function run_seat_ls(ctx, opts)
     local found = settings(ctx)
-    if found.backend ~= board.Backend.POMB and opts.board == nil then
-        dev_command.die("A local board has no seats.")
+    if found.backend ~= core.Backend.POMB and opts.board == nil then
+        command.die("A local board has no seats.")
     end
     local backend = open_board(ctx)
     if opts.board ~= nil then
         local home, why = guards.other_home(backend, opts.board)
         if not home then
-            dev_command.die(why)
+            command.die(why)
         end
         backend = home
     end
     local seats, message = backend:board_seats()
     if not seats then
-        dev_command.die(message)
+        command.die(message)
     end
     if #seats == 0 then
-        dev_command.say("No seats.")
+        command.say("No seats.")
         return 0
     end
     for _, seat in ipairs(seats) do
-        dev_command.say(string.format("%s %s", seat.name or "?", seat.role or "?"))
+        command.say(string.format("%s %s", seat.name or "?", seat.role or "?"))
     end
     return 0
 end
 
 function Owner.print_needs_human(found)
-    local backend, message = board_open.open(found)
+    local backend, message = open.open(found)
     if not backend then
-        dev_command.die(message)
+        command.die(message)
     end
     local rows, unreadable = backend:needs_human()
     if not rows then
-        dev_command.die(unreadable)
+        command.die(unreadable)
     end
     if #rows == 0 then
-        dev_command.say("No cards.")
+        command.say("No cards.")
     else
         local cells = {}
         for i, row in ipairs(rows) do
-            cells[i] = { row.board, row.id:sub(1, board.MIN_PREFIX), row.epic, row.name }
+            cells[i] = { row.board, row.id:sub(1, core.MIN_PREFIX), row.epic, row.name }
         end
-        dev_command.say(table.concat(board.table_lines(cells), "\n"))
+        command.say(table.concat(core.table_lines(cells), "\n"))
     end
     if #unreadable > 0 then
-        dev_command.say("unreadable: " .. table.concat(unreadable, ", "))
+        command.say("unreadable: " .. table.concat(unreadable, ", "))
     end
 end
 
 ---Print the line about the repo's newest trunk run, filing a card when it failed.
 ---@param ctx the command context
 ---@param found the board settings
----@param open opens the board when a card is to be filed
-function M.say_trunk(ctx: dev_command.Ctx, found: any, open: () -> (any, string?))
-    local line = require("@dev/board/trunk").report(ctx.root, found.name, open, function(on, argv)
-        return M.run("add", argv, on)
-    end)
+---@param board_opener opens the board when a card is to be filed
+function M.say_trunk(ctx: command.Ctx, found: any, board_opener: () -> (any, string?))
+    local line = require("@dev/board/trunk").report(
+        ctx.root,
+        found.name,
+        board_opener,
+        function(on, argv)
+            return M.run("add", argv, on)
+        end
+    )
     if line then
-        dev_command.say(line)
+        command.say(line)
     end
 end
 
 local function run_status(ctx, opts)
     local found = settings(ctx)
-    dev_command.say("backend: " .. found.backend)
-    dev_command.say("board: " .. found.name)
-    if found.backend == board.Backend.POMB then
+    command.say("backend: " .. found.backend)
+    command.say("board: " .. found.name)
+    if found.backend == core.Backend.POMB then
         local pending = queue.new(found.name)
         local waiting, why, reason = pending:count()
         if not waiting then
@@ -6619,83 +6613,81 @@ local function run_status(ctx, opts)
                 queue_unreadable(pending.path, reason, why) .. " The queue is left in place."
             )
         elseif waiting > 0 then
-            local backend = board_open.open(found)
+            local backend = open.open(found)
             if backend then
                 replay(backend, pending, stderr_line)
             end
             local left = pending:count()
             if left and left > 0 then
-                dev_command.say("queued: " .. left)
+                command.say("queued: " .. left)
             end
         end
     end
     local soon, expired = tokenfile.expiring(os.time())
     if soon > 0 or expired > 0 then
-        dev_command.say(
-            string.format("tokens: %d expire within an hour, %d expired", soon, expired)
-        )
+        command.say(string.format("tokens: %d expire within an hour, %d expired", soon, expired))
     end
     if opts.all then
         Owner.print_needs_human(found)
     end
     M.say_trunk(ctx, found, function()
-        return board_open.open(found)
+        return open.open(found)
     end)
     return 0
 end
 
-M.wait = board_wait.wait
+M.wait = wait.wait
 
 local function run_wait(ctx, opts)
     local found = settings(ctx)
-    if found.backend ~= board.Backend.POMB then
-        dev_command.die("A local board has nothing to wait on.")
+    if found.backend ~= core.Backend.POMB then
+        command.die("A local board has nothing to wait on.")
     end
     local backend = open_board(ctx)
-    local result = M.wait(backend, opts, { stem = board_wait.cursor_path(found.name) })
+    local result = M.wait(backend, opts, { stem = wait.cursor_path(found.name) })
     if result.message then
         if result.code == USAGE then
-            dev_command.usage_error(ctx, result.message)
+            command.usage_error(ctx, result.message)
         end
-        dev_command.die(result.message)
+        command.die(result.message)
     end
-    dev_command.say(result.output)
+    command.say(result.output)
     return 0
 end
 
 local function run_sync(ctx)
     local found = settings(ctx)
-    if found.backend ~= board.Backend.POMB then
-        dev_command.die("A local board has nothing to sync.")
+    if found.backend ~= core.Backend.POMB then
+        command.die("A local board has nothing to sync.")
     end
     local pending = queue.new(found.name)
     local waiting, message, reason = pending:count()
     if not waiting then
-        dev_command.die(
+        command.die(
             queue_unreadable(pending.path, reason, message) .. " The queue is left in place."
         )
     end
     if waiting == 0 then
-        dev_command.say("Nothing is queued.")
+        command.say("Nothing is queued.")
         return 0
     end
     local backend
-    backend, message = board_open.open(found)
+    backend, message = open.open(found)
     if not backend then
-        dev_command.die(message)
+        command.die(message)
     end
     local left
     left, message, reason = replay(backend, pending, print)
     if not left then
-        dev_command.die(
+        command.die(
             queue_unreadable(pending.path, reason, message) .. " The queue is left in place."
         )
     end
     if left > 0 then
-        dev_command.say("queued: " .. left)
+        command.say("queued: " .. left)
         return 1
     end
-    dev_command.say("synced")
+    command.say("synced")
     return 0
 end
 
@@ -6738,10 +6730,10 @@ local LEAD_TOKEN_READS = {
 
 ---Choose the backend a subcommand runs against, the lead's for the ones that need its token.
 ---@param sub string the subcommand
----@param ctx dev_command.Ctx the command context
+---@param ctx command.Ctx the command context
 ---@param opts table<string, any> the parsed flags
 ---@param argv string[] the words after the subcommand
----@return board.Backend backend the board
+---@return core.Backend backend the board
 ---@return queue.Queue? pending the queue of changes to replay, nil on the lead's board
 local function backend_for(sub, ctx, opts, argv)
     local lead_agent = function()
@@ -6749,13 +6741,13 @@ local function backend_for(sub, ctx, opts, argv)
     end
     local verb = LEAD_TOKEN_READS[sub]
     local pomb_board = function()
-        return settings(ctx).backend == board.Backend.POMB
+        return settings(ctx).backend == core.Backend.POMB
     end
     if sub == "delete" then
         return open_lead(ctx)
     elseif verb and pomb_board() and lead_agent() then
         if config.user("board.pomb." .. LEAD_TOKEN_KEY) == nil then
-            dev_command.die(
+            command.die(
                 `A lead {verb} with the lead token. Set \`lead_token\` in \`[board.pomb]\` in \`~/.config/dev/config.toml\`.`
             )
         end
@@ -6771,7 +6763,7 @@ local function backend_for(sub, ctx, opts, argv)
     elseif sub == "whoami" and opts.credential ~= nil then
         local key = CREDENTIALS[opts.credential]
         if key == nil then
-            dev_command.usage_error(ctx, unknown_credential(opts.credential))
+            command.usage_error(ctx, unknown_credential(opts.credential))
         end
         if pomb_board() then
             return open_credential(ctx, key)
@@ -6788,12 +6780,12 @@ end
 
 ---Run one board subcommand for the command line: open the board, run it and print the result.
 ---@param sub string the subcommand, `ls` or `token mint`
----@param ctx dev_command.Ctx the command context, whose `argv` holds the words after the subcommand
+---@param ctx command.Ctx the command context, whose `argv` holds the words after the subcommand
 ---@return integer code the exit code
 function M.invoke(sub, ctx)
     local argv = ctx.argv
     if sub == "ship" and ctx.dashed and #(ctx.passthrough or {}) == 0 then
-        dev_command.usage_error(ctx, "Needs a command after --.")
+        command.usage_error(ctx, "Needs a command after --.")
     end
     if sub == "ship" and ctx.passthrough and #ctx.passthrough > 0 and not index_of(argv, "--") then
         argv = { table.unpack(argv) }
@@ -6804,22 +6796,22 @@ function M.invoke(sub, ctx)
     end
     local opts, args = reparse(sub, argv)
     if not opts then
-        dev_command.usage_error(ctx, args.message)
+        command.usage_error(ctx, args.message)
     end
     local own = OWN_HANDLERS[sub]
     if own then
         return own(ctx, opts, args)
     end
     if sub == "run" and opts.orders ~= nil and not opts["end"] then
-        local _, refused = runcard.precheck(opts, board_setup.NAME_CHARS)
+        local _, refused = runcard.precheck(opts, setup.NAME_CHARS)
         if refused then
             if refused.code == USAGE then
-                dev_command.usage_error(ctx, refused.message)
+                command.usage_error(ctx, refused.message)
             end
-            dev_command.note(refused.message)
+            command.note(refused.message)
             return refused.code or FAILURE
         end
-        board_setup.ensure_board(ctx, function(making)
+        setup.ensure_board(ctx, function(making)
             local init_opts = reparse("init", making.argv)
             return run_init(making, init_opts or {})
         end)
@@ -6828,7 +6820,7 @@ function M.invoke(sub, ctx)
         local why
         argv, why = description_args(argv)
         if not argv then
-            dev_command.usage_error(ctx, why)
+            command.usage_error(ctx, why)
         end
         opts, args = reparse(sub, argv)
     end
@@ -6839,7 +6831,7 @@ function M.invoke(sub, ctx)
     if sub == "lint" then
         local strict = config.get(ctx.root, "board.lint.strict")
         if strict ~= nil and type(strict) ~= "boolean" then
-            dev_command.die("The `strict` setting of `[board.lint]` must be true or false.")
+            command.die("The `strict` setting of `[board.lint]` must be true or false.")
         end
         if strict and not opts.strict then
             argv = { "--strict", table.unpack(argv) }
@@ -6871,26 +6863,26 @@ function M.invoke(sub, ctx)
             for _, entry in ipairs(queued) do
                 local ok, why, reason = pending:push(entry.sub, entry.args)
                 if not ok then
-                    dev_command.die(
+                    command.die(
                         result.message
                             .. " The change could not be queued. "
                             .. queue_unreadable(pending.path, reason, why)
                     )
                 end
             end
-            dev_command.say(QUEUED_NOTICE)
+            command.say(QUEUED_NOTICE)
             return 0
         end
         if result.code == USAGE then
-            dev_command.usage_error(ctx, result.message)
+            command.usage_error(ctx, result.message)
         end
-        dev_command.note(result.message)
+        command.note(result.message)
         return result.code or FAILURE
     end
     if result.page then
         ui.page(result.output .. "\n")
     else
-        dev_command.say(result.output)
+        command.say(result.output)
     end
     dev_os.stdout:flush()
     for _, line in ipairs(result.warnings or {}) do

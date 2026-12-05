@@ -1,13 +1,13 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local kinds = require("@dev/pkg/kinds")
 local lib = require("@dev/pkg/lib")
 local note = require("@dev/command").note
 
-local stdout = dev_os.stdout
+local stdout = os.stdout
 local Channel, Verb = kinds.Channel, kinds.Verb
 
 local APPLICATIONS = "/Applications"
@@ -16,7 +16,7 @@ local QUARANTINE = "com.apple.quarantine"
 local M = {}
 
 local function cask_app(cask)
-    local out, code = dev_os.capture({ "brew", "info", "--json=v2", "--cask", cask }, {
+    local out, code = os.capture({ "brew", "info", "--json=v2", "--cask", cask }, {
         stdin = "null",
         stderr = "null",
     })
@@ -33,7 +33,7 @@ local function cask_app(cask)
 end
 
 local function app_directories()
-    local home = dev_os.getenv("HOME")
+    local home = os.getenv("HOME")
     return { APPLICATIONS, home and home .. "/Applications" }
 end
 
@@ -59,7 +59,7 @@ local function clear_quarantine(cask)
         and not lib.succeeds({ "spctl", "--assess", "--type", "execute", path })
     then
         stdout:write("  ~ clearing quarantine on ", app, "\n")
-        dev_os.run({ "xattr", "-cr", path })
+        os.run({ "xattr", "-cr", path })
     end
 end
 

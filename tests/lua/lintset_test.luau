@@ -1,13 +1,14 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok, raises = testing.test, testing.eq, testing.ok, testing.raises
+local os = require("@dev/os")
 local fs = require("@dev/fs")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local support = require("./support")
 
 local STYLE = ".dev/lib"
-local here = dev_os.capture({ "pwd" }):gsub("\n$", "")
+local here = os.capture({ "pwd" }):gsub("\n$", "")
 
 local lintset = require("@dev/lintset")
 
@@ -17,67 +18,58 @@ local function lint_for(root)
     return lintset.new({ root = root, verbose = 0 })
 end
 
-testing.test(
-    "spacing flags a comment right under code and passes a blank line before it",
-    function()
-        testing.eq(
-            lintset.spacing(
-                table.concat({ "local a = 1", "-- why", "local b = 2", "" }, "\n"),
-                "--"
-            ),
-            { 2 }
-        )
-        testing.eq(
-            lintset.spacing(
-                table.concat({ "local a = 1", "", "-- why", "local b = 2", "" }, "\n"),
-                "--"
-            ),
-            {}
-        )
-        testing.eq(
-            lintset.spacing(
-                table.concat({ "f(function()", "    -- why", "    g()", "end)", "" }, "\n"),
-                "--"
-            ),
-            {}
-        )
-    end
-)
+test("spacing flags a comment right under code and passes a blank line before it", function()
+    eq(
+        lintset.spacing(table.concat({ "local a = 1", "-- why", "local b = 2", "" }, "\n"), "--"),
+        { 2 }
+    )
+    eq(
+        lintset.spacing(
+            table.concat({ "local a = 1", "", "-- why", "local b = 2", "" }, "\n"),
+            "--"
+        ),
+        {}
+    )
+    eq(
+        lintset.spacing(
+            table.concat({ "f(function()", "    -- why", "    g()", "end)", "" }, "\n"),
+            "--"
+        ),
+        {}
+    )
+end)
 
-testing.test(
-    "spacing passes a comment inside a method chain and flags one after the chain",
-    function()
-        testing.eq(
-            lintset.spacing(
-                table.concat({
-                    "let a = x",
-                    "    .iter()",
-                    "    // keep",
-                    "    .map(f);",
-                    "",
-                }, "\n"),
-                "//"
-            ),
-            {}
-        )
-        testing.eq(
-            lintset.spacing(
-                table.concat({
-                    "let a = x",
-                    "    .map(f);",
-                    "    // keep",
-                    "let b = 1;",
-                    "",
-                }, "\n"),
-                "//"
-            ),
-            { 3 }
-        )
-    end
-)
+test("spacing passes a comment inside a method chain and flags one after the chain", function()
+    eq(
+        lintset.spacing(
+            table.concat({
+                "let a = x",
+                "    .iter()",
+                "    // keep",
+                "    .map(f);",
+                "",
+            }, "\n"),
+            "//"
+        ),
+        {}
+    )
+    eq(
+        lintset.spacing(
+            table.concat({
+                "let a = x",
+                "    .map(f);",
+                "    // keep",
+                "let b = 1;",
+                "",
+            }, "\n"),
+            "//"
+        ),
+        { 3 }
+    )
+end)
 
-testing.test("spacing flags a comment between match arms and passes one in a literal", function()
-    testing.eq(
+test("spacing flags a comment between match arms and passes one in a literal", function()
+    eq(
         lintset.spacing(
             table.concat({
                 "match x {",
@@ -91,7 +83,7 @@ testing.test("spacing flags a comment between match arms and passes one in a lit
         ),
         { 3 }
     )
-    testing.eq(
+    eq(
         lintset.spacing(
             table.concat({ "let l = vec![", "    1,", "    // two", "    2,", "];", "" }, "\n"),
             "//"
@@ -100,8 +92,8 @@ testing.test("spacing flags a comment between match arms and passes one in a lit
     )
 end)
 
-testing.test("spacing in shell passes a comment heading the next case arm", function()
-    testing.eq(
+test("spacing in shell passes a comment heading the next case arm", function()
+    eq(
         lintset.spacing(
             table.concat({
                 "case b in",
@@ -119,85 +111,70 @@ testing.test("spacing in shell passes a comment heading the next case arm", func
         ),
         {}
     )
-    testing.eq(
+    eq(
         lintset.spacing(table.concat({ "run \\", "    --flag", "# then", "finish", "" }, "\n"), "#"),
         { 3 }
     )
 end)
 
-testing.test("spacing in shell skips a heredoc body and flags a comment after it", function()
-    testing.eq(lintset.spacing(table.concat({ "cat <<EOF", "# data", "EOF", "" }, "\n"), "#"), {})
-    testing.eq(
-        lintset.spacing(table.concat({ "cat <<'EOF'", "x", "# data", "EOF", "" }, "\n"), "#"),
-        {}
-    )
-    testing.eq(
-        lintset.spacing(table.concat({ "cat <<-EOF", "\t# data", "\tEOF", "" }, "\n"), "#"),
-        {}
-    )
-    testing.eq(
+test("spacing in shell skips a heredoc body and flags a comment after it", function()
+    eq(lintset.spacing(table.concat({ "cat <<EOF", "# data", "EOF", "" }, "\n"), "#"), {})
+    eq(lintset.spacing(table.concat({ "cat <<'EOF'", "x", "# data", "EOF", "" }, "\n"), "#"), {})
+    eq(lintset.spacing(table.concat({ "cat <<-EOF", "\t# data", "\tEOF", "" }, "\n"), "#"), {})
+    eq(
         lintset.spacing(
             table.concat({ "cat <<EOF", "# data", "EOF", "# after", "next", "" }, "\n"),
             "#"
         ),
         { 4 }
     )
-    testing.eq(
-        lintset.spacing(table.concat({ "cat <<< word", "# after", "next", "" }, "\n"), "#"),
-        { 2 }
-    )
-    testing.eq(lintset.spacing(table.concat({ "cat <<\\EOF", "# data", "EOF", "" }, "\n"), "#"), {})
+    eq(lintset.spacing(table.concat({ "cat <<< word", "# after", "next", "" }, "\n"), "#"), { 2 })
+    eq(lintset.spacing(table.concat({ "cat <<\\EOF", "# data", "EOF", "" }, "\n"), "#"), {})
 end)
 
-testing.test("spacing in shell ignores a heredoc marker in a string or a comment", function()
-    testing.eq(
+test("spacing in shell ignores a heredoc marker in a string or a comment", function()
+    eq(
         lintset.spacing(table.concat({ 'echo "cmd <<EOF"', "# after", "next", "" }, "\n"), "#"),
         { 2 }
     )
-    testing.eq(
+    eq(
         lintset.spacing(table.concat({ "foo # see <<EOF", "# after", "next", "" }, "\n"), "#"),
         { 2 }
     )
-    testing.eq(
-        lintset.spacing(table.concat({ "x=$[1<<n]", "# after", "next", "" }, "\n"), "#"),
-        { 2 }
-    )
+    eq(lintset.spacing(table.concat({ "x=$[1<<n]", "# after", "next", "" }, "\n"), "#"), { 2 })
 end)
 
-testing.test("spacing in shell treats an unclosed heredoc as code", function()
-    testing.eq(
-        lintset.spacing(table.concat({ "cat <<EOF", "# after", "next", "" }, "\n"), "#"),
-        { 2 }
-    )
-    testing.eq(
+test("spacing in shell treats an unclosed heredoc as code", function()
+    eq(lintset.spacing(table.concat({ "cat <<EOF", "# after", "next", "" }, "\n"), "#"), { 2 })
+    eq(
         lintset.runs(table.concat({ "cat <<EOF", "# a", "# b", "# c", "" }, "\n"), "#"),
         { { line = 2, count = 3 } }
     )
 end)
 
-testing.test("spacing in shell closes a dash heredoc on a tab terminator only", function()
-    testing.eq(
+test("spacing in shell closes a dash heredoc on a tab terminator only", function()
+    eq(
         lintset.spacing(
             table.concat({ "cat <<-EOF", "    EOF", "# data", "\tEOF", "next", "" }, "\n"),
             "#"
         ),
         {}
     )
-    testing.eq(
+    eq(
         lintset.spacing(table.concat({ "cat <<-EOF", "# data", "    EOF", "next", "" }, "\n"), "#"),
         { 2 }
     )
 end)
 
-testing.test("spacing in shell reads a quoted heredoc word with spaces whole", function()
-    testing.eq(
+test("spacing in shell reads a quoted heredoc word with spaces whole", function()
+    eq(
         lintset.spacing(
             table.concat({ "cat <<'END OF'", "# data", "END OF", "# after", "next", "" }, "\n"),
             "#"
         ),
         { 4 }
     )
-    testing.eq(
+    eq(
         lintset.spacing(
             table.concat({ 'cat <<"END OF"', "# data", "END", "END OF", "next", "" }, "\n"),
             "#"
@@ -206,8 +183,8 @@ testing.test("spacing in shell reads a quoted heredoc word with spaces whole", f
     )
 end)
 
-testing.test("spacing in shell tracks two heredocs on one line in order", function()
-    testing.eq(
+test("spacing in shell tracks two heredocs on one line in order", function()
+    eq(
         lintset.spacing(
             table.concat({ "cat <<A <<B", "# a", "A", "# b", "B", "# after", "next", "" }, "\n"),
             "#"
@@ -216,26 +193,14 @@ testing.test("spacing in shell tracks two heredocs on one line in order", functi
     )
 end)
 
-testing.test(
-    "spacing in shell finds an opener after hash in a count or an escaped quote",
-    function()
-        testing.eq(
-            lintset.spacing(table.concat({ "cat ${#x} <<EOF", "# data", "EOF", "" }, "\n"), "#"),
-            {}
-        )
-        testing.eq(
-            lintset.spacing(table.concat({ 'echo \\" <<EOF', "# data", "EOF", "" }, "\n"), "#"),
-            {}
-        )
-    end
-)
+test("spacing in shell finds an opener after hash in a count or an escaped quote", function()
+    eq(lintset.spacing(table.concat({ "cat ${#x} <<EOF", "# data", "EOF", "" }, "\n"), "#"), {})
+    eq(lintset.spacing(table.concat({ 'echo \\" <<EOF', "# data", "EOF", "" }, "\n"), "#"), {})
+end)
 
-testing.test("spacing skips doc comments and block comments", function()
-    testing.eq(
-        lintset.spacing(table.concat({ "local a = 1", "--- doc", "local b", "" }, "\n"), "--"),
-        {}
-    )
-    testing.eq(
+test("spacing skips doc comments and block comments", function()
+    eq(lintset.spacing(table.concat({ "local a = 1", "--- doc", "local b", "" }, "\n"), "--"), {})
+    eq(
         lintset.spacing(
             table.concat({ "local a = 1", "", "--[[", "note", "]]", "local b", "" }, "\n"),
             "--"
@@ -244,15 +209,15 @@ testing.test("spacing skips doc comments and block comments", function()
     )
 end)
 
-testing.test("spacing passes a dash line inside a long string at any level", function()
-    testing.eq(
+test("spacing passes a dash line inside a long string at any level", function()
+    eq(
         lintset.spacing(
             table.concat({ "local a = [[", "-- text", "]]", "local b", "" }, "\n"),
             "--"
         ),
         {}
     )
-    testing.eq(
+    eq(
         lintset.spacing(
             table.concat({ "local a = [==[", "-- text", "]] still", "-- more", "]==]", "" }, "\n"),
             "--"
@@ -261,23 +226,23 @@ testing.test("spacing passes a dash line inside a long string at any level", fun
     )
 end)
 
-testing.test("spacing flags a comment right after a closed long string or one-line pair", function()
-    testing.eq(
+test("spacing flags a comment right after a closed long string or one-line pair", function()
+    eq(
         lintset.spacing(
             table.concat({ "local a = [[", "text", "]]", "-- note", "local b", "" }, "\n"),
             "--"
         ),
         { 4 }
     )
-    testing.eq(
+    eq(
         lintset.spacing(table.concat({ "local a = [[x]]", "-- note", "local b", "" }, "\n"), "--"),
         { 2 }
     )
 end)
 
-testing.test("spacing opens no long string from a bracket pair inside a quoted literal", function()
+test("spacing opens no long string from a bracket pair inside a quoted literal", function()
     for _, literal in ipairs({ `"[["`, `'[['`, "`[[`", `"\\"--[["`, `"x" .. "[["` }) do
-        testing.eq(
+        eq(
             lintset.spacing(
                 table.concat({ `local a = {literal}`, "-- note", "local b", "" }, "\n"),
                 "--"
@@ -287,32 +252,26 @@ testing.test("spacing opens no long string from a bracket pair inside a quoted l
     end
 end)
 
-testing.test(
-    "spacing and runs treat an unclosed long opener and a --[=[ comment as data",
-    function()
-        testing.eq(lintset.spacing(table.concat({ "local a = [[", "-- text", "" }, "\n"), "--"), {})
-        testing.eq(
-            lintset.runs(table.concat({ "-- a", "-- b", "--[=[", "x", "]=]", "" }, "\n"), "--"),
-            {}
-        )
-    end
-)
+test("spacing and runs treat an unclosed long opener and a --[=[ comment as data", function()
+    eq(lintset.spacing(table.concat({ "local a = [[", "-- text", "" }, "\n"), "--"), {})
+    eq(lintset.runs(table.concat({ "-- a", "-- b", "--[=[", "x", "]=]", "" }, "\n"), "--"), {})
+end)
 
-testing.test("runs and width skip the lines of a long string and a long comment", function()
+test("runs and width skip the lines of a long string and a long comment", function()
     local wide = "-- " .. ("a"):rep(120)
-    testing.eq(
+    eq(
         lintset.runs(
             table.concat({ "local a = [[", "-- one", "-- two", "-- three", "]]", "" }, "\n"),
             "--"
         ),
         {}
     )
-    testing.eq(lintset.width(table.concat({ "local a = [[", wide, "]]", "" }, "\n")), {})
-    testing.eq(lintset.width(table.concat({ "--[=[", wide, "]=]", "" }, "\n")), {})
-    testing.eq(lintset.width(table.concat({ "local a = [[x]]", wide, "" }, "\n")), { 2 })
+    eq(lintset.width(table.concat({ "local a = [[", wide, "]]", "" }, "\n")), {})
+    eq(lintset.width(table.concat({ "--[=[", wide, "]=]", "" }, "\n")), {})
+    eq(lintset.width(table.concat({ "local a = [[x]]", wide, "" }, "\n")), { 2 })
 end)
 
-testing.test("unheaded starts no stanza at a blank line inside a long string or comment", function()
+test("unheaded starts no stanza at a blank line inside a long string or comment", function()
     local text = table.concat({
         "local function f()",
         "    -- one",
@@ -332,46 +291,43 @@ testing.test("unheaded starts no stanza at a blank line inside a long string or 
         "end",
         "",
     }, "\n")
-    testing.eq(lintset.unheaded(text), {})
-    testing.eq(lintset.unheaded((text:gsub("%[%[", "[=["):gsub("%]%]", "]=]"))), {})
+    eq(lintset.unheaded(text), {})
+    eq(lintset.unheaded((text:gsub("%[%[", "[=["):gsub("%]%]", "]=]"))), {})
 end)
 
-testing.test("runs flags three comment lines and passes lists and doc comments", function()
-    testing.eq(
+test("runs flags three comment lines and passes lists and doc comments", function()
+    eq(
         lintset.runs(table.concat({ "a", "-- one", "-- two", "-- three", "b", "" }, "\n"), "--"),
         { { line = 2, count = 3 } }
     )
-    testing.eq(lintset.runs(table.concat({ "a", "-- one", "-- two", "b", "" }, "\n"), "--"), {})
-    testing.eq(
+    eq(lintset.runs(table.concat({ "a", "-- one", "-- two", "b", "" }, "\n"), "--"), {})
+    eq(
         lintset.runs(table.concat({ "a", "// 1. one", "// two", "// three", "b", "" }, "\n"), "//"),
         {}
     )
-    testing.eq(
+    eq(
         lintset.runs(table.concat({ "a", "/// one", "/// two", "/// three", "b", "" }, "\n"), "//"),
         {}
     )
-    testing.eq(
+    eq(
         lintset.runs(table.concat({ "// one", "// two", "// three" }, "\n"), "//"),
         { { line = 1, count = 3 } }
     )
 end)
 
-testing.test("width passes a 100 column comment and flags a 101 column one", function()
+test("width passes a 100 column comment and flags a 101 column one", function()
     local at = "---" .. ("a"):rep(97)
     local over = "---" .. ("a"):rep(98)
-    testing.eq(
-        lintset.width(table.concat({ at, over, "-- " .. ("a"):rep(98), "" }, "\n")),
-        { 2, 3 }
-    )
+    eq(lintset.width(table.concat({ at, over, "-- " .. ("a"):rep(98), "" }, "\n")), { 2, 3 })
 end)
 
-testing.test("width counts the indent of a comment", function()
+test("width counts the indent of a comment", function()
     local line = "    -- " .. ("a"):rep(93)
-    testing.eq(lintset.width(line .. "\n"), {})
-    testing.eq(lintset.width(line .. "a\n"), { 1 })
+    eq(lintset.width(line .. "\n"), {})
+    eq(lintset.width(line .. "a\n"), { 1 })
 end)
 
-testing.test("width skips a long annotation and code", function()
+test("width skips a long annotation and code", function()
     local long = ("a"):rep(120)
     local lines = {
         "---@param x " .. long,
@@ -379,45 +335,42 @@ testing.test("width skips a long annotation and code", function()
         "local y = 1 -- " .. long,
         "",
     }
-    testing.eq(lintset.width(table.concat(lines, "\n")), {})
+    eq(lintset.width(table.concat(lines, "\n")), {})
 end)
 
-testing.test("width counts characters, so a multibyte comment at 100 columns passes", function()
+test("width counts characters, so a multibyte comment at 100 columns passes", function()
     local line = "-- " .. ("↑"):rep(97)
-    testing.eq(lintset.width(line .. "\n"), {})
-    testing.eq(lintset.width(line .. "↑\n"), { 1 })
+    eq(lintset.width(line .. "\n"), {})
+    eq(lintset.width(line .. "↑\n"), { 1 })
 end)
 
-testing.test("runs skips a heredoc body and counts real hash comments around it", function()
-    testing.eq(
-        lintset.runs(table.concat({ "cat <<EOF", "# a", "# b", "# c", "EOF", "" }, "\n"), "#"),
-        {}
-    )
-    testing.eq(
+test("runs skips a heredoc body and counts real hash comments around it", function()
+    eq(lintset.runs(table.concat({ "cat <<EOF", "# a", "# b", "# c", "EOF", "" }, "\n"), "#"), {})
+    eq(
         lintset.runs(
             table.concat({ "cat <<-EOF", "\t# a", "\t# b", "\t# c", "\tEOF", "" }, "\n"),
             "#"
         ),
         {}
     )
-    testing.eq(
+    eq(
         lintset.runs(
             table.concat({ "cat <<EOF", "x", "EOF", "# one", "# two", "# three", "b", "" }, "\n"),
             "#"
         ),
         { { line = 4, count = 3 } }
     )
-    testing.eq(
+    eq(
         lintset.runs(table.concat({ "a", "# one", "# two", "# three", "b", "" }, "\n"), "#"),
         { { line = 2, count = 3 } }
     )
-    testing.eq(
+    eq(
         lintset.runs(table.concat({ "echo 'cmd <<EOF'", "# a", "# b", "# c", "" }, "\n"), "#"),
         { { line = 2, count = 3 } }
     )
 end)
 
-testing.test("periods finds a lone one-liner ending in a period and fix drops only that", function()
+test("periods finds a lone one-liner ending in a period and fix drops only that", function()
     -- Write source with one removable one-liner period and several that must stay
     local text = table.concat({
         "fn a() {",
@@ -437,17 +390,17 @@ testing.test("periods finds a lone one-liner ending in a period and fix drops on
     }, "\n")
 
     -- Expect only the lone one-liner to be found
-    testing.eq(lintset.periods(text), { 2 })
+    eq(lintset.periods(text), { 2 })
 
     -- Expect the fix to drop that period only, and a second fix to change nothing
     local fixed = lintset.fix_periods(text)
-    testing.eq(fixed, (text:gsub("Drop it%.", "Drop it")))
-    testing.eq(lintset.fix_periods(fixed), fixed)
+    eq(fixed, (text:gsub("Drop it%.", "Drop it")))
+    eq(lintset.fix_periods(fixed), fixed)
 end)
 
-testing.test("files honours lint-ignore and the hidden switch in a git work tree", function()
+test("files honours lint-ignore and the hidden switch in a git work tree", function()
     -- Skip when git is not installed
-    if not dev_os.which("git") then
+    if not os.which("git") then
         print("skip - git is not installed")
         return
     end
@@ -458,13 +411,13 @@ testing.test("files honours lint-ignore and the hidden switch in a git work tree
     assert(fs.mkdir(root .. "/src", { parents = true }), "mkdir src failed")
     assert(fs.write(root .. "/.dev/evidence/old.rs", ""), "fixture setup failed")
     assert(fs.write(root .. "/src/new.rs", ""), "fixture setup failed")
-    assert(dev_os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
+    assert(os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
 
     -- Expect both files to be listed
     local lint = lint_for(root)
     local files = lint:files({ "*.rs" })
     table.sort(files)
-    testing.eq(files, { ".dev/evidence/old.rs", "src/new.rs" })
+    eq(files, { ".dev/evidence/old.rs", "src/new.rs" })
 
     -- Expect lint-ignore to hide the evidence folder
     assert(
@@ -474,18 +427,18 @@ testing.test("files honours lint-ignore and the hidden switch in a git work tree
         ),
         "fixture setup failed"
     )
-    testing.eq(lint:files({ "*.rs" }), { "src/new.rs" })
+    eq(lint:files({ "*.rs" }), { "src/new.rs" })
 
     -- Expect the hidden switch to hide it too once lint-ignore is gone
     fs.remove(root .. "/.dev/lint-ignore")
     lint.skip_hidden = true
-    testing.eq(lint:files({ "*.rs" }), { "src/new.rs" })
+    eq(lint:files({ "*.rs" }), { "src/new.rs" })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("files lists a jj checkout with jj file list, not ignored files", function()
+test("files lists a jj checkout with jj file list, not ignored files", function()
     -- Skip when jj is not installed
-    if not dev_os.which("jj") then
+    if not os.which("jj") then
         print("skip - jj is not installed")
         return
     end
@@ -498,30 +451,30 @@ testing.test("files lists a jj checkout with jj file list, not ignored files", f
     assert(fs.write(root .. "/src/skip.rs", ""), "fixture setup failed")
     assert(fs.write(root .. "/target/built.rs", ""), "fixture setup failed")
     assert(fs.write(root .. "/.gitignore", "src/skip.rs\n"), "fixture setup failed")
-    assert(dev_os.run({ "jj", "git", "init", root }) == 0, "jj git init failed")
+    assert(os.run({ "jj", "git", "init", root }) == 0, "jj git init failed")
 
     -- Expect only the tracked source file to be listed
     local lint = lint_for(root)
-    testing.eq(lint:files({ "*.rs" }), { "src/new.rs" })
+    eq(lint:files({ "*.rs" }), { "src/new.rs" })
 
     -- Add a hidden file and expect it to be listed
     assert(fs.mkdir(root .. "/.dev", { parents = true }), "mkdir dev failed")
     assert(fs.write(root .. "/.dev/hidden.rs", ""), "fixture setup failed")
     local files = lint:files({ "*.rs" })
     table.sort(files)
-    testing.eq(files, { ".dev/hidden.rs", "src/new.rs" })
+    eq(files, { ".dev/hidden.rs", "src/new.rs" })
 
     -- Expect skip_hidden and then lint-ignore to drop files
     lint.skip_hidden = true
-    testing.eq(lint:files({ "*.rs" }), { "src/new.rs" })
+    eq(lint:files({ "*.rs" }), { "src/new.rs" })
     assert(fs.write(root .. "/.dev/lint-ignore", "src/new.rs\n"), "fixture setup failed")
-    testing.eq(lint:files({ "*.rs" }), {})
+    eq(lint:files({ "*.rs" }), {})
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("files says why when jj file list fails and still lists the files", function()
+test("files says why when jj file list fails and still lists the files", function()
     -- Skip when jj is not installed
-    if not dev_os.which("jj") then
+    if not os.which("jj") then
         print("skip - jj is not installed")
         return
     end
@@ -532,32 +485,32 @@ testing.test("files says why when jj file list fails and still lists the files",
     assert(fs.mkdir(root .. "/.dev", { parents = true }), "mkdir dev failed")
     assert(fs.write(root .. "/src/new.rs", ""), "fixture setup failed")
     assert(fs.write(root .. "/.dev/lint-ignore", "{a\n"), "fixture setup failed")
-    assert(dev_os.run({ "jj", "git", "init", root }) == 0, "jj git init failed")
+    assert(os.run({ "jj", "git", "init", root }) == 0, "jj git init failed")
 
     -- Record the notes the lint raises instead of printing them
     local notes = {}
-    local note = dev_command.note
-    dev_command.note = function(text)
+    local note = command.note
+    command.note = function(text)
         notes[#notes + 1] = text
     end
 
     -- List the files, then restore the note function and clean up
-    local ok, files = pcall(function()
+    local passed, files = pcall(function()
         return lint_for(root):files({ "*.rs" })
     end)
-    dev_command.note = note
+    command.note = note
     fs.remove(root, { recursive = true })
-    assert(ok, files)
+    assert(passed, files)
 
     -- Expect the note to give the reason and the listing to fall back
-    testing.eq(notes, {
+    eq(notes, {
         "The jj file list command failed with exit 1. A bad glob in .dev/lint-ignore is the usual cause."
             .. " Lint falls back to git or rg.",
     })
-    testing.eq(files, { "src/new.rs" })
+    eq(files, { "src/new.rs" })
 end)
 
-testing.test("dev_lua lists the Lua under .dev and .ci with skip_hidden set", function()
+test("dev_lua lists the Lua under .dev and .ci with skip_hidden set", function()
     -- Make a git work tree with Lua files in hidden and visible folders
     local root = support.tempdir()
     for _, dir in ipairs({ ".dev", ".ci", ".claude", "src" }) do
@@ -567,7 +520,7 @@ testing.test("dev_lua lists the Lua under .dev and .ci with skip_hidden set", fu
     assert(fs.write(root .. "/.ci/b.lua", ""), "fixture setup failed")
     assert(fs.write(root .. "/.claude/c.lua", ""), "fixture setup failed")
     assert(fs.write(root .. "/src/d.lua", ""), "fixture setup failed")
-    assert(dev_os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
+    assert(os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
 
     -- List the Lua with hidden folders skipped
     local lint = lint_for(root)
@@ -576,12 +529,12 @@ testing.test("dev_lua lists the Lua under .dev and .ci with skip_hidden set", fu
     table.sort(files)
 
     -- Expect only the .dev and .ci files, and skip_hidden restored
-    testing.eq(files, { ".ci/b.lua", ".dev/a.lua" })
-    testing.eq(lint.skip_hidden, true)
+    eq(files, { ".ci/b.lua", ".dev/a.lua" })
+    eq(lint.skip_hidden, true)
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("files lists hidden paths with the hidden option when skip_hidden is set", function()
+test("files lists hidden paths with the hidden option when skip_hidden is set", function()
     -- Make a git work tree with one hidden and one visible file
     local root = support.tempdir()
     for _, dir in ipairs({ ".dev", "src" }) do
@@ -589,23 +542,23 @@ testing.test("files lists hidden paths with the hidden option when skip_hidden i
     end
     assert(fs.write(root .. "/.dev/a.lua", ""), "fixture setup failed")
     assert(fs.write(root .. "/src/d.lua", ""), "fixture setup failed")
-    assert(dev_os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
+    assert(os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
 
     -- Expect skip_hidden to list the visible file only
     local lint = lint_for(root)
     lint.skip_hidden = true
-    testing.eq(lint:files({ "*.lua" }), { "src/d.lua" })
+    eq(lint:files({ "*.lua" }), { "src/d.lua" })
 
     -- Expect the hidden option to list both files
     local files = lint:files({ "*.lua" }, { hidden = true })
     table.sort(files)
-    testing.eq(files, { ".dev/a.lua", "src/d.lua" })
+    eq(files, { ".dev/a.lua", "src/d.lua" })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("files rg fallback honours gitignore without a git repository", function()
+test("files rg fallback honours gitignore without a git repository", function()
     -- Skip when rg is not installed
-    if not dev_os.which("rg") then
+    if not os.which("rg") then
         print("skip - rg is not installed")
         return
     end
@@ -618,13 +571,13 @@ testing.test("files rg fallback honours gitignore without a git repository", fun
     assert(fs.write(root .. "/.gitignore", "src/skip.rs\n"), "fixture setup failed")
 
     -- Expect the ignored file to be left out
-    testing.eq(lint_for(root):files({ "*.rs" }), { "src/new.rs" })
+    eq(lint_for(root):files({ "*.rs" }), { "src/new.rs" })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("files rg fallback matches a literal name, a dot and a question mark", function()
+test("files rg fallback matches a literal name, a dot and a question mark", function()
     -- Skip when rg is not installed
-    if not dev_os.which("rg") then
+    if not os.which("rg") then
         print("skip - rg is not installed")
         return
     end
@@ -641,57 +594,57 @@ testing.test("files rg fallback matches a literal name, a dot and a question mar
     local lint = lint_for(root)
     local files = lint:files({ "Cargo.toml" })
     table.sort(files)
-    testing.eq(files, { "Cargo.toml", "sub/Cargo.toml" })
+    eq(files, { "Cargo.toml", "sub/Cargo.toml" })
 
     -- Expect a question mark to match one character and a star to match a run
-    testing.eq(lint:files({ "?.lua" }), { "a.lua" })
+    eq(lint:files({ "?.lua" }), { "a.lua" })
     files = lint:files({ "*.lua" })
     table.sort(files)
-    testing.eq(files, { "a.lua", "ab.lua" })
+    eq(files, { "a.lua", "ab.lua" })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("an unreadable file fails the comment checks instead of reading as empty", function()
+test("an unreadable file fails the comment checks instead of reading as empty", function()
     local root = support.tempdir()
     local lint = lint_for(root)
     lint:comment_spacing("gone.lua", "--")
     lint:comment_runs("gone.lua", "--")
     lint:comment_width("gone.lua")
-    testing.eq(lint.failed, { "comment spacing", "comment runs", "comment width" })
+    eq(lint.failed, { "comment spacing", "comment runs", "comment width" })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("comment_width fails a file that holds a comment wider than 100 columns", function()
+test("comment_width fails a file that holds a comment wider than 100 columns", function()
     local root = support.tempdir()
     fs.write(fs.join(root, "wide.lua"), "-- " .. ("a"):rep(98) .. "\n")
     local lint = lint_for(root)
     lint:comment_width("wide.lua")
-    testing.eq(lint.failed, { "comment width" })
+    eq(lint.failed, { "comment width" })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("finish names the failed checks and returns 1", function()
+test("finish names the failed checks and returns 1", function()
     -- Expect a lint with no failures to finish with 0
     local lint = lint_for("/")
-    testing.eq(lint:finish(), 0)
+    eq(lint:finish(), 0)
 
     -- Fail two checks while recording the closing note
     lint.failed = { "a", "b" }
-    local original = dev_command.note
+    local original = command.note
     local notes = {}
-    dev_command.note = function(text)
+    command.note = function(text)
         notes[#notes + 1] = text
     end
-    local ok, code = pcall(lint.finish, lint)
-    dev_command.note = original
-    assert(ok, code)
+    local passed, code = pcall(lint.finish, lint)
+    command.note = original
+    assert(passed, code)
 
     -- Expect exit code 1 and a note naming both checks
-    testing.eq(code, 1)
-    testing.eq(notes, { "These checks failed: a, b." })
+    eq(code, 1)
+    eq(notes, { "These checks failed: a, b." })
 end)
 
-testing.test("a check that fails twice is recorded once, in the order it first failed", function()
+test("a check that fails twice is recorded once, in the order it first failed", function()
     local lint = lint_for("/")
     lint:check("a", { "false" })
     lint:fail("b", "b is wrong")
@@ -699,10 +652,10 @@ testing.test("a check that fails twice is recorded once, in the order it first f
     lint:fail("b", "b is still wrong")
     lint:check("c", { "true" })
     lint:fail("d", "d is wrong")
-    testing.eq(lint.failed, { "a", "b", "d" })
+    eq(lint.failed, { "a", "b", "d" })
 end)
 
-testing.test("the closing note names each failed check once", function()
+test("the closing note names each failed check once", function()
     -- Build a snippet that fails two checks, one of them twice
     local root = support.tempdir()
     local code = "local lint = require('@dev/lintset').new({ root = %q, verbose = 0 }); "
@@ -712,13 +665,13 @@ testing.test("the closing note names each failed check once", function()
     local stderr_path = root .. "/stderr.txt"
 
     -- Run it and capture its standard error
-    dev_os.capture(
+    os.capture(
         support.eval_aliased({ lib = here .. "/" .. STYLE }, snippet),
         { stderr = stderr_path }
     )
 
     -- Expect every reason, then one closing note naming each check once
-    testing.eq(
+    eq(
         assert(fs.read(stderr_path)),
         table.concat({ "one", "two", "three", "These checks failed: a, b.", "" }, "\n")
     )
@@ -726,18 +679,18 @@ testing.test("the closing note names each failed check once", function()
 end)
 
 local function quiet_finish(lint)
-    local original = dev_command.note
+    local original = command.note
     local notes = {}
-    dev_command.note = function(text)
+    command.note = function(text)
         notes[#notes + 1] = text
     end
-    local ok, code = pcall(lint.finish, lint)
-    dev_command.note = original
-    assert(ok, code)
+    local passed, code = pcall(lint.finish, lint)
+    command.note = original
+    assert(passed, code)
     return code, notes
 end
 
-testing.test("standalone fails the lint on a .sh outside .dev/standalone", function()
+test("standalone fails the lint on a .sh outside .dev/standalone", function()
     -- Put a shell script outside .dev/standalone
     local root = support.tempdir()
     assert(fs.mkdir(root .. "/.dev", { parents = true }), "mkdir failed")
@@ -746,16 +699,16 @@ testing.test("standalone fails the lint on a .sh outside .dev/standalone", funct
     -- Expect the standalone check to fail
     local lint = lint_for(root)
     lint:standalone()
-    testing.eq(lint.failed, { "standalone shell" })
+    eq(lint.failed, { "standalone shell" })
 
     -- Expect the lint to finish with 1 and name the check
     local code, notes = quiet_finish(lint)
-    testing.eq(code, 1)
-    testing.eq(notes, { "These checks failed: standalone shell." })
+    eq(code, 1)
+    eq(notes, { "These checks failed: standalone shell." })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("standalone fails the lint on a bad standalone header", function()
+test("standalone fails the lint on a bad standalone header", function()
     -- Put a standalone shell script with a bad header
     local root = support.tempdir()
     assert(fs.mkdir(root .. "/.dev/standalone", { parents = true }), "mkdir failed")
@@ -770,16 +723,16 @@ testing.test("standalone fails the lint on a bad standalone header", function()
     -- Expect the standalone check to fail
     local lint = lint_for(root)
     lint:standalone()
-    testing.eq(lint.failed, { "standalone shell" })
+    eq(lint.failed, { "standalone shell" })
 
     -- Expect the lint to finish with 1 and name the check
     local code, notes = quiet_finish(lint)
-    testing.eq(code, 1)
-    testing.eq(notes, { "These checks failed: standalone shell." })
+    eq(code, 1)
+    eq(notes, { "These checks failed: standalone shell." })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("standalone writes each problem line to standard error", function()
+test("standalone writes each problem line to standard error", function()
     -- Put two shell scripts outside .dev/standalone
     local root = support.tempdir()
     assert(fs.mkdir(root .. "/.dev", { parents = true }), "mkdir failed")
@@ -790,33 +743,33 @@ testing.test("standalone writes each problem line to standard error", function()
     local code = "require('@dev/lintset').new({ root = %q, verbose = 0 }):standalone()"
     local snippet = code:format(root)
     local stderr_path = root .. "/stderr.txt"
-    local out = dev_os.capture(
+    local out = os.capture(
         support.eval_aliased({ lib = here .. "/" .. STYLE }, snippet),
         { stderr = stderr_path }
     )
 
     -- Expect the check name on standard output and each problem on standard error
-    testing.eq(out, "> standalone shell\n")
+    eq(out, "> standalone shell\n")
     local reason = "shell outside .dev/standalone, port it to Lua (dev help porting)\n"
-    testing.eq(assert(fs.read(stderr_path)), ".dev/x.sh: " .. reason .. ".dev/y.sh: " .. reason)
+    eq(assert(fs.read(stderr_path)), ".dev/x.sh: " .. reason .. ".dev/y.sh: " .. reason)
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("with_files joins two file lists in order without changing either", function()
+test("with_files joins two file lists in order without changing either", function()
     local lua_files = { "a.lua", "b.lua" }
     local dev_files = { ".dev/c.lua" }
-    testing.eq(lintset.with_files(lua_files, dev_files), { "a.lua", "b.lua", ".dev/c.lua" })
-    testing.eq(lua_files, { "a.lua", "b.lua" })
-    testing.eq(dev_files, { ".dev/c.lua" })
+    eq(lintset.with_files(lua_files, dev_files), { "a.lua", "b.lua", ".dev/c.lua" })
+    eq(lua_files, { "a.lua", "b.lua" })
+    eq(dev_files, { ".dev/c.lua" })
 end)
 
-testing.test("split_lua gives selene the .lua files and luau-analyze the .luau files", function()
+test("split_lua gives selene the .lua files and luau-analyze the .luau files", function()
     local lua, luau = lintset.split_lua({ "a.lua", "b.luau", "c.txt", ".ci/d.lua", "e/f.luau" })
-    testing.eq(lua, { "a.lua", ".ci/d.lua" })
-    testing.eq(luau, { "b.luau", "e/f.luau" })
+    eq(lua, { "a.lua", ".ci/d.lua" })
+    eq(luau, { "b.luau", "e/f.luau" })
 end)
 
-testing.test("stanza headers flags the unheaded stanza of a three-stanza function", function()
+test("stanza headers flags the unheaded stanza of a three-stanza function", function()
     local mixed = table.concat({
         "local function f()",
         "    -- Make a",
@@ -829,45 +782,42 @@ testing.test("stanza headers flags the unheaded stanza of a three-stanza functio
         "end",
         "",
     }, "\n")
-    testing.eq(lintset.unheaded(mixed), { 5 })
+    eq(lintset.unheaded(mixed), { 5 })
     local root = support.tempdir()
     assert(fs.write(root .. "/mixed.luau", mixed))
     local lint = lint_for(root)
-    local original = dev_command.note
+    local original = command.note
     local notes = {}
-    dev_command.note = function(text)
+    command.note = function(text)
         notes[#notes + 1] = text
     end
-    local ok, err = pcall(lint.stanza_headers, lint, "mixed.luau")
-    dev_command.note = original
-    assert(ok, err)
-    testing.eq(lint.failed, { "stanza headers" })
-    testing.eq(notes, { "mixed.luau:5: stanza with no intent comment above it, add one" })
+    local passed, err = pcall(lint.stanza_headers, lint, "mixed.luau")
+    command.note = original
+    assert(passed, err)
+    eq(lint.failed, { "stanza headers" })
+    eq(notes, { "mixed.luau:5: stanza with no intent comment above it, add one" })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test(
-    "newline_entries flags a whole-literal entry and leaves joined or called ones",
-    function()
-        local fixture = table.concat({
-            "return table.concat({",
-            '    "a\\n",',
-            '    "b\\\\n",',
-            "    'c\\n',",
-            '    "d\\n" .. "e",',
-            '    f("g\\n", "h"),',
-            '    -- "i\\n", it\'s {',
-            '    "j\\n"',
-            '}, "\\n")',
-            "",
-        }, "\n")
-        testing.eq(lintset.newline_entries(fixture), { 2, 4, 8 })
-        testing.eq(lintset.newline_entries('x = table.concat({ "d", "e\\n" }, "\\n")'), { 1 })
-        testing.eq(lintset.newline_entries('x = table.concat({ "d", "e", "" }, "\\n")'), {})
-    end
-)
+test("newline_entries flags a whole-literal entry and leaves joined or called ones", function()
+    local fixture = table.concat({
+        "return table.concat({",
+        '    "a\\n",',
+        '    "b\\\\n",',
+        "    'c\\n',",
+        '    "d\\n" .. "e",',
+        '    f("g\\n", "h"),',
+        '    -- "i\\n", it\'s {',
+        '    "j\\n"',
+        '}, "\\n")',
+        "",
+    }, "\n")
+    eq(lintset.newline_entries(fixture), { 2, 4, 8 })
+    eq(lintset.newline_entries('x = table.concat({ "d", "e\\n" }, "\\n")'), { 1 })
+    eq(lintset.newline_entries('x = table.concat({ "d", "e", "" }, "\\n")'), {})
+end)
 
-testing.test("stanza headers fails a newline entry in a _test.luau file only", function()
+test("stanza headers fails a newline entry in a _test.luau file only", function()
     local root = support.tempdir()
     local fixture = 'return table.concat({\n    "a\\n",\n}, "\\n")\n'
     assert(fs.mkdir(root .. "/tests", { parents = true }))
@@ -876,26 +826,26 @@ testing.test("stanza headers fails a newline entry in a _test.luau file only", f
     assert(fs.write(root .. "/tests/x.luau", fixture))
     assert(fs.write(root .. "/.dev/tests/z_test.luau", fixture))
     local lint = lint_for(root)
-    local original = dev_command.note
+    local original = command.note
     local notes = {}
-    dev_command.note = function(text)
+    command.note = function(text)
         notes[#notes + 1] = text
     end
     for _, file in ipairs({ "tests/x_test.luau", "tests/x.luau", ".dev/tests/z_test.luau" }) do
-        local ok, err = pcall(lint.stanza_headers, lint, file)
-        assert(ok, err)
+        local passed, err = pcall(lint.stanza_headers, lint, file)
+        assert(passed, err)
     end
-    dev_command.note = original
+    command.note = original
 
     -- Expect a finding from each _test.luau file and none from the plain file
     local tail =
         ' a table.concat fixture entry ends in a newline, drop it and pass "\\n" as the joiner'
-    testing.eq(lint.failed, { "concat fixtures" })
-    testing.eq(notes, { "tests/x_test.luau:2:" .. tail, ".dev/tests/z_test.luau:2:" .. tail })
+    eq(lint.failed, { "concat fixtures" })
+    eq(notes, { "tests/x_test.luau:2:" .. tail, ".dev/tests/z_test.luau:2:" .. tail })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("stanza headers passes a three-stanza function with every stanza headed", function()
+test("stanza headers passes a three-stanza function with every stanza headed", function()
     local headed = table.concat({
         "local function f()",
         "    -- Make a",
@@ -909,36 +859,33 @@ testing.test("stanza headers passes a three-stanza function with every stanza he
         "end",
         "",
     }, "\n")
-    testing.eq(lintset.unheaded(headed), {})
+    eq(lintset.unheaded(headed), {})
     local two = "local function f()\n    a()\n\n    b()\nend\n"
-    testing.eq(lintset.unheaded(two), {})
+    eq(lintset.unheaded(two), {})
 end)
 
-testing.test(
-    "stanza headers counts a line opening with a closing bracket as a continuation",
-    function()
-        for _, closer in ipairs({ ")", "]", "}" }) do
-            local text = table.concat({
-                "local function f()",
-                "    -- Make a",
-                "    local a = 1",
-                "",
-                "    -- Run a",
-                "    run(a",
-                "",
-                "    " .. closer,
-                "",
-                "    -- Check a",
-                "    check(a)",
-                "end",
-                "",
-            }, "\n")
-            testing.eq(lintset.unheaded(text), {})
-        end
+test("stanza headers counts a line opening with a closing bracket as a continuation", function()
+    for _, closer in ipairs({ ")", "]", "}" }) do
+        local text = table.concat({
+            "local function f()",
+            "    -- Make a",
+            "    local a = 1",
+            "",
+            "    -- Run a",
+            "    run(a",
+            "",
+            "    " .. closer,
+            "",
+            "    -- Check a",
+            "    check(a)",
+            "end",
+            "",
+        }, "\n")
+        eq(lintset.unheaded(text), {})
     end
-)
+end)
 
-testing.test("stanza headers judges a stanza under a multi-line signature by its body", function()
+test("stanza headers judges a stanza under a multi-line signature by its body", function()
     local spread = table.concat({
         "local function f(",
         "    a: number,",
@@ -955,7 +902,7 @@ testing.test("stanza headers judges a stanza under a multi-line signature by its
         "end",
         "",
     }, "\n")
-    testing.eq(lintset.unheaded(spread), {})
+    eq(lintset.unheaded(spread), {})
     local paren = table.concat({
         "local function f(",
         "    a: number,",
@@ -971,35 +918,32 @@ testing.test("stanza headers judges a stanza under a multi-line signature by its
         "end",
         "",
     }, "\n")
-    testing.eq(lintset.unheaded(paren), { 11 })
+    eq(lintset.unheaded(paren), { 11 })
 end)
 
-testing.test(
-    "analyze_findings drops a dev type and keeps an unresolved require and the rest",
-    function()
-        local root = support.tempdir()
-        local source =
-            table.concat({ 'local dev = require("@dev/card")', "local x: dev.Card", "" }, "\n")
-        assert(fs.write(root .. "/a.luau", source))
-        local out = table.concat({
-            "a.luau(1,15): (W000) Unknown require: unsupported path",
-            "a.luau(2,10): (W000) Unknown type 'dev.Card'",
-            "a.luau(3,1): (W000) Unknown global 'nope'",
-            "    seen near here",
-            "",
-            "a.luau(4,1): (W000) Unknown type 'Card'",
-            "",
-        }, "\n")
-        testing.eq(lintset.analyze_findings(out, root), {
-            "a.luau(1,15): (W000) Unknown require: unsupported path" .. FIX,
-            "a.luau(3,1): (W000) Unknown global 'nope'\n    seen near here",
-            "a.luau(4,1): (W000) Unknown type 'Card'",
-        })
-        fs.remove(root, { recursive = true })
-    end
-)
+test("analyze_findings drops a dev type and keeps an unresolved require and the rest", function()
+    local root = support.tempdir()
+    local source =
+        table.concat({ 'local dev = require("@dev/card")', "local x: dev.Card", "" }, "\n")
+    assert(fs.write(root .. "/a.luau", source))
+    local out = table.concat({
+        "a.luau(1,15): (W000) Unknown require: unsupported path",
+        "a.luau(2,10): (W000) Unknown type 'dev.Card'",
+        "a.luau(3,1): (W000) Unknown global 'nope'",
+        "    seen near here",
+        "",
+        "a.luau(4,1): (W000) Unknown type 'Card'",
+        "",
+    }, "\n")
+    eq(lintset.analyze_findings(out, root), {
+        "a.luau(1,15): (W000) Unknown require: unsupported path" .. FIX,
+        "a.luau(3,1): (W000) Unknown global 'nope'\n    seen near here",
+        "a.luau(4,1): (W000) Unknown type 'Card'",
+    })
+    fs.remove(root, { recursive = true })
+end)
 
-testing.test("analyze_findings reports a misspelled alias and drops a bound one", function()
+test("analyze_findings reports a misspelled alias and drops a bound one", function()
     local root = support.tempdir()
     local source =
         table.concat({ 'local types = require("@lib/types")', "local x: tpyes.Ctx", "" }, "\n")
@@ -1010,7 +954,7 @@ testing.test("analyze_findings reports a misspelled alias and drops a bound one"
         "a.luau(2,10): TypeError: Unknown type 'tpyes.Ctx'",
         "",
     }, "\n")
-    testing.eq(lintset.analyze_findings(out, root), {
+    eq(lintset.analyze_findings(out, root), {
         "./a.luau(1,15): TypeError: Unknown require: unsupported path" .. FIX,
         "a.luau(2,10): TypeError: Unknown type 'tpyes.Ctx'",
     })
@@ -1019,22 +963,21 @@ end)
 
 local function analyze_in(root: string, output: string): ({ string }, { string })
     local lint = lint_for(root)
-    local which, capture, say, note =
-        dev_os.which, dev_os.capture, dev_command.say, dev_command.note
+    local which, capture, say, note = os.which, os.capture, command.say, command.note
     local notes: { string } = {}
-    dev_os.which = function()
+    os.which = function()
         return true
     end
-    dev_os.capture = function()
+    os.capture = function()
         return output, output == "" and 0 or 1
     end
-    dev_command.say = function() end
-    dev_command.note = function(text)
+    command.say = function() end
+    command.note = function(text)
         notes[#notes + 1] = text
     end
-    local ok, err = pcall(lint.luau_analyze, lint, { "a.luau" })
-    dev_os.which, dev_os.capture, dev_command.say, dev_command.note = which, capture, say, note
-    assert(ok, err)
+    local passed, err = pcall(lint.luau_analyze, lint, { "a.luau" })
+    os.which, os.capture, command.say, command.note = which, capture, say, note
+    assert(passed, err)
     return lint.failed, notes
 end
 
@@ -1045,91 +988,87 @@ local function analyze_with(output: string): ({ string }, { string })
     return failed, notes
 end
 
-testing.test(
-    "luau_analyze fails a stub analyzer that reports an unresolved @lib require",
-    function()
-        local failed, notes =
-            analyze_with("a.luau(1,15): (W000) Unknown require: unsupported path\n")
-        testing.eq(failed, { "luau-analyze" })
-        testing.eq(notes, { "a.luau(1,15): (W000) Unknown require: unsupported path" .. FIX })
-    end
-)
+test("luau_analyze fails a stub analyzer that reports an unresolved @lib require", function()
+    local failed, notes = analyze_with("a.luau(1,15): (W000) Unknown require: unsupported path\n")
+    eq(failed, { "luau-analyze" })
+    eq(notes, { "a.luau(1,15): (W000) Unknown require: unsupported path" .. FIX })
+end)
 
-testing.test("luau_analyze fails a stub analyzer that reports a real finding", function()
+test("luau_analyze fails a stub analyzer that reports a real finding", function()
     local failed = analyze_with(
         "a.luau(1,15): (W000) Unknown require: unsupported path\n"
             .. "a.luau(2,1): (W000) Unknown global 'nope'\n"
     )
-    testing.eq(failed, { "luau-analyze" })
+    eq(failed, { "luau-analyze" })
 end)
 
-testing.test("dev_alias reads the folder the .luaurc gives the dev alias", function()
+test("dev_alias reads the folder the .luaurc gives the dev alias", function()
     -- Read a root with no .luaurc, then one with and without the alias
     local root = support.tempdir()
-    testing.eq(lintset.dev_alias(root), nil)
+    eq(lintset.dev_alias(root), nil)
     assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "lib": ".dev/lib" } }'))
-    testing.eq(lintset.dev_alias(root), nil)
+    eq(lintset.dev_alias(root), nil)
     assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }'))
-    testing.eq(lintset.dev_alias(root), "./.dev/types")
+    eq(lintset.dev_alias(root), "./.dev/types")
 
     -- Remove the directory
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("luau_analyze writes the dev declarations when the .luaurc sets the alias", function()
+test("luau_analyze writes the dev declarations when the .luaurc sets the alias", function()
     -- Set the alias in a project and run a stub analyzer
     local root = support.tempdir()
     assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }'))
     local failed = analyze_in(root, "")
 
     -- Expect no failure and the declarations on disk
-    testing.eq(failed, {})
-    testing.ok(fs.is_file(`{root}/.dev/types/os.luau`), "os.luau was not written")
-    testing.ok(fs.is_file(`{root}/.dev/types/command.luau`), "command.luau was not written")
+    eq(failed, {})
+    ok(fs.is_file(`{root}/.dev/types/os.luau`), "os.luau was not written")
+    ok(fs.is_file(`{root}/.dev/types/command.luau`), "command.luau was not written")
 
     -- Remove the directory
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("analyze_findings drops a finding in a file of the generated folder", function()
+test("analyze_findings drops a finding in a file of the generated folder", function()
     local out = table.concat({
         "/work/.dev/types/board/check.luau(4,1): TypeError: Cyclic dependencies",
         "    more",
         "/work/a.luau(3,1): TypeError: Real finding",
         "",
     }, "\n")
-    testing.eq(lintset.analyze_findings(out, "/work", "./.dev/types"), {
+    eq(lintset.analyze_findings(out, "/work", "./.dev/types"), {
         "/work/a.luau(3,1): TypeError: Real finding",
     })
-    testing.eq(#lintset.analyze_findings(out, "/work"), 2)
+    eq(#lintset.analyze_findings(out, "/work"), 2)
 end)
 
-testing.test("analyze_findings keeps a finding in a project folder named like the alias", function()
+test("analyze_findings keeps a finding in a project folder named like the alias", function()
     local out = table.concat({
         "lib/types/x.luau(2,1): TypeError: Real finding",
         "/work/lib/types/y.luau(3,1): TypeError: Another finding",
         "/work/types/z.luau(4,1): TypeError: Generated",
         "",
     }, "\n")
-    testing.eq(lintset.analyze_findings(out, "/work", "./types"), {
+    eq(lintset.analyze_findings(out, "/work", "./types"), {
         "lib/types/x.luau(2,1): TypeError: Real finding",
         "/work/lib/types/y.luau(3,1): TypeError: Another finding",
     })
 end)
 
-testing.test("analyze_findings resolves a relative finding path against the root", function()
+test("analyze_findings resolves a relative finding path against the root", function()
     local out = table.concat({
         "types/board/check.luau(4,1): TypeError: Generated",
         "./types/x.luau(5,1): TypeError: Generated too",
         "a.luau(3,1): TypeError: Real finding",
         "",
     }, "\n")
-    testing.eq(lintset.analyze_findings(out, "/work", "./types"), {
+    eq(lintset.analyze_findings(out, "/work", "./types"), {
         "a.luau(3,1): TypeError: Real finding",
     })
 end)
 
-testing.test("project_module returns the function a project file returns", function()
+test("project_module returns the function a project file returns", function()
     -- Write a project file that returns a function
     local root = support.tempdir()
     assert(fs.mkdir(`{root}/.dev/project`, { parents = true }))
@@ -1142,20 +1081,20 @@ testing.test("project_module returns the function a project file returns", funct
 
     -- Load it and call it
     local run = lintset.project_module(root, "fmt")
-    testing.eq(type(run), "function")
-    testing.eq(run({ root = root, verbose = 0 }), 7)
+    eq(type(run), "function")
+    eq(run({ root = root, verbose = 0 }), 7)
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("project_module returns nil when the project file is absent", function()
+test("project_module returns nil when the project file is absent", function()
     local root = support.tempdir()
-    testing.eq(lintset.project_module(root, "lint"), nil)
+    eq(lintset.project_module(root, "lint"), nil)
     assert(fs.mkdir(`{root}/.dev/project`, { parents = true }))
-    testing.eq(lintset.project_module(root, "lint"), nil)
+    eq(lintset.project_module(root, "lint"), nil)
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("project_module fails naming the file when it returns a non-function", function()
+test("project_module fails naming the file when it returns a non-function", function()
     -- Write project files that return a table and nothing
     local root = support.tempdir()
     assert(fs.mkdir(`{root}/.dev/project`, { parents = true }))
@@ -1163,18 +1102,18 @@ testing.test("project_module fails naming the file when it returns a non-functio
     assert(fs.write(`{root}/.dev/project/lint.luau`, table.concat({ "local x = 1", "" }, "\n")))
 
     -- Expect the message to name each file and the type it returned
-    testing.raises(function()
+    raises(function()
         lintset.project_module(root, "test")
     end, "^The file %.dev/project/test%.luau must return a function, not a table%.$")
-    testing.raises(function()
+    raises(function()
         lintset.project_module(root, "lint")
     end, "^The file %.dev/project/lint%.luau must return a function, not a nil%.$")
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a strict project module names its ctx type from @dev/lintset", function()
+test("a strict project module names its ctx type from @dev/lintset", function()
     -- Skip when luau-analyze is not installed
-    if not dev_os.which("luau-analyze") then
+    if not os.which("luau-analyze") then
         print("skip - luau-analyze is not installed")
         return
     end
@@ -1206,18 +1145,18 @@ testing.test("a strict project module names its ctx type from @dev/lintset", fun
     assert(fs.write(`{root}/consumer.luau`, consumer))
 
     -- Analyze it and expect no finding
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         { "luau-analyze", "consumer.luau" },
         { cwd = root, stderr = "stdout" }
     )
     local findings = lintset.analyze_findings(out, root, "./.dev/types")
-    testing.eq({ code, findings }, { 0, {} })
+    eq({ code, findings }, { 0, {} })
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a strict consumer calls every Lint method through the dev declarations", function()
+test("a strict consumer calls every Lint method through the dev declarations", function()
     -- Skip when luau-analyze is not installed
-    if not dev_os.which("luau-analyze") then
+    if not os.which("luau-analyze") then
         print("skip - luau-analyze is not installed")
         return
     end
@@ -1256,11 +1195,11 @@ testing.test("a strict consumer calls every Lint method through the dev declarat
     assert(fs.write(`{root}/consumer.luau`, consumer))
 
     -- Analyze it and expect no finding
-    local out, code = dev_os.capture(
+    local out, code = os.capture(
         { "luau-analyze", "consumer.luau" },
         { cwd = root, stderr = "stdout" }
     )
     local findings = lintset.analyze_findings(out, root, "./.dev/types")
-    testing.eq({ code, findings }, { 0, {} })
+    eq({ code, findings }, { 0, {} })
     fs.remove(root, { recursive = true })
 end)

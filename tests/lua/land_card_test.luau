@@ -1,8 +1,9 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local support = require("./support")
@@ -67,8 +68,8 @@ local function project()
 
     -- Give it a bare remote and start the board
     local bare = support.tempdir()
-    must(dev_os.run({ "git", "init", "--bare", "-q", "-b", "master", bare }, { stdout = "null" }))
-    must(dev_os.run({ "git", "init", "-q", "-b", "master", root }, { stdout = "null" }))
+    must(os.run({ "git", "init", "--bare", "-q", "-b", "master", bare }, { stdout = "null" }))
+    must(os.run({ "git", "init", "-q", "-b", "master", root }, { stdout = "null" }))
     git(root, "remote", "add", "origin", bare)
     local main = { root = root, home = home, base = assert(fs.realpath(support.tempdir())) }
     must(dev(main, { "board", "init" }))
@@ -151,7 +152,7 @@ local function approve(tree)
     end
 end
 
-testing.test("land.card.lands the card its workspace names", function()
+test("land.card.lands the card its workspace names", function()
     -- Approve the card's workspace
     local main = project()
     local tree = worktree(main, main.id)
@@ -160,18 +161,18 @@ testing.test("land.card.lands the card its workspace names", function()
 
     -- Land it
     local out, code = dev(tree, { "land" })
-    testing.eq(code, 0, out)
-    testing.eq(rev(main.bare, "refs/heads/master"), commit)
+    eq(code, 0, out)
+    eq(rev(main.bare, "refs/heads/master"), commit)
 
     -- Check the card is Done with a note of the commit
     local column, card = column_of(main.home, main.id)
-    testing.eq(column, board.DEFAULT_NAMES.done)
+    eq(column, board.DEFAULT_NAMES.done)
     local note = card.comments[#card.comments]
-    testing.eq(note.kind, board.NoteKind.DONE)
-    testing.ok(note.body:find("Landed commit " .. commit:sub(1, 12), 1, true), note.body)
+    eq(note.kind, board.NoteKind.DONE)
+    ok(note.body:find("Landed commit " .. commit:sub(1, 12), 1, true), note.body)
 end)
 
-testing.test("land.card.refuses a workspace that is not a card and lands nothing", function()
+test("land.card.refuses a workspace that is not a card and lands nothing", function()
     -- Record the trunk and the card before landing a plain workspace
     local main = project()
     local tree = worktree(main, "scratchws")
@@ -180,15 +181,15 @@ testing.test("land.card.refuses a workspace that is not a card and lands nothing
 
     -- Land it and see the refusal
     local out, code = dev(tree, { "land" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("Cannot land the workspace scratchws as a card", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("Cannot land the workspace scratchws as a card", 1, true), out)
 
     -- Check nothing moved
-    testing.eq(rev(main.bare, "refs/heads/master"), trunk)
-    testing.eq(column_of(main.home, main.id), before)
+    eq(rev(main.bare, "refs/heads/master"), trunk)
+    eq(column_of(main.home, main.id), before)
 end)
 
-testing.test("land.card.refuses.an.unproven.card.through.its.proof.refusal", function()
+test("land.card.refuses.an.unproven.card.through.its.proof.refusal", function()
     -- Record the trunk and the card before landing an unproven one
     local main = project()
     local tree = worktree(main, main.id)
@@ -197,16 +198,16 @@ testing.test("land.card.refuses.an.unproven.card.through.its.proof.refusal", fun
 
     -- Land it and see the single proof refusal
     local out, code = dev(tree, { "land" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("cannot land. It is in", 1, true), out)
-    testing.eq(out:find("cannot land for these reasons", 1, true), nil, out)
+    eq(code, 1, out)
+    ok(out:find("cannot land. It is in", 1, true), out)
+    eq(out:find("cannot land for these reasons", 1, true), nil, out)
 
     -- Check nothing moved
-    testing.eq(rev(main.bare, "refs/heads/master"), trunk)
-    testing.eq(column_of(main.home, main.id), before)
+    eq(rev(main.bare, "refs/heads/master"), trunk)
+    eq(column_of(main.home, main.id), before)
 end)
 
-testing.test("land.card.names.the.missing.agent.before.any.proof.refusal", function()
+test("land.card.names.the.missing.agent.before.any.proof.refusal", function()
     -- Record the trunk before landing a card's workspace
     local main = project()
     local tree = worktree(main, main.id)
@@ -214,14 +215,14 @@ testing.test("land.card.names.the.missing.agent.before.any.proof.refusal", funct
 
     -- Land with no agent set
     local out, code = dev(tree, { "land" }, { DEV_AGENT = "" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("Needs DEV_AGENT", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("Needs DEV_AGENT", 1, true), out)
 
     -- Check nothing landed
-    testing.eq(rev(main.bare, "refs/heads/master"), trunk)
+    eq(rev(main.bare, "refs/heads/master"), trunk)
 end)
 
-testing.test("land.card.names.the.claimant.when.another.agent.lands", function()
+test("land.card.names.the.claimant.when.another.agent.lands", function()
     -- Let another agent claim the card
     local main = project()
     local tree = worktree(main, main.id)
@@ -229,14 +230,14 @@ testing.test("land.card.names.the.claimant.when.another.agent.lands", function()
 
     -- Land it as the lander
     local out, code = dev(tree, { "land" })
-    testing.eq(code, 1, out)
+    eq(code, 1, out)
 
     -- Check the refusal names both agents
-    testing.ok(out:find("claimed by dotfiles/owner", 1, true), out)
-    testing.ok(out:find("not dotfiles/lander", 1, true), out)
+    ok(out:find("claimed by dotfiles/owner", 1, true), out)
+    ok(out:find("not dotfiles/lander", 1, true), out)
 end)
 
-testing.test("land.card.passes.card.and.wait.to.the.landing", function()
+test("land.card.passes.card.and.wait.to.the.landing", function()
     -- Approve the card's workspace
     local main = project()
     local tree = worktree(main, main.id)
@@ -245,14 +246,14 @@ testing.test("land.card.passes.card.and.wait.to.the.landing", function()
 
     -- Land it with the card and wait flags
     local out, code = dev(tree, { "land", "--card", main.id, "--wait", "5" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check the commit landed and the card is Done
-    testing.eq(rev(main.bare, "refs/heads/master"), commit)
-    testing.eq(column_of(main.home, main.id), board.DEFAULT_NAMES.done)
+    eq(rev(main.bare, "refs/heads/master"), commit)
+    eq(column_of(main.home, main.id), board.DEFAULT_NAMES.done)
 end)
 
-testing.test("land.card.names.the.card.flag.when.it.matches.nothing", function()
+test("land.card.names.the.card.flag.when.it.matches.nothing", function()
     -- Record the trunk before landing with a bad card flag
     local main = project()
     local tree = worktree(main, main.id)
@@ -260,15 +261,15 @@ testing.test("land.card.names.the.card.flag.when.it.matches.nothing", function()
 
     -- Land with a card flag that matches nothing
     local out, code = dev(tree, { "land", "--card", "deadbeef" })
-    testing.eq(code, 1, out)
-    testing.eq(out:find("Cannot land the workspace", 1, true), nil, out)
-    testing.ok(out:find("No card starts with deadbeef.", 1, true), out)
+    eq(code, 1, out)
+    eq(out:find("Cannot land the workspace", 1, true), nil, out)
+    ok(out:find("No card starts with deadbeef.", 1, true), out)
 
     -- Check nothing landed
-    testing.eq(rev(main.bare, "refs/heads/master"), trunk)
+    eq(rev(main.bare, "refs/heads/master"), trunk)
 end)
 
-testing.test("land.card.refuses.a.wait.that.is.not.a.number", function()
+test("land.card.refuses.a.wait.that.is.not.a.number", function()
     -- Approve the card's workspace and record the trunk
     local main = project()
     local tree = worktree(main, main.id)
@@ -277,9 +278,9 @@ testing.test("land.card.refuses.a.wait.that.is.not.a.number", function()
 
     -- Land with a wait that is not a number
     local out, code = dev(tree, { "land", "--wait", "abc" })
-    testing.eq(code, 2, out)
-    testing.ok(out:find("The flag `--wait` needs a number, not abc.", 1, true), out)
+    eq(code, 2, out)
+    ok(out:find("The flag `--wait` needs a number, not abc.", 1, true), out)
 
     -- Check nothing landed
-    testing.eq(rev(main.bare, "refs/heads/master"), trunk)
+    eq(rev(main.bare, "refs/heads/master"), trunk)
 end)

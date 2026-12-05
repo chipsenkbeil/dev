@@ -1,8 +1,8 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local land = require("@dev/cmd/land")
 
-return dev_command({
+return command({
     summary = "Land the workspace's card, or its change with no board",
     group = "Share it",
     remote = false,

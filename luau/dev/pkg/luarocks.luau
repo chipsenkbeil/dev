@@ -1,14 +1,14 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local lib = require("@dev/pkg/lib")
 
-local stdout = dev_os.stdout
+local stdout = os.stdout
 
 local M = {}
 
 local function installed_rock(package)
-    local out, code = dev_os.capture({ "luarocks", "list", package }, { stderr = "null" })
+    local out, code = os.capture({ "luarocks", "list", package }, { stderr = "null" })
     if code ~= 0 then
         return false
     end

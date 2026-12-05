@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
-local dev_lock = require("@dev/lock")
+local core = require("@dev/board/core")
+local lock = require("@dev/lock")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
@@ -60,7 +60,7 @@ end
 ---@param private boolean? whether the directory holds state no one else may read
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return board.FileReason? reason the fixed reason it failed
+---@return core.FileReason? reason the fixed reason it failed
 ---@return string? detail the directory the reason names
 local function prepare(dir, private)
     local ok, message = fs.mkdir(dir, { parents = true })
@@ -68,7 +68,7 @@ local function prepare(dir, private)
         return nil, message
     end
     if private and dev_os.run({ "chmod", "700", dir }) ~= 0 then
-        return nil, nil, board.FileReason.PROTECT, dir
+        return nil, nil, core.FileReason.PROTECT, dir
     end
     return true
 end
@@ -85,15 +85,15 @@ end
 ---@param fn fun(): A?, B? what to run
 ---@return A? first what `fn` returned, nil when the lock could not be taken
 ---@return B|string? second the second value of `fn`, or the lower layer's message when the lock could not be taken
----@return board.FileReason? reason the fixed reason the lock could not be taken
+---@return core.FileReason? reason the fixed reason the lock could not be taken
 ---@return string? detail the path or directory the reason names
 function M.locked(path, opts, fn)
     local private = opts and opts.private
-    local lock = path .. ".lock"
+    local lock_path = path .. ".lock"
     if not private then
-        lock = M.dir() .. "/locks/" .. path:gsub("[^%w._-]", "_") .. ".lock"
+        lock_path = M.dir() .. "/locks/" .. path:gsub("[^%w._-]", "_") .. ".lock"
     end
-    local ok, message, reason, detail = prepare(fs.dirname(lock), true)
+    local ok, message, reason, detail = prepare(fs.dirname(lock_path), true)
     if not ok then
         return nil, message, reason, detail
     end
@@ -101,9 +101,9 @@ function M.locked(path, opts, fn)
     if not ok then
         return nil, message, reason, detail
     end
-    local handle, err = dev_lock.lock(lock, { mode = PRIVATE_MODE })
+    local handle, err = lock.lock(lock_path, { mode = PRIVATE_MODE })
     if not handle then
-        return nil, tostring(err), board.FileReason.LOCK, path
+        return nil, tostring(err), core.FileReason.LOCK, path
     end
     local ran, first, second = pcall(fn)
     handle:release()
@@ -117,7 +117,7 @@ end
 ---@param path string the file
 ---@return any? doc the decoded document, nil when the file is missing or unreadable
 ---@return string? message the lower layer's message, nil when the file is missing or the reason names the refusal
----@return board.FileReason? reason the fixed reason it could not be used
+---@return core.FileReason? reason the fixed reason it could not be used
 ---@return string? detail the path the reason names
 function M.read(path)
     if not fs.exists(path) then
@@ -125,11 +125,11 @@ function M.read(path)
     end
     local text, err = fs.read(path)
     if not text then
-        return nil, tostring(err), board.FileReason.READ, path
+        return nil, tostring(err), core.FileReason.READ, path
     end
     local doc = json.decode(text)
     if doc == nil then
-        return nil, nil, board.FileReason.NOT_JSON, path
+        return nil, nil, core.FileReason.NOT_JSON, path
     end
     return doc
 end
@@ -140,7 +140,7 @@ end
 ---@param opts Opts? whether to make it readable by its owner alone
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
----@return board.FileReason? reason the fixed reason it failed
+---@return core.FileReason? reason the fixed reason it failed
 ---@return string? detail the path or directory the reason names
 function M.write(path, text, opts)
     local private = opts and opts.private
@@ -151,7 +151,7 @@ function M.write(path, text, opts)
     local mode = private and PRIVATE_MODE or SHARED_MODE
     ok, message = fs.write(path, text, { mode = mode, atomic = true })
     if not ok then
-        return nil, tostring(message), board.FileReason.WRITE, path
+        return nil, tostring(message), core.FileReason.WRITE, path
     end
     return true
 end

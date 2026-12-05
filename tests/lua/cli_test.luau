@@ -1,13 +1,14 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local registry = require("@dev/registry")
 local support = require("./support")
 local version = require("@dev/version")
 
-local REPO = dev_os.capture({ "pwd" }):gsub("\n$", "")
+local REPO = os.capture({ "pwd" }):gsub("\n$", "")
 local FIXTURES = REPO .. "/tests/lua/fixtures/commands/"
 
 local OUTSIDE_COMMANDS = { ["config.toml"] = true }
@@ -27,7 +28,7 @@ local function project(files)
         local text = source:sub(1, 1) == "@" and assert(fs.read(FIXTURES .. source:sub(2)))
             or source
         assert(fs.write(path, text))
-        assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+        assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
     end
 
     -- Hand back the project root
@@ -36,8 +37,8 @@ end
 
 local function luau(spec_body, run_body)
     return table.concat({
-        'local dev_command = require("@dev/command")',
-        "return dev_command({",
+        'local command = require("@dev/command")',
+        "return command({",
         spec_body,
         "    run = function(opts, args, ctx)",
         run_body,
@@ -61,94 +62,91 @@ local function dev(root, args, env)
     end
 
     -- Run dev in the project with its output merged
-    return dev_os.capture(argv, { cwd = root, stderr = "stdout", env = merged })
+    return os.capture(argv, { cwd = root, stderr = "stdout", env = merged })
 end
 
-testing.test("-vv gives level 2 and a bare -v after -- stays an argument", function()
+test("-vv gives level 2 and a bare -v after -- stays an argument", function()
     -- Write a command that reports its verbosity
     local root = project({ ["v.luau"] = "@v.luau" })
 
     -- Expect level 2 for -vv
     local out = dev(root, { "-vv", "v" })
-    testing.ok(out:find("v\ttrue\t2", 1, true), out)
+    ok(out:find("v\ttrue\t2", 1, true), out)
 
     -- Expect a -v after -- to stay an argument at level 0
     out = dev(root, { "v", "--", "-v" })
-    testing.ok(out:find("args\t-v", 1, true), out)
-    testing.ok(out:find("v\ttrue\t0", 1, true), out)
+    ok(out:find("args\t-v", 1, true), out)
+    ok(out:find("v\ttrue\t0", 1, true), out)
 end)
 
-testing.test("a .luau command gets positional args and KEY=value vars", function()
+test("a .luau command gets positional args and KEY=value vars", function()
     local out = dev(project({ ["v.luau"] = "@v.luau" }), { "v", "a", "B=1", "--", "--x" })
-    testing.ok(out:find("args\ta,--x", 1, true), out)
-    testing.ok(out:find("vars\tB=1", 1, true), out)
+    ok(out:find("args\ta,--x", 1, true), out)
+    ok(out:find("vars\tB=1", 1, true), out)
 end)
 
-testing.test(
-    "a positional command keeps KEY=value words in args, and other commands split them",
-    function()
-        -- Make one command positional and keep another as it was
-        local body = assert(fs.read(FIXTURES .. "v.luau"))
-        local root = project({
-            ["p.luau"] = body:gsub(
-                "summary = ([^\n]*)\n",
-                table.concat({
-                    "summary = %1",
-                    "    positional = true,",
-                    "",
-                }, "\n"),
-                1
-            ),
-            ["q.luau"] = body,
-        })
+test("a positional command keeps KEY=value words in args, and other commands split them", function()
+    -- Make one command positional and keep another as it was
+    local body = assert(fs.read(FIXTURES .. "v.luau"))
+    local root = project({
+        ["p.luau"] = body:gsub(
+            "summary = ([^\n]*)\n",
+            table.concat({
+                "summary = %1",
+                "    positional = true,",
+                "",
+            }, "\n"),
+            1
+        ),
+        ["q.luau"] = body,
+    })
 
-        -- Expect the positional command to keep KEY=value words in args
-        local out = dev(root, { "p", "Season=1", "a", "B=2" })
-        testing.ok(out:find("args\tSeason=1,a,B=2\n", 1, true), out)
-        testing.ok(out:find("vars\t\n", 1, true), out)
+    -- Expect the positional command to keep KEY=value words in args
+    local out = dev(root, { "p", "Season=1", "a", "B=2" })
+    ok(out:find("args\tSeason=1,a,B=2\n", 1, true), out)
+    ok(out:find("vars\t\n", 1, true), out)
 
-        -- Expect the other command to split them into vars
-        out = dev(root, { "q", "Season=1", "a" })
-        testing.ok(out:find("args\ta\n", 1, true), out)
-        testing.ok(out:find("vars\tSeason=1\n", 1, true), out)
+    -- Expect the other command to split them into vars
+    out = dev(root, { "q", "Season=1", "a" })
+    ok(out:find("args\ta\n", 1, true), out)
+    ok(out:find("vars\tSeason=1\n", 1, true), out)
 
-        -- Remove the project
-        fs.remove(root, { recursive = true })
-    end
-)
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
 
-testing.test("a .luau command's integer is the exit code", function()
+test("a .luau command's integer is the exit code", function()
     local root = project({ ["seven.luau"] = "@seven.luau" })
     local _, code = dev(root, { "seven" })
-    testing.eq(code, 7)
+    eq(code, 7)
 end)
 
-testing.test("an error in a .luau command prints one line and exits 1", function()
+test("an error in a .luau command prints one line and exits 1", function()
     local out, code = dev(project({ ["boom.luau"] = "@boom.luau" }), { "boom" })
-    testing.eq(code, 1)
-    testing.eq(out, "boom\n")
-    testing.ok(not out:find("stack traceback", 1, true), out)
+    eq(code, 1)
+    eq(out, "boom\n")
+    ok(not out:find("stack traceback", 1, true), out)
 end)
 
-testing.test("a script error prints no program prefix", function()
+test("a script error prints no program prefix", function()
     local out, code = dev(project({ ["boom.luau"] = "@boom.luau" }), { "boom" })
-    testing.eq(code, 1)
-    testing.ok(not out:find("dev boom", 1, true), out)
+    eq(code, 1)
+    ok(not out:find("dev boom", 1, true), out)
 end)
 
-testing.test("a syntax error in a .luau command is handled the same way", function()
+test("a syntax error in a .luau command is handled the same way", function()
     local out, code = dev(project({ ["bad.luau"] = "local = =\n" }), { "bad" })
-    testing.eq(code, 1)
-    testing.ok(out:find("The command bad did not load: ", 1, true), out)
-    testing.ok(not out:find("stack traceback", 1, true), out)
+    eq(code, 1)
+    ok(out:find("The command bad did not load: ", 1, true), out)
+    ok(not out:find("stack traceback", 1, true), out)
 end)
 
-testing.test("a .luau command beats a .sh command of the same name", function()
+test("a .luau command beats a .sh command of the same name", function()
     local out = dev(project({ ["both.luau"] = "@both.luau", ["both.sh"] = "@both.sh" }), { "both" })
-    testing.eq(out, "luau ran\n")
+    eq(out, "luau ran\n")
 end)
 
-testing.test("a .sh command runs by exec with its arguments", function()
+test("a .sh command runs by exec with its arguments", function()
     -- Write a script that echoes its arguments and VERBOSE
     local script = table.concat({
         "#!/usr/bin/env bash",
@@ -158,10 +156,10 @@ testing.test("a .sh command runs by exec with its arguments", function()
     local root = project({ ["s.sh"] = script })
 
     -- Run it plainly and expect no VERBOSE
-    testing.eq(dev(root, { "s", "a", "B=1" }), "sh a B=1 unset\n")
+    eq(dev(root, { "s", "a", "B=1" }), "sh a B=1 unset\n")
 
     -- Run it with -v and expect the trace line and VERBOSE set
-    testing.eq(
+    eq(
         dev(root, { "-v", "s" }),
         table.concat({
             "+ .dev/commands/s.sh",
@@ -171,20 +169,20 @@ testing.test("a .sh command runs by exec with its arguments", function()
     )
 end)
 
-testing.test("dev run -- -h reaches a command", function()
+test("dev run -- -h reaches a command", function()
     local out = dev(project({ ["run.luau"] = "@run.luau" }), { "run", "--", "-h" })
-    testing.eq(out, "run got\t-h\n")
+    eq(out, "run got\t-h\n")
 end)
 
-testing.test("a .luau command finds modules under .dev/lib", function()
+test("a .luau command finds modules under .dev/lib", function()
     local root = project({
         ["helper.luau"] = "@helper.luau",
         ["lib/tools/shout.luau"] = "return { shout = function(s) return s:upper() end }\n",
     })
-    testing.eq(dev(root, { "helper" }), "HI\n")
+    eq(dev(root, { "helper" }), "HI\n")
 end)
 
-testing.test("a global .luau command requires through the global .luaurc", function()
+test("a global .luau command requires through the global .luaurc", function()
     -- Make a global config whose lib alias points at its own lib folder
     local config = support.tempdir()
     assert(fs.mkdir(config .. "/dev/lib/tools", { parents = true }))
@@ -207,7 +205,7 @@ testing.test("a global .luau command requires through the global .luaurc", funct
     -- Run the command from a project that has no commands of its own
     local root = project({})
     local env = { XDG_CONFIG_HOME = config }
-    testing.eq(dev(root, { "helper" }, env), "HI\n")
+    eq(dev(root, { "helper" }, env), "HI\n")
 end)
 
 local function dev_as(root, args, env)
@@ -223,31 +221,31 @@ local function dev_as(root, args, env)
     return dev(root, words, env)
 end
 
-testing.test("the root gate refuses a command other than tools install and check", function()
+test("the root gate refuses a command other than tools install and check", function()
     -- Pretend to be root on Linux in a project with a command
     local root = project({ ["v.luau"] = "@v.luau" })
     local env = { FAKE_UID = "0", FAKE_OS = "Linux" }
 
     -- Refuse a project command
     local out, code = dev_as(root, { "v" }, env)
-    testing.eq(code, 2)
-    testing.eq(out, "As root, dev runs only `dev tools install` and `dev tools check`.\n")
+    eq(code, 2)
+    eq(out, "As root, dev runs only `dev tools install` and `dev tools check`.\n")
 
     -- Refuse tools check off Linux
     env.FAKE_OS = "Darwin"
     out, code = dev_as(root, { "tools", "check" }, env)
-    testing.eq(code, 2)
-    testing.eq(out, "As root, dev runs only on Linux.\n")
+    eq(code, 2)
+    eq(out, "As root, dev runs only on Linux.\n")
 end)
 
-testing.test("as root no project command is read, even a broken one", function()
+test("as root no project command is read, even a broken one", function()
     local root = project({ ["bad.luau"] = "error('project code ran')\n" })
     local out, code = dev_as(root, { "bad" }, { FAKE_UID = "0", FAKE_OS = "Linux" })
-    testing.eq(code, 2)
-    testing.ok(not out:find("project code ran", 1, true), out)
+    eq(code, 2)
+    ok(not out:find("project code ran", 1, true), out)
 end)
 
-testing.test(
+test(
     "--remote refuses a machine-local command and an unknown subcommand is a usage error",
     function()
         -- Make a project with a command
@@ -255,20 +253,17 @@ testing.test(
 
         -- Refuse --remote on a machine-local built-in
         local out, code = dev(root, { "--remote", "fmt" })
-        testing.eq(code, 2)
-        testing.ok(
-            out:find("dev fmt: runs on this machine only, so --remote does not apply", 1, true),
-            out
-        )
+        eq(code, 2)
+        ok(out:find("dev fmt: runs on this machine only, so --remote does not apply", 1, true), out)
 
         -- Refuse an unknown subcommand
         out, code = dev(root, { "tools", "zap" })
-        testing.eq(code, 2)
-        testing.ok(out:find("dev tools: unknown subcommand zap", 1, true), out)
+        eq(code, 2)
+        ok(out:find("dev tools: unknown subcommand zap", 1, true), out)
     end
 )
 
-testing.test("a parent command runs its subcommand and lists a hidden one only in help", function()
+test("a parent command runs its subcommand and lists a hidden one only in help", function()
     -- Write a visible and a hidden subcommand under one parent
     local root = project({
         ["n/x.sh"] = table.concat({
@@ -286,13 +281,13 @@ testing.test("a parent command runs its subcommand and lists a hidden one only i
     })
 
     -- Run each subcommand by name
-    testing.eq(dev(root, { "n", "x" }), "x ran\n")
-    testing.eq(dev(root, { "n", "h" }), "helper\n")
+    eq(dev(root, { "n", "x" }), "x ran\n")
+    eq(dev(root, { "n", "h" }), "helper\n")
 
     -- List only the visible one when the parent runs bare
     local out, code = dev(root, { "n" })
-    testing.eq(code, 2)
-    testing.ok(
+    eq(code, 2)
+    ok(
         out:find(
             table.concat({
                 "subcommands",
@@ -303,10 +298,10 @@ testing.test("a parent command runs its subcommand and lists a hidden one only i
         ),
         out
     )
-    testing.ok(not out:find("  h", 1, true), out)
+    ok(not out:find("  h", 1, true), out)
 end)
 
-testing.test("a .luau command's children see VERBOSE only when it is on", function()
+test("a .luau command's children see VERBOSE only when it is on", function()
     -- Write a command that reports the VERBOSE its child sees
     local root = project({
         ["e.luau"] = luau(
@@ -319,15 +314,15 @@ testing.test("a .luau command's children see VERBOSE only when it is on", functi
     })
 
     -- Expect VERBOSE unset when the caller turns it off
-    testing.eq(dev(root, { "e" }, { VERBOSE = "no" }), "unset|0")
-    testing.eq(dev(root, { "e" }, { VERBOSE = "0" }), "unset|0")
+    eq(dev(root, { "e" }, { VERBOSE = "no" }), "unset|0")
+    eq(dev(root, { "e" }, { VERBOSE = "0" }), "unset|0")
 
     -- Expect VERBOSE set when the caller turns it on
     local out = dev(root, { "e" }, { VERBOSE = "yes" })
-    testing.ok(out:find("1|1", 1, true), out)
+    ok(out:find("1|1", 1, true), out)
 end)
 
-testing.test("a .luau command's exit code is taken modulo 256 like a shell's", function()
+test("a .luau command's exit code is taken modulo 256 like a shell's", function()
     -- Write commands that return codes outside 0 to 255
     local root = project({
         ["big.luau"] = luau('    summary = "Big.",', "        return 300"),
@@ -337,34 +332,31 @@ testing.test("a .luau command's exit code is taken modulo 256 like a shell's", f
 
     -- Reduce a code above 255
     local _, code = dev(root, { "big" })
-    testing.eq(code, 44)
+    eq(code, 44)
 
     -- Wrap a negative code
     _, code = dev(root, { "neg" })
-    testing.eq(code, 255)
+    eq(code, 255)
 
     -- Reduce a multiple of 256 to zero
     _, code = dev(root, { "huge" })
-    testing.eq(code, 0)
+    eq(code, 0)
 end)
 
-testing.test("a .luau command that cannot be read is an error", function()
+test("a .luau command that cannot be read is an error", function()
     -- Skip when root can read any file
-    if dev_os.getuid() == 0 then
+    if os.getuid() == 0 then
         return
     end
 
     -- Lock a command file
     local root = project({ ["locked.luau"] = "return 0\n" })
-    assert(
-        dev_os.run({ "chmod", "000", root .. "/.dev/commands/locked.luau" }) == 0,
-        "chmod failed"
-    )
+    assert(os.run({ "chmod", "000", root .. "/.dev/commands/locked.luau" }) == 0, "chmod failed")
 
     -- Expect a failure that names the read error
     local out, code = dev(root, { "locked" })
-    testing.eq(code, 1)
-    testing.ok(out:find("The command locked did not load: cannot read ", 1, true), out)
+    eq(code, 1)
+    ok(out:find("The command locked did not load: cannot read ", 1, true), out)
 end)
 
 local function echoing(text)
@@ -385,76 +377,76 @@ local function overriding_global()
         local path = commands .. "/" .. name
         assert(fs.mkdir(fs.dirname(path), { parents = true }))
         assert(fs.write(path, text))
-        assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+        assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
     end
 
     -- Hand back an environment that points at the folder
     return { XDG_CONFIG_HOME = config }
 end
 
-testing.test("builtin:init runs the built-in under a global init", function()
+test("builtin:init runs the built-in under a global init", function()
     -- Shadow init with a global command
     local env = overriding_global()
     local root = project({})
 
     -- Expect the global command by its bare name
-    testing.eq(dev(root, { "init" }, env), "global init ran\n")
+    eq(dev(root, { "init" }, env), "global init ran\n")
 
     -- Expect the built-in help under the builtin prefix
     local out, code = dev(root, { "builtin:init", "-h" }, env)
-    testing.eq(code, 0)
-    testing.ok(out:find("Set up a project's version control and remotes", 1, true), out)
-    testing.ok(not out:find("global init ran", 1, true), out)
+    eq(code, 0)
+    ok(out:find("Set up a project's version control and remotes", 1, true), out)
+    ok(not out:find("global init ran", 1, true), out)
 end)
 
-testing.test("builtin:board ls reaches the built-in subcommand under an override", function()
+test("builtin:board ls reaches the built-in subcommand under an override", function()
     -- Shadow board ls with a global command
     local env = overriding_global()
     local root = project({})
 
     -- Expect the global command by its bare name
-    testing.eq(dev(root, { "board", "ls" }, env), "global ls ran\n")
+    eq(dev(root, { "board", "ls" }, env), "global ls ran\n")
 
     -- Expect the built-in help under the builtin prefix
     local out, code = dev(root, { "builtin:board", "ls", "-h" }, env)
-    testing.eq(code, 0)
-    testing.ok(out:find("List the cards of the board", 1, true), out)
+    eq(code, 0)
+    ok(out:find("List the cards of the board", 1, true), out)
 end)
 
-testing.test("global:shared answers from the global folder and skips the project script", function()
+test("global:shared answers from the global folder and skips the project script", function()
     -- Shadow a global command with a project script of the same name
     local env = overriding_global()
     local root = project({ ["shared.sh"] = echoing("project shared ran") })
 
     -- Expect the project script by its bare name
-    testing.eq(dev(root, { "shared" }, env), "project shared ran\n")
+    eq(dev(root, { "shared" }, env), "project shared ran\n")
 
     -- Expect the global script by its prefix
-    testing.eq(dev(root, { "global:shared" }, env), "global shared ran\n")
+    eq(dev(root, { "global:shared" }, env), "global shared ran\n")
 
     -- Expect a global subcommand by its prefix
-    testing.eq(dev(root, { "global:board", "ls" }, env), "global ls ran\n")
+    eq(dev(root, { "global:board", "ls" }, env), "global ls ran\n")
 end)
 
-testing.test("an unknown source is a usage error naming it", function()
+test("an unknown source is a usage error naming it", function()
     -- Make a project and an environment with global commands
     local env = overriding_global()
     local root = project({})
 
     -- Refuse a source that is neither built-in nor global
     local out, code = dev(root, { "project:lint" }, env)
-    testing.eq(code, 2)
-    testing.eq(out, "The source project is not builtin or global.\n")
+    eq(code, 2)
+    eq(out, "The source project is not builtin or global.\n")
 
     -- Refuse a missing built-in command
     out, code = dev(root, { "builtin:nope" }, env)
-    testing.eq(code, 2)
-    testing.eq(out, "The built-in commands have no command nope.\n")
+    eq(code, 2)
+    eq(out, "The built-in commands have no command nope.\n")
 
     -- Refuse a missing global command
     out, code = dev(root, { "global:lint" }, env)
-    testing.eq(code, 2)
-    testing.eq(out, "The global commands have no command lint.\n")
+    eq(code, 2)
+    eq(out, "The global commands have no command lint.\n")
 end)
 
 local REFUSAL = ". Pass it after -- to reach the command.\n"
@@ -515,92 +507,92 @@ local function undeclared_project()
     return root, { MARKER = root .. "/marker" }
 end
 
-testing.test("an undeclared flag is refused before a .sh command runs", function()
+test("an undeclared flag is refused before a .sh command runs", function()
     local root, env = undeclared_project()
     local out, code = dev(root, { "s", "--nope" }, env)
-    testing.eq(code, 2)
-    testing.eq(out, "dev s: Unknown flag --nope" .. REFUSAL .. "usage: dev s [--days] [words...]\n")
-    testing.ok(not marked(root), "script ran")
+    eq(code, 2)
+    eq(out, "dev s: Unknown flag --nope" .. REFUSAL .. "usage: dev s [--days] [words...]\n")
+    ok(not marked(root), "script ran")
 end)
 
-testing.test("an undeclared flag is refused before a .luau command runs", function()
+test("an undeclared flag is refused before a .luau command runs", function()
     local root, env = undeclared_project()
     local out, code = dev(root, { "l", "a", "--nope=1" }, env)
-    testing.eq(code, 2)
-    testing.eq(out, "dev l: Unknown flag --nope" .. REFUSAL .. "usage: dev l [--days] [words...]\n")
-    testing.ok(not marked(root), "script ran")
+    eq(code, 2)
+    eq(out, "dev l: Unknown flag --nope" .. REFUSAL .. "usage: dev l [--days] [words...]\n")
+    ok(not marked(root), "script ran")
 end)
 
-testing.test("an undeclared flag of a parent command subcommand names both words", function()
+test("an undeclared flag of a parent command subcommand names both words", function()
     local root, env = undeclared_project()
     for _, sub in ipairs({ "x", "y" }) do
         local out, code = dev(root, { "n", sub, "-z" }, env)
-        testing.eq(code, 2)
-        testing.ok(out:find("dev n " .. sub .. ": Unknown flag -z", 1, true), out)
-        testing.ok(not marked(root), "script ran")
+        eq(code, 2)
+        ok(out:find("dev n " .. sub .. ": Unknown flag -z", 1, true), out)
+        ok(not marked(root), "script ran")
     end
 end)
 
-testing.test("a declared flag reaches the script as DEV_FLAG_NAME", function()
+test("a declared flag reaches the script as DEV_FLAG_NAME", function()
     -- Make a project whose commands declare a days flag
     local root, env = undeclared_project()
 
     -- Pass the value as the next word
-    testing.eq(dev(root, { "d", "--days", "7" }, env), "days=7|\n")
+    eq(dev(root, { "d", "--days", "7" }, env), "days=7|\n")
 
     -- Pass the value after =
-    testing.eq(dev(root, { "d", "--days=7" }, env), "days=7|\n")
+    eq(dev(root, { "d", "--days=7" }, env), "days=7|\n")
 
     -- Pass the value to a .luau command
-    testing.ok(dev(root, { "l", "--days", "7" }, env):find("\t7\n", 1, true))
+    ok(dev(root, { "l", "--days", "7" }, env):find("\t7\n", 1, true))
 
     -- Pass the value to a subcommand
-    testing.eq(dev(root, { "n", "x", "--days=7" }, env), "sh \n")
+    eq(dev(root, { "n", "x", "--days=7" }, env), "sh \n")
 end)
 
-testing.test("a value that starts with a dash goes after = or as the next word", function()
+test("a value that starts with a dash goes after = or as the next word", function()
     -- Make a project whose commands declare a days flag
     local root, env = undeclared_project()
 
     -- Pass a dash-leading value after =
-    testing.eq(dev(root, { "d", "--days=-1" }, env), "days=-1|\n")
+    eq(dev(root, { "d", "--days=-1" }, env), "days=-1|\n")
 
     -- Pass a dash-leading value as the next word
-    testing.eq(dev(root, { "d", "--days", "-1" }, env), "days=-1|\n")
+    eq(dev(root, { "d", "--days", "-1" }, env), "days=-1|\n")
 end)
 
-testing.test("everything after -- reaches the command untouched", function()
+test("everything after -- reaches the command untouched", function()
     -- Make a project whose commands declare a days flag
     local root, env = undeclared_project()
 
     -- Pass undeclared words to a .sh command after --
-    testing.eq(dev(root, { "s", "--", "--anything", "x" }, env), "sh --anything x\n")
+    eq(dev(root, { "s", "--", "--anything", "x" }, env), "sh --anything x\n")
 
     -- Pass undeclared words to a .luau command after --
     local out = dev(root, { "l", "--", "-q", "--anything" }, env)
-    testing.ok(out:find("-q,--anything", 1, true), out)
+    ok(out:find("-q,--anything", 1, true), out)
 end)
 
-testing.test("plain words and a lone dash are not flags", function()
+test("plain words and a lone dash are not flags", function()
     local root, env = undeclared_project()
-    testing.eq(dev(root, { "s", "word", "-", "K=v" }, env), "sh word - K=v\n")
+    eq(dev(root, { "s", "word", "-", "K=v" }, env), "sh word - K=v\n")
 end)
 
-testing.test("the verbose flags work in any position", function()
+test("the verbose flags work in any position", function()
     -- Make a project with a .sh command
     local root, env = undeclared_project()
 
     -- Trace with -v before the command
-    testing.ok(dev(root, { "-v", "s" }, env):find("+ .dev/commands/s.sh", 1, true))
+    ok(dev(root, { "-v", "s" }, env):find("+ .dev/commands/s.sh", 1, true))
 
     -- Trace with -v after the command
-    testing.ok(dev(root, { "s", "-v" }, env):find("+ .dev/commands/s.sh", 1, true))
+    ok(dev(root, { "s", "-v" }, env):find("+ .dev/commands/s.sh", 1, true))
 
     -- Trace with --verbose after the command
-    testing.ok(dev(root, { "s", "--verbose" }, env):find("+ .dev/commands/s.sh", 1, true))
+    ok(dev(root, { "s", "--verbose" }, env):find("+ .dev/commands/s.sh", 1, true))
 end)
 
-testing.test("a command with globals = false takes -v as its own flag", function()
+test("a command with globals = false takes -v as its own flag", function()
     local root = project({
         ["own.luau"] = luau(
             table.concat({
@@ -611,34 +603,34 @@ testing.test("a command with globals = false takes -v as its own flag", function
             '        print("own", tostring(opts.verbose), ctx.verbose)'
         ),
     })
-    testing.eq(dev(root, { "own", "-v" }), "own\ttrue\t0\n")
+    eq(dev(root, { "own", "-v" }), "own\ttrue\t0\n")
 end)
 
-testing.test("-h after a command is help and never runs the script", function()
+test("-h after a command is help and never runs the script", function()
     local root, env = undeclared_project()
     local _, code = dev(root, { "s", "-h" }, env)
-    testing.eq(code, 0)
-    testing.ok(not marked(root), "help ran the script")
+    eq(code, 0)
+    ok(not marked(root), "help ran the script")
 end)
 
-testing.test("-h and --help in a later position are help, and never run a command", function()
+test("-h and --help in a later position are help, and never run a command", function()
     -- Make a project with a .sh command
     local root, env = undeclared_project()
 
     -- Ask for short help after a flag
     local short, code = dev(root, { "s", "--days", "7", "-h" }, env)
-    testing.eq(code, 0)
-    testing.ok(short:find("usage", 1, true), short)
+    eq(code, 0)
+    ok(short:find("usage", 1, true), short)
 
     -- Ask for long help after a flag
     local _, long_code = dev(root, { "s", "--days", "7", "--help" }, env)
-    testing.eq(long_code, 0)
+    eq(long_code, 0)
 
     -- Expect no script to have run
-    testing.ok(not marked(root), "help ran the script")
+    ok(not marked(root), "help ran the script")
 end)
 
-testing.test(
+test(
     "-h in a later position is help for a parent command subcommand and a .luau command",
     function()
         -- Make a project with a subcommand and a .luau command
@@ -646,26 +638,26 @@ testing.test(
 
         -- Ask for help on the subcommand
         local out, code = dev(root, { "n", "x", "--days=7", "-h" }, env)
-        testing.eq(code, 0)
-        testing.ok(out:find("dev n x", 1, true), out)
+        eq(code, 0)
+        ok(out:find("dev n x", 1, true), out)
 
         -- Ask for help on the .luau command
         out, code = dev(root, { "l", "a", "-h" }, env)
-        testing.eq(code, 0)
-        testing.ok(out:find("dev l", 1, true), out)
+        eq(code, 0)
+        ok(out:find("dev l", 1, true), out)
 
         -- Expect no script to have run
-        testing.ok(not marked(root), "help ran the script")
+        ok(not marked(root), "help ran the script")
     end
 )
 
-testing.test("-h after -- still reaches the script", function()
+test("-h after -- still reaches the script", function()
     local root, env = undeclared_project()
-    testing.eq(dev(root, { "s", "--", "-h" }, env), "sh -h\n")
-    testing.ok(marked(root), "script did not run")
+    eq(dev(root, { "s", "--", "-h" }, env), "sh -h\n")
+    ok(marked(root), "script did not run")
 end)
 
-testing.test(
+test(
     "a parent command with no subcommand or an unknown one prints its subcommands on stderr",
     function()
         -- Make a project with a parent command
@@ -673,8 +665,8 @@ testing.test(
 
         -- Run the parent with no subcommand
         local out, code = dev(root, { "n" }, env)
-        testing.eq(code, 2)
-        testing.ok(
+        eq(code, 2)
+        ok(
             out:find(
                 table.concat({
                     "dev n: needs a subcommand",
@@ -686,12 +678,12 @@ testing.test(
             ),
             out
         )
-        testing.ok(out:find("subcommands", 1, true), out)
+        ok(out:find("subcommands", 1, true), out)
 
         -- Run the parent with an unknown subcommand
         out, code = dev(root, { "n", "nope" }, env)
-        testing.eq(code, 2)
-        testing.ok(
+        eq(code, 2)
+        ok(
             out:find(
                 table.concat({
                     "dev n: unknown subcommand nope",
@@ -706,22 +698,19 @@ testing.test(
 
         -- Ask the parent for help after a flag
         out, code = dev(root, { "n", "--days", "-h" }, env)
-        testing.eq(code, 0)
-        testing.ok(out:find("Run `dev help n <sub>`", 1, true), out)
+        eq(code, 0)
+        ok(out:find("Run `dev help n <sub>`", 1, true), out)
     end
 )
 
-testing.test("--remote after the command word belongs to the command", function()
+test("--remote after the command word belongs to the command", function()
     local root, env = undeclared_project()
     local out, code = dev(root, { "s", "--remote" }, env)
-    testing.eq(code, 2)
-    testing.eq(
-        out,
-        "dev s: Unknown flag --remote" .. REFUSAL .. "usage: dev s [--days] [words...]\n"
-    )
+    eq(code, 2)
+    eq(out, "dev s: Unknown flag --remote" .. REFUSAL .. "usage: dev s [--days] [words...]\n")
 end)
 
-testing.test("a project that needs a newer dev is refused", function()
+test("a project that needs a newer dev is refused", function()
     -- Write a project whose minimum is a far future version
     local config = table.concat({
         "[dev]",
@@ -732,19 +721,19 @@ testing.test("a project that needs a newer dev is refused", function()
 
     -- Run a command and expect a failure
     local out, code = dev(root, { "v" })
-    testing.eq(code, 1)
+    eq(code, 1)
 
     -- Expect the message to name the needed and the current version
     local text = "This project needs dev 99.0.0 or newer, and this dev is "
         .. assert(version.current())
         .. "."
-    testing.ok(out:find(text, 1, true), out)
+    ok(out:find(text, 1, true), out)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a project whose minimum is met or malformed", function()
+test("a project whose minimum is met or malformed", function()
     -- Write a project whose minimum is the current version
     local met = table.concat({
         "[dev]",
@@ -755,8 +744,8 @@ testing.test("a project whose minimum is met or malformed", function()
 
     -- Run a command and expect it to run
     local out, code = dev(root, { "v" })
-    testing.eq(code, 0)
-    testing.ok(out:find("v\ttrue", 1, true), out)
+    eq(code, 0)
+    ok(out:find("v\ttrue", 1, true), out)
 
     -- Swap in a project whose minimum is not a version
     fs.remove(root, { recursive = true })
@@ -769,17 +758,14 @@ testing.test("a project whose minimum is met or malformed", function()
 
     -- Run a command and expect a failure that names the value
     out, code = dev(root, { "v" })
-    testing.eq(code, 1)
-    testing.ok(
-        out:find("The `dev.min_version` setting must be MAJOR.MINOR.PATCH, not soon.", 1, true),
-        out
-    )
+    eq(code, 1)
+    ok(out:find("The `dev.min_version` setting must be MAJOR.MINOR.PATCH, not soon.", 1, true), out)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test(
+test(
     "a project command with a requires workspace line is refused in the primary checkout",
     function()
         -- Define a guarded command and an open one in a git checkout run as an implementer
@@ -793,13 +779,13 @@ testing.test(
             ),
             ["open.luau"] = luau('    summary = "Open.",', "        print('open ran')"),
         })
-        assert(dev_os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
+        assert(os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
         local agent = { DEV_AGENT = "repo/implementer/c" }
 
         -- Refuse the guarded command
         local out, code = dev(root, { "guarded" }, agent)
-        testing.eq(code, 2)
-        testing.ok(
+        eq(code, 2)
+        ok(
             out:find(
                 "dev guarded: DEV_AGENT is the workspace role implementer, which never runs it in the primary checkout.",
                 1,
@@ -807,17 +793,17 @@ testing.test(
             ),
             out
         )
-        testing.ok(not out:find("guarded ran", 1, true), out)
+        ok(not out:find("guarded ran", 1, true), out)
 
         -- Run the open command
         out, code = dev(root, { "open" }, agent)
-        testing.eq(code, 0)
-        testing.ok(out:find("open ran", 1, true), out)
+        eq(code, 0)
+        ok(out:find("open ran", 1, true), out)
 
         -- Run the guarded command with no agent
         out, code = dev(root, { "guarded" })
-        testing.eq(code, 0)
-        testing.ok(out:find("guarded ran", 1, true), out)
+        eq(code, 0)
+        ok(out:find("guarded ran", 1, true), out)
 
         -- Remove the project
         fs.remove(root, { recursive = true })
@@ -827,7 +813,7 @@ testing.test(
 local LEAD_AGENT = "repo/lead/c"
 local LEAD_REFUSAL = "DEV_AGENT is the lead role"
 
-testing.test("an override declaring inherit takes the built-in's requires and remote", function()
+test("an override declaring inherit takes the built-in's requires and remote", function()
     -- Replace fmt and land with a spec and a header script that declare inherit
     local root = project({
         ["fmt.luau"] = luau(
@@ -841,41 +827,41 @@ testing.test("an override declaring inherit takes the built-in's requires and re
         ["land.sh"] = "#!/usr/bin/env bash\n# Mine.\n# inherit\necho land ran\n",
         ["pull.sh"] = "#!/usr/bin/env bash\n# Mine.\necho pull ran\n",
     })
-    assert(dev_os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
+    assert(os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
     local reg = registry.load(root, { warn = function() end })
 
     -- Expect the union of the words and the built-in's remote setting
     local remote, requires = reg:declared({ "fmt" })
-    testing.eq(remote, false)
-    testing.eq(requires, { "workspace", "lead" })
+    eq(remote, false)
+    eq(requires, { "workspace", "lead" })
     remote, requires = reg:declared({ "land" })
-    testing.eq(remote, false)
-    testing.eq(requires, { "workspace", "lead" })
+    eq(remote, false)
+    eq(requires, { "workspace", "lead" })
 
     -- Expect an override without the opt-in to keep only its own facts
     remote, requires = reg:declared({ "pull" })
-    testing.eq(remote, nil)
-    testing.eq(requires, {})
+    eq(remote, nil)
+    eq(requires, {})
 
     -- Refuse both inheriting overrides to the lead role in the primary checkout
     local lead = { DEV_AGENT = LEAD_AGENT }
     for _, name in ipairs({ "fmt", "land" }) do
         local out, code = dev(root, { name }, lead)
-        testing.eq(code, 2)
-        testing.ok(out:find(LEAD_REFUSAL, 1, true), out)
-        testing.ok(not out:find(name .. " ran", 1, true), out)
+        eq(code, 2)
+        ok(out:find(LEAD_REFUSAL, 1, true), out)
+        ok(not out:find(name .. " ran", 1, true), out)
     end
 
     -- Run the override with no opt-in as the lead role
     local out, code = dev(root, { "pull" }, lead)
-    testing.eq(code, 0)
-    testing.ok(out:find("pull ran", 1, true), out)
+    eq(code, 0)
+    ok(out:find("pull ran", 1, true), out)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a script that replaces no built-in and declares inherit fails to load", function()
+test("a script that replaces no built-in and declares inherit fails to load", function()
     -- Write one spec and one header script that name a command no layer has
     local root = project({
         ["mine.luau"] = luau(
@@ -888,39 +874,36 @@ testing.test("a script that replaces no built-in and declares inherit fails to l
     -- Expect a sentence naming the opt-in for each
     for _, name in ipairs({ "mine", "other" }) do
         local out, code = dev(root, { name })
-        testing.ok(code ~= 0, out)
-        testing.ok(
-            out:find("declares `inherit`, but it replaces no built-in command", 1, true),
-            out
-        )
-        testing.ok(not out:find(name .. " ran", 1, true), out)
+        ok(code ~= 0, out)
+        ok(out:find("declares `inherit`, but it replaces no built-in command", 1, true), out)
+        ok(not out:find(name .. " ran", 1, true), out)
     end
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("global:NAME runs a global inherit override with the built-in's requires", function()
+test("global:NAME runs a global inherit override with the built-in's requires", function()
     -- Write a global fmt override that declares inherit
     local config = support.tempdir()
     local path = config .. "/dev/commands/fmt.sh"
     assert(fs.mkdir(fs.dirname(path), { parents = true }))
     assert(fs.write(path, "#!/usr/bin/env bash\n# Mine.\n# inherit\necho global fmt ran\n"))
-    assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+    assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
     local root = project({})
-    assert(dev_os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
+    assert(os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
     local env = { XDG_CONFIG_HOME = config, DEV_AGENT = LEAD_AGENT }
 
     -- Expect the prefixed call to keep the inherited lead refusal
     local out, code = dev(root, { "global:fmt" }, env)
-    testing.eq(code, 2)
-    testing.ok(out:find(LEAD_REFUSAL, 1, true), out)
-    testing.ok(not out:find("global fmt ran", 1, true), out)
+    eq(code, 2)
+    ok(out:find(LEAD_REFUSAL, 1, true), out)
+    ok(not out:find("global fmt ran", 1, true), out)
 
     -- Expect the bare call to match
     out, code = dev(root, { "fmt" }, env)
-    testing.eq(code, 2)
-    testing.ok(out:find(LEAD_REFUSAL, 1, true), out)
+    eq(code, 2)
+    ok(out:find(LEAD_REFUSAL, 1, true), out)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -930,64 +913,61 @@ local function words_of(entry)
     return type(entry) == "table" and entry or { entry }
 end
 
-testing.test(
-    "the built-in commands declare the remote and requires facts they always had",
-    function()
-        -- Load the built-in registry
-        local reg = registry.load(REPO, { warn = function() end }):view(registry.Source.BUILTIN)
+test("the built-in commands declare the remote and requires facts they always had", function()
+    -- Load the built-in registry
+    local reg = registry.load(REPO, { warn = function() end }):view(registry.Source.BUILTIN)
 
-        -- Expect these commands to declare they never run remotely
-        local never = {
-            "fmt",
-            "fetch",
-            "help",
-            "init",
-            "push",
-            "pull",
-            "follow",
-            "land",
-            "connect",
-            { "tools", "check" },
-            { "box", "ls" },
-            { "ci", "logs" },
-            { "board", "status" },
-            { "ws", "new" },
-        }
-        for _, entry in ipairs(never) do
-            local words = words_of(entry)
-            local remote = reg:declared(words)
-            testing.eq({ table.concat(words, " "), remote }, { table.concat(words, " "), false })
-        end
-
-        -- Expect these commands to require a workspace
-        local guarded = {
-            "init",
-            "push",
-            "pull",
-            "follow",
-            { "tools", "install" },
-        }
-        for _, entry in ipairs(guarded) do
-            local words = words_of(entry)
-            local _, requires = reg:declared(words)
-            local name = table.concat(words, " ")
-            testing.eq({ name, requires }, { name, { "workspace" } })
-        end
-
-        -- Expect these commands to require a workspace and refuse the lead role
-        local lead_guarded = { "fmt", "land", "abandon", { "board", "land" } }
-        for _, entry in ipairs(lead_guarded) do
-            local words = words_of(entry)
-            local _, requires = reg:declared(words)
-            local name = table.concat(words, " ")
-            testing.eq({ name, requires }, { name, { "workspace", "lead" } })
-        end
-
-        -- Expect board status to require nothing
-        local _, requires = reg:declared({ "board", "status" })
-        testing.eq(requires, {})
+    -- Expect these commands to declare they never run remotely
+    local never = {
+        "fmt",
+        "fetch",
+        "help",
+        "init",
+        "push",
+        "pull",
+        "follow",
+        "land",
+        "connect",
+        { "tools", "check" },
+        { "box", "ls" },
+        { "ci", "logs" },
+        { "board", "status" },
+        { "ws", "new" },
+    }
+    for _, entry in ipairs(never) do
+        local words = words_of(entry)
+        local remote = reg:declared(words)
+        eq({ table.concat(words, " "), remote }, { table.concat(words, " "), false })
     end
-)
+
+    -- Expect these commands to require a workspace
+    local guarded = {
+        "init",
+        "push",
+        "pull",
+        "follow",
+        { "tools", "install" },
+    }
+    for _, entry in ipairs(guarded) do
+        local words = words_of(entry)
+        local _, requires = reg:declared(words)
+        local name = table.concat(words, " ")
+        eq({ name, requires }, { name, { "workspace" } })
+    end
+
+    -- Expect these commands to require a workspace and refuse the lead role
+    local lead_guarded = { "fmt", "land", "abandon", { "board", "land" } }
+    for _, entry in ipairs(lead_guarded) do
+        local words = words_of(entry)
+        local _, requires = reg:declared(words)
+        local name = table.concat(words, " ")
+        eq({ name, requires }, { name, { "workspace", "lead" } })
+    end
+
+    -- Expect board status to require nothing
+    local _, requires = reg:declared({ "board", "status" })
+    eq(requires, {})
+end)
 
 local function stripping_project()
     return project({
@@ -1026,50 +1006,47 @@ local function without_trace(out)
     return table.concat(kept)
 end
 
-testing.test(
-    "a command that opts out of the globals gets every stripped word back in place",
-    function()
-        -- Make a project with a command that opts out of the globals
-        local root = stripping_project()
+test("a command that opts out of the globals gets every stripped word back in place", function()
+    -- Make a project with a command that opts out of the globals
+    local root = stripping_project()
 
-        -- Put a stripped word back before the subcommand
-        testing.eq(dev(root, { "p", "-q", "land" }), "got\t-q\t0\n")
+    -- Put a stripped word back before the subcommand
+    eq(dev(root, { "p", "-q", "land" }), "got\t-q\t0\n")
 
-        -- Put every word back after the subcommand
-        testing.eq(dev(root, { "p", "land", "a", "-q", "-v", "b" }), "got\ta,-q,-v,b\t0\n")
+    -- Put every word back after the subcommand
+    eq(dev(root, { "p", "land", "a", "-q", "-v", "b" }), "got\ta,-q,-v,b\t0\n")
 
-        -- Put a repeated verbose word back once the trace lines are set aside
-        testing.eq(without_trace(dev(root, { "p", "-vv", "land", "a" })), "got\t-vv,a\t0\n")
+    -- Put a repeated verbose word back once the trace lines are set aside
+    eq(without_trace(dev(root, { "p", "-vv", "land", "a" })), "got\t-vv,a\t0\n")
 
-        -- Remove the project
-        fs.remove(root, { recursive = true })
-    end
-)
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
 
-testing.test("verbosity words after -- are the command's words, stripped or not", function()
+test("verbosity words after -- are the command's words, stripped or not", function()
     -- Make a project with a command that opts out of the globals
     local root = stripping_project()
 
     -- Keep the words after -- untouched
-    testing.eq(dev(root, { "p", "land", "a", "--", "-q", "-v" }), "got\ta,-q,-v\t0\n")
+    eq(dev(root, { "p", "land", "a", "--", "-q", "-v" }), "got\ta,-q,-v\t0\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a command that owns only -q keeps it and still counts -v", function()
+test("a command that owns only -q keeps it and still counts -v", function()
     -- Make a project with a command that owns -q
     local root = stripping_project()
 
     -- Count -v beside the owned -q
-    testing.eq(dev(root, { "own", "-q", "-v" }), "own\ttrue\t1\n")
-    testing.eq(dev(root, { "own", "-v" }), "own\tfalse\t1\n")
+    eq(dev(root, { "own", "-q", "-v" }), "own\ttrue\t1\n")
+    eq(dev(root, { "own", "-v" }), "own\tfalse\t1\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("ctx.args holds the words after the path, argv keeps the dash", function()
+test("ctx.args holds the words after the path, argv keeps the dash", function()
     -- Write a command that prints its args, argv and passthrough
     local root = project({
         ["w.luau"] = luau(
@@ -1083,27 +1060,27 @@ testing.test("ctx.args holds the words after the path, argv keeps the dash", fun
     })
 
     -- Expect the words around -- and the passthrough after it
-    testing.eq(dev(root, { "w", "a", "--", "b" }), "ctx\ta,b\ta,--,b\tb\n")
+    eq(dev(root, { "w", "a", "--", "b" }), "ctx\ta,b\ta,--,b\tb\n")
 
     -- Expect an empty passthrough with no --
-    testing.eq(dev(root, { "w", "a" }), "ctx\ta\ta\t\n")
+    eq(dev(root, { "w", "a" }), "ctx\ta\ta\t\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a usage error prints the usage line drawn from the spec, for a user run", function()
+test("a usage error prints the usage line drawn from the spec, for a user run", function()
     -- Make a project with a .luau and a .sh command
     local root, env = undeclared_project()
 
     -- Refuse an unknown flag on the .luau command with its usage line
     local out, code = dev(root, { "l", "--bogus" }, env)
-    testing.eq(code, 2)
-    testing.ok(out:find("dev l: Unknown flag --bogus", 1, true), out)
-    testing.ok(out:find("usage: dev l [--days] [words...]", 1, true), out)
+    eq(code, 2)
+    ok(out:find("dev l: Unknown flag --bogus", 1, true), out)
+    ok(out:find("usage: dev l [--days] [words...]", 1, true), out)
 
     -- Refuse an unknown flag on the .sh command with its usage line
     out, code = dev(root, { "d", "--bogus" }, env)
-    testing.eq(code, 2)
-    testing.ok(out:find("usage: dev d [--days]", 1, true), out)
+    eq(code, 2)
+    ok(out:find("usage: dev d [--days]", 1, true), out)
 end)

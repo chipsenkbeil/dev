@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local claims = require("@dev/board/claims")
 local board = require("@dev/board")
 local clock = require("@dev/board/clock")
@@ -37,17 +38,17 @@ local function ended(pid)
     return false
 end
 
-testing.test("replace stops the old loop and records the new pid", function()
+test("replace stops the old loop and records the new pid", function()
     -- Start two stub loops and record the old claim
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
     local old = spawn_loop()
     local new = spawn_loop()
-    testing.ok(running(old), "the stub loop did not start")
+    ok(running(old), "the stub loop did not start")
     assert(claims.write({ card = CARD, fence = 4, pid = old }))
 
     -- Replace the claim and capture what happened
-    local ok, message = claims.replace({ card = CARD, fence = 4, pid = new }, old)
+    local replaced, message = claims.replace({ card = CARD, fence = 4, pid = new }, old)
     local old_ended = ended(old)
     local new_running = running(new)
     local state = claims.read(CARD)
@@ -57,14 +58,14 @@ testing.test("replace stops the old loop and records the new pid", function()
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check the old loop ended and the claim names the new one
-    testing.ok(ok, message)
-    testing.ok(old_ended, "the old loop kept running")
-    testing.ok(new_running, "the new loop was stopped")
-    testing.eq(state.pid, new)
-    testing.eq(state.fence, 4)
+    ok(replaced, message)
+    ok(old_ended, "the old loop kept running")
+    ok(new_running, "the new loop was stopped")
+    eq(state.pid, new)
+    eq(state.fence, 4)
 end)
 
-testing.test("time start keeps a running clock and time stop logs it and removes it", function()
+test("time start keeps a running clock and time stop logs it and removes it", function()
     -- Point the state at a scratch home and fake the clock and the backend
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -94,12 +95,12 @@ testing.test("time start keeps a running clock and time stop logs it and removes
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check the clock ran, logged under its role and is gone
-    testing.eq(started.output, "started the reviewer clock on 11111111")
-    testing.eq(ticking.role, support.ROLE.REVIEWER)
-    testing.eq(ticking.start, 1000)
-    testing.eq(logged, { { CARD, 25, support.ROLE.REVIEWER, "looked" } })
-    testing.eq(stopped.output, "logged 25 minutes as reviewer on 11111111")
-    testing.eq(left, nil)
+    eq(started.output, "started the reviewer clock on 11111111")
+    eq(ticking.role, support.ROLE.REVIEWER)
+    eq(ticking.start, 1000)
+    eq(logged, { { CARD, 25, support.ROLE.REVIEWER, "looked" } })
+    eq(stopped.output, "logged 25 minutes as reviewer on 11111111")
+    eq(left, nil)
 end)
 
 local function take_stub(card)
@@ -141,7 +142,7 @@ local function take_stub(card)
     return stub
 end
 
-testing.test("a state write that cannot make its pending file returns the write reason", function()
+test("a state write that cannot make its pending file returns the write reason", function()
     -- Block the claim's pending file in a scratch home
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -149,16 +150,16 @@ testing.test("a state write that cannot make its pending file returns the write 
     assert(fs.mkdir(path .. ".new", { parents = true }))
 
     -- Write a claim into the blocked state
-    local ok, message, reason, detail = claims.write({ card = CARD, fence = 1, pid = 1 })
+    local written, message, reason, detail = claims.write({ card = CARD, fence = 1, pid = 1 })
 
     -- Restore the environment
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check the write reason and the blocked path come back
-    testing.eq({ ok, message, reason, detail }, { nil, nil, board.FileReason.WRITE, path })
+    eq({ written, message, reason, detail }, { nil, nil, board.FileReason.WRITE, path })
 end)
 
-testing.test("a take that cannot write its claim state prints the write sentence once", function()
+test("a take that cannot write its claim state prints the write sentence once", function()
     -- Block the claim's pending file in a scratch home
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -185,10 +186,10 @@ testing.test("a take that cannot write its claim state prints the write sentence
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check the write sentence names the blocked path
-    testing.eq(result.message, "Cannot write " .. path .. ".")
+    eq(result.message, "Cannot write " .. path .. ".")
 end)
 
-testing.test("a take starts a clock under the role of the card's column", function()
+test("a take starts a clock under the role of the card's column", function()
     -- Point the state at a scratch home and pick the columns to take from
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -223,23 +224,23 @@ testing.test("a take starts a clock under the role of the card's column", functi
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check each column counted for its own role
-    testing.eq(roles, { support.ROLE.IMPLEMENTER, support.ROLE.REVIEWER, support.ROLE.LEAD })
+    eq(roles, { support.ROLE.IMPLEMENTER, support.ROLE.REVIEWER, support.ROLE.LEAD })
 end)
 
-testing.test("column_role names every column's role and takes the claimant's for Ready", function()
+test("column_role names every column's role and takes the claimant's for Ready", function()
     local stages = board.stages({}, { support.COLUMN_NAME.DONE })
     local who = "dotfiles/verifier/11111111"
-    testing.eq(clock.column_role(stages, stages.icebox, who), support.ROLE.SCOPER)
-    testing.eq(clock.column_role(stages, stages.backlog, who), support.ROLE.PLANNER)
-    testing.eq(clock.column_role(stages, stages.progress, who), support.ROLE.IMPLEMENTER)
-    testing.eq(clock.column_role(stages, stages.review, who), support.ROLE.REVIEWER)
-    testing.eq(clock.column_role(stages, stages.blocked, who), support.ROLE.LEAD)
-    testing.eq(clock.column_role(stages, stages.ready, who), support.ROLE.VERIFIER)
-    testing.eq(clock.column_role(stages, stages.verify, who), support.ROLE.VERIFIER)
-    testing.eq(clock.column_role(stages, support.COLUMN_NAME.DONE, who), nil)
+    eq(clock.column_role(stages, stages.icebox, who), support.ROLE.SCOPER)
+    eq(clock.column_role(stages, stages.backlog, who), support.ROLE.PLANNER)
+    eq(clock.column_role(stages, stages.progress, who), support.ROLE.IMPLEMENTER)
+    eq(clock.column_role(stages, stages.review, who), support.ROLE.REVIEWER)
+    eq(clock.column_role(stages, stages.blocked, who), support.ROLE.LEAD)
+    eq(clock.column_role(stages, stages.ready, who), support.ROLE.VERIFIER)
+    eq(clock.column_role(stages, stages.verify, who), support.ROLE.VERIFIER)
+    eq(clock.column_role(stages, support.COLUMN_NAME.DONE, who), nil)
 end)
 
-testing.test("time stop refuses a card with no running clock", function()
+test("time stop refuses a card with no running clock", function()
     -- Point the state at a scratch home
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -251,10 +252,10 @@ testing.test("time stop refuses a card with no running clock", function()
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check the stop was refused
-    testing.eq(result.code, 1)
+    eq(result.code, 1)
 end)
 
-testing.test("a stop whose claim of the clock file fails logs nothing", function()
+test("a stop whose claim of the clock file fails logs nothing", function()
     -- Point the state at a scratch home and fake the backend
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -279,12 +280,12 @@ testing.test("a stop whose claim of the clock file fails logs nothing", function
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check the stop failed, logged nothing and kept the clock
-    testing.eq(result.code, 1)
-    testing.eq(logged, {})
-    testing.ok(kept, "the clock was lost")
+    eq(result.code, 1)
+    eq(logged, {})
+    ok(kept, "the clock was lost")
 end)
 
-testing.test("a start clears a stop's leftover file so the next stop logs", function()
+test("a start clears a stop's leftover file so the next stop logs", function()
     -- Point the state at a scratch home and fake the backend
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -309,11 +310,11 @@ testing.test("a start clears a stop's leftover file so the next stop logs", func
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check the stop went through and logged once
-    testing.eq(result.code, nil)
-    testing.eq(#logged, 1)
+    eq(result.code, nil)
+    eq(#logged, 1)
 end)
 
-testing.test("a stop called from inside the first stop's log logs once", function()
+test("a stop called from inside the first stop's log logs once", function()
     -- Point the state at a scratch home and fake a backend that stops again while logging
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -337,13 +338,13 @@ testing.test("a stop called from inside the first stop's log logs once", functio
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check only the outer stop logged and the clock is gone
-    testing.eq(#logged, 1)
-    testing.eq(nested.code, 1)
-    testing.eq(first.code, nil)
-    testing.eq(left, nil)
+    eq(#logged, 1)
+    eq(nested.code, 1)
+    eq(first.code, nil)
+    eq(left, nil)
 end)
 
-testing.test("a failed log puts the clock back so it keeps running", function()
+test("a failed log puts the clock back so it keeps running", function()
     -- Point the state at a scratch home and fake a backend that fails to log
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -363,11 +364,11 @@ testing.test("a failed log puts the clock back so it keeps running", function()
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check the stop failed and the clock is still there
-    testing.eq(result.code, 1)
-    testing.ok(kept, "the clock was lost")
+    eq(result.code, 1)
+    ok(kept, "the clock was lost")
 end)
 
-testing.test("a stretch under a minute logs nothing and still clears the clock", function()
+test("a stretch under a minute logs nothing and still clears the clock", function()
     -- Point the state at a scratch home and fake the backend
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -390,13 +391,13 @@ testing.test("a stretch under a minute logs nothing and still clears the clock",
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check nothing was logged and the clock is cleared
-    testing.eq(result.output, "logged nothing as reviewer on 11111111, under a minute")
-    testing.eq(logged, {})
-    testing.eq(left, nil)
-    testing.eq(again.code, 1)
+    eq(result.output, "logged nothing as reviewer on 11111111, under a minute")
+    eq(logged, {})
+    eq(left, nil)
+    eq(again.code, 1)
 end)
 
-testing.test("a stretch of exactly a minute still logs one minute", function()
+test("a stretch of exactly a minute still logs one minute", function()
     -- Point the state at a scratch home and fake the backend
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -417,8 +418,8 @@ testing.test("a stretch of exactly a minute still logs one minute", function()
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check one minute was logged
-    testing.eq(result.output, "logged 1 minutes as reviewer on 11111111")
-    testing.eq(logged, { { CARD, 1 } })
+    eq(result.output, "logged 1 minutes as reviewer on 11111111")
+    eq(logged, { { CARD, 1 } })
 end)
 
 local function logging_backend()
@@ -430,7 +431,7 @@ local function logging_backend()
     return backend
 end
 
-testing.test("a lapsed claim logs time only up to its last heartbeat", function()
+test("a lapsed claim logs time only up to its last heartbeat", function()
     -- Point the state at a scratch home and freeze the clock
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -456,15 +457,15 @@ testing.test("a lapsed claim logs time only up to its last heartbeat", function(
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check only the minutes up to the heartbeat were logged
-    testing.eq(began.code, nil, began.message)
-    testing.eq(saved, true)
-    testing.eq(beat, true)
-    testing.eq(backend.logged, { { CARD, 10, support.ROLE.IMPLEMENTER } })
-    testing.eq(ticking, {})
-    testing.eq(left, nil)
+    eq(began.code, nil, began.message)
+    eq(saved, true)
+    eq(beat, true)
+    eq(backend.logged, { { CARD, 10, support.ROLE.IMPLEMENTER } })
+    eq(ticking, {})
+    eq(left, nil)
 end)
 
-testing.test("a clock with no claim stops at twice the card's size", function()
+test("a clock with no claim stops at twice the card's size", function()
     -- Point the state at a scratch home and freeze the clock
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -488,13 +489,13 @@ testing.test("a clock with no claim stops at twice the card's size", function()
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check the clock ran until the later sweep stopped it
-    testing.eq(began.code, nil, began.message)
-    testing.eq(#early, 1)
-    testing.eq(late, {})
-    testing.eq(backend.logged, { { CARD, 50, support.ROLE.REVIEWER } })
+    eq(began.code, nil, began.message)
+    eq(#early, 1)
+    eq(late, {})
+    eq(backend.logged, { { CARD, 50, support.ROLE.REVIEWER } })
 end)
 
-testing.test("a sweep that stops a clock within a minute logs nothing and clears it", function()
+test("a sweep that stops a clock within a minute logs nothing and clears it", function()
     -- Point the state at a scratch home and freeze the clock
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -518,15 +519,15 @@ testing.test("a sweep that stops a clock within a minute logs nothing and clears
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check the clock was cleared without logging
-    testing.eq(began.code, nil, began.message)
-    testing.eq(beat, true)
-    testing.eq(ticking, {})
-    testing.eq(warnings, {})
-    testing.eq(backend.logged, {})
-    testing.eq(left, nil)
+    eq(began.code, nil, began.message)
+    eq(beat, true)
+    eq(ticking, {})
+    eq(warnings, {})
+    eq(backend.logged, {})
+    eq(left, nil)
 end)
 
-testing.test("a clock on a card of another board stays and logs nothing", function()
+test("a clock on a card of another board stays and logs nothing", function()
     -- Point the state at a scratch home and freeze the clock
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""
     dev_os.setenv("XDG_STATE_HOME", support.tempdir())
@@ -547,20 +548,20 @@ testing.test("a clock on a card of another board stays and logs nothing", functi
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check the clock stays and nothing was logged
-    testing.eq(began.code, nil, began.message)
-    testing.eq(ticking, {})
-    testing.eq(warnings, {})
-    testing.eq(backend.logged, {})
-    testing.eq(kept ~= nil, true)
+    eq(began.code, nil, began.message)
+    eq(ticking, {})
+    eq(warnings, {})
+    eq(backend.logged, {})
+    eq(kept ~= nil, true)
 end)
 
-testing.test("finish passes on the reason and the detail of a refused release", function()
+test("finish passes on the reason and the detail of a refused release", function()
     local backend = {
         release = function()
             return nil, nil, board.ReleaseReason.NOT_HELD, CARD
         end,
     }
-    testing.eq(
+    eq(
         { claims.finish(backend, CARD, { fence = 3 }) },
         { false, nil, board.ReleaseReason.NOT_HELD, CARD }
     )

@@ -1,7 +1,7 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local shape = require("@dev/shape")
-local spec_check = require("@dev/spec")
+local spec = require("@dev/spec")
 
 ---The header words dev took before the spec fields existed, and what replaces each.
 local GONE: { [string]: string } = {
@@ -58,9 +58,9 @@ type Draft = {
     ---whether the command takes the global flags
     globals: boolean?,
     ---the job that builds the file the command needs
-    fetch: dev_command.Fetch?,
+    fetch: command.Fetch?,
     ---the job whose patch the command applies
-    patch: dev_command.Fetch?,
+    patch: command.Fetch?,
     ---the text `dev help` prints
     long: string?,
 }
@@ -185,16 +185,16 @@ local function arg_of(line: string, path: string): (RawArg?, string?)
 end
 
 ---Read one line into the spec, and say whether it was a header word.
-local function apply(spec: Draft, line: string, path: string): (boolean, string?)
+local function apply(draft: Draft, line: string, path: string): (boolean, string?)
     local value = line:match("^# *summary: *(.*)$")
     if value then
-        spec.summary = value
+        draft.summary = value
         return true, nil
     end
-    value = line:match(`^# *{spec_check.SEE_ALSO_FIELD}:(.*)$`)
+    value = line:match(`^# *{spec.SEE_ALSO_FIELD}:(.*)$`)
     if value then
         local names: { string } = {}
-        for _, name in ipairs(shape.items(spec[spec_check.SEE_ALSO_FIELD])) do
+        for _, name in ipairs(shape.items(draft[spec.SEE_ALSO_FIELD])) do
             if type(name) == "string" then
                 names[#names + 1] = name
             end
@@ -202,12 +202,12 @@ local function apply(spec: Draft, line: string, path: string): (boolean, string?
         for name in value:gmatch("%S+") do
             names[#names + 1] = name
         end
-        spec[spec_check.SEE_ALSO_FIELD] = names
+        draft[spec.SEE_ALSO_FIELD] = names
         return true, nil
     end
     value = line:match("^# *group: *(.*)$")
     if value then
-        spec.group = value
+        draft.group = value
         return true, nil
     end
     if line:find("^# *flag:") then
@@ -215,7 +215,7 @@ local function apply(spec: Draft, line: string, path: string): (boolean, string?
         if not flag then
             return true, reason
         end
-        spec.flags[#spec.flags + 1] = flag
+        draft.flags[#draft.flags + 1] = flag
         return true, nil
     end
     if line:find("^# *arg:") then
@@ -223,32 +223,32 @@ local function apply(spec: Draft, line: string, path: string): (boolean, string?
         if not arg then
             return true, reason
         end
-        spec.args[#spec.args + 1] = arg
+        draft.args[#draft.args + 1] = arg
         return true, nil
     end
     local requires = line:match("^# *requires:(.*)$")
     if requires then
         for word in requires:gmatch("%S+") do
-            spec.requires[#spec.requires + 1] = word
+            draft.requires[#draft.requires + 1] = word
         end
         return true, nil
     end
     if line:find("^# *remote: *false *$") then
-        spec.remote = false
+        draft.remote = false
         return true, nil
     end
     if line:find("^# *globals: *false *$") then
-        spec.globals = false
+        draft.globals = false
         return true, nil
     end
     local job, file = line:match("^# *fetch +(%S+) +(%S+) *$")
     if job and file then
-        spec.fetch = spec.fetch or { job = job, file = file }
+        draft.fetch = draft.fetch or { job = job, file = file }
         return true, nil
     end
     job, file = line:match("^# *patch +(%S+) +(%S+) *$")
     if job and file then
-        spec.patch = spec.patch or { job = job, file = file }
+        draft.patch = draft.patch or { job = job, file = file }
         return true, nil
     end
     local word = line:match("^# *([%a_]+) *$")
@@ -259,7 +259,7 @@ local function apply(spec: Draft, line: string, path: string): (boolean, string?
         or word == "positional"
         or word == "inherit"
     then
-        spec[word] = true
+        draft[word] = true
         return true, nil
     end
     local gone = line:match("^# *(%a+):") or word
@@ -299,10 +299,10 @@ end
 ---@return spec the checked spec, with no `run`
 ---@return string? reason what is wrong with the header
 ---@return code the code `validate` gives a spec it refuses for a reserved flag
-function M.parse(text: string, path: string): (dev_command.Spec?, string?, string?)
+function M.parse(text: string, path: string): (command.Spec?, string?, string?)
     local lines = split_lines(text)
     local first = lines[1] and lines[1]:sub(1, 2) == "#!" and 2 or 1
-    local spec: Draft = { flags = {}, args = {}, requires = {} }
+    local header_spec: Draft = { flags = {}, args = {}, requires = {} }
     local first_comment: number?
     local long: { string } = {}
     for number = first, #lines do
@@ -311,7 +311,7 @@ function M.parse(text: string, path: string): (dev_command.Spec?, string?, strin
             break
         end
         if line:sub(1, 1) == "#" and not skipped(line) then
-            local known, reason = apply(spec, line, path)
+            local known, reason = apply(header_spec, line, path)
             if reason then
                 return nil, reason, nil
             end
@@ -324,8 +324,8 @@ function M.parse(text: string, path: string): (dev_command.Spec?, string?, strin
             end
         end
     end
-    if spec.summary == nil then
-        spec.summary = first_comment and long[first_comment] or ""
+    if header_spec.summary == nil then
+        header_spec.summary = first_comment and long[first_comment] or ""
         if first_comment then
             table.remove(long, first_comment)
             while long[1] == "" do
@@ -333,8 +333,8 @@ function M.parse(text: string, path: string): (dev_command.Spec?, string?, strin
             end
         end
     end
-    spec.long = #long > 0 and table.concat(long, "\n") or nil
-    local checked, reason, code = spec_check.validate(spec)
+    header_spec.long = #long > 0 and table.concat(long, "\n") or nil
+    local checked, reason, code = spec.validate(header_spec)
     if not checked then
         return nil, `The header of {path} is wrong. {reason}`, code
     end

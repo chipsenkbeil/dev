@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local pomb = require("@dev/board/pomb")
 local support = require("./support")
 local board_support = require("./board_support")
@@ -33,15 +34,15 @@ local function block(log, start)
     return found and table.concat(found, "\n")
 end
 
-testing.test("pomb responsible sends the session object and null to clear", function()
+test("pomb responsible sends the session object and null to clear", function()
     -- Set up an empty board
     local root, home = sandbox()
 
     -- Set the responsible session
     local out, code = dev(root, home, { "board", "responsible", "11111111-a", "dotfiles/lead" })
-    testing.eq(code, 0, out)
-    testing.eq(out, "set 11111111 responsible dotfiles/lead\n")
-    testing.ok(
+    eq(code, 0, out)
+    eq(out, "set 11111111 responsible dotfiles/lead\n")
+    ok(
         requests(root):find(
             'body={"responsible":{"kind":"session","name":"dotfiles/lead"}}',
             1,
@@ -52,28 +53,28 @@ testing.test("pomb responsible sends the session object and null to clear", func
 
     -- Clear the responsible session
     out, code = dev(root, home, { "board", "responsible", "11111111-a", "--clear" })
-    testing.eq(code, 0, out)
-    testing.ok(requests(root):find('body={"responsible":null}', 1, true), requests(root))
+    eq(code, 0, out)
+    ok(requests(root):find('body={"responsible":null}', 1, true), requests(root))
 end)
 
-testing.test("label sends the fence of a claim this machine holds", function()
+test("label sends the fence of a claim this machine holds", function()
     -- Claim the card
     local root, home = sandbox({ export = PLANNED_EXPORT })
     dev(root, home, { "board", "take", "11111111-a" })
 
     -- Label the card
     local _, code = dev(root, home, { "board", "label", "11111111-a", "+x" })
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Check the patch carried the claim's fence
     local patched = block(requests(root), "PATCH /")
-    testing.ok(patched and patched:find("If-Owner-Fence: 7", 1, true), patched)
+    ok(patched and patched:find("If-Owner-Fence: 7", 1, true), patched)
 
     -- Release the claim
     dev(root, home, { "board", "release", "11111111-a" })
 end)
 
-testing.test("pomb time posts the minutes, role and note to the time route", function()
+test("pomb time posts the minutes, role and note to the time route", function()
     -- Set up an empty board
     local root, home = sandbox()
 
@@ -83,19 +84,19 @@ testing.test("pomb time posts the minutes, role and note to the time route", fun
         home,
         { "board", "time", "11111111-a", "25", "--as", "implementer", "--note", "built it" }
     )
-    testing.eq(out, "logged 25 minutes as implementer on 11111111\n")
-    testing.eq(code, 0)
+    eq(out, "logged 25 minutes as implementer on 11111111\n")
+    eq(code, 0)
 
     -- Check the post to the time route
     local calls = requests(root)
     local posted = block_with(calls, "/api/tasks/" .. ID_A .. "/time")
-    testing.ok(posted, calls)
-    testing.ok(posted:find('"minutes":25', 1, true), calls)
-    testing.ok(posted:find('"role":"implementer"', 1, true), calls)
-    testing.ok(posted:find('"note":"built it"', 1, true), calls)
+    ok(posted, calls)
+    ok(posted:find('"minutes":25', 1, true), calls)
+    ok(posted:find('"role":"implementer"', 1, true), calls)
+    ok(posted:find('"note":"built it"', 1, true), calls)
 end)
 
-testing.test("pomb escalate posts the tier and reason with the fence", function()
+test("pomb escalate posts the tier and reason with the fence", function()
     -- Claim a blocked card that needs a planner
     local export = export_with_first_card({
         labels = { "needs:planner" },
@@ -106,22 +107,22 @@ testing.test("pomb escalate posts the tier and reason with the fence", function(
 
     -- Escalate the card
     local out, code = dev(root, home, { "board", "escalate", "11111111-a", "pick", "one" })
-    testing.eq(out, "escalated 11111111 to needs:lead\n")
-    testing.eq(code, 0)
+    eq(out, "escalated 11111111 to needs:lead\n")
+    eq(code, 0)
 
     -- Check the escalate post carried the tier, reason and fence
     local calls = requests(root)
     local posted = block_with(calls, "/api/tasks/" .. ID_A .. "/escalate")
-    testing.ok(posted and posted:find("If-Owner-Fence: 7", 1, true), calls)
-    testing.ok(posted:find('"tier":"lead"', 1, true), calls)
-    testing.ok(posted:find('"reason":"pick one"', 1, true), calls)
-    testing.ok(not calls:find("PATCH /", 1, true), calls)
+    ok(posted and posted:find("If-Owner-Fence: 7", 1, true), calls)
+    ok(posted:find('"tier":"lead"', 1, true), calls)
+    ok(posted:find('"reason":"pick one"', 1, true), calls)
+    ok(not calls:find("PATCH /", 1, true), calls)
 
     -- Release the claim
     dev(root, home, { "board", "release", "11111111-a" })
 end)
 
-testing.test("checks patches the task's checks field whole, with the claim's fence", function()
+test("checks patches the task's checks field whole, with the claim's fence", function()
     -- Claim the card
     local root, home = sandbox({ export = PLANNED_EXPORT })
     dev(root, home, { "board", "take", "11111111-a" })
@@ -133,12 +134,12 @@ testing.test("checks patches the task's checks field whole, with the claim's fen
         { "board", "checks", "11111111-a", "dev lint", "dev test" },
         { agent = LEAD }
     )
-    testing.eq(code, 0, out)
-    testing.eq(out, "set checks 11111111, 2 rows\n")
+    eq(code, 0, out)
+    eq(out, "set checks 11111111, 2 rows\n")
 
     -- Check the patch sent the whole field with the claim's fence
     local calls = requests(root)
-    testing.ok(
+    ok(
         calls:find(
             'body={"fields":{"runner.checks":[{"run":"dev lint"},{"run":"dev test"}]}}',
             1,
@@ -147,13 +148,13 @@ testing.test("checks patches the task's checks field whole, with the claim's fen
         calls
     )
     local patched = block(calls, "PATCH /")
-    testing.ok(patched and patched:find("If-Owner-Fence: 7", 1, true), patched)
+    ok(patched and patched:find("If-Owner-Fence: 7", 1, true), patched)
 
     -- Release the claim
     dev(root, home, { "board", "release", "11111111-a" })
 end)
 
-testing.test("with no field_prefix the checks field key is dev.checks", function()
+test("with no field_prefix the checks field key is dev.checks", function()
     -- Claim a card on a board with no field prefix
     local root, home = sandbox({
         export = PLANNED_EXPORT,
@@ -175,89 +176,83 @@ testing.test("with no field_prefix the checks field key is dev.checks", function
         { "board", "checks", "11111111-a", "dev lint" },
         { agent = LEAD }
     )
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check the patch used the dev.checks key
     local calls = requests(root)
-    testing.ok(calls:find('body={"fields":{"dev.checks":[{"run":"dev lint"}]}}', 1, true), calls)
+    ok(calls:find('body={"fields":{"dev.checks":[{"run":"dev lint"}]}}', 1, true), calls)
 
     -- Release the claim
     dev(root, home, { "board", "release", "11111111-a" })
 end)
 
-testing.test(
-    "checks on a Pomb board without the checks field is refused before any write",
-    function()
-        -- Set up a board with no checks field
-        local root, home = sandbox({ fields = "[]" })
+test("checks on a Pomb board without the checks field is refused before any write", function()
+    -- Set up a board with no checks field
+    local root, home = sandbox({ fields = "[]" })
 
-        -- Set a check row
-        local out, code = dev(root, home, { "board", "checks", "11111111-a", "dev lint" })
+    -- Set a check row
+    local out, code = dev(root, home, { "board", "checks", "11111111-a", "dev lint" })
 
-        -- Check the refusal sent no write
-        testing.eq(code, 1)
-        testing.ok(out:find("no checks field", 1, true), out)
-        testing.eq(requests(root):find("PATCH /", 1, true), nil)
+    -- Check the refusal sent no write
+    eq(code, 1)
+    ok(out:find("no checks field", 1, true), out)
+    eq(requests(root):find("PATCH /", 1, true), nil)
+end)
+
+test("allow, tests and files patch the task's fields whole, with the claim's fence", function()
+    -- Claim the card
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    dev(root, home, { "board", "take", "11111111-a" })
+
+    -- Set the allow list, the tests and the files as the lead
+    local out, code = dev(
+        root,
+        home,
+        { "board", "allow", "11111111-a", "test-edits", "ci-edits" },
+        { agent = LEAD }
+    )
+    eq(code, 0, out)
+    eq(out, "set allow 11111111, test-edits ci-edits\n")
+    out, code = dev(
+        root,
+        home,
+        { "board", "tests", "11111111-a", "one", "tests::two" },
+        { agent = LEAD }
+    )
+    eq(code, 0, out)
+    out, code = dev(
+        root,
+        home,
+        { "board", "files", "11111111-a", "src/a.rs", "src/b.rs" },
+        { agent = LEAD }
+    )
+    eq(code, 0, out)
+
+    -- Clear the allow list
+    out, code = dev(root, home, { "board", "allow", "11111111-a", "none" }, { agent = LEAD })
+    eq(code, 0, out)
+    eq(out, "cleared allow 11111111\n")
+
+    -- Check each patch sent the whole field
+    local calls = requests(root)
+    for _, body in ipairs({
+        'body={"fields":{"runner.allow":["test-edits","ci-edits"]}}',
+        'body={"fields":{"runner.tests":"one\\ntests::two"}}',
+        'body={"fields":{"runner.files":"src/a.rs\\nsrc/b.rs"}}',
+        'body={"fields":{"runner.allow":null}}',
+    }) do
+        ok(calls:find(body, 1, true), calls)
     end
-)
 
-testing.test(
-    "allow, tests and files patch the task's fields whole, with the claim's fence",
-    function()
-        -- Claim the card
-        local root, home = sandbox({ export = PLANNED_EXPORT })
-        dev(root, home, { "board", "take", "11111111-a" })
+    -- Check the patches carried the claim's fence
+    local patched = block(calls, "PATCH /")
+    ok(patched and patched:find("If-Owner-Fence: 7", 1, true), patched)
 
-        -- Set the allow list, the tests and the files as the lead
-        local out, code = dev(
-            root,
-            home,
-            { "board", "allow", "11111111-a", "test-edits", "ci-edits" },
-            { agent = LEAD }
-        )
-        testing.eq(code, 0, out)
-        testing.eq(out, "set allow 11111111, test-edits ci-edits\n")
-        out, code = dev(
-            root,
-            home,
-            { "board", "tests", "11111111-a", "one", "tests::two" },
-            { agent = LEAD }
-        )
-        testing.eq(code, 0, out)
-        out, code = dev(
-            root,
-            home,
-            { "board", "files", "11111111-a", "src/a.rs", "src/b.rs" },
-            { agent = LEAD }
-        )
-        testing.eq(code, 0, out)
+    -- Release the claim
+    dev(root, home, { "board", "release", "11111111-a" })
+end)
 
-        -- Clear the allow list
-        out, code = dev(root, home, { "board", "allow", "11111111-a", "none" }, { agent = LEAD })
-        testing.eq(code, 0, out)
-        testing.eq(out, "cleared allow 11111111\n")
-
-        -- Check each patch sent the whole field
-        local calls = requests(root)
-        for _, body in ipairs({
-            'body={"fields":{"runner.allow":["test-edits","ci-edits"]}}',
-            'body={"fields":{"runner.tests":"one\\ntests::two"}}',
-            'body={"fields":{"runner.files":"src/a.rs\\nsrc/b.rs"}}',
-            'body={"fields":{"runner.allow":null}}',
-        }) do
-            testing.ok(calls:find(body, 1, true), calls)
-        end
-
-        -- Check the patches carried the claim's fence
-        local patched = block(calls, "PATCH /")
-        testing.ok(patched and patched:find("If-Owner-Fence: 7", 1, true), patched)
-
-        -- Release the claim
-        dev(root, home, { "board", "release", "11111111-a" })
-    end
-)
-
-testing.test(
+test(
     "allow, tests and files on a Pomb board without the field are refused before any write",
     function()
         -- Set up a board with none of the fields
@@ -270,16 +265,16 @@ testing.test(
             { "files", "src/a.rs", "runner.files" },
         }) do
             local out, code = dev(root, home, { "board", case[1], "11111111-a", case[2] })
-            testing.eq(code, 1)
-            testing.ok(out:find("no " .. case[3] .. " field", 1, true), out)
+            eq(code, 1)
+            ok(out:find("no " .. case[3] .. " field", 1, true), out)
         end
 
         -- Check no write was sent
-        testing.eq(requests(root):find("PATCH /", 1, true), nil)
+        eq(requests(root):find("PATCH /", 1, true), nil)
     end
 )
 
-testing.test("show prints the allow, tests and files fields a Pomb card holds", function()
+test("show prints the allow, tests and files fields a Pomb card holds", function()
     -- Seed a card with the three fields set
     local root, home = sandbox({
         export = '{"tasks":[' .. support.pomb_export_task({
@@ -296,8 +291,8 @@ testing.test("show prints the allow, tests and files fields a Pomb card holds", 
     local out, code = dev(root, home, { "board", "show", "11111111-a" })
 
     -- Check each field is printed as a list
-    testing.eq(code, 0, out)
-    testing.ok(
+    eq(code, 0, out)
+    ok(
         out:find(
             table.concat({
                 "allow:",
@@ -318,17 +313,17 @@ testing.test("show prints the allow, tests and files fields a Pomb card holds", 
     )
 end)
 
-testing.test("note posts a comment of kind agent and move goes to the top of the column", function()
+test("note posts a comment of kind agent and move goes to the top of the column", function()
     -- Seed a working card
     local root, home = sandbox({ export = WORKING_EXPORT })
 
     -- Post a note and check its kind
     local out = dev(root, home, { "board", "note", "11111111-a", "landed", "it" })
-    testing.eq(out, "noted 11111111\n")
+    eq(out, "noted 11111111\n")
     local calls = requests(root)
-    testing.ok(calls:find("/api/tasks/" .. ID_A .. "/comments", 1, true), calls)
-    testing.ok(calls:find('"kind":"agent"', 1, true), calls)
-    testing.ok(not calls:find('"author"', 1, true), calls)
+    ok(calls:find("/api/tasks/" .. ID_A .. "/comments", 1, true), calls)
+    ok(calls:find('"kind":"agent"', 1, true), calls)
+    ok(not calls:find('"author"', 1, true), calls)
 
     -- Post a decision as the reviewer and check its author
     out = dev(
@@ -336,21 +331,21 @@ testing.test("note posts a comment of kind agent and move goes to the top of the
         home,
         { "board", "note", "11111111-a", "--kind", "decision", "--as", "reviewer", "ok" }
     )
-    testing.eq(out, "noted 11111111\n")
+    eq(out, "noted 11111111\n")
     calls = requests(root)
-    testing.ok(calls:find('"kind":"decision"', 1, true), calls)
-    testing.ok(calls:find('"author":"reviewer"', 1, true), calls)
+    ok(calls:find('"kind":"decision"', 1, true), calls)
+    ok(calls:find('"author":"reviewer"', 1, true), calls)
 
     -- Move the card to Review and check it went to the top
     out = dev(root, home, { "board", "move", "11111111-a", support.Column.REVIEW })
-    testing.eq(out, "moved 11111111 to Review\n")
+    eq(out, "moved 11111111 to Review\n")
     calls = requests(root)
-    testing.ok(calls:find("/api/tasks/" .. ID_A .. "/move", 1, true), calls)
-    testing.ok(calls:find('"column_id":"col-review"', 1, true), calls)
-    testing.ok(calls:find('"position":0', 1, true), calls)
+    ok(calls:find("/api/tasks/" .. ID_A .. "/move", 1, true), calls)
+    ok(calls:find('"column_id":"col-review"', 1, true), calls)
+    ok(calls:find('"position":0', 1, true), calls)
 end)
 
-testing.test("ask posts a structured question", function()
+test("ask posts a structured question", function()
     -- Seed a planned card
     local root, home = sandbox({ export = PLANNED_EXPORT })
 
@@ -374,23 +369,23 @@ testing.test("ask posts a structured question", function()
             "Only he can choose",
         })
     )
-    testing.eq(out, "asked 11111111\n")
-    testing.eq(code, 0)
+    eq(out, "asked 11111111\n")
+    eq(code, 0)
 
     -- Check the comment post carried the question, the choices and the recommendation
     local calls = requests(root)
-    testing.ok(calls:find("POST /", 1, true), calls)
-    testing.ok(calls:find("/api/tasks/" .. ID_A .. "/comments", 1, true), calls)
-    testing.ok(calls:find('"kind":"question"', 1, true), calls)
-    testing.ok(calls:find('"text":"Which way?"', 1, true), calls)
-    testing.ok(calls:find('"label":"Ship it"', 1, true), calls)
-    testing.ok(calls:find('"column_id":"col-ready"', 1, true), calls)
-    testing.ok(calls:find('"column_id":"col-icebox"', 1, true), calls)
-    testing.ok(calls:find('"recommended":2', 1, true), calls)
-    testing.ok(calls:find('"why":"Only he can choose"', 1, true), calls)
+    ok(calls:find("POST /", 1, true), calls)
+    ok(calls:find("/api/tasks/" .. ID_A .. "/comments", 1, true), calls)
+    ok(calls:find('"kind":"question"', 1, true), calls)
+    ok(calls:find('"text":"Which way?"', 1, true), calls)
+    ok(calls:find('"label":"Ship it"', 1, true), calls)
+    ok(calls:find('"column_id":"col-ready"', 1, true), calls)
+    ok(calls:find('"column_id":"col-icebox"', 1, true), calls)
+    ok(calls:find('"recommended":2', 1, true), calls)
+    ok(calls:find('"why":"Only he can choose"', 1, true), calls)
 end)
 
-testing.test("time --day reads the board's log pages and counts only the UTC day", function()
+test("time --day reads the board's log pages and counts only the UTC day", function()
     -- Answer two log pages with entries of the day, of its neighbours, and odd ones
     local root, home = sandbox()
     local reviewer = pomb.STANDARD_ROLE_KEYS[3]
@@ -431,8 +426,8 @@ testing.test("time --day reads the board's log pages and counts only the UTC day
 
     -- Count the day, which an offset entry joins and leaves by its UTC date
     local out, code = dev(root, home, { "board", "time", "--day", "2026-11-24" })
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         table.concat({
             "2026-11-24: 4 entries",
@@ -449,7 +444,7 @@ testing.test("time --day reads the board's log pages and counts only the UTC day
     )
 end)
 
-testing.test("time --day exits 1 with Pomb's refusal when a log page fails", function()
+test("time --day exits 1 with Pomb's refusal when a log page fails", function()
     -- Fail the first log page
     local root, home = sandbox()
     override(root, {
@@ -463,6 +458,6 @@ testing.test("time --day exits 1 with Pomb's refusal when a log page fails", fun
 
     -- Run the count and read the refusal
     local out, code = dev(root, home, { "board", "time", "--day", "2026-11-24" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("log is down", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("log is down", 1, true), out)
 end)

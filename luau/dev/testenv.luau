@@ -1,5 +1,5 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local project = require("@dev/project")
 local runtime = require("@dev/runtime")
@@ -86,7 +86,7 @@ function M.fake(root: string, name: string, spec: Fake?)
     local bin = root .. "/bin"
     assert(fs.mkdir(bin, { parents = true }))
     local path = bin .. "/" .. name
-    local log = dev_os.quote(path .. ".log")
+    local log = os.quote(path .. ".log")
     local lines: { string } = {
         "#!/bin/sh",
         "printf '%s\\n' \"$*\" >> " .. log,
@@ -94,10 +94,10 @@ function M.fake(root: string, name: string, spec: Fake?)
     }
     local parts: { { string } } = {
         answer(out, function(text: string)
-            return "printf '%s' " .. dev_os.quote(text)
+            return "printf '%s' " .. os.quote(text)
         end),
         answer(err, function(text: string)
-            return `printf '%s' {dev_os.quote(text)} >&2`
+            return `printf '%s' {os.quote(text)} >&2`
         end),
         answer(code, function(status: string)
             return `exit {status}`
@@ -111,7 +111,7 @@ function M.fake(root: string, name: string, spec: Fake?)
     lines[#lines + 1] = ""
     local script = table.concat(lines, "\n")
     assert(fs.write(path, script))
-    assert(dev_os.run({ "chmod", "755", path }) == 0, "chmod failed")
+    assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
 end
 
 ---List the argument lines a fake command logged.
@@ -132,7 +132,7 @@ end
 ---@param words string[] command line after `dev`
 ---
 ---With `clean_env`, dev sees only PATH and `env`, and every other variable in dev's own
----environment and in `dev_os.defaults.env` is removed. `unset` removes more names.
+---environment and in `os.defaults.env` is removed. `unset` removes more names.
 ---@param opts `env`, `stdin`, `unset` and `clean_env`, all optional
 ---@return string out standard output
 ---@return code dev's exit code
@@ -143,7 +143,7 @@ function M.command(root: string, words: { string }, opts: CommandOpts?): (string
     for _, word in ipairs(words) do
         argv[#argv + 1] = word
     end
-    local env: { [string]: string | number } = { PATH = `{root}/bin:{dev_os.getenv("PATH") or ""}` }
+    local env: { [string]: string | number } = { PATH = `{root}/bin:{os.getenv("PATH") or ""}` }
     for name, value in pairs(given.env or {}) do
         env[name] = value
     end
@@ -153,10 +153,10 @@ function M.command(root: string, words: { string }, opts: CommandOpts?): (string
     end
     if given.clean_env then
         local names: { [string]: boolean } = {}
-        for name in pairs(dev_os.vars()) do
+        for name in pairs(os.vars()) do
             names[name] = true
         end
-        for name in pairs(dev_os.defaults.env) do
+        for name in pairs(os.defaults.env) do
             names[name] = true
         end
         for name in pairs(names) do
@@ -177,10 +177,8 @@ function M.command(root: string, words: { string }, opts: CommandOpts?): (string
     elseif given_stdin then
         stdin = given_stdin
     end
-    local out, code = dev_os.capture(
-        argv,
-        { cwd = root, env = env, unset = unset, stdin = stdin, stderr = errfile }
-    )
+    local out, code =
+        os.capture(argv, { cwd = root, env = env, unset = unset, stdin = stdin, stderr = errfile })
     local err = fs.read(errfile) or ""
     fs.remove(errfile)
     if infile then

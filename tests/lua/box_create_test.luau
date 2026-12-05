@@ -1,7 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local dev_os = require("@dev/os")
+local test, eq, ok = testing.test, testing.eq, testing.ok
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
 local support = require("./support")
@@ -80,7 +81,7 @@ local function lines_of(path)
     return lines
 end
 
-testing.test("create asks for the target, then the shape, then creates", function()
+test("create asks for the target, then the shape, then creates", function()
     -- Offer targets and shapes and answer both pickers
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
     local out, code = support.dev(
@@ -90,21 +91,18 @@ testing.test("create asks for the target, then the shape, then creates", functio
     )
 
     -- Report the created box
-    testing.eq(code, 0)
-    testing.eq(
-        out,
-        "Created proj-x1 · linux-dev @ example-box · medium · kept · dev connect proj-x1\n"
-    )
+    eq(code, 0)
+    eq(out, "Created proj-x1 · linux-dev @ example-box · medium · kept · dev connect proj-x1\n")
 
     -- Ask ci for the targets, the shapes and then the box
-    testing.eq(lines_of(root .. "/log"), {
+    eq(lines_of(root .. "/log"), {
         "fleet targets --box --json",
         "fleet targets --box --target linux-dev --json",
         "box create --target linux-dev --shape medium --by human:tester --keep --json -- proj",
     })
 
     -- Show both pickers their rows
-    testing.eq(lines_of(root .. "/picks"), {
+    eq(lines_of(root .. "/picks"), {
         "picker title=What should the proj box run? auto=nil note=example-box 8 GiB free",
         "linux-dev\tlinux-dev\tLinux · devbox\tfrom small\t@ example-box",
         "linux-rust\tlinux-rust\tLinux · linux-rust\tfrom medium\t@ example-box\t!needs 8 GiB more",
@@ -119,7 +117,7 @@ testing.test("create asks for the target, then the shape, then creates", functio
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a shape below the target's minimum is greyed", function()
+test("a shape below the target's minimum is greyed", function()
     -- Pick a target whose minimum is above the small shape
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
     local _, code = support.dev(
@@ -127,35 +125,35 @@ testing.test("a shape below the target's minimum is greyed", function()
         { "box", "create", "proj" },
         env(root, { FAKE_PICK = "linux-mid medium" })
     )
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Grey the small shape
     local picks = lines_of(root .. "/picks")
-    testing.eq(picks[6], "small\tsmall\t4 CPU\t8 GiB\t\t!below linux-mid's minimum")
+    eq(picks[6], "small\tsmall\t4 CPU\t8 GiB\t\t!below linux-mid's minimum")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("--target skips both pickers and takes ci's default shape", function()
+test("--target skips both pickers and takes ci's default shape", function()
     -- Create a box with the target given
     local root = sandbox({ create = CREATED })
     local _, code =
         support.dev(root, { "box", "create", "--target", "linux-dev", "proj" }, env(root))
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Pass no shape to ci and show no picker
-    testing.eq(
+    eq(
         lines_of(root .. "/log"),
         { "box create --target linux-dev --by human:tester --json -- proj" }
     )
-    testing.eq(lines_of(root .. "/picks"), {})
+    eq(lines_of(root .. "/picks"), {})
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("--shape skips the second picker only", function()
+test("--shape skips the second picker only", function()
     -- Create a box with the shape given and answer the target picker
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
     local _, code = support.dev(
@@ -163,21 +161,18 @@ testing.test("--shape skips the second picker only", function()
         { "box", "create", "--shape", "large", "proj" },
         env(root, { FAKE_PICK = "linux-dev" })
     )
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Ask ci for the targets once and create with the shape
     local log = lines_of(root .. "/log")
-    testing.eq(
-        log[#log],
-        "box create --target linux-dev --shape large --by human:tester --json -- proj"
-    )
-    testing.eq(#log, 2)
+    eq(log[#log], "box create --target linux-dev --shape large --by human:tester --json -- proj")
+    eq(#log, 2)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("--arch passes the architecture to ci box create", function()
+test("--arch passes the architecture to ci box create", function()
     -- Create a box with an architecture
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
@@ -185,10 +180,10 @@ testing.test("--arch passes the architecture to ci box create", function()
         { "box", "create", "--arch", "aarch64", "--target", "linux-dev", "proj" },
         env(root)
     )
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Pass the architecture to ci
-    testing.eq(
+    eq(
         lines_of(root .. "/log"),
         { "box create --target linux-dev --arch aarch64 --by human:tester --json -- proj" }
     )
@@ -197,7 +192,7 @@ testing.test("--arch passes the architecture to ci box create", function()
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("--priority passes the flag to ci box create", function()
+test("--priority passes the flag to ci box create", function()
     -- Create a box with priority
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(root, {
@@ -211,10 +206,10 @@ testing.test("--priority passes the flag to ci box create", function()
         "linux-dev",
         "proj",
     }, env(root))
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Pass the flag to ci after --keep and before --wait
-    testing.eq(lines_of(root .. "/log"), {
+    eq(lines_of(root .. "/log"), {
         "box create --target linux-dev --by human:tester --keep --priority --wait 30m --json -- proj",
     })
 
@@ -222,15 +217,15 @@ testing.test("--priority passes the flag to ci box create", function()
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("without --priority ci gets no --priority flag", function()
+test("without --priority ci gets no --priority flag", function()
     -- Create a box with no priority
     local root = sandbox({ create = CREATED })
     local _, code =
         support.dev(root, { "box", "create", "--target", "linux-dev", "proj" }, env(root))
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Pass no priority to ci
-    testing.eq(
+    eq(
         lines_of(root .. "/log"),
         { "box create --target linux-dev --by human:tester --json -- proj" }
     )
@@ -239,30 +234,30 @@ testing.test("without --priority ci gets no --priority flag", function()
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("box create completes --priority", function()
+test("box create completes --priority", function()
     -- Complete the flags of box create
     local root = sandbox({})
-    local out = dev_os.capture(
+    local out = os.capture(
         { runtime.exe, "__complete", "--", "box", "create", "--" },
         { cwd = root, stderr = "null" }
     )
 
     -- Offer --priority
-    testing.ok(out:find("--priority", 1, true))
+    ok(out:find("--priority", 1, true))
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("without --arch ci gets no --arch flag", function()
+test("without --arch ci gets no --arch flag", function()
     -- Create a box with no architecture
     local root = sandbox({ create = CREATED })
     local _, code =
         support.dev(root, { "box", "create", "--target", "linux-dev", "proj" }, env(root))
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Pass no architecture to ci
-    testing.eq(
+    eq(
         lines_of(root .. "/log"),
         { "box create --target linux-dev --by human:tester --json -- proj" }
     )
@@ -271,7 +266,7 @@ testing.test("without --arch ci gets no --arch flag", function()
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("create at a terminal falls back to LOGNAME when USER is unset", function()
+test("create at a terminal falls back to LOGNAME when USER is unset", function()
     -- Create a box with USER unset and LOGNAME set
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
@@ -279,10 +274,10 @@ testing.test("create at a terminal falls back to LOGNAME when USER is unset", fu
         { "box", "create", "--target", "linux-dev", "proj" },
         env(root, { FAKE_TTY = "1", USER = "", DEV_AGENT = "", LOGNAME = "tester2" })
     )
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Label the box with LOGNAME
-    testing.eq(
+    eq(
         lines_of(root .. "/log"),
         { "box create --target linux-dev --by human:tester2 --json -- proj" }
     )
@@ -291,7 +286,7 @@ testing.test("create at a terminal falls back to LOGNAME when USER is unset", fu
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("without a terminal there are no pickers and ci applies its defaults", function()
+test("without a terminal there are no pickers and ci applies its defaults", function()
     -- Create a box with no terminal
     local root = sandbox({ create = CREATED })
     local out, code = support.dev(
@@ -299,22 +294,19 @@ testing.test("without a terminal there are no pickers and ci applies its default
         { "box", "create", "proj" },
         env(root, { FAKE_TTY = "0", DEV_AGENT = "dotfiles/runner/x" })
     )
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Report the created box
-    testing.eq(
-        out,
-        "Created proj-x1 · linux-dev @ example-box · medium · kept · dev connect proj-x1\n"
-    )
+    eq(out, "Created proj-x1 · linux-dev @ example-box · medium · kept · dev connect proj-x1\n")
 
     -- Leave the target and shape to ci
-    testing.eq(lines_of(root .. "/log"), { "box create --by dotfiles/runner/x --json -- proj" })
+    eq(lines_of(root .. "/log"), { "box create --by dotfiles/runner/x --json -- proj" })
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("create labels the box with DEV_AGENT when --by is missing", function()
+test("create labels the box with DEV_AGENT when --by is missing", function()
     -- Create a box as an agent with no --by
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
@@ -322,10 +314,10 @@ testing.test("create labels the box with DEV_AGENT when --by is missing", functi
         { "box", "create", "--target", "linux-dev", "proj" },
         env(root, { DEV_AGENT = "dotfiles/runner/x" })
     )
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Label the box with the agent
-    testing.eq(
+    eq(
         lines_of(root .. "/log"),
         { "box create --target linux-dev --by dotfiles/runner/x --json -- proj" }
     )
@@ -334,7 +326,7 @@ testing.test("create labels the box with DEV_AGENT when --by is missing", functi
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("--by wins over DEV_AGENT", function()
+test("--by wins over DEV_AGENT", function()
     -- Create a box as an agent with a --by
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
@@ -342,51 +334,48 @@ testing.test("--by wins over DEV_AGENT", function()
         { "box", "create", "--target", "linux-dev", "--by", "agent:y", "proj" },
         env(root, { DEV_AGENT = "dotfiles/runner/x" })
     )
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Label the box with the --by
-    testing.eq(
-        lines_of(root .. "/log"),
-        { "box create --target linux-dev --by agent:y --json -- proj" }
-    )
+    eq(lines_of(root .. "/log"), { "box create --target linux-dev --by agent:y --json -- proj" })
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("create without a terminal or DEV_AGENT refuses and names --by human:$USER", function()
+test("create without a terminal or DEV_AGENT refuses and names --by human:$USER", function()
     -- Create a box with no terminal and no agent
     local root = sandbox({ create = CREATED })
     local out, code = support.dev(root, { "box", "create", "proj" }, env(root, { FAKE_TTY = "0" }))
 
     -- Refuse and name the flag to pass
-    testing.eq(code, 1)
-    testing.eq(out:find("--by human:$USER", 1, true) ~= nil, true)
+    eq(code, 1)
+    eq(out:find("--by human:$USER", 1, true) ~= nil, true)
 
     -- Ask ci for nothing
-    testing.eq(lines_of(root .. "/log"), {})
+    eq(lines_of(root .. "/log"), {})
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("cancelling a picker exits 1 and creates nothing", function()
+test("cancelling a picker exits 1 and creates nothing", function()
     -- Cancel the first picker
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
     local _, code =
         support.dev(root, { "box", "create", "proj" }, env(root, { FAKE_PICK = "CANCEL" }))
-    testing.eq(code, 1)
+    eq(code, 1)
 
     -- Leave out any create call
     for _, line in ipairs(lines_of(root .. "/log")) do
-        testing.eq(line:find("box create", 1, true), nil)
+        eq(line:find("box create", 1, true), nil)
     end
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a target that waits for room can be picked and says why", function()
+test("a target that waits for room can be picked and says why", function()
     -- Rename a target and add a shape row that waits for room
     local waiting = TARGETS:gsub('"linux%-rust"', '"linux-wait"')
     local shapes = SHAPES:gsub(
@@ -402,11 +391,11 @@ testing.test("a target that waits for room can be picked and says why", function
         { "box", "create", "proj" },
         env(root, { FAKE_PICK = "linux-wait medium" })
     )
-    testing.eq(code, 0)
+    eq(code, 0)
 
     -- Say why the target waits
     local picks = lines_of(root .. "/picks")
-    testing.eq(
+    eq(
         picks[3],
         "linux-wait\tlinux-wait\tLinux · linux-wait\tfrom medium\t@ example-box\twaits for room · needs 8 GiB more"
     )
@@ -415,7 +404,7 @@ testing.test("a target that waits for room can be picked and says why", function
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("when no target fits, dev names the running box to stop", function()
+test("when no target fits, dev names the running box to stop", function()
     -- Offer one target that cannot take a box now
     local only = table.concat({
         '{"ok":true,"targets":[',
@@ -427,14 +416,14 @@ testing.test("when no target fits, dev names the running box to stop", function(
     local out, code = support.dev(root, { "box", "create", "proj" }, env(root))
 
     -- Refuse and name the running box to stop
-    testing.eq(code, 1)
-    testing.eq(out, "dev box create: no target fits now, stop a running box to make room: b1\n")
+    eq(code, 1)
+    eq(out, "dev box create: no target fits now, stop a running box to make room: b1\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-testing.test("a machine ci could not ask makes every shape unpickable", function()
+test("a machine ci could not ask makes every shape unpickable", function()
     -- Make every shape unknown to fit
     local down = SHAPES:gsub('"fits":"start"', '"fits":null'):gsub('"fits":"wait"', '"fits":null')
     local root = sandbox({ targets = TARGETS, shapes = down, ls = LISTING, create = CREATED })
@@ -442,11 +431,8 @@ testing.test("a machine ci could not ask makes every shape unpickable", function
         support.dev(root, { "box", "create", "proj" }, env(root, { FAKE_PICK = "linux-dev" }))
 
     -- Refuse and name the running box to stop
-    testing.eq(code, 1)
-    testing.eq(
-        out,
-        "dev box create: no shape of linux-dev fits now, stop a running box to make room: b1\n"
-    )
+    eq(code, 1)
+    eq(out, "dev box create: no shape of linux-dev fits now, stop a running box to make room: b1\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })

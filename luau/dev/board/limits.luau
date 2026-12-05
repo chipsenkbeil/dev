@@ -1,6 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local board = require("@dev/board/core")
+local core = require("@dev/board/core")
 
 ---The in-flight limits Pomb holds, and the refusal an agent gets at one.
 local M = {
@@ -35,7 +35,7 @@ export type Limits = {
 local function short(cards)
     local ids = {}
     for _, card in ipairs(cards) do
-        ids[#ids + 1] = card.id:sub(1, board.MIN_PREFIX)
+        ids[#ids + 1] = card.id:sub(1, core.MIN_PREFIX)
     end
     return table.concat(ids, ", ")
 end
@@ -56,8 +56,8 @@ local function holding(cards, card, columns)
     for _, other in ipairs(cards) do
         if
             other.id ~= card.id
-            and other.kind ~= board.Kind.EPIC
-            and not board.labelled(other, board.RUN)
+            and other.kind ~= core.Kind.EPIC
+            and not core.labelled(other, core.RUN)
             and inside[other.column]
         then
             held[#held + 1] = other
@@ -74,7 +74,7 @@ local function another_blocker(cards, card, limits)
         end
     end
     for _, other in ipairs(holding(cards, card, columns)) do
-        if board.labelled(other, board.TRUNK_BLOCKER) then
+        if core.labelled(other, core.TRUNK_BLOCKER) then
             return true
         end
     end
@@ -84,13 +84,13 @@ end
 ---Say why `card` may not enter `target`, when a Pomb limit forbids it. A card that carries the
 ---trunk-blocker label skips every limit while no other card in a limit group carries it.
 ---
----@param backend board.Backend the board
----@param card board.Card the card the caller is about to move
+---@param backend core.Backend the board
+---@param card core.Card the card the caller is about to move
 ---@param target string the column it moves to
 ---@return string? message the refusal naming the cards, or the read failure, nil when the move fits
 function M.refusal(backend, card, target)
     -- Note whether the card is a trunk-blocker, which skips the limits
-    local blocker = board.labelled(card, board.TRUNK_BLOCKER)
+    local blocker = core.labelled(card, core.TRUNK_BLOCKER)
 
     -- A limit that cannot be read must stop the move, since a guess could overfill a column, but
     -- never a trunk-blocker card

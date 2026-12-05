@@ -1,8 +1,8 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local config = require("@dev/config")
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local term = require("@dev/term")
 local text = require("@dev/text")
@@ -63,9 +63,9 @@ local SET_REFUSALS = {
 }
 
 local function user_path()
-    local home = dev_os.getenv("HOME")
+    local home = os.getenv("HOME")
     if not home or home == "" then
-        dev_command.die("HOME is not set.")
+        command.die("HOME is not set.")
     end
     return home .. "/.config/dev/config.toml"
 end
@@ -106,26 +106,26 @@ end
 
 local function read_answer(key)
     if key.kind ~= Kind.PASS then
-        return dev_os.stdin:read("*l")
+        return os.stdin:read("*l")
     end
     local restore = term.silent(0)
-    local ok, line = pcall(dev_os.stdin.read, dev_os.stdin, "*l")
+    local ok, line = pcall(os.stdin.read, os.stdin, "*l")
     restore()
     if not ok then
         error(line, 0)
     end
-    dev_command.say("")
+    command.say("")
     return line
 end
 
 local function ask(key)
     while true do
         -- Leave the cursor on the prompt line
-        dev_os.stdout:write(key.ask, key.required and ": " or " (blank to skip): ")
-        dev_os.stdout:flush()
+        os.stdout:write(key.ask, key.required and ": " or " (blank to skip): ")
+        os.stdout:flush()
         local line = read_answer(key)
         if line == nil then
-            dev_command.say("")
+            command.say("")
             return nil
         end
         local answer = line:match("^%s*(.-)%s*$")
@@ -136,7 +136,7 @@ local function ask(key)
             if value ~= nil then
                 return value
             end
-            dev_command.say(refusal)
+            command.say(refusal)
         end
     end
 end
@@ -152,20 +152,20 @@ local function write_answers(answers)
     for _, answer in ipairs(answers) do
         local updated, reason, detail = toml.set(body, answer.key, answer.value)
         if not updated then
-            dev_command.die(refusal_sentence(path, answer.key, reason, detail))
+            command.die(refusal_sentence(path, answer.key, reason, detail))
         end
         body = updated
     end
     local made, made_err = fs.mkdir(fs.dirname(path), { parents = true })
     if not made then
-        dev_command.die(text.sentence(tostring(made_err)))
+        command.die(text.sentence(tostring(made_err)))
     end
     local written, write_err = fs.write(path, body)
     if not written then
-        dev_command.die(text.sentence(path .. ": " .. tostring(write_err)))
+        command.die(text.sentence(path .. ": " .. tostring(write_err)))
     end
     for _, answer in ipairs(answers) do
-        dev_command.say("Wrote " .. answer.key .. " to " .. path .. ".")
+        command.say("Wrote " .. answer.key .. " to " .. path .. ".")
     end
 end
 
@@ -196,7 +196,7 @@ local function report(is_unset, interactive)
             if is_unset[key.name] then
                 state = key.required and "unset, required" or "unset"
             end
-            dev_command.say(key.name .. ": " .. state)
+            command.say(key.name .. ": " .. state)
         end
     end
 end
@@ -219,8 +219,8 @@ end
 ---It may at a terminal when `DEV_AGENT` is unset.
 ---@return boolean askable true when standard input is a terminal and `DEV_AGENT` is unset
 function M.askable()
-    local agent = dev_os.getenv("DEV_AGENT")
-    return (agent == nil or agent == "") and dev_os.isatty(0)
+    local agent = os.getenv("DEV_AGENT")
+    return (agent == nil or agent == "") and os.isatty(0)
 end
 
 ---Ask for one key and write the answer to the user config.
@@ -255,7 +255,7 @@ end
 ---@return integer code 0, or 1 when a required key is still unset
 function M.run()
     local unset, is_unset = unset_keys()
-    local interactive = dev_os.isatty(0)
+    local interactive = os.isatty(0)
     report(is_unset, interactive)
     if not interactive then
         return any_required(unset) and 1 or 0

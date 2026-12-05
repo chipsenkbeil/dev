@@ -1,9 +1,9 @@
 --!strict
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 local scripts = require("@dev/complete/scripts")
 
-return dev_command({
+return command({
     summary = "Print the shell completion script for bash, zsh, fish or powershell",
     group = "Set up a machine or project",
     remote = false,
@@ -19,7 +19,7 @@ return dev_command({
         local shell = args.shell
         local script: string? = if type(shell) == "string" then scripts.for_shell(shell) else nil
         if not script then
-            return dev_command.usage_error(
+            return command.usage_error(
                 ctx,
                 "Unknown shell "
                     .. tostring(shell)
@@ -30,7 +30,7 @@ return dev_command({
         end
 
         -- Raw write: the shell must receive the script bytes exactly.
-        dev_os.stdout:write(script)
+        os.stdout:write(script)
         return 0
     end,
 })

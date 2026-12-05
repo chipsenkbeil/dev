@@ -4,11 +4,11 @@ local command = require("@dev/command")
 local fs = require("@dev/fs")
 local header = require("@dev/header")
 local runtime = require("@dev/runtime")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local xdg = require("@dev/xdg")
 
 local WORD = "^[A-Za-z0-9_-]+$"
-local stderr = dev_os.stderr
+local stderr = os.stderr
 local HIDDEN_GROUP = "hidden"
 local BUILTIN_BASE = "luau/dev/commands"
 local BARE_FLAGS = {

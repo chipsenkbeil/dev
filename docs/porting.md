@@ -31,9 +31,9 @@ it before `run` starts. `dev help commands` has every field and the header
 grammar of a `.sh` file. A command looks like this:
 
 ```luau
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Print the installable default targets",
     hidden = true,
     run = function(opts, args, ctx)
@@ -63,22 +63,24 @@ code modulo 256.
 
 Any other return value, a Luau error or a syntax error ends the run with its
 message and exit 1, with no traceback. To stop early with another code, return
-it, or call `dev_os.exit`.
+it, or call `exit` from `@dev/os`.
 
 ### The command helpers
 
-`require("@dev/command")` holds the helpers a command needs:
+`require("@dev/command")` holds the helpers a command needs, bound as
+`command`. `@dev/os` binds as `os`, except in a file that also calls the
+built-in `os`, which binds it as `dev_os`.
 
-- `dev_command.usage_error(ctx, msg)`: print `dev <name>: <msg>`, then the
+- `command.usage_error(ctx, msg)`: print `dev <name>: <msg>`, then the
   command's usage line drawn from its spec, on standard error and exit 2
-- `dev_command.say(msg)`: write `msg` and a newline to standard output
-- `dev_command.relay(text)`: write a captured `text` to standard output without
+- `command.say(msg)`: write `msg` and a newline to standard output
+- `command.relay(text)`: write a captured `text` to standard output without
   its one trailing newline, and nothing for an empty text
-- `dev_command.note(msg)`: write `msg` and a newline to standard error
-- `dev_command.die(msg)`: print `msg` and exit 1
-- `dev_command.show(ctx, argv)`: print `+ <argv>` on standard error when
+- `command.note(msg)`: write `msg` and a newline to standard error
+- `command.die(msg)`: print `msg` and exit 1
+- `command.show(ctx, argv)`: print `+ <argv>` on standard error when
   `ctx.verbose` is 1 or more
-- `dev_command.need(binary, install)`: exit 1 with one warning when `binary` is
+- `command.need(binary, install)`: exit 1 with one warning when `binary` is
   not on `PATH`
 
 An unknown flag or argument, a missing required argument and a flag without
@@ -103,7 +105,7 @@ hand them to cargo, has three spec fields to pick from:
 - `passthrough = true`: the words after a `--` reach `ctx.passthrough`.
 
 ```luau
-return dev_command({
+return command({
     summary = "Run the project's tests",
     args = { { name = "rest", list = true, rest = true } },
     pass_unknown = true,
@@ -112,7 +114,7 @@ return dev_command({
         for _, word in ipairs(args.rest or {}) do
             argv[#argv + 1] = word
         end
-        return dev_os.run(argv)
+        return os.run(argv)
     end,
 })
 ```
@@ -389,8 +391,9 @@ helper a runner can reuse.
 ## Testing a command
 
 A project's Luau command tests live in `.dev/tests/NAME_test.luau`. Each file
-requires `@dev/testing` and registers cases with `t.test(name, fn)`, then
-asserts with `t.eq`, `t.ok` and `t.raises`.
+binds `local testing = require("@dev/testing")`, picks its names on one line
+(`local test, eq, ok = testing.test, testing.eq, testing.ok`), registers cases
+with `test(name, fn)` and asserts with `eq`, `ok` and `raises`.
 
 The project's `test` command ends with
 `return require("@dev/testrun").run(ctx.root)`, so `dev --remote test` runs
@@ -467,15 +470,15 @@ done
 and the same command in Luau:
 
 ```luau
-local dev_command = require("@dev/command")
-local dev_os = require("@dev/os")
+local command = require("@dev/command")
+local os = require("@dev/os")
 
-return dev_command({
+return command({
     summary = "Print the installable default targets",
     hidden = true,
     run = function()
         for _, pkg in ipairs({ "git", "nvim", "zsh" }) do
-            dev_os.stdout:write("+ ", pkg, "\n")
+            os.stdout:write("+ ", pkg, "\n")
         end
         return 0
     end,

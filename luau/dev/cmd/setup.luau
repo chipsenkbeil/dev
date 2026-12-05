@@ -2,14 +2,14 @@
 -- Strict typing is adopted folder by folder.
 local pomb = require("@dev/board/pomb")
 local config = require("@dev/config")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local http = require("@dev/http")
 local json = require("@dev/json")
 local luautypes = require("@dev/luautypes")
 local vcs = require("@dev/vcs")
-local dev_command = require("@dev/command")
-local dev_text = require("@dev/text")
+local command = require("@dev/command")
+local text = require("@dev/text")
 local setup = require("@dev/board/setup")
 
 local BOARD_SECONDS = 5
@@ -20,7 +20,7 @@ local M = {}
 
 type Run = {
     ---the command's context
-    ctx: dev_command.Ctx,
+    ctx: command.Ctx,
     ---the project root
     root: string,
     ---whether nothing may be written
@@ -39,12 +39,12 @@ type Run = {
 
 local function created(run, item)
     run.created[#run.created + 1] = item
-    dev_command.say((run.dry and "would create: " or "created: ") .. item)
+    command.say((run.dry and "would create: " or "created: ") .. item)
 end
 
 local function skipped(run, item)
     run.skipped[#run.skipped + 1] = item
-    dev_command.say("skipped: " .. item)
+    command.say("skipped: " .. item)
 end
 
 local function leave(run, item)
@@ -52,10 +52,10 @@ local function leave(run, item)
 end
 
 local function run_or_exit(run, argv, opts)
-    dev_command.show(run.ctx, argv)
-    local code = dev_os.run(argv, opts)
+    command.show(run.ctx, argv)
+    local code = os.run(argv, opts)
     if code ~= 0 then
-        dev_os.exit(code or 1)
+        os.exit(code or 1)
     end
 end
 
@@ -85,7 +85,7 @@ local function init_vcs(run)
             end
             created(run, ".git (git init)")
         end
-        if dev_os.which("jj") then
+        if os.which("jj") then
             run.hint = "jj git remote add"
             if not run.dry then
                 run_or_exit(
@@ -184,9 +184,7 @@ local function init_board_section(run)
             message = wrote
         end
         if not (ok and wrote) then
-            dev_command.die(
-                "Cannot write .dev/config.toml. " .. dev_text.sentence(tostring(message))
-            )
+            command.die("Cannot write .dev/config.toml. " .. text.sentence(tostring(message)))
         end
     end
     created(run, ".dev/config.toml [board]")
@@ -198,7 +196,7 @@ local function remote_names(run)
         return {}
     end
     if backend == vcs.JJ then
-        dev_command.need("jj", "brew install jj")
+        command.need("jj", "brew install jj")
     end
     return vcs.remotes(run.root, backend)
 end
@@ -213,7 +211,7 @@ local function init_remotes(run)
             owner = "OWNER"
         end
         local remote = "git@github.com:" .. owner .. "/" .. run.name .. ".git"
-        dev_command.say(
+        command.say(
             "remote origin is missing, create the GitHub repo and run: "
                 .. run.hint
                 .. " origin "
@@ -224,7 +222,7 @@ local function init_remotes(run)
 end
 
 local function init_board_hint(run)
-    local url = dev_os.getenv("POMB_URL")
+    local url = os.getenv("POMB_URL")
     if not url or url == "" then
         url = config.user("board.pomb.url")
     end
@@ -232,7 +230,7 @@ local function init_board_hint(run)
     if type(url) ~= "string" or url == "" or type(ref) ~= "string" or ref == "" then
         return
     end
-    if not dev_os.which("pass") then
+    if not os.which("pass") then
         return
     end
     local token = pomb.token(ref)
@@ -273,15 +271,15 @@ local function init_board_hint(run)
 end
 
 local function summarize(run)
-    dev_command.say("\nSummary" .. (run.dry and " (dry run, nothing written)" or ""))
+    command.say("\nSummary" .. (run.dry and " (dry run, nothing written)" or ""))
     local sections = { { "Created:", run.created }, { "Skipped:", run.skipped } }
     if #run.human > 0 then
         sections[#sections + 1] = { "Left for you:", run.human }
     end
     for _, section in ipairs(sections) do
-        dev_command.say(section[1])
+        command.say(section[1])
         for _, item in ipairs(section[2]) do
-            dev_command.say("  " .. item)
+            command.say("  " .. item)
         end
     end
 end
@@ -291,7 +289,7 @@ end
 ---It takes `--name` and `--dry-run`. Anything already in the project is
 ---skipped, and a dry run prints `would create:` lines and writes nothing.
 ---@param opts { name: string?, dry_run: boolean? } the flags
----@param ctx dev_command.Ctx the command's context
+---@param ctx command.Ctx the command's context
 ---@return integer code 0
 function M.run(opts, ctx)
     local root = ctx.root
@@ -305,7 +303,7 @@ function M.run(opts, ctx)
         skipped = {},
         human = {},
     }
-    dev_command.say("init " .. run.name .. ": dry run " .. (run.dry and "1" or "0"))
+    command.say("init " .. run.name .. ": dry run " .. (run.dry and "1" or "0"))
     init_vcs(run)
     init_luaurc(run)
     init_board_section(run)

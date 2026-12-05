@@ -1,8 +1,8 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local toml = require("@dev/toml")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
 ---Read dev's config files: `~/.config/dev/config.toml`, overridden key by key
 ---by `<project>/.dev/config.toml`.
@@ -54,10 +54,10 @@ local function lookup(tree: Tree, parts: { string }): unknown
 end
 
 local function find(root: string, key: string, opts: FindOpts): unknown
-    if dev_os.getuid() == 0 then
+    if os.getuid() == 0 then
         return nil
     end
-    local home = dev_os.getenv("HOME")
+    local home = os.getenv("HOME")
     local project = root .. "/.dev/config.toml"
     local paths = { project }
     if home and home ~= "" then
@@ -82,7 +82,7 @@ local function find(root: string, key: string, opts: FindOpts): unknown
             tree, err = read(path)
         end
         if not tree then
-            return dev_command.die(err or "")
+            return command.die(err or "")
         end
         trees[index] = tree
     end
@@ -136,13 +136,13 @@ end
 ---@param key dotted key
 ---@return the value, or nil when the user file does not set it
 function M.user(key: string): unknown
-    local home = dev_os.getenv("HOME")
-    if dev_os.getuid() == 0 or not home or home == "" then
+    local home = os.getenv("HOME")
+    if os.getuid() == 0 or not home or home == "" then
         return nil
     end
     local tree, err = read(home .. "/.config/dev/config.toml")
     if not tree then
-        return dev_command.die(err or "")
+        return command.die(err or "")
     end
     local parts = {}
     for part in key:gmatch("[^.]+") do

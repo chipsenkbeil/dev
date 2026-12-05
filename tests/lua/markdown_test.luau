@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local markdown = require("@dev/ui/markdown")
 local text = require("@dev/text")
 
@@ -28,7 +29,7 @@ local DOC = table.concat({
     "",
 }, "\n")
 
-testing.test("plain rendering drops the markers and wraps prose and cells", function()
+test("plain rendering drops the markers and wraps prose and cells", function()
     local want = table.concat({
         "demo: a topic",
         "",
@@ -50,10 +51,10 @@ testing.test("plain rendering drops the markers and wraps prose and cells", func
         '  dev board add "a fenced line that is never wrapped, however long it is"',
         "",
     }, "\n")
-    testing.eq(markdown(DOC, { width = 40, color = false }), want)
+    eq(markdown(DOC, { width = 40, color = false }), want)
 end)
 
-testing.test("colour rendering paints headings, bold, code and the table header", function()
+test("colour rendering paints headings, bold, code and the table header", function()
     local want = table.concat({
         "\27[1mdemo:\27[0m \27[1ma\27[0m \27[1mtopic\27[0m",
         "",
@@ -75,29 +76,29 @@ testing.test("colour rendering paints headings, bold, code and the table header"
         '  \27[36mdev board add "a fenced line that is never wrapped, however long it is"\27[0m',
         "",
     }, "\n")
-    testing.eq(markdown(DOC, { width = 40, color = true }), want)
+    eq(markdown(DOC, { width = 40, color = true }), want)
 end)
 
-testing.test("a fenced line is never wrapped and prose never passes the width", function()
+test("a fenced line is never wrapped and prose never passes the width", function()
     local out = markdown(DOC, { width = 40, color = false })
     for line in out:gmatch("[^\n]+") do
         if not line:find("dev board add", 1, true) then
-            testing.ok(text.width(line) <= 40, line)
+            ok(text.width(line) <= 40, line)
         end
     end
 end)
 
-testing.test("a table narrower than the width keeps one line per row", function()
+test("a table narrower than the width keeps one line per row", function()
     local out =
         markdown(table.concat({ "| a | b |", "|---|---|", "| 1 | 2 |", "" }, "\n"), { width = 80 })
-    testing.eq(out, table.concat({ "  a  b", "  1  2", "" }, "\n"))
+    eq(out, table.concat({ "  a  b", "  1  2", "" }, "\n"))
 end)
 
-testing.test("empty text renders to nothing", function()
-    testing.eq(markdown("", {}), "")
+test("empty text renders to nothing", function()
+    eq(markdown("", {}), "")
 end)
 
-testing.test("code inside bold, an escaped pipe and an empty fence render cleanly", function()
+test("code inside bold, an escaped pipe and an empty fence render cleanly", function()
     local source = table.concat({
         "**use `dev help` now**",
         "",
@@ -120,5 +121,5 @@ testing.test("code inside bold, an escaped pipe and an empty fence render cleanl
         width = 80,
         color = true,
     })
-    testing.eq(out, want)
+    eq(out, want)
 end)

@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local fs = require("@dev/fs")
 local support = require("./support")
@@ -38,7 +39,7 @@ local function owner_card_sandbox()
     return sandbox({ export = export })
 end
 
-testing.test("ask prints the refusal as worded", function()
+test("ask prints the refusal as worded", function()
     -- Make Pomb refuse the question
     local root, home = sandbox({ export = PLANNED_EXPORT })
     assert(fs.write(root .. "/ask_refusal", '{"message":"question.why is required"}'))
@@ -63,11 +64,11 @@ testing.test("ask prints the refusal as worded", function()
     )
 
     -- Check the refusal is printed as worded
-    testing.eq(code, 1)
-    testing.ok(out:find("question.why is required", 1, true), out)
+    eq(code, 1)
+    ok(out:find("question.why is required", 1, true), out)
 end)
 
-testing.test("ask names a choice whose column the board lacks and posts nothing", function()
+test("ask names a choice whose column the board lacks and posts nothing", function()
     -- Seed a planned card
     local root, home = sandbox({ export = PLANNED_EXPORT })
 
@@ -85,12 +86,12 @@ testing.test("ask names a choice whose column the board lacks and posts nothing"
     )
 
     -- Check the refusal names the choice and nothing was posted
-    testing.eq(code, 1)
-    testing.ok(out:find("Choice 1 names Nowhere, which is no column.", 1, true), out)
-    testing.ok(not requests(root):find("POST /", 1, true), requests(root))
+    eq(code, 1)
+    ok(out:find("Choice 1 names Nowhere, which is no column.", 1, true), out)
+    ok(not requests(root):find("POST /", 1, true), requests(root))
 end)
 
-testing.test("answer records the choice through Pomb", function()
+test("answer records the choice through Pomb", function()
     -- Seed an open question followed by a plain comment
     local root, home = owner_card_sandbox()
     local plain = '{"id":"pppppppp-2222-4222-8222-222222222222","author":"x","actor_kind":"user",'
@@ -104,12 +105,12 @@ testing.test("answer records the choice through Pomb", function()
         home,
         { "board", "answer", "11111111-a", "--choice", "2", "--quote", "go with two" }
     )
-    testing.eq(out, "answered 11111111 with choice 2\n")
-    testing.eq(code, 0)
+    eq(out, "answered 11111111 with choice 2\n")
+    eq(code, 0)
 
     -- Check the answer was posted to the question's comment
     local calls = requests(root)
-    testing.ok(
+    ok(
         calls:find(
             "/api/tasks/" .. ID_A .. "/comments/qqqqqqqq-1111-4111-8111-111111111111/answer",
             1,
@@ -117,11 +118,11 @@ testing.test("answer records the choice through Pomb", function()
         ),
         calls
     )
-    testing.ok(calls:find('"choice":2', 1, true), calls)
-    testing.ok(calls:find('"quote":"go with two"', 1, true), calls)
+    ok(calls:find('"choice":2', 1, true), calls)
+    ok(calls:find('"quote":"go with two"', 1, true), calls)
 end)
 
-testing.test("answer --other posts the other text and the quote with no choice", function()
+test("answer --other posts the other text and the quote with no choice", function()
     -- Seed an open owner question
     local root, home = owner_card_sandbox()
     assert(fs.write(root .. "/comments.json", QUESTION_COMMENT:format("null")))
@@ -132,18 +133,18 @@ testing.test("answer --other posts the other text and the quote with no choice",
         home,
         { "board", "answer", "11111111-a", "--other", "see b1f24406", "--quote", "go with it" }
     )
-    testing.eq(out, "answered 11111111 with other text\n")
-    testing.eq(code, 0)
+    eq(out, "answered 11111111 with other text\n")
+    eq(code, 0)
 
     -- Check the posted body has other and quote and no choice
     local calls = requests(root)
-    testing.ok(calls:find("/comments/qqqqqqqq-1111-4111-8111-111111111111/answer", 1, true), calls)
-    testing.ok(calls:find('"other":"see b1f24406"', 1, true), calls)
-    testing.ok(calls:find('"quote":"go with it"', 1, true), calls)
-    testing.ok(not calls:find('"choice"', 1, true), calls)
+    ok(calls:find("/comments/qqqqqqqq-1111-4111-8111-111111111111/answer", 1, true), calls)
+    ok(calls:find('"other":"see b1f24406"', 1, true), calls)
+    ok(calls:find('"quote":"go with it"', 1, true), calls)
+    ok(not calls:find('"choice"', 1, true), calls)
 end)
 
-testing.test("answer with both --choice and --other, or neither, calls Pomb not at all", function()
+test("answer with both --choice and --other, or neither, calls Pomb not at all", function()
     -- Seed an open owner question
     local root, home = owner_card_sandbox()
     assert(fs.write(root .. "/comments.json", QUESTION_COMMENT:format("null")))
@@ -154,12 +155,12 @@ testing.test("answer with both --choice and --other, or neither, calls Pomb not 
         home,
         { "board", "answer", "11111111-a", "--choice", "1", "--other", "x", "--quote", "y" }
     )
-    testing.eq(code, 2)
+    eq(code, 2)
     _, code = dev(root, home, { "board", "answer", "11111111-a", "--quote", "y" })
-    testing.eq(code, 2)
+    eq(code, 2)
 
     -- Check nothing was posted
-    testing.ok(not requests(root):find("/answer", 1, true), requests(root))
+    ok(not requests(root):find("/answer", 1, true), requests(root))
 end)
 
 local ROLE = "reviewer"
@@ -167,7 +168,7 @@ local NOT_ADDRESSEE = "this question asks " .. ROLE .. ", and only " .. ROLE .. 
 local ADDRESSED_COMMENT =
     QUESTION_COMMENT:gsub('"why":"w",', '"why":"w","addressee":"' .. ROLE .. '",')
 
-testing.test("answer to a role question sends no quote and needs no label", function()
+test("answer to a role question sends no quote and needs no label", function()
     -- Seed an open question to a role on a card without needs:human
     local root, home = sandbox()
     assert(fs.write(root .. "/comments.json", ADDRESSED_COMMENT:format("null")))
@@ -176,12 +177,12 @@ testing.test("answer to a role question sends no quote and needs no label", func
     local out, code = dev(root, home, { "board", "answer", "11111111-a", "--choice", "2" })
 
     -- Check the answer was posted with no quote
-    testing.eq(out, "answered 11111111 with choice 2\n")
-    testing.eq(code, 0)
+    eq(out, "answered 11111111 with choice 2\n")
+    eq(code, 0)
     local calls = requests(root)
-    testing.ok(calls:find("/comments/qqqqqqqq-1111-4111-8111-111111111111/answer", 1, true), calls)
-    testing.ok(calls:find('"choice":2', 1, true), calls)
-    testing.ok(not calls:find('"quote"', 1, true), calls)
+    ok(calls:find("/comments/qqqqqqqq-1111-4111-8111-111111111111/answer", 1, true), calls)
+    ok(calls:find('"choice":2', 1, true), calls)
+    ok(not calls:find('"quote"', 1, true), calls)
 end)
 
 local function answer_as(agent)
@@ -197,29 +198,29 @@ local function answer_as(agent)
     return root, out, code
 end
 
-testing.test("answer sends the lead token on the wire for a lead name", function()
+test("answer sends the lead token on the wire for a lead name", function()
     -- Answer a question to lead as a lead name
     local root, out, code = answer_as(LEAD)
 
     -- Expect the lead secret on the wire and the worker secret nowhere
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     local sent = requests(root)
-    testing.ok(sent:find("Bearer " .. LEAD_SECRET, 1, true), sent)
-    testing.eq(sent:find(WORK_SECRET, 1, true), nil)
+    ok(sent:find("Bearer " .. LEAD_SECRET, 1, true), sent)
+    eq(sent:find(WORK_SECRET, 1, true), nil)
 end)
 
-testing.test("answer sends the worker token on the wire for an implementer name", function()
+test("answer sends the worker token on the wire for an implementer name", function()
     -- Answer the same question as an implementer name
     local root, out, code = answer_as("dotfiles/implementer/82f0e002")
 
     -- Expect the worker secret on the wire and the lead secret nowhere
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     local sent = requests(root)
-    testing.ok(sent:find("Bearer " .. WORK_SECRET, 1, true), sent)
-    testing.eq(sent:find(LEAD_SECRET, 1, true), nil)
+    ok(sent:find("Bearer " .. WORK_SECRET, 1, true), sent)
+    eq(sent:find(LEAD_SECRET, 1, true), nil)
 end)
 
-testing.test("answer as a lead with no lead_token says how to set it and sends nothing", function()
+test("answer as a lead with no lead_token says how to set it and sends nothing", function()
     -- Answer as a lead name on a board with the worker token only
     local root, home = sandbox()
     assert(fs.write(root .. "/comments.json", ADDRESSED_COMMENT:format("null")))
@@ -231,12 +232,12 @@ testing.test("answer as a lead with no lead_token says how to set it and sends n
     )
 
     -- Expect exit 1 naming the setting and no request
-    testing.eq(code, 1, out)
-    testing.ok(out:find("Set `lead_token` in `[board.pomb]`", 1, true), out)
-    testing.eq(requests(root), "")
+    eq(code, 1, out)
+    ok(out:find("Set `lead_token` in `[board.pomb]`", 1, true), out)
+    eq(requests(root), "")
 end)
 
-testing.test("answer to an owner question on a card without needs:human needs a quote", function()
+test("answer to an owner question on a card without needs:human needs a quote", function()
     -- Seed an open owner question on a card without needs:human, as after a relayed answer
     local root, home = sandbox()
     assert(fs.write(root .. "/comments.json", QUESTION_COMMENT:format("null")))
@@ -245,8 +246,8 @@ testing.test("answer to an owner question on a card without needs:human needs a 
     local _, code = dev(root, home, { "board", "answer", "11111111-a", "--choice", "1" })
 
     -- Check the refusal sent nothing
-    testing.eq(code, 2)
-    testing.ok(not requests(root):find("/answer", 1, true), requests(root))
+    eq(code, 2)
+    ok(not requests(root):find("/answer", 1, true), requests(root))
 
     -- Answer it with a quote
     local out
@@ -254,32 +255,29 @@ testing.test("answer to an owner question on a card without needs:human needs a 
         dev(root, home, { "board", "answer", "11111111-a", "--choice", "1", "--quote", "yes" })
 
     -- Check the answer was posted with the quote
-    testing.eq(out, "answered 11111111 with choice 1\n")
-    testing.eq(code, 0)
-    testing.ok(requests(root):find('"quote":"yes"', 1, true), requests(root))
+    eq(out, "answered 11111111 with choice 1\n")
+    eq(code, 0)
+    ok(requests(root):find('"quote":"yes"', 1, true), requests(root))
 end)
 
-testing.test(
-    "answer prints Pomb's 403 for a caller who is not the addressee as it comes",
-    function()
-        -- Seed a question to a role and make Pomb refuse the answer
-        local root, home = sandbox()
-        assert(fs.write(root .. "/comments.json", ADDRESSED_COMMENT:format("null")))
-        assert(
-            fs.write(
-                root .. "/answer_refusal",
-                '{"code":"forbidden","message":"' .. NOT_ADDRESSEE .. '"}'
-            )
+test("answer prints Pomb's 403 for a caller who is not the addressee as it comes", function()
+    -- Seed a question to a role and make Pomb refuse the answer
+    local root, home = sandbox()
+    assert(fs.write(root .. "/comments.json", ADDRESSED_COMMENT:format("null")))
+    assert(
+        fs.write(
+            root .. "/answer_refusal",
+            '{"code":"forbidden","message":"' .. NOT_ADDRESSEE .. '"}'
         )
+    )
 
-        -- Answer it as a caller that is not the addressee
-        local out, code = dev(root, home, { "board", "answer", "11111111-a", "--choice", "2" })
+    -- Answer it as a caller that is not the addressee
+    local out, code = dev(root, home, { "board", "answer", "11111111-a", "--choice", "2" })
 
-        -- Check the message comes back verbatim with exit 1
-        testing.eq(code, 1)
-        testing.ok(out:find(NOT_ADDRESSEE, 1, true), out)
-    end
-)
+    -- Check the message comes back verbatim with exit 1
+    eq(code, 1)
+    ok(out:find(NOT_ADDRESSEE, 1, true), out)
+end)
 
 local SHIP_OR_PARK = '[{"label":"Ship it","column_id":"'
     .. READY_COLUMN
@@ -300,7 +298,7 @@ local function open_question(id, text, choices)
         .. ',"recommended":1,"why":"w","answer":null}}'
 end
 
-testing.test("answer settles every open question on Pomb", function()
+test("answer settles every open question on Pomb", function()
     -- Seed two open questions
     local root, home = owner_card_sandbox()
     local second =
@@ -314,8 +312,8 @@ testing.test("answer settles every open question on Pomb", function()
         home,
         { "board", "answer", "11111111-a", "--choice", "2", "--quote", "go with two" }
     )
-    testing.eq(code, 0, out)
-    testing.eq(out, "answered 11111111 with choice 2\n")
+    eq(code, 0, out)
+    eq(out, "answered 11111111 with choice 2\n")
 
     -- Check both questions were answered in order
     local calls = requests(root)
@@ -329,11 +327,11 @@ testing.test("answer settles every open question on Pomb", function()
         1,
         true
     )
-    testing.ok(first_answer and second_answer and first_answer < second_answer, calls)
-    testing.ok(calls:find('"quote":"go with two"', 1, true), calls)
+    ok(first_answer and second_answer and first_answer < second_answer, calls)
+    ok(calls:find('"quote":"go with two"', 1, true), calls)
 end)
 
-testing.test("answer refuses open questions with different menus on Pomb", function()
+test("answer refuses open questions with different menus on Pomb", function()
     -- Seed two open questions whose menus differ
     local root, home = owner_card_sandbox()
     local other = open_question(
@@ -356,10 +354,10 @@ testing.test("answer refuses open questions with different menus on Pomb", funct
     )
 
     -- Check the answer was refused and sent nothing
-    testing.eq(code, 1, out)
-    testing.ok(out:find('qqqqqqqq "Which way?", rrrrrrrr "Which order?"', 1, true), out)
-    testing.ok(out:find("--question ID", 1, true), out)
-    testing.ok(not requests(root):find("/answer", 1, true), requests(root))
+    eq(code, 1, out)
+    ok(out:find('qqqqqqqq "Which way?", rrrrrrrr "Which order?"', 1, true), out)
+    ok(out:find("--question ID", 1, true), out)
+    ok(not requests(root):find("/answer", 1, true), requests(root))
 end)
 
 local function two_menus()
@@ -378,7 +376,7 @@ local function two_menus()
     return root, home
 end
 
-testing.test("answer --question answers only that question on Pomb", function()
+test("answer --question answers only that question on Pomb", function()
     local root, home = two_menus()
     local out, code = dev(root, home, {
         "board",
@@ -391,16 +389,13 @@ testing.test("answer --question answers only that question on Pomb", function()
         "--question",
         "RRRRRRRR",
     })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
     local calls = requests(root)
-    testing.ok(calls:find("/comments/rrrrrrrr-1111-4111-8111-111111111111/answer", 1, true), calls)
-    testing.ok(
-        not calls:find("/comments/qqqqqqqq-1111-4111-8111-111111111111/answer", 1, true),
-        calls
-    )
+    ok(calls:find("/comments/rrrrrrrr-1111-4111-8111-111111111111/answer", 1, true), calls)
+    ok(not calls:find("/comments/qqqqqqqq-1111-4111-8111-111111111111/answer", 1, true), calls)
 end)
 
-testing.test("answer --question refuses a prefix that matches none or several", function()
+test("answer --question refuses a prefix that matches none or several", function()
     -- Open two menus, then try prefixes that match none or several
     local root, home = two_menus()
     local function attempt(prefix)
@@ -419,36 +414,33 @@ testing.test("answer --question refuses a prefix that matches none or several", 
 
     -- Check an unknown prefix lists the open ids
     local out, code = attempt("zzzzzzzz")
-    testing.eq(code, 1, out)
-    testing.ok(out:find('qqqqqqqq "Which way?", rrrrrrrr "Which order?"', 1, true), out)
+    eq(code, 1, out)
+    ok(out:find('qqqqqqqq "Which way?", rrrrrrrr "Which order?"', 1, true), out)
 
     -- Check two ids sharing the prefix are refused as ambiguous
     local twin = open_question("qqqqqqqq-2222-4222-8222-222222222222", "Which twin?", SHIP_OR_PARK)
     local first = QUESTION_COMMENT:format("null"):sub(2, -2)
     assert(fs.write(root .. "/comments.json", "[" .. first .. "," .. twin .. "]"))
     out, code = attempt("qqqqqqqq")
-    testing.eq(code, 1, out)
-    testing.ok(out:find("More than one open question matches qqqqqqqq", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("More than one open question matches qqqqqqqq", 1, true), out)
 
     -- Check a prefix shorter than a card prefix is a usage error
     out, code = attempt("qqq")
-    testing.eq(code, 2, out)
-    testing.ok(not requests(root):find("/answer", 1, true), requests(root))
+    eq(code, 2, out)
+    ok(not requests(root):find("/answer", 1, true), requests(root))
 end)
 
-testing.test("show on Pomb names each open choice's column and marks the recommended", function()
+test("show on Pomb names each open choice's column and marks the recommended", function()
     -- Seed an open question
     local root, home = owner_card_sandbox()
     assert(fs.write(root .. "/comments.json", QUESTION_COMMENT:format("null")))
 
     -- Show the card and check each choice's column and the recommended mark
     local out, code = dev(root, home, { "board", "show", "11111111-a" })
-    testing.eq(code, 0)
-    testing.ok(
-        out:find("1. Ship it (" .. support.COLUMN_NAME.READY .. ") [recommended]", 1, true),
-        out
-    )
-    testing.ok(out:find("2. Park it (" .. support.COLUMN_NAME.ICEBOX .. ")", 1, true), out)
+    eq(code, 0)
+    ok(out:find("1. Ship it (" .. support.COLUMN_NAME.READY .. ") [recommended]", 1, true), out)
+    ok(out:find("2. Park it (" .. support.COLUMN_NAME.ICEBOX .. ")", 1, true), out)
 
     -- Answer the question and check its choices are no longer shown
     assert(
@@ -458,11 +450,11 @@ testing.test("show on Pomb names each open choice's column and marks the recomme
         )
     )
     out = dev(root, home, { "board", "show", "11111111-a" })
-    testing.ok(not out:find("[recommended]", 1, true), out)
-    testing.ok(not out:find("2. Park it", 1, true), out)
+    ok(not out:find("[recommended]", 1, true), out)
+    ok(not out:find("2. Park it", 1, true), out)
 end)
 
-testing.test("notes on Pomb prints the answered choice and the owner's quote", function()
+test("notes on Pomb prints the answered choice and the owner's quote", function()
     -- Seed a question the owner answered with choice 1 and a quote
     local root, home = owner_card_sandbox()
     assert(
@@ -476,41 +468,38 @@ testing.test("notes on Pomb prints the answered choice and the owner's quote", f
 
     -- Expect notes to name the choice with its column and print the quote
     local out, code = dev(root, home, { "board", "notes", "11111111-a" })
-    testing.eq(code, 0, out)
-    testing.ok(out:find("answered: 1. Ship it (" .. support.COLUMN_NAME.READY .. ")", 1, true), out)
-    testing.ok(out:find("quote: ship it now", 1, true), out)
+    eq(code, 0, out)
+    ok(out:find("answered: 1. Ship it (" .. support.COLUMN_NAME.READY .. ")", 1, true), out)
+    ok(out:find("quote: ship it now", 1, true), out)
 
     -- Expect an open question to print no answer lines
     assert(fs.write(root .. "/comments.json", QUESTION_COMMENT:format("null")))
     out = dev(root, home, { "board", "notes", "11111111-a" })
-    testing.ok(not out:find("answered:", 1, true), out)
-    testing.ok(not out:find("quote:", 1, true), out)
+    ok(not out:find("answered:", 1, true), out)
+    ok(not out:find("quote:", 1, true), out)
 end)
 
-testing.test(
-    "answer refuses a card whose question is answered already before calling Pomb",
-    function()
-        -- Seed a question that is answered already
-        local root, home = owner_card_sandbox()
-        assert(
-            fs.write(
-                root .. "/comments.json",
-                QUESTION_COMMENT:format('{"choice":1,"answered_by":"o","answered_at":"x"}')
-            )
+test("answer refuses a card whose question is answered already before calling Pomb", function()
+    -- Seed a question that is answered already
+    local root, home = owner_card_sandbox()
+    assert(
+        fs.write(
+            root .. "/comments.json",
+            QUESTION_COMMENT:format('{"choice":1,"answered_by":"o","answered_at":"x"}')
         )
+    )
 
-        -- Answer the card
-        local out, code =
-            dev(root, home, { "board", "answer", "11111111-a", "--choice", "1", "--quote", "yes" })
+    -- Answer the card
+    local out, code =
+        dev(root, home, { "board", "answer", "11111111-a", "--choice", "1", "--quote", "yes" })
 
-        -- Check the answer was refused before calling Pomb
-        testing.eq(code, 1)
-        testing.ok(out:find("no open question", 1, true), out)
-        testing.ok(not requests(root):find("/answer", 1, true), requests(root))
-    end
-)
+    -- Check the answer was refused before calling Pomb
+    eq(code, 1)
+    ok(out:find("no open question", 1, true), out)
+    ok(not requests(root):find("/answer", 1, true), requests(root))
+end)
 
-testing.test("answer refuses an empty quote before calling Pomb", function()
+test("answer refuses an empty quote before calling Pomb", function()
     -- Seed an open question
     local root, home = owner_card_sandbox()
 
@@ -519,139 +508,125 @@ testing.test("answer refuses an empty quote before calling Pomb", function()
         dev(root, home, { "board", "answer", "11111111-a", "--choice", "1", "--quote", " " })
 
     -- Check the answer was refused before calling Pomb
-    testing.eq(code, 2)
-    testing.ok(not requests(root):find("POST /", 1, true), requests(root))
+    eq(code, 2)
+    ok(not requests(root):find("POST /", 1, true), requests(root))
 end)
 
-testing.test("order sends each position to Pomb and refuses two columns first", function()
+test("order sends each position to Pomb and refuses two columns first", function()
     -- Seed two cards in one column
     local root, home = sandbox({ export = export_with_first_card({ position = 3 }) })
 
     -- Order the second card ahead of the first
     local out, code = dev(root, home, { "board", "order", "11111111-b", "11111111-a" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check each position was sent in order
     local calls = requests(root)
     local first = calls:find("/api/tasks/" .. ID_B .. "/move", 1, true)
     local second = calls:find("/api/tasks/" .. ID_A .. "/move", 1, true)
-    testing.ok(first and second and first < second, calls)
-    testing.ok(calls:find('"position":0', 1, true), calls)
-    testing.ok(calls:find('"position":1', 1, true), calls)
+    ok(first and second and first < second, calls)
+    ok(calls:find('"position":0', 1, true), calls)
+    ok(calls:find('"position":1', 1, true), calls)
 
     -- Refuse to order cards from two columns
     root, home = sandbox()
     out, code = dev(root, home, { "board", "order", "11111111-a", "cccccccc" })
-    testing.eq(code, 1, out)
-    testing.ok(out:find("one column", 1, true), out)
-    testing.ok(not requests(root):find("/move", 1, true), requests(root))
+    eq(code, 1, out)
+    ok(out:find("one column", 1, true), out)
+    ok(not requests(root):find("/move", 1, true), requests(root))
 end)
 
-testing.test(
-    "links reads the task's links and names the board of a link to another board",
-    function()
-        -- Seed a card with a link on each board
-        local links = '[{"id":"l1","kind":"blocked_by","target_id":"'
-            .. ID_C
-            .. '","board_id":"board-1"},'
-            .. '{"id":"l2","kind":"blocks","target_id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","board_id":"board-2"},'
-            .. '{"id":"l3","kind":"related","target_id":"'
-            .. ID_B
-            .. '","board_id":null}]'
-        local root, home = far_sandbox("far-done", links)
+test("links reads the task's links and names the board of a link to another board", function()
+    -- Seed a card with a link on each board
+    local links = '[{"id":"l1","kind":"blocked_by","target_id":"'
+        .. ID_C
+        .. '","board_id":"board-1"},'
+        .. '{"id":"l2","kind":"blocks","target_id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","board_id":"board-2"},'
+        .. '{"id":"l3","kind":"related","target_id":"'
+        .. ID_B
+        .. '","board_id":null}]'
+    local root, home = far_sandbox("far-done", links)
 
-        -- Read the links and check each names its kind and board
-        local out, code = dev(root, home, { "board", "links", "11111111-a" })
-        testing.eq(code, 0, out)
-        testing.eq(
-            out,
-            table.concat({
-                "blocked_by  cccccccc  -   Backlog",
-                "blocks      dddddddd  ci  Done",
-                "related     11111111  -   Ready",
-                "",
-            }, "\n")
-        )
-        testing.ok(requests(root):find("/api/tasks/" .. ID_A .. "/links", 1, true), requests(root))
+    -- Read the links and check each names its kind and board
+    local out, code = dev(root, home, { "board", "links", "11111111-a" })
+    eq(code, 0, out)
+    eq(
+        out,
+        table.concat({
+            "blocked_by  cccccccc  -   Backlog",
+            "blocks      dddddddd  ci  Done",
+            "related     11111111  -   Ready",
+            "",
+        }, "\n")
+    )
+    ok(requests(root):find("/api/tasks/" .. ID_A .. "/links", 1, true), requests(root))
 
-        -- Read the links of a card that has none
-        root, home = sandbox()
-        out, code = dev(root, home, { "board", "links", "11111111-a" })
-        testing.eq(code, 0, out)
-        testing.eq(out, "No links.\n")
-    end
-)
+    -- Read the links of a card that has none
+    root, home = sandbox()
+    out, code = dev(root, home, { "board", "links", "11111111-a" })
+    eq(code, 0, out)
+    eq(out, "No links.\n")
+end)
 
-testing.test(
-    "unlink deletes the link the token holds and reports a refused delete plainly",
-    function()
-        -- Seed a card with one link
-        local links = '[{"id":"l1","kind":"blocked_by","target_id":"'
-            .. ID_C
-            .. '","board_id":"board-1"}]'
-        local root, home = sandbox({ links = links })
+test("unlink deletes the link the token holds and reports a refused delete plainly", function()
+    -- Seed a card with one link
+    local links = '[{"id":"l1","kind":"blocked_by","target_id":"'
+        .. ID_C
+        .. '","board_id":"board-1"}]'
+    local root, home = sandbox({ links = links })
 
-        -- Unlink the link and check the delete was sent
-        local out, code =
-            dev(root, home, { "board", "unlink", "11111111-a", "blocked_by", "cccccccc" })
-        testing.eq(code, 0, out)
-        testing.eq(out, "unlinked 11111111 blocked_by cccccccc\n")
-        local calls = requests(root)
-        testing.ok(calls:find("DELETE /", 1, true), calls)
-        testing.ok(calls:find("/api/tasks/" .. ID_A .. "/links/l1", 1, true), calls)
-        local _, deletes_before = requests(root):gsub("DELETE /", "")
+    -- Unlink the link and check the delete was sent
+    local out, code = dev(root, home, { "board", "unlink", "11111111-a", "blocked_by", "cccccccc" })
+    eq(code, 0, out)
+    eq(out, "unlinked 11111111 blocked_by cccccccc\n")
+    local calls = requests(root)
+    ok(calls:find("DELETE /", 1, true), calls)
+    ok(calls:find("/api/tasks/" .. ID_A .. "/links/l1", 1, true), calls)
+    local _, deletes_before = requests(root):gsub("DELETE /", "")
 
-        -- Unlink a link the card does not hold and check no delete was sent
-        out, code = dev(root, home, { "board", "unlink", "11111111-a", "related", "cccccccc" })
-        testing.eq(code, 1, out)
-        testing.ok(
-            out:find(
-                "The card holds no related link to cccccccc. Its links are listed below.",
-                1,
-                true
-            ),
-            out
-        )
-        local _, deletes_after = requests(root):gsub("DELETE /", "")
-        testing.eq(deletes_after, deletes_before)
+    -- Unlink a link the card does not hold and check no delete was sent
+    out, code = dev(root, home, { "board", "unlink", "11111111-a", "related", "cccccccc" })
+    eq(code, 1, out)
+    ok(
+        out:find("The card holds no related link to cccccccc. Its links are listed below.", 1, true),
+        out
+    )
+    local _, deletes_after = requests(root):gsub("DELETE /", "")
+    eq(deletes_after, deletes_before)
 
-        -- Make Pomb refuse the delete of a link another token made
-        root, home = sandbox({ links = links })
-        curl_with(
-            root,
-            table.concat({
-                [[*/links/l1) body='{"code":"permission_denied","permission":"links.delete","message":"m","board_id":null}'; status=403 ;;]],
-                "*/owner/release) body= ;;",
-            }, "\n")
-        )
-        out, code = dev(root, home, { "board", "unlink", "11111111-a", "blocked_by", "cccccccc" })
-        testing.eq(code, 1, out)
-        testing.eq(
-            out,
-            "Pomb kept the link: this token can delete only the links it created, and this one"
-                .. " was made by another token or before Pomb 0.5.40.\n"
-        )
-        testing.ok(
-            requests(root):find("/api/tasks/" .. ID_A .. "/links/l1", 1, true),
-            requests(root)
-        )
+    -- Make Pomb refuse the delete of a link another token made
+    root, home = sandbox({ links = links })
+    curl_with(
+        root,
+        table.concat({
+            [[*/links/l1) body='{"code":"permission_denied","permission":"links.delete","message":"m","board_id":null}'; status=403 ;;]],
+            "*/owner/release) body= ;;",
+        }, "\n")
+    )
+    out, code = dev(root, home, { "board", "unlink", "11111111-a", "blocked_by", "cccccccc" })
+    eq(code, 1, out)
+    eq(
+        out,
+        "Pomb kept the link: this token can delete only the links it created, and this one"
+            .. " was made by another token or before Pomb 0.5.40.\n"
+    )
+    ok(requests(root):find("/api/tasks/" .. ID_A .. "/links/l1", 1, true), requests(root))
 
-        -- Make Pomb refuse the delete for another permission
-        root, home = sandbox({ links = links })
-        curl_with(
-            root,
-            table.concat({
-                [[*/links/l1) body='{"code":"permission_denied","permission":"tasks.edit","message":"no write","board_id":"board-9"}'; status=403 ;;]],
-                "*/owner/release) body= ;;",
-            }, "\n")
-        )
-        out, code = dev(root, home, { "board", "unlink", "11111111-a", "blocked_by", "cccccccc" })
-        testing.eq(code, 1, out)
-        testing.ok(not out:find("kept the link", 1, true), out)
-    end
-)
+    -- Make Pomb refuse the delete for another permission
+    root, home = sandbox({ links = links })
+    curl_with(
+        root,
+        table.concat({
+            [[*/links/l1) body='{"code":"permission_denied","permission":"tasks.edit","message":"no write","board_id":"board-9"}'; status=403 ;;]],
+            "*/owner/release) body= ;;",
+        }, "\n")
+    )
+    out, code = dev(root, home, { "board", "unlink", "11111111-a", "blocked_by", "cccccccc" })
+    eq(code, 1, out)
+    ok(not out:find("kept the link", 1, true), out)
+end)
 
-testing.test("unlink of a blocks view deletes the blocked_by link on the holder's task", function()
+test("unlink of a blocks view deletes the blocked_by link on the holder's task", function()
     -- Seed a blocks link whose holder carries the blocked_by link
     local links = '[{"id":"l1","kind":"blocks","target_id":"' .. ID_C .. '","board_id":"board-1"}]'
     local holder = '[{"id":"l9","kind":"blocked_by","target_id":"'
@@ -661,23 +636,23 @@ testing.test("unlink of a blocks view deletes the blocked_by link on the holder'
 
     -- Unlink the blocks view
     local out, code = dev(root, home, { "board", "unlink", "11111111-a", "blocks", "cccccccc" })
-    testing.eq(code, 0, out)
-    testing.eq(out, "unlinked 11111111 blocks cccccccc\n")
+    eq(code, 0, out)
+    eq(out, "unlinked 11111111 blocks cccccccc\n")
 
     -- Check the holder's link was the one deleted
     local calls = requests(root)
-    testing.ok(calls:find("/api/tasks/" .. ID_C .. "/links/l9", 1, true), calls)
-    testing.ok(not calls:find("/api/tasks/" .. ID_A .. "/links/l1", 1, true), calls)
+    ok(calls:find("/api/tasks/" .. ID_C .. "/links/l9", 1, true), calls)
+    ok(not calls:find("/api/tasks/" .. ID_A .. "/links/l1", 1, true), calls)
 end)
 
-testing.test("notes, note --edit and note --delete reach pomb's comment routes", function()
+test("notes, note --edit and note --delete reach pomb's comment routes", function()
     -- Set up a board whose card holds two comments
     local root, home = sandbox()
 
     -- List the card's notes
     local out, code = dev(root, home, { "board", "notes", "11111111-a" })
-    testing.eq(code, 0)
-    testing.eq(
+    eq(code, 0)
+    eq(
         out,
         table.concat({
             "aaaaaaaa  worker  -  -  2026-10-27 09:30  first",
@@ -688,8 +663,8 @@ testing.test("notes, note --edit and note --delete reach pomb's comment routes",
 
     -- Show the card with its notes
     out, code = dev(root, home, { "board", "show", "11111111-a" })
-    testing.eq(code, 0)
-    testing.eq(
+    eq(code, 0)
+    eq(
         out,
         table.concat({
             "11111111  " .. support.COLUMN_NAME.READY .. "  1 Pomodoro  docs  First",
@@ -710,11 +685,11 @@ testing.test("notes, note --edit and note --delete reach pomb's comment routes",
 
     -- Edit a note and check the patch
     out, code = dev(root, home, { "board", "note", "11111111-a", "--edit", "aaaaaaaa", "better" })
-    testing.eq(code, 0)
-    testing.eq(out, "edited 11111111 aaaaaaaa\n")
+    eq(code, 0)
+    eq(out, "edited 11111111 aaaaaaaa\n")
     local calls = requests(root)
-    testing.ok(calls:find("PATCH /", 1, true), calls)
-    testing.ok(
+    ok(calls:find("PATCH /", 1, true), calls)
+    ok(
         calls:find(
             "/api/tasks/" .. ID_A .. "/comments/aaaaaaaa-1111-4111-8111-111111111111",
             1,
@@ -722,13 +697,13 @@ testing.test("notes, note --edit and note --delete reach pomb's comment routes",
         ),
         calls
     )
-    testing.ok(calls:find('body={"body":"better"}', 1, true), calls)
+    ok(calls:find('body={"body":"better"}', 1, true), calls)
 
     -- Delete a note and check the delete
     out, code = dev(root, home, { "board", "note", "11111111-a", "--delete", "aaaaaaaa" })
-    testing.eq(code, 0)
-    testing.eq(out, "deleted 11111111 aaaaaaaa\n")
-    testing.ok(requests(root):find("DELETE /", 1, true), requests(root))
+    eq(code, 0)
+    eq(out, "deleted 11111111 aaaaaaaa\n")
+    ok(requests(root):find("DELETE /", 1, true), requests(root))
 end)
 
 local HISTORY = '{"id":"e1","kind":"created","time":"2026-11-17T08:00:00Z",'
@@ -760,14 +735,14 @@ local function history_sandbox(rows, more)
     return root, home
 end
 
-testing.test("history prints each entry newest first with its actor and token name", function()
+test("history prints each entry newest first with its actor and token name", function()
     -- Seed a card with a created event and two moves
     local root, home = history_sandbox(HISTORY)
 
     -- Print the history and check each entry, newest first
     local out, code = dev(root, home, { "board", "history", "11111111-a" })
-    testing.eq(code, 0, out)
-    testing.eq(
+    eq(code, 0, out)
+    eq(
         out,
         table.concat({
             ("2026-11-18 10:00  moved    %s -> %s  admin      -"):format(
@@ -785,32 +760,29 @@ testing.test("history prints each entry newest first with its actor and token na
 
     -- Refuse a call with no card id
     out, code = dev(root, home, { "board", "history" })
-    testing.eq(code, 2, out)
+    eq(code, 2, out)
 
     -- Refuse a call with an unknown card id
     out, code = dev(root, home, { "board", "history", "deadbeef" })
-    testing.eq(code, 1, out)
+    eq(code, 1, out)
 end)
 
-testing.test(
-    "history shows a dash for a browser move and none for a card without events",
-    function()
-        -- Seed a card with a browser move
-        local root, home = history_sandbox(HISTORY)
+test("history shows a dash for a browser move and none for a card without events", function()
+    -- Seed a card with a browser move
+    local root, home = history_sandbox(HISTORY)
 
-        -- Check the browser move shows a dash for its token
-        local out = dev(root, home, { "board", "history", "11111111-a" })
-        local browser = out:match(("[^\n]+%s[^\n]*"):format(support.COLUMN_NAME.REVIEW))
-        testing.ok(browser:find("admin      %-$"), browser)
+    -- Check the browser move shows a dash for its token
+    local out = dev(root, home, { "board", "history", "11111111-a" })
+    local browser = out:match(("[^\n]+%s[^\n]*"):format(support.COLUMN_NAME.REVIEW))
+    ok(browser:find("admin      %-$"), browser)
 
-        -- Read the history of a card without events
-        root, home = history_sandbox("")
-        out = dev(root, home, { "board", "history", "11111111-a" })
-        testing.eq(out, "no history\n")
-    end
-)
+    -- Read the history of a card without events
+    root, home = history_sandbox("")
+    out = dev(root, home, { "board", "history", "11111111-a" })
+    eq(out, "no history\n")
+end)
 
-testing.test("history follows the card route across next_cursor pages", function()
+test("history follows the card route across next_cursor pages", function()
     -- Seed a second page of history
     local second = '{"id":"e4","kind":"comment_added","time":"2026-11-18T10:05:00Z",'
         .. '"user":"admin","old_value":"(none)","new_value":"(none)"},'
@@ -823,20 +795,17 @@ testing.test("history follows the card route across next_cursor pages", function
 
     -- Read the history across both pages
     local out, code = dev(root, home, { "board", "history", "11111111-a" })
-    testing.eq(code, 0, out)
+    eq(code, 0, out)
 
     -- Check the moves of both pages are listed and the comment is not
-    testing.eq(select(2, out:gsub("\n", "")), 4, out)
-    testing.ok(
-        out:find("2026-11-18 11:00  moved    " .. support.COLUMN_NAME.REVIEW, 1, true) == 1,
-        out
-    )
-    testing.ok(not out:find("comment_added", 1, true), out)
+    eq(select(2, out:gsub("\n", "")), 4, out)
+    ok(out:find("2026-11-18 11:00  moved    " .. support.COLUMN_NAME.REVIEW, 1, true) == 1, out)
+    ok(not out:find("comment_added", 1, true), out)
 
     -- Check each page was requested
     local calls = requests(root)
-    testing.ok(calls:find("/api/tasks/" .. ID_A .. "/history", 1, true), calls)
-    testing.ok(calls:find("/api/tasks/" .. ID_A .. "/history?cursor=c2", 1, true), calls)
+    ok(calls:find("/api/tasks/" .. ID_A .. "/history", 1, true), calls)
+    ok(calls:find("/api/tasks/" .. ID_A .. "/history?cursor=c2", 1, true), calls)
 end)
 
 local function moved_event(at, to)
@@ -846,7 +815,7 @@ local function moved_event(at, to)
     )
 end
 
-testing.test("flow prints the landed count and the median and p90 minutes", function()
+test("flow prints the landed count and the median and p90 minutes", function()
     -- Build a card helper that carries a move history
     local done = support.column_id(support.Column.DONE)
     local function card(id, column, events, labels)
@@ -887,12 +856,12 @@ testing.test("flow prints the landed count and the median and p90 minutes", func
 
     -- Read the flow and check the landed count and the minutes
     local out, code = dev(root, home, { "board", "flow" })
-    testing.eq(code, 0, out)
-    testing.eq(out, table.concat({ "landed 2", "median 30 min", "p90 120 min", "" }, "\n"))
+    eq(code, 0, out)
+    eq(out, table.concat({ "landed 2", "median 30 min", "p90 120 min", "" }, "\n"))
 
     -- Refuse a stray argument
     out, code = dev(root, home, { "board", "flow", "extra" })
-    testing.eq(code, 2, out)
+    eq(code, 2, out)
 end)
 
 local function ask_args(to)
@@ -916,32 +885,32 @@ local function ask_args(to)
     return args
 end
 
-testing.test("ask --to puts the trimmed addressee in the question body", function()
+test("ask --to puts the trimmed addressee in the question body", function()
     -- Ask a role on a planned card
     local root, home = sandbox({ export = PLANNED_EXPORT })
     local out, code = dev(root, home, ask_args("  reviewer "))
 
     -- Check the body names the role and the verb says no label was added
-    testing.eq(code, 0, out)
-    testing.ok(out:find("No " .. board.NEEDS_HUMAN .. " label was added", 1, true), out)
-    testing.ok(requests(root):find('"addressee":"reviewer"', 1, true), requests(root))
+    eq(code, 0, out)
+    ok(out:find("No " .. board.NEEDS_HUMAN .. " label was added", 1, true), out)
+    ok(requests(root):find('"addressee":"reviewer"', 1, true), requests(root))
 end)
 
-testing.test("ask without --to and with a blank --to sends no addressee", function()
+test("ask without --to and with a blank --to sends no addressee", function()
     for _, to in ipairs({ false, "  " }) do
         -- Ask the owner
         local root, home = sandbox({ export = PLANNED_EXPORT })
         local out, code = dev(root, home, ask_args(to))
 
         -- Check today's output and a body with no addressee
-        testing.eq(code, 0, out)
-        testing.eq(out, "asked 11111111\n", tostring(to))
-        testing.ok(requests(root):find("POST /", 1, true), requests(root))
-        testing.ok(not requests(root):find("addressee", 1, true), requests(root))
+        eq(code, 0, out)
+        eq(out, "asked 11111111\n", tostring(to))
+        ok(requests(root):find("POST /", 1, true), requests(root))
+        ok(not requests(root):find("addressee", 1, true), requests(root))
     end
 end)
 
-testing.test("ask --to prints Pomb's refusal of the addressee as worded", function()
+test("ask --to prints Pomb's refusal of the addressee as worded", function()
     -- Make Pomb refuse the name
     local root, home = sandbox({ export = PLANNED_EXPORT })
     local refusal = "question.addressee is too long (max 100 bytes)"
@@ -951,6 +920,6 @@ testing.test("ask --to prints Pomb's refusal of the addressee as worded", functi
     local out, code = dev(root, home, ask_args("somebody"))
 
     -- Check the refusal reaches the user as worded
-    testing.eq(code, 1)
-    testing.ok(out:find(refusal, 1, true), out)
+    eq(code, 1)
+    ok(out:find(refusal, 1, true), out)
 end)

@@ -1,11 +1,11 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local kinds = require("@dev/pkg/kinds")
 local note = require("@dev/command").note
 
-local stdout = dev_os.stdout
+local stdout = os.stdout
 local Channel, NO_PROBE_BINARY = kinds.Channel, kinds.NO_PROBE_BINARY
 
 local PACKAGE_WORD = "^[A-Za-z0-9@._+][A-Za-z0-9@._+%-]*$"
@@ -122,7 +122,7 @@ function M.run(argv, opts)
         run_opts.stderr = "stdout"
         from = log_size(opts.log_file)
     end
-    local code = dev_os.run(argv, run_opts)
+    local code = os.run(argv, run_opts)
     pending_failure = nil
     if logged and code ~= 0 then
         pending_failure = { path = opts.log_file, from = from }
@@ -146,21 +146,21 @@ function M.on_path(binary)
     if binary == NO_PROBE_BINARY then
         return nil
     end
-    return dev_os.which(binary)
+    return os.which(binary)
 end
 
 ---Say whether a command exits 0 with its output thrown away.
 ---@param argv string[] the command and its arguments
 ---@return boolean ok whether it exits 0
 function M.succeeds(argv)
-    return dev_os.run(argv, { stdin = "null", stdout = "null", stderr = "null" }) == 0
+    return os.run(argv, { stdin = "null", stdout = "null", stderr = "null" }) == 0
 end
 
 ---Prefix a command with sudo unless this process is root.
 ---@param argv string[] the command and its arguments
 ---@return string[] argv the command, behind sudo for a user
 function M.privileged(argv)
-    if dev_os.getuid() == 0 then
+    if os.getuid() == 0 then
         return argv
     end
     return { "sudo", table.unpack(argv) }
@@ -179,7 +179,7 @@ end
 ---@param argv string[] the command without sudo
 ---@return string line the words joined by spaces
 function M.privileged_line(argv)
-    if dev_os.getuid() == 0 then
+    if os.getuid() == 0 then
         return " " .. M.line(argv)
     end
     return M.line(M.privileged(argv))

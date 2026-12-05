@@ -1,9 +1,9 @@
 --!strict
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local remote = require("@dev/remote")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local shape = require("@dev/shape")
 
 local M = {}
@@ -25,10 +25,10 @@ local LOCAL_HINT = "Pass `--local` to build it here."
 ---@return string kernel such as `Darwin`
 ---@return string machine such as `arm64`
 function M.platform(): (string, string)
-    local out, code = dev_os.capture({ "uname", "-sm" }, { stderr = "null" })
+    local out, code = os.capture({ "uname", "-sm" }, { stderr = "null" })
     local kernel, machine = out:match("^(%S+)%s+(%S+)")
     if code ~= 0 or not kernel or not machine then
-        return dev_command.die(
+        return command.die(
             "The command `uname -sm` failed, so dev cannot tell this host's platform."
         ),
             ""
@@ -91,10 +91,10 @@ end
 
 local function ci_env(root: string): { [string]: string | number }?
     local name = remote.run_label(root, {
-        DEV_AGENT = dev_os.getenv("DEV_AGENT"),
-        DEV_CI_COMMAND = dev_os.getenv(remote.COMMAND_ENV),
-        DEV_CI_CARD = dev_os.getenv(remote.CARD_ENV),
-    }, { tty = dev_os.isatty(0) })
+        DEV_AGENT = os.getenv("DEV_AGENT"),
+        DEV_CI_COMMAND = os.getenv(remote.COMMAND_ENV),
+        DEV_CI_CARD = os.getenv(remote.CARD_ENV),
+    }, { tty = os.isatty(0) })
     if name then
         return { DEV_AGENT = name }
     end
@@ -111,7 +111,7 @@ end
 ---@param opts Opts which kind of job it is
 ---@return string run the ci run id
 ---@return string target the target the job runs on
-local function start(root: string, spec: dev_command.Fetch, opts: Opts): (string, string)
+local function start(root: string, spec: command.Fetch, opts: Opts): (string, string)
     local list_env: { [string]: string | number }?
     local run_env: { [string]: string | number }? = ci_env(root)
     local default = if opts.patch then remote.default_target(root) else nil
@@ -121,7 +121,7 @@ local function start(root: string, spec: dev_command.Fetch, opts: Opts): (string
         run_env.CI_DEFAULT_TARGET = default
     end
     local errfile = fs.mktemp({ prefix = "dev-fetch" })
-    local listing, listed = dev_os.capture(
+    local listing, listed = os.capture(
         { "ci", "-C", root, "run", "--list", "--all", "--json" },
         { stderr = errfile, env = list_env }
     )
@@ -132,8 +132,7 @@ local function start(root: string, spec: dev_command.Fetch, opts: Opts): (string
     if listed ~= 0 then
         detail = detail:gsub("%s+$", "")
         local reason = if detail ~= "" then ` The error was: {detail}.` else ""
-        return dev_command.die(`The command \`ci run --list --all\` failed.{reason} {LOCAL_HINT}`),
-            ""
+        return command.die(`The command \`ci run --list --all\` failed.{reason} {LOCAL_HINT}`), ""
     end
     local pipeline: string?
     local target: string?
@@ -149,7 +148,7 @@ local function start(root: string, spec: dev_command.Fetch, opts: Opts): (string
         platform = kernel .. " " .. machine
     end
     local function no_entry(): (string, string)
-        return dev_command.die(
+        return command.die(
             "The ci job "
                 .. spec.job
                 .. " has no matrix entry for "
@@ -183,10 +182,10 @@ local function start(root: string, spec: dev_command.Fetch, opts: Opts): (string
         argv[#argv + 1] = "--arch"
         argv[#argv + 1] = arch
     end
-    local started, code = dev_os.capture(argv, { env = run_env, stderr = "stdout" })
+    local started, code = os.capture(argv, { env = run_env, stderr = "stdout" })
     local run = started:match("(%w+)%s*$")
     if code ~= 0 or not run then
-        return dev_command.die(
+        return command.die(
             "The ci job "
                 .. spec.job
                 .. " could not start on "
@@ -209,9 +208,9 @@ end
 ---@param run string the ci run id
 ---@param target string the target the job runs on
 ---@return index the job's matrix index, which names its artifact directory
-local function await(root: string, spec: dev_command.Fetch, run: string, target: string): number
-    dev_os.run({ "ci", "-C", root, "ps", run, "-w" })
-    local status, code = dev_os.capture({ "ci", "-C", root, "ps", run, "--json" })
+local function await(root: string, spec: command.Fetch, run: string, target: string): number
+    os.run({ "ci", "-C", root, "ps", run, "-w" })
+    local status, code = os.capture({ "ci", "-C", root, "ps", run, "--json" })
     local doc: unknown = code == 0 and json.decode(status)
     for _, entry in ipairs(shape.items(shape.field(doc, "jobs"))) do
         local index = shape.field(entry, "index")
@@ -224,7 +223,7 @@ local function await(root: string, spec: dev_command.Fetch, run: string, target:
             return index
         end
     end
-    return dev_command.die(
+    return command.die(
         "The ci run "
             .. run
             .. " of job "
@@ -240,17 +239,17 @@ end
 ---@param opts Opts which kind of job it is
 ---@return string path the pulled file, in a new temporary directory
 ---@return string run the ci run id
-local function download(root: string, spec: dev_command.Fetch, opts: Opts): (string, string)
-    if not dev_os.which("ci") then
-        return dev_command.die("The ci client is not found. Install it and put it on PATH."), ""
+local function download(root: string, spec: command.Fetch, opts: Opts): (string, string)
+    if not os.which("ci") then
+        return command.die("The ci client is not found. Install it and put it on PATH."), ""
     end
     local run, target = start(root, spec, opts)
     local index = await(root, spec, run, target)
     local dest = assert(fs.mktemp({ prefix = "dev-fetch", dir = true }))
     local artifact = table.concat({ spec.job, index, target }, ".") .. "/" .. spec.file
-    local pulled = dev_os.run({ "ci", "-C", root, "cp", run .. ":" .. artifact, dest, "--force" })
+    local pulled = os.run({ "ci", "-C", root, "cp", run .. ":" .. artifact, dest, "--force" })
     if pulled ~= 0 then
-        return dev_command.die(`The command \`ci cp {run}:{artifact}\` failed.`), ""
+        return command.die(`The command \`ci cp {run}:{artifact}\` failed.`), ""
     end
     return `{dest}/{fs.basename(spec.file)}`, run
 end
@@ -263,7 +262,7 @@ end
 ---@param root string the project root
 ---@param spec the job and file the command's header names
 ---@return string path the pulled file
-function M.pull(root: string, spec: dev_command.Fetch): string
+function M.pull(root: string, spec: command.Fetch): string
     return (download(root, spec, {}))
 end
 
@@ -276,18 +275,18 @@ end
 ---@param root string the project root
 ---@param spec the job and file the command's header names
 ---@return code the exit code, 0 once the patch applied or was empty
-function M.apply(root: string, spec: dev_command.Fetch): number
+function M.apply(root: string, spec: command.Fetch): number
     local path, run = download(root, spec, { patch = true })
     local dir = fs.dirname(path)
     local text = fs.read(path)
     if not text or not text:find("%S") then
         fs.remove(dir, { recursive = true })
-        dev_command.say("No file changed.")
+        command.say("No file changed.")
         return 0
     end
     local env: { [string]: string | number } = { GIT_CEILING_DIRECTORIES = fs.dirname(root) }
     local function git_apply(argv: { string }): (string, number)
-        return dev_os.capture(argv, { cwd = root, stderr = "stdout", env = env })
+        return os.capture(argv, { cwd = root, stderr = "stdout", env = env })
     end
     local numstat, code = git_apply({ "git", "apply", "--numstat", path })
     local failure = numstat
@@ -295,7 +294,7 @@ function M.apply(root: string, spec: dev_command.Fetch): number
         failure, code = git_apply({ "git", "apply", path })
     end
     if code ~= 0 then
-        return dev_command.die(
+        return command.die(
             "The patch of ci run "
                 .. run
                 .. " does not apply and no file changed. It is kept at "
@@ -305,7 +304,7 @@ function M.apply(root: string, spec: dev_command.Fetch): number
         )
     end
     fs.remove(dir, { recursive = true })
-    dev_command.relay(numstat)
+    command.relay(numstat)
     return 0
 end
 

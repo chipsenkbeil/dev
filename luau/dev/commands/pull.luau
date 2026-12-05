@@ -1,8 +1,8 @@
 --!strict
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 local pull = require("@dev/cmd/pull")
 
-return dev_command({
+return command({
     summary = "Fetch the remote and rebase local work onto it",
     group = "Share it",
     remote = false,

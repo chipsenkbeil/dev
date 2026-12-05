@@ -224,13 +224,13 @@ A machine with no luau-lsp on PATH gets a sentence that names luau-lsp and
 
 ## The dev.command spec
 
-A `.luau` command file returns `dev_command({...})`, where
-`dev_command = require("@dev/command")` validates the table and returns it.
+A `.luau` command file returns `command({...})`, where
+`command` is `@dev/command`, which validates the table and returns it.
 
 ```luau
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Wait for a card",
     group = "Check your work",
     flags = {

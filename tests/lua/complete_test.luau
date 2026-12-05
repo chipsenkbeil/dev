@@ -1,6 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
@@ -78,64 +79,64 @@ local function has(list, word)
     return false
 end
 
-testing.test("a command word completes with its summary and a prefix filters", function()
+test("a command word completes with its summary and a prefix filters", function()
     -- Make a project with one command
     local root = project({
         ["a.sh"] = table.concat({ "#!/usr/bin/env bash", "# A command.", "" }, "\n"),
     })
 
     -- Complete the command word with its summary
-    testing.ok(dev(root, { "__complete", "--", "" }):find("\na\tA command%.\n"))
+    ok(dev(root, { "__complete", "--", "" }):find("\na\tA command%.\n"))
 
     -- Keep only the commands that start with the prefix
     local found = values(complete(root, { "a" }))
-    testing.ok(has(found, "a"), table.concat(found, ","))
+    ok(has(found, "a"), table.concat(found, ","))
     for _, value in ipairs(found) do
-        testing.eq(value:sub(1, 1), "a")
+        eq(value:sub(1, 1), "a")
     end
 
     -- Complete nothing for a prefix no command has
-    testing.eq(values(complete(root, { "zz" })), {})
+    eq(values(complete(root, { "zz" })), {})
 end)
 
-testing.test("hidden commands and helpers are never completed", function()
+test("hidden commands and helpers are never completed", function()
     local root = project({
         ["q.sh"] = table.concat({ "#!/usr/bin/env bash", "# Quiet.", "# hidden", "" }, "\n"),
     })
-    testing.ok(not complete(root, { "" }):find("\nq\t") and not complete(root, { "" }):find("^q\t"))
-    testing.ok(not complete(root, { "" }):find("__complete", 1, true))
+    ok(not complete(root, { "" }):find("\nq\t") and not complete(root, { "" }):find("^q\t"))
+    ok(not complete(root, { "" }):find("__complete", 1, true))
 end)
 
-testing.test("a subcommand completes after its parent command", function()
+test("a subcommand completes after its parent command", function()
     local out = complete(project({}), { "board", "mo" })
-    testing.eq(values(out), { "move" })
+    eq(values(out), { "move" })
 end)
 
-testing.test("flags, choices, a list and a function complete from the spec", function()
+test("flags, choices, a list and a function complete from the spec", function()
     -- Make a project with a command that has a spec
     local root = project({ ["w.luau"] = SPEC })
 
     -- Complete the flag names
     local flags = values(complete(root, { "w", "--" }))
     for _, flag in ipairs({ "--wait", "-w", "--mode", "--label", "--help" }) do
-        testing.ok(table.concat(flags, " "):find(flag, 1, true), flag)
+        ok(table.concat(flags, " "):find(flag, 1, true), flag)
     end
 
     -- Complete the values of choices, a list and a function
-    testing.eq(values(complete(root, { "w", "--mode", "" })), { "fast", "slow" })
-    testing.eq(values(complete(root, { "w", "--mode", "s" })), { "slow" })
-    testing.eq(values(complete(root, { "w", "--label", "" })), { "red", "green" })
-    testing.eq(values(complete(root, { "w", "--mode=f" })), { "--mode=fast" })
-    testing.eq(values(complete(root, { "w", "" })), { "alpha", "beta" })
-    testing.eq(values(complete(root, { "w", "--wait", "5", "b" })), { "beta" })
+    eq(values(complete(root, { "w", "--mode", "" })), { "fast", "slow" })
+    eq(values(complete(root, { "w", "--mode", "s" })), { "slow" })
+    eq(values(complete(root, { "w", "--label", "" })), { "red", "green" })
+    eq(values(complete(root, { "w", "--mode=f" })), { "--mode=fast" })
+    eq(values(complete(root, { "w", "" })), { "alpha", "beta" })
+    eq(values(complete(root, { "w", "--wait", "5", "b" })), { "beta" })
 end)
 
-testing.test("global flags before the command word are skipped", function()
+test("global flags before the command word are skipped", function()
     local root = project({ ["w.luau"] = SPEC })
-    testing.eq(values(complete(root, { "-v", "--remote", "w", "--mode", "" })), { "fast", "slow" })
+    eq(values(complete(root, { "-v", "--remote", "w", "--mode", "" })), { "fast", "slow" })
 end)
 
-testing.test("a provider that fails prints nothing and the command exits 0", function()
+test("a provider that fails prints nothing and the command exits 0", function()
     -- Make a command whose provider does not exist
     local root = project({
         ["w.luau"] = SPEC:gsub(
@@ -151,11 +152,11 @@ testing.test("a provider that fails prints nothing and the command exits 0", fun
     )
 
     -- Print nothing and exit 0
-    testing.eq(out, "")
-    testing.eq(code, 0)
+    eq(out, "")
+    eq(code, 0)
 end)
 
-testing.test("the box provider prints nothing without ci", function()
+test("the box provider prints nothing without ci", function()
     -- Make an empty project
     local root = project({})
 
@@ -166,11 +167,11 @@ testing.test("the box provider prints nothing without ci", function()
     )
 
     -- Print nothing and exit 0
-    testing.eq(out, "")
-    testing.eq(code, 0)
+    eq(out, "")
+    eq(code, 0)
 end)
 
-testing.test("the card cache gives ids and a stale one is not an error", function()
+test("the card cache gives ids and a stale one is not an error", function()
     -- Point the cache at a fresh directory
     local root = project({})
     local cache = support.tempdir()
@@ -184,21 +185,21 @@ testing.test("the card cache gives ids and a stale one is not an error", functio
 
     -- Read the card and skip the line
     local items = board_card.candidates({ root = root })
-    testing.eq(items, { { value = "8af0e001", desc = "A card" } })
+    eq(items, { { value = "8af0e001", desc = "A card" } })
 
     -- Restore the environment
     dev_os.setenv("XDG_CACHE_HOME", nil)
 end)
 
-testing.test("dev completion prints a script for each shell and refuses another", function()
+test("dev completion prints a script for each shell and refuses another", function()
     -- Make an empty project
     local root = project({})
 
     -- Print a script for each shell
     for _, shell in ipairs({ "bash", "zsh", "fish", "powershell" }) do
         local out, code = dev_os.capture({ runtime.exe, "completion", shell }, { cwd = root })
-        testing.eq(code, 0)
-        testing.ok(out:find("__complete", 1, true), shell)
+        eq(code, 0)
+        ok(out:find("__complete", 1, true), shell)
     end
 
     -- Refuse another shell and list the ones that exist
@@ -206,11 +207,11 @@ testing.test("dev completion prints a script for each shell and refuses another"
         { runtime.exe, "completion", "tcsh" },
         { cwd = root, stderr = "stdout" }
     )
-    testing.eq(code, 2)
-    testing.ok(out:find("bash, zsh, fish, powershell", 1, true), out)
+    eq(code, 2)
+    ok(out:find("bash, zsh, fish, powershell", 1, true), out)
 end)
 
-testing.test("help --check-topics reports a spec that declares -h and exits 1", function()
+test("help --check-topics reports a spec that declares -h and exits 1", function()
     -- Declare -h in a spec
     local root = project({
         ["a.luau"] = SPEC:gsub('name = "mode"', 'name = "x", short = "h"'),
@@ -223,14 +224,14 @@ testing.test("help --check-topics reports a spec that declares -h and exits 1", 
     )
 
     -- Report the spec and exit 1
-    testing.eq(code, 1)
-    testing.eq(
+    eq(code, 1)
+    eq(
         out,
         ".dev/commands/a.luau:1: the spec declares -h or --help, which dev reserves before --\n"
     )
 end)
 
-testing.test("the built-in topics are checked from disk when the project is dev itself", function()
+test("the built-in topics are checked from disk when the project is dev itself", function()
     -- Make a project with a topic that names no command
     local root = project({
         ["luau/dev/cli.luau"] = "return {}\n",
@@ -244,8 +245,8 @@ testing.test("the built-in topics are checked from disk when the project is dev 
     )
 
     -- Report the bad topic and exit 1
-    testing.eq(code, 1)
-    testing.ok(out:find("docs/bad.md:3: `dev nope`: no command nope", 1, true), out)
+    eq(code, 1)
+    ok(out:find("docs/bad.md:3: `dev nope`: no command nope", 1, true), out)
 
     -- Flag only that one topic
     local flagged = 0
@@ -254,10 +255,10 @@ testing.test("the built-in topics are checked from disk when the project is dev 
             flagged = flagged + 1
         end
     end
-    testing.eq(flagged, 1, out)
+    eq(flagged, 1, out)
 end)
 
-testing.test("a project topic named like a built-in topic is reported", function()
+test("a project topic named like a built-in topic is reported", function()
     -- Name a project topic like a built-in one
     local root = project({
         ["help/commands.md"] = table.concat({ "# commands: Clash", "", "Text.", "" }, "\n"),
@@ -270,8 +271,8 @@ testing.test("a project topic named like a built-in topic is reported", function
     )
 
     -- Report the clash and exit 1
-    testing.eq(code, 1)
-    testing.ok(
+    eq(code, 1)
+    ok(
         out:find(
             ".dev/help/commands.md:1: help page commands is also a built-in help page",
             1,
@@ -326,10 +327,10 @@ local function bash_script(root)
     return path
 end
 
-testing.test("the bash script joins a flag value split at the equals sign", function()
+test("the bash script joins a flag value split at the equals sign", function()
     local root = project({ ["w.luau"] = SPEC })
     local out = bash_words(root, bash_script(root), { "dev", "w", "--mode", "=", "f" }, 4)
-    testing.eq(values(out), { "fast" })
+    eq(values(out), { "fast" })
 end)
 
 local function script_for(root: string, shell: string): string
@@ -347,7 +348,7 @@ local function shell_run(root: string, argv: { string }): (string, number)
     })
 end
 
-testing.test("the zsh script completes board mo to move after compinit", function()
+test("the zsh script completes board mo to move after compinit", function()
     -- Load the script under zsh with compinit and stub the menu to print the candidates
     local root = project({})
     local program = table.concat({
@@ -360,29 +361,29 @@ testing.test("the zsh script completes board mo to move after compinit", functio
     local out, code = shell_run(root, { "zsh", "-f", "-c", program })
 
     -- Offer move
-    testing.eq(code, 0, out)
-    testing.ok(values(out)[1] == "move", out)
+    eq(code, 0, out)
+    ok(values(out)[1] == "move", out)
 end)
 
-testing.test("the fish script completes board mo to move", function()
+test("the fish script completes board mo to move", function()
     -- Source the script under fish and complete the line
     local root = project({})
     local program = `source '{script_for(root, "fish")}'; complete -C 'dev board mo'`
     local out, code = shell_run(root, { "fish", "--no-config", "-c", program })
 
     -- Offer move
-    testing.eq(code, 0, out)
-    testing.ok(values(out)[1] == "move", out)
+    eq(code, 0, out)
+    ok(values(out)[1] == "move", out)
 end)
 
-testing.test("the powershell script calls dev __complete and is not loaded", function()
+test("the powershell script calls dev __complete and is not loaded", function()
     -- No ci image has pwsh, so the script is checked by its text only
     local script = require("@dev/complete/scripts").for_shell("powershell")
-    testing.ok(script:find("dev __complete", 1, true), script)
-    testing.ok(script:find("Register-ArgumentCompleter -Native -CommandName dev", 1, true), script)
+    ok(script:find("dev __complete", 1, true), script)
+    ok(script:find("Register-ArgumentCompleter -Native -CommandName dev", 1, true), script)
 end)
 
-testing.test("the bash script quotes a candidate that holds a space", function()
+test("the bash script quotes a candidate that holds a space", function()
     -- Make a file with a space in its name
     local root = project({ ["w.luau"] = FILE_SPEC })
     assert(fs.write(root .. "/with space", ""))
@@ -391,10 +392,10 @@ testing.test("the bash script quotes a candidate that holds a space", function()
     local out = bash_words(root, bash_script(root), { "dev", "w", "wi" }, 2)
 
     -- Offer the file
-    testing.ok(out:find("with space", 1, true) ~= nil, out)
+    ok(out:find("with space", 1, true) ~= nil, out)
 end)
 
-testing.test("the bash script expands a tilde after -C", function()
+test("the bash script expands a tilde after -C", function()
     -- Put a project with one command under the home
     local root = project({ ["w.luau"] = SPEC })
     local home = support.tempdir()
@@ -411,18 +412,18 @@ testing.test("the bash script expands a tilde after -C", function()
     local out = bash_words(root, bash_script(root), { "dev", "-C", "~/x", "z" }, 3, home)
 
     -- Offer the command
-    testing.eq(values(out), { "zed" })
+    eq(values(out), { "zed" })
 end)
 
-testing.test("-C through the leading flags completes with that project's commands", function()
+test("-C through the leading flags completes with that project's commands", function()
     local root = project({})
     local other = project({
         ["zed.sh"] = table.concat({ "#!/usr/bin/env bash", "# Zed.", "" }, "\n"),
     })
-    testing.ok(values(complete(root, { "-C", other, "z" }))[1] == "zed")
+    ok(values(complete(root, { "-C", other, "z" }))[1] == "zed")
 end)
 
-testing.test("a fresh refresh lock keeps a second Tab from starting another refresh", function()
+test("a fresh refresh lock keeps a second Tab from starting another refresh", function()
     -- Point the cache at a fresh directory
     local board_card = require("@dev/complete/board_card")
     local root = support.tempdir()
@@ -436,9 +437,6 @@ testing.test("a fresh refresh lock keeps a second Tab from starting another refr
 
     -- Complete a card and start no second refresh
     board_card.candidates({ root = root })
-    testing.eq(fs.read(file), nil)
-    testing.eq(
-        fs.list(fs.dirname(file)),
-        { fs.basename(file) .. ".guard", fs.basename(file) .. ".lock" }
-    )
+    eq(fs.read(file), nil)
+    eq(fs.list(fs.dirname(file)), { fs.basename(file) .. ".guard", fs.basename(file) .. ".lock" })
 end)

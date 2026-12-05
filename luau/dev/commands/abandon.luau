@@ -1,8 +1,8 @@
 --!strict
 local abandon = require("@dev/cmd/abandon")
-local dev_command = require("@dev/command")
+local command = require("@dev/command")
 
-return dev_command({
+return command({
     summary = "Abandon an open Gerrit change by its number or Change-Id",
     group = "Share it",
     requires = { "workspace", "lead" },
