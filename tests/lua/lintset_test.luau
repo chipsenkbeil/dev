@@ -244,6 +244,98 @@ testing.test("spacing skips doc comments and block comments", function()
     )
 end)
 
+testing.test("spacing passes a dash line inside a long string at any level", function()
+    testing.eq(
+        lintset.spacing(
+            table.concat({ "local a = [[", "-- text", "]]", "local b", "" }, "\n"),
+            "--"
+        ),
+        {}
+    )
+    testing.eq(
+        lintset.spacing(
+            table.concat({ "local a = [==[", "-- text", "]] still", "-- more", "]==]", "" }, "\n"),
+            "--"
+        ),
+        {}
+    )
+end)
+
+testing.test("spacing flags a comment right after a closed long string or one-line pair", function()
+    testing.eq(
+        lintset.spacing(
+            table.concat({ "local a = [[", "text", "]]", "-- note", "local b", "" }, "\n"),
+            "--"
+        ),
+        { 4 }
+    )
+    testing.eq(
+        lintset.spacing(table.concat({ "local a = [[x]]", "-- note", "local b", "" }, "\n"), "--"),
+        { 2 }
+    )
+end)
+
+testing.test("spacing opens no long string from a bracket pair inside a quoted literal", function()
+    for _, literal in ipairs({ `"[["`, `'[['`, "`[[`", `"\\"--[["`, `"x" .. "[["` }) do
+        testing.eq(
+            lintset.spacing(
+                table.concat({ `local a = {literal}`, "-- note", "local b", "" }, "\n"),
+                "--"
+            ),
+            { 2 }
+        )
+    end
+end)
+
+testing.test(
+    "spacing and runs treat an unclosed long opener and a --[=[ comment as data",
+    function()
+        testing.eq(lintset.spacing(table.concat({ "local a = [[", "-- text", "" }, "\n"), "--"), {})
+        testing.eq(
+            lintset.runs(table.concat({ "-- a", "-- b", "--[=[", "x", "]=]", "" }, "\n"), "--"),
+            {}
+        )
+    end
+)
+
+testing.test("runs and width skip the lines of a long string and a long comment", function()
+    local wide = "-- " .. ("a"):rep(120)
+    testing.eq(
+        lintset.runs(
+            table.concat({ "local a = [[", "-- one", "-- two", "-- three", "]]", "" }, "\n"),
+            "--"
+        ),
+        {}
+    )
+    testing.eq(lintset.width(table.concat({ "local a = [[", wide, "]]", "" }, "\n")), {})
+    testing.eq(lintset.width(table.concat({ "--[=[", wide, "]=]", "" }, "\n")), {})
+    testing.eq(lintset.width(table.concat({ "local a = [[x]]", wide, "" }, "\n")), { 2 })
+end)
+
+testing.test("unheaded starts no stanza at a blank line inside a long string or comment", function()
+    local text = table.concat({
+        "local function f()",
+        "    -- one",
+        "    local a = ([[",
+        "",
+        "    text",
+        "    ]])",
+        "",
+        "    -- two",
+        "    local b = 1",
+        "",
+        "    --[[",
+        "",
+        "    note",
+        "    ]]",
+        "    return a, b",
+        "end",
+        "",
+    }, "\n")
+    testing.eq(lintset.unheaded(text), {})
+    testing.eq(lintset.unheaded((text:gsub("%[%[", "[=["):gsub("%]%]", "]=]"))), {})
+end)
+
 testing.test("runs flags three comment lines and passes lists and doc comments", function()
     testing.eq(
         lintset.runs(table.concat({ "a", "-- one", "-- two", "-- three", "b", "" }, "\n"), "--"),

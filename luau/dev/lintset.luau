@@ -127,33 +127,110 @@ local function trim_left(text: string): string
     return (text:gsub("^%s+", ""))
 end
 
-local function classify(body: string, marker: Marker): (string, boolean?)
+local function classify(body: string, marker: Marker): string
     if marker == Marker.SLASH then
         if starts(body, "///") or starts(body, "//!") then
-            return Kind.DOC, nil
+            return Kind.DOC
         end
         if starts(body, Marker.SLASH) then
-            return Kind.COMMENT, nil
+            return Kind.COMMENT
         end
     elseif marker == Marker.DASH then
         if starts(body, "---") then
-            return Kind.DOC, nil
-        end
-        if starts(body, "--[[") then
-            return Kind.COMMENT, not body:find("]]", 1, true)
+            return Kind.DOC
         end
         if starts(body, Marker.DASH) then
-            return Kind.COMMENT, nil
+            return Kind.COMMENT
         end
     elseif marker == Marker.HASH then
         if starts(body, "#!") then
-            return Kind.DOC, nil
+            return Kind.DOC
         end
         if starts(body, Marker.HASH) then
-            return Kind.COMMENT, nil
+            return Kind.COMMENT
         end
     end
-    return Kind.CODE, nil
+    return Kind.CODE
+end
+
+---The line numbers that begin inside a long string or a long comment, each with which one.
+type LongLines = { [number]: string }
+
+local LONG_STRING, LONG_COMMENT = "string", "comment"
+
+---Skip a quoted literal that starts at `at`, to the line end when it never closes.
+local function quote_end(text: string, at: number): number
+    local quote = text:sub(at, at)
+    local i = at + 1
+    while i <= #text do
+        local c = text:sub(i, i)
+        if c == "\\" and text:sub(i + 1, i + 1) ~= "\n" then
+            i += 2
+        elseif c == "\\" then
+            i += 1
+        elseif c == quote then
+            return i + 1
+        elseif c == "\n" then
+            return i
+        else
+            i += 1
+        end
+    end
+    return i
+end
+
+---Find the lines of a Luau text that begin inside a `[[ ]]` long string or a `--[[ ]]` long
+---comment, with any `=` level. A pair that closes on its own line opens nothing past that line.
+---@param text the file's text
+---@param marker the comment marker, and only `--` has long tokens
+---@return the line numbers, each with `string` or `comment`
+local function long_lines(text: string, marker: Marker): LongLines
+    local inside: LongLines = {}
+    if marker ~= Marker.DASH then
+        return inside
+    end
+    local line, i = 1, 1
+    while i <= #text do
+        local c = text:sub(i, i)
+        local kind: string? = nil
+        local level = ""
+        local from = i
+        if c == "-" and text:sub(i, i + 1) == "--" then
+            local opened: string? = text:match("^%[(=*)%[", i + 2)
+            if opened then
+                level = opened
+                kind, from = LONG_COMMENT, i + 4 + #level
+            else
+                i = text:find("\n", i, true) or #text + 1
+            end
+        elseif c == "[" then
+            local opened: string? = text:match("^%[(=*)%[", i)
+            if opened then
+                level = opened
+                kind, from = LONG_STRING, i + 2 + #level
+            else
+                i += 1
+            end
+        elseif c == '"' or c == "'" or c == "`" then
+            i = quote_end(text, i)
+        else
+            if c == "\n" then
+                line += 1
+            end
+            i += 1
+        end
+        if kind then
+            local close = "]" .. level .. "]"
+            local stop = text:find(close, from, true)
+            local limit = if stop then stop else #text
+            for _ in text:sub(from, limit):gmatch("\n") do
+                line += 1
+                inside[line] = kind
+            end
+            i = if stop then stop + #close else #text + 1
+        end
+    end
+    return inside
 end
 
 type SpacingHitOpts = {
@@ -258,22 +335,22 @@ end
 function M.spacing(text: string, marker: Marker): { number }
     local found: { number } = {}
     local kind, prev_indent, prev_text = Kind.NONE, "", ""
-    local in_block, body_end = false, 0
+    local body_end = 0
     local pending: number? = nil
     local literal: number? = nil
     local lines = lines_of(text)
+    local long = long_lines(text, marker)
     for number, line in ipairs(lines) do
         local body = trim_left(line)
         local indent = line:sub(1, #line - #body)
         if number <= body_end then
             kind = Kind.CODE
-        elseif in_block then
-            in_block = not body:find("]]", 1, true)
-            kind = Kind.COMMENT
+        elseif long[number] then
+            kind = if long[number] == LONG_COMMENT then Kind.COMMENT else Kind.CODE
         elseif body == "" then
             kind = Kind.BLANK
         else
-            local class, opens = classify(body, marker)
+            local class = classify(body, marker)
             if class == Kind.DOC then
                 kind = Kind.COMMENT
             elseif class == Kind.COMMENT then
@@ -287,7 +364,6 @@ function M.spacing(text: string, marker: Marker): { number }
                     pending = hit or pending
                     literal = lit or literal
                 end
-                in_block = opens or false
                 kind = Kind.COMMENT
             else
                 if pending then
@@ -333,7 +409,7 @@ local function is_prose(body: string, marker: Marker): boolean
             return false
         end
     end
-    return true
+    return not (marker == Marker.DASH and body:find("^%-%-%[=+%["))
 end
 
 export type Run = {
@@ -361,9 +437,10 @@ function M.runs(text: string, marker: Marker): { Run }
         run = 0
     end
     local lines = lines_of(text)
+    local long = long_lines(text, marker)
     for number, line in ipairs(lines) do
         local body = trim_left(line)
-        if number <= body_end then
+        if number <= body_end or long[number] then
             flush()
         elseif is_prose(body, marker) then
             if run == 0 then
@@ -392,9 +469,10 @@ end
 ---@return the line numbers, in order
 function M.width(text: string): { number }
     local found: { number } = {}
+    local long = long_lines(text, "--")
     for number, line in ipairs(lines_of(text)) do
         local body = trim_left(line)
-        if starts(body, "--") and not starts(body, "---@") then
+        if starts(body, "--") and not starts(body, "---@") and not long[number] then
             if (utf8.len(line) or #line) > COMMENT_COLUMNS then
                 found[#found + 1] = number
             end
@@ -431,12 +509,18 @@ end
 ---@param lines the file's lines
 ---@param first the first body line
 ---@param last the last body line
+---@param long the lines inside a long string or comment, which no stanza starts or ends in
 ---@return the first line of each stanza
-local function stanza_starts(lines: { string }, first: number, last: number): { number }
+local function stanza_starts(
+    lines: { string },
+    first: number,
+    last: number,
+    long: LongLines
+): { number }
     -- Take the indent of the first code line as the body's indent
     local base = 0
     for number = first, last do
-        if lines[number]:find("%S") then
+        if lines[number]:find("%S") and not long[number] then
             base = indent_of(lines[number])
             break
         end
@@ -447,7 +531,9 @@ local function stanza_starts(lines: { string }, first: number, last: number): { 
     local after_blank = true
     for number = first, last do
         local line = lines[number]
-        if not line:find("%S") then
+        if long[number] then
+            after_blank = false
+        elseif not line:find("%S") then
             after_blank = true
         else
             local body = trim_left(line)
@@ -460,11 +546,17 @@ local function stanza_starts(lines: { string }, first: number, last: number): { 
     return starts_at
 end
 
-local function closing_line(lines: { string }, opener: number, indent: number): number?
+local function closing_line(
+    lines: { string },
+    opener: number,
+    indent: number,
+    long: LongLines
+): number?
     for after = opener + 1, #lines do
         local candidate = lines[after]
         if
-            candidate:find("%S")
+            not long[after]
+            and candidate:find("%S")
             and indent_of(candidate) == indent
             and closes_block(trim_left(candidate))
         then
@@ -496,16 +588,17 @@ end
 function M.unheaded(text: string): { number }
     local lines = lines_of(text)
     local found: { number } = {}
+    local long = long_lines(text, "--")
     for number, line in ipairs(lines) do
-        if opens_function(trim_left(line)) then
+        if opens_function(trim_left(line)) and not long[number] then
             -- Find the closing line at the opening line's indent
             local indent = indent_of(line)
-            local last = closing_line(lines, number, indent)
+            local last = closing_line(lines, number, indent, long)
 
             -- Flag each stanza that has no comment first, in a function with enough stanzas
             if last then
                 local starts_at =
-                    stanza_starts(lines, body_first(lines, number, last, indent), last)
+                    stanza_starts(lines, body_first(lines, number, last, indent), last, long)
                 if #starts_at >= STANZA_MIN then
                     for _, start in ipairs(starts_at) do
                         if not starts(trim_left(lines[start]), Marker.DASH) then
