@@ -4597,8 +4597,8 @@ function commands.land(backend, opts, args)
     if waiting then
         return waiting
     end
-    local main = config.get(backend.root, "board.land.deploys") ~= true
-        and follow.main(backend.root)
+    local deploys = config.get(backend.root, "board.land.deploys") == true
+    local main = follow.main(backend.root)
     for _ = 1, MAX_LAND_ATTEMPTS do
         local current
         current, message = find_card(backend, words[1])
@@ -4680,9 +4680,13 @@ function commands.land(backend, opts, args)
             end
             turn.release(backend, hold)
             if main and not result.code then
+                local landed = result.output:match(" at commit (%x+)")
                 result.output = result.output
                     .. "\n"
-                    .. follow.launch(main, nil, result.output:match(" at commit (%x+)"))
+                    .. (
+                        deploys and follow.left_line(main, landed)
+                        or follow.launch(main, nil, landed)
+                    )
             end
             return result
         end

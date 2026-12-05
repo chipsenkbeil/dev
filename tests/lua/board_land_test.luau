@@ -7479,8 +7479,16 @@ if has_jj then
         )
         testing.eq(code, 0, out)
 
-        -- Run no script and move the card to Release
+        -- Run no script, name the checkout left for the lead and move the card to Release
         testing.eq(out:find("followed", 1, true), nil, out)
+        local commit = out:match(" at commit (%x+)")
+        testing.ok(commit, out)
+        local left = "The primary checkout "
+            .. project.root
+            .. " was left for the lead to follow onto "
+            .. commit:sub(1, 12)
+            .. "."
+        testing.ok(out:find(left, 1, true), out)
         testing.eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
     end)
 

@@ -4046,7 +4046,8 @@ The settings:
 
 - `deploys = true` under `[board.land]` makes `land` move the card to Release,
   where it waits until it is live. Without it `land` moves the card to Done.
-  This repo sets it.
+  This repo sets it. The primary checkout then follows trunk at `ship` or at a
+  lead's `dev follow`, never at `land`.
 - `require_change_run = true` under `[board.land]` makes a Gerrit `land` refuse
   a change run still going and a rebased commit with no run. It is off by
   default, and then only a failed run refuses, and a commit with no run passes
@@ -4176,7 +4177,9 @@ Following trunk:
 - On a board where `[board.land]` has no `deploys = true`, a successful `land`
   then runs `dev follow`, which moves the repo's main checkout onto the new
   trunk, and adds its one line to the output.
-- On a board that deploys, `land` does not run it. `ship` does.
+- On a board that deploys, `land` does not run it and prints one line that
+  names the primary checkout it left and the landed commit. The checkout
+  follows at `ship` or at the lead's `dev follow`, never at `land`.
 - A project `.dev/commands/follow.luau` or `follow.sh` replaces the built-in for
   `land` and `ship` alike. `dev help follow` and `docs/dev/flags.md`
   describe the command.

@@ -295,6 +295,15 @@ function M.run(ctx)
     return code
 end
 
+---Say that a main checkout was left for the lead to follow.
+---@param main absolute path of the main checkout
+---@param commit full commit id the lead follows onto, or nil for trunk
+---@return line the sentence
+function M.left_line(main: string, commit: string?): string
+    local onto = commit and short(commit) or "trunk"
+    return `The primary checkout {main} was left for the lead to follow onto {onto}.`
+end
+
 ---Run `dev follow` for a main checkout through the launcher to let a project `.dev/follow`
 ---script replace the built-in.
 ---With a commit the launcher gets it in `DEV_FOLLOW_REV`, which a project script reads too.
@@ -306,9 +315,7 @@ end
 function M.launch(main: string, rev: string?, landed: string?): string
     local role = dev_command.agent_role()
     if role and dev_command.WORKSPACE_ROLES[role] then
-        local commit = rev or landed
-        local onto = commit and short(commit) or "trunk"
-        return `The primary checkout {main} was left for the lead to follow onto {onto}.`
+        return M.left_line(main, rev or landed)
     end
     local launcher = dev_os.getenv("DEV_SELF") or ""
     if launcher:sub(1, 1) ~= "/" or not fs.is_exec(launcher) then
