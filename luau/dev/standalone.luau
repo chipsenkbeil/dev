@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 
@@ -13,7 +12,7 @@ local HEADER = "^# standalone: runs on (.+), where dev is absent$"
 M.WHERE = { "production server", "test sandbox", "GitHub Actions" }
 M.LABEL = "standalone-ok"
 
-local function allowed(where)
+local function allowed(where: string): boolean
     for _, name in ipairs(M.WHERE) do
         if name == where then
             return true
@@ -22,7 +21,7 @@ local function allowed(where)
     return false
 end
 
-local function at_shell_home(path)
+local function at_shell_home(path: string): boolean
     for _, home in ipairs(SHELL_HOMES) do
         if path:sub(1, #home) == home then
             return true
@@ -31,7 +30,7 @@ local function at_shell_home(path)
     return false
 end
 
-local function second_line(root, path)
+local function second_line(root: string, path: string): string
     local text = fs.read(fs.join(root, path)) or ""
     local count = 0
     for line in (text .. "\n"):gmatch("([^\n]*)\n") do
@@ -43,20 +42,20 @@ local function second_line(root, path)
     return ""
 end
 
-local function found(root, args)
+local function found(root: string, args: { string }): { string }
     local argv = { "find", ".dev", "-type", "f" }
     for _, arg in ipairs(args) do
         argv[#argv + 1] = arg
     end
     local text = dev_os.capture(argv, { cwd = root, stderr = "null" })
-    local paths = {}
+    local paths: { string } = {}
     for path in text:gmatch("[^\n]+") do
         paths[#paths + 1] = path
     end
     return paths
 end
 
-local function header_problem(root, path)
+local function header_problem(root: string, path: string): string?
     local where = second_line(root, path):match(HEADER)
     if not where then
         return path .. ": line 2 must read: # standalone: runs on <where>, where dev is absent"
@@ -70,8 +69,8 @@ end
 ---List the shell and standalone header problems of a project.
 ---@param root string absolute project root
 ---@return string[] problems sorted warning lines, empty when there are none
-function M.problems(root)
-    local lines = {}
+function M.problems(root: string): { string }
+    local lines: { string } = {}
     for _, path in ipairs(found(root, { "-name", "*.sh" })) do
         if path:sub(1, #DIR) ~= DIR and not at_shell_home(path) then
             lines[#lines + 1] = path
@@ -93,7 +92,7 @@ end
 ---@param added string[] the paths the landing commit adds
 ---@param labels string[] the labels of the card
 ---@return string? problem the refusal, nil when the landing may go ahead
-function M.land_problem(added, labels)
+function M.land_problem(added: { string }, labels: { string }): string?
     for _, label in ipairs(labels) do
         if label == M.LABEL then
             return nil
@@ -114,7 +113,7 @@ end
 ---Name why the running agent may not add a label.
 ---@param label string the label being added
 ---@return string? problem the refusal, nil when the label may be added
-function M.label_problem(label)
+function M.label_problem(label: string): string?
     if label == M.LABEL and (dev_os.getenv("DEV_AGENT") or "") ~= "" then
         return "The "
             .. M.LABEL

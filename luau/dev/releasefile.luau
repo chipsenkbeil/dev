@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_command = require("@dev/command")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
@@ -13,7 +12,7 @@ local MAX_TIME_SECONDS = 600
 ---The mode of a runnable file, 0755.
 local EXECUTABLE_MODE = 493
 
-local TRIPLES = {
+local TRIPLES: { [string]: { [string]: string } } = {
     Linux = { x86_64 = "x86_64-unknown-linux-musl" },
     Darwin = { x86_64 = "x86_64-apple-darwin", aarch64 = "aarch64-apple-darwin" },
     freebsd = { x86_64 = "x86_64-unknown-freebsd" },
@@ -22,7 +21,7 @@ local TRIPLES = {
 
 local M = { EXECUTABLE_MODE = EXECUTABLE_MODE }
 
-local function set(name)
+local function set(name: string): string?
     local value = dev_os.getenv(name)
     if value == nil or value == "" then
         return nil
@@ -30,15 +29,15 @@ local function set(name)
     return value
 end
 
-local function repo()
+local function repo(): string
     return set("GITHUB_REPOSITORY") or REPO
 end
 
-local function base_url(tag)
+local function base_url(tag: string): string
     return set("DEV_RELEASE_URL") or `https://github.com/{repo()}/releases/download/{tag}`
 end
 
-local function fetch(url, path)
+local function fetch(url: string, path: string)
     local reply = http.download({
         url = url,
         path = path,
@@ -50,14 +49,14 @@ local function fetch(url, path)
     end
 end
 
-local function listed(sums, name)
+local function listed(sums: string, name: string): string
     for line in (fs.read(sums) or ""):gmatch("[^\r\n]+") do
         local digest, file = line:match("^(%x+)%s+%*?(.+)$")
-        if file == name then
+        if digest and file == name then
             return digest:lower()
         end
     end
-    dev_command.die(`SHA256SUMS does not list {name}.`)
+    return dev_command.die(`SHA256SUMS does not list {name}.`)
 end
 
 ---Give the address of the API call that names the latest release.
@@ -69,11 +68,11 @@ end
 ---Name the asset of a release that this machine runs.
 ---@param tag string the release tag
 ---@return string name the asset's file name
-function M.asset_name(tag)
+function M.asset_name(tag: string): string
     local system, arch = dev_os.name(), dev_os.arch()
     local triple = TRIPLES[system] and TRIPLES[system][arch]
     if not triple then
-        dev_command.die(`The release holds no binary for {system} on {arch}.`)
+        return dev_command.die(`The release holds no binary for {system} on {arch}.`)
     end
     return `dev-{tag}-{triple}{if system == "Windows" then ".exe" else ""}`
 end
@@ -85,7 +84,7 @@ end
 ---@return string binary path of the checked asset
 ---@return string digest the checked hash
 ---@return string name the asset's file name
-function M.download(tag, dir)
+function M.download(tag: string, dir: string): (string, string, string)
     local name = M.asset_name(tag)
     local base = base_url(tag)
     local binary, sums = `{dir}/{name}`, `{dir}/SHA256SUMS`
@@ -104,7 +103,7 @@ end
 
 ---Make a downloaded asset runnable on this machine.
 ---@param binary string path of the asset
-function M.make_runnable(binary)
+function M.make_runnable(binary: string)
     if dev_os.name() ~= "Windows" then
         assert(fs.chmod(binary, EXECUTABLE_MODE))
     end
@@ -116,7 +115,7 @@ end
 ---@param what string the step's name for the message
 ---@param cwd string? the folder to run it in
 ---@return string out the output without trailing white space
-function M.run_binary(binary, argv, what, cwd)
+function M.run_binary(binary: string, argv: { string }, what: string, cwd: string?): string
     local out, code = dev_os.capture(
         { binary, table.unpack(argv) },
         { stderr = "stdout", cwd = cwd }

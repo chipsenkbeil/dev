@@ -1,20 +1,20 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local runtime = require("@dev/runtime")
 
 ---Why a version could not be had
 export type Reason = "unreadable" | "malformed"
 
-local Reason = { UNREADABLE = "unreadable", MALFORMED = "malformed" }
+local Reason: { UNREADABLE: Reason, MALFORMED: Reason } =
+    { UNREADABLE = "unreadable", MALFORMED = "malformed" }
 
 local M = { Reason = Reason }
 
-local function parts(text)
+local function parts(text: string): { number }?
     local major, minor, patch = tostring(text):match("^(%d+)%.(%d+)%.(%d+)$")
-    if not major then
+    if not (major and minor and patch) then
         return nil
     end
-    return { tonumber(major), tonumber(minor), tonumber(patch) }
+    return { tonumber(major) or 0, tonumber(minor) or 0, tonumber(patch) or 0 }
 end
 
 ---Read the version of this dev, which the binary carries.
@@ -26,10 +26,10 @@ end
 ---Order two `MAJOR.MINOR.PATCH` strings.
 ---@param a string first version
 ---@param b string second version
----@return integer? order -1 when `a` is older than `b`, 0 when they match, 1 when newer
+---@return order -1 when `a` is older than `b`, 0 when they match, 1 when newer
 ---@return Reason? reason MALFORMED when `order` is nil
 ---@return string? detail the malformed argument
-function M.compare(a, b)
+function M.compare(a: string, b: string): (number?, Reason?, string?)
     local left, right = parts(a), parts(b)
     if not left then
         return nil, M.Reason.MALFORMED, tostring(a)
@@ -39,10 +39,10 @@ function M.compare(a, b)
     end
     for index = 1, 3 do
         if left[index] ~= right[index] then
-            return left[index] < right[index] and -1 or 1
+            return if left[index] < right[index] then -1 else 1, nil, nil
         end
     end
-    return 0
+    return 0, nil, nil
 end
 
 return M

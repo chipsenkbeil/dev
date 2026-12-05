@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local http = require("@dev/http")
@@ -33,22 +32,21 @@ export type Session = {
 }
 
 local Session = {}
-Session.__index = Session
 
 local M = {}
 
 ---Stop the installer with `  ! install-<tool>: <message>` and exit 1.
 ---@param message string why it stopped
-function Session:die(message: string): never
+function Session.die(self: Session, message: string): never
     self.__message = message
     error(STOPPED, 0)
 end
 
 ---Stop unless every named binary is on PATH.
 ---@param ... string the binaries
-function Session:need(...)
+function Session.need(self: Session, ...: string)
     for i = 1, select("#", ...) do
-        local name = select(i, ...)
+        local name: string = select(i, ...)
         if not dev_os.which(name) then
             self:die(name .. " required")
         end
@@ -57,21 +55,23 @@ end
 
 ---Make the scratch directory on first use and return it. It is removed when the installer ends.
 ---@return string path the directory
-function Session:tmp(): string
-    if not self.__tmp then
-        local path = fs.mktemp({ dir = true, prefix = "install-" .. self.tool })
-        if not path then
-            self:die("cannot make a temporary directory")
-        end
-        self.__tmp = path
+function Session.tmp(self: Session): string
+    local tmp = self.__tmp
+    if tmp then
+        return tmp
     end
-    return self.__tmp
+    local path = fs.mktemp({ dir = true, prefix = "install-" .. self.tool })
+    if not path then
+        return self:die("cannot make a temporary directory")
+    end
+    self.__tmp = path
+    return path
 end
 
 ---Run `argv`, or print it when the session is a dry run. A command that fails stops the installer.
 ---@param argv string[] the command
 ---@param cwd string? the directory to run it in
-function Session:step(argv: { string }, cwd: string?)
+function Session.step(self: Session, argv: { string }, cwd: string?)
     if self.dry_run then
         local line = dev_os.command(argv)
         stdout:write(
@@ -91,7 +91,7 @@ end
 ---@param arches table<string, string> the asset's name for `x86_64` and `arm64`
 ---@return string os `linux` or `darwin`
 ---@return string arch the asset's architecture name
-function Session:platform(arches: { [string]: string }): (string, string)
+function Session.platform(self: Session, arches: { [string]: string }): (string, string)
     local system = dev_os.capture({ "uname", "-s" }):gsub("%s+$", "")
     local os_name = OS_NAMES[system]
     if not os_name then
@@ -109,7 +109,7 @@ end
 ---@param repo string the GitHub `owner/name`
 ---@return string tag the release tag
 ---@return string bare the tag without a leading `v`
-function Session:resolve(repo: string): (string, string)
+function Session.resolve(self: Session, repo: string): (string, string)
     local tag = self.version
     if tag == "" then
         local url = "https://api.github.com/repos/" .. repo .. "/releases/latest"
@@ -127,7 +127,7 @@ end
 ---@param bin string path of the installed binary
 ---@param version string the bare version wanted
 ---@return boolean current whether it is already at that version
-function Session:is_at(bin: string, version: string): boolean
+function Session.is_at(self: Session, bin: string, version: string): boolean
     if not fs.is_exec(bin) then
         return false
     end
@@ -163,14 +163,23 @@ end
 ---A `Session:die` or a failed step prints `  ! install-<tool>: <message>` and returns 1.
 ---@param tool string the installer's name
 ---@param args string[] the command line
----@param body fun(session: Session): integer? the installer, returning an exit code or nothing for 0
----@return integer code the exit code
+---@param body the installer, returning an exit code or nothing for 0
+---@return code the exit code
 function M.main(tool: string, args: { string }, body: (session: Session) -> number?): number
     local first = 1
 
-    -- setmetatable types the table as its bare fields, and a Session also holds its methods
-    local session: Session =
-        setmetatable({ tool = tool, dry_run = false, version = "" }, Session) :: any
+    local session: Session = {
+        tool = tool,
+        dry_run = false,
+        version = "",
+        die = Session.die,
+        need = Session.need,
+        tmp = Session.tmp,
+        step = Session.step,
+        platform = Session.platform,
+        resolve = Session.resolve,
+        is_at = Session.is_at,
+    }
     if args[1] == "--dry-run" then
         session.dry_run = true
         first = 2
@@ -183,11 +192,12 @@ function M.main(tool: string, args: { string }, body: (session: Session) -> numb
     if ok then
         return result or 0
     end
-    if result == STOPPED then
-        stderr:write("  ! install-", tool, ": ", session.__message, "\n")
+    local failure: unknown = result
+    if failure == STOPPED then
+        stderr:write("  ! install-", tool, ": ", session.__message or "", "\n")
         return 1
     end
-    error(result, 0)
+    error(failure, 0)
 end
 
 return M

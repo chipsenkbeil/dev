@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local toml = require("@dev/toml")
@@ -9,13 +8,22 @@ local dev_command = require("@dev/command")
 ---by `<project>/.dev/config.toml`.
 local M = {}
 
+type Tree = { [string]: unknown }
+
+type FindOpts = {
+    ---whether the user file wins over the project file
+    user_first: boolean?,
+    ---the project file's text, in place of reading it from disk
+    project_text: string?,
+}
+
 ---Parse one config file.
 ---@param path string the file
----@return table<string, any>? tree the parsed file, an empty table when it does not exist
+---@return tree the parsed file, an empty table when it does not exist
 ---@return string? message `<path>:<line>: <reason>` when it is malformed or unreadable
-local function read(path)
+local function read(path: string): (Tree?, string?)
     if not fs.exists(path) then
-        return {}
+        return {}, nil
     end
     local text, err = fs.read(path)
     if not text then
@@ -23,23 +31,29 @@ local function read(path)
     end
     local tree, message = toml.parse(text)
     if not tree then
-        return nil, path .. ":" .. message
+        return nil, path .. ":" .. tostring(message)
     end
-    return tree
+    return tree, nil
 end
 
-local function lookup(tree, parts)
-    local value = tree
+local function child(value: unknown, part: string): unknown
+    if type(value) ~= "table" then
+        return nil
+    end
+
+    -- type() proved a table, and a config table has string keys
+    return (value :: Tree)[part]
+end
+
+local function lookup(tree: Tree, parts: { string }): unknown
+    local value: unknown = tree
     for _, part in ipairs(parts) do
-        if type(value) ~= "table" then
-            return nil
-        end
-        value = value[part]
+        value = child(value, part)
     end
     return value
 end
 
-local function find(root, key, opts)
+local function find(root: string, key: string, opts: FindOpts): unknown
     if dev_os.getuid() == 0 then
         return nil
     end
@@ -58,9 +72,9 @@ local function find(root, key, opts)
     for part in key:gmatch("[^.]+") do
         parts[#parts + 1] = part
     end
-    local trees = {}
+    local trees: { Tree } = {}
     for index, path in ipairs(paths) do
-        local tree, err
+        local tree: Tree?, err: string?
         if opts.project_text and path == project then
             tree, err = toml.parse(opts.project_text)
             err = err and "trunk " .. project .. ":" .. err
@@ -68,7 +82,7 @@ local function find(root, key, opts)
             tree, err = read(path)
         end
         if not tree then
-            dev_command.die(err)
+            return dev_command.die(err or "")
         end
         trees[index] = tree
     end
@@ -88,7 +102,7 @@ end
 ---@param root the project root
 ---@param key dotted key
 ---@return the value, or nil when neither file sets it
-function M.get(root: string, key: string): any
+function M.get(root: string, key: string): unknown
     return find(root, key, {})
 end
 
@@ -100,8 +114,8 @@ end
 ---@param root string the project root
 ---@param key string dotted key
 ---@param text string the project file's text, empty when that commit has none
----@return any? value the value, or nil when neither the text nor the user file sets it
-function M.get_text(root, key, text)
+---@return value the value, or nil when neither the text nor the user file sets it
+function M.get_text(root: string, key: string, text: string): unknown
     return find(root, key, { project_text = text })
 end
 
@@ -109,8 +123,8 @@ end
 ---setting a host chooses for itself.
 ---@param root string the project root
 ---@param key string dotted key
----@return any? value the value, or nil when neither file sets it
-function M.prefer_user(root, key)
+---@return value the value, or nil when neither file sets it
+function M.prefer_user(root: string, key: string): unknown
     return find(root, key, { user_first = true })
 end
 
@@ -121,14 +135,14 @@ end
 ---with `<path>:<line>: <reason>` and exit 1. As root no file is read.
 ---@param key dotted key
 ---@return the value, or nil when the user file does not set it
-function M.user(key: string): any
+function M.user(key: string): unknown
     local home = dev_os.getenv("HOME")
     if dev_os.getuid() == 0 or not home or home == "" then
         return nil
     end
     local tree, err = read(home .. "/.config/dev/config.toml")
     if not tree then
-        dev_command.die(err)
+        return dev_command.die(err or "")
     end
     local parts = {}
     for part in key:gmatch("[^.]+") do

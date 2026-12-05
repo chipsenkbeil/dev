@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local config = require("@dev/config")
 local runtime = require("@dev/runtime")
 local dev_os = require("@dev/os")
@@ -8,6 +7,7 @@ local json = require("@dev/json")
 local dev_command = require("@dev/command")
 local pipelines = require("@dev/pipelines")
 local project = require("@dev/project")
+local shape = require("@dev/shape")
 
 local stderr = dev_os.stderr
 
@@ -45,7 +45,7 @@ type Flags = {
     never_remote: boolean?,
 }
 
-local SIGNAL_NAMES = { [1] = "SIGHUP", [2] = "SIGINT", [15] = "SIGTERM" }
+local SIGNAL_NAMES: { [number]: string } = { [1] = "SIGHUP", [2] = "SIGINT", [15] = "SIGTERM" }
 
 local RUN_CLOCK_SLACK_SECS = 10
 
@@ -56,7 +56,7 @@ M.BOX_MARKER = "/etc/ci-box"
 
 ---Check whether dev runs inside a ci job (`CI=true`) or a dev box.
 ---@return boolean
-function M.is_remote_host()
+function M.is_remote_host(): boolean
     local marker = dev_os.getenv("DEV_BOX_MARKER")
     return dev_os.getenv("CI") == "true"
         or fs.exists(marker ~= nil and marker ~= "" and marker or M.BOX_MARKER)
@@ -70,13 +70,13 @@ end
 ---@param words string[] the command words
 ---@param hint string? the text added to a failed ci error, else `LOCAL_HINT`
 ---@return boolean
-function M.has_default_job(root, words, hint)
+function M.has_default_job(root: string, words: { string }, hint: string?): boolean
     hint = hint or LOCAL_HINT
     local job = table.concat(words, "-")
     if not job:find(JOB_NAME) then
         return false
     end
-    local pipelines = fs.list(root .. "/.ci") or {}
+    local pipelines: { string } = fs.list(root .. "/.ci") or {}
     local found = false
     for _, name in ipairs(pipelines) do
         found = found or name:find("%.lua$") ~= nil
@@ -97,26 +97,28 @@ end
 ---@param words string[] the command words
 ---@param never_remote boolean whether the command declares `remote: false`
 ---@return boolean
-function M.refuses_agent_local(root, words, never_remote)
+function M.refuses_agent_local(root: string, words: { string }, never_remote: boolean): boolean
     return not never_remote and M.has_default_job(root, words, AGENT_HINT)
 end
 
 ---List the job names of the default pipeline.
 ---@param root string the project root
 ---@return string[]? names the job names in `ci` order, nil when `ci` cannot list them
-function M.default_jobs(root)
+function M.default_jobs(root: string): { string }?
     local out, code = dev_os.capture(
         { "ci", "-C", root, "run", "--list", "--json" },
         { stderr = "null" }
     )
-    local doc = code == 0 and json.decode(out)
-    if type(doc) ~= "table" or type(doc.jobs) ~= "table" then
+    local doc: unknown = code == 0 and json.decode(out)
+    local jobs = shape.field(doc, "jobs")
+    if type(jobs) ~= "table" then
         return nil
     end
-    local names = {}
-    for _, entry in ipairs(doc.jobs) do
-        if type(entry) == "table" and type(entry.name) == "string" then
-            names[#names + 1] = entry.name
+    local names: { string } = {}
+    for _, entry in ipairs(shape.items(jobs)) do
+        local name = shape.field(entry, "name")
+        if type(name) == "string" then
+            names[#names + 1] = name
         end
     end
     return names
@@ -128,7 +130,7 @@ end
 ---@param pipeline string? a pipeline under `.ci/`, else the default one
 ---@param hint string? text added to the error line of a failed listing
 ---@return boolean
-function M.has_job(root, job, pipeline, hint)
+function M.has_job(root: string, job: string, pipeline: string?, hint: string?): boolean
     local errfile = fs.mktemp({ prefix = "dev-remote" })
     local list = { "ci", "-C", root, "run", "--list" }
     if pipeline then
@@ -140,8 +142,9 @@ function M.has_job(root, job, pipeline, hint)
     if errfile then
         fs.remove(errfile)
     end
-    local doc = code == 0 and json.decode(out)
-    if code ~= 0 or type(doc) ~= "table" or type(doc.jobs) ~= "table" then
+    local doc: unknown = code == 0 and json.decode(out)
+    local jobs = shape.field(doc, "jobs")
+    if code ~= 0 or type(jobs) ~= "table" then
         detail = detail:gsub("%s+$", "")
         stderr:write(
             "The command `ci run --list` failed.",
@@ -151,15 +154,15 @@ function M.has_job(root, job, pipeline, hint)
         )
         dev_os.exit(code ~= 0 and code or 1)
     end
-    for _, entry in ipairs(doc.jobs) do
-        if type(entry) == "table" and entry.name == job then
+    for _, entry in ipairs(shape.items(jobs)) do
+        if shape.field(entry, "name") == job then
             return true
         end
     end
     return false
 end
 
-local function trace(argv, verbosity)
+local function trace(argv: { string }, verbosity: number)
     if verbosity >= 1 then
         stderr:write("+ ", table.concat(argv, " "), "\n")
     end
@@ -182,8 +185,12 @@ M.Command = { CHECK = "check", REMOTE = "remote", RELEASE = "release" }
 ---@param command_name string the role, such as `remote`, `check`, `land` or `release`
 ---@param card string? the card's short id
 ---@return string label
-local function label(root, command_name, card)
-    local name = (config.get(root, "board.name") or fs.basename(root)) .. "/" .. command_name
+local function label(root: string, command_name: string, card: string?): string
+    local configured = config.get(root, "board.name")
+    local board = if type(configured) == "string" or type(configured) == "number"
+        then tostring(configured)
+        else fs.basename(root)
+    local name = board .. "/" .. command_name
     if card ~= nil and card ~= "" then
         name = name .. "/" .. card
     end
@@ -201,18 +208,18 @@ type RunLabelOpts = {
 ---`DEV_AGENT` wins, a bare run from a terminal carries none, and any other run is
 ---labelled by its command and card.
 ---@param root string the project root
----@param env table<string, string?> `DEV_AGENT`, `DEV_CI_COMMAND` and `DEV_CI_CARD`
+---@param env `DEV_AGENT`, `DEV_CI_COMMAND` and `DEV_CI_CARD`
 ---@param opts RunLabelOpts
 ---@return string? name the label to set, or nil to set none
-function M.run_label(root, env, opts)
-    local command_name = env.DEV_CI_COMMAND
+function M.run_label(root: string, env: { [string]: string? }, opts: RunLabelOpts): string?
+    local command_name = env.DEV_CI_COMMAND or ""
     if command_name == M.Command.CHECK then
         return label(root, command_name, env.DEV_CI_CARD)
     end
     if env.DEV_AGENT ~= nil and env.DEV_AGENT ~= "" then
         return nil
     end
-    if command_name == nil or command_name == "" then
+    if command_name == "" then
         if opts.tty then
             return nil
         end
@@ -233,25 +240,26 @@ type CiRunnerOpts = {
 ---A `CI_DEFAULT_TARGET` already in the environment wins, so a caller's own choice stands.
 ---@param root string the project root
 ---@return string? target the user config's target, nil to keep the ci default
-function M.default_target(root)
+function M.default_target(root: string): string?
     if (dev_os.getenv("CI_DEFAULT_TARGET") or "") ~= "" then
         return nil
     end
     return pipelines.target(project.detect_type(root) == project.Kind.RUST)
 end
 
-local function is_interrupt(err)
+local function is_interrupt(err: unknown): boolean
     return tostring(err):find("interrupted!", 1, true) ~= nil
 end
 
 ---Name the caller as ci labels its runs: `DEV_AGENT`, else `human:USER`.
 ---@return string
-local function caller_name()
+local function caller_name(): string
     local agent = dev_os.getenv("DEV_AGENT")
     if agent ~= nil and agent ~= "" then
         return agent
     end
-    return "human:" .. (dev_os.getenv("USER") or dev_os.getenv("LOGNAME") or "")
+    local user: string = dev_os.getenv("USER") or dev_os.getenv("LOGNAME") or ""
+    return `human:{user}`
 end
 
 ---Find the newest ci run a caller started since a time.
@@ -259,21 +267,25 @@ end
 ---@param by who ci recorded as the run's creator
 ---@param since the epoch second the remote run began
 ---@return the run id, nil when ci lists none
-local function newest_run(root, by, since)
+local function newest_run(root: string, by: string, since: number): string?
     local out, code = dev_os.capture(
         { "ci", "-C", root, "ps", "-a", "--json", "-n", "50" },
         { stderr = "null" }
     )
-    local doc = code == 0 and json.decode(out)
-    if type(doc) ~= "table" or type(doc.runs) ~= "table" then
+    local doc: unknown = code == 0 and json.decode(out)
+    local runs = shape.field(doc, "runs")
+    if type(runs) ~= "table" then
         return nil
     end
-    local found, newest = nil, since - RUN_CLOCK_SLACK_SECS
-    for _, entry in ipairs(doc.runs) do
-        if type(entry) == "table" and entry.created_by == by then
-            local at = entry.created_at
+    local found: string?
+    local newest = since - RUN_CLOCK_SLACK_SECS
+    for _, entry in ipairs(shape.items(runs)) do
+        if shape.field(entry, "created_by") == by then
+            local at = shape.field(entry, "created_at")
             if type(at) == "number" and at >= newest then
-                found, newest = entry.run, at
+                local id = shape.field(entry, "run")
+                found = if type(id) == "string" or type(id) == "number" then tostring(id) else nil
+                newest = at
             end
         end
     end
@@ -285,7 +297,7 @@ end
 ---@param by who ci recorded as the run's creator
 ---@param started the epoch second the remote run began
 ---@return 128 plus the signal that interrupted dev
-local function report_interrupt(root, by, started)
+local function report_interrupt(root: string, by: string, started: number): number
     local code = dev_os.interrupt_code()
     local number = code - dev_os.SIGNAL_EXIT_BASE
     local signal = SIGNAL_NAMES[number] or `signal {number}`
@@ -300,7 +312,7 @@ end
 ---Run a job on ci and return its exit code.
 ---@param run Run
 ---@param opts CiRunnerOpts
----@return integer code
+---@return code the exit code
 function M.ci_runner(run: Run, opts: CiRunnerOpts): number
     local pipeline = opts.pipeline
     local job = table.concat(run.words, "-")
@@ -348,14 +360,18 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
         DEV_CI_COMMAND = dev_os.getenv(M.COMMAND_ENV),
         DEV_CI_CARD = dev_os.getenv(M.CARD_ENV),
     }, { tty = dev_os.isatty(0) })
-    local env = name and { DEV_AGENT = name } or nil
+    local env: { [string]: string | number } = {}
+    if name then
+        env.DEV_AGENT = name
+    end
     local target = M.default_target(run.root)
     if target then
-        env = env or {}
         env.CI_DEFAULT_TARGET = target
     end
     local started = os.time()
-    local ran, code = pcall(dev_os.run, argv, { env = env })
+    local ran, code = pcall(function()
+        return dev_os.run(argv, { env = env })
+    end)
     if not ran then
         if is_interrupt(code) then
             return report_interrupt(run.root, name or caller_name(), started)
@@ -368,38 +384,38 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
     return code
 end
 
-local function file_runner(path, run)
+local function file_runner(path: string, run: Run): number
     local source, reason = fs.read(path)
     if not source then
-        dev_command.die("The file " .. path .. " cannot be read: " .. tostring(reason) .. ".")
+        return dev_command.die(`The file {path} cannot be read: {tostring(reason)}.`)
     end
     local chunk, message = runtime.load(source, "@" .. path)
-    local ok, runner = false, message
+    local ok: boolean, runner: unknown = false, message
     if chunk then
         ok, runner = pcall(chunk)
     end
     if not ok then
-        dev_command.die(tostring(runner))
+        return dev_command.die(tostring(runner))
     end
     if type(runner) ~= "function" then
-        dev_command.die("The file " .. path .. " must return a function.")
+        return dev_command.die(`The file {path} must return a function.`)
     end
-    local done, code = pcall(runner, run)
+
+    -- type() proved a function, and a runner file takes the run
+    local done, outcome = pcall(runner :: (run: Run) -> unknown, run)
     if not done then
-        if is_interrupt(code) then
+        if is_interrupt(outcome) then
             return dev_os.interrupt_code()
         end
-        dev_command.die(tostring(code))
+        return dev_command.die(tostring(outcome))
     end
-    if code == nil then
+    if outcome == nil then
         return 0
     end
-    if type(code) ~= "number" or code % 1 ~= 0 then
-        dev_command.die(
-            "The file " .. path .. " returned " .. tostring(code) .. ", not an exit code."
-        )
+    if type(outcome) ~= "number" or outcome % 1 ~= 0 then
+        return dev_command.die(`The file {path} returned {tostring(outcome)}, not an exit code.`)
     end
-    return code % 256
+    return outcome % 256
 end
 
 ---Run a command somewhere else and return its exit code.
@@ -411,17 +427,17 @@ end
 ---@param words string[] the command words
 ---@param args string[] the arguments after `--`
 ---@param flags Flags how to start the job
----@return integer code the runner's exit code
-function M.run(ctx, words, args, flags)
+---@return code the runner's exit code
+function M.run(ctx: dev_command.Ctx, words: { string }, args: { string }, flags: Flags): number
     if flags.never_remote then
-        dev_command.usage_error(ctx, "runs on this machine only, so --remote does not apply")
+        return dev_command.usage_error(ctx, "runs on this machine only, so --remote does not apply")
     end
     if ctx.dashed and #ctx.args > #args then
-        local shown = {}
+        local shown: { string } = {}
         for i, word in ipairs(ctx.args) do
-            shown[i] = (word == "" or word:find(UNSAFE_WORD)) and dev_os.quote(word) or word
+            shown[i] = if word == "" or word:find(UNSAFE_WORD) then dev_os.quote(word) else word
         end
-        dev_command.usage_error(
+        return dev_command.usage_error(
             ctx,
             "--remote takes arguments on one side of -- only. Run `dev --remote "
                 .. table.concat(words, " ")

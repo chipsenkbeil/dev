@@ -1,19 +1,18 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local ESCAPE = "\27%[[%d;]*m"
 
 local M = {
     GAP = "  ",
 }
 
-local function is_continuation(byte)
+local function is_continuation(byte: number): boolean
     return byte >= 0x80 and byte < 0xC0
 end
 
 ---Count the codepoints `s` shows, leaving out color escapes.
 ---@param s string text that may hold UTF-8 and SGR escapes
 ---@return integer columns number of display columns, taking each codepoint as one
-function M.width(s)
+function M.width(s: string): number
     local plain = s:gsub(ESCAPE, "")
     local n = 0
     for i = 1, #plain do
@@ -30,7 +29,7 @@ end
 ---@param s string text that may hold UTF-8 and SGR escapes
 ---@param width integer columns to keep
 ---@return string fitted `s` itself when it already fits
-function M.fit(s, width)
+function M.fit(s: string, width: number): string
     if M.width(s) <= width then
         return s
     end
@@ -61,7 +60,7 @@ end
 ---Split a string into its whitespace-separated words.
 ---@param s string the text
 ---@return string[] words the words in order
-function M.words(s)
+function M.words(s: string): { string }
     local words = {}
     for word in s:gmatch("%S+") do
         words[#words + 1] = word
@@ -75,7 +74,7 @@ end
 ---@param words string[] words that may hold SGR escapes
 ---@param width integer columns a line may fill
 ---@return string[] lines the words joined by single spaces
-function M.wrap(words, width)
+function M.wrap(words: { string }, width: number): { string }
     local lines, line, used = {}, {}, 0
     for _, word in ipairs(words) do
         local w = M.width(word)
@@ -95,7 +94,7 @@ end
 ---Cut the whitespace off the end of a string.
 ---@param s string the text
 ---@return string trimmed the text without trailing whitespace
-function M.trim(s)
+function M.trim(s: string): string
     return (s:gsub("%s+$", ""))
 end
 
@@ -103,7 +102,7 @@ end
 ---A first word that looks like an identifier (a path, a flag, a dotted name) keeps its case.
 ---@param s string the message
 ---@return string sentence the message, trimmed
-function M.sentence(s)
+function M.sentence(s: string): string
     s = M.trim(s)
     local first = s:match("^%S+") or ""
     if not (first:find("[/`_%-]") or first:find("%w%.%w")) then
@@ -119,27 +118,28 @@ end
 ---@param count integer how many
 ---@param noun string the noun in the singular
 ---@return string text the count and the noun, such as `1 card` or `2 cards`
-function M.count(count, noun)
+function M.count(count: number, noun: string): string
     return count .. " " .. noun .. (count == 1 and "" or "s")
 end
 
 ---Find a word in a list.
----@param list any[] the list
----@param word any the item to find
----@return integer? index the first index of the item, nil when it is absent
-function M.index_of(list, word)
+---@param list the list
+---@param word the item to find
+---@return index the first index of the item, nil when it is absent
+function M.index_of<T>(list: { T }, word: T): number?
     for i, item in ipairs(list) do
         if item == word then
             return i
         end
     end
+    return nil
 end
 
 ---Tell whether a list holds a value.
----@param list any[] the list
----@param want any the value to look for
+---@param list the list
+---@param want the value to look for
 ---@return boolean found whether the list has it
-function M.contains(list, want)
+function M.contains<T>(list: { T }, want: T): boolean
     for _, item in ipairs(list) do
         if item == want then
             return true

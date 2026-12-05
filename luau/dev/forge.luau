@@ -1,11 +1,11 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
 
 export type Kind = "gerrit" | "github" | "plain"
-local Kind = { GERRIT = "gerrit", GITHUB = "github", PLAIN = "plain" }
+local Kind: { GERRIT: Kind, GITHUB: Kind, PLAIN: Kind } =
+    { GERRIT = "gerrit", GITHUB = "github", PLAIN = "plain" }
 
 export type Forge = {
     ---the forge
@@ -20,10 +20,7 @@ export type Forge = {
 
 local M = { Kind = Kind }
 
-local KINDS = {}
-for _, kind in pairs(Kind) do
-    KINDS[kind] = true
-end
+local KINDS: { [string]: Kind } = { gerrit = Kind.GERRIT, github = Kind.GITHUB, plain = Kind.PLAIN }
 
 ---Find the forge and the remote of record.
 ---
@@ -34,10 +31,10 @@ end
 ---@return Forge? forge nil on failure
 ---@return string? err a `vcs.Reason`, or why there is no forge
 ---@return string[]? remotes the project's remotes, when they were read before the failure
-function M.resolve(root)
+function M.resolve(root: string): (Forge?, string?, { string }?)
     local backend, err = vcs.require(root)
     if not backend then
-        return nil, err
+        return nil, err, nil
     end
     local remotes = vcs.remotes(root, backend)
     local kind = dev_os.getenv("JJ_FORGE") or ""
@@ -60,7 +57,8 @@ function M.resolve(root)
             why = "detected: no gerrit remote and origin is not on github.com"
         end
     end
-    if not KINDS[kind] then
+    local resolved = KINDS[kind]
+    if not resolved then
         return nil,
             "forge must be gerrit, github or plain (got: " .. kind .. ", from " .. why .. ")",
             remotes
@@ -68,7 +66,7 @@ function M.resolve(root)
     local remote = vcs.config(root, backend, "forge.remote")
     if remote ~= "" then
         why = why .. "; remote from git config forge.remote"
-    elseif kind == Kind.GERRIT then
+    elseif resolved == Kind.GERRIT then
         remote = "gerrit"
     else
         remote = "origin"
@@ -78,7 +76,7 @@ function M.resolve(root)
             "the remote of record " .. remote .. " is not a remote of this project (" .. why .. ")",
             remotes
     end
-    return { kind = kind, remote = remote, why = why, remotes = remotes }
+    return { kind = resolved, remote = remote, why = why, remotes = remotes }, nil, nil
 end
 
 return M

@@ -1,22 +1,24 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
 local testing = require("@dev/testing")
 
 local M = {}
 
-local ran = {}
+local ran: { [testing.Case]: boolean } = {}
 
-local function run_case(case)
+local function run_case(case: testing.Case): number
     ran[case] = true
-    local ok, err = pcall(case.fn)
+    local ok, raised = pcall(case.fn)
     if ok then
         print("ok - " .. case.name)
         return 0
     end
+    local err: unknown = raised
     if type(err) == "table" and getmetatable(err) == testing.Skip then
-        print("ok - " .. case.name .. " # skip " .. err.reason)
+        -- the metatable is testing.Skip, which only skip() sets
+        local skipped = err :: testing.Skipped
+        print(`ok - {case.name} # skip {skipped.reason}`)
         return 0
     end
     print("not ok - " .. case.name)
@@ -25,10 +27,10 @@ local function run_case(case)
 end
 
 ---Run the registered cases from the one after `from` and print each result.
----@param from integer how many cases to skip, as counted in registration order
+---@param from how many cases to skip, as counted in registration order
 ---@param only string? keep the cases whose name contains this text
----@return integer failed how many cases raised
-function M.execute(from, only)
+---@return failed how many cases raised
+function M.execute(from: number, only: string?): number
     local failed = 0
     for index, case in ipairs(testing.tests()) do
         if index > from and (not only or case.name:find(only, 1, true)) then
@@ -42,8 +44,8 @@ end
 
 ---Run the cases a file run with `dev -l` registered and did not already run, after the file has
 ---finished.
----@return integer? code 1 when a case failed, 0 when all passed, nil when no case was left to run
-function M.finish()
+---@return code 1 when a case failed, 0 when all passed, nil when no case was left to run
+function M.finish(): number?
     local pending = false
     local failed = 0
     for _, case in ipairs(testing.tests()) do
@@ -60,8 +62,8 @@ end
 
 ---Run every `*_test.luau` file under a project's `.dev/tests`.
 ---@param root string absolute path of the project root
----@return integer code 1 when a case failed or a file failed to load, else 0
-function M.run(root)
+---@return code 1 when a case failed or a file failed to load, else 0
+function M.run(root: string): number
     local dir = root .. "/.dev/tests"
     if not fs.is_dir(dir) then
         print("SKIP .dev/tests (none)")

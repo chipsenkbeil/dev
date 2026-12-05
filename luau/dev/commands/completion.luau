@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_command = require("@dev/command")
 local dev_os = require("@dev/os")
 local scripts = require("@dev/complete/scripts")
@@ -16,13 +15,14 @@ return dev_command({
             complete = scripts.SHELLS,
         },
     },
-    run = function(_, args, ctx)
-        local script = scripts.for_shell(args.shell)
+    run = function(_, args, ctx): number
+        local shell = args.shell
+        local script: string? = if type(shell) == "string" then scripts.for_shell(shell) else nil
         if not script then
-            dev_command.usage_error(
+            return dev_command.usage_error(
                 ctx,
                 "Unknown shell "
-                    .. args.shell
+                    .. tostring(shell)
                     .. ". The shells are "
                     .. table.concat(scripts.SHELLS, ", ")
                     .. "."

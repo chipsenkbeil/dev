@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local vcs = require("@dev/vcs")
@@ -10,15 +9,15 @@ local M = {}
 local MARKER = "dev-on"
 local SHA_PREFIX_LEN = 12
 
-local function sentence(text)
-    text = text:gsub("^%l", string.upper)
-    if not text:find("%.$") then
-        text ..= "."
+local function sentence(text: string): string
+    local capitalised = text:gsub("^%l", string.upper)
+    if not capitalised:find("%.$") then
+        return capitalised .. "."
     end
-    return text
+    return capitalised
 end
 
-local function first_line(text)
+local function first_line(text: string): string?
     for line in text:gmatch("[^\n]+") do
         if line:find("%S") then
             return line
@@ -30,7 +29,7 @@ end
 ---Find the file that marks a workspace as stacked on another one.
 ---@param path string the workspace folder
 ---@return string? file the marker file, nil when the folder has no place for one
-local function marker_file(path)
+local function marker_file(path: string): string?
     if fs.is_dir(path .. "/.jj") then
         return path .. "/.jj/" .. MARKER
     end
@@ -38,7 +37,7 @@ local function marker_file(path)
         return nil
     end
     local pointer = fs.read(path .. "/.git")
-    local dir = pointer and pointer:match("^gitdir: ([^\n]+)")
+    local dir = if pointer then pointer:match("^gitdir: ([^\n]+)") else nil
     if not dir then
         return nil
     end
@@ -48,7 +47,7 @@ local function marker_file(path)
     return dir .. "/" .. MARKER
 end
 
-type Marker = {
+export type Marker = {
     ---the name of the workspace this one sits on
     on: string,
     ---the commit of that workspace's branch this one was last rebased onto, git only
@@ -58,10 +57,13 @@ type Marker = {
 ---Read the marker of a workspace.
 ---@param path string the workspace folder
 ---@return Marker? marker nil when the workspace is not stacked
-function M.read(path)
+function M.read(path: string): Marker?
     local file = marker_file(path)
-    local text = file and fs.exists(file) and fs.read(file)
-    local on = text and text:match("on=([^\n]+)")
+    local text = if file and fs.exists(file) then fs.read(file) else nil
+    if not text then
+        return nil
+    end
+    local on = text:match("on=([^\n]+)")
     if not on then
         return nil
     end
@@ -71,14 +73,15 @@ end
 ---Mark a workspace as stacked on another one.
 ---@param path string the workspace folder
 ---@param marker Marker what it sits on
-function M.write(path, marker)
+function M.write(path: string, marker: Marker)
     local file = marker_file(path)
     if file == nil then
         return
     end
     local text = "on=" .. marker.on .. "\n"
-    if marker.tip then
-        text ..= "tip=" .. marker.tip .. "\n"
+    local tip = marker.tip
+    if tip then
+        text ..= `tip={tip}\n`
     end
     assert(fs.write(file, text))
 end
@@ -87,7 +90,7 @@ end
 ---@param root string a folder of the repository
 ---@param branch string the branch name
 ---@return string? sha nil when the branch does not exist
-function M.tip(root, branch)
+function M.tip(root: string, branch: string): string?
     local out, code = dev_os.capture(
         vcs.with(
             vcs.base(root, vcs.GIT),
@@ -104,7 +107,7 @@ function M.tip(root, branch)
     return (out:gsub("%s+$", ""))
 end
 
-local function refresh_jj(root, marker)
+local function refresh_jj(root: string, marker: Marker): (string?, string?)
     local base = vcs.base(root, vcs.JJ, { quiet = true })
     local out, code, err = vcs.read(vcs.with(base, "workspace", "update-stale"))
     if code ~= 0 then
@@ -116,11 +119,11 @@ local function refresh_jj(root, marker)
                     .. (first_line(err) or first_line(out) or "it printed nothing")
             )
     end
-    local shape = dev_os.capture(
+    local state = dev_os.capture(
         vcs.with(base, "log", "-r", "@", "--no-graph", "-T", 'if(conflict, "conflict", "clean")'),
         { stderr = "null" }
     )
-    if shape == "conflict" then
+    if state == "conflict" then
         return nil,
             sentence(
                 "This workspace holds conflicts after "
@@ -129,12 +132,12 @@ local function refresh_jj(root, marker)
                     .. "are refused until then"
             )
     end
-    return nil
+    return nil, nil
 end
 
-local function trunk_tip(root)
+local function trunk_tip(root: string): string?
     local found = require("@dev/forge").resolve(root)
-    local ref = found and vcs.remote_trunk(root, found.remote)
+    local ref = if found then vcs.remote_trunk(root, found.remote) else nil
     if not ref then
         return nil
     end
@@ -148,12 +151,12 @@ local function trunk_tip(root)
     return (out:gsub("%s+$", ""))
 end
 
-local function follow_git(root, marker, now)
+local function follow_git(root: string, marker: Marker, tip: string, now: string): string?
     local base = vcs.base(root, vcs.GIT)
-    local branch = dev_os.capture(vcs.with(base, "symbolic-ref", "--short", "HEAD"), {
+    local head = dev_os.capture(vcs.with(base, "symbolic-ref", "--short", "HEAD"), {
         stderr = "null",
     })
-    branch = branch:gsub("%s+$", "")
+    local branch = head:gsub("%s+$", "")
     local busy = branch == ""
     for _, name in ipairs({ "rebase-merge", "rebase-apply" }) do
         local dir = dev_os.capture(
@@ -184,10 +187,8 @@ local function follow_git(root, marker, now)
                 .. "stash them, then run the command again"
         )
     end
-    local out, code = dev_os.capture(
-        vcs.with(base, "rebase", "--onto", now, marker.tip, branch),
-        { stderr = "stdout" }
-    )
+    local out, code =
+        dev_os.capture(vcs.with(base, "rebase", "--onto", now, tip, branch), { stderr = "stdout" })
     if code == 0 then
         return nil
     end
@@ -196,7 +197,7 @@ local function follow_git(root, marker, now)
         { stderr = "null" }
     )
     dev_os.capture(vcs.with(base, "rebase", "--abort"), { stderr = "null" })
-    local files = {}
+    local files: { string } = {}
     for line in listed:gmatch("[^\n]+") do
         files[#files + 1] = line
     end
@@ -220,7 +221,7 @@ local function follow_git(root, marker, now)
             .. ". The branch stays as it was. Rebase it by hand with `git rebase --onto "
             .. now:sub(1, SHA_PREFIX_LEN)
             .. " "
-            .. marker.tip:sub(1, SHA_PREFIX_LEN)
+            .. tip:sub(1, SHA_PREFIX_LEN)
             .. " "
             .. branch
             .. "` and resolve the conflicts"
@@ -236,47 +237,48 @@ end
 ---@param root string the folder the command runs in
 ---@return string? refusal the sentence that refuses the command, nil when it may run
 ---@return string? notice a sentence to print, with or without a refusal
-function M.refresh(root)
+function M.refresh(root: string): (string?, string?)
     local marker = M.read(root)
     if not marker then
-        return nil
+        return nil, nil
     end
     local backend = vcs.backend(root)
     if backend == vcs.JJ then
         return refresh_jj(root, marker)
     end
-    if backend ~= vcs.GIT or not marker.tip then
-        return nil
+    local tip = marker.tip
+    if backend ~= vcs.GIT or not tip then
+        return nil, nil
     end
     local now = M.tip(root, marker.on)
     local gone = now == nil
     if gone then
         now = trunk_tip(root)
         if now == nil then
-            return nil
+            return nil, nil
         end
     end
-    if now == marker.tip then
-        return nil
+    if now == nil or now == tip then
+        return nil, nil
     end
     local base = vcs.base(root, vcs.GIT)
     local _, inside = dev_os.capture(
         vcs.with(base, "merge-base", "--is-ancestor", now, "HEAD"),
         { stderr = "null" }
     )
-    local refusal
+    local refusal: string?
     if inside ~= 0 then
-        refusal = follow_git(root, marker, now)
+        refusal = follow_git(root, marker, tip, now)
     end
     if refusal then
-        return refusal
+        return refusal, nil
     end
     if gone then
         fs.remove(assert(marker_file(root)))
     else
         M.write(root, { on = marker.on, tip = now })
     end
-    return nil
+    return nil, nil
 end
 
 return M

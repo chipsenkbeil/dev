@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 
@@ -14,7 +13,7 @@ type ReadOpts = {
     ---the folder to run in
     cwd: string?,
     ---variables to set over dev's own
-    env: { [string]: string }?,
+    env: { [string]: string | number }?,
 }
 
 type GitPushOpts = {
@@ -25,15 +24,19 @@ type GitPushOpts = {
 export type Reason = "no_checkout" | "no_jj"
 
 ---The reasons a project has no usable backend
-local Reason = { NO_CHECKOUT = "no_checkout", NO_JJ = "no_jj" }
+local Reason: { NO_CHECKOUT: Reason, NO_JJ: Reason } =
+    { NO_CHECKOUT = "no_checkout", NO_JJ = "no_jj" }
 
 local LABEL: { [Backend]: string } = { jj = "jj", git = "Git" }
 
-local M = { JJ = "jj", GIT = "git", LABEL = LABEL, Reason = Reason }
+local JJ: Backend = "jj"
+local GIT: Backend = "git"
+
+local M = { JJ = JJ, GIT = GIT, LABEL = LABEL, Reason = Reason }
 
 local IGNORE_WORKING_COPY = "--ignore-working-copy"
 
-local function lines_of(text)
+local function lines_of(text: string): { string }
     local out = {}
     for line in text:gmatch("[^\n]+") do
         out[#out + 1] = line
@@ -89,10 +92,10 @@ end
 function M.backend(root: string): (Backend?, Reason?)
     local git = fs.exists(root .. "/.git")
     if fs.is_dir(root .. "/.jj") and (dev_os.which("jj") or not git) then
-        return M.JJ
+        return M.JJ, nil
     end
     if git then
-        return M.GIT
+        return M.GIT, nil
     end
     return nil, Reason.NO_CHECKOUT
 end
@@ -126,7 +129,7 @@ end
 ---@param refspecs string[] the refspecs to send
 ---@param opts GitPushOpts? where to push from
 ---@return string[] argv the command line
-function M.git_push(remote, refspecs, opts)
+function M.git_push(remote: string, refspecs: { string }, opts: GitPushOpts?): { string }
     local argv = { "git" }
     if opts and opts.git_dir then
         argv = M.with(argv, "--git-dir", opts.git_dir)
@@ -165,9 +168,12 @@ function M.remotes(root: string, backend: Backend): { string }
     if code ~= 0 then
         return {}
     end
-    local names = {}
+    local names: { string } = {}
     for _, line in ipairs(lines_of(out)) do
-        names[#names + 1] = line:match("^%S+")
+        local name = line:match("^%S+")
+        if name then
+            names[#names + 1] = name
+        end
     end
     return names
 end
@@ -176,9 +182,9 @@ end
 ---@param root string absolute path of the project root
 ---@param backend Backend the project's backend
 ---@return string[] names the branches, empty when the listing fails
-function M.branches(root, backend)
+function M.branches(root: string, backend: Backend): { string }
     local base = M.base(root, backend, { quiet = true })
-    local argv
+    local argv: { string }
     if backend == M.JJ then
         argv = M.with(base, "bookmark", "list", "-T", 'name ++ "\\n"')
     else
@@ -197,16 +203,16 @@ end
 ---@param name string the branch or bookmark
 ---@return boolean? deleted true when deleted, false when no branch has the name, nil when the delete failed
 ---@return string? why what the tool printed when the delete failed
-function M.delete_branch(root, backend, name)
+function M.delete_branch(root: string, backend: Backend, name: string): (boolean?, string?)
     local listed = false
     for _, branch in ipairs(M.branches(root, backend)) do
         listed = listed or branch == name
     end
     if not listed then
-        return false
+        return false, nil
     end
     local base = M.base(root, backend, { quiet = true })
-    local argv
+    local argv: { string }
     if backend == M.JJ then
         argv = M.with(base, "bookmark", "delete", name)
     else
@@ -216,7 +222,7 @@ function M.delete_branch(root, backend, name)
     if code ~= 0 then
         return nil, (out:gsub("\n$", ""))
     end
-    return true
+    return true, nil
 end
 
 ---List the project's tracked files.
@@ -233,13 +239,13 @@ function M.files(root: string, backend: Backend): (string?, string?)
     if code ~= 0 then
         return nil, "Cannot list the tracked files with " .. backend .. "."
     end
-    return out
+    return out, nil
 end
 
 ---Pick `master` or `main`, whichever the list holds.
 ---@param names string[] branch names
 ---@return string? name the trunk's name
-function M.trunk(names)
+function M.trunk(names: { string }): string?
     for _, want in ipairs({ "master", "main" }) do
         for _, name in ipairs(names) do
             if name == want then
@@ -255,7 +261,7 @@ end
 ---@param remote string the remote of record
 ---@return string? ref the remote-tracking ref of its master or main branch
 ---@return string? err why the remote has none
-function M.remote_trunk(root, remote)
+function M.remote_trunk(root: string, remote: string): (string?, string?)
     local prefix = remote .. "/"
     local argv = M.with(
         M.base(root, M.GIT, { quiet = true }),
@@ -264,7 +270,7 @@ function M.remote_trunk(root, remote)
         "refs/remotes/" .. remote
     )
     local out, code = dev_os.capture(argv, { stderr = "null" })
-    local names = {}
+    local names: { string } = {}
     for line in (code == 0 and out or ""):gmatch("[^\n]+") do
         if line:sub(1, #prefix) == prefix then
             names[#names + 1] = line:sub(#prefix + 1)
@@ -274,7 +280,7 @@ function M.remote_trunk(root, remote)
     if trunk == nil then
         return nil, string.format("%s has no master or main branch", remote)
     end
-    return prefix .. trunk
+    return prefix .. trunk, nil
 end
 
 ---Read a git config value from the repository's own store.
@@ -284,8 +290,8 @@ end
 ---@param backend Backend the project's backend
 ---@param key string the config key
 ---@return string value the value, empty when unset
-function M.config(root, backend, key)
-    local argv
+function M.config(root: string, backend: Backend, key: string): string
+    local argv: { string }
     if backend == M.JJ then
         local dir =
             dev_os.capture(M.with(M.base(root, backend), IGNORE_WORKING_COPY, "git", "root"))
@@ -304,7 +310,7 @@ end
 ---@param root string absolute path of a workspace or worktree of the project
 ---@param backend Backend the project's backend
 ---@return string main absolute path of the main folder, root itself when it cannot be told
-function M.main_root(root, backend)
+function M.main_root(root: string, backend: Backend): string
     if backend == M.JJ then
         local link = fs.join(root, ".jj", "repo")
         local target = fs.is_file(link) and fs.read(link) or nil

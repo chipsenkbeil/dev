@@ -1,11 +1,16 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 ---A test case, named by a sentence about the behavior under test, whose body raises to fail
 export type Case = {
     ---sentence naming the behavior under test
     name: string,
     ---test body, which raises to fail
     fn: () -> (),
+}
+
+---Name the error that `skip` raises.
+export type Skipped = {
+    ---why the test was skipped
+    reason: string,
 }
 
 local M = {}
@@ -15,50 +20,60 @@ local registered: { Case } = {}
 ---The metatable of the error that `skip` raises
 M.Skip = {}
 
-local function render(value, seen)
+type Entries = { [unknown]: unknown }
+
+local function render(value: unknown, seen: { [unknown]: boolean }?): string
     if type(value) == "string" then
-        return string.format("%q", value :: string)
+        return string.format("%q", value)
     end
     if type(value) ~= "table" then
         return tostring(value)
     end
-    seen = seen or {}
-    if seen[value] then
+    local visited: { [unknown]: boolean } = seen or {}
+    if visited[value] then
         return "<cycle>"
     end
-    seen[value] = true
-    local keys = {}
-    for key in pairs(value) do
+    visited[value] = true
+
+    -- the type() check above proved a table
+    local entries = value :: Entries
+    local keys: { unknown } = {}
+    for key in pairs(entries) do
         keys[#keys + 1] = key
     end
-    table.sort(keys, function(a, b)
+    table.sort(keys, function(a: unknown, b: unknown): boolean
         return tostring(a) < tostring(b)
     end)
-    local parts = {}
+    local parts: { string } = {}
     for _, key in ipairs(keys) do
-        parts[#parts + 1] = string.format("[%s] = %s", render(key, seen), render(value[key], seen))
+        parts[#parts + 1] =
+            string.format("[%s] = %s", render(key, visited), render(entries[key], visited))
     end
-    seen[value] = nil
+    visited[value] = nil
     return "{" .. table.concat(parts, ", ") .. "}"
 end
 
-local function same(a, b, seen)
+local function same(a: unknown, b: unknown, seen: { [unknown]: { [unknown]: boolean } }?): boolean
     if type(a) ~= "table" or type(b) ~= "table" then
         return a == b
     end
-    seen = seen or {}
-    seen[a] = seen[a] or {}
-    if seen[a][b] then
+    local visited: { [unknown]: { [unknown]: boolean } } = seen or {}
+    local inner: { [unknown]: boolean } = visited[a] or {}
+    visited[a] = inner
+    if inner[b] then
         return true
     end
-    seen[a][b] = true
-    for key, value in pairs(a) do
-        if not same(value, b[key], seen) then
+    inner[b] = true
+
+    -- both values were proved tables above
+    local left, right = a :: Entries, b :: Entries
+    for key, value in pairs(left) do
+        if not same(value, right[key], visited) then
             return false
         end
     end
-    for key in pairs(b) do
-        if a[key] == nil then
+    for key in pairs(right) do
+        if left[key] == nil then
             return false
         end
     end
@@ -76,7 +91,7 @@ end
 ---@param got value under test
 ---@param want expected value
 ---@param message text printed under the mismatch, such as the command's output
-function M.eq(got: any, want: any, message: string?)
+function M.eq(got: unknown, want: unknown, message: string?)
     if not same(got, want) then
         local text = string.format("got %s, want %s", render(got), render(want))
         if message ~= nil then
@@ -95,7 +110,7 @@ end
 ---Fail unless `value` is truthy.
 ---@param value value expected to be truthy
 ---@param message failure message
-function M.ok(value: any, message: string?)
+function M.ok(value: unknown, message: string?)
     if not value then
         error(message or "expected a truthy value", 2)
     end

@@ -1,7 +1,6 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_command = require("@dev/command")
-local init = require("@dev/cmd/init")
+local setup = require("@dev/cmd/setup")
 
 return dev_command({
     summary = "Set up a project's version control and remotes",
@@ -13,6 +12,6 @@ return dev_command({
         { name = "dry-run", kind = "boolean", help = "Print what would be created" },
     },
     run = function(opts, _, ctx)
-        return init.run(opts, ctx)
+        return setup.run(opts, ctx)
     end,
 })

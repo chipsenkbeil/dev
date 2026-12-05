@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local connect = require("@dev/cmd/connect")
 local dev_command = require("@dev/command")
 

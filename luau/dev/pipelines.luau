@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local config = require("@dev/config")
 local runtime = require("@dev/runtime")
 
@@ -8,7 +7,7 @@ local M = {}
 local DIR = "init/"
 local PLACEHOLDER = "TARGET"
 
-local function text(name)
+local function text(name: string): string
     return assert(runtime.asset(DIR .. name), "cannot read " .. DIR .. name)
 end
 
@@ -27,7 +26,7 @@ end
 ---@param rust boolean whether the project is a Rust one
 ---@param target string? the ci target the jobs run on, the placeholder when nil
 ---@return string text the pipeline
-function M.jobs(rust, target)
+function M.jobs(rust: boolean, target: string?): string
     local body = text(rust and "jobs-rust.txt" or "jobs-base.txt")
     return (body:gsub("@TARGET@", function()
         return target or PLACEHOLDER

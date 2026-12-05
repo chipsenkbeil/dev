@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local M = {}
 
 ---The shells a completion script exists for.
@@ -101,12 +100,13 @@ Register-ArgumentCompleter -Native -CommandName dev -ScriptBlock {
 }
 ]=]
 
-local SCRIPTS = { bash = BASH, zsh = ZSH, fish = FISH, powershell = POWERSHELL }
+local SCRIPTS: { [string]: string } =
+    { bash = BASH, zsh = ZSH, fish = FISH, powershell = POWERSHELL }
 
 ---Return the completion script of a shell.
 ---@param shell string one of `SHELLS`
 ---@return string? script nil for an unknown shell
-function M.for_shell(shell)
+function M.for_shell(shell: string): string?
     return SCRIPTS[shell]
 end
 

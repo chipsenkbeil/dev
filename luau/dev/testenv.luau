@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local project = require("@dev/project")
@@ -50,15 +49,18 @@ function M.project(opts: { dir: string? }?)
     return dir
 end
 
-local function answer(value, render: (any) -> string): { string }
+local function answer(
+    value: string | number | { string } | { number },
+    render: (text: string) -> string
+): { string }
     if type(value) ~= "table" then
-        return { render(value) }
+        return { render(tostring(value)) }
     end
     assert(#value > 0, "A fake answer list needs at least one entry.")
-    local lines = { 'case "$n" in' }
-    for i, entry in ipairs(value) do
-        local label = i < #value and tostring(i) or "*"
-        lines[#lines + 1] = `{label}) {render(entry)};;`
+    local lines: { string } = { 'case "$n" in' }
+    for i = 1, #value do
+        local label = if i < #value then tostring(i) else "*"
+        lines[#lines + 1] = `{label}) {render(tostring(value[i]))};;`
     end
     lines[#lines + 1] = "esac"
     return lines
@@ -73,28 +75,32 @@ end
 ---@param name string command name
 ---@param spec Fake? what the command prints and returns, `code` 0 and empty text when nil
 function M.fake(root: string, name: string, spec: Fake?)
-    local fields = { code = 0, out = "", err = "" }
-    for key, value in pairs(spec or {}) do
-        fields[key] = value
+    local code: number | { number } = 0
+    local out: string | { string } = ""
+    local err: string | { string } = ""
+    if spec then
+        code = if spec.code ~= nil then spec.code else code
+        out = if spec.out ~= nil then spec.out else out
+        err = if spec.err ~= nil then spec.err else err
     end
     local bin = root .. "/bin"
     assert(fs.mkdir(bin, { parents = true }))
     local path = bin .. "/" .. name
     local log = dev_os.quote(path .. ".log")
-    local lines = {
+    local lines: { string } = {
         "#!/bin/sh",
         "printf '%s\\n' \"$*\" >> " .. log,
         `n=$(( $(wc -l < {log}) ))`,
     }
-    local parts = {
-        answer(fields.out, function(text)
+    local parts: { { string } } = {
+        answer(out, function(text: string)
             return "printf '%s' " .. dev_os.quote(text)
         end),
-        answer(fields.err, function(text)
+        answer(err, function(text: string)
             return `printf '%s' {dev_os.quote(text)} >&2`
         end),
-        answer(fields.code, function(code)
-            return "exit " .. tostring(code)
+        answer(code, function(status: string)
+            return `exit {status}`
         end),
     }
     for _, part in ipairs(parts) do
@@ -112,9 +118,9 @@ end
 ---@param root string project directory
 ---@param name string command name
 ---@return string[] lines one line per call, in call order
-function M.calls(root, name)
+function M.calls(root: string, name: string): { string }
     local text = fs.read(root .. "/bin/" .. name .. ".log") or ""
-    local lines = {}
+    local lines: { string } = {}
     for line in text:gmatch("[^\n]*\n") do
         lines[#lines + 1] = line:sub(1, -2)
     end
@@ -132,21 +138,21 @@ end
 ---@return code dev's exit code
 ---@return string err standard error alone
 function M.command(root: string, words: { string }, opts: CommandOpts?): (string, number, string)
-    opts = opts or {}
-    local argv = { runtime.exe }
+    local given: CommandOpts = opts or {}
+    local argv: { string } = { runtime.exe }
     for _, word in ipairs(words) do
         argv[#argv + 1] = word
     end
-    local env = { PATH = root .. "/bin:" .. dev_os.getenv("PATH") }
-    for name, value in pairs(opts.env or {}) do
+    local env: { [string]: string | number } = { PATH = `{root}/bin:{dev_os.getenv("PATH") or ""}` }
+    for name, value in pairs(given.env or {}) do
         env[name] = value
     end
-    local unset = {}
-    for _, name in ipairs(opts.unset or {}) do
+    local unset: { string } = {}
+    for _, name in ipairs(given.unset or {}) do
         unset[#unset + 1] = name
     end
-    if opts.clean_env then
-        local names = {}
+    if given.clean_env then
+        local names: { [string]: boolean } = {}
         for name in pairs(dev_os.vars()) do
             names[name] = true
         end
@@ -160,12 +166,16 @@ function M.command(root: string, words: { string }, opts: CommandOpts?): (string
         end
     end
     local errfile = assert(fs.mktemp({ prefix = "stderr" }))
-    local infile = nil
-    local stdin = opts.stdin
-    if type(stdin) == "string" then
-        infile = assert(fs.mktemp({ prefix = "stdin" }))
-        assert(fs.write(infile, stdin))
-        stdin = { file = infile }
+    local infile: string? = nil
+    local stdin: { file: string }? = nil
+    local given_stdin = given.stdin
+    if type(given_stdin) == "string" then
+        local made = assert(fs.mktemp({ prefix = "stdin" }))
+        assert(fs.write(made, given_stdin))
+        infile = made
+        stdin = { file = made }
+    elseif given_stdin then
+        stdin = given_stdin
     end
     local out, code = dev_os.capture(
         argv,

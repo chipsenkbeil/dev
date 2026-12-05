@@ -4,7 +4,7 @@ local testing = require("@dev/testing")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
-local init = require("@dev/cmd/init")
+local setup = require("@dev/cmd/setup")
 local support = require("./support")
 
 local function aliases_of(root)
@@ -14,7 +14,7 @@ end
 testing.test("init writes a .luaurc that aliases lib and dev", function()
     -- Write the file into an empty directory
     local root = support.tempdir()
-    testing.eq(init.write_luaurc(root, false), "created")
+    testing.eq(setup.write_luaurc(root, false), "created")
 
     -- Alias lib to ./.dev/lib
     testing.eq(aliases_of(root), { lib = "./.dev/lib", dev = "./.dev/types" })
@@ -26,7 +26,7 @@ end)
 testing.test("init writes nothing on a dry run", function()
     -- Write the file on a dry run
     local root = support.tempdir()
-    testing.eq(init.write_luaurc(root, true), "created")
+    testing.eq(setup.write_luaurc(root, true), "created")
 
     -- Leave no file behind
     testing.eq(fs.exists(root .. "/.luaurc"), false)
@@ -41,7 +41,7 @@ testing.test("init merges the lib and dev aliases into an existing .luaurc", fun
     assert(fs.write(root .. "/.luaurc", '{ "globals": ["arg"], "aliases": { "other": "x" } }\n'))
 
     -- Write the file
-    testing.eq(init.write_luaurc(root, false), "created")
+    testing.eq(setup.write_luaurc(root, false), "created")
 
     -- Keep what was there and add the two aliases
     local doc = json.decode(assert(fs.read(root .. "/.luaurc")))
@@ -58,7 +58,7 @@ testing.test("init keeps a lib alias a project already set and adds dev", functi
     assert(fs.write(root .. "/.luaurc", '{ "aliases": { "lib": "src" } }\n'))
 
     -- Write the file
-    testing.eq(init.write_luaurc(root, false), "created")
+    testing.eq(setup.write_luaurc(root, false), "created")
 
     -- Keep the lib alias as it was
     testing.eq(aliases_of(root), { lib = "src", dev = "./.dev/types" })
@@ -73,7 +73,7 @@ testing.test("init keeps a lib alias of .dev/lib a project already set", functio
     assert(fs.write(root .. "/.luaurc", '{ "aliases": { "lib": ".dev/lib" } }\n'))
 
     -- Write the file
-    testing.eq(init.write_luaurc(root, false), "created")
+    testing.eq(setup.write_luaurc(root, false), "created")
 
     -- Keep the lib alias as it was
     testing.eq(aliases_of(root), { lib = ".dev/lib", dev = "./.dev/types" })
@@ -88,7 +88,7 @@ if dev_os.which("luau-analyze") then
         function()
             -- Write the init .luaurc, a library module and a strict file that requires it
             local root = support.tempdir()
-            testing.eq(init.write_luaurc(root, false), "created")
+            testing.eq(setup.write_luaurc(root, false), "created")
             assert(fs.mkdir(root .. "/.dev/lib", { parents = true }))
             assert(fs.write(root .. "/.dev/lib/x.luau", "return { n = 1 }\n"))
             local source = table.concat({
@@ -120,7 +120,7 @@ testing.test("init skips a .luaurc that sets both aliases", function()
     assert(fs.write(root .. "/.luaurc", text))
 
     -- Write the file and skip it
-    testing.eq(init.write_luaurc(root, false), "skipped")
+    testing.eq(setup.write_luaurc(root, false), "skipped")
 
     -- Leave the file as it was
     testing.eq(assert(fs.read(root .. "/.luaurc")), text)
@@ -136,7 +136,7 @@ testing.test("init leaves a .luaurc it cannot read as plain JSON", function()
     assert(fs.write(root .. "/.luaurc", text))
 
     -- Write the file and leave it
-    local outcome, message = init.write_luaurc(root, false)
+    local outcome, message = setup.write_luaurc(root, false)
     testing.eq(outcome, "left")
     testing.ok(message:find("plain JSON", 1, true), message)
 
@@ -157,7 +157,7 @@ testing.test("init dies when the config it would add a board section to does not
 
     -- Run init on it
     local script = string.format(
-        "require('@dev/cmd/init').run({ name = 'demo' }, { root = %q, verbose = 0 })",
+        "require('@dev/cmd/setup').run({ name = 'demo' }, { root = %q, verbose = 0 })",
         root
     )
     local out, code = dev_os.capture(support.eval(script), { stderr = "stdout" })

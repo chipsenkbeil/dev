@@ -1,10 +1,10 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local runtime = require("@dev/runtime")
 local version = require("@dev/version")
 local xdg = require("@dev/xdg")
+local shape = require("@dev/shape")
 
 type Signature = {
     module: string,
@@ -84,13 +84,13 @@ end
 ---the modules in it. The folder's own `init.luau` is dropped for it, as `@dev/X/init` is not a
 ---require name luau-analyze accepts.
 local function beside_folders(files: { [string]: string })
-    local folders = {}
+    local folders: { [string]: boolean } = {}
     for path in pairs(files) do
         for folder in path:gmatch("()/") do
             folders[path:sub(1, folder - 1)] = true
         end
     end
-    local moved = {}
+    local moved: { [string]: string } = {}
     for path, text in pairs(files) do
         local stem = path:match("^(.*)%.luau$")
         if stem and folders[stem] then
@@ -104,7 +104,7 @@ local function beside_folders(files: { [string]: string })
 end
 
 ---The doc type names that stand for a Luau type of their own
-local BUILTIN = {
+local BUILTIN: { [string]: string } = {
     string = "string",
     boolean = "boolean",
     number = "number",
@@ -126,7 +126,7 @@ type Cursor = {
 ---Tell whether a doc type name stands for a type the module can name.
 ---
 ---A name is kept only when the module declares it, so a word of a description never reads as a
----type and a type of another module, which a require cycle can leave unknown, is `any`.
+---type and a type of another module, which a require cycle can leave unknown, is left open.
 local function resolves(source: string, name: string): boolean
     return source:find(`\ntype {name} =`, 1, true) ~= nil
         or source:find(`\nexport type {name} =`, 1, true) ~= nil
@@ -201,29 +201,46 @@ local function luau_type(text: string, source: string): string?
     return nil
 end
 
----Rewrite one unannotated function line from the `---@param` and `---@return` lines above it.
----
----A parameter whose doc type does not translate is `any`. A line that already names a type is left
----as it is.
-local function typed_line(line: string, docs: { string }, source: string): string
+type SignatureLine = {
+    ---the text up to the opening parenthesis
+    head: string,
+    ---the text between the parentheses
+    params: string,
+    ---the text after the closing parenthesis
+    rest: string,
+}
+
+---Split a one-line function signature into its head, its parameters and what follows them.
+local function split_signature(line: string): SignatureLine?
     local head, params, rest = line:match("^(function [%w_%.:]+)%(([^()]*)%)(.*)$")
     if not head then
         head, params, rest = line:match("^(local function [%w_]+)%(([^()]*)%)(.*)$")
     end
-    if not head or params:find("[{<]") then
+    if head and params and rest then
+        return { head = head, params = params, rest = rest }
+    end
+    return nil
+end
+
+---Rewrite one unannotated function line from the `---@param` and `---@return` lines above it.
+---
+---A parameter whose doc type does not translate is left open. A line that already names a type is
+---left as it is.
+local function typed_line(line: string, docs: { string }, source: string): string
+    local split = split_signature(line)
+    if not split or split.params:find("[{<]") then
         return line
     end
+    local head, params, rest = split.head, split.params, split.rest
     local declared: { [string]: string } = {}
     local returns: { string } = {}
     local complete = true
     for _, doc in ipairs(docs) do
         local name, optional, text = doc:match("^%-%-%-@param ([%w_]+)(%??)%s+(.*)$")
-        if name then
-            local typed = luau_type(text, source) or "any"
-            if optional ~= "" and not typed:find("%?$") and typed ~= "any" then
-                typed ..= "?"
-            end
-            declared[name] = typed
+        if name and optional and text then
+            local typed: string = luau_type(text, source) or "any"
+            local marked = optional ~= "" and not typed:find("%?$") and typed ~= "any"
+            declared[name] = if marked then typed .. "?" else typed
         end
         local ret = doc:match("^%-%-%-@return%s+(.*)$")
         if ret then
@@ -236,8 +253,8 @@ local function typed_line(line: string, docs: { string }, source: string): strin
         end
     end
     local names: { string } = {}
-    for name in params:gmatch("[^,]+") do
-        name = name:match("^%s*(.-)%s*$")
+    for raw in params:gmatch("[^,]+") do
+        local name = raw:match("^%s*(.-)%s*$") or raw
         if name == "..." or name:find(":", 1, true) then
             names[#names + 1] = name
         else
@@ -307,12 +324,12 @@ end
 
 ---Write the doc lines of a native member as `---` lines, up to its first heading.
 local function doc_text(docs: { string }, indent: string): string
-    local lines = {}
+    local lines: { string } = {}
     for _, line in ipairs(docs) do
         if line:find("^#") then
             break
         end
-        lines[#lines + 1] = line == "" and `{indent}---` or `{indent}--- {line}`
+        lines[#lines + 1] = if line == "" then `{indent}---` else `{indent}--- {line}`
     end
     while lines[#lines] == `{indent}---` do
         lines[#lines] = nil
@@ -325,9 +342,9 @@ end
 
 ---Write the members of one module or handle type as table fields.
 local function fields_text(entries: { Signature }): string
-    local out = {}
+    local out: { string } = {}
     for _, entry in ipairs(entries) do
-        local key = KEYWORDS[entry.name] and `["{entry.name}"]` or entry.name
+        local key = if KEYWORDS[entry.name] then `["{entry.name}"]` else entry.name
         out[#out + 1] = `{doc_text(entry.docs, "    ")}    {key}: {entry.signature},\n`
     end
     return table.concat(out)
@@ -343,10 +360,10 @@ local function used_types(
     entries: { Signature },
     types: { [string]: { Signature } }
 ): { [string]: boolean }
-    local used = {}
-    local queue = { entries }
+    local used: { [string]: boolean } = {}
+    local queue: { { Signature } } = { entries }
     while #queue > 0 do
-        local members = table.remove(queue) :: { Signature }
+        local members = table.remove(queue) or {}
         for name, typed in pairs(types) do
             if not used[name] then
                 for _, entry in ipairs(members) do
@@ -369,14 +386,14 @@ local function native_text(
     version: string
 ): string
     -- Name the handle types the module uses, in order
-    local names = {}
+    local names: { string } = {}
     for name in pairs(used_types(entries, types)) do
         names[#names + 1] = name
     end
     table.sort(names)
 
     -- Declare each handle type, then return the module's table
-    local out = { string.format(HEADER, version) }
+    local out: { string } = { string.format(HEADER, version) }
     for _, name in ipairs(names) do
         out[#out + 1] = `export type {name} = \{\n{fields_text(types[name])}\}\n`
     end
@@ -389,7 +406,8 @@ end
 ---A record whose module starts with an uppercase letter belongs to a handle type, and one whose
 ---module starts with an underscore is left out.
 local function grouped(): ({ [string]: { Signature } }, { [string]: { Signature } })
-    local modules, types = {}, {}
+    local modules: { [string]: { Signature } } = {}
+    local types: { [string]: { Signature } } = {}
     for _, entry in ipairs(runtime.signatures()) do
         local name = entry.module
         if not name:find("^_") then
@@ -414,9 +432,9 @@ end
 ---module is written from the signature that sits beside each of its Rust functions. The folder
 ---also holds a `.luaurc` that turns luau-analyze's style lints off for those files and a
 ---`.gitignore` that ignores the folder.
----@return table<string, string> files the file text keyed by path under the declarations folder
-function M.files()
-    local files = {}
+---@return files the file text keyed by path under the declarations folder
+function M.files(): { [string]: string }
+    local files: { [string]: string } = {}
     embedded_modules(EMBEDDED, "", files)
     beside_folders(files)
     for path, text in pairs(files) do
@@ -437,10 +455,9 @@ end
 ---@return the folder, nil when the project sets no dev alias
 local function alias(root: string): string?
     local text = fs.read(`{root}/.luaurc`)
-    local doc = text and json.decode(text)
-    local aliases = type(doc) == "table" and doc.aliases
-    local folder = type(aliases) == "table" and aliases.dev
-    return type(folder) == "string" and folder or nil
+    local doc: unknown = text and json.decode(text)
+    local folder = shape.field(shape.field(doc, "aliases"), "dev")
+    return if type(folder) == "string" then folder else nil
 end
 
 ---Read the folder a project's `.luaurc` gives the `dev` alias, `FOLDER` when it sets none.
@@ -472,7 +489,7 @@ end
 local function synced(dest: string, path: string, text: string): (boolean?, string?)
     local target = `{dest}/{path}`
     if fs.read(target) == text then
-        return false
+        return false, nil
     end
     local made, why = fs.mkdir(fs.dirname(target), { parents = true })
     if made and fs.stat(target) then
@@ -484,7 +501,7 @@ local function synced(dest: string, path: string, text: string): (boolean?, stri
     if not made then
         return nil, why
     end
-    return true
+    return true, nil
 end
 
 ---Bring a declarations folder up to date, writing only the files that differ.
@@ -509,7 +526,7 @@ function M.write(dest: string): (number?, string?)
 
     -- Write each file that is missing or differs, the stamp apart
     local changed = 0
-    local paths = {}
+    local paths: { string } = {}
     for path in pairs(files) do
         if path ~= STAMP then
             paths[#paths + 1] = path
@@ -525,7 +542,7 @@ function M.write(dest: string): (number?, string?)
     end
 
     -- Remove each file dev no longer writes
-    local present = {}
+    local present: { string } = {}
     listed(dest, "", present)
     for _, path in ipairs(present) do
         if files[path] == nil then
@@ -542,7 +559,7 @@ function M.write(dest: string): (number?, string?)
     if stamped == nil then
         return nil, why
     end
-    return changed + (stamped and 1 or 0)
+    return changed + (if stamped then 1 else 0), nil
 end
 
 ---Find the folder that holds one shared copy of the declarations for each dev version.
@@ -580,7 +597,7 @@ local function shared_copy(): string?
     end
 
     local READ_ONLY_MODE = 292
-    local files = {}
+    local files: { string } = {}
     listed(dir, "", files)
     for _, path in ipairs(files) do
         fs.chmod(`{dir}/{path}`, READ_ONLY_MODE)
@@ -604,10 +621,10 @@ local function linked(source: string, dest: string): (boolean?, string?)
     end
 
     -- Link each file of the shared copy, the stamp apart
-    local files = {}
+    local files: { string } = {}
     listed(source, "", files)
     table.sort(files)
-    local wanted = {}
+    local wanted: { [string]: boolean } = {}
     for _, path in ipairs(files) do
         wanted[path] = true
         if path ~= STAMP then
@@ -626,7 +643,7 @@ local function linked(source: string, dest: string): (boolean?, string?)
     end
 
     -- Remove each file the shared copy does not hold
-    local present = {}
+    local present: { string } = {}
     listed(dest, "", present)
     for _, path in ipairs(present) do
         if not wanted[path] then
@@ -653,7 +670,7 @@ end
 ---A project's links keep their data after a prune, and a folder whose name is no version is left.
 local function prune()
     local root = M.shared_root()
-    local older = {}
+    local older: { string } = {}
     for _, name in ipairs(fs.list(root) or {}) do
         local order = version.compare(name, runtime.version)
         if order == -1 then

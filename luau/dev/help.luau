@@ -684,8 +684,8 @@ end
 ---`--no-pager` is given or `DEV_PAGER` is `0`.
 ---@param ctx dev_command.Ctx the context, whose `args` are the arguments after `help`
 ---@param reg registry.Registry? the project's registry, loaded when nil
----@return integer code 0, or the process exits 2 on a usage error
-function M.run(ctx, reg)
+---@return code 0, or the process exits 2 on a usage error
+function M.run(ctx: dev_command.Ctx, reg: registry.Registry?): number
     reg = reg or registry.load(ctx.root)
     local args = {}
     local no_pager = false

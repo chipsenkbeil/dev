@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
@@ -10,8 +9,16 @@ local vcs = require("@dev/vcs")
 local stderr = dev_os.stderr
 local stdout = dev_os.stdout
 local INTERRUPTED = "interrupted!"
+
+type Refusal = {
+    ---what is wrong with the spec
+    reason: string,
+    ---the `validate` reason code, when it gives one
+    code: string?,
+}
+
 local REFUSAL = {
-    __tostring = function(refusal)
+    __tostring = function(refusal: Refusal): string
         return refusal.reason
     end,
 }
@@ -25,6 +32,8 @@ export type Ctx = {
     root: string,
     ---the words after the command words, unparsed, with `--` kept when words follow it
     argv: { string },
+    ---the words after the command words, with the `--` that `argv` keeps left out
+    args: { string },
     ---the `KEY=value` words, whose key starts with an uppercase letter, for a global or project
     ---command that is not `positional`
     vars: { [string]: string },
@@ -42,6 +51,37 @@ export type Ctx = {
     verbose: number,
 }
 
+---A candidate a shell is offered, with the text shown beside it.
+export type CompleteItem = {
+    ---the word a shell inserts
+    value: string,
+    ---the text shown beside it
+    desc: string?,
+}
+
+---What completion tells a function that lists the values of a flag or an argument.
+export type CompleteCtx = {
+    ---the project root
+    root: string,
+    ---the words before the one being typed, command words first
+    words: { string },
+    ---the words of `words` after the command that are arguments
+    positional: { string },
+    ---the word being typed
+    cur: string,
+    ---the flag whose value is being typed
+    flag: string?,
+    ---the home folder, for `~` in a file word
+    home: string?,
+}
+
+---Where completion gets the values of a flag or an argument: a provider name, a list of values or
+---a function that returns them.
+export type CompleteSource =
+    string
+    | { string }
+    | (CompleteCtx) -> { string } | (CompleteCtx) -> { CompleteItem }
+
 export type Flag = {
     ---the name after `--`
     name: string,
@@ -52,7 +92,7 @@ export type Flag = {
     ---the line `dev help` shows
     help: string?,
     ---the value when the flag is absent
-    default: any?,
+    default: unknown?,
     ---whether the flag may repeat and gathers a list
     repeatable: boolean?,
     ---whether the flag must be given
@@ -60,7 +100,7 @@ export type Flag = {
     ---the words a string flag may take
     choices: { string }?,
     ---where completion gets values
-    complete: (string | { string } | () -> { string })?,
+    complete: CompleteSource?,
 }
 
 export type Arg = {
@@ -73,10 +113,19 @@ export type Arg = {
     ---whether the arg takes the rest, for the last arg only
     list: boolean?,
     ---where completion gets values
-    complete: (string | { string } | () -> { string })?,
+    complete: CompleteSource?,
+}
+
+---A ci job and the file it keeps, named by a command's `fetch` or `patch` header.
+export type Fetch = {
+    ---the ci job
+    job: string,
+    ---the file the job keeps, relative to its artifact directory
+    file: string,
 }
 
 export type Spec = {
+    [string]: unknown,
     ---the one line `dev help` shows
     summary: string?,
     ---the heading in `dev help`
@@ -94,9 +143,9 @@ export type Spec = {
     ---whether a script that replaces a built-in also takes its guards
     inherit: boolean?,
     ---the ci job whose file the command fetches first
-    fetch: { job: string, file: string }?,
+    fetch: Fetch?,
     ---the ci job whose patch the command applies
-    patch: { job: string, file: string }?,
+    patch: Fetch?,
     ---the flags in help order
     flags: { Flag }?,
     ---the positional arguments in order
@@ -113,7 +162,7 @@ export type Spec = {
     ---the help pages `dev help` points at
     see_also: { string }?,
     ---runs the command
-    run: (opts: { [string]: any }, args: { [string]: any }, ctx: Ctx) -> number?,
+    run: (opts: { [string]: unknown }, args: { [string]: unknown }, ctx: Ctx) -> number?,
 }
 
 local M = {
@@ -133,13 +182,13 @@ function M.agent_role(): string?
     return (dev_os.getenv("DEV_AGENT") or ""):match("^[^/]*/([^/]*)")
 end
 
-local PLACEHOLDERS = { string = "NAME", integer = "N", number = "N" }
+local PLACEHOLDERS: { [string]: string } = { string = "NAME", integer = "N", number = "N" }
 
 ---Return the usage line of a command, drawn from its spec.
 ---@param name string the command words joined by spaces
 ---@param spec Spec the command's spec
 ---@return string line `usage: dev NAME [--flag] [--flag VALUE] <arg> [arg...]`
-function M.usage_line(name, spec)
+function M.usage_line(name: string, spec: Spec): string
     local parts = { "usage: dev " .. name }
     for _, flag in ipairs(spec.flags or {}) do
         local label = "--" .. flag.name
@@ -163,13 +212,14 @@ function M.usage_error(ctx: Ctx, msg: string): never
     if ctx.usage then
         stderr:write(ctx.usage, "\n")
     end
-    dev_os.exit(2)
+    return dev_os.exit(2)
 end
 
 ---Refuse any positional argument, for a command that takes no positional arguments.
 ---@param ctx Ctx the command's context
-function M.no_args(ctx)
-    local arg = (ctx.argv or ctx.args or {})[1]
+function M.no_args(ctx: Ctx)
+    local argv: { string } = ctx.argv or {}
+    local arg = argv[1]
     if arg == nil then
         return
     end
@@ -184,14 +234,14 @@ end
 
 ---Write `msg` and a newline to standard output.
 ---@param msg string the whole message
-function M.say(msg)
+function M.say(msg: string)
     stdout:write(msg, "\n")
 end
 
 ---Write a captured text to standard output without its one trailing newline, and nothing for an
 ---empty text.
 ---@param text string the captured command output
-function M.relay(text)
+function M.relay(text: string)
     if text == "" then
         return
     end
@@ -200,7 +250,7 @@ end
 
 ---Write `msg` and a newline to standard error.
 ---@param msg string the whole message
-function M.note(msg)
+function M.note(msg: string)
     stderr:write(msg, "\n")
 end
 
@@ -220,23 +270,23 @@ end
 
 ---The sentence that says a command did not load, with the reason it gave.
 ---@param name string the command name
----@param reason any the reason the load gave
+---@param reason the reason the load gave
 ---@return string message the full sentence
-function M.load_failure(name, reason)
+function M.load_failure(name: string, reason: unknown): string
     return "The command " .. name .. " did not load: " .. (tostring(reason):gsub("%.$", "")) .. "."
 end
 
 ---Print `msg` and exit 1.
 ---@param msg string the whole message
-function M.die(msg)
+function M.die(msg: string): never
     M.note(msg)
-    dev_os.exit(1)
+    return dev_os.exit(1)
 end
 
 ---Print the command on standard error as `+ command` when `ctx.verbose` is 1 or more.
 ---@param ctx Ctx the command's context
 ---@param argv string[] the command and its arguments, joined with spaces
-function M.show(ctx, argv)
+function M.show(ctx: Ctx, argv: { string })
     if ctx.verbose >= 1 then
         M.note("+ " .. table.concat(argv, " "))
     end
@@ -245,7 +295,7 @@ end
 ---Exit 1 with one line when `binary` is not on PATH.
 ---@param binary string the program the command needs
 ---@param install string how to install it, as the warning shows
-function M.need(binary, install)
+function M.need(binary: string, install: string)
     if not dev_os.which(binary) then
         M.note("Tool " .. binary .. " not found. Install it with " .. install .. ".")
         dev_os.exit(1)
@@ -258,16 +308,16 @@ end
 ---@param words string[] the words after the command words
 ---@return string[] plain the other words, in order
 ---@return table<string, string> vars the `KEY=value` words by key
-function M.split_vars(words)
-    local plain, vars = {}, {}
+function M.split_vars(words: { string }): ({ string }, { [string]: string })
+    local plain: { string }, vars: { [string]: string } = {}, {}
     local dashed = false
     for _, word in ipairs(words) do
-        local key, value
+        local key: string?, value: string?
         if not dashed then
             dashed = word == "--"
             key, value = word:match("^(%u[^=]*)=(.*)$")
         end
-        if key then
+        if key and value then
             vars[key] = value
         else
             plain[#plain + 1] = word
@@ -276,24 +326,24 @@ function M.split_vars(words)
     return plain, vars
 end
 
-local function read_source(path, embedded)
+local function read_source(path: string, embedded: boolean?): (string?, string?)
     if embedded then
         local text = runtime.asset(path)
         if not text then
             return nil, "the embedded file " .. path .. " is missing"
         end
-        return text
+        return text, nil
     end
     local text, reason = fs.read(path)
     if not text then
         return nil, "cannot read " .. path .. (reason and (": " .. tostring(reason)) or "")
     end
-    return text
+    return text, nil
 end
 
-local function strip_position(text, path)
+local function strip_position(text: string, path: string): string
     local head, rest = text:match("^([^\n]-):%d+: (.*)$")
-    if head and (head == path or head:sub(1, 3) == "...") then
+    if head and rest and (head == path or head:sub(1, 3) == "...") then
         return rest
     end
     return text
@@ -307,34 +357,37 @@ end
 ---@param embedded boolean? whether `path` is an embedded asset
 ---@return Spec? spec the checked spec
 ---@return string? reason what is wrong, with no position of the chunk
-function M.load(path, embedded)
+---@return code the reason code the refusal carries, when it carries one
+function M.load(path: string, embedded: boolean?): (Spec?, string?, string?)
     local source, why = read_source(path, embedded)
     if not source then
-        return nil, why
+        return nil, why, nil
     end
     local env = setmetatable({}, { __index = _G })
     local chunk, message = runtime.load(source, "@" .. path, env)
     if not chunk then
-        return nil, strip_position(tostring(message), path)
+        return nil, strip_position(tostring(message), path), nil
     end
     local ok, result = pcall(chunk)
     if not ok then
-        if getmetatable(result) == REFUSAL then
-            return nil, result.reason, result.code
+        if type(result) == "table" and getmetatable(result) == REFUSAL then
+            local refusal: Refusal = result
+            return nil, refusal.reason, refusal.code
         end
-        return nil, strip_position(tostring(result), path)
+        return nil, strip_position(tostring(result), path), nil
     end
     if type(result) ~= "table" then
-        return nil, "the file returned " .. tostring(result) .. ", not a command spec"
+        return nil, "the file returned " .. tostring(result) .. ", not a command spec", nil
     end
     local checked, reason, code = spec_check.validate(result)
     if not checked then
         return nil, reason, code
     end
-    if type(result.run) ~= "function" then
-        return nil, "the command spec has no `run` function"
+    local spec: Spec = checked
+    if type(spec.run) ~= "function" then
+        return nil, "the command spec has no `run` function", nil
     end
-    return result
+    return spec, nil, nil
 end
 
 ---Run a `.luau` command in this process.
@@ -345,9 +398,9 @@ end
 ---@param path string the `.luau` file, or its embedded asset path when `ctx.source` is `builtin`
 ---@param ctx Ctx the context the command gets
 ---@param loaded Spec? the spec the registry loaded already
----@return integer code the command's exit code modulo 256 as a shell takes it, 0 when it returns nothing
-function M.run(path, ctx, loaded)
-    local spec, reason = loaded, nil
+---@return code the command's exit code modulo 256 as a shell takes it, 0 when it returns nothing
+function M.run(path: string, ctx: Ctx, loaded: Spec?): number
+    local spec: Spec?, reason: string? = loaded, nil
     if not spec then
         spec, reason = M.load(path, ctx.source == "builtin")
     end
@@ -366,7 +419,7 @@ function M.run(path, ctx, loaded)
     local opts, args, passthrough = spec_check.parse(spec, words)
     ctx.usage = ctx.usage or M.usage_line(ctx.name, spec)
     if not opts then
-        M.usage_error(ctx, tostring(args))
+        return M.usage_error(ctx, tostring(args))
     end
     ctx.passthrough = passthrough or {}
     local ok, result = pcall(spec.run, opts, args, ctx)

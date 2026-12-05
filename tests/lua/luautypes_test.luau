@@ -523,8 +523,8 @@ testing.test("the written testing module annotates its parameters and returns", 
     for _, signature in
         {
             "function M.test(name: string, fn: () -> ())",
-            "function M.eq(got: any, want: any, message: string?)",
-            "function M.ok(value: any, message: string?)",
+            "function M.eq(got: unknown, want: unknown, message: string?)",
+            "function M.ok(value: unknown, message: string?)",
             "function M.raises(fn: () -> (), pattern: string?)",
             "function M.tests(): { Case }",
         }

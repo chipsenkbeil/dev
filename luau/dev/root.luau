@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 
@@ -63,29 +62,45 @@ function M.usage(words)
     return USAGE[table.concat(words, " ")]
 end
 
-local function root_owned(stat, linked)
+type Stat = {
+    ---the owner's user id
+    uid: number,
+    ---the permission bits
+    mode: number,
+    ---the size in bytes
+    size: number,
+    ---the kind of entry, one of `fs.Kind`
+    kind: string,
+}
+
+local function root_owned(stat: Stat?, linked: boolean?): boolean
     return stat ~= nil and (linked or stat.kind ~= fs.Kind.LINK) and stat.uid == 0
 end
 
-local function check_strict(path)
+local function check_strict(path: string): (Reason?, string?)
     local stat = fs.stat(path)
-    if not root_owned(stat) or bit32.band(stat.mode, WRITABLE_BY_OTHERS) ~= 0 then
+    if not stat or not root_owned(stat) or bit32.band(stat.mode, WRITABLE_BY_OTHERS) ~= 0 then
         return Reason.OWNERSHIP, path
     end
+    return nil, nil
 end
 
-local function check_ancestor(path, linked)
+local function check_ancestor(path: string, linked: boolean?): (Reason?, string?)
     local stat = fs.stat(path)
-    local sticky = stat ~= nil and bit32.band(stat.mode, STICKY) ~= 0
+    if not stat then
+        return Reason.OWNERSHIP, path
+    end
+    local sticky = bit32.band(stat.mode, STICKY) ~= 0
     if
         not root_owned(stat, linked)
         or (bit32.band(stat.mode, WRITABLE_BY_OTHERS) ~= 0 and not sticky)
     then
         return Reason.OWNERSHIP, path
     end
+    return nil, nil
 end
 
-local function check_chain(root, manifest)
+local function check_chain(root: string, manifest: string): (Reason?, string?)
     local owned_paths = { manifest, root .. "/.dev", root }
     for _, path in ipairs(owned_paths) do
         local reason, detail = check_strict(path)
@@ -104,7 +119,7 @@ local function check_chain(root, manifest)
     return check_ancestor("/")
 end
 
-local function ancestors_ok(path, linked)
+local function ancestors_ok(path: string, linked: boolean?): boolean
     local ancestor = fs.dirname(path)
     while ancestor ~= "/" and ancestor ~= "." do
         if check_ancestor(ancestor, linked) then
@@ -118,7 +133,7 @@ end
 ---Say whether a file is root's, not a link and not writable by group or others.
 ---@param stat table? the file's `fs.stat` result
 ---@return boolean ok true for a file only root can have written
-function M.owned_quietly(stat)
+function M.owned_quietly(stat: Stat?): boolean
     return stat ~= nil
         and stat.kind ~= fs.Kind.LINK
         and stat.kind == fs.Kind.FILE
@@ -129,8 +144,8 @@ end
 ---Say whether a `__pkg` call names a manifest that only root can have written.
 ---@param words string[] the words of the call, `__pkg` first
 ---@return boolean ok true when a check or install names a root-owned file no one else can write
-function M.driver_manifest_ok(words)
-    local manifest
+function M.driver_manifest_ok(words: { string }): boolean
+    local manifest: string?
     for i = 2, #words do
         if words[i] == "--log-file" then
             return false
@@ -162,7 +177,7 @@ function M.driver_manifest_ok(words)
     return ancestors_ok(folder, true) and (real == nil or ancestors_ok(real, false))
 end
 
-local function line_too_long(text)
+local function line_too_long(text: string): boolean
     local from = 1
     while from <= #text do
         local stop = text:find("\n", from, true)
@@ -177,7 +192,7 @@ local function line_too_long(text)
     return false
 end
 
-local function read_manifest(fd, manifest)
+local function read_manifest(fd: number, manifest: string): (string?, nil, Reason?, string?)
     local stat = fs.fstat(fd)
     if not stat then
         return nil, nil, Reason.OPEN, manifest
@@ -201,7 +216,7 @@ local function read_manifest(fd, manifest)
     if line_too_long(text) then
         return nil, nil, Reason.LONG_LINE, manifest
     end
-    return text
+    return text, nil, nil, nil
 end
 
 ---Copy a manifest and the pins file beside it into one private root-owned folder after checking
@@ -220,7 +235,7 @@ end
 ---@return nil message always nil, which keeps the slot a lower layer's message would take
 ---@return Reason? reason why the manifest was refused
 ---@return string? detail the manifest, the path that fails the ownership check, or the copy
-function M.manifest_copy(root, manifest)
+function M.manifest_copy(root: string, manifest: string): (string?, nil, Reason?, string?)
     local chain_reason, chain_detail = check_chain(root, manifest)
     if chain_reason then
         return nil, nil, chain_reason, chain_detail
@@ -235,7 +250,7 @@ function M.manifest_copy(root, manifest)
         return nil, nil, reason, detail
     end
     local pins_path = fs.dirname(manifest) .. "/" .. PINS_NAME
-    local pins
+    local pins: string?
     if fs.stat(pins_path) then
         local pins_fd = fs.open_nofollow(pins_path)
         if not pins_fd then
@@ -250,14 +265,14 @@ function M.manifest_copy(root, manifest)
     local out, code = dev_os.capture({ "mktemp", "-d", TEMP_TEMPLATE })
     local private = out:gsub("\n$", "")
     if code ~= 0 or private == "" then
-        return nil, nil, Reason.TEMP
+        return nil, nil, Reason.TEMP, nil
     end
     local copy = private .. "/" .. MANIFEST_NAME
     if not fs.write(copy, text) or (pins and not fs.write(private .. "/" .. PINS_NAME, pins)) then
         fs.remove(private, { recursive = true })
         return nil, nil, Reason.WRITE, private
     end
-    return copy
+    return copy, nil, nil, nil
 end
 
 return M

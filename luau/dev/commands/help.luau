@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_command = require("@dev/command")
 local complete = require("@dev/complete")
 local help = require("@dev/help")
@@ -54,7 +53,8 @@ return dev_command({
         },
     },
     run = function(_, _, ctx)
-        local forwarded = setmetatable({ args = ctx.argv }, { __index = ctx })
+        local forwarded = table.clone(ctx)
+        forwarded.args = ctx.argv
         return help.run(forwarded, registry.load(ctx.root))
     end,
 })

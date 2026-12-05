@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local board = require("@dev/board/core")
 
 local M = {}

@@ -222,7 +222,7 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `@dev/cmd/upgrade`: `upgrade`, which checks the latest release and swaps the
   running binary, and `cargo_build` and `is_current`, the two checks it pins.
 - `@dev/cmd/connect`: `connect` and `box connect`.
-- `@dev/cmd/init`: `init` with `--name` and `--dry-run`. It sets up version
+- `@dev/cmd/setup`: `init` with `--name` and `--dry-run`. It sets up version
   control, the `[board]` section of `.dev/config.toml` named for the project
   and the `origin` remote hint, prints the `would create:`, `created:` and
   `skipped:` lines and the summary, then the Pomb board hint and its note that

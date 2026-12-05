@@ -43,10 +43,10 @@ local LIBRARIES = {
     "ci",
     "config",
     "follow",
-    "init",
     "land",
     "pull",
     "push",
+    "setup",
     "tools",
     "types",
 }

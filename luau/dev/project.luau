@@ -1,24 +1,32 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 
 local M = {}
 
 export type Kind = "rust" | "love2d" | "godot" | "node" | "lua" | "make" | "none"
-local Kind = {
-    RUST = "rust",
-    LOVE2D = "love2d",
-    GODOT = "godot",
-    NODE = "node",
-    LUA = "lua",
-    MAKE = "make",
-    NONE = "none",
-}
+local Kind: {
+    RUST: Kind,
+    LOVE2D: Kind,
+    GODOT: Kind,
+    NODE: Kind,
+    LUA: Kind,
+    MAKE: Kind,
+    NONE: Kind,
+} =
+    {
+        RUST = "rust",
+        LOVE2D = "love2d",
+        GODOT = "godot",
+        NODE = "node",
+        LUA = "lua",
+        MAKE = "make",
+        NONE = "none",
+    }
 
 local LUA_SEARCH_DEPTH = 4
 
-local function physical_cwd()
+local function physical_cwd(): string
     local path = fs.realpath(".")
     if not path then
         local pwd = dev_os.getenv("PWD")
@@ -27,12 +35,16 @@ local function physical_cwd()
             where = "The working directory " .. pwd
         end
         dev_os.stderr:write(where, " cannot be read.\n")
-        dev_os.exit(1)
+        return dev_os.exit(1)
     end
     return path
 end
 
-local function ancestor_with(markers, cwd, test)
+local function ancestor_with(
+    markers: { string },
+    cwd: string,
+    test: (marker: string) -> boolean
+): string?
     local dir = cwd
     while dir ~= "/" and dir ~= "." do
         for _, marker in ipairs(markers) do
@@ -42,9 +54,10 @@ local function ancestor_with(markers, cwd, test)
         end
         dir = fs.dirname(dir)
     end
+    return nil
 end
 
-local function vcs_root(argv)
+local function vcs_root(argv: { string }): string?
     if not dev_os.which(argv[1]) then
         return nil
     end
@@ -52,25 +65,26 @@ local function vcs_root(argv)
     if code == 0 then
         return (out:gsub("\n$", ""))
     end
+    return nil
 end
 
-local function inside(path, dir)
+local function inside(path: string, dir: string): boolean
     return path ~= dir and path:sub(1, #dir + 1) == dir .. "/"
 end
 
-local function absolute(path, cwd)
+local function absolute(path: string?, cwd: string): string?
     if path and path:sub(1, 1) ~= "/" then
         return cwd .. "/" .. path
     end
     return path
 end
 
-local function owns_git_dir(jj_real, common)
+local function owns_git_dir(jj_real: string, common: string): boolean
     local common_real = fs.realpath(common) or common
     return common_real == jj_real .. "/.git" or inside(common_real, jj_real .. "/.git")
 end
 
-local function deeper_root(jj, git, common)
+local function deeper_root(jj: string?, git: string?, common: string?): string?
     if not (jj and git) then
         return jj or git
     end
@@ -109,7 +123,7 @@ function M.root()
     ) or ancestor_with({ ".dev" }, cwd, fs.is_dir) or cwd
 end
 
-local function has_lua_file(root)
+local function has_lua_file(root: string): boolean
     local out = dev_os.capture({
         "find",
         "-H",
@@ -143,7 +157,7 @@ end
 ---Name the project's language by the files in its root.
 ---@param root string project root
 ---@return Kind? type nil when no file points to a type
-function M.detect_type(root)
+function M.detect_type(root: string): Kind?
     if fs.is_file(root .. "/Cargo.toml") then
         return Kind.RUST
     elseif fs.is_file(root .. "/main.lua") and fs.is_file(root .. "/conf.lua") then
@@ -157,6 +171,7 @@ function M.detect_type(root)
     elseif fs.is_file(root .. "/Makefile") then
         return Kind.MAKE
     end
+    return nil
 end
 
 return M

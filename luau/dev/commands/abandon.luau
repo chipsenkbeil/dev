@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local abandon = require("@dev/cmd/abandon")
 local dev_command = require("@dev/command")
 

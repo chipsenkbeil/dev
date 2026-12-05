@@ -23,7 +23,7 @@ local BARE_FLAGS = {
     "-V",
 }
 local VALUE_FLAGS = { "-C", "--agent", "--job-timeout" }
-local GLOBAL_FLAGS = {}
+local GLOBAL_FLAGS: { string } = {}
 local EXTENSIONS = { luau = 1, sh = 2, ps1 = 3 }
 
 export type Source = "builtin" | "global" | "project"
@@ -35,10 +35,10 @@ local Kind = { BUILTIN = "builtin", OVERRIDE = "override", LOCAL = "local" }
 local LAYERS = { Source.PROJECT, Source.GLOBAL, Source.BUILTIN }
 
 ---The global flags that take no value, keyed by flag
-local BARE_SET = {}
+local BARE_SET: { [string]: boolean } = {}
 
 ---The global flags that take a value, keyed by flag
-local VALUE_SET = {}
+local VALUE_SET: { [string]: boolean } = {}
 for _, flag in ipairs(BARE_FLAGS) do
     GLOBAL_FLAGS[#GLOBAL_FLAGS + 1] = flag
     BARE_SET[flag] = true
@@ -124,6 +124,16 @@ export type Registry = {
     __layers: { Source }?,
     ---The views made so far by source.
     __views: { [string]: Registry },
+    ---the commands, the builtin ones first
+    commands: (self: Registry) -> { Row },
+    ---the subcommands of a command, none for words that are not a parent command
+    subs: (self: Registry, path: string | { string }, opts: { all: boolean? }?) -> { Row },
+    ---the row the words name, nil with a reason when nothing answers to them
+    find: (self: Registry, words: { string }) -> (Row?, string?),
+    ---whether a word is a parent command, one that has subcommands
+    is_parent: (self: Registry, word: string | { string }) -> boolean,
+    ---the spec behind a row, nil with a reason and a code when the row has none
+    spec: (self: Registry, row: Row) -> (command.Spec?, string?, string?),
 }
 
 local Registry = {}
@@ -143,7 +153,7 @@ M.VALUE_FLAGS = VALUE_SET
 ---Count the verbosity a word adds, one for `--verbose` and one per `v` of a run such as `-vv`.
 ---@param word string the word to check
 ---@return integer? count nil when the word is no verbosity flag
-function M.verbose_count(word)
+function M.verbose_count(word: string): number?
     if word == "--verbose" then
         return 1
     end
@@ -156,7 +166,7 @@ end
 ---Check whether a word is a global flag that takes no value, any run of `v` included.
 ---@param word string the word to check
 ---@return boolean
-function M.is_bare(word)
+function M.is_bare(word: string): boolean
     return BARE_SET[word] == true or M.verbose_count(word) ~= nil
 end
 

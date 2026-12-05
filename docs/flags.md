@@ -551,7 +551,7 @@ Other modules serve these commands.
 - `dev.cmd.follow`: `follow`, and the `main` and `launch` calls `board land` and
   `board ship` make.
 - `dev.cmd.tools` and, as root, `dev.root`: `tools install` and `tools check`.
-- `dev.cmd.init`: `init`.
+- `dev.cmd.setup`: `init`.
 - `dev.cmd.config`: `config`, which writes through `dev.toml`'s `set`.
 
 A test seam (`tests/lua/fake_env.luau`) can fake the uid and system name and
