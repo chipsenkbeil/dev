@@ -2015,12 +2015,15 @@ end
 ---List what a card outside Icebox lacks: a size of 1, 2, 3 or 3+, each v4 section with text under
 ---Problem, no empty Change or Out of scope section and no misplaced line under Problem, and, when
 ---asked, at least one Done when outcome. An epic, a card with children, needs 1 to 3 outcomes as
----its final check, unless it is closing with every child Done.
+---its final check. A closing epic, one with every child Done, lacks nothing.
 ---@param card Unplanned the card's size, description and outcome facts
 ---@return string[] missing the problems, empty when the card may sit outside Icebox
 function M.unplanned(card)
     local color, description = card.color, card.description
     local missing = {}
+    if card.closing then
+        return missing
+    end
     if color == nil or color == M.SIZES[UNSIZED] then
         missing[1] = "a size"
     end
@@ -2035,15 +2038,11 @@ function M.unplanned(card)
         end
     end
     if card.need_outcomes then
-        if card.outcomes == 0 and not card.closing then
+        if card.outcomes == 0 then
             if card.children == 0 then
                 missing[#missing + 1] = "Done when outcomes"
             end
-        elseif
-            (card.children > 0 or card.epic)
-            and card.outcomes > M.MAX_EPIC_OUTCOMES
-            and not card.closing
-        then
+        elseif (card.children > 0 or card.epic) and card.outcomes > M.MAX_EPIC_OUTCOMES then
             missing[#missing + 1] = epic_outcomes_text(card.outcomes)
         end
     end

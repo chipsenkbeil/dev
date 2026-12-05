@@ -335,6 +335,33 @@ testing.test("lint lets a Done epic with every child Done close without outcomes
     testing.eq(result.output, "No findings.")
 end)
 
+testing.test("strict lint leaves an unsized Done epic with every child Done alone", function()
+    -- Build an unsized, section-less Done epic whose children are all Done
+    local cards = { card(1, NAME.DONE, { color = false, description = "loose", outcomes = {} }) }
+    local fake = backend(cards, { children = { [cards[1].id] = 2 } })
+    function fake:family()
+        return { children = { done = 2, total = 2 } }
+    end
+
+    -- Expect no findings
+    local result = cmd_board.run("lint", { "--strict" }, fake)
+    testing.eq(findings(result.output), { "No findings." })
+end)
+
+testing.test("strict lint still reports an unsized Done epic with an open child", function()
+    -- Build the same epic with one child still open
+    local cards = { card(1, NAME.DONE, { color = false, description = "loose", outcomes = {} }) }
+    local fake = backend(cards, { children = { [cards[1].id] = 2 } })
+    function fake:family()
+        return { children = { done = 1, total = 2 } }
+    end
+
+    -- Expect the missing size among the findings
+    local result = cmd_board.run("lint", { "--strict" }, fake)
+    local reported = findings(result.output)
+    testing.ok(table.concat(reported, "\n"):find("lacks a size", 1, true), result.output)
+end)
+
 testing.test("lint leaves a Done epic with every child Done and four outcomes alone", function()
     -- Build a Done card with four ticked outcomes and two children
     local cards = {

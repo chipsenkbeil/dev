@@ -248,6 +248,61 @@ testing.test("an epic with every child Done closes without outcomes", function()
     testing.eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.DONE })
 end)
 
+testing.test("an unsized epic with no sections closes once every child is Done", function()
+    -- Make an unplanned epic whose children are all Done
+    local card = planned()
+    card.color = nil
+    card.description = "loose"
+    card.epic = { done = 3, total = 3 }
+    local backend = fake({ card })
+    backend.kin = { children = card.epic }
+
+    -- Move it to Done
+    local result = cmd_board.run("move", { "cccccccc", support.Column.DONE }, backend)
+
+    -- Send the move
+    testing.eq(result.output, "moved cccccccc to Done")
+    testing.eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.DONE })
+end)
+
+testing.test("an unsized epic with an open child is refused a move into Done", function()
+    -- Make an unplanned epic with an open child
+    local card = planned()
+    card.column = support.COLUMN_NAME.READY
+    card.color = nil
+    card.description = "loose"
+    card.epic = { done = 1, total = 3 }
+    local backend = fake({ card })
+    backend.kin = { children = card.epic }
+
+    -- Refuse the move for the open children and send nothing
+    local result = cmd_board.run("move", { "cccccccc", support.Column.DONE }, backend)
+    testing.eq(result.code, 1)
+    testing.ok(result.message:find("2 of 3 children are open", 1, true), result.message)
+    for _, call in ipairs(backend.calls) do
+        testing.ok(call[1] ~= "move", "the refused move was sent")
+    end
+end)
+
+testing.test("an unsized epic with no children is refused a move into Done", function()
+    -- Make an unplanned epic with no children
+    local card = planned()
+    card.column = support.COLUMN_NAME.READY
+    card.color = nil
+    card.description = "loose"
+    card.epic = { done = 0, total = 0 }
+    local backend = fake({ card })
+    backend.kin = { children = card.epic }
+
+    -- Refuse the move for the missing size and send nothing
+    local result = cmd_board.run("move", { "cccccccc", support.Column.DONE }, backend)
+    testing.eq(result.code, 1)
+    testing.ok(result.message:find("a size", 1, true), result.message)
+    for _, call in ipairs(backend.calls) do
+        testing.ok(call[1] ~= "move", "the refused move was sent")
+    end
+end)
+
 testing.test("an epic with no outcomes and an open child is refused", function()
     -- Make an epic with an open child and no outcomes
     local card = planned()

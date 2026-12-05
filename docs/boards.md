@@ -1002,7 +1002,9 @@ existing card into one, and a `parent` link needs one.
   `Card X is an epic and cannot enter Ready. N of M children are open.`
 - Once every child is Done it enters Ready and takes a claim like any card.
 - `move CARD done` closes it once every child is Done and refuses it while a
-  child is open.
+  child is open. A finished epic enters Done without a plan: no size, no
+  sections and no outcomes. An epic with an open child or with no children
+  still needs a plan.
 
 To push a card later, drag it lower in Ready.
 

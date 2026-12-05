@@ -8,6 +8,7 @@ local board_sandbox_support = require("./board_sandbox_support")
 local ID_A = board_support.ID_A
 local LEAD = board_support.LEAD
 local PROGRESS_COLUMN = board_support.PROGRESS_COLUMN
+local READY_COLUMN = board_support.READY_COLUMN
 local LEAD_USER = board_support.LEAD_USER
 local DETAIL = board_sandbox_support.DETAIL
 local COLORS = board_sandbox_support.COLORS
@@ -26,6 +27,8 @@ local BACKLOG_EXPORT = board_sandbox_support.BACKLOG_EXPORT
 local WORK_SECRET = board_sandbox_support.WORK_SECRET
 local LEAD_SECRET = board_sandbox_support.LEAD_SECRET
 local epic_sandbox = board_sandbox_support.epic_sandbox
+local export_with_subtasks_card = board_sandbox_support.export_with_subtasks_card
+local two_tokens = board_sandbox_support.two_tokens
 
 testing.test("a worker's move of an epic into Done is refused before the move", function()
     local root, home = epic_sandbox(2, true)
@@ -354,6 +357,41 @@ testing.test("closed epic moves to Done with its outcomes unticked on Pomb", fun
     -- Check the move reached Pomb
     testing.eq(code, 0, out)
     testing.ok(block_with(requests(root), "/move") ~= nil, "the move was not sent")
+end)
+
+testing.test("an unplanned epic with every child Done is closed with the lead token", function()
+    -- Seed an unsized epic with no sections whose children are all Done
+    local export = export_with_subtasks_card({
+        color_id = false,
+        description = "loose",
+        subtasks = "[]",
+        kind = "epic",
+    })
+    local task = '{"id":"'
+        .. ID_A
+        .. '","name":"First","column_id":"'
+        .. READY_COLUMN
+        .. '","kind":"epic","children_total":2,"children_done":2,"labels":[]}'
+    local root, home = sandbox({ export = export, task = task, user = LEAD_USER })
+    two_tokens(root)
+
+    -- Close the epic as the lead
+    local out, code = dev(
+        root,
+        home,
+        { "board", "move", "11111111", support.Column.DONE },
+        { agent = LEAD }
+    )
+
+    -- Check the move went out on the lead token alone
+    testing.eq(code, 0, out)
+    testing.eq(out, "moved 11111111 to Done\n")
+    local sent = block_with(requests(root), "/move") or ""
+    testing.ok(
+        sent:find("Bearer " .. LEAD_SECRET, 1, true),
+        "the move did not carry the lead token"
+    )
+    testing.eq(sent:find(WORK_SECRET, 1, true), nil)
 end)
 
 testing.test("the lead's close of an epic with no lead token set names epics.manage", function()
