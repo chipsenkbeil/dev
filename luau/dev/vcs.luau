@@ -29,8 +29,8 @@ local Reason: { NO_CHECKOUT: Reason, NO_JJ: Reason } =
 
 local LABEL: { [Backend]: string } = { jj = "jj", git = "Git" }
 
-local JJ: Backend = "jj"
-local GIT: Backend = "git"
+local JJ: "jj" = "jj"
+local GIT: "git" = "git"
 
 local M = { JJ = JJ, GIT = GIT, LABEL = LABEL, Reason = Reason }
 
