@@ -3612,27 +3612,38 @@ function Backend:add_roles()
     return created
 end
 
-function Backend:add_seats(names)
+function Backend:board_seats()
     local id, message = self:__board_id()
     if not id then
         return nil, message
     end
-    local path = "/api/boards/" .. id .. "/seats"
     local reply, status
-    reply, message, status = self:__request("GET", path)
+    reply, message, status = self:__request("GET", "/api/boards/" .. id .. "/seats")
     if not reply then
-        return nil, message, status == FORBIDDEN and SEATS_MANAGE or nil
+        return nil, message, status
     end
     local seats = {}
-    local held = {}
     if type(reply.seats) == "table" then
         for _, seat in ipairs(reply.seats) do
             seats[#seats + 1] = seat
-            if type(seat) == "table" and type(seat.name) == "string" then
-                held[seat.name:lower()] = true
-            end
         end
     end
+    return seats
+end
+
+function Backend:add_seats(names)
+    local seats, message, status = self:board_seats()
+    if not seats then
+        return nil, message, status == FORBIDDEN and SEATS_MANAGE or nil
+    end
+    local path = "/api/boards/" .. self.__id .. "/seats"
+    local held = {}
+    for _, seat in ipairs(seats) do
+        if type(seat) == "table" and type(seat.name) == "string" then
+            held[seat.name:lower()] = true
+        end
+    end
+    local reply
     local added = {}
     for _, name in ipairs(names) do
         if not held[name:lower()] then

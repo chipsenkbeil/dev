@@ -6544,6 +6544,33 @@ local function run_seat_reset(ctx, _, args)
     return 0
 end
 
+local function run_seat_ls(ctx, opts)
+    local found = settings(ctx)
+    if found.backend ~= board.Backend.POMB and opts.board == nil then
+        dev_command.die("A local board has no seats.")
+    end
+    local backend = open_board(ctx)
+    if opts.board ~= nil then
+        local home, why = guards.other_home(backend, opts.board)
+        if not home then
+            dev_command.die(why)
+        end
+        backend = home
+    end
+    local seats, message = backend:board_seats()
+    if not seats then
+        dev_command.die(message)
+    end
+    if #seats == 0 then
+        dev_command.say("No seats.")
+        return 0
+    end
+    for _, seat in ipairs(seats) do
+        dev_command.say(string.format("%s %s", seat.name or "?", seat.role or "?"))
+    end
+    return 0
+end
+
 function Owner.print_needs_human(found)
     local backend, message = board_open.open(found)
     if not backend then
@@ -6677,6 +6704,7 @@ local OWN_HANDLERS = {
     ["token mint"] = run_token_mint,
     ["token revoke"] = run_token_revoke,
     ["seat reset"] = run_seat_reset,
+    ["seat ls"] = run_seat_ls,
     ["status"] = run_status,
     ["wait"] = run_wait,
     ["sync"] = run_sync,

@@ -645,6 +645,9 @@ export type Layout = {
     ---false when the board has no seats. A refusal for a missing permission names it in the third
     ---value, as `seats.manage`
     add_seats: (self: Layout, names: { string }) -> ({ string } | false | nil, string?, string?),
+    ---the board's reviewer seats in the order the board keeps them, each with a `name` and a
+    ---`role`, or nil with a message and the HTTP status of a refusal
+    board_seats: (self: Layout) -> ({ { name: string, role: string } }?, string?, number?),
     ---the limit groups the board holds, false when the board has no limits to set, or nil and a
     ---message
     limit_groups: (self: Layout) -> ({ { [string]: any } } | false | nil, string?),

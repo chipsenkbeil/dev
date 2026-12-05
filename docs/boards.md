@@ -3799,6 +3799,13 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   at counts, and so does an answer at an earlier commit whose patch is
   identical to the landing commit's, on any seat, the recheck seats included. A
   failed read refuses and names why.
+- `dev board seat ls [--board B]` lists the board's reviewer seats, one `NAME
+  ROLE` line each in the order Pomb keeps them, to let a lead tell whether the
+  board has a `test` seat. It reads `GET /api/boards/ID/seats` with the work
+  token, which needs only `boards.read`, and prints `No seats.` for a board
+  that holds none. `--board B` reads the named Pomb board from any repo, as
+  `add` and `show` do. A local board has no seats, so it exits 1. `init`
+  reads the same seats before it adds the missing ones.
 - `dev board seat reset CARD SEAT` frees a seat that another credential holds,
   so the next review takes it. A review refused with `seat_held` names this
   command. The reset reads the seat, drops it with `DELETE` on

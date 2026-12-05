@@ -694,6 +694,10 @@ function Backend:add_seats()
     return {}
 end
 
+function Backend:board_seats()
+    return {}
+end
+
 function Backend:has_field()
     return true
 end
