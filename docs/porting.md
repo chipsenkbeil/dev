@@ -226,6 +226,20 @@ the Luau signature beside each Rust function. The folder holds its own
 `.gitignore` (`*`) and a `.luaurc` that turns the style lints off, so nothing
 in it is committed. The command refuses a folder that holds files of its own.
 
+The folder also holds the LuaLS half under `luals/`: one `---@meta` file for
+each dev module (`luals/command.lua`, `luals/board/core.lua`), one for each
+native module, and `luals/handles.lua` for the native handle types. The build
+writes the embedded modules' files from their Luau source. A `type` or
+`export type` of a table with named fields becomes a `---@class`, any other
+becomes a `---@alias`, and each `function M.name` that the module sets on the
+table it returns becomes a `---@field` of the class `dev.NAME`. A parameter
+with no annotation is `any`. A type with no LuaLS form, such as a generic pack
+(`T...`), fails the build with the module and line, while `typeof(...)` and an
+intersection are written as `any`. dev writes the native files when it runs,
+from the same signature records as the Luau declarations, so no file is kept
+by hand. Pointing LuaLS at the folder is left to the project's own
+`.luarc.json`.
+
 The `dev` alias in the project's `.luaurc` points luau-analyze at the folder.
 `dev init` adds it beside `lib`, and a project that already has a `.luaurc`
 adds it by hand (the value starts with `./`, which luau-analyze requires):

@@ -36,6 +36,7 @@ disallowed_types = "deny"                  # coding C-X7: clippy.toml type bans
 [dependencies]
 crossterm = "0.29"
 fs4 = "0.13"
+full_moon = { version = "3", features = ["luau"] }
 include_dir = "0.7"
 mlua = { version = "0.12", features = ["luau"] }
 rustls-platform-verifier = "0.7"
@@ -52,6 +53,9 @@ signal-hook = { version = "0.3", features = ["extended-siginfo"] }
 
 [target.'cfg(windows)'.dependencies]
 getrandom = "0.4"
+
+[build-dependencies]
+full_moon = { version = "3", features = ["luau"] }
 
 [dev-dependencies]
 syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }

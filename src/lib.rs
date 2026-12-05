@@ -7,6 +7,8 @@ mod error;
 pub mod flags;
 /// The verbosity, the log levels and the trace hooks behind `dev.log`.
 pub mod log;
+/// The LuaLS `---@meta` files, translated from Luau types and the native signature records.
+pub mod luals;
 /// Luau type text for native values, and the macros native modules register through.
 pub mod luau;
 /// The one list that registers every native module.

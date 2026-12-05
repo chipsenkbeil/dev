@@ -225,6 +225,85 @@ testing.test("the declarations hold a file for each native module", function()
     testing.eq(native_modules(), NATIVE)
 end)
 
+testing.test("the declarations hold one LuaLS file for each dev module", function()
+    -- Expect a file for an embedded module, a nested one, a folder's module and the handle types
+    local files = luautypes.files()
+    local paths = {
+        "luals/command.lua",
+        "luals/ui/picker.lua",
+        "luals/board.lua",
+        "luals/board/core.lua",
+        "luals/board/init.lua",
+        "luals/handles.lua",
+    }
+
+    -- Add a file for each native module
+    for _, name in NATIVE do
+        table.insert(paths, `luals/{name}.lua`)
+    end
+
+    -- Expect each file to open with ---@meta
+    for _, path in paths do
+        local text = files[path]
+        testing.ok(text, `no {path}`)
+        testing.ok(text:find("^---@meta\n"), `{path} does not start with ---@meta`)
+    end
+
+    -- Expect a file for every embedded module the declarations hold
+    for path in files do
+        local stem = path:match("^(.*)%.luau$")
+        if stem and not NATIVE_SET[stem] then
+            -- A module beside a folder of its name is that folder's init in the declarations
+            local folder = stem:gsub("/init$", "")
+            testing.ok(
+                files[`luals/{stem}.lua`] or files[`luals/{folder}.lua`],
+                `no LuaLS file for {path}`
+            )
+        end
+    end
+
+    -- Expect none for the commands folder
+    testing.eq(files["luals/commands/fmt.lua"], nil)
+end)
+
+testing.test("a native module's LuaLS file holds one field per registered member", function()
+    -- Count the registered members of each native module
+    local expected: { [string]: number } = {}
+    for _, entry in runtime.signatures() do
+        expected[entry.module] = (expected[entry.module] or 0) + 1
+    end
+
+    -- Expect the file to hold a field for each member and no other
+    local meta = runtime.luals_meta()
+    for _, name in NATIVE do
+        local text = assert(meta[`{name}.lua`], `no LuaLS file for {name}`)
+        local _, fields = text:gsub("\n%-%-%-@field ", "")
+        testing.eq(fields, expected[name])
+        testing.ok(text:find(`---@class dev.{name}\n`, 1, true), `no class for {name}`)
+    end
+
+    -- Expect one known member by name and type
+    testing.ok(
+        meta["runtime.lua"]:find("---@field version string\n", 1, true),
+        "runtime.version is not a string field"
+    )
+end)
+
+testing.test("the dev.command spec type is a LuaLS class with its Luau field types", function()
+    local text = assert(luautypes.files()["luals/command.lua"])
+    for _, line in
+        {
+            "---@class dev.command.Spec\n",
+            "---@field summary string?\n",
+            "---@field flags dev.command.Flag[]?\n",
+            "---@field fetch dev.command.Fetch?\n",
+            "---@class dev.command.Fetch\n---@field job string\n---@field file string\n",
+        }
+    do
+        testing.ok(text:find(line, 1, true), `no line {line}`)
+    end
+end)
+
 testing.test("every function of a native module carries a signature", function()
     local signed: { [string]: { [string]: boolean } } = {}
     for _, entry in runtime.signatures() do

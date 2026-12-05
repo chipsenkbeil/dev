@@ -20,8 +20,8 @@ to standard error.
 - `load(source, chunkname?, env?)`: compile a chunk, `nil, err` on a syntax
   error. With `env` the chunk runs in that table.
 - `dofile(path)`: run a file and return its values, raising on any error.
-- `asset(path)`: an embedded file (`luau/dev/...`, `docs/...` or `init/...`) or
-  nil.
+- `asset(path)`: an embedded file (`luau/dev/...`, `docs/...`, `init/...` or
+  `luals/...`) or nil.
 - `assets(path)`: the sorted names of the direct children of an embedded
   folder, `{}` for anything else.
 - `signatures()`: every registered native function as `{ module, name,
@@ -30,6 +30,9 @@ to standard error.
   that starts with an uppercase letter (`Process`, `Writer`, `Reader`, `Lock`)
   names a handle type, whose entries are its fields and methods, and one that
   starts with `_` is internal.
+- `luals_meta()`: the LuaLS `---@meta` file text of each native module, keyed
+  by file name (`os.lua`), with the handle types in `handles.lua`. It is
+  written from the same records as `signatures()`.
 - `parse_globals(words)`: read dev's global flags from `words`, the command
   line after the program name, with the code the binary starts with. It
   applies them (`-C`, `--agent`, verbosity) and returns a table shaped like
@@ -664,7 +667,7 @@ fails when a listed module or function goes away.
 - `@dev/release`: `env`.
 - `@dev/remote`: `ci_runner`, `is_remote_host`.
 - `@dev/runtime`: `asset`, `assets`, `dofile`, `load`,
-  `parse_globals`, `signatures`.
+  `luals_meta`, `parse_globals`, `signatures`.
 - `@dev/standalone`: `problems`.
 - `@dev/testenv`: `calls`, `command` (`opts.stdin` is text or
   `{ file = path }`, `opts.unset` lists names to remove and

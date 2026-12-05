@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::result::Result as StdResult;
 
@@ -7,7 +8,7 @@ use crate::flags::{self, FlagsEnv};
 use crate::luau::{self, LuauFnRecord};
 use crate::native::{fs, globals, os};
 use crate::runtime::{self, EXEC_FAILED, FAILURE_EXIT, SIGNAL_EXIT_BASE};
-use crate::{embed, native_fn, native_struct};
+use crate::{embed, luals, native_fn, native_struct};
 
 /// Name of this module under `dev`.
 pub const NAME: &str = "runtime";
@@ -121,6 +122,28 @@ native_fn! {
 }
 
 native_fn! {
+    /// Returns the LuaLS `---@meta` file text of each native module, keyed by file name.
+    ///
+    /// Each file is written from the signatures registered so far, through the translator that
+    /// writes the embedded modules' files. The handle types share one file, `handles.lua`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the Lua error naming the member whose signature has no LuaLS form.
+    pub fn luals_meta(_lua: &Lua) -> mlua::Result<BTreeMap<String, String>> {
+        let members: Vec<luals::LualsMember> = luau::records()
+            .into_iter()
+            .map(|record| luals::LualsMember {
+                signature: record.signature(),
+                module: record.module.to_owned(),
+                name: record.name.to_owned(),
+            })
+            .collect();
+        luals::render_native(&members).map_err(mlua::Error::external)
+    }
+}
+
+native_fn! {
     /// Runs the cleanups, flushes the output and ends dev with `code`.
     ///
     /// `true` or no code exits 0 and `false` exits 1, as Lua's `os.exit` does.
@@ -210,6 +233,7 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
     asset::register(lua, NAME, &table)?;
     assets::register(lua, NAME, &table)?;
     signatures::register(lua, NAME, &table)?;
+    luals_meta::register(lua, NAME, &table)?;
     parse_globals::register(lua, NAME, &table)?;
     table.set("exe", exe())?;
     luau::value(

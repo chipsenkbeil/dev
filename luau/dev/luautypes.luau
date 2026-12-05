@@ -78,6 +78,23 @@ local function embedded_modules(dir: string, prefix: string, files: { [string]: 
     end
 end
 
+---The embedded folder that holds the LuaLS file of each Luau module, written by the build
+local LUALS_EMBEDDED = "luals"
+
+---Collect the LuaLS files of the embedded Luau modules, keyed by their path under the declarations
+---folder.
+local function embedded_luals(dir: string, prefix: string, files: { [string]: string })
+    for _, name in ipairs(runtime.assets(dir)) do
+        local path = `{dir}/{name}`
+        local text = runtime.asset(path)
+        if text then
+            files[prefix .. name] = text
+        else
+            embedded_luals(path, `{prefix}{name}/`, files)
+        end
+    end
+end
+
 ---Move each module `X.luau` that sits beside a folder `X` to `X/init.luau`.
 ---
 ---luau-analyze resolves `@dev/X/Y` only when `X` is the folder, so a file beside its folder hides
@@ -431,7 +448,8 @@ end
 ---The embedded Luau modules are written with the types their doc lines state, and each native
 ---module is written from the signature that sits beside each of its Rust functions. The folder
 ---also holds a `.luaurc` that turns luau-analyze's style lints off for those files and a
----`.gitignore` that ignores the folder.
+---`.gitignore` that ignores the folder. Under `luals` it holds one LuaLS `---@meta` file for each
+---embedded Luau module and each native module, and one for the native handle types.
 ---@return files the file text keyed by path under the declarations folder
 function M.files(): { [string]: string }
     local files: { [string]: string } = {}
@@ -443,6 +461,10 @@ function M.files(): { [string]: string }
     local modules, types = grouped()
     for name, entries in pairs(modules) do
         files[`{name}.luau`] = native_text(entries, types, runtime.version)
+    end
+    embedded_luals(LUALS_EMBEDDED, `{LUALS_EMBEDDED}/`, files)
+    for name, text in pairs(runtime.luals_meta()) do
+        files[`{LUALS_EMBEDDED}/{name}`] = text
     end
     files[".luaurc"] = LUAURC
     files[".gitignore"] = IGNORE

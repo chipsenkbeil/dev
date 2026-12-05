@@ -9,6 +9,9 @@ static DOCS: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/docs");
 /// The files `dev init` writes, as `init/**` reads them.
 static INIT: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/init");
 
+/// The LuaLS `---@meta` file of each Luau module, which the build writes from `luau/dev`.
+static LUALS: Dir<'static> = include_dir!("$OUT_DIR/luals");
+
 /// Pages in `docs` that the lint sync manages for the repo, which are not help topics.
 ///
 /// The set is read from the sync's own copies at build time, the same list the lint skips.
@@ -27,6 +30,7 @@ fn root(name: &str) -> Option<&'static Dir<'static>> {
         "luau" => Some(&LUAU),
         "docs" => Some(&DOCS),
         "init" => Some(&INIT),
+        "luals" => Some(&LUALS),
         _ => None,
     }
 }
@@ -73,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn file_should_return_none_outside_the_three_roots() {
+    fn file_should_return_none_outside_the_four_roots() {
         assert!(file("src/main.rs").is_none());
         assert!(file("docs/missing.md").is_none());
         assert!(file("luau").is_none());

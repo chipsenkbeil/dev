@@ -1,9 +1,21 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{self, Command};
 use std::{env, fs};
 
+#[path = "src/luals.rs"]
+#[expect(
+    dead_code,
+    reason = "the library renders the native modules, which the build does not"
+)]
+mod luals;
 #[path = "src/version.rs"]
 mod version;
+
+/// Folder of the embedded Luau modules the LuaLS files are written for.
+const MODULES_DIR: &str = "luau/dev";
+
+/// Folders under `MODULES_DIR` that hold commands and no module.
+const SKIPPED_TOP: [&str; 1] = ["commands"];
 
 /// Folders the binary embeds, so a change inside one rebuilds it.
 const EMBEDDED: [&str; 3] = ["luau", "docs", "init"];
@@ -101,7 +113,70 @@ fn describe() -> Option<String> {
     run("git", &full)
 }
 
+/// Collects the Luau modules under `dir` as pairs of module path and source file.
+///
+/// A module path joins folders and file stem with `/`, an `init.luau` included.
+fn modules(dir: &Path, prefix: &str, found: &mut Vec<(String, PathBuf)>) {
+    // List the folder in order
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    entries.sort();
+
+    // Recurse into each folder and collect each Luau file
+    for path in entries {
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        if path.is_dir() {
+            if !(prefix.is_empty() && SKIPPED_TOP.contains(&name.as_str())) {
+                modules(&path, &format!("{prefix}{name}/"), found);
+            }
+        } else if let Some(stem) = name.strip_suffix(".luau") {
+            found.push((format!("{prefix}{stem}"), path));
+        }
+    }
+}
+
+/// Writes the LuaLS file of every embedded Luau module under `OUT_DIR/luals`.
+///
+/// A type with no LuaLS form fails the build with the module and line.
+fn write_luals() {
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap_or_default()).join("luals");
+    let _ = fs::remove_dir_all(&out);
+    let mut found = Vec::new();
+    modules(Path::new(MODULES_DIR), "", &mut found);
+
+    // Write the LuaLS file of each module, failing the build on a type with no form
+    for (module, path) in found {
+        let source = fs::read_to_string(&path).unwrap_or_else(|error| {
+            eprintln!("Cannot read {}: {error}.", path.display());
+            process::exit(1);
+        });
+        let name = module.replace('/', ".");
+        let text = luals::render_module(&name, &source).unwrap_or_else(|error| {
+            eprintln!("The LuaLS file of {} has no form: {error}.", path.display());
+            process::exit(1);
+        });
+        let target = out.join(format!("{module}.lua"));
+        let written = target
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| fs::write(&target, text));
+        if let Err(error) = written {
+            eprintln!("Cannot write {}: {error}.", target.display());
+            process::exit(1);
+        }
+    }
+}
+
 fn main() {
+    write_luals();
     for dir in EMBEDDED {
         println!("cargo:rerun-if-changed={dir}");
     }
