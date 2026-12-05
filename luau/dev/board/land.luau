@@ -487,6 +487,9 @@ end
 
 ---List the reviews at a commit whose latest verdict of their kind is minor or needs-work.
 ---
+---A first-round review of an earlier commit with the same patch is superseded by a later clean
+---recheck of its kind, which holds across a rebase that kept the patch.
+---
 ---A git state that names no change is resolved against the card's records first, as `resolved`
 ---does, when `root` is given, and a state already resolved comes back as it was.
 ---@param comments {body: string}[] the card's comments, oldest first
@@ -497,10 +500,16 @@ function M.refused_reviews(comments, state, root)
     state = M.resolved(comments, state, root)
     local same = same_patch(root, state)
     local latest = {}
+    local cleared = {}
     for _, comment in ipairs(comments) do
         local record = review.parse(comment.body)
         if record and of_change(record, state) and same(record.commit) then
             latest[slot_key(record.kind, record.of)] = record
+            if record.kind == review.Kind.RECHECK and record.of then
+                cleared[record.of] = record.verdict == review.Verdict.CLEAN
+            elseif cleared[record.kind] ~= nil then
+                cleared[record.kind] = false
+            end
         end
     end
     local refused = {}
@@ -511,8 +520,13 @@ function M.refused_reviews(comments, state, root)
     end
     for _, slot in ipairs(slots) do
         local record = latest[slot]
+        local superseded = record
+            and record.commit ~= state.commit
+            and record.kind ~= review.Kind.RECHECK
+            and cleared[record.kind] == true
         if
             record
+            and not superseded
             and (
                 record.verdict == review.Verdict.NEEDS_WORK
                 or record.verdict == review.Verdict.MINOR
@@ -676,7 +690,9 @@ end
 ---when `root` is given) is as current as one that answered the commit. A seat of the code or
 ---style kind that approved or asked for changes at any other earlier commit counts as met when
 ---a clean recheck of its kind is recorded at the commit or at an earlier commit with the
----same patch. A seat that asks for changes at the commit or at the carried one still refuses.
+---same patch. A seat that asks for changes at an earlier commit, the carried one and one with the
+---same patch included, is met in the same way. A seat that asks for changes at the commit itself
+---still refuses.
 ---A recheck seat of a kind, named `recheck-` and the kind, is met by a recheck of that kind in the
 ---same way. A seat named `recheck`, which a board made before the per-kind seats still copies onto
 ---each card, is met when the newest recheck of every kind is clean.
@@ -699,8 +715,9 @@ function M.seats_problem(seats, commit, opts)
         local revision = seat.revision
         local stale = revision ~= nil and revision ~= opts.carried and not same(revision)
         local covers = seat.name and seat.name:match("^" .. review.Kind.RECHECK .. "%-(.+)$")
-        local covered = stale and rechecked[covers or seat.name] == true
-        if stale and seat.name == review.Kind.RECHECK then
+        local earlier = revision ~= nil and revision ~= commit
+        local covered = earlier and rechecked[covers or seat.name] == true
+        if earlier and seat.name == review.Kind.RECHECK then
             covered = true
             for _, kind in ipairs(review.REQUIRED_KINDS) do
                 covered = covered and rechecked[kind] == true
