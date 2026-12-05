@@ -38,6 +38,8 @@ local function prepare()
 end
 
 return {
+    name = "trunk",
+    on = { trunk = true, nightly = true },
     jobs = {
         lint = {
             name = "lint on ${target}",

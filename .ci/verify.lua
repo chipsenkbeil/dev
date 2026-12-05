@@ -19,6 +19,7 @@ local function windows(tag)
 end
 
 return {
+    name = "verify",
     jobs = {
         verify = {
             title = "Verify the release on ${target} ${arch}",

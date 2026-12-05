@@ -4,6 +4,7 @@ local CARGO = "export PATH=$HOME/.cargo/bin:$PATH; "
 local PACMAN_PACKAGES = "git jujutsu bats dash stow ripgrep fd sd man-db zsh unzip util-linux"
 
 return {
+    name = "soak",
     jobs = {
         soak = {
             name = "soak on ${target}",

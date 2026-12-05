@@ -7,6 +7,7 @@ local BREW_PACKAGES = "jj bats-core jq yq stow sd shellcheck shfmt stylua selene
     .. " ast-grep cargo-nextest dash-shell ripgrep fd bash coreutils flock fish"
 
 return {
+    name = "macos",
     jobs = {
         targets = {
             name = "Build the release binary on ${target}",

@@ -55,6 +55,8 @@ local function prepare()
 end
 
 return {
+    name = "jobs",
+    on = { change = true },
     jobs = {
         lock = {
             name = "Update Cargo.lock for a changed manifest on ${target}",
