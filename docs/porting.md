@@ -226,7 +226,9 @@ is not plain Luau, or names a type the module does not declare, is `any`),
 and one file per native module (`os`, `fs`, `json` and the rest) written from
 the Luau signature beside each Rust function. The folder holds its own
 `.gitignore` (`*`) and a `.luaurc` that turns the style lints off, so nothing
-in it is committed. The command refuses a folder that holds files of its own.
+in it is committed. The command refuses a folder that holds files and no
+`.gitignore` of dev's, and says whether that file is missing, cannot be read or
+holds other text.
 
 The folder also holds the LuaLS half under `luals/`: one `---@meta` file for
 each dev module (`luals/command.lua`, `luals/board/core.lua`), one for each

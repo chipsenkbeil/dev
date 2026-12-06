@@ -489,9 +489,22 @@ function M.folder(root: string): string
     return alias(root) or M.FOLDER
 end
 
----Tell whether a folder holds files that dev did not write.
-local function foreign(dest: string): boolean
-    return #(fs.list(dest) or {}) > 0 and fs.read(`{dest}/.gitignore`) ~= IGNORE
+---Tell why a folder is not one dev wrote: it holds files and its `.gitignore` is not dev's.
+---@return the state of the `.gitignore`, nil when the folder is empty or dev's
+local function foreign(dest: string): string?
+    if #(fs.list(dest) or {}) == 0 then
+        return nil
+    end
+    local path = `{dest}/.gitignore`
+    local text = fs.read(path)
+    if text == IGNORE then
+        return nil
+    elseif text ~= nil then
+        return "its .gitignore holds other text"
+    elseif fs.stat(path) then
+        return "its .gitignore cannot be read"
+    end
+    return "its .gitignore is missing"
 end
 
 ---List the files below a folder, as paths relative to it.
@@ -536,8 +549,9 @@ end
 function M.write(dest: string): (number?, string?)
     -- Refuse a folder dev does not own before touching it
     local files = M.files()
-    if foreign(dest) then
-        return nil, `{dest} holds files dev did not write`
+    local refusal = foreign(dest)
+    if refusal then
+        return nil, `The folder {dest} holds files dev did not write, and {refusal}.`
     end
 
     -- Make the folder before writing into it
@@ -630,17 +644,33 @@ end
 ---Make a project's declarations folder from hard links to the files of a shared copy.
 ---
 ---A file is replaced by removing it and linking again, so the shared copy is never written through
----a link. The stamp is linked last, so an interrupted build is tried again.
+---a link. A link that cannot be made, as across two filesystems, is found out before a file is
+---removed, so the folder is left as it was. The stamp is linked last, so an interrupted build is
+---tried again.
 ---@param source the shared copy's folder
 ---@param dest the project's declarations folder, made when it is missing
 ---@return true when the folder is linked, nil when a link could not be made
 ---@return why the link failed
 local function linked(source: string, dest: string): (boolean?, string?)
+    ---The file linked and removed again to prove the folder can hold a link to the shared copy
+    local LINK_PROBE = ".link-probe"
+
     -- Make the folder before linking into it
     local ok, reason = fs.mkdir(dest, { parents = true })
     if not ok then
         return nil, reason
     end
+
+    -- Prove a link can be made before any file of the folder is removed
+    local probe = `{dest}/{LINK_PROBE}`
+    if fs.stat(probe) then
+        fs.remove(probe)
+    end
+    ok, reason = fs.hardlink(`{source}/{STAMP}`, probe)
+    if not ok then
+        return nil, reason
+    end
+    fs.remove(probe)
 
     -- Link each file of the shared copy, the stamp apart
     local files: { string } = {}
@@ -723,7 +753,7 @@ function M.refresh(root: string): string?
         return nil
     end
     local dest = `{root}/{folder}`
-    if fs.read(`{dest}/{STAMP}`) == `{runtime.version}\n` or foreign(dest) then
+    if fs.read(`{dest}/{STAMP}`) == `{runtime.version}\n` or foreign(dest) ~= nil then
         return nil
     end
     local source = shared_copy()

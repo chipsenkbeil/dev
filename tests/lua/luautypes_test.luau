@@ -201,16 +201,74 @@ test("no embedded function leaves a parameter without a type", function()
     eq(bare, {})
 end)
 
-test("the declarations refuse a folder that holds files dev did not write", function()
-    -- Write into a folder that holds a file of its own
+test("the declarations refuse a folder with no .gitignore and name the gap", function()
+    -- Write into a folder that holds a file of its own and no .gitignore
     local root = support.tempdir()
     assert(fs.write(`{root}/mine.luau`, "return {}\n"))
     local changed, reason = luautypes.write(root)
 
-    -- Expect the refusal and the file left alone
+    -- Expect the refusal to name the folder, say the .gitignore is missing and leave the file
     eq(changed, nil)
-    ok(reason and reason:find("did not write", 1, true), tostring(reason))
+    eq(reason, `The folder {root} holds files dev did not write, and its .gitignore is missing.`)
     eq(fs.read(`{root}/mine.luau`), "return {}\n")
+
+    -- Remove the directory
+    fs.remove(root, { recursive = true })
+end)
+
+test("the declarations refuse a folder whose .gitignore holds other text", function()
+    -- Write into a folder whose .gitignore is a project's own
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.gitignore`, "target\n"))
+    assert(fs.write(`{root}/mine.luau`, "return {}\n"))
+    local changed, reason = luautypes.write(root)
+
+    -- Expect the refusal to say the text differs and both files left alone
+    eq(changed, nil)
+    eq(
+        reason,
+        `The folder {root} holds files dev did not write, and its .gitignore holds other text.`
+    )
+    eq(fs.read(`{root}/.gitignore`), "target\n")
+    eq(fs.read(`{root}/mine.luau`), "return {}\n")
+
+    -- Remove the directory
+    fs.remove(root, { recursive = true })
+end)
+
+test("the declarations refuse a folder whose .gitignore cannot be read", function()
+    -- Write into a folder whose .gitignore is a directory, which no read of text gets
+    local root = support.tempdir()
+    assert(fs.mkdir(`{root}/.gitignore`))
+    assert(fs.write(`{root}/mine.luau`, "return {}\n"))
+    local changed, reason = luautypes.write(root)
+
+    -- Expect the refusal to say the .gitignore cannot be read
+    eq(changed, nil)
+    eq(
+        reason,
+        `The folder {root} holds files dev did not write, and its .gitignore cannot be read.`
+    )
+    eq(fs.read(`{root}/mine.luau`), "return {}\n")
+
+    -- Remove the directory
+    fs.remove(root, { recursive = true })
+end)
+
+test("the declarations accept and rewrite a folder an earlier release wrote", function()
+    -- Lay out a folder as dev 0.1.44 left it, with its own stamp and a file later releases drop
+    local root = support.tempdir()
+    assert(fs.write(`{root}/.gitignore`, "*\n"))
+    assert(fs.write(`{root}/{luautypes.STAMP}`, "0.1.44\n"))
+    assert(fs.write(`{root}/os.luau`, "return {}\n"))
+    assert(fs.write(`{root}/retired.luau`, "return {}\n"))
+
+    -- Expect the write to bring the folder to the running dev
+    local changed = luautypes.write(root)
+    ok(changed and changed > 0, "the older folder was not rewritten")
+    eq(fs.read(`{root}/os.luau`), luautypes.files()["os.luau"])
+    eq(fs.read(`{root}/{luautypes.STAMP}`), `{runtime.version}\n`)
+    eq(fs.exists(`{root}/retired.luau`), false)
 
     -- Remove the directory
     fs.remove(root, { recursive = true })
@@ -435,6 +493,60 @@ refresh_test("refresh retries a write that failed part way", function()
     eq(luautypes.refresh(root), nil)
     eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
     eq(fs.read(`{dest}/{luautypes.STAMP}`), `{runtime.version}\n`)
+    fs.remove(root, { recursive = true })
+end)
+
+refresh_test(
+    "refresh rewrites an older folder whole when the project is on another filesystem",
+    function(data)
+        -- Put the project in /dev/shm where it exists, which a link may not cross
+        local root
+        if fs.is_dir("/dev/shm") then
+            support.with_env("TMPDIR", "/dev/shm", function()
+                root = support.tempdir()
+            end)
+        else
+            root = support.tempdir()
+        end
+
+        -- Stop where the two folders share a filesystem, as no link fails there to be survived
+        assert(fs.write(`{data}/seed`, "x"))
+        if fs.hardlink(`{data}/seed`, `{root}/seed`) then
+            fs.remove(root, { recursive = true })
+            return
+        end
+        local dest = `{root}/.dev/types`
+        assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+
+        -- Lay out a folder as an earlier release wrote it
+        eq(luautypes.refresh(root), nil)
+        replace(`{dest}/os.luau`, "return {}\n")
+        replace(`{dest}/{luautypes.STAMP}`, "0.1.44\n")
+
+        -- Expect the refresh to leave a whole folder with its .gitignore, link or no link
+        eq(luautypes.refresh(root), nil)
+        eq(fs.read(`{dest}/.gitignore`), "*\n")
+        eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+        eq(fs.read(`{dest}/{luautypes.STAMP}`), `{runtime.version}\n`)
+        eq(luautypes.write(dest), 0)
+        fs.remove(root, { recursive = true })
+    end
+)
+
+refresh_test("refresh leaves no link probe behind, and clears a stale one", function()
+    -- Seed a stale probe in a folder an older dev wrote
+    local root = support.tempdir()
+    local dest = `{root}/.dev/types`
+    assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+    eq(luautypes.refresh(root), nil)
+    replace(`{dest}/{luautypes.STAMP}`, "0.1.44\n")
+    assert(fs.write(`{dest}/.link-probe`, "stale\n"))
+
+    -- Expect the refresh to finish with the probe gone and every file whole
+    eq(luautypes.refresh(root), nil)
+    eq(fs.exists(`{dest}/.link-probe`), false)
+    eq(fs.read(`{dest}/.gitignore`), "*\n")
+    eq(luautypes.write(dest), 0)
     fs.remove(root, { recursive = true })
 end)
 
