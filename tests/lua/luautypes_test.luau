@@ -26,6 +26,7 @@ local MODULES = {
     toml = require("@dev/toml"),
     manifest = require("@dev/manifest"),
     term = require("@dev/term"),
+    progress = require("@dev/progress"),
     spec = require("@dev/spec"),
 }
 

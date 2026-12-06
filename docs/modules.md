@@ -160,7 +160,9 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `download{ url, path, headers?, timeout?, progress? }` returns `{ status,
   headers }` or `nil, reason, kind`. A `file://` url with an absolute path is
   copied with status 200 and no headers, and `progress` is called as for a
-  fetch.
+  fetch. `progress` is a function `(done, total?)` or a `@dev/progress`
+  handle, which gets the count and learns the total when it has none. Any
+  other value raises.
 
 ### @dev/json
 
@@ -194,6 +196,47 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   made up. It returns `nil` and a reason when dev has no console. `silent`
   leaves the echo on. `page` has no built-in pager there: it runs `opts.pager`
   or `$PAGER` when one is set, and prints the text otherwise.
+
+### @dev/progress
+
+- `start(label, opts?)` returns a handle, where `opts` is `{ total: number?,
+  unit: ("bytes" | "items")? }` and the unit defaults to `items`. One step is
+  live at a time, and a second `start` raises until the first handle
+  finishes.
+- `handle:update(done)` sets the count and `handle:add(n)` adds to it.
+  `handle:finish(note?)` ends the step. Every method raises on a handle that
+  already finished. A handle collected before `finish` takes its line off the
+  screen and prints no final line.
+- A count of bytes shows as B, KiB, MiB or GiB, and a count of items as a
+  plain number.
+- A step draws when `update` or `add` runs, so a step that stops counting
+  draws nothing new.
+
+On a terminal (standard error is a terminal and `TERM` is not `dumb`) the
+step is one line on standard error, redrawn in place at most ten times a
+second and cut to the terminal width. It holds the label, a 20 cell bar,
+the percent, the count over the total, the mean rate, the elapsed time and
+the ETA. Without a total it holds the label, the count, the rate and the
+elapsed time:
+
+```
+copy  [#####...............]  25%  1.0 GiB/4.0 GiB  512.0 MiB/s  2s  ETA 6s
+```
+
+Off a terminal, as in ci logs, under `--remote` or in a pipe, the same line
+is printed whole every 30 seconds with no control codes. `finish` leaves one
+final line in both modes, which holds the count, the elapsed time, the mean
+rate and the note:
+
+```
+copy: 4.0 GiB in 8s, mean 512.0 MiB/s - copied
+```
+
+`-q` hides every line except the final one. Output written through `say`,
+`print`, a log function or `dev.os.stdout` and `dev.os.stderr` while a live
+line is shown clears that line first and draws it again after, so the two do
+not interleave. Standard output and standard error must not be a full-screen
+view (`@dev/term` raw mode or the alternate screen) while a step is live.
 
 ### @dev/spec
 

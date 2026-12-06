@@ -20,6 +20,7 @@ local SERIAL = {
     ["tests/dev/picker.bats"] = true,
     ["tests/dev/confirm.bats"] = true,
     ["tests/dev/pager.bats"] = true,
+    ["tests/dev/progress.bats"] = true,
     ["tests/dev/help_test.sh"] = true,
     ["tests/lua/help_test.luau"] = true,
 }

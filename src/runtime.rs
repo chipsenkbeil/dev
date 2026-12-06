@@ -7,8 +7,8 @@ use std::{fs, process};
 
 use mlua::{Error, Function, Lua, LuaString, MultiValue, Table, Value, VmState};
 
-use crate::native::fs as native_fs;
 use crate::native::signals::{INT as SIGINT, PIPE as SIGPIPE};
+use crate::native::{fs as native_fs, progress};
 use crate::resolve::{DEV_ALIAS, Target, resolve};
 use crate::{Error as DevError, embed, log};
 
@@ -435,6 +435,7 @@ pub fn run_cleanups(lua: &Lua) {
 /// reported and turns a success into [`FAILURE_EXIT`].
 pub fn exit(lua: &Lua, code: i32) -> ! {
     run_cleanups(lua);
+    progress::abandon();
     let code = match flush_out(lua) {
         Ok(()) => code,
         Err(error) => {
@@ -459,7 +460,9 @@ pub fn write_out(lua: &Lua, bytes: &[u8]) -> mlua::Result<()> {
     if PIPE_CLOSED.load(Ordering::SeqCst) {
         return Ok(());
     }
+    progress::suspend();
     let result = io::stdout().lock().write_all(bytes);
+    progress::resume();
     closed_pipe_exits(lua, result)
 }
 
@@ -490,7 +493,9 @@ fn closed_pipe_exits(lua: &Lua, result: io::Result<()>) -> mlua::Result<()> {
 
 /// Writes `bytes` to standard error, dropping them when it is closed.
 pub fn write_err(bytes: &[u8]) {
+    progress::suspend();
     let _ = io::stderr().lock().write_all(bytes);
+    progress::resume();
 }
 
 /// Writes `print`'s values to the shared standard output, tab-separated with a final newline.

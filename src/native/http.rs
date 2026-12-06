@@ -4,11 +4,12 @@ use std::io::{self, Cursor, Read, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use mlua::{Function, IntoLuaMulti, Lua, LuaString, MultiValue, Nil, Table};
+use mlua::{IntoLuaMulti, Lua, LuaString, MultiValue, Nil, Table, Value};
 use ureq::http::{Request, Uri};
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::{Agent, SendBody};
 
+use crate::native::progress;
 use crate::{native_fn, native_struct};
 
 /// Name of this module under `dev`.
@@ -59,8 +60,8 @@ native_struct! {
         pub timeout: Option<f64>,
         /// Seconds the connection may take to set up.
         pub connect_timeout: Option<f64>,
-        /// Called with the bytes done and the total when known.
-        pub progress: Option<Function>,
+        /// Called with the bytes done and the total when known, or a `dev.progress` handle.
+        pub progress: Option<Value>,
     }
 }
 
@@ -613,9 +614,18 @@ native_fn! {
 native_fn! {
     /// Streams a URL to a file, following redirects, and returns the status and headers. A
     /// `file://` URL copies the local file as status 200. The file is written only for a 2xx
-    /// status. `progress(done, total?)` is called as it goes.
-    #[luau = "(opts: { url: string, path: string, headers: { [string]: string }?, timeout: number?, connect_timeout: number?, progress: ((number, number?) -> ())? }) -> ({ status: number, headers: { [string]: string } }?, string?, ...any)"]
+    /// status. `progress(done, total?)` is called as it goes, and a `dev.progress` handle in its
+    /// place gets the count and learns the total when it has none.
+    #[luau = "(opts: { url: string, path: string, headers: { [string]: string }?, timeout: number?, connect_timeout: number?, progress: (((number, number?) -> ()) | Progress)? }) -> ({ status: number, headers: { [string]: string } }?, string?, ...any)"]
     pub fn download(lua: &Lua, opts: DownloadOptions) -> mlua::Result<MultiValue> {
+        if let Some(value) = &opts.progress
+            && !matches!(value, Value::Function(_))
+            && !progress::is_handle(value)
+        {
+            return Err(mlua::Error::runtime(
+                "bad argument #1 to 'download' (progress must be a function or a progress handle)",
+            ));
+        }
         let headers = header_pairs(opts.headers);
         let call = Call {
             method: "GET",
@@ -627,11 +637,13 @@ native_fn! {
         };
         let progress = opts.progress;
         let mut raised = None;
-        let report = |done, total| {
-            let Some(function) = &progress else {
-                return true;
+        let report = |done: u64, total: Option<u64>| {
+            let outcome = match &progress {
+                Some(Value::Function(function)) => function.call::<()>((done, total)),
+                Some(Value::UserData(handle)) => progress::feed(handle, done, total),
+                _ => return true,
             };
-            match function.call::<()>((done, total)) {
+            match outcome {
                 Ok(()) => true,
                 Err(error) => {
                     raised = Some(error);

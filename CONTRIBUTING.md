@@ -14,8 +14,8 @@ Luau tests are `tests/lua/*_test.luau`. The runner runs one file at a time:
 `dev -l tests/lua/run.luau <file> [name]`, where a name keeps the cases whose
 name contains it, and `dev -l FILE` runs any Luau file with the embedded
 modules and `arg` set (the Rust integration tests in `tests/native/` use it).
-The pty suites are `tests/dev/{term,picker,confirm}.bats`, which drive a pty
-through `tests/dev/pty.bash`.
+The pty suites are `tests/dev/{term,picker,confirm,progress}.bats`, which
+drive a pty through `tests/dev/pty.bash`.
 
 `dev test` runs them and prints `SKIP` for a suite that ran no case.
 
@@ -133,7 +133,7 @@ more. `tests/lua/board_land_test.luau` declares 7200, and
 
 These suites run one at a time beside the pool:
 
-- `tests/dev/{term,picker,confirm,pager}.bats`
+- `tests/dev/{term,picker,confirm,pager,progress}.bats`
 - `tests/dev/help_test.sh`
 - `tests/lua/help_test.luau`
 

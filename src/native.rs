@@ -22,6 +22,8 @@ pub mod os;
 pub mod pager;
 /// Spawning, waiting on and signalling processes for `dev.os`.
 pub mod process;
+/// `dev.progress`: a live progress line for a long step.
+pub mod progress;
 /// `dev.runtime`: chunk loading, the module path and the embedded files.
 pub mod runtime;
 /// `dev.secret`: prefixed secret references.
