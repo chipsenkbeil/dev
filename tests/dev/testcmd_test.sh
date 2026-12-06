@@ -198,6 +198,28 @@ for bad in -1 1.5; do
     assert_line "the limit $bad is refused" "$out" "DEV_TEST_TIMEOUT must be a whole number of 1 or more, got $bad."
 done
 
+mkdir -p "$TMP/pool" "$TMP/tests/pool"
+for n in 1 2 3 4; do
+    printf "P=%q\ntouch \"\$P/run.\$\$\"\nsleep 1\nls \"\$P\" | grep -c '^run\\\\.' >>\"\$P/counts\"\nrm \"\$P/run.\$\$\"\n" "$TMP/pool" >"$TMP/tests/pool/s${n}_test.sh"
+done
+
+pool_width() {
+    rm -f "$TMP/pool/counts"
+    (cd "$TMP" && env "$@" "$DEV" test tests/pool >/dev/null 2>&1)
+    sort -n "$TMP/pool/counts" | tail -n 1
+}
+
+assert_eq "CI_CPUS sizes the pool when DEV_TEST_JOBS is unset" "$(pool_width -u DEV_TEST_JOBS CI_CPUS=2)" "2"
+assert_eq "DEV_TEST_JOBS wins over CI_CPUS" "$(pool_width DEV_TEST_JOBS=1 CI_CPUS=3)" "1"
+mkdir -p "$TMP/stub"
+printf '#!/bin/sh\necho 2\n' >"$TMP/stub/nproc"
+printf '#!/bin/sh\necho 2\n' >"$TMP/stub/sysctl"
+chmod 755 "$TMP/stub/nproc" "$TMP/stub/sysctl"
+assert_eq "with no CI_CPUS the pool is the core count" "$(pool_width -u DEV_TEST_JOBS -u CI_CPUS "PATH=$TMP/stub:$PATH")" "2"
+for bad in 0 x 1.5 -2 ''; do
+    assert_eq "CI_CPUS of '$bad' falls back to the core count" "$(pool_width -u DEV_TEST_JOBS "CI_CPUS=$bad" "PATH=$TMP/stub:$PATH")" "2"
+done
+
 mkdir -p "$TMP/tests/stubborn"
 printf "trap '' TERM\nsleep 300 &\necho \$! >\"\$(dirname \"\$0\")/child.pid\"\nwait\n" >"$TMP/tests/stubborn/trap_test.sh"
 out="$(cd "$TMP" && DEV_TEST_TIMEOUT=2 "$DEV" test tests/stubborn 2>&1)"

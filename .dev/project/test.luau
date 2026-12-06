@@ -80,7 +80,7 @@ local function execute(ctx: command.Ctx, words: { string }): number?
         return false
     end
 
-    -- Default the pool to the core count unless DEV_TEST_JOBS sets it
+    -- Default the pool to CI_CPUS or the core count unless DEV_TEST_JOBS sets it
     local function job_count()
         local set = os.getenv("DEV_TEST_JOBS")
         if set and set ~= "" then
@@ -89,6 +89,11 @@ local function execute(ctx: command.Ctx, words: { string }): number?
                 command.die(`DEV_TEST_JOBS must be a whole number of 1 or more, got {set}.`)
             end
             return jobs
+        end
+        local width = os.getenv("CI_CPUS")
+        local ci_jobs = width and width:match("^%d+$") and tonumber(width)
+        if ci_jobs and ci_jobs >= 1 then
+            return ci_jobs
         end
         local probe = if os.name() == "Darwin" then { "sysctl", "-n", "hw.ncpu" } else { "nproc" }
         local out, code = os.capture(probe, { stderr = "null" })

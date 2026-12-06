@@ -11,7 +11,11 @@ local CASE_TIMEOUT_SECS = 300
 local stdout = os.stdout
 
 local WRAPPER = [=[
-cores=$(nproc)
+if [[ $CI_CPUS =~ ^[0-9]+$ ]] && ((10#$CI_CPUS >= 1)); then
+    cores=$((10#$CI_CPUS))
+else
+    cores=$(nproc)
+fi
 burners=$((cores * %d))
 for _ in $(seq "$burners"); do
     ( while :; do :; done ) &

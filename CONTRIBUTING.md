@@ -70,7 +70,8 @@ selene runs with `--no-exclude`. The set's `exclude = [".*/**"]` would hide
 
 `dev --remote soak [-- --runs N]` is `.dev/commands/soak.luau`, the job of
 `.ci/soak.lua`. It does 50 runs by default. Each run loops these cases beside
-two busy loops per core:
+two busy loops per core, where the core count is `CI_CPUS` when it is a whole
+number of 1 or more and `nproc` otherwise:
 
 - the pkg_script TERM case
 - the `ctrl-c` cases of `tests/dev/confirm.bats`
@@ -105,8 +106,9 @@ selection rule and the `[board.check] narrow` setting that turns it off.
 
 The suites run in parallel:
 
-- The worker pool is the core count from `nproc` or `sysctl -n hw.ncpu`.
-  `DEV_TEST_JOBS` overrides it, and 1 runs one after another.
+- The worker pool is `CI_CPUS` when it is a whole number of 1 or more, else the
+  core count from `nproc` or `sysctl -n hw.ncpu`. `DEV_TEST_JOBS` overrides
+  both, and 1 runs one after another.
 - Each suite runs in its own `TMPDIR` with its output in a file.
 - The scratch directory `dt.XXXXXX` sits under `TMPDIR` when that is an
   absolute path of at most 40 characters, else under `/tmp`. A suite's

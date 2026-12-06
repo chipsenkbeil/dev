@@ -8,7 +8,7 @@ local fs = require("@dev/fs")
 local support = require("./support")
 
 local REPO = os.capture({ "pwd" }):gsub("\n$", "")
-local ON_CI = { CI = "true" }
+local ON_CI = { CI = "true", CI_CPUS = "" }
 
 local function project(bats_body)
     local root = support.sandbox({
@@ -56,6 +56,27 @@ test("soak loops every case and reports the load of each run", function()
     ok(out:find("PASS pkg_script TERM 2/2 (1 cases) load: 2 burners, 1 cores", 1, true), out)
     ok(out:find("confirm and spin ctrl-c: 2 of 2 runs passed", 1, true), out)
     ok(out:find("0 runs failed", 1, true), out)
+end)
+
+test("soak sizes its burners from CI_CPUS when it is a whole number of 1 or more", function()
+    local root = project('echo "ok 1 case"')
+    local out, code = support.dev(
+        root,
+        { "soak", "--runs", "1" },
+        { env = { CI = "true", CI_CPUS = "3" } }
+    )
+    eq(code, 0, out)
+    ok(out:find("PASS pkg_script TERM 1/1 (1 cases) load: 6 burners, 3 cores", 1, true), out)
+end)
+
+test("soak falls back to the core count when CI_CPUS is not a whole number of 1 or more", function()
+    local root = project('echo "ok 1 case"')
+    for _, width in ipairs({ "0", "x", "1.5", "-2", "" }) do
+        local env = { CI = "true", CI_CPUS = width }
+        local out, code = support.dev(root, { "soak", "--runs", "1" }, { env = env })
+        eq(code, 0, out)
+        ok(out:find("load: 2 burners, 1 cores", 1, true), "CI_CPUS=" .. width .. ": " .. out)
+    end
 end)
 
 test("soak fails a run whose case exits non-zero and keeps its output", function()
