@@ -18,6 +18,20 @@ elseif mode == "say" then
     os.stdout:write("hello\n")
     step:update(3)
     step:finish()
+elseif mode == "pipe" then
+    local step = progress.start("pipe", { unit = arg[3] or "bytes" })
+    local from_code, to_code = os.pipe(
+        { "head", "-c", arg[2], "/dev/zero" },
+        { "sh", "-c", "cat > /dev/null" },
+        { progress = step }
+    )
+    step:finish()
+    os.stdout:write(from_code, " ", to_code, "\n")
+elseif mode == "early" then
+    local step = progress.start("early", { unit = "items" })
+    local from_code, to_code = os.pipe({ "yes" }, { "sh", "-c", "exit 5" }, { progress = step })
+    step:finish()
+    os.stdout:write(from_code, " ", to_code, "\n")
 elseif mode == "download" then
     local dir = assert(fs.mktemp({ prefix = "progress-fixture", dir = true }))
     assert(fs.write(dir .. "/in.bin", string.rep("x", 2048)))

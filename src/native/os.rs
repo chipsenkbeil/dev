@@ -8,10 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
-use mlua::{Function, Lua, LuaString, Table, Value, Variadic};
+use mlua::{AnyUserData, Function, Lua, LuaString, Table, Value, Variadic};
 
 use crate::native::process::{self, Group, Sink, Spec};
-use crate::native::signals;
+use crate::native::{progress, signals};
 use crate::{Error, Result, luau, native_fn, overlay, runtime};
 
 /// Name of this module under `dev`.
@@ -885,6 +885,79 @@ native_fn! {
     }
 }
 
+/// Returns the exit status of one side of a pipe, turning a failure to start into a status.
+fn side_code(spec: &Spec, outcome: Result<i32>) -> mlua::Result<i32> {
+    match outcome {
+        Ok(code) => Ok(code),
+        Err(error @ Error::Io { .. }) => Ok(could_not_run(spec, &error)),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Reads the `progress` option of `pipe`, which must be a progress handle.
+fn progress_of(opts: &Table) -> mlua::Result<Option<AnyUserData>> {
+    let value = opts.get::<Value>("progress")?;
+    if value.is_nil() {
+        return Ok(None);
+    }
+    match value {
+        Value::UserData(ref handle) if progress::is_handle(&value) => Ok(Some(handle.clone())),
+        _ => Err(mlua::Error::runtime(
+            "bad argument #3 to 'pipe' (progress must be a progress handle)",
+        )),
+    }
+}
+
+native_fn! {
+    /// Runs `from` and `to` with the standard output of `from` feeding the standard input of `to`,
+    /// and returns the exit status of each.
+    ///
+    /// Dev carries the bytes across, and `opts.progress`, a `@dev/progress` handle, gets the
+    /// running count of them. The `env`, `unset`, `cwd` and `stderr` options apply to both
+    /// commands. When `to` ends first, dev closes the pipe, `from` stops at its next write, and
+    /// dev waits for both. A command that cannot start gives 127 or 126 after a message on
+    /// standard error.
+    ///
+    /// # Errors
+    ///
+    /// Raises on a bad option, a NUL byte in a word, a `progress` that is not a handle or is
+    /// finished, or a failed pipe.
+    #[luau = "(from: { string }, to: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, stderr: string?, progress: Progress? }?) -> (number, number)"]
+    pub fn pipe(lua: &Lua, from: Table, to: Table, opts: Option<Table>) -> mlua::Result<(i32, i32)> {
+        // Read the options and build both commands
+        let mut first = spec_of(lua, "pipe", &argv_of(&from)?, opts.as_ref(), false)?;
+        let mut second = spec_of(lua, "pipe", &argv_of(&to)?, opts.as_ref(), false)?;
+        let mut handle = None;
+        if let Some(opts) = &opts {
+            if !opts.get::<Value>("stdin")?.is_nil() || !opts.get::<Value>("stdout")?.is_nil() {
+                return Err(mlua::Error::runtime(
+                    "pipe connects the standard streams of its commands and takes neither stdin nor stdout",
+                ));
+            }
+            let stderr: Option<String> = opts.get("stderr")?;
+            if stderr.as_deref() == Some(STDERR) {
+                return Err(mlua::Error::runtime(
+                    "only stderr can merge, and only into stdout",
+                ));
+            }
+            first.stderr = sink_of(stderr.clone(), Some(STDOUT));
+            second.stderr = sink_of(stderr, Some(STDOUT));
+            handle = progress_of(opts)?;
+        }
+
+        // Run them and feed the handle as the bytes pass
+        prepare(lua, &first)?;
+        prepare(lua, &second)?;
+        let mut report = |count: u64| match &handle {
+            Some(handle) => progress::feed(handle, count, None)
+                .map_err(|error| Error::Message(runtime::message(&error))),
+            None => Ok(()),
+        };
+        let piped = process::pipe(&first, &second, &mut report)?;
+        Ok((side_code(&first, piped.from)?, side_code(&second, piped.to)?))
+    }
+}
+
 native_fn! {
     /// Replaces dev with `argv`, and returns `nil` and a reason only when that fails.
     ///
@@ -1176,6 +1249,7 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
     capture::register(lua, NAME, &table)?;
     capture_input::register(lua, NAME, &table)?;
     capture_timed::register(lua, NAME, &table)?;
+    pipe::register(lua, NAME, &table)?;
     exec::register(lua, NAME, &table)?;
     spawn::register(lua, NAME, &table)?;
 

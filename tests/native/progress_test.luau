@@ -8,6 +8,8 @@ local runtime = require("@dev/runtime")
 local here = arg[0]:match("^(.*)/[^/]*$") or "."
 local FIXTURE = here .. "/fixtures/progress.luau"
 
+local RUN_SECS = 60
+
 local failed = false
 local current = nil
 
@@ -28,7 +30,7 @@ local function check(name, fn)
     end
 end
 
-local function run(mode, flag)
+local function run(mode, flag, ...)
     local argv = { runtime.exe }
     if flag then
         table.insert(argv, flag)
@@ -36,7 +38,10 @@ local function run(mode, flag)
     table.insert(argv, "-l")
     table.insert(argv, FIXTURE)
     table.insert(argv, mode)
-    local out, code = dev_os.capture(argv, { stderr = "stdout" })
+    for _, word in { ... } do
+        table.insert(argv, word)
+    end
+    local out, code = dev_os.capture_timed(argv, RUN_SECS, { merge = true })
     assert(code == 0, out)
     return out
 end
@@ -132,6 +137,27 @@ end)
 check("a download feeds a handle that counts the bytes", function()
     local out = run("download")
     assert(string.match(out, "^fetch: 2%.0 KiB in %ds, mean [%d.]+ [KMG]?i?B/s\n$"), out)
+end)
+
+check("a pipe feeds a handle the exact count of bytes it passed", function()
+    local out = run("pipe", nil, "1000")
+    assert(string.match(out, "^pipe: 1000 B in %ds, mean [%d.]+ [KMG]?i?B/s\n0 0\n$"), out)
+    out = run("pipe", nil, "300001", "items")
+    assert(string.match(out, "^pipe: 300001 in %ds, mean [%d.]+/s\n0 0\n$"), out)
+end)
+
+check("a pipe whose to exits early still ends the handle with a last line", function()
+    local out = run("early")
+    assert(string.match(out, "^early: %d+ in %ds, mean [%d.]+/s\n141 5\n$"), out)
+end)
+
+check("a pipe raises when its handle already finished", function()
+    local step = start("pipe", { unit = "bytes" })
+    step:finish()
+    current = nil
+    local ok, err = pcall(dev_os.pipe, { "true" }, { "true" }, { progress = step })
+    assert(not ok)
+    assert(string.find(tostring(err), "after finish", 1, true), tostring(err))
 end)
 
 if failed then

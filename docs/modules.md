@@ -79,12 +79,27 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `spawn(argv, opts)` starts a child without waiting and returns a process
   with `pid`, `wait(secs?)` and `kill(sig)`. `opts.detach` starts a new
   session that outlives dev.
+- `pipe(from, to, opts?)` runs two argv lists with the standard output of
+  `from` feeding the standard input of `to` through dev, and returns the exit
+  code of each, `from` first. `opts` takes `env`, `unset`, `cwd` and `stderr`,
+  which apply to both commands, and `progress`, a `@dev/progress` handle that
+  dev updates with the running byte count as the bytes pass. It updates the
+  handle at most ten times a second and once more at the end, so the final
+  count is the number of bytes passed. A `progress` that is not a handle
+  raises, and so does a handle that already finished. `stdin` and `stdout`
+  raise, since the pipe owns them. When `to` exits first, dev closes the pipe,
+  so `from` ends at its next write (141 on Unix, a SIGPIPE), and still waits
+  for both. A command that cannot start gives 127 or 126, and the other one
+  still runs against an empty pipe.
 - A SIGINT, SIGTERM or SIGHUP to dev reaches these children:
   - A `run`, `capture` or `capture_input` child shares dev's process group. It
     gets SIGTERM always. It gets SIGINT or SIGHUP when another process sends
     it to dev's pid alone, such as `kill -INT PID`. A terminal's Ctrl-C or
     hangup already reaches it through the group, so dev adds no second copy.
     A signal that another process sends to dev's whole group reaches it twice.
+  - Both `pipe` children share dev's process group, and a signal that dev
+    forwards goes to `to`. Once `to` ends, the pipe closes and `from` ends at
+    its next write.
   - A `capture_timed` child joins a group that a watcher process leads, and
     dev signals that whole group with the same signal. The child is not its
     group's leader, so `kill -- -$$` in it finds no group.

@@ -12,6 +12,7 @@ local EXIT_TIMEOUT = 124
 local EXIT_TERM = 143
 local EXIT_INT = 130
 local EXIT_HUP = 129
+local EXIT_PIPE = 141
 local POLLS = 100
 local SHORT_POLLS = 20
 local POLL_SECONDS = 0.1
@@ -312,6 +313,91 @@ check("a closed pipe ends dev quietly", function()
     local out, code = os.capture({ "sh", "-c", line }, { stderr = "stdout" })
     same(out, "1\n")
     same(code, 0)
+end)
+
+check("pipe feeds from's stdout into to's stdin and returns both exit codes", function()
+    local dir = scratch()
+    local from_code, to_code = os.pipe(
+        { "sh", "-c", "printf hello; exit 4" },
+        { "sh", "-c", 'cat > "$1"; exit 3', "sh", dir .. "/got" }
+    )
+    same(from_code, 4)
+    same(to_code, 3)
+    same(os.capture({ "cat", dir .. "/got" }), "hello")
+    os.run({ "rm", "-rf", "--", dir })
+end)
+
+check("pipe moves more bytes than one chunk across unchanged and in order", function()
+    local dir = scratch()
+    local from_code, to_code = os.pipe(
+        { "seq", "1", "60000" },
+        { "sh", "-c", 'cat > "$1"', "sh", dir .. "/got" }
+    )
+    same(from_code, 0)
+    same(to_code, 0)
+    local want = os.capture({ "sh", "-c", "seq 1 60000 | cksum" }):match("^(%d+ %d+)")
+    local got = os.capture({ "cksum", dir .. "/got" }):match("^(%d+ %d+)")
+    same(got, want)
+    same(want:match(" (%d+)$"), "348894")
+    os.run({ "rm", "-rf", "--", dir })
+end)
+
+check("pipe closes the pipe when to exits early and waits for both", function()
+    local from_code, to_code = os.pipe({ "yes" }, { "sh", "-c", "exit 5" })
+    same(from_code, EXIT_PIPE)
+    same(to_code, 5)
+end)
+
+check("pipe applies env, cwd and stderr to both commands", function()
+    local dir = scratch()
+    local from_code, to_code = os.pipe(
+        { "sh", "-c", 'printf "%s:%s" "$DEV_TEST_PIPE" "$(pwd -P)"; echo from >&2' },
+        {
+            "sh",
+            "-c",
+            'cat > "$1/got"; printf "%s:%s" "$DEV_TEST_PIPE" "$(pwd -P)" > "$1/env"; echo to >&2',
+            "sh",
+            dir,
+        },
+        { env = { DEV_TEST_PIPE = "set" }, cwd = "/", stderr = dir .. "/err" }
+    )
+    same(from_code, 0)
+    same(to_code, 0)
+    same(os.capture({ "cat", dir .. "/got" }), "set:/")
+    same(os.capture({ "cat", dir .. "/env" }), "set:/")
+    local err = os.capture({ "cat", dir .. "/err" })
+    holds(err, "from\n")
+    holds(err, "to\n")
+    os.run({ "rm", "-rf", "--", dir })
+end)
+
+check("pipe runs the other command when one cannot start", function()
+    local dir = scratch()
+    local from_code, to_code = os.pipe(
+        { "no-such-program-anywhere" },
+        { "sh", "-c", 'cat > "$1"', "sh", dir .. "/got" }
+    )
+    same(from_code, EXIT_NOT_FOUND)
+    same(to_code, 0)
+    same(os.capture({ "cat", dir .. "/got" }), "")
+    from_code, to_code = os.pipe({ "true" }, { "no-such-program-anywhere" })
+    same(from_code, 0)
+    same(to_code, EXIT_NOT_FOUND)
+    os.run({ "rm", "-rf", "--", dir })
+end)
+
+check("pipe refuses a bad option or word and says why", function()
+    local function refuses(part, from, to, opts)
+        local ok, err = pcall(os.pipe, from, to, opts)
+        same(ok, false)
+        holds(err, part)
+    end
+    refuses("neither stdin nor stdout", { "true" }, { "true" }, { stdout = "null" })
+    refuses("neither stdin nor stdout", { "true" }, { "true" }, { stdin = "null" })
+    refuses("progress handle", { "true" }, { "true" }, { progress = {} })
+    refuses("only stderr can merge", { "true" }, { "true" }, { stderr = "stderr" })
+    refuses("non-empty argv", {}, { "true" })
+    refuses("NUL byte", { "true" }, { "a\0b" })
 end)
 
 check("quote and command stay pure helpers", function()

@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
-use std::io::{self, PipeWriter, Read, Write};
+use std::io::{self, PipeReader, PipeWriter, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
@@ -42,6 +42,12 @@ const WAIT_POLL: Duration = Duration::from_millis(10);
 
 /// How long a command's output may stay quiet after it ends before the wait for it gives up.
 const DRAIN_GRACE: Duration = Duration::from_secs(1);
+
+/// Bytes a pipe between two commands moves at a time.
+const PIPE_CHUNK_BYTES: usize = 64 * 1024;
+
+/// Shortest time between two reports of the running count of a pipe between two commands.
+const REPORT_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The device that discards what is written to it.
 #[cfg(unix)]
@@ -375,6 +381,112 @@ fn feed(child: &mut Child, input: Option<&[u8]>) -> Option<thread::JoinHandle<()
     Some(thread::spawn(move || {
         drop(stdin.write_all(&data));
     }))
+}
+
+/// What the two commands of a [`pipe`] came to, each as an exit status or the error of its start.
+#[derive(Debug)]
+pub struct Piped {
+    /// The command that wrote into the pipe.
+    pub from: Result<i32>,
+    /// The command that read from the pipe.
+    pub to: Result<i32>,
+}
+
+/// Starts `spec` with `out` as its standard output.
+fn start_writer(spec: &Spec, out: PipeWriter) -> Result<Child> {
+    let mut command = spec.command(spec.input(), Some(out))?;
+    start(&mut command, spec)
+}
+
+/// Starts `spec` with a pipe for its standard input.
+fn start_reader(spec: &Spec) -> Result<Child> {
+    let mut command = spec.command(Input::Pipe, None)?;
+    start(&mut command, spec)
+}
+
+/// Waits for `child` and returns its exit status, passing on the error of its start.
+fn finish(child: Result<Child>, spec: &Spec, started: Instant) -> Result<i32> {
+    let mut child = child?;
+    let status = child
+        .wait()
+        .map_err(|error| Error::io("wait for the command", error))?;
+    let code = decode(status);
+    log_spawn(spec, started, code);
+    Ok(code)
+}
+
+/// Copies what `reader` yields into `sink` until either side ends, calling `on_bytes` with the
+/// running total at most every [`REPORT_INTERVAL`] and once at the end.
+///
+/// A `sink` that closes early ends the copy without an error.
+fn copy(
+    reader: &mut PipeReader,
+    mut sink: Option<ChildStdin>,
+    on_bytes: &mut dyn FnMut(u64) -> Result<()>,
+) -> Result<()> {
+    let mut buffer = vec![0; PIPE_CHUNK_BYTES];
+    let mut total = 0_u64;
+    let mut reported = Instant::now();
+    while let Some(stdin) = sink.as_mut() {
+        let count = match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(Error::io("read the command's output", error)),
+        };
+        match stdin.write_all(&buffer[..count]) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => break,
+            Err(error) => return Err(Error::io("write the command's input", error)),
+        }
+        total = total.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
+        if reported.elapsed() >= REPORT_INTERVAL {
+            reported = Instant::now();
+            on_bytes(total)?;
+        }
+    }
+    on_bytes(total)
+}
+
+/// Runs `from` and `to` with the standard output of `from` feeding the standard input of `to`,
+/// and waits for both.
+///
+/// Dev carries the bytes across and gives `on_bytes` the running count. When `to` ends first, the
+/// pipe closes behind it and `from` stops at its next write. A command that cannot start gives
+/// its error in [`Piped`], and the other one still runs against a pipe with nothing in it.
+///
+/// # Errors
+///
+/// Returns the error of the pipe, of a wait, or of `on_bytes`.
+pub fn pipe(from: &Spec, to: &Spec, on_bytes: &mut dyn FnMut(u64) -> Result<()>) -> Result<Piped> {
+    // Start both commands with the pipe between them
+    let (mut reader, writer) = io::pipe().map_err(|error| Error::io("open a pipe", error))?;
+    let pending = runtime::interrupted();
+    let from_started = Instant::now();
+    let upstream = start_writer(from, writer);
+    let to_started = Instant::now();
+    let mut downstream = start_reader(to);
+    let sink = downstream
+        .as_mut()
+        .ok()
+        .and_then(|child| child.stdin.take());
+    let leader = downstream.as_ref().or(upstream.as_ref()).ok().map(pid_of);
+    let foreground = leader.map(|pid| enter_foreground(pid, Group::Shared, pending));
+
+    // Carry the bytes across, then close both ends of the pipe
+    let copied = copy(&mut reader, sink, on_bytes);
+    drop(reader);
+
+    // Wait for both commands
+    let from_code = finish(upstream, from, from_started);
+    let to_code = finish(downstream, to, to_started);
+    drop(foreground);
+    copied?;
+    raise_interrupt()?;
+    Ok(Piped {
+        from: from_code,
+        to: to_code,
+    })
 }
 
 /// Returns the process id of `child` as the signed number kill takes.
