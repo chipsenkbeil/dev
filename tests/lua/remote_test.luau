@@ -805,6 +805,88 @@ test(
     end
 )
 
+test("a global flag after a remote command's word is refused with the corrected line", function()
+    -- Refuse the flag under the remote default and show it before the command word
+    local root, base = setup()
+    local out, code, log = dev(root, base, { "test", "--local", "--", "skills_eval" })
+    eq(code, 2)
+    eq(
+        out,
+        "dev test: The flag `--local` goes before the command word. "
+            .. "Run `dev --local test -- skills_eval` instead.\n"
+    )
+    eq(log, "")
+
+    -- Refuse it under --remote too, and carry a value with its flag
+    out, code, log = dev(root, base, { "--remote", "test", "-C", "x y", "a" })
+    eq(code, 2)
+    eq(
+        out,
+        "dev test: The flag `-C` goes before the command word. "
+            .. "Run `dev -C 'x y' test a` instead.\n"
+    )
+    eq(log, "")
+end)
+
+test("a word after -- is never taken for a global flag", function()
+    local root, base = setup()
+    local _, code, log = dev(root, base, { "test", "--", "--local", "-C" })
+    eq(code, 0)
+    eq(log, `ci -C {root} [run] [--local] [--follow] [--job] [test] [--] [--local] [-C]\n`)
+end)
+
+test("each placement flag is refused with the value it takes moved along", function()
+    local root, base = setup()
+    local cases = {
+        { { "test", "--priority", "a" }, "--priority", "dev --priority test a" },
+        { { "test", "--detach" }, "--detach", "dev --detach test" },
+        { { "test", "--remote" }, "--remote", "dev --remote test" },
+        { { "test", "--agent", "x/y" }, "--agent", "dev --agent x/y test" },
+        { { "test", "--job-timeout", "30m" }, "--job-timeout", "dev --job-timeout 30m test" },
+        { { "test", "--job-timeout", "-5" }, "--job-timeout", "dev --job-timeout test -5" },
+        { { "test", "-C" }, "-C", "dev -C test" },
+        { { "test", "--detach", "--priority" }, "--detach", "dev --detach --priority test" },
+    }
+    for _, case in ipairs(cases) do
+        local args, flag, line = case[1], case[2], case[3]
+        local out, code, log = dev(root, base, args)
+        eq(code, 2, line)
+        eq(
+            out,
+            `dev test: The flag \`{flag}\` goes before the command word. Run \`{line}\` instead.\n`,
+            line
+        )
+        eq(log, "", line)
+    end
+end)
+
+test("a command that declares the flag keeps it, short form and value included", function()
+    -- Declare a boolean --local and a valued -C on a project command
+    local root, base = setup({
+        ["widget/save.luau"] = table.concat({
+            'local c = require("@dev/command")',
+            "return c({",
+            '    summary = "Save it.",',
+            '    flags = { { name = "local", kind = "boolean" }, { name = "out", short = "C" } },',
+            "    run = function() end,",
+            "})",
+            "",
+        }, "\n"),
+    })
+
+    -- Keep a declared long flag
+    local out, code, log = dev(root, base, { "widget", "save", "--local" })
+    eq(code, 0)
+    eq(out, "")
+    ok(log:find("[--job] [widget-save] [--] [--local]", 1, true), log)
+
+    -- Keep a declared short flag and the placement-looking word it takes as its value
+    out, code, log = dev(root, base, { "widget", "save", "-C", "--local" })
+    eq(code, 0)
+    eq(out, "")
+    ok(log:find("[--job] [widget-save] [--] [-C] [--local]", 1, true), log)
+end)
+
 test("--remote ci run label is repo/remote when DEV_AGENT is unset", function()
     local root, base = setup()
     local _, code = dev(root, base, { "--remote", "test" })

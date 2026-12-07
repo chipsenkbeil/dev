@@ -323,6 +323,13 @@ A command line with both `--local` and `--remote` exits 2 with this message:
 The flags `--local` and `--remote` cannot be used together.
 ```
 
+A run-placement flag (`--local`, `--remote`, `--detach`, `--priority`,
+`--job-timeout`, `-C`, `--agent`) written after the command word of a command
+that dev would queue on ci exits 2 and queues nothing. The message shows the
+line with the flag moved before the command word, such as
+`dev --local test -- skills_eval`. Words after `--` are never checked, and a
+command that declares a flag of the same name keeps it.
+
 ## The minimum dev version
 
 dev's own version is `dev.runtime.version`, the `MAJOR.MINOR.PATCH` core of

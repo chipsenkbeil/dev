@@ -226,6 +226,82 @@ local function with_dashes(rest, after)
     return out
 end
 
+local UNSAFE_WORD = "[^%w_%-%./:=@%%%+,]"
+
+---Run-placement flags mapped to whether each takes a value word
+local PLACEMENT_FLAGS = {
+    ["--local"] = false,
+    ["--remote"] = false,
+    ["--detach"] = false,
+    ["--priority"] = false,
+    ["--job-timeout"] = true,
+    ["-C"] = true,
+    ["--agent"] = true,
+}
+
+---Refuse a run-placement flag written after the command word, before a remote run is queued.
+---
+---Only the words before `--` count, and a flag the command declares itself stays its own.
+---@param ctx the command's context, whose `words` build the corrected line
+---@param resolved_spec the spec of the resolved command
+---@param rest the words after the command words
+---@param after how many of them follow `--`
+local function refuse_misplaced_global(ctx, resolved_spec, rest, after)
+    -- Note each flag the command declares itself and whether it takes a value
+    local owned = {}
+    for _, flag in ipairs(resolved_spec and resolved_spec.flags or {}) do
+        local takes_value = flag.kind ~= "boolean"
+        owned["--" .. flag.name] = takes_value
+        if flag.short then
+            owned["-" .. flag.short] = takes_value
+        end
+    end
+
+    -- Collect each misplaced flag with the value it takes
+    local split = #rest - after
+    local moved, skipped = {}, {}
+    local i = 1
+    while i <= split do
+        local word = rest[i]
+        local takes = PLACEMENT_FLAGS[word]
+        if owned[word] ~= nil then
+            i += owned[word] and 1 or 0
+        elseif takes ~= nil then
+            moved[#moved + 1] = word
+            skipped[i] = true
+            local value = rest[i + 1]
+            if takes and i < split and not (word == "--job-timeout" and value:find("^%-")) then
+                moved[#moved + 1] = value
+                skipped[i + 1] = true
+                i += 1
+            end
+        end
+        i += 1
+    end
+    if #moved == 0 then
+        return
+    end
+
+    -- Build the line with the flags moved before the command word
+    local kept = {}
+    for index, word in ipairs(rest) do
+        if not skipped[index] then
+            kept[#kept + 1] = word
+        end
+    end
+    local line = { "dev" }
+    for _, group in ipairs({ moved, ctx.words, with_dashes(kept, after) }) do
+        for _, word in ipairs(group) do
+            line[#line + 1] = if word == "" or word:find(UNSAFE_WORD) then os.quote(word) else word
+        end
+    end
+    local fixed = table.concat(line, " ")
+    command.usage_error(
+        ctx,
+        `The flag \`{moved[1]}\` goes before the command word. Run \`{fixed}\` instead.`
+    )
+end
+
 ---Give the stripped verbosity words back to a command that opted out of the globals or declares
 ---its own `-v`, `-q` or `--quiet`, and return the level that is left.
 ---@param resolved_spec command.Spec? the spec of the resolved command
@@ -558,6 +634,7 @@ function M.main(parsed)
         stderr:write("The declarations were not written. ", failed, "\n")
     end
     if parsed.remote and not fetch_job and not patch_job then
+        refuse_misplaced_global(ctx, row_spec, rest, parsed.after)
         return remote.run(ctx, words, tail(rest, math.max(1, #rest - parsed.after + 1)), {
             detach = parsed.detach,
             priority = parsed.priority,
@@ -576,6 +653,7 @@ function M.main(parsed)
             or is_global
         ) and remote_default(project_root, words, never_remote == false)
     then
+        refuse_misplaced_global(ctx, row_spec, rest, parsed.after)
         return remote.run(ctx, words, rest, { detach = false, priority = false })
     end
     if not on_remote_host and not runs_local then
