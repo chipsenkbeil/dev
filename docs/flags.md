@@ -107,9 +107,10 @@ does). Everything after a `--` reaches the command verbatim, so
 - A topic taller than the terminal opens in `$PAGER`, else in dev's built-in
   pager. `dev help --no-pager <topic>` or `DEV_PAGER=0` prints it directly.
 - The curated `dev help` always pages on a terminal, even when it fits, unless
-  `--no-pager` or `DEV_PAGER=0` is set. With less as `$PAGER`, dev adds `-+F`
-  and the last line reads `& filters · / searches · q quits`. The built-in
-  pager has its own `/` search.
+  `--no-pager` or `DEV_PAGER=0` is set. With less as `$PAGER`, dev adds `-R`
+  to every help page, so colour shows, and `-+F` to the curated view, whose
+  last line reads `& filters · / searches · q quits`. The built-in pager has
+  its own `/` search.
 
 The `&` key narrows the lines as you type in less.
 
@@ -231,9 +232,10 @@ fits. `--no-pager`, `DEV_PAGER=0`, a pipe, `NO_COLOR` and `TERM=dumb` print it
 directly. In `help.page_plan`, `rows = 0` forces `dev.ui.page` to page it.
 
 With less as the pager (`PAGER` is set and its first word has the basename
-`less`), dev adds `-+F` to its arguments. That cancels a `-F` from `PAGER` or
-`LESS` that would make less quit on short text. The paged text also ends in a
-dim `& filters · / searches · q quits` line.
+`less`), dev adds `-R` to its arguments, so colour shows instead of raw escape
+codes. For the curated view it also adds `-+F`, which cancels a `-F` from
+`PAGER` or `LESS` that would make less quit on short text. The curated text
+also ends in a dim `& filters · / searches · q quits` line.
 
 `dev.ui.should_page(content, opts)` makes the decision and
 `dev.ui.page(content, opts)` runs the pager. The `opts` are:

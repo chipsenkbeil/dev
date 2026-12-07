@@ -275,7 +275,7 @@ test("the filter hint is dim and follows the text", function()
 end)
 
 test(
-    "the curated view pages at any height and less gets -+F, topics keep the height rule",
+    "the curated view pages at any height, less gets -R and -+F, topics keep the height rule",
     function()
         -- Page the curated view at any height
         local plan = help.page_plan({ curated = true }, nil, nil)
@@ -284,9 +284,19 @@ test(
         eq(plan.page.pager, nil)
         eq(plan.hint, false)
 
-        -- Add -+F to a less pager
-        eq(help.page_plan({ curated = true }, "less -FRX", nil).page.pager, "less -FRX -+F")
-        eq(help.page_plan({ curated = true }, "/usr/bin/less", nil).page.pager, "/usr/bin/less -+F")
+        -- Add -+F and -R to a less pager
+        eq(help.page_plan({ curated = true }, "less -FRX", nil).page.pager, "less -FRX -+F -R")
+        eq(
+            help.page_plan({ curated = true }, "/usr/bin/less", nil).page.pager,
+            "/usr/bin/less -+F -R"
+        )
+        eq(help.page_plan({ curated = true }, "less", nil).hint, true)
+
+        -- Add only -R to a less pager for a topic
+        plan = help.page_plan(nil, "less", nil)
+        eq(plan.page.pager, "less -R")
+        eq(plan.page.rows, nil)
+        eq(plan.hint, false)
 
         -- Leave any other pager as it is
         plan = help.page_plan({ curated = true }, "bat", nil)

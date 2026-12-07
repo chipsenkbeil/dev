@@ -24,6 +24,7 @@ local LISTED = { push = push, pull = pull, follow = follow }
 local SEE_ALSO_FIELD = require("@dev/spec").SEE_ALSO_FIELD
 local TOPIC_WIDTH = 100
 local LESS_FILTER = " -+F"
+local LESS_RAW = " -R"
 local FILTER_HINT = "& filters · / searches · q quits"
 local HELP_CTX = { name = "help" }
 local ONE_COMMAND = "`dev help <command>` for one command and `dev help <page>` for a help page."
@@ -554,8 +555,8 @@ type PagePlan = {
 
 ---Decide how a text is paged.
 ---
----A set `PAGER` wins over the built-in pager. Only a `PAGER` that names less gets the filter hint
----and has its `-F` cancelled.
+---A set `PAGER` wins over the built-in pager. A `PAGER` that names less gets `-R`, so colour shows,
+---and on the curated view the filter hint and `-+F`, which cancels a `-F`.
 ---@param opts { curated: boolean?, no_pager: boolean? }? whether it is the curated view, and whether paging is off
 ---@param pager string? the value of `PAGER`
 ---@param dev_pager string? the value of `DEV_PAGER`
@@ -563,12 +564,16 @@ type PagePlan = {
 function M.page_plan(opts, pager, dev_pager)
     opts = opts or {}
     local plan = { page = { allowed = not opts.no_pager and dev_pager ~= "0" }, hint = false }
+    local less = M.uses_less(pager)
     if opts.curated then
         plan.page.rows = 0
-        if M.uses_less(pager) then
+        if less then
             plan.hint = true
             plan.page.pager = pager .. LESS_FILTER
         end
+    end
+    if less then
+        plan.page.pager = (plan.page.pager or pager) .. LESS_RAW
     end
     return plan
 end
