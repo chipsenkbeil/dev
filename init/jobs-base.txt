@@ -6,6 +6,7 @@
 local LINUX = { target = "@TARGET@" }
 
 return {
+    name = "jobs",
     jobs = {
         lint = {
             matrix = { LINUX },

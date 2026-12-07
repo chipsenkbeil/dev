@@ -16,6 +16,13 @@ test("the rust pipeline runs on the target it is given", function()
     eq(text:find("@TARGET@", 1, true), nil)
 end)
 
+test("each starter pipeline declares the name of the .ci/jobs.lua file it is written to", function()
+    for _, rust in ipairs({ false, true }) do
+        local text = pipelines.jobs(rust)
+        ok(text:find('\n    name = "jobs",\n', 1, true), text)
+    end
+end)
+
 test("a pipeline with no target gets the TARGET placeholder", function()
     for _, rust in ipairs({ false, true }) do
         local text = pipelines.jobs(rust)

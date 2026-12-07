@@ -29,6 +29,7 @@ local function install_rust()
 end
 
 return {
+    name = "jobs",
     jobs = {
         lint = {
             matrix = { LINUX },
