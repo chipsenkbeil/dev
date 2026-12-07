@@ -91,7 +91,7 @@ end
 ---`.dev/releases.tsv`. `--check` exits 0 when the binary is in the prefix or on PATH. An install
 ---does nothing when it is there, unless `PKG_FORCE` is 1, downloads and verifies the pin's
 ---archive before extracting it, then runs the spec's build commands in the source directory.
----@param spec Spec the tool
+---@param spec the tool
 ---@param args string[] the command line
 ---@return integer code the exit code
 function M.main(spec, args)

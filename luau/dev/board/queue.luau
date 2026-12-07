@@ -39,7 +39,7 @@ export type Queue = typeof(setmetatable({} :: QueueFields, Queue))
 
 ---Open the queue of a board.
 ---@param name string the board's name
----@return Queue queue the queue, which may be empty
+---@return the queue, which may be empty
 function M.new(name)
     local safe = name:gsub(FILE_NAME_UNSAFE, "_")
     return setmetatable({ path = store.dir() .. "/" .. safe .. ".queue" }, Queue)
@@ -103,7 +103,7 @@ local function locked(path, fn)
 end
 
 ---List the queued changes.
----@return Entry[]? entries the changes in the order they were made
+---@return the changes in the order they were made, nil when the file could not be read
 ---@return string? message why the file could not be read
 function Queue:list()
     return load(self.path)
@@ -112,7 +112,7 @@ end
 ---Count the queued changes.
 ---@return integer? count how many are waiting, 0 when there is no file, nil when it is malformed
 ---@return string? message why the file could not be used
----@return Reason? reason the kind of failure
+---@return the kind of failure, nil when the file loads
 function Queue:count()
     local entries, message, reason = load(self.path)
     if not entries then
@@ -126,7 +126,7 @@ end
 ---@param args string[] its arguments as typed
 ---@return true? ok true on success
 ---@return string? message why it could not be kept
----@return Reason? reason the kind of failure when the file could not be loaded
+---@return the kind of failure when the file could not be loaded
 function Queue:push(sub, args)
     local load_reason
     local ok, failure = locked(self.path, function()
@@ -150,7 +150,7 @@ end
 ---@param replay fun(entry: Entry): "done"|"stop" deals with one change
 ---@return integer? handled how many left the queue, nil when the file could not be used
 ---@return string? message why it could not be used
----@return Reason? reason the kind of failure when the file could not be loaded
+---@return the kind of failure when the file could not be loaded
 function Queue:drain(replay)
     local load_reason
     local drained, failure = locked(self.path, function()

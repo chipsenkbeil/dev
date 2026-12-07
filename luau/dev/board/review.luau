@@ -108,7 +108,7 @@ end
 ---Resolve a revision to the one commit it names.
 ---@param root string the project root
 ---@param rev string a jj revset or a git revision
----@return Rev? resolved the commit and change ids
+---@return the commit and change ids, nil when the revision is not one commit
 ---@return string? message a `vcs.Reason`, or why the revision is not one commit
 function M.resolve(root, rev: string)
     if rev == "" or rev:find("^%-") or rev:find("%c") then
@@ -127,7 +127,7 @@ end
 ---Write the comment that records a review.
 ---@param kind string one of `KINDS`
 ---@param by string the reviewer's name
----@param rev Rev the commit reviewed
+---@param rev the commit reviewed
 ---@param verdict string one of `VERDICTS`
 ---@param of string? the kind a recheck rechecks, one of `OF_KINDS`
 ---@return string text the comment body, which is one line that begins with the reserved prefix
@@ -161,7 +161,7 @@ export type Record = {
 
 ---Read a comment that `record` wrote.
 ---@param body string the comment body
----@return Record? record nil when the body is not a record
+---@return nil when the body is not a record
 function M.parse(body)
     local of
     body = body:gsub(" of=(%S+)", function(value)

@@ -74,7 +74,7 @@ export type Backend = typeof(setmetatable({} :: BackendFields, Backend))
 Backend.timed = false
 
 ---Build a local backend.
----@param opts Opts the board's name and file
+---@param opts the board's name and file
 ---@return core.Backend backend the backend
 function M.new(opts)
     return setmetatable({ __opts = opts }, Backend)
@@ -113,7 +113,7 @@ end
 
 ---@private
 ---Read the board file and check its shape.
----@return Doc? doc the board file's document
+---@return the board file's document, nil when there is no readable board file
 ---@return string? message why there is none
 function Backend:__read()
     local doc, message, reason, detail = store.read(self.__opts.path)

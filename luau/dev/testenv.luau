@@ -73,7 +73,7 @@ end
 ---Nth call uses the Nth entry and the last entry repeats.
 ---@param root string project directory
 ---@param name string command name
----@param spec Fake? what the command prints and returns, `code` 0 and empty text when nil
+---@param spec what the command prints and returns, `code` 0 and empty text when nil
 function M.fake(root: string, name: string, spec: Fake?)
     local code: number | { number } = 0
     local out: string | { string } = ""

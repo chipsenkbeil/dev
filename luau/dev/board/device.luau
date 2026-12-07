@@ -118,10 +118,10 @@ local function answered(status, doc)
 end
 
 ---Pair with the server and wait for the person to approve.
----@param opts Opts the server, the client's name, the scope and where to print
+---@param opts the server, the client's name, the scope and where to print
 ---@return string? token the token, to hold in memory
----@return Reason? reason why no token came
----@return Detail? detail the url and curl exit, or the status and Pomb's message, when the reason has one
+---@return why no token came
+---@return the url and curl exit, or the status and Pomb's message, when the reason has one
 function M.pair(opts)
     local start, status, detail = post(
         opts.url .. "/api/v1/auth/device",

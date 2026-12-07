@@ -84,7 +84,7 @@ export type CardHandle = typeof(setmetatable({} :: CardHandleFields, CardHandle)
 
 ---Find the board a workspace's project configures.
 ---@param workspace dev.scm.Workspace the checkout a command works in
----@return Board? found the board
+---@return the board, nil when the project has none
 ---@return string? message why the project has none
 function M.find(workspace)
     local backend, message = open.backend_at(workspace.root)
@@ -97,7 +97,7 @@ end
 
 ---Find the card an id or a unique prefix of one names.
 ---@param word string the id or a prefix of at least 8 characters
----@return CardHandle? card the card
+---@return the card, nil when no card matched
 ---@return string? message why no card matched
 function Board:find_card(word)
     local cards, message = self.backend:cards()

@@ -81,7 +81,7 @@ end
 
 ---Read an agent's token file.
 ---@param name string the agent's name
----@return Token? found the token, nil when there is no file or it cannot be read
+---@return the token, nil when there is no file or it cannot be read
 ---@return string? message the lower layer's message, nil when the reason names the refusal
 ---@return core.FileReason? reason why a file that exists cannot be used
 ---@return string? detail the path of that file

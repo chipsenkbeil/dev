@@ -94,7 +94,7 @@ end
 
 ---Make the scratch directory and start the guard that cleans it up when dev dies.
 ---@param root string the project root the suites run in
----@return Supervisor supervisor the supervisor
+---@return the supervisor
 function M.new(root)
     local scratch = scratch_dir()
     local self = setmetatable(

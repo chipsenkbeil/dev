@@ -87,7 +87,7 @@ end
 
 ---Read a card's running clock.
 ---@param card string the card's full id
----@return State? state the clock, nil when none runs
+---@return the clock, nil when none runs
 function M.read(card)
     local text = fs.read(M.path(card))
     local start = text and tonumber(text:match("start=(%d+)"))
@@ -155,7 +155,7 @@ end
 ---lease stops it at the last renewal, or at its start when none came. A clock with no claim
 ---stops at twice the card's size.
 ---@param card core.Card the card, whose size sets the cap
----@param running State the clock
+---@param running the clock
 ---@param now integer the epoch seconds the caller counts to
 ---@return integer ended the epoch seconds the clock stopped counting
 function M.ended(card, running, now: number)
@@ -222,7 +222,7 @@ end
 ---@param backend core.Backend the board
 ---@param cards core.Card[] the board's cards
 ---@param now integer the epoch seconds to count to
----@return Running[] running the clocks still counting
+---@return the clocks still counting
 ---@return string[] warnings why a clock could not be stopped
 function M.sweep(backend, cards, now: number)
     local running, warnings = {}, {}
@@ -289,7 +289,7 @@ end
 ---@param card core.Card the card
 ---@param column string? the column the card is in now, nil to only stop
 ---@param claimant string the name the claim is held under
----@return Reason? reason why the clock could not follow, nil when it did
+---@return why the clock could not follow, nil when it did
 ---@return string? detail the clock's own message for the reason
 function M.follow(backend, card, column, claimant)
     if backend.timed == false then

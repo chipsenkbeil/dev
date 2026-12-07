@@ -7,10 +7,15 @@ local xdg = require("@dev/xdg")
 local shape = require("@dev/shape")
 
 type Signature = {
+    ---the module the signature belongs to
     module: string,
+    ---the function or value name
     name: string,
+    ---the signature text
     signature: string,
+    ---the doc lines above the signature
     docs: { string },
+    ---whether the entry is a plain value and not a function
     value: boolean,
 }
 

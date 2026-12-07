@@ -388,7 +388,7 @@ end
 ---List the command lines a built-in runs, as `dev help <command>` prints them.
 ---@param root string the project root
 ---@param kind string the project type, `project.Kind.NONE` for an undetected one
----@param command_name Command the command
+---@param command_name the command
 ---@return string[] lines one command per line, or a single sentence that says why there is none
 function M.commands(root, kind, command_name)
     local steps, none_line = plan(root, kind, command_name, {})
@@ -469,7 +469,7 @@ end
 ---5. Scope `dev` runs only the .dev steps and scope `project` only the project's.
 ---@param ctx command.Ctx the command's context
 ---@param args string[] the words that reach the last step verbatim
----@param command_name Command the command
+---@param command_name the command
 ---@param scope string? `dev` or `project` to run one scope, nil for both
 ---@return integer code 0 when every command passed
 function M.run(ctx, command_name, args, scope)
@@ -513,7 +513,7 @@ end
 ---
 ---Every word the command does not declare, flags included, and the words after `--` reach the
 ---last step in the order typed.
----@param command_name Command the command
+---@param command_name the command
 ---@return fun(opts: table, args: { rest: string[]? }, ctx: command.Ctx): integer run the run
 function M.runner(command_name)
     return function(opts, args, ctx)

@@ -177,7 +177,7 @@ function M.global_dir()
 end
 
 ---Show a script's path the way `-v` prints it.
----@param row Row a row with a script
+---@param row a row with a script
 ---@param root string project root
 ---@return string path relative to the project root, or to the global folder for a global script, or the embedded path of a builtin one
 function M.relative(row, root)
@@ -334,7 +334,7 @@ function Registry:__resolve(rel)
 end
 
 ---The spec behind a row, loaded on first use.
----@param row Row a row from `find`, `commands` or `subs`
+---@param row a row from `find`, `commands` or `subs`
 ---@return command.Spec? spec nil when the row has no file or the file does not load
 ---@return string? reason why the file does not load
 ---@return string? code a `dev.spec` `Reason` when the reason has one
@@ -640,7 +640,7 @@ end
 ---warning.
 ---@param root string project root
 ---@param opts {warn: fun(message: string)?}? `warn` receives the warnings and writes to standard error by default
----@return Registry registry the registry of the project
+---@return the registry of the project
 function M.load(root: string, opts: { warn: ((message: string) -> ())? }?): Registry
     return setmetatable({
         root = root,
@@ -679,14 +679,14 @@ end
 
 ---The builtin view holds the builtin rows and no other. The global view holds the commands of the
 ---global folder and no builtin row, so a global command of a builtin's name is a local row there.
----@param source Source `builtin` or `global`
----@return Registry view the registry of that layer
+---@param source `builtin` or `global`
+---@return the registry of that layer
 function Registry:view(source)
     return make_view(self, source, { source })
 end
 
 ---Make the registry that answers from the project and the builtin layers and never the global one.
----@return Registry view the registry a machine without global commands would load
+---@return the registry a machine without global commands would load
 function Registry:without_global()
     return make_view(self, "without_global", { Source.PROJECT, Source.BUILTIN })
 end
@@ -702,9 +702,9 @@ function M.split(word)
 end
 
 ---Split a first word such as `builtin:board` and pick the view it names.
----@param self Registry the registry
+---@param self the registry
 ---@param words string[] the command words
----@return Registry? view the registry to ask, `self` for an unprefixed word, nil on a reason
+---@return the registry to ask, `self` for an unprefixed word, nil on a reason
 ---@return string[]|string? bare the words without the prefix, or the reason when the view is nil
 ---@return string? source the prefix, nil for an unprefixed word
 local function scope(self, words)
@@ -744,7 +744,7 @@ end
 ---beats a script of a lower layer. A first word `builtin:WORD` or `global:WORD` answers from that
 ---layer alone, and the row's words are the bare ones.
 ---@param words string[] one word for a command, then one for each level of subcommand
----@return Row? row nil when nothing answers to the words
+---@return nil when nothing answers to the words
 ---@return string? reason `unknown source NAME`, `no builtin command WORDS` or `no global command WORDS` for a prefixed word the registry cannot answer
 function Registry:find(words)
     local view, bare, source = scope(self, words)
@@ -819,7 +819,7 @@ end
 ---List the commands.
 ---
 ---The builtin ones come first, then the project's and the global ones.
----@return Row[] rows the rows, with a builtin one overridden by a script in a higher layer
+---@return the rows, with a builtin one overridden by a script in a higher layer
 function Registry:commands()
     local rows = {}
     for _, name in ipairs(top_names(self)) do
@@ -835,8 +835,8 @@ type SubsOpts = {
 
 ---List the subcommands of a command, leaving out the hidden ones unless `opts.all` is set.
 ---@param path string|string[] the parent command's words, or its name when it is one word
----@param opts SubsOpts? the options
----@return Row[] rows the subcommands, none for words that are not a parent command
+---@param opts the options
+---@return the subcommands, none for words that are not a parent command
 function Registry:subs(path, opts)
     local words = type(path) == "string" and { path } or path
     local view, bare = scope(self, words)
@@ -879,7 +879,7 @@ end
 
 ---List every command file of the project and the global folder, each folder's own before the ones
 ---inside it.
----@return Script[] scripts the files
+---@return the files
 function Registry:scripts()
     local out = {}
     for _, source in ipairs({ Source.PROJECT, Source.GLOBAL }) do

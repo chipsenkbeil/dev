@@ -118,8 +118,8 @@ type ContextOpts = {
 }
 
 ---Read the terminal and the environment once into a context.
----@param opts ContextOpts? overrides for what would be read
----@return Context ctx the settings every drawing function takes
+---@param opts overrides for what would be read
+---@return the settings every drawing function takes
 function M.context(opts: ContextOpts?): Context
     opts = opts or {}
     local getenv = opts.getenv or dev_os.getenv
@@ -158,7 +158,7 @@ end
 
 ---Derive a context that has `rows` rows.
 ---@param rows integer rows the screen has
----@return Context ctx a copy whose `height` is `rows`
+---@return a copy whose `height` is `rows`
 function Context:with_height(rows)
     local copy = setmetatable({}, Context)
     for key, value in pairs(self) do
@@ -169,7 +169,7 @@ function Context:with_height(rows)
 end
 
 ---Derive the context for drawing on standard error.
----@return Context ctx a copy whose `color` is `stderr_color`
+---@return a copy whose `color` is `stderr_color`
 function Context:stderr()
     local copy = setmetatable({}, Context)
     for key, value in pairs(self) do
@@ -180,7 +180,7 @@ function Context:stderr()
 end
 
 ---Wrap `s` in the escapes for `...`, or return it as it is when color is off.
----@param ctx Context drawing settings
+---@param ctx drawing settings
 ---@param s string text to color
 ---@param ... string style names from `Style`
 ---@return string painted text ending in a reset when it was colored
@@ -197,7 +197,7 @@ function M.paint(ctx, s, ...)
 end
 
 ---Draw the glyph for a kind of mark in its color.
----@param ctx Context drawing settings
+---@param ctx drawing settings
 ---@param kind string kind from `Mark`
 ---@return string glyph the painted glyph
 function M.mark(ctx, kind)
@@ -224,10 +224,10 @@ type TableOpts = {
 ---Lay out `rows` under `headers` with every column padded to its widest cell.
 ---
 ---Each line is cut to the context's width. The header is dim and bold.
----@param ctx Context drawing settings
+---@param ctx drawing settings
 ---@param headers string[] column titles
 ---@param rows (string|StyledCell)[][] one list of cells per row
----@param opts TableOpts? how to draw the table
+---@param opts how to draw the table
 ---@return string[] lines the header line, then one line per row
 function M.table(ctx, headers, rows, opts)
     -- Size each column to its widest cell, header included
@@ -278,8 +278,8 @@ type BarOpts = {
 }
 
 ---Draw a bar of `opts.width` cells that is `opts.used` of `opts.total` full.
----@param ctx Context drawing settings
----@param opts BarOpts how full the bar is and how wide
+---@param ctx drawing settings
+---@param opts how full the bar is and how wide
 ---@return string bar the painted bar, or an empty string when the context is not interactive
 function M.bar(ctx, opts)
     if not ctx.interactive then
@@ -302,8 +302,8 @@ type RequireTerminalOpts = {
 }
 
 ---Exit with status 2 and a message on standard error unless a user is at the terminal.
----@param ctx Context drawing settings
----@param opts RequireTerminalOpts what to say when there is no terminal
+---@param ctx drawing settings
+---@param opts what to say when there is no terminal
 function M.require_terminal(ctx, opts)
     if ctx.interactive then
         return
@@ -376,8 +376,8 @@ type SpinnerLineOpts = {
 }
 
 ---Draw one line of the spinner: glyph, label, detail and elapsed time.
----@param ctx Context drawing settings
----@param opts SpinnerLineOpts what the line shows
+---@param ctx drawing settings
+---@param opts what the line shows
 ---@return string line the painted line
 function M.spinner_line(ctx, opts)
     local glyph = FRAMES[(opts.frame - 1) % #FRAMES + 1]
@@ -491,7 +491,7 @@ type SpinRun = {
 ---
 ---Each temp file goes into `run.files` as soon as it exists, so the caller can remove them
 ---whatever happens here.
----@param run SpinRun the job and where its temp files are recorded
+---@param run the job and where its temp files are recorded
 ---@return integer code exit status of the command
 ---@return string output standard output of the command, only with `run.capture`
 local function run_job(run)
@@ -535,10 +535,10 @@ type SpinOpts = {
 ---terminal's streams. Otherwise its output is held back and shown only when it fails. Ctrl-C
 ---stops the command and every process it started. With `opts.capture`, standard output is
 ---returned as a second value and never shown, and standard error is what a failure shows.
----@param ctx Context drawing settings
+---@param ctx drawing settings
 ---@param label string what is running
 ---@param argv string[] command and its arguments, with at least one word
----@param opts SpinOpts? `capture`
+---@param opts `capture`
 ---@return integer code exit status of the command, or 130 when the user interrupted it
 ---@return string? output standard output of the command, only with `opts.capture`
 function M.spin(ctx, label, argv, opts)
@@ -590,7 +590,7 @@ export type PageOpts = {
 ---It does when paging is allowed, standard output is a terminal and the text
 ---has more lines than the screen has rows.
 ---@param content string the text to show
----@param opts PageOpts? `allowed`, `interactive` and `rows`, each read from the terminal when nil
+---@param opts `allowed`, `interactive` and `rows`, each read from the terminal when nil
 ---@return boolean page true when the pager should show the text
 function M.should_page(content, opts)
     opts = opts or {}
@@ -615,7 +615,7 @@ end
 ---A pager that quits early is not an error.
 ---A pager that is missing or exits non-zero gets one warning line and the text printed directly.
 ---@param content string the text to show
----@param opts PageOpts? the pager command, and the settings `should_page` reads
+---@param opts the pager command, and the settings `should_page` reads
 ---@return boolean paged true when the pager showed the text
 function M.page(content, opts)
     opts = opts or {}

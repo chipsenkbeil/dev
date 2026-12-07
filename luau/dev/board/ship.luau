@@ -42,7 +42,7 @@ type Deps = {
 ---Read the commands a ship runs: the words after `--`, else the `[board.release]` checks rows.
 ---@param backend core.Backend the board
 ---@param release_argv string[] the words after `--`, empty when none were given
----@return Run[]? runs the commands, nil on a refusal
+---@return the commands, nil on a refusal
 ---@return dev.cmd.board.Result? err the refusal
 local function ship_runs(backend, release_argv)
     if #release_argv > 0 then
@@ -72,7 +72,7 @@ end
 
 ---Run each command once and stop at the first that fails.
 ---@param backend core.Backend the board
----@param runs Run[] the commands
+---@param runs the commands
 ---@param pin { root: string, commit: string } the workspace the rows run in and the commit it holds
 ---@param name_suspects fun(row: dev.board.check.Row): string[] the lines naming the cards behind a
 ---failed row
@@ -144,7 +144,7 @@ end
 ---Untick a reverted card's outcomes and send it back to Ready, once its revert is on trunk.
 ---@param backend core.Backend the board
 ---@param card core.Card the Release card
----@param deps Deps the board commands the move calls
+---@param deps the board commands the move calls
 ---@return string? refusal why the card stays in Release, nil when it moved
 function Ship.reopen(backend, card, deps)
     for number, outcome in ipairs(card.outcomes) do
@@ -208,7 +208,7 @@ end
 ---@param cards core.Card[] the Release cards
 ---@param rev string the revset the ship covers
 ---@param commit string the full commit the revset names
----@param deps Deps the board commands the batch calls
+---@param deps the board commands the batch calls
 ---@return string[] lines what moved and what stayed
 ---@return boolean ok false when a note or a move failed
 local function ship_batch(backend, cards, rev, commit, deps)
@@ -402,8 +402,8 @@ type Opts = {
 
 ---Ship the Release cards a tested revision holds.
 ---@param backend core.Backend the board
----@param opts Opts the revision and the release command
----@param deps Deps the board commands the ship calls
+---@param opts the revision and the release command
+---@param deps the board commands the ship calls
 ---@return dev.cmd.board.Result result the ship's outcome
 function M.ship(backend, opts, deps)
     local rev = opts.rev or Ship.DEFAULT_REV

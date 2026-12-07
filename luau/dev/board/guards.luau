@@ -412,7 +412,7 @@ export type ProofRefusalOpts = {
 ---@param backend core.Backend the board
 ---@param card core.Card the card being moved
 ---@param column string the column it moves to
----@param opts ProofRefusalOpts? how to read the commit
+---@param opts how to read the commit
 ---@return dev.cmd.board.Result? err the refusal, nil when the card is proven or the project has no version control to prove it against
 local function proof_refusal(backend, card, column, opts)
     local root = backend.root
@@ -604,7 +604,7 @@ export type Refusal = "not_lead"
 local Refusal = { NOT_LEAD = "not_lead" }
 
 ---Refuse a lead-only command run under another agent name.
----@return Refusal? reason `NOT_LEAD` when the caller is not a lead, nil otherwise
+---@return `NOT_LEAD` when the caller is not a lead, nil otherwise
 local function delete_refusal()
     if not is_lead(os.getenv("DEV_AGENT") or "") then
         return Refusal.NOT_LEAD

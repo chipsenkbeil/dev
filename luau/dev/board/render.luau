@@ -228,7 +228,7 @@ type Opts = {
 ---Draw the summary lines and the card table for a color terminal.
 ---@param screen dev.ui.Context the terminal to draw for
 ---@param cards core.Card[] the cards to show
----@param opts Opts how to draw them
+---@param opts how to draw them
 ---@return string[] lines the lines to print
 function M.ls(screen, cards, opts)
     local lines = summary_lines(screen, cards, opts.stages)

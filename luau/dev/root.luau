@@ -233,7 +233,7 @@ end
 ---@param manifest string absolute path of `.dev/tools.tsv`
 ---@return string? copy path of the manifest copy inside the private folder
 ---@return nil message always nil, which keeps the slot a lower layer's message would take
----@return Reason? reason why the manifest was refused
+---@return why the manifest was refused, nil when the copy is made
 ---@return string? detail the manifest, the path that fails the ownership check, or the copy
 function M.manifest_copy(root: string, manifest: string): (string?, nil, Reason?, string?)
     local chain_reason, chain_detail = check_chain(root, manifest)

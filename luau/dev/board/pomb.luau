@@ -243,7 +243,7 @@ local FAILURES_KEPT = 8
 ---timeout, a gateway error and a page that is not JSON may have followed an
 ---applied change, so they count only for a change that is safe to apply twice.
 ---Any other answer is a refusal.
----@param failure Failure? what `Backend:failure` returned
+---@param failure what `Backend:failure` returned
 ---@param idempotent boolean? whether the change may be applied twice without harm
 ---@return boolean unreachable true when the change may wait for a later sync
 function M.unreachable(failure, idempotent)
@@ -319,7 +319,7 @@ end
 ---@param ref string `pass:<entry>`
 ---@return string? token the token
 ---@return string? message why it could not be read
----@return Failure? failure the reason and detail, nil when the reference is bad
+---@return the reason and detail, nil when the reference is bad
 function M.token(ref)
     local entry = entry_of(ref)
     if not entry then
@@ -367,9 +367,9 @@ local function forget(ref)
 end
 
 ---Build a Pomb backend.
----@param opts Opts the server, the token reference and the board
+---@param opts the server, the token reference and the board
 ---@return core.Backend? backend the backend
----@return Reason? reason one of `Reason` when the options are not usable
+---@return one of `Reason` when the options are not usable
 function M.new(opts)
     if type(opts.url) ~= "string" or not opts.url:find(URL_PATTERN) then
         return nil, M.Reason.BAD_URL
@@ -564,7 +564,7 @@ end
 
 ---Say why a call failed, when the message starts with the text a failed request wrote.
 ---@param message string? the refusal text a call returned
----@return Failure? failure the reason and its detail, nil when the message came from somewhere else
+---@return the reason and its detail, nil when the message came from somewhere else
 function Backend:failure(message)
     if type(message) ~= "string" then
         return nil
@@ -579,7 +579,7 @@ end
 
 ---Return the failures of the latest requests, shared with the backends made for other boards.
 ---@private
----@return Failure[] held the failures, newest first
+---@return the failures, newest first
 function Backend:__hold()
     self.__held = self.__held or {}
     return self.__held
@@ -676,7 +676,7 @@ export type Who = {
 }
 
 ---Read the credential behind the token in use from whoami.
----@return Who? who the credential, never its token
+---@return the credential, never its token, nil when nothing was read
 ---@return string? message why nothing was read
 function Backend:whoami()
     local doc, message = self:__request("GET", WHOAMI_PATH)
@@ -737,7 +737,7 @@ export type Permission = {
 }
 
 ---Read the permission catalog, which any token may read.
----@return Permission[]? catalog every entry, in Pomb's order
+---@return every entry, in Pomb's order, nil when nothing was read
 ---@return string? message why nothing was read
 function Backend:permissions()
     local doc, message = self:__request("GET", PERMISSIONS_PATH)
@@ -3049,7 +3049,7 @@ type MintOpts = {
 ---The token goes to the file and nowhere else.
 ---@param role string the agent role's name
 ---@param name string the agent name to issue as, the `DEV_AGENT` of the runner
----@param opts MintOpts? the lifetime and whether to renew a live token
+---@param opts the lifetime and whether to renew a live token
 ---@return {role: string, label: string, expires: integer}? issued what was issued, without the token
 ---@return string? message why nothing was issued
 function Backend:mint(role, name, opts)

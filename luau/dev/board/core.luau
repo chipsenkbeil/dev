@@ -770,7 +770,7 @@ M.CrossMoveReason =
     { PALETTE = "palette", FIELDS = "fields", NO_COLUMN = "no_column", DONE = "done" }
 
 ---Write why a move to another board was refused, from the reason the backend named.
----@param reason CrossMoveReason? the reason the backend named
+---@param reason the reason the backend named
 ---@param detail string? what differs, the palette colours or the field keys
 ---@param name string the target board's name
 ---@param column string the column of the move
@@ -802,7 +802,7 @@ export type ReleaseReason = "held_by_member" | "no_card" | "not_held"
 M.ReleaseReason = { HELD_BY_MEMBER = "held_by_member", NO_CARD = "no_card", NOT_HELD = "not_held" }
 
 ---Write why a move was refused, from the reason the backend named.
----@param reason MoveReason? the reason the backend named
+---@param reason the reason the backend named
 ---@param why string? the backend's message, which a reason code leaves out
 ---@param column string the column of the move
 ---@param lane string? the lane of the move
@@ -817,7 +817,7 @@ function M.move_refusal(reason, why, column, lane)
 end
 
 ---Write why Pomb refused the seat verdict.
----@param reason SeatReason? the reason the backend named
+---@param reason the reason the backend named
 ---@param why string the backend's message
 ---@param seat string the seat of the verdict
 ---@param card string the card's short id, which the reset command names
@@ -872,7 +872,7 @@ local function with_cause(base, why)
 end
 
 ---Write why a state file could not be used, from the reason.
----@param reason FileReason? the fixed reason
+---@param reason the fixed reason
 ---@param why string? the lower layer's message, which a reason code leaves out
 ---@param detail string? the path or directory the reason names
 ---@return string message the text
@@ -972,7 +972,7 @@ function M.curl_exit(kind)
 end
 
 ---Write why Pomb or its token could not be used, from the reason.
----@param reason TransportReason the fixed reason
+---@param reason the fixed reason
 ---@param detail table<string, any>? what the reason names: url and code, status and message, permission, board_id, role, action, entry, name, names, id or message
 ---@return string message the text
 function M.transport_refusal(reason, detail)
@@ -1083,7 +1083,7 @@ function M.forbidden(failure)
 end
 
 ---Write why a claim was not released, from the reason the backend named.
----@param reason ReleaseReason? the reason the backend named
+---@param reason the reason the backend named
 ---@param why string? the backend's message, which a reason code leaves out
 ---@param detail string? the holder or the card id the backend named
 ---@param fence integer? the fence of the release
@@ -1152,8 +1152,8 @@ function M.names(value)
 end
 
 ---Find the newest question comment that nothing answers yet.
----@param comments Comment[] the card's comments, oldest first
----@return Comment? open the newest question, nil when none is open
+---@param comments the card's comments, oldest first
+---@return the newest question, nil when none is open
 function M.open_question(comments)
     for index = #comments, 1, -1 do
         local comment = comments[index]
@@ -1170,7 +1170,7 @@ function M.open_question(comments)
 end
 
 ---Whether a card carries a label.
----@param card Card the card
+---@param card the card
 ---@param label string the label to look for
 ---@return boolean
 function M.labelled(card, label)
@@ -1186,7 +1186,7 @@ end
 M.TURN_NAME = "landing turn"
 
 ---Check whether a card is the landing turn card, which no agent takes.
----@param card Card the card
+---@param card the card
 ---@return boolean
 function M.is_turn_card(card)
     return card.name == M.TURN_NAME
@@ -1377,7 +1377,7 @@ type NotedAfterOpts = {
 ---Say whether a work note by the claim record's poster follows the comment at an index.
 ---@param comments {who: string, body: string, kind: string?}[] the card's comments, oldest first
 ---@param at integer the index of the claim record
----@param opts NotedAfterOpts
+---@param opts the noted-after options
 ---@return boolean noted true when a later non-decision, non-reserved note has the same poster
 local function noted_after(comments, at, opts)
     local who = comments[at].who
@@ -1440,7 +1440,7 @@ local SIZE_RANKS =
 M.SIZE_LIMITS = { ["1"] = 1, ["2"] = 2, ["3"] = 3 }
 
 ---Report whether a card is no bigger than a runner's size limit.
----@param card Card the card
+---@param card the card
 ---@param limit integer? the most Pomodori the runner takes, nil for no limit
 ---@return boolean fits true when there is no limit or the card is within it
 function M.fits(card, limit)
@@ -1498,7 +1498,7 @@ export type Stages = typeof(setmetatable({} :: StagesFields, Stages))
 ---Resolve the column set of one command run.
 ---@param map table<string, any>? the `[board.columns]` table, keyed by stage
 ---@param finished string[]? the names of the columns the backend marks finished
----@return Stages
+---@return the resolved column set
 function M.stages(map, finished)
     map = map or {}
     local stages = setmetatable({ finished = finished or {} }, Stages)
@@ -1549,7 +1549,7 @@ function M.column_collision(map)
 end
 
 ---Point `backend` at a `columns` map, a `root` and its stages.
----@param backend Backend the backend to retarget
+---@param backend the backend to retarget
 ---@param columns table<string, string>? the `[board.columns]` map the runner resolves into
 ---@param root string? the project root the board's config lives under
 ---@param finished string[]? the names of the columns the backend marks finished
@@ -1620,7 +1620,7 @@ function M.size_help()
 end
 
 ---Tell whether a card has the colour a size word names, where no colour counts as white.
----@param card Card the card
+---@param card the card
 ---@param color string the colour's standard value
 ---@return boolean
 function M.has_color(card, color)
@@ -2019,7 +2019,7 @@ end
 ---Problem, no empty Change or Out of scope section and no misplaced line under Problem, and, when
 ---asked, at least one Done when outcome. An epic, a card with children, needs 1 to 3 outcomes as
 ---its final check. A closing epic, one with every child Done, lacks nothing.
----@param card Unplanned the card's size, description and outcome facts
+---@param card the card's size, description and outcome facts
 ---@return string[] missing the problems, empty when the card may sit outside Icebox
 function M.unplanned(card)
     local color, description = card.color, card.description
@@ -2070,7 +2070,7 @@ function M.children_closed(children)
 end
 
 ---The mark an epic carries before its name in a listing.
----@param card Card the card
+---@param card the card
 ---@return string mark `[epic]` with the open-children count when there are children, else empty
 function M.epic_mark(card)
     local epic = card.epic
@@ -2132,7 +2132,7 @@ end
 ---
 ---An outcome names one by ending with `CHECK_OPEN`, a ROW and a closing parenthesis, where ROW is
 ---a non-blank substring of one of the checks rows, or with `JUDGEMENT`.
----@param outcomes Outcome[] the card's outcomes
+---@param outcomes the card's outcomes
 ---@param checks string[] the card's checks rows
 ---@return string[] unnamed the names of the outcomes with neither ending, or a ROW no row holds
 function M.unnamed_checks(outcomes, checks)
@@ -2206,7 +2206,7 @@ function M.size(label)
 end
 
 ---Count the ticked outcomes of a card as `done/total`.
----@param card Card the card
+---@param card the card
 ---@return string ticks `1/3`, or `-` when the card has no outcomes
 function M.ticks(card)
     local total, ticked = #card.outcomes, 0
@@ -2219,7 +2219,7 @@ function M.ticks(card)
 end
 
 ---Say a card in one line.
----@param card Card the card
+---@param card the card
 ---@param opts {holders: boolean?, progress: boolean?, lanes: boolean?}? `holders` adds the claim holder before the name, `progress` the ticked outcomes before the holder, `lanes` the lane after the column
 ---@return string[] cells id prefix, column, the lane when asked for, size, labels, the ticks and the holder when asked for, and name
 function M.cells(card, opts)

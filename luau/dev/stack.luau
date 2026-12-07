@@ -56,7 +56,7 @@ export type Marker = {
 
 ---Read the marker of a workspace.
 ---@param path string the workspace folder
----@return Marker? marker nil when the workspace is not stacked
+---@return nil when the workspace is not stacked
 function M.read(path: string): Marker?
     local file = marker_file(path)
     local text = if file and fs.exists(file) then fs.read(file) else nil
@@ -72,7 +72,7 @@ end
 
 ---Mark a workspace as stacked on another one.
 ---@param path string the workspace folder
----@param marker Marker what it sits on
+---@param marker what it sits on
 function M.write(path: string, marker: Marker)
     local file = marker_file(path)
     if file == nil then

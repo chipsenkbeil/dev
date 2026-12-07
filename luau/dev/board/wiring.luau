@@ -35,9 +35,9 @@ local REVIEWER_TOKEN_SETTING = "board.pomb.reviewer_token"
 
 ---Check the parsed flags and card of `board check`.
 ---@param root string the project root, whose config sets the default row wait
----@param given CheckGiven the flags the spec parsed
+---@param given the flags the spec parsed
 ---@param card string? the card word, nil when none was given
----@return CheckFlags? opts the checked flags, nil on a usage error
+---@return the checked flags, nil on a usage error
 ---@return dev.cmd.board.Result? err the usage error
 local function check_options(root, given, card)
     local opts = {
@@ -185,7 +185,7 @@ end
 ---
 ---The run takes the label a `dev --remote` row would give it. `ci` refuses a run that has no
 ---`DEV_AGENT` and no terminal.
----@param opts CheckRowsOpts the card, its commit and the flags
+---@param opts the card, its commit and the flags
 ---@param plan dev.board.check.Plan the rows that share the run
 ---@param env table<string, string> variables set for the run
 ---@return dev.board.check.Row[] rows the finished rows by their place in the card's checks
@@ -274,7 +274,7 @@ end
 ---The record holds every row up to the last one that passed, and each place before it that did not
 ---pass is a not-run row. A record that cannot be written costs only the saving, so it is told and
 ---the check goes on. A working copy that moved off the checked commit gets no record.
----@param opts CheckRowsOpts the card, its commit and the flags
+---@param opts the card, its commit and the flags
 ---@param rows dev.board.check.Row[] the finished rows by their place in the card's checks
 ---@param commands string[] the rows as the card holds them
 ---@param posted integer how many passed rows the newest record of this run holds
@@ -339,7 +339,7 @@ type StartRowsOpts = {
 ---
 ---A row that ends at its start, failed or passed, is left in `rows`, and a refused start ends the
 ---starting. A serial run starts none.
----@param opts StartRowsOpts the rows and where they start
+---@param opts the rows and where they start
 ---@return table<integer, string> pending the ci run id of each started row by its place
 local function start_rows(opts)
     local commands, argvs, rows = opts.commands, opts.argvs, opts.rows
@@ -406,7 +406,7 @@ type SettleGuestsOpts = {
     env: { [string]: string },
 }
 
----@param settle SettleGuestsOpts the rows and where they ran
+---@param settle the rows and where they ran
 ---@return integer? refused the place of a guest the ci hub refused, nil when none was
 local function settle_guests(settle)
     -- Collect the guests no run has covered yet, and stop when none are left
@@ -495,7 +495,7 @@ end
 ---
 ---An `--expect-fail` run on a commit with a trunk proof runs the rows the card adds only. Without
 ---a proof it runs every row, which is then the only sign that trunk was green.
----@param opts CheckRowsOpts the card, its commit and the commands
+---@param opts the card, its commit and the commands
 ---@return dev.cmd.board.Result result the check's outcome
 local function check_rows(opts)
     -- Resolve the card's short id and flags once for all rows
@@ -976,7 +976,7 @@ end
 ---List what keeps the card from landing under the caller.
 ---@param backend core.Backend the board backend
 ---@param card core.Card the card
----@param who LandWho the caller and the card's comments
+---@param who the caller and the card's comments
 ---@return string[] problems the reasons, empty when none apply
 local function card_problems(backend, card, who)
     local problems = {}
@@ -1051,7 +1051,7 @@ end
 ---List what keeps the card from landing, from its column to the trunk and the reviews.
 ---@param backend core.Backend the board backend
 ---@param card core.Card the card
----@param who LandWho the caller and the card's comments
+---@param who the caller and the card's comments
 ---@return string[] problems the reasons, empty when none apply
 ---@return dev.board.check.State? state the commit to land, nil when it could not be read
 ---@return string? carried the commit whose check and reviews carry over, nil when none do
@@ -1190,7 +1190,7 @@ type AwaitTurnOpts = {
 }
 
 ---Ask for the landing turn until it is free or the wait ends.
----@param opts AwaitTurnOpts the board, the asker and the wait
+---@param opts the board, the asker and the wait
 ---@return turn.Turn? hold the turn, nil when it stayed taken
 ---@return string? message why it was not taken
 local function await_turn(opts)
@@ -1300,7 +1300,7 @@ type FinishCompanionOpts = {
 }
 
 ---Write the done note on a card that landed with the first one, move it and end its claim.
----@param opts FinishCompanionOpts the two cards and the note
+---@param opts the two cards and the note
 ---@return string? problem what went wrong, nil when the card is done
 local function finish_companion(opts)
     local backend, other = opts.backend, opts.other
@@ -1362,9 +1362,9 @@ local function land_rebase(backend, card, name)
 end
 
 ---Rebase the change onto trunk, check what may land and rerun the recheck rows, with no turn taken.
----@param opts LandPrepareOpts the card and the hold the caller already has
+---@param opts the card and the hold the caller already has
 ---@return dev.cmd.board.Result? result the refusal, nil when the change may go to the turn
----@return Prepared? prepared the commit the turn lands
+---@return the commit the turn lands, nil on a refusal
 local function land_prepare(opts)
     local backend, card, name, held_turn = opts.backend, opts.card, opts.name, opts.hold
     local short = card.id:sub(1, core.MIN_PREFIX)
@@ -1562,7 +1562,7 @@ type LandHeldOpts = {
 }
 
 ---Land the checked commit while the turn is held, or say that trunk moved and nothing was pushed.
----@param opts LandHeldOpts the card and the turn in hand
+---@param opts the card and the turn in hand
 ---@return dev.cmd.board.Result result the landing's outcome, with `moved` set when trunk moved
 local function land_held(opts)
     local backend, card, name, held_turn = opts.backend, opts.card, opts.name, opts.hold
@@ -1814,7 +1814,7 @@ type SettleOpts = {
 ---failed, or when trunk holds the working copy's change with the same patch, as after a land that
 ---stopped following its push. The reviews, the check and the checks rows must back the newest
 ---checked commit, and trunk must hold that change. No land runs.
----@param opts SettleOpts the card and its comments
+---@param opts the card and its comments
 ---@return dev.cmd.board.Result? result nil when no checked change of the card is on trunk
 local function settle(opts)
     local backend, card = opts.backend, opts.card

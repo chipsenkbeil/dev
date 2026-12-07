@@ -692,10 +692,10 @@ export type RunOpts = {
 ---@param layout core.Layout the board to lay out
 ---@param name string the board's name
 ---@param say fun(line: string) prints one line
----@param opts RunOpts? what to lay out and how, the defaults when nil
+---@param opts what to lay out and how, the defaults when nil
 ---@return integer? changes how many changes were made, also when a step was left for `--admin`
 ---@return string? message why it stopped, with the changes made so far already said
----@return Reason? reason `NEEDS_ADMIN` when the token may not change the board, with the changes of the steps that ran when a step was left
+---@return `NEEDS_ADMIN` when the token may not change the board, with the changes of the steps that ran when a step was left
 function M.run(layout, name, say, opts)
     opts = opts or {}
     local state = {

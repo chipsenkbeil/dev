@@ -65,7 +65,7 @@ end
 
 ---Read a card's state.
 ---@param card string the card's full id
----@return State? state the state, nil when the card has none
+---@return the state, nil when the card has none
 function M.read(card)
     local text = fs.read(M.path(card))
     local fence = text and tonumber(text:match("fence=(%d+)"))
@@ -76,7 +76,7 @@ function M.read(card)
 end
 
 ---Write a card's state with mode 600.
----@param state State the state to keep
+---@param state the state to keep
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
 ---@return core.FileReason? reason the fixed reason it failed
@@ -116,7 +116,7 @@ end
 ---End a landed card's claim, sending a release only when the claim file held a fence.
 ---@param backend core.Backend the board backend
 ---@param card string the card's full id
----@param held State? the claim state read before the landing
+---@param held the claim state read before the landing
 ---@return boolean? sent true when the release went, false when it failed, nil when no fence exists
 ---@return string? stuck why the release failed, nil when the backend named a reason
 ---@return core.ReleaseReason? reason the reason the backend named
@@ -132,7 +132,7 @@ end
 
 ---Stop a card's loop and forget its claim state.
 ---@param card string the card's full id
----@return State? state what was kept, nil when the card had no state
+---@return what was kept, nil when the card had no state
 function M.stop(card)
     local state = M.read(card)
     if not state then
@@ -146,7 +146,7 @@ function M.stop(card)
 end
 
 ---Keep a card's state with a new loop and stop the loop it had.
----@param state State the state with the new loop's pid
+---@param state the state with the new loop's pid
 ---@param old_pid integer? the pid of the loop to stop
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal

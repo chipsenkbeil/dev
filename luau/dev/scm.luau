@@ -19,7 +19,7 @@ Workspace.__index = Workspace
 
 ---Open the checkout a command works in.
 ---@param root string the checkout's absolute path
----@return Workspace workspace the checkout
+---@return the checkout
 function M.workspace(root)
     return setmetatable({ root = root }, Workspace)
 end

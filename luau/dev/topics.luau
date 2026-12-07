@@ -59,7 +59,7 @@ end
 
 ---List the topic files, the built-in ones first.
 ---@param root string project root
----@return File[] files the topics, each folder in name order
+---@return the topics, each folder in name order
 function M.files(root)
     local files = builtin_files(runtime.assets(DOCS))
     local dir = root .. "/.dev/help"
@@ -73,7 +73,7 @@ function M.files(root)
 end
 
 ---Read a topic's text.
----@param file File a topic from `files`
+---@param file a topic from `files`
 ---@return string text the file's text, empty when it cannot be read
 function M.text(file)
     if file.builtin then
@@ -83,7 +83,7 @@ function M.text(file)
 end
 
 ---Return a topic's one-line summary, the part of its first line after the colon.
----@param file File a topic from `files`
+---@param file a topic from `files`
 ---@return string summary the summary
 function M.summary(file)
     local first = M.text(file):match("^[^\n]*")
@@ -238,7 +238,7 @@ end
 ---`Registry:flags` or `Registry:shadowed_flags` lists. A project command whose spec declares
 ---`-h` or `--help` is a problem too.
 ---@param reg registry.Registry the project's registry, whose warnings are ignored
----@return Problem[] problems the problems in the order they were found
+---@return the problems in the order they were found
 function M.check(reg)
     local out = {}
     local own = is_own(reg.root)

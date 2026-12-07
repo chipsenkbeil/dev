@@ -108,7 +108,7 @@ end
 ---config's target, as `--remote` picks it, for a job that pins none.
 ---@param root string the project root
 ---@param spec the job and file the command's header names
----@param opts Opts which kind of job it is
+---@param opts which kind of job it is
 ---@return string run the ci run id
 ---@return string target the target the job runs on
 local function start(root: string, spec: command.Fetch, opts: Opts): (string, string)
@@ -236,7 +236,7 @@ end
 
 ---@param root string the project root
 ---@param spec the job and file the command's header names
----@param opts Opts which kind of job it is
+---@param opts which kind of job it is
 ---@return string path the pulled file, in a new temporary directory
 ---@return string run the ci run id
 local function download(root: string, spec: command.Fetch, opts: Opts): (string, string)

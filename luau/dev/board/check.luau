@@ -472,7 +472,7 @@ end
 ---
 ---Refuses a jj working copy that has conflicts and a git tree that is dirty.
 ---@param root string the project root
----@return State? state the commit and change
+---@return the commit and change, nil when no commit holds the working copy
 ---@return string? message a `vcs.Reason`, or why no commit holds the working copy
 function M.state(root)
     local backend, message = vcs.require(root)
@@ -876,8 +876,8 @@ local function run_id_watcher(on_run_id)
 end
 
 ---Run one checks row to its end or its time limit.
----@param opts RunOpts the row and where it runs
----@return Row row how it ended
+---@param opts the row and where it runs
+---@return how it ended
 function M.run(opts)
     local output, code = os.capture_timed(opts.argv, opts.seconds, {
         cwd = opts.root,
@@ -991,9 +991,9 @@ export type StartOpts = {
 ---
 ---`dev --remote --detach` prints the bare run id, where a followed run prints a `run <id>` line. On
 ---a ci box dev runs the row itself and prints none, so an exit 0 with no id is a passed row.
----@param opts StartOpts the row and where it starts
+---@param opts the row and where it starts
 ---@return string? run_id the ci run id, nil when the run did not start
----@return Row? row how the row ended, set when the run did not start
+---@return how the row ended, set when the run did not start
 function M.start(opts)
     local argv = {}
     for i, word in ipairs(opts.argv) do
@@ -1083,7 +1083,7 @@ export type Baseline = {
 ---the double dash. A card whose rows are all standard keeps every row.
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words, without a leading `! `
----@return Baseline baseline the rows to run
+---@return the rows to run
 function M.baseline(commands, argvs)
     local standard, new_test = {}, false
     for i, argv in ipairs(argvs) do
@@ -1120,7 +1120,7 @@ end
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words, without a leading `! `
 ---@param list_jobs fun(): string[]? the default pipeline's job names, called for a candidate only
----@return Plan? plan nil when every row runs on its own
+---@return nil when every row runs on its own
 function M.plan(commands, argvs, list_jobs)
     local rows, seen, args = {}, {}, nil
     for i, argv in ipairs(argvs) do
@@ -1169,7 +1169,7 @@ export type Fold = {
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words after narrowing, without a leading `! `
 ---@param apart table<integer, boolean>? the places that run another way and never join
----@return Fold? fold nil with no host, more than one, or no guest
+---@return nil with no host, more than one, or no guest
 function M.fold(commands, argvs, apart)
     local host, guests = nil, {}
     for i, argv in ipairs(argvs) do
@@ -1281,10 +1281,10 @@ function M.run_passed(run_id: string): boolean
 end
 
 ---Record the named test rows that rode on a plain test row's ci run, from that run's test log.
----@param host Row the plain test row, which holds the ci run id
+---@param host the plain test row, which holds the ci run id
 ---@param guests {run: string, words: string[]}[] the rows to record, each with a non-empty word list
 ---@param expect_fail boolean? whether the run is meant to show the guests failing
----@return Row[] rows one row for each guest, in the order given, with `unread` set on a guest no log line names
+---@return one row for each guest, in the order given, with `unread` set on a guest no log line names
 function M.folded(host, guests, expect_fail)
     local timed_out = host.result == M.Result.TIMEOUT
     local log = ""
@@ -1355,7 +1355,7 @@ end
 ---Choose the one row of a one-row card as a plan, to record a run that already started.
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words, without a leading `! `
----@return Plan? plan nil unless the card has one plain `dev --remote JOB` row
+---@return nil unless the card has one plain `dev --remote JOB` row
 function M.single_plan(commands, argvs)
     if #argvs ~= 1 then
         return nil
@@ -1476,8 +1476,8 @@ end
 ---
 ---With `attach` the run is the named one, and the wait is `ci ps RUN --watch`, which returns at
 ---once for a run that has ended.
----@param opts RunGroupOpts the plan and where it runs
----@return Row[] rows one per plan row, in the plan's order, all with the one run id
+---@param opts the plan and where it runs
+---@return one per plan row, in the plan's order, all with the one run id
 function M.run_group(opts)
     local argv
     if opts.attach then
@@ -1571,7 +1571,7 @@ end
 
 ---Write one row's line of a run.
 ---@param index integer the row's place, counted from 1
----@param row Row the finished row
+---@param row the finished row
 ---@return string line the line
 function M.line(index, row)
     return string.format("%d %s %s %s", index, row.result, row.run_id, row.run)
@@ -1592,9 +1592,9 @@ export type Summary = {
 }
 
 ---Count the rows that passed and say whether the run showed what it was meant to.
----@param rows Row[] the finished rows
+---@param rows the finished rows
 ---@param expect_fail boolean whether every row was meant to fail
----@return Summary summary the counts and the verdict
+---@return the counts and the verdict
 function M.summarize(rows, expect_fail)
     local passed, errors, proves_nothing, not_run = 0, 0, 0, 0
     for _, row in ipairs(rows) do
@@ -1642,7 +1642,7 @@ end
 
 ---Make the row for a command that was never started.
 ---@param row_text string the row as the card holds it
----@return Row row the row, with no run id
+---@return the row, with no run id
 function M.not_run(row_text)
     return { run = row_text, run_id = NO_RUN, result = M.Result.NOT_RUN, code = 0, tail = "" }
 end
@@ -1665,8 +1665,8 @@ end
 ---Write the comment that records a run.
 ---
 ---A reason line is left out when it would push the comment past its 4800-byte budget.
----@param state State the commit the rows ran on
----@param rows Row[] the finished rows
+---@param state the commit the rows ran on
+---@param rows the finished rows
 ---@param mode (string|boolean)? one of `Mode`, or a boolean where true means `Mode.EXPECT_FAIL`, and nil or false means `Mode.RUN`
 ---@return string text the comment body, which begins with the reserved prefix
 function M.record(state, rows, mode)
@@ -1744,7 +1744,7 @@ export type Record = {
 
 ---Read a comment that `record` wrote.
 ---@param body string the comment body
----@return Record? record nil when the body is not a record
+---@return nil when the body is not a record
 function M.parse(body)
     -- Split the head from the row lines and read the head fields
     local head, rest = body:match("^([^\n]*)\n?(.*)$")

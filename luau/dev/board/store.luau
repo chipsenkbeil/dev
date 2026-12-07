@@ -81,7 +81,7 @@ end
 ---behind.
 ---@generic A, B
 ---@param path string the file the lock guards
----@param opts Opts? whether the files are private
+---@param opts whether the files are private
 ---@param fn fun(): A?, B? what to run
 ---@return A? first what `fn` returned, nil when the lock could not be taken
 ---@return B|string? second the second value of `fn`, or the lower layer's message when the lock could not be taken
@@ -137,7 +137,7 @@ end
 ---Write a file by making a temporary one beside it and renaming it over.
 ---@param path string the file
 ---@param text string what it holds
----@param opts Opts? whether to make it readable by its owner alone
+---@param opts whether to make it readable by its owner alone
 ---@return true? ok true on success
 ---@return string? message the lower layer's message, nil when the reason names the refusal
 ---@return core.FileReason? reason the fixed reason it failed

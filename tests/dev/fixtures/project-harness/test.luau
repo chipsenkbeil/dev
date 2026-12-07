@@ -3,6 +3,7 @@ local command = require("@dev/command")
 local runtime = require("@dev/runtime")
 
 type Ctx = {
+    ---the project root directory
     root: string,
 }
 

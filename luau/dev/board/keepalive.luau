@@ -99,7 +99,7 @@ end
 
 ---Renew a claim until its state file loses the fence, Pomb refuses a renewal
 ---or the ticks run out, then delete the state file if it still holds the fence.
----@param args Args what the loop renews and how often
+---@param args what the loop renews and how often
 ---@return integer code 0, while TERM, INT or HUP raise the interrupt out of it
 function M.run(args)
     local healed = false

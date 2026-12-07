@@ -172,7 +172,7 @@ type ReleasedLinesOpts = {
 ---
 ---A freed card is named once and then forgotten.
 ---@param held table<string, boolean> the ids skipped so far, changed in place
----@param opts ReleasedLinesOpts what the latest reply showed
+---@param opts what the latest reply showed
 ---@return string[] lines one line per freed card
 local function released_lines(held, opts)
     local leads, skipped, done = opts.leads, opts.skipped, opts.done
@@ -352,7 +352,7 @@ type Random = () -> number
 
 ---Work out the pause before a retry, doubled per step up to the cap and cut by a random fraction.
 ---@param step integer how many retries came before this one
----@param random Random a number in [0, 1) that spreads the pause
+---@param random a number in [0, 1) that spreads the pause
 ---@return number seconds
 local function backoff_pause(step, random)
     local pause = math.min(WAIT_RETRY_SECONDS * 2 ^ step, WAIT_LIMITED_MAX_SECONDS)
@@ -391,7 +391,7 @@ type CardState = {
 ---Read the state of one card that `wait_card` compares between polls.
 ---@param backend core.Backend the board
 ---@param id string the card's full id
----@return CardState? state nil when the board could not be read
+---@return nil when the board could not be read
 ---@return string? why the reason the board could not be read
 local function card_state(backend, id)
     local card, message = backend:card(id)
@@ -418,7 +418,7 @@ local function card_state(backend, id)
 end
 
 ---Name the readings of one card state as one line, the same line when nothing changed.
----@param state CardState the state to name
+---@param state the state to name
 ---@return string line the column, the review count and the ticked count
 local function card_line(state)
     return string.format("%s|%d|%d", state.column, state.reviews, state.ticked)
@@ -426,8 +426,8 @@ end
 
 ---Describe what changed between two states of a card.
 ---@param id string the card's full id
----@param was CardState the first reading
----@param now CardState the latest reading
+---@param was the first reading
+---@param now the latest reading
 ---@return string line one line naming each change
 local function card_change(id, was, now)
     local parts = {}
@@ -449,7 +449,7 @@ end
 ---that cannot be read is retried like `wait` and fails once ten tries in a row run out.
 ---@param backend core.Backend the Pomb board
 ---@param word string the card's id or a prefix of it
----@param opts WaitOpts the sleep and the jitter
+---@param opts the sleep and the jitter
 ---@return dev.cmd.board.Result result the line naming the change, or a message and the exit code
 function M.wait_card(backend, word, opts)
     local nap = opts.nap or os.nap
@@ -504,8 +504,8 @@ end
 ---A cursor Pomb no longer holds is replaced and reported as a notice, not an
 ---error. With `--card CARD` it waits on that one card and keeps no cursor.
 ---@param backend core.Backend the Pomb board
----@param flags Flags the flags the spec parsed
----@param opts WaitOpts where the cursor lives and how to sleep
+---@param flags the flags the spec parsed
+---@param opts where the cursor lives and how to sleep
 ---@return dev.cmd.board.Result result the lines for the matching events, or a message and the exit code
 function M.wait(backend, flags, opts)
     if flags.card then

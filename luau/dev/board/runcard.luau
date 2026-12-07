@@ -178,9 +178,9 @@ type Opts = {
 ---
 ---It refuses a flag mix, orders that are empty or over the word limit, a missing or too long
 ---session name.
----@param opts Opts the flags the spec parsed
+---@param opts the flags the spec parsed
 ---@param name_chars integer the longest card name
----@return Plan? plan the parsed run, nil when refused
+---@return the parsed run, nil when refused
 ---@return dev.cmd.board.Result? refused the usage error, set when plan is nil
 function M.precheck(opts, name_chars)
     local ending, orders = opts["end"] == true, opts.orders
@@ -214,8 +214,8 @@ end
 
 ---Start, resume or end the session's run card.
 ---@param backend core.Backend the board
----@param opts Opts the flags the spec parsed
----@param deps Deps the board commands and helpers the run calls
+---@param opts the flags the spec parsed
+---@param deps the board commands and helpers the run calls
 ---@return dev.cmd.board.Result result the run's outcome
 function M.run(backend, opts, deps)
     local RUN_USAGE = "Start one with `dev board run --orders TEXT`."

@@ -517,7 +517,7 @@ end
 ---An unknown name is a usage error of `dev help`, exit 2.
 ---@param ctx command.Ctx the context of the command
 ---@param reg registry.Registry the project's registry
----@param opts CommandOpts which command, and whether to print the short form
+---@param opts which command, and whether to print the short form
 ---@return integer code 0
 function M.command(ctx, reg, opts)
     os.stdout:write(command_text(ctx, reg, screen(), opts))
@@ -559,7 +559,7 @@ type PagePlan = {
 ---@param opts { curated: boolean?, no_pager: boolean? }? whether it is the curated view, and whether paging is off
 ---@param pager string? the value of `PAGER`
 ---@param dev_pager string? the value of `DEV_PAGER`
----@return PagePlan plan the pager options, a curated view paging at any height
+---@return the pager options, a curated view paging at any height
 function M.page_plan(opts, pager, dev_pager)
     opts = opts or {}
     local plan = { page = { allowed = not opts.no_pager and dev_pager ~= "0" }, hint = false }
@@ -641,7 +641,7 @@ end
 ---Print a command's description and its subcommands.
 ---@param reg registry.Registry the project's registry
 ---@param name string|string[] the command's words, or its name when it is one word
----@param opts ParentOpts? where to print
+---@param opts where to print
 ---@return integer code 0
 function M.parent(reg, name, opts)
     local c = screen()

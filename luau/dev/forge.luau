@@ -28,7 +28,7 @@ local KINDS: { [string]: Kind } = { gerrit = Kind.GERRIT, github = Kind.GITHUB, 
 ---and detection. The remote is `git config forge.remote`, else `gerrit` for a gerrit
 ---forge, else `origin`, and it must be a remote of the project.
 ---@param root string absolute path of the project root
----@return Forge? forge nil on failure
+---@return nil on failure
 ---@return string? err a `vcs.Reason`, or why there is no forge
 ---@return string[]? remotes the project's remotes, when they were read before the failure
 function M.resolve(root: string): (Forge?, string?, { string }?)

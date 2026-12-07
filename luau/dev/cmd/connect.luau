@@ -121,7 +121,7 @@ end
 
 ---Attach to a running box, over `et` or over `ci ssh`.
 ---@param found box.Box the box to attach to
----@param opts AttachOpts how to attach
+---@param opts how to attach
 ---@return integer code the exit code of a hand-off that could not start
 local function attach(found, opts)
     local name = found.name
@@ -286,8 +286,8 @@ end
 ---which counts the same.
 ---Any other failure prints ci's message as one line, then ends the run with
 ---ci's code when `strict` is set and lists boxes only otherwise.
----@param opts ConnectablesOpts how to treat a failure
----@return Connectable[] found the connectables, in ci's order
+---@param opts how to treat a failure
+---@return the connectables, in ci's order
 local function connectables(opts)
     local raw, code = capture_ci({ "ci", "ssh", "config" })
     local old_ci = code == 1 and raw:find(OLD_CI_MESSAGE, 1, true) ~= nil
@@ -347,7 +347,7 @@ local function connectables(opts)
 end
 
 ---The cells of a connectable's row in the picker.
----@param entry Connectable the connectable
+---@param entry the connectable
 ---@return string[] cells name, state, kind, machine and user
 local function connectable_row(entry)
     local function cell(value)
@@ -381,7 +381,7 @@ end
 
 ---Make the picker's rows: the project's boxes, the others, the connectables, then a new-box row.
 ---@param boxes box.Box[] the boxes ci lists
----@param others Connectable[] the connectables ci lists
+---@param others the connectables ci lists
 ---@param project string the current project, empty outside one
 ---@return picker.Item[] items the rows
 local function items_for(boxes, others, project)
@@ -409,7 +409,7 @@ end
 
 ---Ask which box or connectable to connect to.
 ---@param boxes box.Box[] the boxes ci lists
----@param others Connectable[] the connectables ci lists
+---@param others the connectables ci lists
 ---@param project string the current project, empty outside one
 ---@return string value the picked name, or `__new__`
 local function choose(boxes, others, project)

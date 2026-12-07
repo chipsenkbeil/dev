@@ -35,7 +35,7 @@ end
 ---Pick the words that run a script, ahead of its path.
 ---
 ---A `.lua` or `.luau` source runs under dev's own `-l`, and any other source under bash.
----@param cell Cell the script's source and arguments
+---@param cell the script's source and arguments
 ---@return string[] exec the words ahead of the script's path
 ---@return string shown the same words as a dry run prints them
 local function runner(cell)

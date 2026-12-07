@@ -22,12 +22,19 @@ export type Session = {
     __tmp: string?,
     ---why the installer stopped
     __message: string?,
+    ---the exit that prints a message and stops the installer
     die: (self: Session, message: string) -> never,
+    ---the check that every named tool is on the path
     need: (self: Session, ...string) -> (),
+    ---the scratch directory path, made on first use
     tmp: (self: Session) -> string,
+    ---the runner of one command in an optional directory
     step: (self: Session, argv: { string }, cwd: string?) -> (),
+    ---the lookup of this machine's release target
     platform: (self: Session, arches: { [string]: string }) -> (string, string),
+    ---the lookup of a repo's release tag and download url
     resolve: (self: Session, repo: string) -> (string, string),
+    ---the test of whether a binary already has the asked version
     is_at: (self: Session, bin: string, version: string) -> boolean,
 }
 

@@ -156,7 +156,7 @@ end
 
 ---Name the project's language by the files in its root.
 ---@param root string project root
----@return Kind? type nil when no file points to a type
+---@return nil when no file points to a type
 function M.detect_type(root: string): Kind?
     if fs.is_file(root .. "/Cargo.toml") then
         return Kind.RUST

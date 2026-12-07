@@ -153,7 +153,7 @@ type InstallOpts = {
 }
 
 ---Install the manifest's tools, through the package driver.
----@param opts InstallOpts the flags
+---@param opts the flags
 ---@param tools string[] the tools to install, empty for every tool of the manifest
 ---@param ctx command.Ctx the command's context
 ---@return integer code the driver's exit code, or 0 with no manifest

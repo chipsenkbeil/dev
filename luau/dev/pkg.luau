@@ -194,7 +194,7 @@ local function check_row(ctx, row)
 end
 
 ---Report which of the manifest's tools are present.
----@param opts Opts the manifest, the drivers' directory and the group
+---@param opts the manifest, the drivers' directory and the group
 ---@return integer code 0 with every tool present, 1 with one missing or the manifest unusable, 2 for an unknown group
 function M.check(opts)
     local manager = detect_manager()
@@ -299,7 +299,7 @@ local function install_row(state, row)
 end
 
 ---Install the manifest's tools.
----@param opts Opts the manifest, the drivers' directory, the group, the scope and the flags
+---@param opts the manifest, the drivers' directory, the group, the scope and the flags
 ---@return integer code 0 on success, 1 with a failed tool or an unusable manifest, 2 for an unknown group or tool
 function M.install(opts)
     local manager = detect_manager()

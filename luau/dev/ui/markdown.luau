@@ -236,7 +236,7 @@ end
 ---cell when the terminal is narrower, prose wraps at the width and fenced code
 ---never does. With `color` off the markers still go and nothing is painted.
 ---@param source string the Markdown text
----@param opts Opts? the width and whether to paint
+---@param opts the width and whether to paint
 ---@return string rendered the styled text, ending in a newline unless empty
 local function render(source, opts)
     -- Split the source into lines without a trailing blank one

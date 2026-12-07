@@ -127,7 +127,7 @@ end
 ---Build a plain `git push` of refspecs to a remote.
 ---@param remote string the remote to push to
 ---@param refspecs string[] the refspecs to send
----@param opts GitPushOpts? where to push from
+---@param opts where to push from
 ---@return string[] argv the command line
 function M.git_push(remote: string, refspecs: { string }, opts: GitPushOpts?): { string }
     local argv = { "git" }
@@ -180,7 +180,7 @@ end
 
 ---List the project's branches or bookmarks by name.
 ---@param root string absolute path of the project root
----@param backend Backend the project's backend
+---@param backend the project's backend
 ---@return string[] names the branches, empty when the listing fails
 function M.branches(root: string, backend: Backend): { string }
     local base = M.base(root, backend, { quiet = true })
@@ -199,7 +199,7 @@ end
 
 ---Delete the branch or bookmark `name`, when the project lists it.
 ---@param root string absolute path of the project root
----@param backend Backend the project's backend
+---@param backend the project's backend
 ---@param name string the branch or bookmark
 ---@return boolean? deleted true when deleted, false when no branch has the name, nil when the delete failed
 ---@return string? why what the tool printed when the delete failed
@@ -227,7 +227,7 @@ end
 
 ---List the project's tracked files.
 ---@param root string absolute path of the project root
----@param backend Backend the project's backend
+---@param backend the project's backend
 ---@return string? names the paths, each ended by NUL, nil on failure
 ---@return string? err why the listing failed
 function M.files(root: string, backend: Backend): (string?, string?)
@@ -287,7 +287,7 @@ end
 ---
 ---For a jj project that is the git store under `.jj`.
 ---@param root string absolute path of the project root
----@param backend Backend the project's backend
+---@param backend the project's backend
 ---@param key string the config key
 ---@return string value the value, empty when unset
 function M.config(root: string, backend: Backend, key: string): string
@@ -307,7 +307,7 @@ end
 
 ---Find the main folder of a project, whichever workspace or worktree root is in.
 ---@param root string absolute path of a workspace or worktree of the project
----@param backend Backend the project's backend
+---@param backend the project's backend
 ---@return string main absolute path of the main folder, root itself when it cannot be told
 function M.main_root(root: string, backend: Backend): string
     if backend == M.JJ then

@@ -120,8 +120,8 @@ local function find_ref(list, name)
 end
 
 ---Find the trunk the branches are compared with, the remote of record's before the local one.
----@param repo Repo the project
----@return Trunk trunk exits the command when the project has none
+---@param repo the project
+---@return exits the command when the project has none
 local function trunk_of(repo)
     local remote = repo.record
     for _, want in ipairs(remote and TRUNK_NAMES or {}) do
@@ -162,8 +162,8 @@ end
 ---
 ---A squash or a rebase gives a landed commit a new hash and the same patch-id, so the
 ---comparison needs no shared history beyond the merge base.
----@param repo Repo the project
----@param trunk Trunk the trunk from `trunk_of`
+---@param repo the project
+---@param trunk the trunk from `trunk_of`
 ---@param tip string the commit a branch points at
 ---@return boolean landed whether nothing on the branch is missing from the trunk
 local function landed(repo, trunk, tip)

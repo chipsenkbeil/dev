@@ -148,7 +148,7 @@ end
 
 ---List the rules a card breaks.
 ---@param card core.Card the card
----@param opts Opts the board's columns, the lazy reads and whether Done cards are held to the v4 sections too
+---@param opts the board's columns, the lazy reads and whether Done cards are held to the v4 sections too
 ---@return string[]? rules what is wrong with the card, empty when it follows every rule
 ---@return string? message why a read failed
 ---@return table<integer, true>? owned the indexes of the rules only the owner can fix

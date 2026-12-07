@@ -27,7 +27,7 @@ end
 ---@param a string first version
 ---@param b string second version
 ---@return order -1 when `a` is older than `b`, 0 when they match, 1 when newer
----@return Reason? reason MALFORMED when `order` is nil
+---@return the reason `MALFORMED` when `order` is nil
 ---@return string? detail the malformed argument
 function M.compare(a: string, b: string): (number?, Reason?, string?)
     local left, right = parts(a), parts(b)

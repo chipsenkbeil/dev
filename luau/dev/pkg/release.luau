@@ -324,8 +324,8 @@ local REFUSALS = {
 }
 
 ---Write the sentence for a reason that `fetch` returned.
----@param pin Pin the pin that was fetched
----@param reason Reason why the fetch refused
+---@param pin the pin that was fetched
+---@param reason why the fetch refused
 ---@param detail string? the url, file or path the reason names, or the actual sum on a mismatch
 ---@return string sentence what to print for a person
 function M.refusal(pin, reason, detail)
@@ -369,12 +369,12 @@ end
 ---Download a pin, check its sha256 and unpack it, without installing anything.
 ---
 ---The checksum is verified before anything is extracted, and a mismatch removes the download.
----@param pin Pin the pinned asset
+---@param pin the pinned asset
 ---@param dir string an existing directory to work in
 ---@param opts { log_file: string? }? where the commands' output goes
 ---@return string? path the real path of the pin's file inside the unpacked archive, or of the bare download
 ---@return nil message always nil, which keeps the slot a lower layer's message would take
----@return Reason? reason why it failed, for `refusal`
+---@return why it failed, for `refusal`, nil when the fetch worked
 ---@return string? detail the url, file or path the reason names, or the actual sum on a mismatch
 function M.fetch(pin, dir, opts)
     return unpack_pin(
@@ -385,7 +385,7 @@ function M.fetch(pin, dir, opts)
 end
 
 ---List the commands `fetch` would run, as the text a dry run prints.
----@param pin Pin the pinned asset
+---@param pin the pinned asset
 ---@return string[] lines the download, checksum and unpack commands
 ---@return string path where the pin's file would be, under `<extract>`
 M.plan = plan

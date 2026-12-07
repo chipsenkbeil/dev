@@ -268,7 +268,7 @@ end
 ---@param board_name string? the value of `--board`
 ---@return core.Backend? home the board the card is on, nil when refused
 ---@return string? word the card word without its board prefix
----@return Result? refused the usage error or failure, set when home is nil
+---@return the usage error or failure, set when home is nil
 local function home_of(backend, card, board_name)
     if card == nil then
         return nil, nil, usage("Needs a card.")
@@ -331,7 +331,7 @@ local FIELD_REFUSALS = {
 ---@param backend core.Backend the board
 ---@param key string the field's key
 ---@return string? message the reason, nil when the board has the field
----@return Result? err the failure when the board could not be asked
+---@return the failure when the board could not be asked
 local function named_field_problem(backend, key)
     local has, message = backend:has_field(key)
     if has == nil then
@@ -653,7 +653,7 @@ end
 ---@param backend core.Backend the board the card is on
 ---@param card core.Card the card just added
 ---@param blockers core.Card[] the cards that block it
----@return Result? refused the failure, nil when every link is made
+---@return the failure, nil when every link is made
 local function link_blockers(backend, card, blockers)
     local card_prefix = card.id:sub(1, core.MIN_PREFIX)
     for linked, blocker in ipairs(blockers) do
@@ -703,7 +703,7 @@ end
 ---@param args string[] the arguments after `add`
 ---@param opts table<string, any> the parsed flags of `add`
 ---@param args table<string, any> the parsed arguments of `add`
----@return Result result the outcome of the add
+---@return the outcome of the add
 local function add_card(backend, opts, args, held)
     local words = args.name or {}
     if #words == 0 then
@@ -1349,7 +1349,7 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card
 ---@return string? view the card line, kin, description, outcomes, blocks and comments
----@return Result? err the failure when the comments or family could not be read
+---@return the failure when the comments or family could not be read
 local function card_view(backend, card)
     local list, message = backend:comments(card.id)
     if not list then
@@ -1432,8 +1432,8 @@ end
 ---Append the card as `show` prints it to the output of a claim that just succeeded.
 ---@param backend core.Backend the board
 ---@param card core.Card the claimed card
----@param result Result the claim's result
----@return Result result the claim's result with the card view after its line
+---@param result the claim's result
+---@return the claim's result with the card view after its line
 local function claimed_view(backend, card, result)
     local view, err = card_view(backend, card)
     if not view then
@@ -1549,7 +1549,7 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card being moved
 ---@param column string the column it moves to
----@return Result? refused the failure, nil when the move may go on
+---@return the failure, nil when the move may go on
 local function unnoted(backend, card, column)
     local stages = backend.stages
     local leaving = card.column == stages.progress
@@ -1584,7 +1584,7 @@ end
 ---@param card core.Card the card, which holds no live claim
 ---@param name string the caller's agent name
 ---@return string? last the other name, nil when the move claims the card as usual
----@return Result? refused the failure, nil when the comments were read
+---@return the failure, nil when the comments were read
 local function blocked_holder(backend, card, name)
     if card.column ~= backend.stages.blocked then
         return nil
@@ -1608,7 +1608,7 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card, whose claimant this sets when it takes the claim
 ---@param column string the column the card moves to
----@return Result? refused the failure, nil when nothing applied or the claim was taken
+---@return the failure, nil when nothing applied or the claim was taken
 ---@return boolean? retaken true when the claim was taken again, after the note rule passed
 local function retake_lapsed(backend, card, column)
     local stages = backend.stages
@@ -1655,7 +1655,7 @@ end
 
 ---Refuse a card whose size cannot enter Ready.
 ---@param card core.Card the card
----@return Result? refused the failure, nil when the card has a size of 1 to 3
+---@return the failure, nil when the card has a size of 1 to 3
 local function size_refusal(card)
     if not unready(card.color) then
         return nil
@@ -1701,7 +1701,7 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card
 ---@param on core.Card? nil when unset, the card the take starts on, which may block it
----@return Result? refused the failure, nil when the card has started or is free
+---@return the failure, nil when the card has started or is free
 local function blocker_refusal(backend, card, on)
     if not before_work(backend.stages, card) then
         return nil
@@ -1761,7 +1761,7 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card
 ---@param children integer how many children the card has
----@return Result? refused the failure, nil when the card has a row or children
+---@return the failure, nil when the card has a row or children
 local function checks_refusal(backend, card, children)
     if #card.checks > 0 or children > 0 then
         return nil
@@ -1784,7 +1784,7 @@ end
 ---@param backend core.Backend the board
 ---@param key string the setting, `required` or `bare_rows`
 ---@return string[]? rows the listed rows, nil when the project lists none
----@return Result? err the failure when the setting is not a list of commands
+---@return the failure when the setting is not a list of commands
 local function lint_rows(backend, key)
     if not backend.root then
         return nil
@@ -1808,7 +1808,7 @@ end
 ---Refuse a card whose checks lack a row the project requires.
 ---@param backend core.Backend the board
 ---@param card core.Card the card
----@return Result? refused the failure, nil when the card holds every required row or is no-change
+---@return the failure, nil when the card holds every required row or is no-change
 local function required_refusal(backend, card)
     if core.labelled(card, core.NO_CHANGE) then
         return nil
@@ -1834,7 +1834,7 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card
 ---@param action string what the refusal says the card cannot do, such as `enter Ready`
----@return Result? refused the failure, nil when the card holds every bare row
+---@return the failure, nil when the card holds every bare row
 local function bare_refusal(backend, card, action)
     local bare, err = lint_rows(backend, "bare_rows")
     if err then
@@ -1861,7 +1861,7 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card
 ---@param shape {children: integer, epic: boolean} the card's children and whether it is an epic
----@return Result? refused the failure, nil when the card meets them
+---@return the failure, nil when the card meets them
 local function ready_refusal(backend, card, shape)
     local children, epic = shape.children, shape.epic
     local stages = backend.stages
@@ -1943,7 +1943,7 @@ end
 ---`land.workspace_problem` must find it to be the card's.
 ---@param backend core.Backend the board
 ---@param card core.Card the card that moved
----@param opts MoveOpts? the checks and the removal, injected by tests
+---@param opts the checks and the removal, injected by tests
 ---@return string lines the cleanup's lines behind a newline, empty when nothing was removed or kept
 local function no_change_clean_up(backend, card, opts)
     if not (backend.root and core.labelled(card, core.NO_CHANGE)) then
@@ -1971,7 +1971,7 @@ end
 ---Read what the card's workspace holds that has not landed.
 ---@param backend core.Backend the board
 ---@param card core.Card the card
----@param opts MoveOpts? the read, injected by tests
+---@param opts the read, injected by tests
 ---@return string? path the workspace folder, nil when the card has none
 ---@return string[]? work one line per unlanded commit or change, nil when it could not be read
 ---@return string? why what stopped the read
@@ -1987,8 +1987,8 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card
 ---@param verb string what the card cannot do, such as "move to Done"
----@param opts MoveOpts? the read, injected by tests
----@return Result? refusal naming the work, nil when the workspace is empty or absent
+---@param opts the read, injected by tests
+---@return the refusal naming the work, nil when the workspace is empty or absent
 local function unlanded_refusal(backend, card, verb, opts)
     local path, work, why = workspace_work(backend, card, opts)
     if not path then
@@ -2031,7 +2031,7 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card, still in the column it left
 ---@param column string the column it moved to
----@param opts MoveOpts? the read and the removal, injected by tests
+---@param opts the read and the removal, injected by tests
 ---@return string lines the removal or the kept line behind a newline, empty when no workspace
 local function leave_workspace(backend, card, column, opts)
     if
@@ -2061,7 +2061,7 @@ end
 ---@param flags table<string, any> the parsed flags of the move
 ---@param words table<string, any> the parsed arguments, `card` and the `column` word list
 ---@param opts {drop: boolean?}? `drop` skips the outcome check, and the planning check from Icebox
----@return Result result the output, or a message and the exit code
+---@return the output, or a message and the exit code
 local function move_once(backend, flags, words, opts)
     if not words.card or not listed(words.column) then
         return usage("Needs a card and a column.")
@@ -2433,7 +2433,7 @@ type MoveOpts = {
 ---Read the `--wait` flag, 0 when it is absent.
 ---@param opts table<string, string>? the parsed flags, which hold `wait` as typed
 ---@return integer? seconds the wait, nil when the value is not a whole number up to the bound
----@return Result? refusal the usage result when the value is refused
+---@return the usage result when the value is refused
 local function wait_seconds(opts)
     if not (opts and opts.wait) then
         return 0
@@ -2454,9 +2454,9 @@ end
 
 ---Run `try` again after a growing pause while it answers a full column, until `wait` seconds pass.
 ---@param wait_secs integer the seconds to keep trying, 0 for one try
----@param opts MoveOpts? how to sleep and tell time
+---@param opts how to sleep and tell time
 ---@param try fun(): Result one whole try
----@return Result result the result of the last try
+---@return the result of the last try
 local function until_room(wait_secs, opts, try)
     local nap = opts and opts.nap or dev_os.nap
     local now_fn = opts and opts.now or store.now
@@ -2476,7 +2476,7 @@ end
 ---@param backend core.Backend the board the card sits on
 ---@param flags table<string, any> the parsed flags
 ---@param words table<string, any> the parsed arguments, `card` and the `column` word list
----@return Result result the output, or a message and the exit code
+---@return the output, or a message and the exit code
 local function move_across(backend, flags, words)
     if not words.card or not listed(words.column) then
         return usage("Needs a card and a column.")
@@ -2511,8 +2511,8 @@ end
 ---@param backend core.Backend the board
 ---@param flags table<string, any> the parsed flags
 ---@param words table<string, any> the parsed arguments, `card` and the `column` word list
----@param opts MoveOpts? the options of `move_once` and the clock
----@return Result result the result of the last try
+---@param opts the options of `move_once` and the clock
+---@return the result of the last try
 local function move_parsed(backend, flags, words, opts)
     if flags.to_board then
         return move_across(backend, flags, words)
@@ -2529,8 +2529,8 @@ end
 ---Move a card from the words of a call, which may name another board in the card word.
 ---@param backend core.Backend the board
 ---@param args string[] the card, the column and the flags
----@param opts MoveOpts? the options of `move_once` and the clock
----@return Result result the result of the last try
+---@param opts the options of `move_once` and the clock
+---@return the result of the last try
 local function move_card(backend, args, opts)
     local foreign = guards.foreign_refusal(args[1], "move")
     if foreign then
@@ -2557,8 +2557,8 @@ end
 ---Move a card, retrying a full column until room frees when `--wait` is given.
 ---@param backend core.Backend the board
 ---@param args string[] the arguments after `move`
----@param opts MoveOpts? how to sleep and tell time
----@return Result result the result of the last try
+---@param opts how to sleep and tell time
+---@return the result of the last try
 function M.move(backend, args, opts)
     backend.stages = backend.stages or core.stages(backend.column_map, backend:done_columns() or {})
     return move_card(backend, args, opts)
@@ -2785,7 +2785,7 @@ local internal = {}
 ---Move a card to Done without the outcome check, as a discard does.
 ---@param backend core.Backend the board
 ---@param args string[] the card and the column
----@return Result result the output, or a message and the exit code
+---@return the output, or a message and the exit code
 function internal.discard_move(backend, args)
     return move_card(backend, args, { drop = true })
 end
@@ -3324,7 +3324,7 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card whose outcomes change
 ---@param what string the change, as the refusal names it
----@return Result? refusal nil when the card's outcomes may change
+---@return nil when the card's outcomes may change
 local function outcomes_locked_refusal(backend, card, what)
     local rows, why = backend:columns()
     if not rows then
@@ -4435,9 +4435,9 @@ type CompanionCardsOpts = {
 }
 
 ---Read the other cards that land with the first one, each held to the same early rules.
----@param opts CompanionCardsOpts the board, the words and the caller
+---@param opts the board, the words and the caller
 ---@return core.Card[]? cards the other cards, nil on a refusal
----@return Result? err the refusal
+---@return the refusal, nil when every other card may land with the first
 local function companion_cards(opts)
     local backend, words, primary, name = opts.backend, opts.words, opts.primary, opts.name
     return extra_cards(backend, words, primary, function(card, short)
@@ -4878,7 +4878,7 @@ end
 ---@param backend core.Backend the board
 ---@param ref string the card
 ---@param what string the change refused, for the message
----@return Result? err the failure or refusal, nil when the caller may change the card
+---@return the failure or refusal, nil when the caller may change the card
 local function claim_refused(backend, ref, what)
     local found, err = find_card(backend, ref)
     if not found then
@@ -4913,7 +4913,7 @@ end
 ---@param args table<string, any> the parsed arguments, `card` and the `names` list
 ---@param key string the field's key
 ---@param noun string what a name is, for the messages
----@return Result result the output, or a message and the exit code
+---@return the output, or a message and the exit code
 local function set_names(backend, args, key, noun)
     local names = listed(args.names)
     if not args.card or not names then
@@ -5440,7 +5440,7 @@ end
 ---Fail a board edit, naming the lead token when Pomb refused it.
 ---@param backend core.Backend the board that refused
 ---@param message string the backend's reason
----@return Result result the failure
+---@return the failure
 local function board_edit_failure(backend, message)
     if core.forbidden(backend:failure(message)) then
         return failure(
@@ -5733,9 +5733,9 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card being taken
 ---@param word string the card word that `--on` names
----@param finder_opts MoveOpts? the workspace finder, injected by tests
+---@param finder_opts the workspace finder, injected by tests
 ---@return core.Card? base the card to start on
----@return Result? refused the failure
+---@return the failure, nil when the card may start on it
 local function stack_base(backend, card, word, finder_opts)
     local stages = backend.stages
     local base, err = find_card(backend, word)
@@ -5794,7 +5794,7 @@ type NoteStackOpts = {
 
 ---Note on both cards that the taken card's workspace starts on the other card's change.
 ---@param backend core.Backend the board
----@param opts NoteStackOpts the two cards and the claim
+---@param opts the two cards and the claim
 local function note_stack(backend, opts)
     local short = opts.card.id:sub(1, core.MIN_PREFIX)
     local under = opts.on.id:sub(1, core.MIN_PREFIX)
@@ -5838,8 +5838,8 @@ end
 ---@param backend core.Backend the board
 ---@param opts table<string, any> the parsed flags
 ---@param args table<string, any> the parsed arguments
----@param maker_opts MoveOpts? the workspace maker, injected by tests
----@return Result result the output, or a message and the exit code
+---@param maker_opts the workspace maker, injected by tests
+---@return the output, or a message and the exit code
 local function take_once(backend, opts, args, maker_opts)
     if args.card == nil then
         return usage("Needs a card.")
@@ -6010,8 +6010,8 @@ end
 ---@param backend core.Backend the board
 ---@param opts table<string, any> the parsed flags
 ---@param args table<string, any> the parsed arguments
----@param time_opts MoveOpts? how to sleep and tell time
----@return Result result the result of the last try
+---@param time_opts how to sleep and tell time
+---@return the result of the last try
 local function take_card(backend, opts, args, time_opts)
     local take_wait, bad_wait = wait_seconds(opts)
     if not take_wait then
@@ -6029,8 +6029,8 @@ end
 ---Claim a card, retrying a full in-flight limit until room frees when `--wait` is given.
 ---@param backend core.Backend the board
 ---@param argv string[] the arguments after `take`
----@param take_opts MoveOpts? how to sleep and tell time
----@return Result result the result of the last try
+---@param take_opts how to sleep and tell time
+---@return the result of the last try
 function M.take(backend, argv, take_opts)
     backend.stages = backend.stages or core.stages(backend.column_map, backend:done_columns() or {})
     local opts, args = reparse("take", argv)
@@ -6088,7 +6088,7 @@ end
 ---@param backend core.Backend the board
 ---@param now integer? the time in seconds since the epoch that `stale` counts from, the clock when nil
 ---@param screen ui.Context? the terminal `ls` draws for, left nil for the plain lines
----@return Result result the output, or a message and the exit code
+---@return the output, or a message and the exit code
 function M.run(sub, argv, backend, now, screen)
     local finished = backend:done_columns() or {}
     core.retarget(backend, backend.column_map, backend.root, finished)

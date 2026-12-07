@@ -105,8 +105,8 @@ local function open_backend(settings, token_key, named)
 end
 
 ---Build the backend a project's board uses.
----@param settings Settings the board's backend and name
----@param opts OpenOpts? the token key to read, token when nil
+---@param settings the board's backend and name
+---@param opts the token key to read, token when nil
 ---@return core.Backend? backend the backend
 ---@return string? message why there is none
 function M.open(settings, opts)

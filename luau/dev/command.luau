@@ -186,7 +186,7 @@ local PLACEHOLDERS: { [string]: string } = { string = "NAME", integer = "N", num
 
 ---Return the usage line of a command, drawn from its spec.
 ---@param name string the command words joined by spaces
----@param cmd_spec Spec the command's spec
+---@param cmd_spec the command's spec
 ---@return string line `usage: dev NAME [--flag] [--flag VALUE] <arg> [arg...]`
 function M.usage_line(name: string, cmd_spec: Spec): string
     local parts = { "usage: dev " .. name }
@@ -205,7 +205,7 @@ function M.usage_line(name: string, cmd_spec: Spec): string
 end
 
 ---Print `dev <name>: <msg>` and exit 2, with the context's `usage` line under it when it has one.
----@param ctx Ctx the command's context
+---@param ctx the command's context
 ---@param msg string what is wrong with the arguments
 function M.usage_error(ctx: Ctx, msg: string): never
     stderr:write("dev ", ctx.name, ": ", msg, "\n")
@@ -216,7 +216,7 @@ function M.usage_error(ctx: Ctx, msg: string): never
 end
 
 ---Refuse any positional argument, for a command that takes no positional arguments.
----@param ctx Ctx the command's context
+---@param ctx the command's context
 function M.no_args(ctx: Ctx)
     local argv: { string } = ctx.argv or {}
     local arg = argv[1]
@@ -284,7 +284,7 @@ function M.die(msg: string): never
 end
 
 ---Print the command on standard error as `+ command` when `ctx.verbose` is 1 or more.
----@param ctx Ctx the command's context
+---@param ctx the command's context
 ---@param argv string[] the command and its arguments, joined with spaces
 function M.show(ctx: Ctx, argv: { string })
     if ctx.verbose >= 1 then
@@ -355,7 +355,7 @@ end
 ---to itself. The file must return a spec table with a `run` function.
 ---@param path string the file, or the embedded asset path for a builtin command
 ---@param embedded boolean? whether `path` is an embedded asset
----@return Spec? spec the checked spec
+---@return the checked spec, nil when the file cannot load or fails the checks
 ---@return string? reason what is wrong, with no position of the chunk
 ---@return code the reason code the refusal carries, when it carries one
 function M.load(path: string, embedded: boolean?): (Spec?, string?, string?)
@@ -396,8 +396,8 @@ end
 ---an integer all end the run with a message and no traceback. Words that do not fit the spec end
 ---it with a usage message and exit 2.
 ---@param path string the `.luau` file, or its embedded asset path when `ctx.source` is `builtin`
----@param ctx Ctx the context the command gets
----@param loaded Spec? the spec the registry loaded already
+---@param ctx the context the command gets
+---@param loaded the spec the registry loaded already
 ---@return code the command's exit code modulo 256 as a shell takes it, 0 when it returns nothing
 function M.run(path: string, ctx: Ctx, loaded: Spec?): number
     local command_spec: Spec?, reason: string? = loaded, nil

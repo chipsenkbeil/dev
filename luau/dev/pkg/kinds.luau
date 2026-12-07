@@ -86,8 +86,8 @@ local ROUTES = {
 ---
 ---A channel with no driver of its own, and every unknown one, goes to the primary manager.
 ---@param channel string the cell's channel
----@param manager Manager the primary manager of this OS
----@return Scope scope the party that installs it
+---@param manager the primary manager of this OS
+---@return the party that installs it
 ---@return string driver the driver's name, `brew` for `dev.pkg.brew`
 function M.route(channel, manager)
     local route = ROUTES[channel]

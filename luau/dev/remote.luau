@@ -209,7 +209,7 @@ type RunLabelOpts = {
 ---labelled by its command and card.
 ---@param root string the project root
 ---@param env `DEV_AGENT`, `DEV_CI_COMMAND` and `DEV_CI_CARD`
----@param opts RunLabelOpts
+---@param opts the run label options
 ---@return string? name the label to set, or nil to set none
 function M.run_label(root: string, env: { [string]: string? }, opts: RunLabelOpts): string?
     local command_name = env.DEV_CI_COMMAND or ""
@@ -310,8 +310,8 @@ local function report_interrupt(root: string, by: string, started: number): numb
 end
 
 ---Run a job on ci and return its exit code.
----@param run Run
----@param opts CiRunnerOpts
+---@param run the run
+---@param opts the ci runner options
 ---@return code the exit code
 function M.ci_runner(run: Run, opts: CiRunnerOpts): number
     local pipeline = opts.pipeline
@@ -426,7 +426,7 @@ end
 ---@param ctx command.Ctx the command's context, whose `args` are every argument after the command words
 ---@param words string[] the command words
 ---@param args string[] the arguments after `--`
----@param flags Flags how to start the job
+---@param flags how to start the job
 ---@return code the runner's exit code
 function M.run(ctx: command.Ctx, words: { string }, args: { string }, flags: Flags): number
     if flags.never_remote then

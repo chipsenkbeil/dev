@@ -240,7 +240,7 @@ type Opts = {
 
 ---List the cards that sat too long in a column, and the other things a board should clear.
 ---@param backend core.Backend the board
----@param opts Opts the flags the spec parsed
+---@param opts the flags the spec parsed
 ---@param now integer? the time in seconds since the epoch, the clock when nil
 ---@return dev.cmd.board.Result result the report
 function M.stale(backend, opts, now)

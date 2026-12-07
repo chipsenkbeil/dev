@@ -557,7 +557,7 @@ export type SharedReview = {
 ---List the newest review of each kind, whoever recorded it, that sits on a claimant's credential.
 ---@param comments {body: string, who: string?}[] the card's comments, oldest first
 ---@param state check.State the commit that would land
----@return SharedReview[] shared one per newest review, in comment order
+---@return one per newest review, in comment order
 function M.shared_credentials(comments, state)
     local claimed = {}
     for _, comment in ipairs(comments) do
@@ -699,9 +699,9 @@ end
 ---
 ---With `opts.waived` the code and style seats and their recheck seats are skipped, and the test
 ---seats stay.
----@param seats Seat[] the card's seats
+---@param seats the card's seats
 ---@param commit string the full commit id that would land
----@param opts SeatsProblemOpts the carried commit, the card's comments and the project root
+---@param opts the carried commit, the card's comments and the project root
 ---@return string[] problems one reason per seat, empty when every seat approved
 function M.seats_problem(seats, commit, opts)
     local same = same_patch(opts.root, { commit = commit, change = "-" })
@@ -997,7 +997,7 @@ export type ChangeRunProblemOpts = {
 ---none, and nil when nothing was looked up.
 ---@param root string the project root
 ---@param commit string the commit to land
----@param opts ChangeRunProblemOpts? the optional refusals
+---@param opts the optional refusals
 ---@return string? problem the refusal, nil when the run passed or none was found
 ---@return string? seen the line that says what was found instead, nil outside gerrit
 ---@return boolean? found whether a run of the commit exists, nil when nothing was looked up
@@ -1289,7 +1289,7 @@ export type UncarriedProblemOpts = {
     waiver: { prefix: string, rows: { string } }?,
 }
 
----@param opts UncarriedProblemOpts the checked commit and the card's records
+---@param opts the checked commit and the card's records
 ---@return string? problem what the checked commit lacks, nil when it lacks nothing
 local function uncarried_problem(opts)
     local problem = M.checks_problem(opts.comments, opts.at, opts.rows)
@@ -1936,7 +1936,7 @@ end
 ---when its tree equals the landing commit's tree and the change id is the same, as after a squash
 ---of an unlanded parent into the change. The reviews do not carry then. The third value is true
 ---for either carry.
----@param opts LandOpts the project, the card's records and the landing commit
+---@param opts the project, the card's records and the landing commit
 ---@return string? commit the checked commit the records carry over from
 ---@return string? problem why it is refused, nil when it carries or no commit was checked
 ---@return boolean? check_only true when only the check carries and the reviews stay stale

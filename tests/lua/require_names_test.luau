@@ -20,7 +20,14 @@ local RETIRED = {
 local TEST_CALLS = { "test", "eq", "ok", "raises" }
 local BUILTIN_OS = { "time", "date", "clock", "difftime" }
 
-type Binding = { line: number, name: string, module: string }
+type Binding = {
+    ---the line of the require call
+    line: number,
+    ---the local name the module is bound to
+    name: string,
+    ---the module path inside the require call
+    module: string,
+}
 
 ---Collect every .luau file under a path, sorted.
 local function luau_files(path: string, found: { string })

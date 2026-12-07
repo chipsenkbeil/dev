@@ -65,7 +65,7 @@ end
 
 ---List the values a flag or an argument's `complete` field names.
 ---@param def the flag or arg of a spec
----@param ctx Context the completion context
+---@param ctx the completion context
 ---@return { Item } items nothing when the provider errors
 function M.values(def: Def?, ctx: Context): { Item }
     if not def then

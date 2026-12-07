@@ -125,7 +125,7 @@ end
 
 ---Start the fake HTTP server of examples/fake_http.rs on a free loopback port.
 ---@param routes { Route } the routes, the first match wins
----@return FakeHttp server the running server, to stop with `server:stop()`
+---@return the running server, to stop with `server:stop()`
 function M.fake_http(routes)
     -- Find the built server binary
     local exe = fs.dirname(runtime.exe) .. "/examples/fake_http"
@@ -233,7 +233,7 @@ export type PombRoutes = {
 ---The routes of the task endpoints a fake Pomb answers from an export document: the task list
 ---and export of the board, one task by id and by its first eight characters, and the claim,
 ---move, comment and link calls of each task.
----@param opts PombRoutes what to answer
+---@param opts what to answer
 ---@return { Route } routes the routes
 function M.pomb_task_routes(opts)
     -- Answer each task by id and by its short prefix
@@ -560,7 +560,7 @@ end
 ---Run `dev` on a project with its `bin` first on PATH.
 ---@param root string the project root from `sandbox`
 ---@param args string[] the command line after `dev`
----@param opts DevOpts? where to run and what to set
+---@param opts where to run and what to set
 ---@return string output standard output, with standard error merged in unless `opts.split` is set
 ---@return integer? code dev's exit code
 ---@return string? errors standard error alone, only when `opts.split` is set
@@ -601,8 +601,8 @@ export type Running = {
 ---Start `dev` on a project in the background.
 ---@param root string the project root from `sandbox`
 ---@param args string[] the command line after `dev`
----@param opts DevOpts? where to run and what to set
----@return Running running the handle of the started command
+---@param opts where to run and what to set
+---@return the handle of the started command
 function M.dev_async(root, args, opts)
     -- Wrap the command so it records its output and then its exit status
     local argv, run = invocation(root, args, opts or {})
@@ -677,7 +677,7 @@ export type PombExportTask = {
 ---The owner carries only its holder and its lease, the time limit on the hold. The fence of the
 ---latest claim, the counter a write must present to prove it still holds the task, rides on the
 ---task as `claim_fence`, which is 0 for a task never claimed.
----@param task PombExportTask the task to build
+---@param task the task to build
 ---@return string json the task object
 function M.pomb_export_task(task)
     -- Fill the defaults and the owner
@@ -1115,7 +1115,7 @@ end
 ---@param first_id string id of the card the task routes answer for
 ---@param second_id string id of the card the second page of the card list holds
 ---@param links_id string id of the card the link routes answer for
----@return FakeHttp server the running server
+---@return the running server
 function M.pomb_server(root, first_id, second_id, links_id)
     local server = M.fake_http({})
     POMB[root] = { server = server, ids = { first_id, second_id, links_id } }
@@ -1131,7 +1131,7 @@ function M.pomb_sync(root)
 end
 
 ---Read the requests a server logged as entries.
----@param server FakeHttp the server
+---@param server the server
 ---@return { method: string, target: string, text: string }[] entries one per request, in order
 function M.pomb_requests(server)
     local entries = {}
@@ -1458,7 +1458,7 @@ export type PombPlan = {
 ---Run it before each command, since the files change between commands. A call that answers
 ---differently the second time (an upload, a subtask creation, a plan with `steps`) is answered by
 ---a chain of routes files that each advancing request moves on by one.
----@param server FakeHttp the running server
+---@param server the running server
 ---@param root string the sandbox directory holding the control files
 ---@param ids { first: string, second: string, links: string } the ids the routes answer for
 ---@param plan (PombPlan | { Route })? extra routes or a plan

@@ -88,9 +88,9 @@ end
 ---Name, for each failing test file, the cards whose landed commit touched what it loads.
 ---@param root string the project root
 ---@param failed string[] the failing test files
----@param entries Entry[] the cards that would ship
+---@param entries the cards that would ship
 ---@return string[] lines the suspect list
----@return Entry[] named each card the list names, once
+---@return each card the list names, once
 function M.lines(root, failed, entries)
     if #failed == 0 then
         return { "The failing row printed no FAIL line, so no suspect is named." }, {}

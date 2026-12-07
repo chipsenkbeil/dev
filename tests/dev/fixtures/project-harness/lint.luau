@@ -4,7 +4,9 @@ local lintset = require("@dev/lintset")
 local runtime = require("@dev/runtime")
 
 type Ctx = {
+    ---the project root directory
     root: string,
+    ---the verbosity level
     verbose: number,
 }
 

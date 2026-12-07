@@ -96,7 +96,7 @@ export type Record = {
 
 ---Parse a holder record from the body of a note.
 ---@param body string the text of a note
----@return Record? record the fields, nil when the body is no holder record
+---@return the fields, nil when the body is no holder record
 local function record(body)
     local name, card, taken, fence, lease, hold = body:match(HOLDER_PATTERN)
     if not name then
@@ -183,7 +183,7 @@ end
 ---Find the newest holder record `name` wrote.
 ---@param comments {body: string}[] the notes of the turn card, oldest first
 ---@param name string the name that took the turn
----@return Record? newest the record, nil when `name` wrote none
+---@return the record, nil when `name` wrote none
 local function newest_note(comments, name)
     local newest
     for _, comment in ipairs(comments) do
@@ -215,7 +215,7 @@ type OwnClaimOpts = {
     card: string,
 }
 
----@param opts OwnClaimOpts
+---@param opts the claim options
 local function own_claim(opts)
     local holding = opts.holding
     if holding.claimant ~= opts.name or type(holding.claim_fence) ~= "number" then
@@ -243,7 +243,7 @@ end
 ---@param backend core.Backend the board backend
 ---@param name string the name that holds
 ---@param card string the short id of the card the claim was taken for
----@return Turn? turn the claim under its live fence, nil when `name` has none
+---@return the claim under its live fence, nil when `name` has none
 ---@return string? message why the board could not be read
 function M.claimed(backend, name, card)
     local holding, message = lookup(backend, { relist = true })
@@ -274,7 +274,7 @@ end
 
 ---Read who holds the turn.
 ---@param backend core.Backend the board backend
----@return Holder? holder who holds it, nil when no one does
+---@return who holds it, nil when no one does
 ---@return string? message why the board could not be read
 function M.holder(backend)
     local card, message = lookup(backend, { relist = true })
@@ -285,7 +285,7 @@ function M.holder(backend)
 end
 
 ---Describe `holder` for a refusal.
----@param holder Holder who holds the turn
+---@param holder who holds the turn
 ---@return string text the holder and since when
 function M.describe(holder)
     return string.format(
@@ -426,7 +426,7 @@ type AskOpts = {
 
 ---Join the line for the turn.
 ---@param backend core.Backend the board backend
----@param opts AskOpts the asker and how long it waits
+---@param opts the asker and how long it waits
 ---@return true? ok true once the ask is on the board
 ---@return string? message why it could not be written
 function M.ask(backend, opts)
@@ -483,8 +483,8 @@ export type TakeOpts = {
 ---@param backend core.Backend the board backend
 ---@param name string the name that asks
 ---@param card string the short id of the card that wants to land
----@param opts TakeOpts? a hold and how long its lease lasts
----@return Turn? turn the turn, nil when it is not free
+---@param opts a hold and how long its lease lasts
+---@return the turn, nil when it is not free
 ---@return string? message who holds it, or why the board failed
 ---@return string? place a key for `Poll:pace` that changes with the line or the holder, nil when this card takes the turn or the board could not be read
 function M.take(backend, name, card, opts)
@@ -585,8 +585,8 @@ function M.entropy()
 end
 
 ---Start pacing the polls of one waiter.
----@param opts PollerOpts? the source of jitter
----@return Poll poll the state `Poll:pace` advances
+---@param opts the source of jitter
+---@return the state `Poll:pace` advances
 function M.poller(opts)
     local random = opts and opts.random or M.entropy
     return setmetatable({ __delay = M.POLL_SECONDS, __random = random, __started = false }, Poll)
@@ -617,7 +617,7 @@ end
 ---@param backend core.Backend the board backend
 ---@param name string the name that holds
 ---@param card string the short id of the card the hold is for
----@return Turn? turn the turn in hand, nil with no live hold
+---@return the turn in hand, nil with no live hold
 ---@return string? message why a hold that was taken is gone, or why the board failed
 ---@return boolean? lost true when the hold ran out or was taken by another, nil otherwise
 function M.held(backend, name, card)
@@ -698,8 +698,8 @@ export type Extension = Renewal & {
 
 ---Renew `turn`, which fails once another card has it.
 ---@param backend core.Backend the board backend
----@param turn Turn the turn in hand
----@return Renewal result the renewal and why it failed
+---@param turn the turn in hand
+---@return the renewal and why it failed
 function M.renew(backend, turn)
     if turn.hold and store.stamp(store.now() - M.MAX_HOLD_SECONDS) >= turn.taken then
         return {
@@ -738,9 +738,9 @@ end
 
 ---Renew `turn` for at least `seconds`, then go back to the lease the holder asked for.
 ---@param backend core.Backend the board backend
----@param turn Turn the turn in hand
+---@param turn the turn in hand
 ---@param seconds integer the lease of this one renewal, never below the turn's own lease
----@return Renewal result the renewal and why it failed
+---@return the renewal and why it failed
 function M.stretch(backend, turn, seconds)
     local own = turn.lease
     turn.lease = math.max(own, seconds)
@@ -753,9 +753,9 @@ end
 ---
 ---Sets `held.lease` to `seconds` before renewing and keeps it when the renewal fails.
 ---@param backend core.Backend the board backend
----@param held Turn the hold in hand
+---@param held the hold in hand
 ---@param seconds integer the new lease
----@return Extension result the extension and why it failed
+---@return the extension and why it failed
 function M.extend(backend, held, seconds)
     held.lease = seconds
     local renewal = M.renew(backend, held)
@@ -777,7 +777,7 @@ end
 
 ---Give `turn` back, and end a hold on the board too, so a later `held` finds nothing.
 ---@param backend core.Backend the board backend
----@param turn Turn the turn in hand
+---@param turn the turn in hand
 ---@return true? ok true when the claim was released
 ---@return string? message why the claim was not released
 function M.release(backend, turn)
