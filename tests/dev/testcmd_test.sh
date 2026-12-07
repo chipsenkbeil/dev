@@ -225,13 +225,19 @@ printf "trap '' TERM\nsleep 300 &\necho \$! >\"\$(dirname \"\$0\")/child.pid\"\n
 out="$(cd "$TMP" && DEV_TEST_TIMEOUT=2 "$DEV" test tests/stubborn 2>&1)"
 assert_line "a suite that ignores TERM is still stopped" "$out" "FAIL tests/stubborn/trap_test.sh (timed out after 2s)"
 child="$(cat "$TMP/tests/stubborn/child.pid" 2>/dev/null)"
-if [ -n "$child" ] && [ "$(ps -o stat= -p "$child" 2>/dev/null | cut -c1)" != Z ] && kill -0 "$child" 2>/dev/null; then
-    printf 'FAIL - a suite that ignores TERM leaves its child running\n'
-    kill -KILL "$child" 2>/dev/null
-    fails=$((fails + 1))
-else
-    printf 'ok   - a suite that ignores TERM is killed with its children\n'
-fi
+case "$child" in
+'' | *[!0-9]*) assert_eq "the stubborn suite recorded its child pid" "$child" "a pid" ;;
+*)
+    printf 'ok   - the stubborn suite recorded its child pid\n'
+    if [ "$(ps -o stat= -p "$child" 2>/dev/null | cut -c1)" != Z ] && kill -0 "$child" 2>/dev/null; then
+        printf 'FAIL - a suite that ignores TERM leaves its child running\n'
+        kill -KILL "$child" 2>/dev/null
+        fails=$((fails + 1))
+    else
+        printf 'ok   - a suite that ignores TERM is killed with its children\n'
+    fi
+    ;;
+esac
 
 if [ "$fails" -gt 0 ]; then
     printf '\n%d failure(s)\n' "$fails"
