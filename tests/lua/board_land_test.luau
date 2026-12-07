@@ -253,6 +253,28 @@ test("land accepts a not-run row and still refuses a failed one", function()
     ok(problem:find("Row 2, `dev test`, ended with fail.", 1, true), problem)
 end)
 
+test("reviews_waived matches a row that equals the prefix or continues it after a space", function()
+    -- Waive the reviews for a row equal to the prefix and for one that continues it
+    local function waived(row, result)
+        local rows = { "dev lint", row }
+        local record = checked(COMMIT, check.Mode.RUN, {
+            "pass 8cb600 dev lint",
+            `{result} 1f2e3d {row}`,
+        })
+        return land.reviews_waived({ record }, STATE, { prefix = "dev bump check", rows = rows })
+    end
+    eq(waived("dev bump check", "pass"), true)
+    eq(waived("dev bump check --all", "pass"), true)
+
+    -- Leave the reviews required for a near miss, which the prefix does not name
+    eq(waived("dev bump checkout", "pass"), false)
+    eq(waived("dev bump check-x", "pass"), false)
+
+    -- Leave the reviews required when a row that matches failed
+    eq(waived("dev bump check", "fail"), false)
+    eq(waived("dev bump check --all", "fail"), false)
+end)
+
 test("an old check record is refused with a rerun sentence", function()
     local old = {
         body = table.concat({

@@ -311,6 +311,9 @@ end
 
 ---Say whether the recorded check at a commit passed every row that starts with the waiver prefix.
 ---
+---A row starts with the prefix when it equals the prefix or continues it after a space, so the
+---prefix `dev bump check` matches `dev bump check --all` and never `dev bump checkout`.
+---
 ---Only the newest run record at the commit counts, as `checks_problem` reads it. The record must
 ---hold one row for each of the card's rows, with the fingerprint of the card's rows, and every
 ---row that starts with the prefix must have passed. A card with no such row, a failed, timed out
@@ -342,7 +345,7 @@ function M.reviews_waived(comments, state, waiver)
     end
     local matched = false
     for i, row in ipairs(rows) do
-        if row:sub(1, #waiver.prefix) == waiver.prefix then
+        if row == waiver.prefix or row:sub(1, #waiver.prefix + 1) == waiver.prefix .. " " then
             if latest.rows[i].result ~= check.Result.PASS then
                 return false
             end
