@@ -5,6 +5,7 @@ local json = require("@dev/json")
 local remote = require("@dev/remote")
 local command = require("@dev/command")
 local shape = require("@dev/shape")
+local vcs = require("@dev/vcs")
 
 local M = {}
 
@@ -182,7 +183,7 @@ local function start(root: string, spec: command.Fetch, opts: Opts): (string, st
         argv[#argv + 1] = "--arch"
         argv[#argv + 1] = arch
     end
-    local started, code = os.capture(argv, { env = run_env, stderr = "stdout" })
+    local started, code, err = vcs.read(argv, { env = run_env })
     local run = started:match("(%w+)%s*$")
     if code ~= 0 or not run then
         return command.die(
@@ -193,7 +194,7 @@ local function start(root: string, spec: command.Fetch, opts: Opts): (string, st
                 .. " for "
                 .. platform
                 .. ": "
-                .. (started:gsub("%s+$", ""))
+                .. ((err .. started):gsub("%s+$", ""))
                 .. ". "
                 .. LOCAL_HINT
         ),

@@ -65,6 +65,7 @@ local STUB = table.concat({
     '        kill "-$CI_STUB_KILL" "$PPID"',
     "        exec sleep 30",
     "    fi",
+    '    [ -z "${CI_STUB_WARN:-}" ] || echo "$CI_STUB_WARN" >&2',
     '    case " $* " in',
     '    *" --detach "*) [ "${CI_STUB_RC:-0}" = 0 ] && echo 123abc ;;',
     "    esac",
@@ -1134,6 +1135,29 @@ test("a fetch command fails and names the run when the job does not pass", funct
     local out, code = dev(root, base, { "show" }, { CI_STUB_STATUS = "failed" })
     eq(code, 1)
     ok(out:find("The ci run 123abc of job client did not pass.", 1, true), out)
+end)
+
+-- Start the job with a warning on standard error and read the run id from standard output
+test("a fetch command reads the run id past a warning on standard error", function()
+    local root, base = fetch_setup()
+    local out, code, log = dev(root, base, { "show" }, { CI_STUB_WARN = "warning: ci is old" })
+    eq(code, 0, out)
+    ok(out:find("fetched=/", 1, true), out)
+    ok(log:find("ci -C " .. root .. " [cp] [123abc:", 1, true), log)
+end)
+
+-- Fail the start and show the standard error in the refusal
+test("a fetch command whose ci start fails shows what ci printed on standard error", function()
+    local root, base = fetch_setup()
+    local out, code = dev(
+        root,
+        base,
+        { "show" },
+        { CI_STUB_RC = "7", CI_STUB_WARN = "error: hub unreachable" }
+    )
+    eq(code, 1)
+    ok(out:find("could not start on macos-vm-rust", 1, true), out)
+    ok(out:find("error: hub unreachable", 1, true), out)
 end)
 
 local PATCH_COMMAND = table.concat({

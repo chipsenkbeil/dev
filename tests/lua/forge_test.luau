@@ -223,6 +223,8 @@ end)
 local SSH_STUB = table.concat({
     "#!/bin/sh",
     'echo "$*" >>"$STUB_LOG"',
+    '[ -z "${STUB_WARN:-}" ] || echo "$STUB_WARN" >&2',
+    '[ -z "${STUB_FAIL_ON:-}" ] || case "$*" in *"$STUB_FAIL_ON"*) exit 255 ;; esac',
     'case "$*" in',
     '*" query "*) cat "$STUB_QUERY" ;;',
     "esac",
@@ -339,6 +341,53 @@ test("abandon.picks.the.open.row.among.several.branches", function()
 
     -- Abandon the patch set of the open row
     eq(calls(root):find("--abandon abc123", 1, true) ~= nil, true, calls(root))
+
+    -- Remove the repo
+    fs.remove(root, { recursive = true })
+end)
+
+test("abandon reads the query JSON past a warning on standard error", function()
+    -- Abandon a change while ssh warns on standard error
+    local root, env = abandon_fixture(OPEN_ROW)
+    env.STUB_WARN = "Warning: Permanently added 'g.example' to the list of known hosts."
+    local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
+
+    -- Find the change in the JSON and abandon its patch set
+    eq(code, 0, out)
+    eq(calls(root):find("--abandon abc123", 1, true) ~= nil, true, calls(root))
+
+    -- Remove the repo
+    fs.remove(root, { recursive = true })
+end)
+
+test("abandon shows standard error when the review fails", function()
+    -- Fail the review call while ssh prints on standard error
+    local root, env = abandon_fixture(OPEN_ROW)
+    env.STUB_WARN = "ssh: review denied by the server"
+    env.STUB_FAIL_ON = "gerrit review"
+    local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
+
+    -- Refuse with that text after the query found the change
+    eq(code, 1, out)
+    eq(out:find("The abandon of change I1 failed.", 1, true) ~= nil, true, out)
+    eq(out:find("review denied by the server", 1, true) ~= nil, true, out)
+
+    -- Remove the repo
+    fs.remove(root, { recursive = true })
+end)
+
+test("abandon shows standard error when the query fails", function()
+    -- Fail the query while ssh prints on standard error
+    local root, env = abandon_fixture(OPEN_ROW)
+    env.STUB_WARN = "ssh: connect to host g.example port 29418: refused"
+    env.STUB_FAIL_ON = "gerrit query"
+    local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
+
+    -- Refuse with that text and send no review
+    eq(code, 1, out)
+    eq(out:find("The query of change I1 failed.", 1, true) ~= nil, true, out)
+    eq(out:find("connect to host g.example port 29418: refused", 1, true) ~= nil, true, out)
+    eq(calls(root):find("review", 1, true), nil, calls(root))
 
     -- Remove the repo
     fs.remove(root, { recursive = true })

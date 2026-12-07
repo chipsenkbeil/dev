@@ -1,6 +1,5 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local os = require("@dev/os")
 local forge = require("@dev/forge")
 local json = require("@dev/json")
 local vcs = require("@dev/vcs")
@@ -37,7 +36,7 @@ local function ssh(ctx, port, host, args)
         argv[#argv + 1] = arg
     end
     command.show(ctx, argv)
-    return os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
+    return vcs.read(argv, { cwd = ctx.root })
 end
 
 local function find_change(out)
@@ -88,7 +87,7 @@ function M.run(change, reason, ctx)
                 .. ", which is not ssh://host[:port]/project."
         )
     end
-    local out, code = ssh(ctx, port, host, {
+    local out, code, errtext = ssh(ctx, port, host, {
         "query",
         "--format=JSON",
         "--current-patch-set",
@@ -96,7 +95,7 @@ function M.run(change, reason, ctx)
         "change:" .. change,
     })
     if code ~= 0 then
-        command.die("The query of change " .. change .. " failed.\n" .. out)
+        command.die(`The query of change {change} failed.\n{errtext}{out}`)
     end
     local row = find_change(out)
     if not row then
@@ -113,9 +112,9 @@ function M.run(change, reason, ctx)
         review[#review + 1] = quote_message(reason)
     end
     review[#review + 1] = row.currentPatchSet.revision
-    out, code = ssh(ctx, port, host, review)
+    out, code, errtext = ssh(ctx, port, host, review)
     if code ~= 0 then
-        command.die("The abandon of change " .. change .. " failed.\n" .. out)
+        command.die(`The abandon of change {change} failed.\n{errtext}{out}`)
     end
     command.say("Abandoned change " .. change .. ".")
     return 0
