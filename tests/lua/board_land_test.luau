@@ -3985,8 +3985,66 @@ if has_jj then
         ok(out:find("Its change is not on trunk.", 1, true), out)
         ok(out:find("Run `dev board land " .. id:sub(1, 8) .. "` first.", 1, true), out)
 
+        -- Name no no-change route, since a check record ties the card to a commit
+        eq(out:find(`+{board.NO_CHANGE}`, 1, true), nil, out)
+
         -- Leave the card out of Done
         ok(column_of(project.home, id) ~= support.COLUMN_NAME.DONE)
+    end)
+
+    local function no_change_sentence(id)
+        return `To close a card that lands nothing, run \`dev board label {id:sub(1, 8)} +{board.NO_CHANGE}\`, then move it to Done.`
+    end
+
+    local function no_change_flag()
+        return `+{board.NO_CHANGE}`
+    end
+
+    test("a move to Done of a card tied to no commit names the no-change route", function()
+        -- Bring a card to Verify with no check record and no land note
+        local project = jj_project()
+        local id = new_card(project)
+        to_verify(project, id)
+        tick_all(project, id)
+
+        -- Refuse the move, naming dev board land and then the no-change route
+        local out, code = dev(project, { "board", "move", id, support.COLUMN_NAME.DONE })
+        eq(code, 1, out)
+        ok(out:find("Run `dev board land " .. id:sub(1, 8) .. "` first.", 1, true), out)
+        ok(out:find(no_change_sentence(id), 1, true), out)
+        ok(column_of(project.home, id) ~= support.COLUMN_NAME.DONE)
+    end)
+
+    test("a move to Done of a card with only an expect-fail record names the route", function()
+        -- Record the only check of a card as expected to fail
+        local project = jj_project()
+        local id = new_card(project)
+        must(dev(project, { "board", "checks", id, "false" }))
+        to_verify(project, id)
+        must(dev(project, { "board", "check", id, "--expect-fail" }))
+        tick_all(project, id)
+
+        -- Refuse the move, since that record ties the card to no commit
+        local out, code = dev(project, { "board", "move", id, support.COLUMN_NAME.DONE })
+        eq(code, 1, out)
+        ok(out:find("Run `dev board land " .. id:sub(1, 8) .. "` first.", 1, true), out)
+        ok(out:find(no_change_sentence(id), 1, true), out)
+    end)
+
+    test("a move to Done of a card with a land note leaves out the no-change route", function()
+        -- Note a landing that trunk does not hold
+        local project = jj_project()
+        local id = new_card(project)
+        to_verify(project, id)
+        local note = "Landed commit " .. head(project.root):sub(1, 12) .. " on trunk."
+        must(dev(project, { "board", "note", id, note }))
+        tick_all(project, id)
+
+        -- Refuse the move, naming dev board land and not the no-change route
+        local out, code = dev(project, { "board", "move", id, support.COLUMN_NAME.DONE })
+        eq(code, 1, out)
+        ok(out:find("Run `dev board land " .. id:sub(1, 8) .. "` first.", 1, true), out)
+        eq(out:find(no_change_flag(), 1, true), nil, out)
     end)
 
     for _, label in ipairs({ board.NO_CHANGE, board.TRUNK_BLOCKER }) do

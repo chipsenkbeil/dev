@@ -113,6 +113,9 @@ local function empty_move(backend, column, holds, extra)
     return cmd_board.move(backend, { "cccccccc", column or support.COLUMN_NAME.DONE }, opts)
 end
 
+local NO_CHANGE_SENTENCE =
+    `To close a card that lands nothing, run \`dev board label %s +{board.NO_CHANGE}\`, then move it to Done.`
+
 local function trunk_holds()
     return true
 end
@@ -161,7 +164,7 @@ test("a card with no landed note is refused with an empty working copy", functio
     local result = empty_move(backend, nil, trunk_holds)
     eq(result.code, 1)
     ok(result.message:find("There is no change to land", 1, true), result.message)
-    ok(result.message:find("dev board label cccccccc +no-change", 1, true), result.message)
+    ok(result.message:find(NO_CHANGE_SENTENCE:format("cccccccc"), 1, true), result.message)
 end)
 
 test("a landed card with an unticked outcome is refused with an empty working copy", function()

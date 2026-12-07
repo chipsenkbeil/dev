@@ -408,6 +408,32 @@ export type ProofRefusalOpts = {
     state: ((root: string) -> (check.State?, string?))?,
 }
 
+---Name the route that closes a card which lands nothing.
+---@param card the card being moved
+---@return the no-change sentence both refusals print
+local function no_change_route(card)
+    return `To close a card that lands nothing, run \`dev board label {card.id:sub(
+        1,
+        core.MIN_PREFIX
+    )} +{core.NO_CHANGE}\`, then move it to Done.`
+end
+
+---Say whether a card's notes tie it to a commit, by a land note or a check record.
+---@param comments the card's comments
+---@return true when a land note or a check record at a commit exists
+local function tied_to_commit(comments)
+    if land.landed_commit(comments) then
+        return true
+    end
+    for _, comment in ipairs(comments) do
+        local record = check.parse(comment.body)
+        if record and record.mode ~= check.Mode.EXPECT_FAIL then
+            return true
+        end
+    end
+    return false
+end
+
 ---Refuse a move into Release or Done that the check, the reviews and the outcomes do not back.
 ---@param backend core.Backend the board
 ---@param card core.Card the card being moved
@@ -437,18 +463,18 @@ local function proof_refusal(backend, card, column, opts)
             problems[#problems + 1] = unproven
         end
         if not (opts and opts.state) then
-            problems[#problems + 1] = string.format(
+            local line = string.format(
                 "Its change is not on trunk. Run `dev board land %s` first.",
                 card.id:sub(1, core.MIN_PREFIX)
             )
+            if not tied_to_commit(comments) then
+                line ..= " " .. no_change_route(card)
+            end
+            problems[#problems + 1] = line
         end
     else
         if why == land.EMPTY then
-            problems[1] =
-                `{why} To close a card that lands nothing, run \`dev board label {card.id:sub(
-                    1,
-                    core.MIN_PREFIX
-                )} +{core.NO_CHANGE}\`, then move it to Done.`
+            problems[1] = `{why} {no_change_route(card)}`
         else
             problems[1] = command.vcs_sentence(why, root)
         end

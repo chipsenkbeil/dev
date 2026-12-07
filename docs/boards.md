@@ -4843,7 +4843,10 @@ The refusals run in this order:
   reopened with new work needs a newer land note or a fresh proof. A card the
   rules above do not skip and whose change trunk does not hold is refused
   with ``Its change is not on trunk. Run `dev board land <id prefix>` first.``
-  even when its check and reviews are recorded. The board API's `move_to`
+  even when its check and reviews are recorded. A card with no land note and
+  no check record at a commit also hears the no-change route, the sentence
+  of the empty working copy refusal, which names `dev board label` for the
+  card. The board API's `move_to`
   proves the card too, and a `move_to` given a state skips that sentence. It
   runs inside the land. A jj project's land has an empty working
   copy after its merge, so it reads `workspace:state()` before the merge and
