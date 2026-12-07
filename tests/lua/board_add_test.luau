@@ -44,6 +44,40 @@ test("add refuses a name word that reads as a checks row", function()
     end
 end)
 
+test("add refuses a second --problem, --out-of-scope or --source and names the flag", function()
+    for _, flag in ipairs({ "--problem", "--out-of-scope", "--source" }) do
+        local backend = fake(sample())
+        local result = board.run("add", { "X", flag, "a", flag, "b" }, backend)
+        eq(result.code, 2)
+        ok(result.message:find(flag, 1, true), result.message)
+        eq(#backend.calls, 0)
+    end
+end)
+
+test("add takes one value of each section flag into the card", function()
+    local backend = fake(sample())
+    local result = board.run("add", {
+        "X",
+        "--problem",
+        "why it hurts",
+        "--change",
+        "x",
+        "--out-of-scope",
+        "other things",
+        "--source",
+        "the owner said so",
+        "--size",
+        "1",
+        "--done-when",
+        "a",
+    }, backend)
+    ok(result.output:find("^added "), result.output)
+    local description = backend.calls[1][4]
+    ok(description:find("why it hurts", 1, true), description)
+    ok(description:find("other things", 1, true), description)
+    ok(description:find("the owner said so", 1, true), description)
+end)
+
 test("add accepts a title that opens with dev board", function()
     local backend = fake(sample())
     local result = board.run("add", {

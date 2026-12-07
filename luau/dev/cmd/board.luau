@@ -727,18 +727,9 @@ local function add_card(backend, opts, args, held)
         end
         backend = home
     end
-    for _, one in ipairs({
-        { "--problem", opts.problem },
-        { "--out-of-scope", opts.out_of_scope },
-        { "--source", opts.source },
-    }) do
-        if one[2] and #one[2] > 1 then
-            return usage("The " .. one[1] .. " flag takes one value, so give its text once.")
-        end
-    end
-    local problem = opts.problem and opts.problem[1]
-    local out_of_scope = opts.out_of_scope and opts.out_of_scope[1]
-    local source = opts.source and opts.source[1]
+    local problem = opts.problem
+    local out_of_scope = opts.out_of_scope
+    local source = opts.source
     local change
     local changes = listed(opts.change)
     if changes then
