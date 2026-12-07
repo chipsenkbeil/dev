@@ -1853,6 +1853,8 @@ type GroupCheckOpts = {
     own: string?,
     ---a second check at the same commit, whose result is returned
     again: GroupCheckOpts?,
+    ---project files the repo holds besides its suites, by path
+    files: { [string]: string }?,
 }
 
 local function group_check(opts)
@@ -1862,6 +1864,9 @@ local function group_check(opts)
         ["tests/x_test.lua"] = "x\n",
         ["tests/y_test.lua"] = "x\n",
     }
+    for path, text in pairs(opts.files or {}) do
+        files[path] = text
+    end
     if opts.narrow then
         files[".dev/config.toml"] = table.concat({
             "[board]",
@@ -2636,6 +2641,118 @@ test("check --run records a one-row card from a run that has ended", function()
     eq(code, 0, out)
     ok(log:find("watch 8cb600 --watch", 1, true), log)
     eq(check.parse(body).rows, { { result = "pass", run_id = "8cb600" } })
+end)
+
+local OWN_ROW = "dev --remote platformtest"
+
+---The project files of a runs_local command that no pipeline job shares its name with
+local OWN_FILES = {
+    [".dev/commands/platformtest.luau"] = table.concat({
+        'local c = require("@dev/command")',
+        'return c({ summary = "Test the platforms.", runs_local = true, run = function() end })',
+        "",
+    }, "\n"),
+}
+local CLIENT_PASSED = '{"name":"client","state":"passed","exit_code":0}'
+local CLIENT_FAILED = '{"name":"client","state":"failed","exit_code":3}'
+
+test("a row of a runs_local command that exits 0 on a passed run records pass", function()
+    -- Start the row's own run, whose jobs carry no job named like the command
+    local out, code, body, log = group_check({
+        rows = { OWN_ROW },
+        files = OWN_FILES,
+        jobs = CLIENT_PASSED,
+        own = 'echo "run 8cb600"',
+    })
+
+    -- Expect the plain row to run as the command and pass on the run's state
+    eq(code, 0, out)
+    ok(log:find("dev --remote platformtest", 1, true), log)
+    ok(not out:find("is not among the jobs", 1, true), out)
+    eq(check.parse(body).rows, { { result = "pass", run_id = "8cb600" } })
+end)
+
+test("a row of a runs_local command that exits non-zero records fail and names its run", function()
+    local out, code, body = group_check({
+        rows = { OWN_ROW },
+        files = OWN_FILES,
+        jobs = CLIENT_FAILED,
+        status = "failed",
+        own = 'echo "run 8cb600"; exit 3',
+    })
+    eq(code, 1, out)
+    ok(out:find("1 fail 8cb600 dev --remote platformtest", 1, true), out)
+    eq(check.parse(body).rows, { { result = "fail", run_id = "8cb600" } })
+end)
+
+test("check --run records a passed run for a row of a runs_local command", function()
+    local out, code, body, log = group_check({
+        rows = { OWN_ROW },
+        files = OWN_FILES,
+        jobs = CLIENT_PASSED,
+        attach = "8cb600",
+    })
+    eq(code, 0, out)
+    ok(log:find("watch 8cb600 --watch", 1, true), log)
+    ok(not out:find("is not among the jobs", 1, true), out)
+    eq(check.parse(body).rows, { { result = "pass", run_id = "8cb600" } })
+end)
+
+test("check --run records a failed run for a row of a runs_local command as fail", function()
+    local out, code, body = group_check({
+        rows = { OWN_ROW },
+        files = OWN_FILES,
+        jobs = CLIENT_FAILED,
+        status = "failed",
+        attach = "8cb600",
+        watch = "exit 1",
+    })
+    eq(code, 1, out)
+    eq(check.parse(body).rows, { { result = "fail", run_id = "8cb600" } })
+end)
+
+test("lint and test rows still share one ci run beside a runs_local command row", function()
+    -- Check a card holding the two job rows and the command's row
+    local out, code, body, log = group_check({
+        rows = { "dev --remote lint", "dev --remote test", OWN_ROW },
+        files = OWN_FILES,
+        jobs = PASSED,
+        run = group_run(0),
+        own = 'echo "run 8cb600"',
+    })
+
+    -- Expect one shared run, and the command run on its own without a detached start
+    eq(code, 0, out)
+    eq(select(2, log:gsub("\n", "")), 2, log)
+    ok(log:find("dev --remote platformtest", 1, true), log)
+    ok(not log:find("--detach", 1, true), log)
+    eq(#check.parse(body).rows, 3)
+    ok(out:find("3 pass 8cb600 dev --remote platformtest", 1, true), out)
+end)
+
+test("a row of a runs_local command that exits 0 on a run that failed records error", function()
+    local out, code, body = group_check({
+        rows = { OWN_ROW },
+        files = OWN_FILES,
+        jobs = CLIENT_FAILED,
+        status = "failed",
+        own = 'echo "run 8cb600"',
+    })
+    eq(code, 1, out)
+    eq(check.parse(body).rows[1].result, "error")
+end)
+
+test("check --run records error for a runs_local row whose run is still going", function()
+    local out, code, body = group_check({
+        rows = { OWN_ROW },
+        files = OWN_FILES,
+        jobs = '{"name":"client","state":"running","exit_code":0}',
+        status = "running",
+        attach = "8cb600",
+    })
+    eq(code, 1, out)
+    eq(check.parse(body).rows[1].result, "error")
+    ok(out:find("the run was running, not passed.", 1, true), out)
 end)
 
 local TIMED_OUT = 'echo "run 8cb600"; sleep 30'

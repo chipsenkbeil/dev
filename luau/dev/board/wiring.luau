@@ -333,6 +333,8 @@ type StartRowsOpts = {
     skip: { { [number]: boolean } },
     ---variables set for each start
     env: { [string]: string },
+    ---the test for a command that starts its own ci run, from `dev.board.check.runs_own`
+    own: (name: string) -> boolean,
 }
 
 ---Start every ci row that runs on its own, to queue their runs in ci together.
@@ -353,7 +355,7 @@ local function start_rows(opts)
         for _, set in ipairs(opts.skip) do
             apart = apart or set[i]
         end
-        if not rows[i] and not apart and check.detachable(commands[i], argv) then
+        if not rows[i] and not apart and check.detachable(commands[i], argv, opts.own) then
             renew_check_claims(opts.check, flags.seconds)
             local run_id, ended = check.start({
                 root = backend.root,
@@ -502,13 +504,16 @@ local function check_rows(opts)
     local backend, card, before, argvs, flags =
         opts.backend, opts.card, opts.before, opts.argvs, opts.options
     local short = card.id:sub(1, core.MIN_PREFIX)
+    local own = check.runs_own(backend.root, function()
+        return remote.default_jobs(backend.root)
+    end)
     local message
     local rows = {}
     local last, gaps = 0, false
     local commands, skipped = card.checks, 0
     local proof = flags.expect_fail and not flags.run and trunk_proof(backend) or nil
     if proof then
-        local baseline = check.baseline(card.checks, argvs)
+        local baseline = check.baseline(card.checks, argvs, own)
         commands, argvs, skipped = baseline.commands, baseline.argvs, baseline.skipped
     end
     local narrowed = {}
@@ -530,13 +535,13 @@ local function check_rows(opts)
     local listed = mac_only_files(backend.root)
     local mac = {}
     for i, argv in ipairs(argvs) do
-        if not flags.run and check.mac_only(argv, listed) then
+        if not flags.run and check.mac_only(argv, listed, own) then
             mac[i] = true
         end
     end
 
     -- Take the named test rows out, to read their results from the plain test row's run
-    local fold = not flags.run and check.fold(commands, argvs, mac) or nil
+    local fold = not flags.run and check.fold(commands, argvs, mac, own) or nil
     local guest = {}
     local planned, planned_argvs, origin = commands, argvs, nil
     if fold then
@@ -558,7 +563,7 @@ local function check_rows(opts)
     if not flags.expect_fail or flags.run then
         plan = check.plan(planned, planned_argvs, function()
             return remote.default_jobs(backend.root)
-        end)
+        end, own)
         for _, entry in ipairs(plan and origin and plan.rows or {}) do
             entry.index = origin[entry.index]
         end
@@ -568,7 +573,7 @@ local function check_rows(opts)
     end
     if flags.run then
         if flags.row then
-            local planned_row, refusal = check.row_plan(commands, argvs, flags.row)
+            local planned_row, refusal = check.row_plan(commands, argvs, flags.row, own)
             plan = planned_row
             local earlier, partial
             if plan then
@@ -605,7 +610,7 @@ local function check_rows(opts)
                 end
             end
         else
-            plan = plan or check.single_plan(commands, argvs)
+            plan = plan or check.single_plan(commands, argvs, own)
         end
         if not plan then
             return failure(
@@ -694,6 +699,7 @@ local function check_rows(opts)
         rows = rows,
         skip = { mac, shared, guest },
         env = env,
+        own = own,
     })
     for i, argv in ipairs(argvs) do
         if mac[i] then
@@ -766,7 +772,7 @@ local function check_rows(opts)
     for k, i in ipairs(waiting) do
         renew_check_claims(opts, flags.seconds)
         command.note(string.format("waiting on row %d of %d, ci run %s", i, #argvs, pending[i]))
-        local job = check.job_row(argvs[i])
+        local job = check.job_row(argvs[i], own)
         rows[i] = check.run_group({
             root = backend.root,
             plan = { rows = { { index = i, job = job, run = commands[i] } }, args = {} },

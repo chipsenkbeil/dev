@@ -972,9 +972,10 @@ end
 ---Say whether a row is a plain `dev --remote JOB` row that can start on its own.
 ---@param row_text string the row as the card holds it
 ---@param argv string[] the row's words, without a leading `! `
+---@param own from `runs_own`, nil to take every name as a job
 ---@return boolean detachable true for a row that is not negated and runs one job
-function M.detachable(row_text, argv)
-    return not row_text:match(NEGATED) and M.job_row(argv) ~= nil
+function M.detachable(row_text, argv, own)
+    return not row_text:match(NEGATED) and M.job_row(argv, own) ~= nil
 end
 
 export type StartOpts = {
@@ -1035,8 +1036,8 @@ end
 export type GroupRow = {
     ---the row's place in the card's checks, counted from 1
     index: number,
-    ---the ci job the row runs
-    job: string,
+    ---the ci job the row runs, nil when the whole run judges it
+    job: string?,
     ---the row as the card holds it
     run: string,
 }
@@ -1048,13 +1049,43 @@ export type Plan = {
     args: { string },
 }
 
----Read the job and the words after the double dash of a `dev --remote JOB [-- WORDS]` row.
----@param argv string[] the row's words
----@return string? job the job name, nil when the row is any other command
----@return string[]? words the words after the double dash
-function M.job_row(argv)
-    local job = argv[3]
-    if argv[1] ~= DEV_COMMAND or argv[2] ~= REMOTE_FLAG or not job or not job:match("^[%w_]+$") then
+---Make the test that says whether a command starts a ci run of its own.
+---
+---A command whose spec sets `runs_local`, `fetch` or `patch` runs here, so a `dev --remote NAME`
+---row of it is judged as a plain command and not by a ci job called NAME. A command that shares
+---its name with a job of the default pipeline stays a job row, as `dev --remote test` does for
+---a `runs_local` test command.
+---@param root the project root
+---@param list_jobs the default pipeline's job names, called once and only for a flagged command
+---@return own true for a command that starts its own ci run
+function M.runs_own(root: string, list_jobs: () -> { string }?): (name: string) -> boolean
+    local reg = registry.load(root, { warn = function() end })
+    local jobs
+    return function(name)
+        local row = reg:find({ name })
+        local spec = row and row.script and reg:spec(row)
+        if not spec or not (spec.runs_local == true or spec.fetch ~= nil or spec.patch ~= nil) then
+            return false
+        end
+        if jobs == nil then
+            jobs = {}
+            for _, job in ipairs(list_jobs() or {}) do
+                jobs[job] = true
+            end
+        end
+        return not jobs[name]
+    end
+end
+
+---Read the name and the words after the double dash of a `dev --remote NAME [-- WORDS]` row.
+local function remote_shape(argv: { string }): (string?, { string }?)
+    local name = argv[3]
+    if
+        argv[1] ~= DEV_COMMAND
+        or argv[2] ~= REMOTE_FLAG
+        or not name
+        or not name:match("^[%w_]+$")
+    then
         return nil
     end
     local words = {}
@@ -1065,6 +1096,19 @@ function M.job_row(argv)
         for i = 5, #argv do
             words[#words + 1] = argv[i]
         end
+    end
+    return name, words
+end
+
+---Read the job and the words after the double dash of a `dev --remote JOB [-- WORDS]` row.
+---@param argv string[] the row's words
+---@param own from `runs_own`, nil to take every name as a job
+---@return job the job name, nil when the row is any other command or runs its own ci run
+---@return string[]? words the words after the double dash
+function M.job_row(argv, own)
+    local job, words = remote_shape(argv)
+    if not job or (own and own(job)) then
+        return nil
     end
     return job, words
 end
@@ -1086,13 +1130,14 @@ export type Baseline = {
 ---the double dash. A card whose rows are all standard keeps every row.
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words, without a leading `! `
+---@param own from `runs_own`, nil to take every name as a job
 ---@return the rows to run
-function M.baseline(commands, argvs)
+function M.baseline(commands, argvs, own)
     local standard, new_test = {}, false
     for i, argv in ipairs(argvs) do
         local job, words = nil, nil
         if not commands[i]:match(NEGATED) then
-            job, words = M.job_row(argv)
+            job, words = M.job_row(argv, own)
         end
         if job and STANDARD_JOBS[job] and #words == 0 then
             standard[i] = job
@@ -1123,13 +1168,14 @@ end
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words, without a leading `! `
 ---@param list_jobs fun(): string[]? the default pipeline's job names, called for a candidate only
+---@param own from `runs_own`, nil to take every name as a job
 ---@return nil when every row runs on its own
-function M.plan(commands, argvs, list_jobs)
+function M.plan(commands, argvs, list_jobs, own)
     local rows, seen, args = {}, {}, nil
     for i, argv in ipairs(argvs) do
         local job, words = nil, nil
         if not commands[i]:match(NEGATED) then
-            job, words = M.job_row(argv)
+            job, words = M.job_row(argv, own)
         end
         if job then
             if seen[job] or (#words > 0 and args) then
@@ -1172,13 +1218,14 @@ export type Fold = {
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words after narrowing, without a leading `! `
 ---@param apart table<integer, boolean>? the places that run another way and never join
+---@param own from `runs_own`, nil to take every name as a job
 ---@return nil with no host, more than one, or no guest
-function M.fold(commands, argvs, apart)
+function M.fold(commands, argvs, apart, own)
     local host, guests = nil, {}
     for i, argv in ipairs(argvs) do
         local row_text = commands[i]
         if not row_text:match(NEGATED) and not (apart and apart[i]) then
-            local job, words = M.job_row(argv)
+            local job, words = M.job_row(argv, own)
             if job == STANDARD_TEST and STANDARD_ROWS[row_text:match("^%s*(.-)%s*$")] then
                 if host then
                     return nil
@@ -1358,31 +1405,42 @@ end
 ---Choose the one row of a one-row card as a plan, to record a run that already started.
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words, without a leading `! `
----@return nil unless the card has one plain `dev --remote JOB` row
-function M.single_plan(commands, argvs)
+---@param own from `runs_own`, nil to take every name as a job
+---@return nil unless the card has one plain `dev --remote` row
+function M.single_plan(commands, argvs, own)
     if #argvs ~= 1 then
         return nil
     end
-    return (M.row_plan(commands, argvs, 1))
+    return (M.row_plan(commands, argvs, 1, own))
 end
 
 ---Choose one row of a card as a plan, to record a run that already started.
+---
+---A `dev --remote NAME` row of a command that starts its own ci run is a plan row with no job,
+---which the state of the whole run judges.
 ---@param commands the card's checks rows as it holds them
 ---@param argvs the rows' words, without a leading `! `
 ---@param row the place of the row, counted from 1
----@return plan nil unless the row is a plain `dev --remote JOB` row
+---@param own from `runs_own`, nil to take every name as a job
+---@return plan nil unless the row is a `dev --remote NAME` row
 ---@return reason one of `Refusal` when the row cannot be recorded from a run
-function M.row_plan(commands: { string }, argvs: { { string } }, row: number): (any?, string?)
+function M.row_plan(
+    commands: { string },
+    argvs: { { string } },
+    row: number,
+    own: ((name: string) -> boolean)?
+): (any?, string?)
     if not argvs[row] then
         return nil, M.Refusal.NO_ROW
     end
     if commands[row]:match(NEGATED) then
         return nil, M.Refusal.NEGATED
     end
-    local job, words = M.job_row(argvs[row])
-    if not job then
+    local name, words = remote_shape(argvs[row])
+    if not name then
         return nil, M.Refusal.NOT_JOB
     end
+    local job = if own and own(name) then nil else name
     return { rows = { { index = row, job = job, run = commands[row] } }, args = words }
 end
 
@@ -1514,17 +1572,31 @@ function M.run_group(opts)
     if run_id and not timed_out then
         results, status = job_results(run_id)
     end
+    local whole = results
+        and {
+            passed = status == PASSED_STATE,
+            state = status or "unread",
+            code = if code ~= 0 then code else 1,
+        }
+    local function result_of(entry)
+        if entry.job then
+            return results and results[entry.job]
+        end
+        return whole
+    end
     local claimed, own_failed = {}, false
     for _, entry in ipairs(opts.plan.rows) do
-        claimed[entry.job] = true
-        local own = results and results[entry.job]
+        if entry.job then
+            claimed[entry.job] = true
+        end
+        local own = result_of(entry)
         own_failed = own_failed or (own ~= nil and not own.passed)
     end
     local stray = results and unclaimed_failures(results, claimed) or {}
     local tainted = results ~= nil and (#stray > 0 or (status ~= PASSED_STATE and not own_failed))
     local rows = {}
     for k, entry in ipairs(opts.plan.rows) do
-        local found = results and results[entry.job]
+        local found = result_of(entry)
         local ended = found and ENDED_STATES[found.state]
         local row = {
             run = entry.run,
@@ -1543,7 +1615,9 @@ function M.run_group(opts)
         elseif code == 0 and not (found and found.passed) and not ended then
             row.result, row.code = M.Result.ERROR, 1
             local what = "its jobs could not be read."
-            if found then
+            if found and not entry.job then
+                what = `the run was {found.state}, not passed.`
+            elseif found then
                 what = string.format("job %s was %s, not passed.", entry.job, found.state)
             elseif results then
                 what = string.format("job %s is not among the jobs ci read.", entry.job)
@@ -1565,7 +1639,11 @@ function M.run_group(opts)
             if not found then
                 row.reason = run_id and "The ci run state could not be read." or last_line(output)
             end
-            row.tail = run_id and found and job_tail(run_id, entry.job) or tail_of(output)
+            if run_id and found and entry.job then
+                row.tail = job_tail(run_id, entry.job)
+            else
+                row.tail = tail_of(output)
+            end
         end
         rows[k] = row
     end
@@ -1629,9 +1707,10 @@ end
 ---mac-only.
 ---@param argv string[] the row's words
 ---@param listed table<string, boolean> the listed files as a set
+---@param own from `runs_own`, nil to take every name as a job
 ---@return boolean named true when the row has words after the double dash and all are listed
-function M.mac_only(argv, listed)
-    local job, words = M.job_row(argv)
+function M.mac_only(argv, listed, own)
+    local job, words = M.job_row(argv, own)
     if job ~= STANDARD_TEST or #words == 0 then
         return false
     end

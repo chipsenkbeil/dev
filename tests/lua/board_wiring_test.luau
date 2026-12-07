@@ -296,6 +296,108 @@ test("row_plan.picks one row of a card of several rows", function()
     eq(why, check.Refusal.NEGATED)
 end)
 
+local function own_spec(fields)
+    return table.concat({
+        'local c = require("@dev/command")',
+        'return c({ summary = "Run it.", ' .. fields .. "run = function() end })",
+        "",
+    }, "\n")
+end
+
+test("runs_own is true for a runs_local, fetch or patch command with no job of its name", function()
+    local root = support.sandbox({
+        [".dev/commands/local_one.luau"] = own_spec("runs_local = true, "),
+        [".dev/commands/fetch_one.luau"] = own_spec('fetch = { job = "client", file = "ci" }, '),
+        [".dev/commands/patch_one.luau"] = own_spec('patch = { job = "client", file = "p" }, '),
+        [".dev/commands/plain_one.luau"] = own_spec(""),
+    }, {})
+    local own = check.runs_own(root, function()
+        return { "lint", "test" }
+    end)
+    eq(own("local_one"), true)
+    eq(own("fetch_one"), true)
+    eq(own("patch_one"), true)
+    eq(own("plain_one"), false)
+    eq(own("no_such_one"), false)
+    eq(own("lint"), false)
+end)
+
+test("runs_own is false for a runs_local command that shares its name with a job", function()
+    local root = support.sandbox({
+        [".dev/commands/test.luau"] = own_spec("runs_local = true, "),
+    }, {})
+    local own = check.runs_own(root, function()
+        return { "lint", "test" }
+    end)
+    eq(own("test"), false)
+end)
+
+---The words of a row of a command that starts its own run
+local OWN_ARGV = { "dev", "--remote", "platformtest" }
+local OWN_TEXT = "dev --remote platformtest"
+
+local function own_name(name)
+    return name == "platformtest"
+end
+
+test("row_plan takes a row of a command that starts its own run as a row with no job", function()
+    eq(check.row_plan({ OWN_TEXT }, { OWN_ARGV }, 1, own_name), {
+        rows = { { index = 1, run = OWN_TEXT } },
+        args = {},
+    })
+end)
+
+test("single_plan takes the one row of a command that starts its own run", function()
+    eq(check.single_plan({ OWN_TEXT }, { OWN_ARGV }, own_name), {
+        rows = { { index = 1, run = OWN_TEXT } },
+        args = {},
+    })
+end)
+
+test("job_row leaves a command that starts its own run and keeps every other name", function()
+    eq(check.job_row(OWN_ARGV, own_name), nil)
+    eq(check.job_row({ "dev", "--remote", "lint" }, own_name), "lint")
+    eq(check.job_row(OWN_ARGV), "platformtest")
+end)
+
+test("detachable refuses a row of a command that starts its own run", function()
+    eq(check.detachable(OWN_TEXT, OWN_ARGV, own_name), false)
+    eq(check.detachable(OWN_TEXT, OWN_ARGV), true)
+end)
+
+---The rows of a shared run plus one that starts its own run
+local OWN_COMMANDS = { "dev --remote lint", "dev --remote test", OWN_TEXT }
+
+---The words of each row in `OWN_COMMANDS`
+local OWN_ARGVS = { { "dev", "--remote", "lint" }, { "dev", "--remote", "test" }, OWN_ARGV }
+
+test("plan leaves a command that starts its own run out of the shared run", function()
+    local plan = check.plan(OWN_COMMANDS, OWN_ARGVS, function()
+        return { "lint", "test" }
+    end, own_name)
+    eq(#plan.rows, 2)
+    eq(plan.rows[1].job, "lint")
+    eq(plan.rows[2].job, "test")
+end)
+
+test("baseline keeps a command that starts its own run beside the standard rows", function()
+    eq(check.baseline(OWN_COMMANDS, OWN_ARGVS, own_name).commands, { OWN_TEXT })
+end)
+
+test("fold leaves a command that starts its own run out of the test guests", function()
+    local fold = check.fold({
+        "dev --remote test",
+        "dev --remote test -- tests/a_test.lua",
+        OWN_TEXT,
+    }, {
+        { "dev", "--remote", "test" },
+        { "dev", "--remote", "test", "--", "tests/a_test.lua" },
+        OWN_ARGV,
+    }, nil, own_name)
+    eq(fold.host, 1)
+    eq(fold.guests, { 2 })
+end)
+
 test("earlier_rows refuses a record made for other checks rows", function()
     local state = { commit = string.rep("a", 40), change = "-" }
     local made = { "dev --remote lint", "dev --remote test" }

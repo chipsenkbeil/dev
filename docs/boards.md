@@ -3290,6 +3290,20 @@ How a row runs:
   is not read this way.
 - A card with no rows is exit 1.
 
+Rows judged by job and rows judged as commands:
+
+- A `dev --remote` row that names a command is judged by the ci job of that
+  name, and joins the shared run below, unless the project's command sets
+  `runs_local` (or has a `fetch` or `patch`) and the default pipeline has no
+  job of that name. Such a command starts a ci run with jobs of other names.
+- A `dev --remote` row of such a command is a plain row. It keeps its text,
+  runs as the row says, and is judged by its exit code and by the state of the
+  run it printed, as any other plain row above. It never joins a shared run, is
+  never started ahead with `--detach`, and `--run ID` reads the whole state of
+  the run for it and not a job of the command's name.
+- Any other `dev --remote` row stays a job row, including a `runs_local`
+  command that shares its name with a job of the pipeline.
+
 Rows that share one ci run:
 
 - A card with two or more plain rows such as `dev --remote lint` and
