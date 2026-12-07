@@ -6731,6 +6731,9 @@ local function backend_for(sub, ctx, opts, argv)
         return guards.is_lead(dev_os.getenv("DEV_AGENT") or "", false)
     end
     local verb = LEAD_TOKEN_READS[sub]
+    if sub == "note" and opts.kind ~= nil and opts.kind:lower() == core.NoteKind.DECISION then
+        verb = "sends a decision note"
+    end
     local pomb_board = function()
         return settings(ctx).backend == core.Backend.POMB
     end

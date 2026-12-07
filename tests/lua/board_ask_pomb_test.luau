@@ -22,6 +22,7 @@ local with_taste = board_support.with_taste
 local export_with_first_card = board_sandbox_support.export_with_first_card
 local EXPORT = board_sandbox_support.EXPORT
 local PLANNED_EXPORT = board_sandbox_support.PLANNED_EXPORT
+local WORKING_EXPORT = board_sandbox_support.WORKING_EXPORT
 local requests = board_sandbox_support.requests
 local link_a = board_sandbox_support.link_a
 local curl_with = board_sandbox_support.curl_with
@@ -230,6 +231,64 @@ test("answer as a lead with no lead_token says how to set it and sends nothing",
         { "board", "answer", "11111111-a", "--choice", "2" },
         { agent = LEAD }
     )
+
+    -- Expect exit 1 naming the setting and no request
+    eq(code, 1, out)
+    ok(out:find("Set `lead_token` in `[board.pomb]`", 1, true), out)
+    eq(requests(root), "")
+end)
+
+local function note_as(agent, kind, tokens)
+    local root, home = sandbox({ export = WORKING_EXPORT, user = tokens and LEAD_USER or nil })
+    if tokens then
+        two_tokens(root)
+    end
+    local out, code = dev(
+        root,
+        home,
+        { "board", "note", "11111111-a", "--kind", kind, "because" },
+        { agent = agent }
+    )
+    return root, out, code
+end
+
+test("a lead's decision note sends the lead token on the wire", function()
+    -- Post a decision note as a lead name
+    local root, out, code = note_as(LEAD, board.NoteKind.DECISION, true)
+
+    -- Expect the lead secret on the wire and the worker secret nowhere
+    eq(code, 0, out)
+    local sent = requests(root)
+    ok(sent:find('"kind":"' .. board.NoteKind.DECISION .. '"', 1, true), sent)
+    ok(sent:find("Bearer " .. LEAD_SECRET, 1, true), sent)
+    eq(sent:find(WORK_SECRET, 1, true), nil)
+end)
+
+test("a lead's status note sends the worker token on the wire", function()
+    -- Post a status note as a lead name
+    local root, out, code = note_as(LEAD, board.NoteKind.STATUS, true)
+
+    -- Expect the worker secret on the wire and the lead secret nowhere
+    eq(code, 0, out)
+    local sent = requests(root)
+    ok(sent:find("Bearer " .. WORK_SECRET, 1, true), sent)
+    eq(sent:find(LEAD_SECRET, 1, true), nil)
+end)
+
+test("an implementer's decision note sends the worker token on the wire", function()
+    -- Post a decision note as an implementer name
+    local root, out, code = note_as("dotfiles/implementer/82f0e002", board.NoteKind.DECISION, true)
+
+    -- Expect the worker secret on the wire and the lead secret nowhere
+    eq(code, 0, out)
+    local sent = requests(root)
+    ok(sent:find("Bearer " .. WORK_SECRET, 1, true), sent)
+    eq(sent:find(LEAD_SECRET, 1, true), nil)
+end)
+
+test("a lead's decision note with no lead_token says how to set it and sends nothing", function()
+    -- Post a decision note as a lead name on a board with the worker token only
+    local root, out, code = note_as(LEAD, board.NoteKind.DECISION, false)
 
     -- Expect exit 1 naming the setting and no request
     eq(code, 1, out)
