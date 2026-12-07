@@ -667,6 +667,38 @@ if os.which("jj") then
         ok(out:find("printed no FAIL line, so no suspect is named", 1, true), out)
     end)
 
+    test("ship prints no suspect line when a dev release row fails", function()
+        -- Ship a dev release row, with a bare and a valued global flag before the command
+        local root, home = project(SHIP_ROOTS)
+        must(dev(root, home, { "board", "init" }))
+        local id =
+            release_card(root, home, "Pushed", { "It works" }, push_file(root, "a.txt", "a\n"))
+        tick(root, home, id)
+        local row = { "board", "ship", "--", "dev", "-v", "-C", root, "release", "nope" }
+        local out, code = dev(root, home, row)
+        eq(code, 1, out)
+
+        -- Check the output holds the failure and names no suspect
+        ok(out:find("No card moved", 1, true), out)
+        eq(out:find("suspect", 1, true), nil, out)
+        eq(out:find("FAIL line", 1, true), nil, out)
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("ship keeps the no FAIL line message when a dev row that is no release fails", function()
+        -- Ship a dev row that is not a release row and fails
+        local root, home = project(SHIP_ROOTS)
+        must(dev(root, home, { "board", "init" }))
+        local id =
+            release_card(root, home, "Pushed", { "It works" }, push_file(root, "a.txt", "a\n"))
+        tick(root, home, id)
+        local out, code = dev(root, home, { "board", "ship", "--", "dev", "nope" })
+        eq(code, 1, out)
+
+        -- Check the suspect line stays
+        ok(out:find("printed no FAIL line, so no suspect is named", 1, true), out)
+    end)
+
     local RED_FILE = "tests/lua/x_test.lua"
     local REVERT_NOW = table.concat({
         "",

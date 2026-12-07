@@ -226,6 +226,9 @@ local function find_command(words)
     return nil, remote
 end
 
+---Find the command of a dev row after dev's flags.
+M.find_command = find_command
+
 ---Say why a `dev --remote test` or `dev --remote lint` row passes a word before the double dash.
 ---@param row string the row without its leading `! `
 ---@return string? message why the row is refused, nil when it is allowed

@@ -4471,6 +4471,9 @@ A failed command:
   count.
 - When no card in the batch touched a failing file, the list says so. When the
   row printed no `FAIL` line, it says that instead.
+- A refused tag push has no failing test to name, so a `dev release` row,
+  whose first word after `dev` and its global flags is `release`, prints its
+  own output and no suspect list.
 - When a batch of two or more cards matches in full, the list says so and names
   no suspect, so no card is noted or reverted on that evidence.
 - The first red ship writes a `Ship went red` note on each named card, with the

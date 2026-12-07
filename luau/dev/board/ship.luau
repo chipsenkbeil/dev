@@ -70,6 +70,16 @@ local function ship_runs(backend, release_argv)
     return runs
 end
 
+---Check whether a command is a `dev release` one, whose failure has no test suspect.
+---@param argv the command's words
+local function is_release(argv: { string }): boolean
+    if argv[1] ~= "dev" then
+        return false
+    end
+    local at = check.find_command(argv)
+    return at ~= nil and argv[at] == "release"
+end
+
 ---Run each command once and stop at the first that fails.
 ---@param backend core.Backend the board
 ---@param runs the commands
@@ -95,8 +105,10 @@ local function ship_ran(backend, runs, pin, name_suspects)
         })
         if rows[i].result ~= check.Result.PASS then
             local lines = wiring.check_lines(rows)
-            for _, line in ipairs(name_suspects(rows[i])) do
-                lines[#lines + 1] = line
+            if not is_release(one.argv) then
+                for _, line in ipairs(name_suspects(rows[i])) do
+                    lines[#lines + 1] = line
+                end
             end
             return failure(
                 string.format(
