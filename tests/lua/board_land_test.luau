@@ -493,7 +493,7 @@ end
 
 test("refused_reviews names the reviewer whose latest verdict is minor or needs-work", function()
     -- Refuse nothing for a clean or verdictless review
-    local clean = judged("code", COMMIT, { by = "r1", verdict = "clean" })
+    local clean = judged("code", COMMIT, { by = "r1", verdict = review.Verdict.CLEAN })
     eq(land.refused_reviews({ clean }, STATE), {})
     eq(land.refused_reviews({ reviewed("code", COMMIT) }, STATE), {})
 
@@ -516,24 +516,25 @@ test("refused_reviews names the reviewer whose latest verdict is minor or needs-
     eq(land.refused_reviews({ minor_recheck, lifted }, STATE), {})
 
     -- Name the reviewer of a style review that needs work
-    local style_needs = judged("style", COMMIT, { by = "r2", verdict = "needs-work" })
+    local style_needs = judged("style", COMMIT, { by = "r2", verdict = review.Verdict.NEEDS_WORK })
     local refused = land.refused_reviews({ style_needs }, STATE)
     eq(#refused, 1)
     ok(refused[1]:find("style review by r2", 1, true), refused[1])
     ok(refused[1]:find("needs-work", 1, true), refused[1])
 
     -- Name the reviewer of a recheck that needs work
-    local recheck = judged("recheck", COMMIT, { by = "r3", verdict = "needs-work", of = "code" })
+    local recheck =
+        judged("recheck", COMMIT, { by = "r3", verdict = review.Verdict.NEEDS_WORK, of = "code" })
     refused = land.refused_reviews({ recheck }, STATE)
     ok(refused[1]:find("recheck review of code by r3", 1, true), refused[1])
 
     -- Let a later clean review lift an earlier refusal
-    local code_needs = judged("code", COMMIT, { by = "r1", verdict = "needs-work" })
-    local code_clean = judged("code", COMMIT, { by = "r4", verdict = "clean" })
+    local code_needs = judged("code", COMMIT, { by = "r1", verdict = review.Verdict.NEEDS_WORK })
+    local code_clean = judged("code", COMMIT, { by = "r4", verdict = review.Verdict.CLEAN })
     eq(land.refused_reviews({ code_needs, code_clean }, STATE), {})
 
     -- Ignore a refusal recorded at another commit
-    local other = judged("code", OTHER, { by = "r1", verdict = "needs-work" })
+    local other = judged("code", OTHER, { by = "r1", verdict = review.Verdict.NEEDS_WORK })
     eq(land.refused_reviews({ other }, STATE), {})
 end)
 
@@ -617,7 +618,9 @@ test("missing_reviews counts a recheck only for the kind it names", function()
     eq(#land.missing_reviews(bare, STATE), 2)
 
     -- Refuse on a recheck of one kind that needs work
-    local lifted = { judged("recheck", COMMIT, { by = "r", verdict = "needs-work", of = "style" }) }
+    local lifted = {
+        judged("recheck", COMMIT, { by = "r", verdict = review.Verdict.NEEDS_WORK, of = "style" }),
+    }
     lifted[#lifted + 1] =
         judged("recheck", COMMIT, { by = "r", verdict = review.Verdict.CLEAN, of = "code" })
     local refused = land.refused_reviews(lifted, STATE)
@@ -728,8 +731,14 @@ test("a.newer.review.under.another.name.clears.a.shared.one", function()
     -- Record a shared review and a newer one under another name and credential
     local comments = {
         claimed_by("runner-token", "dotfiles/implementer/c1"),
-        on_credential("runner-token", judged("code", COMMIT, { by = "old", verdict = "clean" })),
-        on_credential("reviewer-token", judged("code", COMMIT, { by = "new", verdict = "clean" })),
+        on_credential(
+            "runner-token",
+            judged("code", COMMIT, { by = "old", verdict = review.Verdict.CLEAN })
+        ),
+        on_credential(
+            "reviewer-token",
+            judged("code", COMMIT, { by = "new", verdict = review.Verdict.CLEAN })
+        ),
         reviewed("style", COMMIT),
     }
 
@@ -7321,7 +7330,7 @@ if has_jj then
         -- Verify a card and add a needs-work review
         local project = jj_project()
         local id = review_ready(project)
-        must(record_review(project, id, { by = "rev2", verdict = "needs-work" }))
+        must(record_review(project, id, { by = "rev2", verdict = review.Verdict.NEEDS_WORK }))
 
         -- Rebase it onto a trunk move
         trunk_moves(project, { ["lib/extra.txt"] = "extra\n" })

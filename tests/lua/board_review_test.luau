@@ -617,14 +617,14 @@ test("review recheck record carries of and parse reads it back", function()
     -- Write a recheck record that names what it rechecks
     local review = require("@dev/board/review")
     local rev = { commit = "abc123", change = "chg" }
-    local body = review.record("recheck", "r", rev, "clean", "style")
+    local body = review.record("recheck", "r", rev, review.Verdict.CLEAN, "style")
     eq(body, "dev-review: kind=recheck by=r commit=abc123 change=chg of=style verdict=clean")
 
     -- Read the record back
     local record = review.parse(body)
     eq(record.of, "style")
     eq(record.kind, "recheck")
-    eq(record.verdict, "clean")
+    eq(record.verdict, review.Verdict.CLEAN)
 
     -- Read no target from a record that has none
     eq(review.parse(review.record("code", "r", rev, "clean")).of, nil)
@@ -847,7 +847,7 @@ test("a needs-work review sets the seat to changes needed", function()
     -- Set the seat to changes needed
     eq(result.code, nil, result.message)
     eq(backend.seats[1].seat, "code")
-    eq(backend.seats[1].verdict, "changes_needed")
+    eq(backend.seats[1].verdict, review.SeatVerdict.CHANGES_NEEDED)
 end)
 
 test("a review reports a seat that Pomb refused", function()
@@ -1068,20 +1068,25 @@ local NO_SEAT = { nil, "pomb answered 404", 404, { message = "the task has no su
 
 test("seat_verdict takes the seat then posts the verdict and revision", function()
     local backend = pomb_seats({})
-    eq(backend:seat_verdict("t1", "code", "r", "approved", "abc"), true)
+    eq(backend:seat_verdict("t1", "code", "r", review.SeatVerdict.APPROVED, "abc"), true)
     eq(backend.calls, {
         { "POST", "/api/tasks/t1/seats/take", { seat = "code", name = "r" } },
         {
             "POST",
             "/api/tasks/t1/seats/verdict",
-            { seat = "code", name = "r", verdict = "approved", revision = "abc" },
+            {
+                seat = "code",
+                name = "r",
+                verdict = review.SeatVerdict.APPROVED,
+                revision = "abc",
+            },
         },
     })
 end)
 
 test("seat_verdict adds a missing seat and takes it again", function()
     local backend = pomb_seats({ NO_SEAT })
-    eq(backend:seat_verdict("t1", "style", "r", "changes_needed", "abc"), true)
+    eq(backend:seat_verdict("t1", "style", "r", review.SeatVerdict.CHANGES_NEEDED, "abc"), true)
     eq(#backend.calls, 4)
     eq(backend.calls[2], {
         "POST",
@@ -1089,27 +1094,28 @@ test("seat_verdict adds a missing seat and takes it again", function()
         { name = "style", role = "reviewer" },
     })
     eq(backend.calls[3][2], "/api/tasks/t1/seats/take")
-    eq(backend.calls[4][3].verdict, "changes_needed")
+    eq(backend.calls[4][3].verdict, review.SeatVerdict.CHANGES_NEEDED)
 end)
 
 test("seat_verdict adds no seat for another 404 and stops at each refusal", function()
     -- Add no seat when a 404 says the task is missing
     local other = { nil, "pomb answered 404", 404, { message = "task not found" } }
     local backend = pomb_seats({ other })
-    local seated, message = backend:seat_verdict("t1", "code", "r", "approved", "abc")
+    local approved = review.SeatVerdict.APPROVED
+    local seated, message = backend:seat_verdict("t1", "code", "r", approved, "abc")
     eq(seated, nil)
     eq(message, "pomb answered 404")
     eq(#backend.calls, 1)
 
     -- Stop at a refusal and name its code
     backend = pomb_seats({ { nil, "pomb answered 409", 409, { code = "owner_seat" } } })
-    seated, message = backend:seat_verdict("t1", "code", "r", "approved", "abc")
+    seated, message = backend:seat_verdict("t1", "code", "r", approved, "abc")
     eq({ seated, message, #backend.calls }, { nil, "pomb answered 409 (owner_seat)", 1 })
 
     -- Stop when adding the missing seat fails
     backend = pomb_seats({ NO_SEAT, { nil, "add refused" } })
     local reason
-    seated, message, reason = backend:seat_verdict("t1", "code", "r", "approved", "abc")
+    seated, message, reason = backend:seat_verdict("t1", "code", "r", approved, "abc")
     eq(
         { seated, message, reason, #backend.calls },
         { nil, "add refused", board.SeatReason.NO_SEAT, 2 }
@@ -1117,7 +1123,7 @@ test("seat_verdict adds no seat for another 404 and stops at each refusal", func
 
     -- Stop when the verdict post fails
     backend = pomb_seats({ { true }, { nil, "verdict refused" } })
-    seated, message = backend:seat_verdict("t1", "code", "r", "approved", "abc")
+    seated, message = backend:seat_verdict("t1", "code", "r", approved, "abc")
     eq({ seated, message, #backend.calls }, { nil, "verdict refused", 2 })
 end)
 
@@ -1367,7 +1373,7 @@ test("seats returns the verdict and revision of each seat", function()
         eq(#seats, 2)
         eq(seats[1].name, "code")
         eq(seats[1].role, "reviewer")
-        eq(seats[1].verdict, "approved")
+        eq(seats[1].verdict, review.SeatVerdict.APPROVED)
         eq(seats[1].revision, "abc123")
         eq(seats[1].holder, "r")
         eq(seats[2].name, "style")
@@ -1460,8 +1466,9 @@ test("a lead resets a held seat", function()
         local done, message, missing, previous = backend:reset_seat(SEATS_ID, "code")
         eq({ done, message, missing }, { true, nil, nil })
         eq(previous.holder, "r")
-        eq(previous.verdict, "changes_needed")
-        local took, why = backend:seat_verdict(SEATS_ID, "code", "r2", "approved", "def456")
+        eq(previous.verdict, review.SeatVerdict.CHANGES_NEEDED)
+        local approved = review.SeatVerdict.APPROVED
+        local took, why = backend:seat_verdict(SEATS_ID, "code", "r2", approved, "def456")
         eq(took, true, tostring(why))
     end)
 
