@@ -29,6 +29,8 @@ struct Parked {
     signal: i32,
     /// Who delivered it.
     sender: Sender,
+    /// How many interrupts Luau had raised when it was kept.
+    raises: usize,
 }
 
 /// A signal to pass on to a child.
@@ -70,9 +72,16 @@ impl State {
     }
 
     /// Decides where a signal goes: to the foreground child while the interrupt is still
-    /// pending, and otherwise nowhere, with the signal kept for the next child to enter.
+    /// pending, and otherwise nowhere, with the signal kept for the next child to enter, stamped
+    /// with the number of interrupts Luau has raised so far.
     #[cfg(unix)]
-    fn deliver(&mut self, signal: i32, sender: Sender, pending: bool) -> Option<Forward> {
+    fn deliver(
+        &mut self,
+        signal: i32,
+        sender: Sender,
+        pending: bool,
+        raises: usize,
+    ) -> Option<Forward> {
         if !pending {
             return None;
         }
@@ -84,16 +93,24 @@ impl State {
                 sender,
             }),
             None => {
-                self.parked = Some(Parked { signal, sender });
+                self.parked = Some(Parked {
+                    signal,
+                    sender,
+                    raises,
+                });
                 None
             }
         }
     }
 
-    /// Takes the signal kept for the child that is now in the foreground, when it is still due.
+    /// Takes the signal kept for the child that is now in the foreground, when it is still due and
+    /// no interrupt was raised since it was kept.
     #[cfg(unix)]
-    fn claim(&mut self, due: bool) -> Option<Forward> {
-        let parked = self.parked.take().filter(|_| due)?;
+    fn claim(&mut self, due: bool, raises: usize) -> Option<Forward> {
+        let parked = self
+            .parked
+            .take()
+            .filter(|parked| due && parked.raises == raises)?;
         Some(Forward {
             pid: self.pid,
             own_group: self.own_group,
@@ -176,7 +193,7 @@ impl Foreground {
             use crate::runtime;
 
             let due = start == Start::Clear && runtime::interrupted();
-            if let Some(due) = state.claim(due) {
+            if let Some(due) = state.claim(due, runtime::raises()) {
                 forward(due.pid, due.own_group, due.signal, due.sender);
             }
         }
@@ -211,7 +228,8 @@ fn on_signal(origin: &signal_hook::low_level::siginfo::Origin) {
 
     let mut state = foreground();
     let pending = runtime::interrupted();
-    if let Some(due) = state.deliver(origin.signal, sender_of(origin), pending) {
+    let raises = runtime::raises();
+    if let Some(due) = state.deliver(origin.signal, sender_of(origin), pending, raises) {
         forward(due.pid, due.own_group, due.signal, due.sender);
     }
 }
@@ -419,20 +437,38 @@ mod tests {
     #[test]
     fn claim_should_pass_a_process_sent_int_that_came_before_the_child_to_a_group_child() {
         let mut state = State::new();
-        assert_eq!(state.deliver(INT, Sender::Process, true), None);
+        assert_eq!(state.deliver(INT, Sender::Process, true, 0), None);
         state.pid = 42;
-        let due = state.claim(true).expect("the parked signal is due");
+        let due = state.claim(true, 0).expect("the parked signal is due");
         assert_eq!((due.pid, due.signal), (42, INT));
         assert!(reaches_group_child(due.signal, due.sender));
-        assert_eq!(state.claim(true), None);
+        assert_eq!(state.claim(true, 0), None);
     }
 
     #[test]
     fn claim_should_pass_nothing_when_the_interrupt_was_pending_before_the_child() {
         let mut state = State::new();
-        assert_eq!(state.deliver(INT, Sender::Process, true), None);
+        assert_eq!(state.deliver(INT, Sender::Process, true, 0), None);
         state.pid = 42;
-        assert_eq!(state.claim(false), None);
+        assert_eq!(state.claim(false, 0), None);
+    }
+
+    #[test]
+    fn claim_should_drop_a_signal_parked_before_luau_raised_an_interrupt() {
+        let mut state = State::new();
+        assert_eq!(state.deliver(INT, Sender::Process, true, 3), None);
+        state.pid = 42;
+        assert_eq!(state.claim(true, 4), None);
+        assert_eq!(state.claim(true, 4), None);
+    }
+
+    #[test]
+    fn claim_should_pass_a_signal_parked_after_luau_raised_an_interrupt() {
+        let mut state = State::new();
+        assert_eq!(state.deliver(INT, Sender::Process, true, 4), None);
+        state.pid = 42;
+        let due = state.claim(true, 4).expect("the parked signal is live");
+        assert_eq!((due.pid, due.signal), (42, INT));
     }
 
     #[test]
@@ -440,11 +476,11 @@ mod tests {
         let mut state = State::new();
         state.pid = 42;
         let due = state
-            .deliver(INT, Sender::Process, true)
+            .deliver(INT, Sender::Process, true, 0)
             .expect("a forward");
         assert_eq!(due.pid, 42);
-        assert_eq!(state.claim(true), None);
-        assert_eq!(state.deliver(INT, Sender::Process, false), None);
+        assert_eq!(state.claim(true, 0), None);
+        assert_eq!(state.deliver(INT, Sender::Process, false, 0), None);
     }
 
     #[test]

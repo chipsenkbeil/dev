@@ -67,6 +67,9 @@ static PENDING: LazyLock<Arc<AtomicUsize>> = LazyLock::new(|| Arc::new(AtomicUsi
 /// Number of the last signal that interrupted dev, 0 for none.
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
 
+/// Number of times the interrupt hook has raised [`INTERRUPTED_MESSAGE`] in Luau.
+static RAISES: AtomicUsize = AtomicUsize::new(0);
+
 /// Whether the interrupt hook has raised [`INTERRUPTED_MESSAGE`] in Luau.
 static RAISED: AtomicBool = AtomicBool::new(false);
 
@@ -133,7 +136,14 @@ pub fn check_interrupt() -> mlua::Result<()> {
     }
     SIGNAL.store(i32::try_from(signal).unwrap_or(SIGINT), Ordering::SeqCst);
     RAISED.store(true, Ordering::SeqCst);
+    RAISES.fetch_add(1, Ordering::SeqCst);
     Err(Error::runtime(INTERRUPTED_MESSAGE))
+}
+
+/// Returns how many times Luau has raised [`INTERRUPTED_MESSAGE`].
+#[must_use]
+pub fn raises() -> usize {
+    RAISES.load(Ordering::SeqCst)
 }
 
 /// Returns the slot a signal handler stores its signal number in to interrupt Luau.
@@ -583,9 +593,11 @@ mod tests {
     fn interrupt_should_stop_a_running_loop_with_the_signal_status() {
         let lua = new().unwrap();
         let spin = lua.load("while true do end").into_function().unwrap();
+        let before = raises();
         interrupt(signal_hook::consts::SIGTERM);
         let error = spin.call::<()>(()).unwrap_err();
         assert!(is_interrupt(&error), "{error}");
+        assert_eq!(raises(), before + 1);
         assert_eq!(
             interrupt_code(),
             SIGNAL_EXIT_BASE + signal_hook::consts::SIGTERM
@@ -602,6 +614,7 @@ mod tests {
         assert!(!interrupted());
         assert_eq!(interrupt_code(), SIGNAL_EXIT_BASE + hup);
         assert!(check_interrupt().is_ok());
+        assert_eq!(raises(), before + 2);
 
         // A signal the handler stored names the status before Luau raises it
         let term = signal_hook::consts::SIGTERM;
@@ -609,6 +622,7 @@ mod tests {
         assert_eq!(interrupt_code(), SIGNAL_EXIT_BASE + term);
         assert!(check_interrupt().is_err());
         assert_eq!(interrupt_code(), SIGNAL_EXIT_BASE + term);
+        assert_eq!(raises(), before + 3);
     }
 
     #[test]
