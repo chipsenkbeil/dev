@@ -1,6 +1,7 @@
 use std::io::{self, IsTerminal, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use mlua::{AnyUserData, Lua, MetaMethod, Table, UserData, UserDataMethods, Value};
@@ -16,6 +17,9 @@ const DRAW_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Time between two plain lines when standard error is not a terminal.
 const PLAIN_INTERVAL: Duration = Duration::from_secs(30);
+
+/// Time between two wakes of the timer that keeps a live step drawn.
+const TIMER_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Cells the bar spans.
 const BAR_CELLS: u128 = 20;
@@ -40,6 +44,9 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// The one step that is live, if any.
 static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
+
+/// Signal that wakes the timer when the live step ends.
+static WAKE: Condvar = Condvar::new();
 
 native_enum! {
     /// What a step counts.
@@ -300,6 +307,15 @@ impl Active {
         }
     }
 
+    /// Returns the text to write when the timer wakes, empty when nothing is due or the line is
+    /// off the screen for other output.
+    fn pulse(&mut self, elapsed: Duration, cols: usize) -> String {
+        if self.line == Line::Taken {
+            return String::new();
+        }
+        self.tick(elapsed, cols)
+    }
+
     /// Returns the text that takes the live line off the screen for other output.
     fn clear(&mut self) -> String {
         if self.line != Line::Drawn {
@@ -350,6 +366,38 @@ fn active() -> MutexGuard<'static, Option<Active>> {
     ACTIVE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Redraws the step `id` every `interval` while it is live, so a step that stops counting still
+/// shows time passing, and returns once that step ends. Writes go through `out` with the lock
+/// held, so nothing lands after the step's last line.
+fn run_timer(
+    slot: &Mutex<Option<Active>>,
+    wake: &Condvar,
+    id: u64,
+    interval: Duration,
+    out: &(dyn Fn(&str) + Sync),
+) {
+    let mut guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    loop {
+        if !guard.as_ref().is_some_and(|live| live.id == id) {
+            return;
+        }
+        guard = wake
+            .wait_timeout(guard, interval)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+        let Some(live) = guard.as_mut().filter(|live| live.id == id) else {
+            return;
+        };
+        let cols = if live.mode == Mode::Redraw {
+            columns()
+        } else {
+            0
+        };
+        let elapsed = live.started.elapsed();
+        out(&live.pulse(elapsed, cols));
+    }
+}
+
 /// Takes the live line off the screen before other output, when a step is live.
 pub fn suspend() {
     let text = active().as_mut().map(Active::clear);
@@ -370,6 +418,7 @@ pub fn resume() {
 /// Ends the live step without a last line and takes its line off the screen, as dev exits.
 pub fn abandon() {
     let text = active().take().map(|mut live| live.clear());
+    WAKE.notify_all();
     emit(&text.unwrap_or_default());
 }
 
@@ -429,6 +478,7 @@ impl Drop for Handle {
         if guard.as_ref().is_some_and(|live| live.id == self.id) {
             let text = guard.take().map(|mut live| live.clear());
             drop(guard);
+            WAKE.notify_all();
             emit(&text.unwrap_or_default());
         }
     }
@@ -453,6 +503,7 @@ impl UserData for Handle {
                 return Ok(());
             };
             drop(guard);
+            WAKE.notify_all();
             let text = live.end(live.started.elapsed(), note.as_deref());
             emit(&text);
             Ok(())
@@ -520,6 +571,13 @@ native_fn! {
         *guard = Some(live);
         drop(guard);
         emit(&text);
+
+        // Keep the line alive while no count arrives
+        if mode != Mode::Hidden {
+            let _ = thread::Builder::new()
+                .name("progress".to_owned())
+                .spawn(move || run_timer(&ACTIVE, &WAKE, id, TIMER_INTERVAL, &emit));
+        }
         Ok(Handle { id, finished: false })
     }
 }
@@ -670,6 +728,78 @@ mod tests {
         assert!(!line.contains('\x1b') && !line.contains('\r'), "{line:?}");
         assert_eq!(state.tick(secs(59), 0), "");
         assert!(state.tick(secs(60), 0).ends_with('\n'));
+    }
+
+    #[test]
+    fn pulse_should_leave_a_line_that_was_taken_off_the_screen_alone() {
+        let mut state = live(Mode::Redraw);
+        state.tick(Duration::ZERO, 80);
+        state.clear();
+        assert_eq!(state.pulse(secs(5), 80), "");
+        state.redraw(secs(5), 80);
+        assert!(state.pulse(secs(6), 80).starts_with(ERASE));
+    }
+
+    fn aged(id: u64) -> Active {
+        let mut state = Active::new(id, step(Unit::Items, None, 0), Mode::Print);
+        state.started = Instant::now()
+            .checked_sub(secs(31))
+            .expect("the monotonic clock is older than 31 seconds");
+        state
+    }
+
+    #[test]
+    fn run_timer_should_print_a_plain_line_for_a_step_that_never_updates() {
+        // A step that started 31 seconds ago and never counted
+        let slot = Mutex::new(Some(aged(1)));
+        let wake = Condvar::new();
+        let seen = Mutex::new(Vec::new());
+        let out = |text: &str| seen.lock().unwrap().push(text.to_owned());
+
+        // Run the timer until it prints, then end the step
+        thread::scope(|scope| {
+            scope.spawn(|| run_timer(&slot, &wake, 1, Duration::from_millis(5), &out));
+            let deadline = Instant::now() + secs(10);
+            while seen.lock().unwrap().iter().all(|text| text.is_empty())
+                && Instant::now() < deadline
+            {
+                thread::sleep(Duration::from_millis(5));
+            }
+            slot.lock().unwrap().take();
+            wake.notify_all();
+        });
+
+        // Expect exactly one plain line
+        let lines: Vec<String> = seen
+            .into_inner()
+            .unwrap()
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].starts_with("copy  ") && lines[0].ends_with('\n'),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn run_timer_should_write_nothing_for_a_step_replaced_while_it_waits() {
+        // A young step, so the timer has nothing to print for it
+        let slot = Mutex::new(Some(live(Mode::Print)));
+        let wake = Condvar::new();
+        let seen = Mutex::new(Vec::new());
+        let out = |text: &str| seen.lock().unwrap().push(text.to_owned());
+
+        // Swap in an overdue step with another id while the timer waits, with no wake
+        thread::scope(|scope| {
+            scope.spawn(|| run_timer(&slot, &wake, 1, Duration::from_millis(100), &out));
+            thread::sleep(Duration::from_millis(30));
+            *slot.lock().unwrap() = Some(aged(2));
+        });
+
+        // Expect the timer to have returned without writing for the new step
+        assert!(seen.into_inner().unwrap().is_empty());
     }
 
     #[test]

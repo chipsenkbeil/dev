@@ -224,8 +224,10 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   screen and prints no final line.
 - A count of bytes shows as B, KiB, MiB or GiB, and a count of items as a
   plain number.
-- A step draws when `update` or `add` runs, so a step that stops counting
-  draws nothing new.
+- A live step also redraws on a timer, once a second on a terminal and every
+  30 seconds off one, so a step that stops counting still shows time passing
+  and its rate falling. The timer stops at `finish` and when dev exits, and
+  writes nothing after the final line.
 
 On a terminal (standard error is a terminal and `TERM` is not `dumb`) the
 step is one line on standard error, redrawn in place at most ten times a
