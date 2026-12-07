@@ -4,6 +4,7 @@ name = "dev"
 
 [board.lint]
 required = ["dev --remote lint", "dev --remote test"]
+bare_rows = ["dev --remote lint", "dev --remote test"]
 
 [board.land]
 recheck = ["dev --remote lint", "dev --remote test"]
