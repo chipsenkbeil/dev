@@ -564,6 +564,12 @@ exits 1.
 `git branch -D` when `vcs.branches` lists the name. `land` calls it for the
 card's bookmark.
 
+`vcs.read(argv, opts)` runs a jj or git read and returns its standard output
+apart from its standard error, with the exit code and the standard error text.
+
+`vcs.first_line(text, fallback)` returns the first non-blank line of `text`, or
+of `fallback` when `text` has none, and nil when neither has one.
+
 ### Project setup and configuration
 
 - `@dev/toml`: native, see above. `toml.set` adds a string, integer or list of
@@ -739,8 +745,9 @@ fails when a listed module or function goes away.
 - `@dev/text`: `fit`, `trim`, `words`, `wrap`.
 - `@dev/ui`: `confirm`, `context`, `table`.
 - `@dev/ui/picker`: `run`.
-- `@dev/vcs`: `Reason`, `backend`, `base`, `branches`, `files`, `remotes`,
-  `require`, `with`.
+- `@dev/vcs`: `Reason`, `backend`, `base`, `branches`, `config`,
+  `delete_branch`, `files`, `first_line`, `git_push`, `main_root`, `read`,
+  `remote_trunk`, `remotes`, `require`, `trunk`, `with`.
 - `@dev/xdg`: `state_home`.
 
 `@dev/forge` field `Kind` is a table, not a function: the forges dev knows

@@ -161,6 +161,35 @@ test("the modules probe names a function under a constant and a number under a f
     )
 end)
 
+test("the modules topic lists every function @dev/vcs exports", function()
+    -- Collect the names the vcs entry lists
+    local listed = {}
+    for _, item in ipairs(entries()) do
+        if item.module == "@dev/vcs" then
+            for _, name in ipairs(item.functions) do
+                listed[name] = true
+            end
+        end
+    end
+
+    -- Collect the functions the module exports
+    local source = assert(fs.read("luau/dev/vcs.luau"))
+    local exported = {}
+    for name in source:gmatch("\nfunction M%.([%w_]+)%(") do
+        exported[#exported + 1] = name
+    end
+    ok(#exported > 0, "no exported function was found")
+
+    -- Name each export the entry lacks
+    local missing = {}
+    for _, name in ipairs(exported) do
+        if not listed[name] then
+            missing[#missing + 1] = name
+        end
+    end
+    eq(table.concat(missing, ", "), "")
+end)
+
 test("the modules topic names every other module as internal", function()
     local text = section()
     ok(
