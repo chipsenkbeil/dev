@@ -58,6 +58,12 @@ template's `cargo +nightly fmt` and stylua over `.dev` and `.ci`, then
 same config. The template's `fmt` runs the ci job named `fmt` in
 `.ci/jobs.lua` and applies the patch it keeps.
 
+`dev lock` is `.dev/commands/lock.luau`, which works the same way. Its ci job
+`lock` runs `cargo fetch` without `--locked` and keeps the change to
+`Cargo.lock` as a patch, which dev applies here. Run it after a dependency
+floor in `Cargo.toml` rises, to refresh the lock with no cargo run on the
+laptop.
+
 A `.luau` file gets stylua, the comment checks and luau-analyze. selene and
 ast-grep read Lua only, so the project file runs them on `.ci/*.lua` alone.
 The `.luaurc` at the root turns luau-analyze's style lints off, so it reports

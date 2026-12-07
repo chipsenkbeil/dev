@@ -61,8 +61,16 @@ return {
         lock = {
             name = "Update Cargo.lock for a changed manifest on ${target}",
             run = function()
-                ci.sh(CARGO .. "cargo fetch", { name = "Resolve the new dependencies" })
-                ci.artifact("Cargo.lock")
+                prepare()
+                ci.sh(
+                    "git init -q && git add -A"
+                        .. " && git -c user.name=ci -c user.email=ci@localhost commit -q -m tree"
+                        .. " && "
+                        .. CARGO
+                        .. "cargo fetch && git diff > lock.patch",
+                    { name = "Resolve the new dependencies" }
+                )
+                ci.artifact(ci.capture("pwd") .. "/lock.patch")
             end,
         },
         rustfmt = {

@@ -131,7 +131,8 @@ label rides on every ci run the fetch starts, as for `--remote`.
 A command whose spec has `patch`, or whose header has a `# patch JOB FILE`
 line, never runs here
 under the remote mode. It suits a command that rewrites files, such as a
-formatter that must not run on the laptop. `JOB` is a job of a pipeline in
+formatter that must not run on the laptop, or `dev lock` in the dev repo, which
+rewrites `Cargo.lock`. `JOB` is a job of a pipeline in
 `.ci/`, and `FILE` is the patch that job keeps with `ci.artifact`.
 
 In the remote mode dev starts `JOB` on the first target ci lists for it,
