@@ -3310,11 +3310,13 @@ Rows that share one ci run:
   `dev --remote test`, each of a different job, runs them as one ci run, so
   the card waits in the ci queue once. One row may add words after the double
   dash.
-- `ci run` without `--job` starts every job and hands the same words to each,
-  so the rows share a run only when their jobs are exactly the jobs of the
-  default pipeline. A card whose rows leave a job out, repeat a job, give two
-  rows words, negate a row or add a flag to one runs each row on its own, as
-  does any `--expect-fail` run.
+- `ci run` without `--job` starts every job and hands the same words to each.
+  When the rows are exactly the jobs of the default pipeline, the run names
+  no job. When the pipeline holds more jobs than the rows, dev adds one
+  `--job NAME` per row, so the run starts only the rows' jobs and a job
+  outside them neither runs nor fails a row. A card whose rows name a job the
+  pipeline lacks, repeat a job, give two rows words, negate a row or add a
+  flag to one runs each row on its own, as does any `--expect-fail` run.
 - Every row of the shared run records its own result and the one run id. dev
   reads each job's result with `ci ps RUN --json`, so a failed job shows as
   that row failing, with the last 12 lines of `ci logs RUN --job NAME` under it.

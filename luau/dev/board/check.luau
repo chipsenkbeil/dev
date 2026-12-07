@@ -1047,6 +1047,8 @@ export type Plan = {
     rows: { GroupRow },
     ---the words after the double dash of the one row that has any
     args: { string },
+    ---true when the rows are fewer than the pipeline's jobs, so the run names each row's job
+    filtered: boolean?,
 }
 
 ---Make the test that says whether a command starts a ci run of its own.
@@ -1163,8 +1165,9 @@ end
 ---Choose the rows of a card that run as one ci run.
 ---
 ---The rows qualify when two or more are plain `dev --remote JOB` rows of different jobs, at most
----one passes words, and the jobs are exactly the jobs the default pipeline holds. A ci run without
----`--job` starts every job of the pipeline and hands the same words to each.
+---one passes words, and every job is a job the default pipeline holds. A ci run without `--job`
+---starts every job of the pipeline and hands the same words to each, and one `--job` per row
+---starts only the rows' jobs, so the plan marks itself filtered when the pipeline holds more.
 ---@param commands string[] the card's checks rows as it holds them
 ---@param argvs string[][] the rows' words, without a leading `! `
 ---@param list_jobs fun(): string[]? the default pipeline's job names, called for a candidate only
@@ -1190,15 +1193,19 @@ function M.plan(commands, argvs, list_jobs, own)
         return nil
     end
     local names = list_jobs()
-    if not names or #names ~= #rows then
+    if not names then
         return nil
     end
+    local held = {}
     for _, name in ipairs(names) do
-        if not seen[name] then
+        held[name] = true
+    end
+    for _, row in ipairs(rows) do
+        if not held[row.job] then
             return nil
         end
     end
-    return { rows = rows, args = args or {} }
+    return { rows = rows, args = args or {}, filtered = #names > #rows }
 end
 
 export type Fold = {
@@ -1544,7 +1551,14 @@ function M.run_group(opts)
     if opts.attach then
         argv = { CI_COMMAND, "-C", opts.root, "ps", opts.attach, "--watch" }
     else
-        argv = { CI_COMMAND, "-C", opts.root, "run", "--local", "--follow", DOUBLE_DASH }
+        argv = { CI_COMMAND, "-C", opts.root, "run", "--local", "--follow" }
+        if opts.plan.filtered then
+            for _, entry in ipairs(opts.plan.rows) do
+                argv[#argv + 1] = "--job"
+                argv[#argv + 1] = entry.job
+            end
+        end
+        argv[#argv + 1] = DOUBLE_DASH
         for _, word in ipairs(opts.plan.args) do
             argv[#argv + 1] = word
         end
@@ -1593,7 +1607,9 @@ function M.run_group(opts)
         own_failed = own_failed or (own ~= nil and not own.passed)
     end
     local stray = results and unclaimed_failures(results, claimed) or {}
-    local tainted = results ~= nil and (#stray > 0 or (status ~= PASSED_STATE and not own_failed))
+    local tainted = results ~= nil
+        and not opts.plan.filtered
+        and (#stray > 0 or (status ~= PASSED_STATE and not own_failed))
     local rows = {}
     for k, entry in ipairs(opts.plan.rows) do
         local found = result_of(entry)

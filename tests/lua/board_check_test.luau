@@ -1761,6 +1761,7 @@ end)
 
 local PASSED =
     '{"name":"lint","state":"passed","exit_code":0,"started_at":1796182084,"elapsed_secs":100},{"name":"test","state":"passed","exit_code":0,"started_at":1796182084,"elapsed_secs":100}'
+local WIDE_PIPELINE = '{"name":"lint"},{"name":"test"},{"name":"docs"}'
 local TEST_FAILED =
     '{"name":"lint","state":"passed","exit_code":0},{"name":"test","state":"failed","exit_code":3}'
 
@@ -1796,7 +1797,7 @@ local function group_ci(opts, head)
         '    ps) echo "watch $4 $5" >> "$CI_LOG"; %s ;;',
         "    *)",
         '        case "$4" in',
-        [[        "--list") echo '{"jobs":[{"name":"lint"},{"name":"test"}]}' ;;]],
+        [[        "--list") echo '{"jobs":[%s]}' ;;]],
         "        *) %s ;;",
         "        esac ;;",
         "    esac ;;",
@@ -1807,6 +1808,7 @@ local function group_ci(opts, head)
     return string.format(
         script,
         opts.watch or "exit 0",
+        opts.pipeline or '{"name":"lint"},{"name":"test"}',
         opts.run or "exit 9",
         ps,
         opts.logs and 'echo "logs $*" >> "$CI_LOG"; ' .. opts.logs or 'echo "output of $4"'
@@ -1818,6 +1820,8 @@ type GroupCheckOpts = {
     jobs: string?,
     ---the run state `ci ps` reports, failed when a job failed and passed otherwise
     status: string?,
+    ---the jobs `ci run --list` reports as the default pipeline, lint and test when nil
+    pipeline: string?,
     ---whether `ci ps` fails
     unreadable: boolean?,
     ---the shell the fake `ci run` runs
@@ -2026,6 +2030,59 @@ test("the words after the double dash of a test row reach the one ci run", funct
     })
     eq(code, 0, out)
     ok(log:find("-- tests/a_test.lua", 1, true), log)
+end)
+
+test(
+    "a lint row and a test row share one ci run that names their jobs in a wider pipeline",
+    function()
+        local out, code, body, log = group_check({
+            jobs = PASSED,
+            run = group_run(0),
+            pipeline = WIDE_PIPELINE,
+            rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
+        })
+        eq(code, 0, out)
+        eq(select(2, log:gsub("mine/check/", "")), 1, log)
+        ok(log:find("run --local --follow --job lint --job test -- tests/a_test.lua", 1, true), log)
+        eq(check.parse(body).rows, {
+            { result = "pass", run_id = "8cb600" },
+            { result = "pass", run_id = "8cb600" },
+        })
+    end
+)
+
+test("a shared ci run over the whole pipeline names no job", function()
+    local out, code, _, log = group_check({ jobs = PASSED, run = group_run(0) })
+    eq(code, 0, out)
+    ok(not log:find("--job", 1, true), log)
+    ok(log:find("run --local --follow --", 1, true), log)
+end)
+
+test("a job outside the rows of a shared run does not fail them", function()
+    local jobs = PASSED .. ',{"name":"docs","state":"failed","exit_code":1}'
+    local out, code, body = group_check({
+        jobs = jobs,
+        status = "failed",
+        run = group_run(0),
+        pipeline = WIDE_PIPELINE,
+    })
+    eq(code, 0, out)
+    eq(check.parse(body).rows, {
+        { result = "pass", run_id = "8cb600" },
+        { result = "pass", run_id = "8cb600" },
+    })
+end)
+
+test("a failed job of a shared run in a wider pipeline fails only its own row", function()
+    local out, code, body = group_check({
+        jobs = TEST_FAILED,
+        status = "failed",
+        run = group_run(1),
+        pipeline = WIDE_PIPELINE,
+    })
+    eq(code, 1, out)
+    ok(body:find("1 pass 8cb600", 1, true), body)
+    ok(body:find("2 fail 8cb600", 1, true), body)
 end)
 
 local FOLD_ROWS = {
@@ -2876,7 +2933,7 @@ test("check --run --row refuses a row past the end", function()
     ok(out:find("The card has no row 3.", 1, true), out)
 end)
 
-test("plan shares one run only among rows that cover the whole pipeline", function()
+test("plan shares one run among rows whose jobs the pipeline holds", function()
     -- Define a job lister and a planner over rows
     local function jobs(...)
         local names = { ... }
@@ -2897,9 +2954,15 @@ test("plan shares one run only among rows that cover the whole pipeline", functi
     local found = plan(both, jobs("lint", "test"))
     eq(found.args, { "a", "b" })
     eq(found.rows[2], { index = 2, job = "test", run = "dev --remote test -- a b" })
+    eq(found.filtered, false)
+
+    -- Plan the same rows against a pipeline that holds more jobs
+    local subset = plan(both, jobs("lint", "test", "docs"))
+    eq(subset.filtered, true)
+    eq(subset.args, { "a", "b" })
+    eq(#subset.rows, 2)
 
     -- Share no run when the jobs or the rows do not fit the pipeline
-    eq(plan(both, jobs("lint", "test", "docs")), nil)
     eq(plan(both, jobs("lint", "docs")), nil)
     eq(plan(both, function() end), nil)
     eq(plan({ "dev --remote lint" }, jobs("lint")), nil)
@@ -3743,7 +3806,7 @@ local function detach_check(opts)
         "-C)",
         '    case "$3" in',
         '    ps) echo "watch $4" >> "$CI_LOG"; ' .. (opts.watch or "exit 0") .. " ;;",
-        [[    run) echo '{"jobs":[{"name":"lint"},{"name":"test"},{"name":"docs"}]}' ;;]],
+        [[    run) echo '{"jobs":[{"name":"lint"},{"name":"docs"}]}' ;;]],
         "    esac ;;",
         "ps)",
         '    case "$2" in',
