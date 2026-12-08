@@ -161,8 +161,10 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `set(ref, value)` stores a secret, or returns `nil, reason`.
 - A reference is `PREFIX:REST`, and the prefix names the store: `pass:`,
   `keychain:`, `age:` or `env:`. Only `env:NAME` works so far. It reads the
-  variable `NAME`, and `set` refuses on it. The other three prefixes return a
-  reason that the backend is not available yet.
+  variable `NAME`, and `set` refuses on it. A variable set to a value that is
+  not UTF-8 returns a reason that names `NAME` and says so, never the value.
+  The other three prefixes return a reason that the backend is not available
+  yet.
 - A reason never holds a secret value or the text of a reference with an
   unknown prefix.
 

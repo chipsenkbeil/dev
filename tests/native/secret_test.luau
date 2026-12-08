@@ -2,7 +2,9 @@
 -- Strict typing is adopted folder by folder.
 local os = require("@dev/os")
 local secret = require("@dev/secret")
+local testenv = require("@dev/testenv")
 
+local here = arg[0]:match("^(.*)/[^/]*$") or "."
 local failed = false
 local function check(name, fn)
     local ok, err = pcall(fn)
@@ -26,6 +28,23 @@ check("get names an unset variable", function()
     local value, reason = secret.get("env:DEV_SECRET_LUAU_UNSET")
     assert(value == nil)
     assert(string.find(reason, "DEV_SECRET_LUAU_UNSET", 1, true))
+end)
+
+-- Run a probe in a child dev, since a non-UTF-8 value cannot be set in this process
+check("get names a variable whose value is not UTF-8 and never shows the value", function()
+    local probe = here .. "/fixtures/secret_env.luau"
+    local bytes = "bad" .. string.char(255, 254) .. "tail"
+    local out, code, err = testenv.command(
+        testenv.tempdir(),
+        { "-l", probe, "DEV_SECRET_LUAU_BAD" },
+        { env = { DEV_SECRET_LUAU_BAD = bytes } }
+    )
+    assert(code == 0, err)
+    assert(string.find(out, "true", 1, true), out)
+    assert(string.find(out, "DEV_SECRET_LUAU_BAD", 1, true), out)
+    assert(string.find(out, "not UTF-8", 1, true), out)
+    assert(not string.find(out, "bad", 1, true), out)
+    assert(not string.find(out, "tail", 1, true), out)
 end)
 
 check("get names the four prefixes for an unknown one", function()

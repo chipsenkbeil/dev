@@ -50,7 +50,13 @@ fn env_get(name: &str) -> Result<String, String> {
     if name.is_empty() || name.contains(['=', '\0']) {
         return Err("the env: reference names no valid variable".to_owned());
     }
-    overlay::get(name).ok_or_else(|| format!("environment variable {name} is not set"))
+    match overlay::try_get(name) {
+        Ok(Some(value)) => Ok(value),
+        Ok(None) => Err(format!("environment variable {name} is not set")),
+        Err(overlay::OverlayNotUnicode) => Err(format!(
+            "environment variable {name} is set to a value that is not UTF-8"
+        )),
+    }
 }
 
 /// Resolves `reference` to its secret.
