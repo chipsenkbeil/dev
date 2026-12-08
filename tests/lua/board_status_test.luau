@@ -7,6 +7,7 @@ local fs = require("@dev/fs")
 local trunk = require("@dev/board/trunk")
 local pombcli = require("@dev/board/pombcli")
 local core = require("@dev/board/core")
+local land = require("@dev/board/land")
 local support = require("./support")
 local board_support = require("./board_support")
 local board_sandbox_support = require("./board_sandbox_support")
@@ -822,6 +823,52 @@ test("trunk report files the card of a failed run through the local board", func
     local back = assert(backend:links(links[1].id))
     eq(back[1].kind, core.LinkKind.BLOCKS)
     eq(back[1].id, waiting.id)
+end)
+
+---Read what the trunk verdict reads from a board: its dwell list, and the land commit and the
+---comment count of a card with a land note and one without.
+local function verdict_reads(backend, landed_id, bare_id)
+    local dwell = backend:dwell()
+    local landed = assert(backend:comments(landed_id))
+    local bare = assert(backend:comments(bare_id))
+    return {
+        dwell = dwell,
+        landed_commit = land.landed_commit(landed),
+        landed_count = #landed,
+        bare_commit = land.landed_commit(bare),
+        bare_count = #bare,
+    }
+end
+
+test("the fake board answers dwell and comments as the real local board does", function()
+    -- Add a Done card with a land note and one without to a real local board
+    local _, home = board_sandbox_support.local_sandbox()
+    local real = require("@dev/board/localboard").new({
+        name = "mine",
+        path = support.board_file(home, "mine"),
+        private = true,
+    })
+    local done = support.COLUMN_NAME.DONE
+    local noted = assert(real:add("Noted", done, {}))
+    local bare = assert(real:add("Bare", done, {}))
+    assert(real:note(noted.id, `Landed commit {IN_RANGE} (change x) on trunk, run by n.`))
+
+    -- Give the fake the same two cards, with no dwell list, as a board without history has
+    local board = fake_board({
+        { id = "aaaaaaaa-1", name = "Noted", column = done, done = true, landed = IN_RANGE },
+        { id = "bbbbbbbb-2", name = "Bare", column = done, done = true },
+    })
+    local fake = board.open()
+
+    -- Expect the verdict's reads to give the same answers on both
+    local real_reads = verdict_reads(real, noted.id, bare.id)
+    local fake_reads = verdict_reads(fake, "aaaaaaaa-1", "bbbbbbbb-2")
+    eq(fake_reads, real_reads)
+    eq(real_reads.dwell, nil)
+    eq(real_reads.landed_commit, IN_RANGE)
+    eq(real_reads.landed_count, 1)
+    eq(real_reads.bare_commit, nil)
+    eq(real_reads.bare_count, 0)
 end)
 
 test("trunk report reads no card that finished before the last green run began", function()
