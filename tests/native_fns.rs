@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use syn::visit::{self, Visit};
-use syn::{ExprMethodCall, ImplItemFn, ItemFn};
+use syn::{Expr, ExprCall, ExprMethodCall, ImplItemFn, ItemFn};
 
 /// Methods of `mlua::Lua` that make a native function.
 const CREATORS: [&str; 3] = [
@@ -86,7 +86,25 @@ impl Visit<'_> for Scanner<'_> {
     }
 
     fn visit_expr_method_call(&mut self, node: &ExprMethodCall) {
-        if CREATORS.contains(&node.method.to_string().as_str()) {
+        self.record(&node.method.to_string());
+        visit::visit_expr_method_call(self, node);
+    }
+
+    fn visit_expr_call(&mut self, node: &ExprCall) {
+        let name = match &*node.func {
+            Expr::Path(path) => path.path.segments.last().map(|s| s.ident.to_string()),
+            _ => None,
+        };
+        if let Some(name) = name {
+            self.record(&name);
+        }
+        visit::visit_expr_call(self, node);
+    }
+}
+
+impl Scanner<'_> {
+    fn record(&mut self, name: &str) {
+        if CREATORS.contains(&name) {
             let function = self
                 .functions
                 .last()
@@ -97,7 +115,6 @@ impl Visit<'_> for Scanner<'_> {
                 function,
             });
         }
-        visit::visit_expr_method_call(self, node);
     }
 }
 
@@ -181,6 +198,68 @@ fn scan_should_skip_a_creator_call_inside_native_fn() {
             pub fn add(lua: &Lua, a: i64) -> mlua::Result<Function> {
                 lua.create_function(move |_, ()| Ok(a))
             }
+        }
+    "#;
+
+    assert_eq!(scan("src/fake.rs", source), []);
+}
+
+#[test]
+fn scan_should_name_the_file_and_function_of_a_path_style_creator_call_outside_native_fn() {
+    // A file whose path-style creator calls sit outside native_fn, one nested in another call
+    let source = r#"
+        pub fn register(lua: &Lua) {
+            Lua::create_function(lua, |_, ()| Ok(()));
+            mlua::Lua::create_function_mut(lua, |_, ()| Ok(()));
+        }
+
+        impl Holder {
+            fn build(lua: &Lua) {
+                Lua::create_async_function(lua, |_, ()| async { Ok(()) });
+                drop(Lua::create_function(lua, |_, ()| Ok(())));
+            }
+        }
+    "#;
+
+    // Scan it
+    let found: Vec<String> = scan("src/fake.rs", source)
+        .iter()
+        .map(Finding::describe)
+        .collect();
+
+    // Every call is named with its function
+    assert_eq!(
+        found,
+        [
+            "src/fake.rs: register",
+            "src/fake.rs: register",
+            "src/fake.rs: build",
+            "src/fake.rs: build"
+        ]
+    );
+}
+
+#[test]
+fn scan_should_skip_a_path_style_creator_call_inside_native_fn() {
+    let source = r#"
+        native_fn! {
+            /// Adds.
+            pub fn add(lua: &Lua, a: i64) -> mlua::Result<Function> {
+                Lua::create_function(lua, move |_, ()| Ok(a))
+            }
+        }
+    "#;
+
+    assert_eq!(scan("src/fake.rs", source), []);
+}
+
+#[test]
+fn scan_should_ignore_a_path_call_whose_name_only_starts_with_a_creator() {
+    let source = r#"
+        pub fn register(lua: &Lua) {
+            Lua::create_function_helper(lua);
+            create_function_mut_all(lua);
+            helper(lua);
         }
     "#;
 
