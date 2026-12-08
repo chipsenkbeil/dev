@@ -360,6 +360,27 @@ test("job_row leaves a command that starts its own run and keeps every other nam
     eq(check.job_row(OWN_ARGV), "platformtest")
 end)
 
+test("job_row takes a hyphen inside a job name and refuses one that leads it", function()
+    eq(check.job_row({ "dev", "--remote", "test-macos" }), "test-macos")
+    eq(check.job_row({ "dev", "--remote", "test_macos" }), "test_macos")
+    eq(check.job_row({ "dev", "--remote", "-macos" }), nil)
+    eq(check.job_row({ "dev", "--remote", "--list" }), nil)
+end)
+
+test("row_plan and single_plan plan a hyphenated job row like an underscored one", function()
+    local argv = { "dev", "--remote", "test-macos", "--", "tests/a_test.lua" }
+    local command = "dev --remote test-macos -- tests/a_test.lua"
+    local plan = {
+        rows = { { index = 1, job = "test-macos", run = command } },
+        args = { "tests/a_test.lua" },
+    }
+    eq(check.row_plan({ command }, { argv }, 1), plan)
+    eq(check.single_plan({ command }, { argv }), plan)
+    local refused, why = check.row_plan({ "dev --remote -x" }, { { "dev", "--remote", "-x" } }, 1)
+    eq(refused, nil)
+    eq(why, check.Refusal.NOT_JOB)
+end)
+
 test("detachable refuses a row of a command that starts its own run", function()
     eq(check.detachable(OWN_TEXT, OWN_ARGV, own_name), false)
     eq(check.detachable(OWN_TEXT, OWN_ARGV), true)

@@ -2914,6 +2914,18 @@ test("check --run records a one-row card from a run that has ended", function()
     eq(check.parse(body).rows, { { result = "pass", run_id = "8cb600" } })
 end)
 
+test("check --run records a passed run for a hyphenated job row", function()
+    local out, code, body, log = group_check({
+        jobs = '{"name":"test-macos","state":"passed","exit_code":0}',
+        pipeline = '{"name":"test-macos"}',
+        attach = "8cb600",
+        rows = { "dev --remote test-macos" },
+    })
+    eq(code, 0, out)
+    ok(log:find("watch 8cb600 --watch", 1, true), log)
+    eq(check.parse(body).rows, { { result = "pass", run_id = "8cb600" } })
+end)
+
 local OWN_ROW = "dev --remote platformtest"
 
 ---The project files of a runs_local command that no pipeline job shares its name with

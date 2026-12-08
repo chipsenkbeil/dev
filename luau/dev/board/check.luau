@@ -1086,7 +1086,7 @@ local function remote_shape(argv: { string }): (string?, { string }?)
         argv[1] ~= DEV_COMMAND
         or argv[2] ~= REMOTE_FLAG
         or not name
-        or not name:match("^[%w_]+$")
+        or not name:match("^[%w_][%w_%-]*$")
     then
         return nil
     end
