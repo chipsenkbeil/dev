@@ -318,7 +318,7 @@ if os.which("jj") then
         return out
     end
 
-    test("ship.names.a.changed.lint.template", function()
+    test("ship names a changed lint template", function()
         local path = "dotfiles/claude/.claude/skills/style/lint/lua/stylua.toml"
         local out = ship_template_run(path)
         ok(out:find("The dev sync templates changed.", 1, true), out)
@@ -328,7 +328,7 @@ if os.which("jj") then
         ok(ship_template_run(lib):find(lib, 1, true))
     end)
 
-    test("ship.names.a.changed.readme.guide.template", function()
+    test("ship names a changed readme guide template", function()
         local path = "init/README.md"
         local out = ship_template_run(path)
         ok(out:find("The dev sync templates changed.", 1, true), out)
@@ -354,7 +354,7 @@ if os.which("jj") then
         ok(not ship_template_run(lint, ""):find("sync templates changed", 1, true))
     end)
 
-    test("ship.prints.no.template.line.when.none.changed", function()
+    test("ship prints no template line when none changed", function()
         local out = ship_template_run("docs/other.md")
         ok(not out:find("The dev sync templates changed.", 1, true), out)
     end)
@@ -410,7 +410,7 @@ if os.which("jj") then
         return dir
     end
 
-    test("ship.runs.the.project.follow.script.after.a.passing.ship", function()
+    test("ship runs the project follow script after a passing ship", function()
         -- Start a project with a passing release row
         local root, home = project(PASSING_RELEASE)
         must(dev(root, home, { "board", "init" }))
@@ -427,7 +427,7 @@ if os.which("jj") then
         eq((state(home, id)), support.COLUMN_NAME.DONE)
     end)
 
-    test("ship.moves.a.clean.main.checkout.onto.trunk", function()
+    test("ship moves a clean main checkout onto trunk", function()
         -- Start a project with a ticked card in Release
         local root, home = project(PASSING_RELEASE)
         must(dev(root, home, { "board", "init" }))
@@ -457,7 +457,7 @@ if os.which("jj") then
         eq(jj(root, "log", "-r", "@-", "--no-graph", "-T", "commit_id"), trunk)
     end)
 
-    test("ship.with.no.rev.stays.on.the.tested.commit.when.trunk.moves", function()
+    test("ship with no rev stays on the tested commit when trunk moves", function()
         -- Start a project with a ticked card in Release
         local root, home = project(PASSING_RELEASE)
         must(dev(root, home, { "board", "init" }))
@@ -490,7 +490,7 @@ if os.which("jj") then
         eq(fs.exists(root .. "/later.txt"), false)
     end)
 
-    test("ship.skips.follow.when.a.release.row.fails", function()
+    test("ship skips follow when a release row fails", function()
         -- Start a project whose release row fails
         local root, home = project(FAILING_RELEASE)
         must(dev(root, home, { "board", "init" }))
@@ -571,7 +571,7 @@ if os.which("jj") then
         return out
     end
 
-    test("ship.names.the.landed.card.that.touched.a.failing.test", function()
+    test("ship names the landed card that touched a failing test", function()
         local out = red_ship("tests/lua/x_test.lua", {
             { name = "Touched", path = "tests/lua/x_test.lua" },
             { name = "Bystander", path = "docs/other.md" },
@@ -582,7 +582,7 @@ if os.which("jj") then
         eq(out:find("Bystander", 1, true), nil)
     end)
 
-    test("ship.says.no.landed.card.touched.a.failing.test", function()
+    test("ship says no landed card touched a failing test", function()
         local out = red_ship("tests/lua/y_test.lua", {
             { name = "Bystander", path = "docs/other.md" },
         })
@@ -590,7 +590,7 @@ if os.which("jj") then
         eq(out:find("Bystander", 1, true), nil)
     end)
 
-    test("ship.names.the.card.that.touched.code.a.failing.test.loads", function()
+    test("ship names the card that touched code a failing test loads", function()
         local module = "lua/dev/zmod.lua"
         local out = red_ship("tests/lua/z_test.lua", {
             { path = "tests/lua/z_test.lua", text = 'require("dev.zmod")\n' },
@@ -602,7 +602,7 @@ if os.which("jj") then
         eq(out:find("Bystander", 1, true), nil)
     end)
 
-    test("ship.names.the.card.that.touched.code.a.failing.test.loads.through.a.chain", function()
+    test("ship names the card that touched code a failing test loads through a chain", function()
         local lua = "lua/dev/"
         local out = red_ship("tests/lua/c_test.lua", {
             { path = "tests/lua/c_test.lua", text = 'require("dev.mid")\n' },
@@ -615,7 +615,7 @@ if os.which("jj") then
         eq(out:find("Bystander", 1, true), nil)
     end)
 
-    test("ship.names.the.card.that.touched.a.file.the.failing.test.names", function()
+    test("ship names the card that touched a file the failing test names", function()
         local out = red_ship("tests/lua/q_test.lua", {
             {
                 path = "tests/lua/q_test.lua",
@@ -633,7 +633,7 @@ if os.which("jj") then
         eq(out:find("missing", 1, true), nil)
     end)
 
-    test("ship.still.follows.requires.of.a.lua.file.the.failing.test.quotes", function()
+    test("ship still follows requires of a lua file the failing test quotes", function()
         local lua = "lua/dev/"
         local out = red_ship("tests/lua/r_test.lua", {
             {
@@ -651,7 +651,7 @@ if os.which("jj") then
         eq(out:find("Bystander", 1, true), nil)
     end)
 
-    test("ship.suspects.follow.no.require.without.source_roots", function()
+    test("ship suspects follow no require without source_roots", function()
         local lua = "lua/dev/"
         local out = red_ship("tests/lua/n_test.lua", {
             { path = "tests/lua/n_test.lua", text = 'require("dev.zmod")\n' },
@@ -662,7 +662,7 @@ if os.which("jj") then
         eq(out:find("Loaded", 1, true), nil)
     end)
 
-    test("ship.says.a.row.with.no.fail.line.names.no.suspect", function()
+    test("ship says a row with no fail line names no suspect", function()
         local out = red_ship(nil, { { name = "Bystander", path = "docs/other.md" } })
         ok(out:find("printed no FAIL line, so no suspect is named", 1, true), out)
     end)
@@ -753,7 +753,7 @@ if os.which("jj") then
         return bodies
     end
 
-    test("ship.notes.each.suspect.once.when.red", function()
+    test("ship notes each suspect once when red", function()
         local root, home, id = red_card()
         local out, code = red_ship_again(root, home)
         eq(code, 1, out)
@@ -762,7 +762,7 @@ if os.which("jj") then
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
-    test("ship.keeps.a.suspect.red.within.revert.after", function()
+    test("ship keeps a suspect red within revert after", function()
         local root, home, id = red_card()
         red_ship_again(root, home)
         local out, code = red_ship_again(root, home)
@@ -772,7 +772,7 @@ if os.which("jj") then
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
-    test("ship.reverts.a.suspect.red.past.revert.after", function()
+    test("ship reverts a suspect red past revert after", function()
         local root, home, id = red_card(REVERT_NOW)
         red_ship_again(root, home)
         local out, code = red_ship_again(root, home)
@@ -782,7 +782,7 @@ if os.which("jj") then
         ok(jj(root, "log", "-r", "@-", "--no-graph", "-T", "description"):find("Revert"))
     end)
 
-    test("ship.keeps.a.reverted.card.in.release.until.its.revert.lands", function()
+    test("ship keeps a reverted card in release until its revert lands", function()
         -- Revert a suspect that is red twice
         local root, home, id = red_card(REVERT_NOW)
         red_ship_again(root, home)
@@ -801,7 +801,7 @@ if os.which("jj") then
         ok(dev(root, home, { "board", "show", id }):find("[x]", 1, true), "outcomes ticked")
     end)
 
-    test("ship.names.no.suspect.for.a.card.with.a.pending.revert", function()
+    test("ship names no suspect for a card with a pending revert", function()
         -- Revert a suspect that is red twice
         local root, home, id = red_card(REVERT_NOW)
         red_ship_again(root, home)
@@ -824,7 +824,7 @@ if os.which("jj") then
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
-    test("ship.requeues.a.card.whose.revert.landed", function()
+    test("ship requeues a card whose revert landed", function()
         -- Revert a suspect that is red twice
         local root, home, id = red_card(REVERT_NOW)
         red_ship_again(root, home)
@@ -842,7 +842,7 @@ if os.which("jj") then
         eq(#done_notes(select(2, state(home, id))), 0)
     end)
 
-    test("ship.leaves.a.suspect.red.on.a.different.case", function()
+    test("ship leaves a suspect red on a different case", function()
         -- Ship red on one case, then on another
         local root, home, id = red_card(REVERT_NOW)
         red_ship_again(root, home, "first case")
@@ -860,7 +860,7 @@ if os.which("jj") then
         ok(bodies[2]:find(" on other case with this card", 1, true), bodies[2])
     end)
 
-    test("ship.reverts.a.suspect.red.twice.on.the.same.case", function()
+    test("ship reverts a suspect red twice on the same case", function()
         local root, home, id = red_card(REVERT_NOW)
         red_ship_again(root, home, "same case")
         local out, code = red_ship_again(root, home, "same case")
@@ -869,7 +869,7 @@ if os.which("jj") then
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
-    test("ship.reverts.a.suspect.red.twice.on.a.case.name.with.a.semicolon", function()
+    test("ship reverts a suspect red twice on a case name with a semicolon", function()
         local root, home, id = red_card(REVERT_NOW)
         red_ship_again(root, home, "odd; case")
         local out, code = red_ship_again(root, home, "odd; case")
@@ -878,19 +878,19 @@ if os.which("jj") then
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
-    test("red.text.round.trips.a.case.name.with.a.semicolon.and.a.space", function()
+    test("red text round-trips a case name with a semicolon and a space", function()
         local cases = { "a; b", "plain", "", "back\\slash", "end\\", " x", "x ", "", ";; \\; x" }
         local text = revert.red_text("abc1234", 100, cases)
         eq(revert.red_cases(text), cases)
     end)
 
-    test("red.cases.reads.a.note.written.with.plain.case.names", function()
+    test("red cases reads a note written with plain case names", function()
         local text = "Ship went red at commit abc1234 on first case; other case with this card "
             .. "a suspect (epoch 100)."
         eq(revert.red_cases(text), { "first case", "other case" })
     end)
 
-    test("ship.keys.a.red.by.its.file.when.no.case.is.printed", function()
+    test("ship keys a red by its file when no case is printed", function()
         local root, home, id = red_card(REVERT_NOW)
         red_ship_again(root, home)
         local bodies = red_bodies(home, id)
@@ -899,7 +899,7 @@ if os.which("jj") then
         ok(out:find("until it lands", 1, true), out)
     end)
 
-    test("ship.starts.a.suspect.over.when.it.lands.again", function()
+    test("ship starts a suspect over when it lands again", function()
         -- Ship red once for a landed card
         local root, home, id = red_card(REVERT_NOW)
         red_ship_again(root, home)
@@ -915,7 +915,7 @@ if os.which("jj") then
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
-    test("ship.leaves.a.suspect.whose.revert.conflicts", function()
+    test("ship leaves a suspect whose revert conflicts", function()
         -- Change the red file again after the card landed
         local root, home, id = red_card(REVERT_NOW)
         push_file(root, RED_FILE, "later\n")
@@ -1401,7 +1401,7 @@ local function git_release_card(root, home, name, landed, outcomes)
     return id
 end
 
-test("ship.in.a.git.project.moves.a.card.landed.in.trunk", function()
+test("ship in a git project moves a card landed in trunk", function()
     -- Start a git project with a card landed on trunk
     local root, home = git_project()
     must(dev(root, home, { "board", "init" }))
@@ -1420,7 +1420,7 @@ test("ship.in.a.git.project.moves.a.card.landed.in.trunk", function()
     ok(out:find("shipped 1 card", 1, true), out)
 end)
 
-test("ship.in.a.git.project.leaves.a.card.landed.after.the.rev", function()
+test("ship in a git project leaves a card landed after the rev", function()
     -- Start a git project with one card at the pinned commit and one after it
     local root, home = git_project()
     must(dev(root, home, { "board", "init" }))
@@ -1440,7 +1440,7 @@ test("ship.in.a.git.project.leaves.a.card.landed.after.the.rev", function()
     eq(#done_notes(select(2, state(home, late))), 0)
 end)
 
-test("ship.reverts.a.suspect.in.a.git.project", function()
+test("ship reverts a suspect in a git project", function()
     -- Start a git project with a landed card whose checks are set
     local root, home = git_project(0)
     must(dev(root, home, { "board", "init" }))
@@ -1470,7 +1470,7 @@ test("ship.reverts.a.suspect.in.a.git.project", function()
     eq(dev(root, home, { "board", "show", id }):find("[x]", 1, true), nil)
 end)
 
-test("ship.leaves.a.suspect.whose.git.revert.conflicts", function()
+test("ship leaves a suspect whose git revert conflicts", function()
     -- Start a git project with a landed card
     local root, home = git_project(0)
     must(dev(root, home, { "board", "init" }))
@@ -1495,7 +1495,7 @@ test("ship.leaves.a.suspect.whose.git.revert.conflicts", function()
     eq(subject:find("Revert", 1, true), nil)
 end)
 
-test("ship.reverts.suspects.newest.landed.first.by.short.commit.id", function()
+test("ship reverts suspects newest landed first by short commit id", function()
     -- Start a git project with two commits that both touch the red file
     local root, home = git_project(0)
     must(dev(root, home, { "board", "init" }))
@@ -1528,7 +1528,7 @@ test("ship.reverts.suspects.newest.landed.first.by.short.commit.id", function()
     eq(out:find("conflicts with later changes", 1, true), nil)
 end)
 
-test("ship.names.no.suspect.when.every.card.matches", function()
+test("ship names no suspect when every card matches", function()
     -- Start a git project with two commits that both touch the red file
     local root, home = git_project(0)
     must(dev(root, home, { "board", "init" }))

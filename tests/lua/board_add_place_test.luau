@@ -375,7 +375,7 @@ test("move wait retries a full column until room frees", function()
     eq(moves, 1)
 end)
 
-test("waiting.move.backs.off while the column stays full", function()
+test("waiting.move backs off while the column stays full", function()
     -- Hold a column that stays full
     local backend = crowded(100)
     local naps = {}
@@ -471,7 +471,7 @@ local function take_args(...)
     return args
 end
 
-test("take.waits.for.room.under.the.in-flight.limit", function()
+test("take waits for room under the in-flight limit", function()
     -- Hold a group that frees up after two tries
     local backend = flight_group(2)
     local naps = {}
@@ -485,7 +485,7 @@ test("take.waits.for.room.under.the.in-flight.limit", function()
     eq(claim_calls(backend), 1)
 end)
 
-test("take.wait.gives.up.at.the.bound.with.exit.3", function()
+test("take wait gives up at the bound with exit 3", function()
     -- Hold a group that stays full
     local backend = flight_group(100)
     local naps = {}
@@ -510,7 +510,7 @@ test("take.wait.gives.up.at.the.bound.with.exit.3", function()
     eq(claim_calls(backend), 0)
 end)
 
-test("take.wait.refuses.a.bad.number.of.seconds", function()
+test("take wait refuses a bad number of seconds", function()
     -- Hold a group with room
     local backend = flight_group(0)
 

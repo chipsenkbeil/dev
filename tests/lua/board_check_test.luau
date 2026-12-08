@@ -1253,7 +1253,7 @@ test("check.run hands each ci run id to on_run_id before the row ends", function
     eq(row.run_id, "8cb600")
 end)
 
-test("check.reads.the.failing.case.names", function()
+test("check reads the failing case names", function()
     -- Build a script that prints a failing suite and its cases twice over
     local script = table.concat({
         "echo '> tests/lua/a_test.lua'",

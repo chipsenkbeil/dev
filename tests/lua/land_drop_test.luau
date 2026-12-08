@@ -69,7 +69,7 @@ local function has_branch(dir, name)
     return out:match("%S") ~= nil
 end
 
-test("land.drop.git.deletes.the.landed.local.and.remote.branch", function()
+test("land drop git deletes the landed local and remote branch", function()
     -- Land the work branch
     local root, bare = git_project()
     local out, code = support.dev(root, { "land" }, { env = IDENT })
@@ -85,7 +85,7 @@ test("land.drop.git.deletes.the.landed.local.and.remote.branch", function()
     eq(rev(bare, "refs/heads/master"), rev(root, "HEAD"))
 end)
 
-test("land.drop.git.keeps.the.branches.of.a.land.that.did.not.reach.trunk", function()
+test("land drop git keeps the branches of a land that did not reach trunk", function()
     -- Make the remote refuse every push
     local root, bare = git_project()
     local hook = bare .. "/hooks/pre-receive"
@@ -104,7 +104,7 @@ test("land.drop.git.keeps.the.branches.of.a.land.that.did.not.reach.trunk", func
     eq(has_branch(root, "work"), true)
 end)
 
-test("land.drop.git.leaves.a.child.branch.on.the.landed.commit", function()
+test("land drop git leaves a child branch on the landed commit", function()
     -- Stack a child branch on the work branch
     local root = git_project()
     git(root, "checkout", "-q", "-b", "child")
@@ -196,7 +196,7 @@ if os.which("jj") then
         return jj(root, "log", "-r", revset, "--no-graph", "-T", 'commit_id ++ "\\n"')
     end
 
-    test("land.drop.jj.abandons.the.original.of.a.landed.change", function()
+    test("land drop jj abandons the original of a landed change", function()
         -- Land the working change by copy
         local root = jj_project()
         local original = ids(root, "@"):gsub("\n", "")
@@ -212,7 +212,7 @@ if os.which("jj") then
         eq(ids(root, "@ & empty()") ~= "", true)
     end)
 
-    test("land.drop.jj.never.abandons.a.change.trunk.does.not.hold", function()
+    test("land drop jj never abandons a change trunk does not hold", function()
         local root = jj_project()
         local original = ids(root, "@")
         local lines = land(root, NONE, "@")
@@ -221,7 +221,7 @@ if os.which("jj") then
         eq(ids(root, "@"), original)
     end)
 
-    test("land.drop.jj.abandons.every.change.of.a.landed.stack", function()
+    test("land drop jj abandons every change of a landed stack", function()
         -- Stack a second change on the working one
         local root = jj_project()
         local second = "Change-Id: I1111111111111111111111111111111111111111"
@@ -239,7 +239,7 @@ if os.which("jj") then
         eq(ids(root, "@-"), ids(root, "trunk()"))
     end)
 
-    test("land.drop.jj.moves.an.unlanded.child.onto.the.trunk.copy", function()
+    test("land drop jj moves an unlanded child onto the trunk copy", function()
         -- Stack a child on the working change
         local root = jj_project()
         jj(root, "new", "-m", "feat: child")

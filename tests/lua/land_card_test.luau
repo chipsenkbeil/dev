@@ -152,7 +152,7 @@ local function approve(tree)
     end
 end
 
-test("land.card.lands the card its workspace names", function()
+test("land card lands the card its workspace names", function()
     -- Approve the card's workspace
     local main = project()
     local tree = worktree(main, main.id)
@@ -172,7 +172,7 @@ test("land.card.lands the card its workspace names", function()
     ok(note.body:find("Landed commit " .. commit:sub(1, 12), 1, true), note.body)
 end)
 
-test("land.card.lands the card a prefixed workspace names", function()
+test("land card lands the card a prefixed workspace names", function()
     -- Approve a worktree named r- and the card id
     local main = project()
     local tree = worktree(main, "r-" .. main.id)
@@ -188,7 +188,7 @@ test("land.card.lands the card a prefixed workspace names", function()
     eq(column_of(main.home, main.id), board.DEFAULT_NAMES.done)
 end)
 
-test("land.card.refuses a workspace that is not a card and lands nothing", function()
+test("land card refuses a workspace that is not a card and lands nothing", function()
     -- Record the trunk and the card before landing a plain workspace
     local main = project()
     local tree = worktree(main, "scratchws")
@@ -205,7 +205,7 @@ test("land.card.refuses a workspace that is not a card and lands nothing", funct
     eq(column_of(main.home, main.id), before)
 end)
 
-test("land.card.refuses.an.unproven.card.through.its.proof.refusal", function()
+test("land card refuses an unproven card through its proof refusal", function()
     -- Record the trunk and the card before landing an unproven one
     local main = project()
     local tree = worktree(main, main.id)
@@ -223,7 +223,7 @@ test("land.card.refuses.an.unproven.card.through.its.proof.refusal", function()
     eq(column_of(main.home, main.id), before)
 end)
 
-test("land.card.names.the.missing.agent.before.any.proof.refusal", function()
+test("land card names the missing agent before any proof refusal", function()
     -- Record the trunk before landing a card's workspace
     local main = project()
     local tree = worktree(main, main.id)
@@ -238,7 +238,7 @@ test("land.card.names.the.missing.agent.before.any.proof.refusal", function()
     eq(rev(main.bare, "refs/heads/master"), trunk)
 end)
 
-test("land.card.names.the.claimant.when.another.agent.lands", function()
+test("land card names the claimant when another agent lands", function()
     -- Let another agent claim the card
     local main = project()
     local tree = worktree(main, main.id)
@@ -253,7 +253,7 @@ test("land.card.names.the.claimant.when.another.agent.lands", function()
     ok(out:find("not dotfiles/lander", 1, true), out)
 end)
 
-test("land.card.passes.card.and.wait.to.the.landing", function()
+test("land card passes the card and the wait to the landing", function()
     -- Approve the card's workspace
     local main = project()
     local tree = worktree(main, main.id)
@@ -269,7 +269,7 @@ test("land.card.passes.card.and.wait.to.the.landing", function()
     eq(column_of(main.home, main.id), board.DEFAULT_NAMES.done)
 end)
 
-test("land.card.names.the.card.flag.when.it.matches.nothing", function()
+test("land card names the card flag when it matches nothing", function()
     -- Record the trunk before landing with a bad card flag
     local main = project()
     local tree = worktree(main, main.id)
@@ -285,7 +285,7 @@ test("land.card.names.the.card.flag.when.it.matches.nothing", function()
     eq(rev(main.bare, "refs/heads/master"), trunk)
 end)
 
-test("land.card.refuses.a.wait.that.is.not.a.number", function()
+test("land card refuses a wait that is not a number", function()
     -- Approve the card's workspace and record the trunk
     local main = project()
     local tree = worktree(main, main.id)

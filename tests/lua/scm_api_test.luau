@@ -49,12 +49,12 @@ local function repo()
     return root
 end
 
-test("scm.workspace.names.the.checkout.after.its.directory", function()
+test("scm workspace names the checkout after its directory", function()
     local root = repo()
     eq(scm.workspace(root):name(), root:match("[^/]+$"))
 end)
 
-test("scm.workspace.is.dirty.only.while.the.checkout.holds.changes", function()
+test("scm workspace is dirty only while the checkout holds changes", function()
     -- Make a repo
     local root = repo()
 
@@ -73,7 +73,7 @@ test("scm.workspace.is.dirty.only.while.the.checkout.holds.changes", function()
 end)
 
 if os.which("jj") then
-    test("scm.workspace.in.jj.is.dirty.while.the.working.copy.commit.holds.changes", function()
+    test("scm workspace in jj is dirty while the working copy commit holds changes", function()
         -- Make a jj repository
         local root = assert(fs.realpath(support.tempdir()))
         local env = { JJ_USER = "t", JJ_EMAIL = "t@example.com" }
@@ -99,7 +99,7 @@ if os.which("jj") then
     end)
 end
 
-test("scm.workspace.lists.the.files.a.commit.touches", function()
+test("scm workspace lists the files a commit touches", function()
     local root = repo()
     assert(fs.write(root .. "/new.txt", "new\n"), "write failed")
     git(root, "add", "-A")
@@ -107,7 +107,7 @@ test("scm.workspace.lists.the.files.a.commit.touches", function()
     eq(scm.workspace(root):touched(head(root)), { "new.txt" })
 end)
 
-test("scm.workspace.says.which.revision.holds.a.commit", function()
+test("scm workspace says which revision holds a commit", function()
     -- Make a repo
     local root = repo()
 
@@ -123,7 +123,7 @@ test("scm.workspace.says.which.revision.holds.a.commit", function()
     eq(workspace:holds(head(root), base), false)
 end)
 
-test("scm.workspace.merge.into.trunk.pushes.the.head.commit", function()
+test("scm workspace merge into trunk pushes the head commit", function()
     -- Publish the base to a bare remote
     local root = repo()
     local bare = assert(fs.realpath(support.tempdir()))

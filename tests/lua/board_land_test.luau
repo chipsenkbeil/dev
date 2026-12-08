@@ -787,7 +787,7 @@ test("an older shared review clears once a fresh review lands on another credent
     end)
 end)
 
-test("a.newer.review.under.another.name.clears.a.shared.one", function()
+test("a newer review under another name clears a shared one", function()
     -- Record a shared review and a newer one under another name and credential
     local comments = {
         claimed_by("runner-token", "dotfiles/implementer/c1"),
@@ -907,18 +907,18 @@ test("a seat that is still waiting refuses land", function()
     })
 end)
 
-test("an.open.seat.asks.nothing", function()
+test("an open seat asks nothing", function()
     local open = with_seats({ seat("code") })
     eq(land.seats_problem({ seat("code") }, COMMIT, seat_opts()), {})
     eq(wiring.seat_problems(open, { id = "c" }, STATE, seat_opts()), {})
 end)
 
-test("a.working.seat.has.not.answered", function()
+test("a working seat has not answered", function()
     local problems = land.seats_problem({ seat("code", nil, nil, "r") }, COMMIT, seat_opts())
     eq(problems, { "The reviewer seat code has not answered." })
 end)
 
-test("a.reasked.seat.has.not.answered", function()
+test("a reasked seat has not answered", function()
     local reasked = seat("code", nil, OTHER, "r")
     eq(
         land.seats_problem({ reasked }, COMMIT, seat_opts(OTHER)),
@@ -939,7 +939,7 @@ test("a seat that asks for changes refuses land", function()
     eq(problems, { "The reviewer seat code asks for changes." })
 end)
 
-test("land.refuses.an.approval.of.an.older.revision", function()
+test("land refuses an approval of an older revision", function()
     local problems = land.seats_problem(
         { seat("code", review.SeatVerdict.APPROVED, OTHER) },
         COMMIT,
@@ -955,7 +955,7 @@ test("land.refuses.an.approval.of.an.older.revision", function()
     eq(#land.seats_problem({ seat("code", review.SeatVerdict.APPROVED) }, COMMIT, seat_opts()), 1)
 end)
 
-test("land.lands.when.every.seat.approved.the.revision", function()
+test("land lands when every seat approved the revision", function()
     -- Seat a reviewer that approved the commit and one that approved the carried one
     local seats = {
         seat("code", review.SeatVerdict.APPROVED, COMMIT),
@@ -971,13 +971,13 @@ test("land.lands.when.every.seat.approved.the.revision", function()
     eq(wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(OTHER)), {})
 end)
 
-test("land.asks.nothing.of.a.card.without.seats", function()
+test("land asks nothing of a card without seats", function()
     eq(land.seats_problem({}, COMMIT, seat_opts()), {})
     eq(wiring.seat_problems(with_seats({}), { id = "c" }, STATE, seat_opts()), {})
     eq(wiring.seat_problems({}, { id = "c" }, STATE, seat_opts()), {})
 end)
 
-test("land.names.a.failed.seat.read", function()
+test("land names a failed seat read", function()
     local backend = {
         seats = function()
             return nil, "pomb answered 500"
@@ -1074,7 +1074,7 @@ test("a clean test recheck covers a stale test seat and a stale recheck-test sea
     eq(land.seats_problem(stale, COMMIT, seat_opts(nil, comments)), {})
 end)
 
-test("land.takes.the.newest.recheck.of.a.kind", function()
+test("land takes the newest recheck of a kind", function()
     -- Seat a reviewer that answered at an older commit
     local seats = { seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER) }
 
@@ -1094,7 +1094,7 @@ test("land.takes.the.newest.recheck.of.a.kind", function()
     })
 end)
 
-test("land.refuses.a.recheck.that.cannot.cover.a.seat", function()
+test("land refuses a recheck that cannot cover a seat", function()
     -- Seat an approval at an older commit and word the stale problem
     local approved = seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER)
     local stale = "The reviewer seat code approved commit "
@@ -1144,7 +1144,7 @@ test("land.refuses.a.recheck.that.cannot.cover.a.seat", function()
     )
 end)
 
-test("land.lands.on.a.recheck.of.a.stale.seat", function()
+test("land lands on a recheck of a stale seat", function()
     -- Seat approvals at an older commit beside an idle recheck seat
     local seats = {
         seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER),
@@ -7580,7 +7580,7 @@ if has_jj then
         must(dev_os.run({ "chmod", "755", script }))
     end
 
-    test("land.runs.the.project.follow.script.on.a.board.with.no.release.column", function()
+    test("land runs the project follow script on a board with no release column", function()
         -- Verify a card in its central workspace and add a follow script
         local project, id, _, base, inside = central_project()
         follow_script(project)
@@ -7597,7 +7597,7 @@ if has_jj then
         ok(out:find("followed " .. project.root, 1, true), out)
     end)
 
-    test("land.by.a.workspace.role.leaves.the.main.checkout.for.the.lead", function()
+    test("land by a workspace role leaves the main checkout for the lead", function()
         -- Verify a card in its central workspace and add a follow script
         local project, id, _, base, inside = central_project()
         follow_script(project)
@@ -7624,7 +7624,7 @@ if has_jj then
         eq(out:find("never runs it", 1, true), nil, out)
     end)
 
-    test("land.by.the.lead.still.follows.the.main.checkout", function()
+    test("land by the lead still follows the main checkout", function()
         -- Verify a card in its central workspace and add a follow script
         local project, id, _, base, inside = central_project()
         follow_script(project)
@@ -7643,7 +7643,7 @@ if has_jj then
         eq(out:find("was left for the lead", 1, true), nil, out)
     end)
 
-    test("land.leaves.a.main.checkout.with.edits.alone.and.says.why", function()
+    test("land leaves a main checkout with edits alone and says why", function()
         -- Verify a card in its central workspace
         local project, id, _, base, inside = central_project()
 
@@ -7660,7 +7660,7 @@ if has_jj then
         eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
     end)
 
-    test("land.skips.follow.on.a.board.with.a.release.column", function()
+    test("land skips follow on a board with a release column", function()
         -- Verify a card on a board with a release column and add a follow script
         local project, id, _, base, inside = central_project(DEPLOYS_CONFIG)
         follow_script(project)
@@ -8197,7 +8197,7 @@ local function land_kept_worktree(prepare)
     return out, path
 end
 
-test("land.git.worktree.keeps.a.locked worktree and says why", function()
+test("land git worktree keeps a locked worktree and says why", function()
     local out, path = land_kept_worktree(function(main, _, tree)
         support.git(main, "worktree", "lock", tree)
     end)
@@ -8205,7 +8205,7 @@ test("land.git.worktree.keeps.a.locked worktree and says why", function()
     ok(out:find("Kept the workspace. " .. reason, 1, true), out)
 end)
 
-test("land.test.card.lookup.fails.naming.an.id that matches no card", function()
+test("land test card lookup fails naming an id that matches no card", function()
     local doc = { cards = { { id = "abc123", name = "Card" } } }
     eq(board_card(doc, "abc").id, "abc123")
     raises(function()
@@ -8213,7 +8213,7 @@ test("land.test.card.lookup.fails.naming.an.id that matches no card", function()
     end, "no card starts with zzz999")
 end)
 
-test("land.git.worktree.keeps.one.beside.a.prunable sibling and says why", function()
+test("land git worktree keeps one beside a prunable sibling and says why", function()
     -- Land a card beside a sibling worktree whose folder is gone
     local sibling
     local out = land_kept_worktree(function(main, folder)

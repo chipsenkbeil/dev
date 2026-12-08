@@ -44,7 +44,7 @@ local function cleanup(root, remote)
     fs.remove(remote, { recursive = true })
 end
 
-test("push.commands.names.a.stray.folder", function()
+test("push commands names a stray folder", function()
     local root = assert(fs.realpath(support.tempdir()))
     eq(push.commands(root), { "Neither .jj nor .git found in " .. root .. "." })
     fs.remove(root, { recursive = true })
@@ -104,7 +104,7 @@ test("push refuses a jj repo with no trunk bookmark in a sentence", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("push.tag.sends.each.tag.to.the.remote.of.record", function()
+test("push tag sends each tag to the remote of record", function()
     -- Push a lightweight and an annotated tag
     local root, remote = fixture()
     git(root, "tag", "v1")
@@ -126,7 +126,7 @@ test("push.tag.sends.each.tag.to.the.remote.of.record", function()
     cleanup(root, remote)
 end)
 
-test("push.tag.folds.a.repeated.tag.into.one.push", function()
+test("push tag folds a repeated tag into one push", function()
     local root, remote = fixture()
     git(root, "tag", "v1")
     local out, code = support.dev(root, { "push", "--tag", "v1", "--tag", "v1" })
@@ -136,7 +136,7 @@ test("push.tag.folds.a.repeated.tag.into.one.push", function()
     cleanup(root, remote)
 end)
 
-test("push.tag.refuses.a.missing.local.tag", function()
+test("push tag refuses a missing local tag", function()
     -- Push a real tag together with a missing one
     local root, remote = fixture()
     git(root, "tag", "v1")
@@ -152,7 +152,7 @@ test("push.tag.refuses.a.missing.local.tag", function()
     cleanup(root, remote)
 end)
 
-test("push.tag.refuses.a.tag.the.remote.holds.at.another.commit", function()
+test("push tag refuses a tag the remote holds at another commit", function()
     -- Publish a tag at the first commit
     local root, remote = fixture()
     git(root, "tag", "v1")
@@ -176,7 +176,7 @@ test("push.tag.refuses.a.tag.the.remote.holds.at.another.commit", function()
     cleanup(root, remote)
 end)
 
-test("push.tag.works.on.a.detached.head", function()
+test("push tag works on a detached head", function()
     local root, remote = fixture()
     git(root, "tag", "v1")
     git(root, "checkout", "-q", "--detach")
@@ -219,7 +219,7 @@ local function jj_tag_push(message)
 end
 
 if os.which("jj") then
-    test("push.tag.works.in.a.jj.repo", function()
+    test("push tag works in a jj repo", function()
         local out, code, remote, root, sha = jj_tag_push("one")
         eq(code, 0, out)
         eq(git(remote, "rev-parse", "refs/tags/v1^{commit}"), sha)

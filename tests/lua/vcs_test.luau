@@ -28,7 +28,7 @@ local function with_jj(opts, body)
     assert(ok, err)
 end
 
-test("vcs.backend.returns.a.reason.for.a.folder.with.neither", function()
+test("vcs backend returns a reason for a folder with neither", function()
     local root = project()
     local backend, err = vcs.backend(root)
     eq(backend, nil)

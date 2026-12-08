@@ -54,7 +54,7 @@ local function refs(remote, prefix)
     return dev_os.capture({ "git", "-C", remote, "for-each-ref", "--format=%(refname)", prefix })
 end
 
-test("branch.ls.marks.a.rebased.branch.as.landed", function()
+test("branch ls marks a rebased branch as landed", function()
     -- Make a feature branch and a wip branch
     local origin = bare()
     local root = repo({ origin = origin })
@@ -128,7 +128,7 @@ if has_jj then
         )
     end
 
-    test("branch.ls.lists.an.unlanded.anonymous.jj.head", function()
+    test("branch ls lists an unlanded anonymous jj head", function()
         -- List the branches of a jj repo with a wip head
         local origin = bare()
         local root = jj_repo(origin)
@@ -143,7 +143,7 @@ if has_jj then
         cleanup(root, origin)
     end)
 
-    test("branch.archive.names.a.change.id.in.jj", function()
+    test("branch archive names a change id in jj", function()
         -- Archive the wip change by its change id
         local origin = bare()
         local root = jj_repo(origin)
@@ -161,7 +161,7 @@ if has_jj then
         cleanup(root, origin)
     end)
 
-    test("branch.prune.deletes.a.pushed.jj.bookmark", function()
+    test("branch prune deletes a pushed jj bookmark", function()
         -- Push a bookmark that sits on the trunk
         local origin = bare()
         local root = jj_repo(origin)
@@ -181,7 +181,7 @@ if has_jj then
     end)
 end
 
-test("branch.archive.pushes.to.every.remote.and.confirms", function()
+test("branch archive pushes to every remote and confirms", function()
     -- Make a topic branch in a repo with two remotes
     local origin, backup = bare(), bare()
     local root = repo({ origin = origin, backup = backup })
@@ -207,7 +207,7 @@ test("branch.archive.pushes.to.every.remote.and.confirms", function()
     cleanup(root, origin, backup)
 end)
 
-test("branch.archive.to.pushes.only.the.named.remote", function()
+test("branch archive to pushes only the named remote", function()
     -- Make a topic branch in a repo with two remotes
     local origin, backup = bare(), bare()
     local root = repo({ origin = origin, backup = backup })
@@ -226,7 +226,7 @@ test("branch.archive.to.pushes.only.the.named.remote", function()
     cleanup(root, origin, backup)
 end)
 
-test("branch.archive.to.refuses.an.unknown.remote", function()
+test("branch archive to refuses an unknown remote", function()
     -- Make a topic branch in a repo with one remote
     local origin = bare()
     local root = repo({ origin = origin })
@@ -245,7 +245,7 @@ test("branch.archive.to.refuses.an.unknown.remote", function()
     cleanup(root, origin)
 end)
 
-test("branch.prune.refuses.an.unlanded.unarchived.branch", function()
+test("branch prune refuses an unlanded unarchived branch", function()
     -- Push a wip branch that never landed
     local origin = bare()
     local root = repo({ origin = origin })
@@ -272,7 +272,7 @@ test("branch.prune.refuses.an.unlanded.unarchived.branch", function()
     cleanup(root, origin)
 end)
 
-test("branch.prune.deletes.a.landed.branch", function()
+test("branch prune deletes a landed branch", function()
     -- Push a feature branch and land it on the trunk by cherry-pick
     local origin = bare()
     local root = repo({ origin = origin })
@@ -318,7 +318,7 @@ test("branch prune shows only the command text when the local delete fails", fun
     cleanup(root, origin)
 end)
 
-test("branch.prune.refuses.a.remote.branch.that.moved.since.the.last.fetch", function()
+test("branch prune refuses a remote branch that moved since the last fetch", function()
     -- Push a feature branch and land it on the trunk by cherry-pick
     local origin = bare()
     local root = repo({ origin = origin })
@@ -346,7 +346,7 @@ test("branch.prune.refuses.a.remote.branch.that.moved.since.the.last.fetch", fun
     cleanup(root, origin, other)
 end)
 
-test("branch.ls.marks.a.branch.with.a.merge.commit.as.unlanded", function()
+test("branch ls marks a branch with a merge commit as unlanded", function()
     -- Make a side branch and a branch that merges it
     local origin = bare()
     local root = repo({ origin = origin })

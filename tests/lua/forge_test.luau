@@ -257,7 +257,7 @@ local function calls(root)
     return fs.read(root .. "/log") or ""
 end
 
-test("abandon.sends.the.query.then.the.review.abandon", function()
+test("abandon sends the query then the review abandon", function()
     -- Abandon a change by its id
     local root, env = abandon_fixture(OPEN_ROW)
     local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
@@ -276,7 +276,7 @@ test("abandon.sends.the.query.then.the.review.abandon", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("abandon.queries.a.change.by.its.number", function()
+test("abandon queries a change by its number", function()
     -- Abandon a change by its number
     local root, env = abandon_fixture(OPEN_ROW)
     local out, code = support.dev(root, { "abandon", "101" }, { env = env })
@@ -295,7 +295,7 @@ test("abandon.queries.a.change.by.its.number", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("abandon.sends.the.reason.as.the.message", function()
+test("abandon sends the reason as the message", function()
     -- Abandon a change with a reason that holds a quote
     local root, env = abandon_fixture(OPEN_ROW)
     local out, code = support.dev(
@@ -313,7 +313,7 @@ test("abandon.sends.the.reason.as.the.message", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("abandon.refuses.a.change.that.is.not.open", function()
+test("abandon refuses a change that is not open", function()
     -- Offer a merged change and an unknown one
     local merged = OPEN_ROW:gsub("NEW", "MERGED")
     local cases = {
@@ -332,7 +332,7 @@ test("abandon.refuses.a.change.that.is.not.open", function()
     end
 end)
 
-test("abandon.picks.the.open.row.among.several.branches", function()
+test("abandon picks the open row among several branches", function()
     -- Offer a merged row before the open one
     local merged = '{"id":"I1","status":"MERGED","currentPatchSet":{"revision":"old000"}}\n'
     local root, env = abandon_fixture(merged .. OPEN_ROW)
@@ -393,7 +393,7 @@ test("abandon shows standard error when the query fails", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("abandon.refuses.a.forge.that.is.not.gerrit", function()
+test("abandon refuses a forge that is not gerrit", function()
     -- Make the repo a plain forge
     local root, env = abandon_fixture(OPEN_ROW)
     git(root, "config", "forge.kind", "plain")

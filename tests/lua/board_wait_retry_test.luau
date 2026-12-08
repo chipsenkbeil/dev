@@ -88,7 +88,7 @@ test("wait retries Pomb being unreachable, then gives up after ten in a row", fu
     eq(#seen.naps, 9)
 end)
 
-test("wait.retry.backs.off by doubling to the bound and resets after a good read", function()
+test("wait.retry backs off by doubling to the bound and resets after a good read", function()
     -- Queue six unreachable reads and then a good one
     local down = { message = "Board unavailable: cannot reach https://p (curl exit 7)" }
     local replies = {}
