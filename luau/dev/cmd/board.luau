@@ -1174,15 +1174,15 @@ local function named_rows(lines, body, checks)
     for i, line in ipairs(lines) do
         local index = line:match("^(%d+) ")
         local row = index and record.rows[tonumber(index)]
+        local bare = line:gsub(" %a+=%S+", "")
         if row and row.ran then
-            local bare = line:gsub(" ran=%S+$", "")
             named[i] = bare
                 .. " "
                 .. checks[tonumber(index)]
                 .. " -- "
                 .. table.concat(row.ran, " ")
         else
-            named[i] = index and line .. " " .. checks[tonumber(index)] or line
+            named[i] = index and bare .. " " .. checks[tonumber(index)] or line
         end
     end
     return named

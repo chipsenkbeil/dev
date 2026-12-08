@@ -305,10 +305,14 @@ end
 ---@param rows dev.board.check.Row[] the finished rows by their place in the card's checks
 ---@param commands string[] the rows as the card holds them
 ---@param posted integer how many passed rows the newest record of this run holds
+---@param hold holds the finished rows to the checked tree, called with the rows
 ---@return integer posted how many passed rows the newest record holds now
-local function post_partial(opts, rows, commands, posted)
+local function post_partial(opts, rows, commands, posted, hold)
     -- Name the pieces of the card every later step reads
     local backend, card, before = opts.backend, opts.card, opts.before
+
+    -- Hold the finished rows to the checked tree before any counts as passed
+    hold(rows)
 
     -- Count the rows that passed and find the last of them
     local count, last = 0, 0
@@ -697,8 +701,15 @@ local function check_rows(opts)
         for i = 1, #commands do
             local row = kept[i]
             if row then
-                rows[i] =
-                    { run = commands[i], run_id = row.run_id, result = row.result, ran = row.ran }
+                rows[i] = {
+                    run = commands[i],
+                    run_id = row.run_id,
+                    result = row.result,
+                    ran = row.ran,
+                    tree = row.tree,
+                    reused = row.reused,
+                    held = true,
+                }
                 local where = row.run_id == "-" and "" or " in ci run " .. row.run_id
                 command.note(
                     string.format(
@@ -721,6 +732,23 @@ local function check_rows(opts)
     for i in ipairs(commands) do
         if rows[i] then
             posted = posted + 1
+        end
+    end
+
+    -- Hold each finished row to the tree of the checked commit, once
+    local expected = land.tree_id(backend.root, before.commit)
+    local tree_notes = {}
+    local function hold(finished)
+        for _, found in
+            ipairs(check.hold_trees({
+                rows = finished,
+                argvs = argvs,
+                own = own,
+                expected = expected,
+                expect_fail = flags.expect_fail,
+            }))
+        do
+            tree_notes[#tree_notes + 1] = found
         end
     end
 
@@ -808,7 +836,7 @@ local function check_rows(opts)
             )
         end
         if not flags.expect_fail and not flags.row and i < #argvs then
-            posted = post_partial(opts, rows, commands, posted)
+            posted = post_partial(opts, rows, commands, posted, hold)
         end
     end
 
@@ -831,7 +859,7 @@ local function check_rows(opts)
         })[1]
         command.note(string.format("row %d of %d ended: %s", i, #argvs, rows[i].result))
         if k < #waiting then
-            posted = post_partial(opts, rows, commands, posted)
+            posted = post_partial(opts, rows, commands, posted, hold)
         end
     end
     if fold then
@@ -856,7 +884,11 @@ local function check_rows(opts)
             )
         end
     end
+    hold(rows)
     local lines = check_lines(rows)
+    for _, found in ipairs(tree_notes) do
+        lines[#lines + 1] = found
+    end
     local told = {}
     for i, row in ipairs(rows) do
         local asked = not flags.row or i == flags.row

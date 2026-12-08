@@ -3249,6 +3249,18 @@ earlier run already passed ends `passed` at once, with the log line
 `reused_from`. `check` records the row's own run id as passed and reads the
 test log of the `reused_from` run for the named test rows that fold into it.
 
+`check` also holds each passed row to the tree of the commit it checks. It reads
+the run's `tree` from `ci ps RUN --json` and compares it with the git tree of
+the checked commit. A row whose run tested another tree, as when the run belongs
+to an earlier patchset, fails with `The ci run RUN tested tree A, but the
+checked commit holds tree B.` A job that took its result from another run is
+held to the same comparison on that run's tree, and a mismatch fails the row
+with `took its result from run ID, which tested tree A`. A run whose document
+names no tree has nothing to compare, so its row is recorded as it ended and the
+output says `ci run RUN names no tree, so it was recorded with no tree
+comparison.` Under `--expect-fail` a mismatch is only printed, never turned into
+a failure.
+
 Before its rows start, `check` posts a plain status note, `Check started at
 commit C on N rows, by NAME.`, so a card whose rows still wait in ci shows a
 check in progress. A reader takes a start note newer than the last
@@ -3472,6 +3484,12 @@ touches has a fourth field, as in
 `1 pass 8cb600 ran=a_test.lua,b_test.lua`.
 `ran=` lists the suites that ran, appears only on a narrowed row, and `show`
 prints that row's command as `dev --remote test -- SUITE SUITE`.
+A row whose run reported a tree carries `tree=ID` after `ran=`, the git tree the
+run tested, and a row whose job took its result from another run carries
+`reused=RUN` after it, as in `1 pass 8cb600 tree=ID reused=5ea111`. Both fields
+are optional. A record without them reads as before, and land counts a record
+that has them the same as one that does not. When `show` adds each row's
+command, it leaves the fields out.
 `sum` is a hash of the card's checks rows in order, and land refuses a record
 whose `sum` differs from the card's rows with ``The checks rows changed since
 the newest check run at commit <12 characters>. Run `dev board check` again.``

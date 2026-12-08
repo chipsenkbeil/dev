@@ -126,6 +126,7 @@ local STANDARD_TEST = "test"
 local STANDARD_JOBS = { lint = true, [STANDARD_TEST] = true }
 local STANDARD_ROWS = { ["dev --remote lint"] = true, ["dev --remote test"] = true }
 local LOGS_SECONDS = 60
+local TREE_SHOWN = 12
 local PASSED_STATE = "passed"
 ---The ci job states of a job that ended without passing
 local ENDED_STATES = { failed = true, interrupted = true }
@@ -189,6 +190,12 @@ export type Row = {
     refused: string?,
     ---the suites narrowing added to a test row, which `record` writes as `ran=`
     ran: { string }?,
+    ---the git tree id ci reported for the row's run, which `record` writes as `tree=`
+    tree: string?,
+    ---the run whose passed result the row's job took, which `record` writes as `reused=`
+    reused: string?,
+    ---whether `hold_trees` already read the row's run
+    held: boolean?,
     ---whether a folded row's words named no line of the test log, so the row still needs its own
     ---run
     unread: boolean?,
@@ -1496,6 +1503,9 @@ function M.earlier_rows(
                         tail = "",
                         reason = one.reason,
                         ran = one.ran,
+                        tree = one.tree,
+                        reused = one.reused,
+                        held = true,
                     }
                 end
             end
@@ -1666,6 +1676,132 @@ function M.run_group(opts)
     return rows
 end
 
+---Read the git tree id a `ci ps --json` document names.
+---@param doc the run's document
+---@return tree the id in lower case, nil when ci names none
+local function document_tree(doc: { [string]: any }): string?
+    local tree = doc.tree
+    if type(tree) == "string" and tree:match("^%x+$") then
+        return tree:lower()
+    end
+    return nil
+end
+
+---Find the run whose passed result a job of a run took.
+---@param doc the run's document
+---@param job the job's name, nil to take the first reused job
+---@return run the run id, nil when the job ran itself
+local function document_reused(doc: { [string]: any }, job: string?): string?
+    if type(doc.jobs) ~= "table" then
+        return nil
+    end
+    for _, entry in ipairs(doc.jobs) do
+        local from = if type(entry) == "table" then entry.reused_from else nil
+        if type(from) == "string" and from:match("^%x+$") and (not job or entry.name == job) then
+            return from
+        end
+    end
+    return nil
+end
+
+type HoldOpts = {
+    ---the finished rows by their place, which may hold gaps
+    rows: { [number]: Row },
+    ---the rows' words, one per place
+    argvs: { { string } },
+    ---the test for a command that starts its own ci run, from `runs_own`
+    own: (name: string) -> boolean,
+    ---the git tree id of the checked commit, nil when it could not be read
+    expected: string?,
+    ---whether the rows are meant to fail, which only notes a mismatch
+    expect_fail: boolean,
+}
+
+---Read the tree and reused run of each row ci run and hold a passed row to the checked tree.
+---
+---A row whose run, or whose reused job's run, tested another tree fails with both trees named.
+---A run with no tree is kept with no comparison and a note says so. Each row is read once.
+---@param opts the rows and the checked commit's tree
+---@return notes the sentences to print after the rows, in place order
+function M.hold_trees(opts: HoldOpts): { string }
+    local notes = {}
+    local docs = {}
+    local function read(run_id: string): { [string]: any }?
+        if docs[run_id] == nil then
+            docs[run_id] = run_document(run_id) or false
+        end
+        return docs[run_id] or nil
+    end
+    local function short(tree: string): string
+        return tree:sub(1, TREE_SHOWN)
+    end
+    for place = 1, #opts.argvs do
+        local row = opts.rows[place]
+        if row and not row.held and row.run_id ~= NO_RUN and row.result ~= M.Result.NOT_RUN then
+            row.held = true
+            local doc = read(row.run_id)
+            local tree = if doc then document_tree(doc) else nil
+            local job = M.job_row(opts.argvs[place], opts.own)
+            row.tree = tree
+            row.reused = if doc then document_reused(doc, job) else nil
+            local problem
+            if row.result == M.Result.PASS then
+                if not doc then
+                    notes[#notes + 1] = string.format(
+                        "Row %d: ci run %s could not be read, so it was recorded with no tree comparison.",
+                        place,
+                        row.run_id
+                    )
+                elseif not tree then
+                    notes[#notes + 1] = string.format(
+                        "Row %d: ci run %s names no tree, so it was recorded with no tree comparison.",
+                        place,
+                        row.run_id
+                    )
+                elseif not opts.expected then
+                    notes[#notes + 1] = string.format(
+                        "Row %d: the tree of the checked commit could not be read, so ci run %s was recorded with no tree comparison.",
+                        place,
+                        row.run_id
+                    )
+                elseif tree ~= opts.expected then
+                    problem = string.format(
+                        "The ci run %s tested tree %s, but the checked commit holds tree %s.",
+                        row.run_id,
+                        short(tree),
+                        short(opts.expected)
+                    )
+                end
+                if row.reused and not problem and opts.expected then
+                    local source = read(row.reused)
+                    local reused_tree = if source then document_tree(source) else nil
+                    if not reused_tree then
+                        notes[#notes + 1] = string.format(
+                            "Row %d: the reused run %s names no tree, so it was recorded with no tree comparison.",
+                            place,
+                            row.reused
+                        )
+                    elseif reused_tree ~= opts.expected then
+                        problem = string.format(
+                            "The ci run %s took its result from run %s, which tested tree %s, but the checked commit holds tree %s.",
+                            row.run_id,
+                            row.reused,
+                            short(reused_tree),
+                            short(opts.expected)
+                        )
+                    end
+                end
+            end
+            if problem and opts.expect_fail then
+                notes[#notes + 1] = string.format("Row %d: %s", place, problem)
+            elseif problem then
+                row.result, row.code, row.reason, row.tail = M.Result.FAIL, 1, problem, problem
+            end
+        end
+    end
+    return notes
+end
+
 ---Write one row's line of a run.
 ---@param index integer the row's place, counted from 1
 ---@param row the finished row
@@ -1783,6 +1919,12 @@ function M.record(state, rows, mode)
         if row.ran and #row.ran > 0 then
             lines[i] = lines[i] .. " ran=" .. table.concat(row.ran, ",")
         end
+        if row.tree then
+            lines[i] = lines[i] .. " tree=" .. row.tree
+        end
+        if row.reused then
+            lines[i] = lines[i] .. " reused=" .. row.reused
+        end
         size = size + #lines[i] + 1
     end
 
@@ -1823,6 +1965,10 @@ export type RecordRow = {
     reason: string?,
     ---the suites a narrowed test row ran
     ran: { string }?,
+    ---the git tree id ci reported for the run, nil when the record holds none
+    tree: string?,
+    ---the run whose passed result the row's job took, nil when the job ran itself
+    reused: string?,
 }
 
 export type Record = {
@@ -1864,24 +2010,32 @@ function M.parse(body)
             end
             rows[#rows].reason = reason
         else
-            local index, result, run_id, ran = line:match("^(%d+) ([%a-]+) (%S+) ran=(%S+)$")
-            if not index then
-                index, result, run_id = line:match("^(%d+) ([%a-]+) (%S+)$")
-            end
+            local index, result, run_id, fields = line:match("^(%d+) ([%a-]+) (%S+)(.*)$")
             if not index or tonumber(index) ~= #rows + 1 then
                 return nil
             end
             if run_id ~= NO_RUN and not run_id:match("^%x+$") then
                 return nil
             end
-            local suites
-            if ran then
-                suites = {}
-                for suite in ran:gmatch("[^,]+") do
-                    suites[#suites + 1] = suite
+            local row = { result = result, run_id = run_id }
+            for key, value in fields:gmatch(" (%a+)=(%S+)") do
+                if key == "ran" and not row.ran then
+                    row.ran = {}
+                    for suite in value:gmatch("[^,]+") do
+                        row.ran[#row.ran + 1] = suite
+                    end
+                elseif key == "tree" and not row.tree and value:match("^%x+$") then
+                    row.tree = value
+                elseif key == "reused" and not row.reused and value:match("^%x+$") then
+                    row.reused = value
+                else
+                    return nil
                 end
             end
-            rows[#rows + 1] = { result = result, run_id = run_id, ran = suites }
+            if fields:gsub(" %a+=%S+", "") ~= "" then
+                return nil
+            end
+            rows[#rows + 1] = row
         end
     end
 

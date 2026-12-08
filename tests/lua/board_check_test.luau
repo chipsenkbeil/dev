@@ -1912,15 +1912,39 @@ local function group_run(code)
         .. code
 end
 
-local function group_ci(opts, head)
+local function group_ci(opts, head, checked_tree)
     local status = opts.status or "passed"
+    local tree = opts.tree
+    if tree == true then
+        tree = checked_tree
+    end
+    local reused_tree = opts.reused_tree
+    if reused_tree == true then
+        reused_tree = checked_tree
+    end
+    local tree_field = ""
+    if tree then
+        tree_field = string.format('"tree":"%s",', tree)
+    end
     local ps = opts.unreadable and "exit 1"
         or string.format(
-            [[echo '{"status":"%s","source":"local@%s","jobs":[%s]}']],
+            [[echo '{"status":"%s","source":"local@%s",%s"jobs":[%s]}']],
             status,
             opts.source or head:sub(1, 12),
+            tree_field,
             opts.jobs
         )
+    if reused_tree then
+        local reused_field = ""
+        if reused_tree ~= "" then
+            reused_field = string.format('"tree":"%s",', reused_tree)
+        end
+        ps = string.format(
+            [[if [ "$2" = 5ea111 ]; then echo '{"status":"passed",%s"jobs":[]}'; else %s; fi]],
+            reused_field,
+            ps
+        )
+    end
     if opts.queued_until_watched then
         local queued =
             '{"name":"%s","state":"queued","exit_code":null,"started_at":null,"elapsed_secs":null}'
@@ -1980,6 +2004,11 @@ type GroupCheckOpts = {
     row: string?,
     ---whether the check passes `--expect-fail`
     expect_fail: boolean?,
+    ---the tree the fake run reports, true for the working copy's tree, none when nil
+    tree: (string | boolean)?,
+    ---the tree the fake run `5ea111` reports, which a reused job names, true for the working
+    ---copy's tree
+    reused_tree: (string | boolean)?,
     ---the commit the fake run reports, the working copy's commit when nil
     source: string?,
     ---whether the record read back is the newest comment, a partial one included
@@ -2064,11 +2093,13 @@ local function group_check(opts)
 
     -- Give a card its rows
     local id = card_with(root, home, opts.rows or { "dev --remote lint", "dev --remote test" })
+    local checked_tree = os.capture({ "git", "-C", root, "rev-parse", "HEAD^{tree}" })
+        :gsub("\n$", "")
 
     -- Define one check against a fake ci and a log of its calls
     local function once(run)
         -- Put a fake ci on the path, and a fake dev for a row that runs on its own
-        local env = fake_ci(group_ci(run, built))
+        local env = fake_ci(group_ci(run, built, checked_tree))
         if run.own then
             local stub = env.PATH:match("^([^:]+)") .. "/dev"
             local script = table.concat({
@@ -2123,7 +2154,14 @@ local function group_check(opts)
     local held = opts.partial and all_comments(home) or comments(home)
     local first = held[(opts.again or opts.partial) and #held or 1]
     local shown = opts.show and (dev(root, home, { "board", "show", id })) or nil
-    return out, status, first and first.body, fs.read(log) or "", #start_notes(home), shown
+    return out,
+        status,
+        first and first.body,
+        fs.read(log) or "",
+        #start_notes(home),
+        shown,
+        checked_tree,
+        all_comments(home)
 end
 
 test("a card with a lint row and a test row makes one ci run", function()
@@ -2138,6 +2176,145 @@ test("a card with a lint row and a test row makes one ci run", function()
         { result = "pass", run_id = "8cb600" },
         { result = "pass", run_id = "8cb600" },
     })
+end)
+
+local REUSED_LINT = '{"name":"lint","state":"passed","exit_code":0,"reused_from":"5ea111"},'
+    .. '{"name":"test","state":"passed","exit_code":0}'
+local OTHER_TREE = string.rep("a", 40)
+
+test("check writes the tree of a row ci run on its row line", function()
+    local out, code, body, _, _, _, tree =
+        group_check({ jobs = PASSED, run = group_run(0), tree = true })
+    eq(code, 0, out)
+    local record = check.parse(body)
+    eq(record.rows[1].tree, tree)
+    eq(record.rows[2].tree, tree)
+    ok(body:find("1 pass 8cb600 tree=" .. tree, 1, true), body)
+    ok(not out:find("no tree", 1, true), out)
+end)
+
+test("a mismatched tree under --expect-fail is printed and fails no row", function()
+    local out, _, body = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        tree = OTHER_TREE,
+        attach = "8cb600",
+        expect_fail = true,
+    })
+    ok(out:find("Row 1: The ci run 8cb600 tested tree aaaaaaaaaaaa", 1, true), out)
+    eq(check.parse(body).rows[1].result, "pass")
+end)
+
+test("a mismatched row is never saved as passed in a partial record", function()
+    local out, code, _, _, _, _, _, all = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        tree = OTHER_TREE,
+        rows = { "dev --remote lint", "dev --remote test", "true" },
+    })
+    eq(code, 1, out)
+    for _, comment in ipairs(all) do
+        local record = check.parse(comment.body)
+        ok(not record or record.mode ~= check.Mode.PARTIAL, comment.body)
+    end
+end)
+
+test("show leaves tree= and reused= out of the row lines", function()
+    local out, code, _, _, _, shown = group_check({
+        jobs = REUSED_LINT,
+        run = group_run(0),
+        tree = true,
+        reused_tree = true,
+        show = true,
+    })
+    eq(code, 0, out)
+    ok(shown:find("1 pass 8cb600 dev --remote lint", 1, true), shown)
+    ok(not shown:find("tree=", 1, true), shown)
+    ok(not shown:find("reused=", 1, true), shown)
+end)
+
+test("a row whose run tree differs from the checked commit fails naming both trees", function()
+    local out, code, body = group_check({ jobs = PASSED, run = group_run(0), tree = OTHER_TREE })
+    eq(code, 1, out)
+    ok(
+        out:find(
+            "The ci run 8cb600 tested tree aaaaaaaaaaaa, but the checked commit holds tree",
+            1,
+            true
+        ),
+        out
+    )
+    eq(check.parse(body).rows[1].result, "fail")
+    eq(check.parse(body).rows[1].tree, OTHER_TREE)
+end)
+
+test("a run with no tree records its rows with no comparison and says so", function()
+    local out, code, body = group_check({ jobs = PASSED, run = group_run(0) })
+    eq(code, 0, out)
+    ok(
+        out:find(
+            "Row 1: ci run 8cb600 names no tree, so it was recorded with no tree comparison.",
+            1,
+            true
+        ),
+        out
+    )
+    eq(check.parse(body).rows[1].tree, nil)
+    ok(not body:find("tree=", 1, true), body)
+end)
+
+test(
+    "a reused job writes its reused run and passes when that run holds the checked tree",
+    function()
+        local out, code, body = group_check({
+            jobs = REUSED_LINT,
+            run = group_run(0),
+            tree = true,
+            reused_tree = true,
+        })
+        eq(code, 0, out)
+        local rows = check.parse(body).rows
+        eq(rows[1].reused, "5ea111")
+        eq(rows[2].reused, nil)
+        ok(body:find(" reused=5ea111", 1, true), body)
+    end
+)
+
+test("a reused job whose run tested another tree fails the row naming both trees", function()
+    local out, code, body = group_check({
+        jobs = REUSED_LINT,
+        run = group_run(0),
+        tree = true,
+        reused_tree = OTHER_TREE,
+    })
+    eq(code, 1, out)
+    ok(out:find("took its result from run 5ea111, which tested tree aaaaaaaaaaaa", 1, true), out)
+    local rows = check.parse(body).rows
+    eq(rows[1].result, "fail")
+    eq(rows[2].result, "pass")
+end)
+
+test("a rerun keeps the tree of a row it skips", function()
+    local out, code, body, _, _, _, tree = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        tree = true,
+        again = { jobs = PASSED, run = group_run(0) },
+    })
+    eq(code, 0, out)
+    ok(out:find("passed in ci run 8cb600 at this commit", 1, true), out)
+    eq(check.parse(body).rows[1].tree, tree)
+end)
+
+test("a reused run that names no tree is recorded with no comparison and says so", function()
+    local out, code = group_check({
+        jobs = REUSED_LINT,
+        run = group_run(0),
+        tree = true,
+        reused_tree = "",
+    })
+    eq(code, 0, out)
+    ok(out:find("the reused run 5ea111 names no tree", 1, true), out)
 end)
 
 test("check --rows groups the named jobs into one ci run and leaves the others not-run", function()
@@ -2340,8 +2517,8 @@ test("a folded row reads the test log of the run a reused test job names", funct
     ok(log:find("logs 5ea111 --job test", 1, true), log)
     ok(not log:find("logs 8cb600", 1, true), log)
     eq(select(2, log:gsub("mine/check/", "")), 1, log)
-    eq(check.parse(body).rows[3], { result = "pass", run_id = "8cb600" })
-    eq(check.parse(body).rows[4], { result = "pass", run_id = "8cb600" })
+    eq(check.parse(body).rows[3], { result = "pass", run_id = "8cb600", reused = "5ea111" })
+    eq(check.parse(body).rows[4], { result = "pass", run_id = "8cb600", reused = "5ea111" })
 end)
 
 test("a folded row reads the host run log when only the lint job was reused", function()

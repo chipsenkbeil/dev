@@ -227,6 +227,44 @@ test("check.parse reads what check.record wrote and nothing else", function()
     eq(check.parse(table.concat({ head .. "2 sum=ab", "1 pass 8cb600" }, "\n")), nil)
 end)
 
+test("check.parse reads tree= and reused= and land counts a record that carries them", function()
+    -- Write rows that carry the fields beside ran=, and read them back
+    local tree = string.rep("c", 40)
+    local rows = {
+        {
+            run_id = "8cb600",
+            run = "dev lint",
+            result = "pass",
+            code = 0,
+            tail = "",
+            ran = { "a_test.lua" },
+            tree = tree,
+            reused = "5ea111",
+        },
+        { run_id = "8cb600", run = "dev test", result = "pass", code = 0, tail = "", tree = tree },
+    }
+    local body = check.record(STATE, rows, false)
+    ok(body:find("1 pass 8cb600 ran=a_test.lua tree=" .. tree .. " reused=5ea111", 1, true), body)
+    eq(check.parse(body).rows, {
+        {
+            run_id = "8cb600",
+            result = "pass",
+            ran = { "a_test.lua" },
+            tree = tree,
+            reused = "5ea111",
+        },
+        { run_id = "8cb600", result = "pass", tree = tree },
+    })
+    eq(land.checks_problem({ { body = body } }, STATE, { "dev lint", "dev test" }), nil)
+
+    -- Refuse a field that is unknown, repeated or not hex
+    local head = "dev-check: commit=aa change=c mode=run rows=1 sum=ab\n"
+    eq(check.parse(head .. "1 pass 8cb600 tree=zz"), nil)
+    eq(check.parse(head .. "1 pass 8cb600 tree=ab tree=cd"), nil)
+    eq(check.parse(head .. "1 pass 8cb600 other=ab"), nil)
+    eq(check.parse(head .. "1 pass 8cb600 tree=ab junk"), nil)
+end)
+
 test("land reads a short check record and refuses rows that changed", function()
     -- Accept a record whose rows match the configured ones
     local rows = { "dev lint", "dev test" }

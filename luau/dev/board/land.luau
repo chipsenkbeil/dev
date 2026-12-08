@@ -2382,6 +2382,16 @@ function M.fetched_commit(root, revset)
     return out:match("^(%x+)\n$")
 end
 
+---Read the git tree id of a commit.
+---@param root string the project root
+---@param commit string the commit id
+---@return tree the id in lower case, nil when git cannot read the commit
+function M.tree_id(root, commit)
+    local out = git_out(root, "rev-parse", "--verify", "--quiet", commit .. "^{tree}")
+    local tree = out and out:match("^(%x+)\n?$")
+    return tree and tree:lower()
+end
+
 ---Say whether the working copy holds the tree of a commit and nothing else.
 ---@param root string the project root
 ---@param commit string the commit id
