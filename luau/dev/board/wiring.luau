@@ -27,6 +27,8 @@ local failure = guards.failure
 local TIMEOUT_FLAG = "--timeout"
 local RUN_FLAG = "--run"
 local ROW_FLAG = "--row"
+local ROWS_FLAG = "--rows"
+local ROWS_CONFLICT = "The --rows flag does not take --run, --row, --expect-fail or several cards."
 local HOLD_USAGE = "The --hold flag takes neither --expect-fail nor --run."
 local MIN_RUN_COMMIT = 7
 local REQUIRE_CHANGE_RUN = "board.land.require_change_run"
@@ -82,6 +84,27 @@ local function check_options(root, given, card)
             return nil, usage("The " .. ROW_FLAG .. " flag does not take --expect-fail.")
         end
     end
+    if given.rows ~= nil then
+        if opts.run or given.row ~= nil or opts.expect_fail then
+            return nil, usage(ROWS_CONFLICT)
+        end
+        opts.rows = {}
+        local seen = {}
+        for word in (given.rows .. ","):gmatch("([^,]*),") do
+            local value = word:match("^%d+$")
+            local place = value and tonumber(value)
+            if not place or place < 1 then
+                return nil,
+                    usage("The " .. ROWS_FLAG .. " flag needs row numbers from 1, as in 1,3.")
+            end
+            if seen[place] then
+                return nil, usage("The " .. ROWS_FLAG .. " flag names row " .. place .. " twice.")
+            end
+            seen[place] = true
+            opts.rows[#opts.rows + 1] = place
+        end
+        table.sort(opts.rows)
+    end
     if not card then
         return nil, usage("Needs a card.")
     end
@@ -116,6 +139,8 @@ type CheckFlags = {
     run: string?,
     ---the place of the timed-out row that `run` replaces in the earlier record
     row: number?,
+    ---the places of the only rows to run, in order, nil to run every row
+    rows: { number }?,
     ---the card word
     card: string,
 }
@@ -131,6 +156,8 @@ type CheckGiven = {
     run: string?,
     ---the `--row` value
     row: string?,
+    ---the `--rows` value
+    rows: string?,
 }
 
 ---Renew the caller's claim on a card, and say so when it could not be.
@@ -540,19 +567,34 @@ local function check_rows(opts)
         end
     end
 
+    -- Leave out the rows a --rows run does not name
+    local chosen: { [number]: boolean }? = nil
+    local apart = mac
+    if flags.rows then
+        chosen, apart = {}, {}
+        for _, place in ipairs(flags.rows) do
+            chosen[place] = true
+        end
+        for i in ipairs(argvs) do
+            apart[i] = mac[i] or not chosen[i]
+        end
+    end
+
     -- Take the named test rows out, to read their results from the plain test row's run
-    local fold = not flags.run and check.fold(commands, argvs, mac, own) or nil
+    local fold = not flags.run and check.fold(commands, argvs, apart, own) or nil
     local guest = {}
     local planned, planned_argvs, origin = commands, argvs, nil
-    if fold then
+    if fold or chosen then
         argvs = { table.unpack(argvs) }
-        argvs[fold.host] = fold.argv
-        planned, planned_argvs, origin = {}, {}, {}
-        for _, place in ipairs(fold.guests) do
-            guest[place] = true
+        if fold then
+            argvs[fold.host] = fold.argv
+            for _, place in ipairs(fold.guests) do
+                guest[place] = true
+            end
         end
+        planned, planned_argvs, origin = {}, {}, {}
         for i, argv in ipairs(argvs) do
-            if not guest[i] then
+            if not guest[i] and (not chosen or chosen[i]) then
                 planned[#planned + 1] = commands[i]
                 planned_argvs[#planned_argvs + 1] = argv
                 origin[#origin + 1] = i
@@ -568,8 +610,10 @@ local function check_rows(opts)
             entry.index = origin[entry.index]
         end
     end
-    if next(mac) then
-        plan = nil
+    for i in pairs(mac) do
+        if not chosen or chosen[i] then
+            plan = nil
+        end
     end
     if flags.run then
         if flags.row then
@@ -665,6 +709,12 @@ local function check_rows(opts)
                     )
                 )
             end
+        end
+    end
+    for i in ipairs(commands) do
+        if chosen and not chosen[i] and not rows[i] then
+            rows[i] = check.not_run(commands[i])
+            last, gaps = #commands, true
         end
     end
     local posted = 0

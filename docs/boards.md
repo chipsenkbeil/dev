@@ -3195,11 +3195,21 @@ command and prints `set checks <id prefix>, N rows`, or `1 row` for one.
 ### check
 
 `dev board check CARD [CARD...] [--expect-fail] [--hold] [--timeout SECONDS]
-[--run ID [--row N]]`
+[--run ID [--row N]] [--rows N[,N...]]`
 runs every checks row of the card and records the result as one comment
 on the card. A rerun at the same commit skips every row an earlier run
 recorded as passed, whatever its place, and a partial record holds every row up
 to the last one that passed (see the partial record below).
+
+`--rows N[,N...]` runs only the named rows, numbered from 1 as `dev board show`
+lists them, while a runner iterates on review fixes. A named row that already
+passed at the commit is skipped, and the rows that run still group as they do in
+a full check. The record is a `mode=partial` one that holds every row, with each
+row that neither passed earlier nor ran written as `not-run`, so land refuses it
+and a later full check at the commit keeps the rows that passed. The flag
+refuses with exit 2, before any row runs, a number past the row count, a repeat
+or a word that is not a number. It also refuses `--run`, `--row`,
+`--expect-fail` and several cards.
 
 When one change carries several cards, name them all, as `dev board land` does.
 The first card names the workspace. Each other card must be claimed by the

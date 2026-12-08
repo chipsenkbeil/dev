@@ -641,6 +641,148 @@ test("a rerun at the same commit skips passed rows and names them", function()
     )
 end)
 
+test("check --rows runs only the named row and records the others as not-run", function()
+    -- Give a card three rows
+    local root, home, head = git_root()
+    local rows = { "true", "echo run 8cb600", "false" }
+    local id = card_with(root, home, rows)
+
+    -- Check the second row alone
+    local out, code = dev(root, home, { "board", "check", id, "--rows", "2" })
+    eq(code, 0, out)
+    ok(out:find("running 2 of 3", 1, true), out)
+    ok(not out:find("running 1 of 3", 1, true), out)
+    ok(not out:find("running 3 of 3", 1, true), out)
+
+    -- Check the record is a partial one with a not-run row for each other place
+    local held = all_comments(home)
+    eq(
+        held[#held].body,
+        table.concat({
+            expected_head(head, "-", "partial", rows),
+            "1 not-run -",
+            "2 pass 8cb600",
+            "3 not-run -",
+        }, "\n")
+    )
+end)
+
+test("check --rows skips a named row that already passed at the commit", function()
+    -- Pass the first row alone while the gate row stays unrun
+    local root, home, head = git_root()
+    local rows = { "echo run 8cb600", "true", "printenv GATE_OPEN" }
+    local id = card_with(root, home, rows)
+    local out, code = dev(root, home, { "board", "check", id, "--rows", "1" })
+    eq(code, 0, out)
+
+    -- Name the first and third rows with the gate open
+    out, code = dev(root, home, { "board", "check", id, "--rows", "1,3" }, nil, { GATE_OPEN = "1" })
+    eq(code, 0, out)
+    ok(out:find("Row 1 of 3 passed in ci run 8cb600 at this commit", 1, true), out)
+    ok(out:find("running 3 of 3", 1, true), out)
+    ok(not out:find("running 1 of 3", 1, true), out)
+    ok(not out:find("running 2 of 3", 1, true), out)
+
+    -- Check the record leaves the second row not-run
+    local held = all_comments(home)
+    eq(
+        held[#held].body,
+        table.concat({
+            expected_head(head, "-", "partial", rows),
+            "1 pass 8cb600",
+            "2 not-run -",
+            "3 pass -",
+        }, "\n")
+    )
+end)
+
+test("check --rows records a failing named row and leaves the others not-run", function()
+    -- Give a card three rows whose second fails
+    local root, home, head = git_root()
+    local rows = { "true", "false", "true" }
+    local id = card_with(root, home, rows)
+
+    -- Check the failing row alone
+    local out, code = dev(root, home, { "board", "check", id, "--rows", "2" })
+    eq(code, 1, out)
+
+    -- Check the record holds the failure and no run of the others
+    local held = all_comments(home)
+    eq(
+        held[#held].body,
+        table.concat({
+            expected_head(head, "-", "partial", rows),
+            "1 not-run -",
+            "2 fail -",
+            "3 not-run -",
+        }, "\n")
+    )
+end)
+
+test("check --rows refuses a bad row list before any row runs", function()
+    -- Give a card three rows
+    local root, home = git_root()
+    local id = card_with(root, home, { "true", "true", "true" })
+
+    -- Check each bad list is a usage error that ran nothing
+    for _, list in ipairs({ "4", "1,1", "x", "0", "1," }) do
+        local out, code = dev(root, home, { "board", "check", id, "--rows", list })
+        eq(code, 2, out)
+        ok(not out:find("running", 1, true), out)
+    end
+    local out, code = dev(root, home, { "board", "check", id, "--rows", "4" })
+    ok(out:find("names row 4, and card " .. id .. " has 3 rows", 1, true), out)
+    eq(#all_comments(home), 0)
+
+    -- Check each flag and a second card that --rows cannot join is refused
+    for _, extra in ipairs({
+        { "--run", "8cb600" },
+        { "--run", "8cb600", "--row", "1" },
+        { "--expect-fail" },
+        { id },
+    }) do
+        local args = { "board", "check", id, "--rows", "1", table.unpack(extra) }
+        out, code = dev(root, home, args)
+        eq(code, 2, out)
+        ok(out:find("--rows", 1, true), out)
+    end
+    eq(#all_comments(home), 0)
+end)
+
+test("a full check after check --rows keeps the passed row and lands on its own record", function()
+    -- Pass the first row alone
+    local root, home, head = git_root()
+    local rows = { "echo run 8cb600", "printenv GATE_OPEN" }
+    local id = card_with(root, home, rows)
+    local out, code = dev(root, home, { "board", "check", id, "--rows", "1" })
+    eq(code, 0, out)
+
+    -- Check land finds no run in the partial record
+    local partial = comments(home)
+    eq(#partial, 0)
+    local record = check.parse(all_comments(home)[1].body)
+    eq(record.mode, check.Mode.PARTIAL)
+    local state = { commit = head, change = record.change }
+    local problem = land.checks_problem(all_comments(home), state, rows)
+    ok(problem and problem:find("No run", 1, true), problem)
+
+    -- Run the whole check, which keeps the passed row
+    out, code = dev(root, home, { "board", "check", id }, nil, { GATE_OPEN = "1" })
+    eq(code, 0, out)
+    ok(out:find("Row 1 of 2 passed in ci run 8cb600 at this commit", 1, true), out)
+    ok(not out:find("running 1 of 2", 1, true), out)
+    local held = comments(home)
+    eq(
+        held[#held].body,
+        table.concat({
+            expected_head(head, record.change, "run", rows),
+            "1 pass 8cb600",
+            "2 pass -",
+        }, "\n")
+    )
+    eq(land.checks_problem(all_comments(home), state, rows), nil)
+end)
+
 test("a rerun at a new commit runs every row", function()
     -- Give a card two ci rows and a row behind a gate
     local root, home = git_root()
@@ -1832,6 +1974,8 @@ type GroupCheckOpts = {
     timeout: string?,
     ---the run id passed to `--run`
     attach: string?,
+    ---the places passed to `--rows`
+    only: string?,
     ---the place passed to `--row`
     row: string?,
     ---whether the check passes `--expect-fail`
@@ -1952,6 +2096,10 @@ local function group_check(opts)
             args[#args + 1] = "--row"
             args[#args + 1] = run.row
         end
+        if run.only then
+            args[#args + 1] = "--rows"
+            args[#args + 1] = run.only
+        end
         if run.expect_fail then
             args[#args + 1] = "--expect-fail"
         end
@@ -1989,6 +2137,52 @@ test("a card with a lint row and a test row makes one ci run", function()
     eq(record.rows, {
         { result = "pass", run_id = "8cb600" },
         { result = "pass", run_id = "8cb600" },
+    })
+end)
+
+test("check --rows groups the named jobs into one ci run and leaves the others not-run", function()
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "1,2",
+        partial = true,
+        rows = { "dev --remote lint", "dev --remote test", "true" },
+    })
+    eq(code, 0, out)
+    eq(select(2, log:gsub("\n", "")), 1, log)
+    local record = check.parse(body)
+    eq(record.mode, check.Mode.PARTIAL)
+    eq(record.rows, {
+        { result = check.Result.PASS, run_id = "8cb600" },
+        { result = check.Result.PASS, run_id = "8cb600" },
+        { result = check.Result.NOT_RUN, run_id = "-" },
+    })
+end)
+
+test("check --rows keeps the shared ci run when an unchosen row is mac-only", function()
+    local config = table.concat({
+        "[board]",
+        'backend = "local"',
+        'name = "mine"',
+        "",
+        "[board.check]",
+        'mac_only = ["' .. MAC_FILE .. '"]',
+        "",
+    }, "\n")
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "1,2",
+        partial = true,
+        rows = { "dev --remote lint", "dev --remote test", MAC_ROW },
+        files = { [".dev/config.toml"] = config, [MAC_FILE] = "x\n" },
+    })
+    eq(code, 0, out)
+    eq(select(2, log:gsub("\n", "")), 1, log)
+    eq(check.parse(body).rows, {
+        { result = check.Result.PASS, run_id = "8cb600" },
+        { result = check.Result.PASS, run_id = "8cb600" },
+        { result = check.Result.NOT_RUN, run_id = "-" },
     })
 end)
 
@@ -2110,6 +2304,26 @@ test("a named test row starts no ci run of its own beside a plain test row", fun
         { result = "pass", run_id = "8cb600" },
         { result = "pass", run_id = "8cb600" },
         { result = "pass", run_id = "8cb600" },
+    })
+end)
+
+test("check --rows keeps an unchosen named test row out of the plain test row's run", function()
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "1,2,3",
+        partial = true,
+        rows = FOLD_ROWS,
+        logs = FOLD_PASSED,
+    })
+    eq(code, 0, out)
+    eq(select(2, log:gsub("mine/check/", "")), 1, log)
+    ok(not log:find("y_test.lua", 1, true), log)
+    eq(check.parse(body).rows, {
+        { result = check.Result.PASS, run_id = "8cb600" },
+        { result = check.Result.PASS, run_id = "8cb600" },
+        { result = check.Result.PASS, run_id = "8cb600" },
+        { result = check.Result.NOT_RUN, run_id = "-" },
     })
 end)
 

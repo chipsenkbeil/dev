@@ -457,6 +457,25 @@ test("check_options reads the row flag and needs a run with it", function()
     end
 end)
 
+test("check_options reads the rows flag in order and refuses what it cannot join", function()
+    local root = support.sandbox({}, {})
+    local opts = wiring.check_options(root, { rows = "3,1" }, "abc")
+    eq(opts.rows, { 1, 3 })
+    for _, given in ipairs({
+        { rows = "0" },
+        { rows = "x" },
+        { rows = "1,,2" },
+        { rows = "2,2" },
+        { rows = "1", run = "8cb600" },
+        { rows = "1", run = "8cb600", row = "1" },
+        { rows = "1", expect_fail = true },
+    }) do
+        local refused, err = wiring.check_options(root, given, "abc")
+        eq(refused, nil)
+        eq(err.code, 2)
+    end
+end)
+
 test("a land with a claim left elsewhere sends no release", function()
     backend_at(board_home())
     local stub = claim_stub()

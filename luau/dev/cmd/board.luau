@@ -4042,8 +4042,10 @@ function commands.check(backend, given, args)
         return err
     end
     local words = { args.card, table.unpack(listed(args.rest) or {}) }
-    if #words > 1 and (opts.expect_fail or opts.run or opts.hold) then
-        return usage("Several cards take a plain check, with no --expect-fail, --run or --hold.")
+    if #words > 1 and (opts.expect_fail or opts.run or opts.hold or opts.rows) then
+        return usage(
+            "Several cards take a plain check, with no --expect-fail, --run, --hold or --rows."
+        )
     end
     local card
     card, err = find_card(backend, opts.card)
@@ -4067,6 +4069,18 @@ function commands.check(backend, given, args)
     end
     if #card.checks == 0 then
         return failure("Card " .. short .. " has no checks rows. Set them with `dev board checks`.")
+    end
+    for _, place in ipairs(opts.rows or {}) do
+        if place > #card.checks then
+            return usage(
+                string.format(
+                    "The --rows flag names row %d, and card %s has %s.",
+                    place,
+                    short,
+                    text.count(#card.checks, "row")
+                )
+            )
+        end
     end
     if card.epic == nil and card.kind ~= core.Kind.EPIC then
         local unbare = bare_refusal(backend, card, "be checked")
