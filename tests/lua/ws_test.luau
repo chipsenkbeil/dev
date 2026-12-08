@@ -898,6 +898,25 @@ test("rm puts a folder back when the forget fails", function()
     eq(#fs.list(trash_dir(env, root)), 0)
 end)
 
+test("rm names the trash path when it already exists and keeps the folder", function()
+    -- Take every stamp the move could pick within the next minute
+    local root, path, env = rm_setup("jj")
+    local now = os.time()
+    for second = 0, 60 do
+        local stamp = os.date("!%Y%m%dT%H%M%SZ", now + second)
+        assert(fs.mkdir(trash_dir(env, root) .. "/feat-" .. stamp, { parents = true }))
+    end
+
+    -- Remove the folder so the move onto a taken trash path is refused
+    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+
+    -- Expect the sentence naming the trash path and the folder left in place
+    eq(code, 1, out)
+    ok(out:find("The trash path " .. trash_dir(env, root) .. "/feat-", 1, true), out)
+    ok(out:find(" already exists.", 1, true), out)
+    eq(fs.exists(path .. "/file"), true)
+end)
+
 test("rm puts a folder back when the git prune fails", function()
     -- Make git fail on the prune
     local root, path, env = rm_setup("git")

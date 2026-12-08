@@ -102,11 +102,11 @@ local function pin_asset(dir, name, path)
     return { "tool", version, sha256(file), URL_BASE .. name:gsub("VERSION", "${version}"), path }
 end
 
-local function env(dir, path)
+local function env(dir, path, tmpdir)
     return {
         PATH = path,
         DEV_TOOLS_BIN = dir .. "/bin",
-        TMPDIR = dir .. "/tmp",
+        TMPDIR = tmpdir or dir .. "/tmp",
         XDG_STATE_HOME = dir .. "/state",
     }
 end
@@ -138,7 +138,7 @@ local function drive(dir, fn, spec)
     local path = dir .. "/stubs:" .. dir .. "/pathbin:" .. os.getenv("PATH")
     return os.capture(argv, {
         stderr = "stdout",
-        env = env(dir, path),
+        env = env(dir, path, spec.tmpdir),
     })
 end
 
@@ -265,6 +265,19 @@ test("a file:// pin to a missing file fails and leaves nothing behind", function
     eq(code, 1)
     ok(out:find("Failed to download file://" .. dir .. "/assets/none.", 1, true), out)
     eq(leftovers(dir), {})
+    cleanup(dir)
+end)
+
+test("a TMPDIR that is missing fails naming the temporary directory", function()
+    -- Pin an asset and install it with TMPDIR pointing at a folder that does not exist
+    local dir = sandbox()
+    pins(dir, { pin_asset(dir, "tool-VERSION", "-") })
+    local out, code = drive(dir, "install", { tmpdir = dir .. "/absent" })
+
+    -- Expect the sentence of the install and nothing installed
+    eq(code, 1)
+    ok(out:find("  ! tool: Cannot make a temporary directory.", 1, true), out)
+    eq(installed_tool(dir), nil)
     cleanup(dir)
 end)
 

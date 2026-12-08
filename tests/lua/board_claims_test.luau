@@ -368,6 +368,36 @@ test("a failed log puts the clock back so it keeps running", function()
     ok(kept, "the clock was lost")
 end)
 
+test("a failed log says another clock took the place when the put back finds one", function()
+    -- Point the state at a scratch home and fake a backend that starts another clock while failing
+    local previous = dev_os.getenv("XDG_STATE_HOME") or ""
+    dev_os.setenv("XDG_STATE_HOME", support.tempdir())
+    local backend = {}
+    function backend:log_time()
+        assert(fs.write(clock.path(CARD), "another\n"))
+        return nil, "pomb is away."
+    end
+
+    -- Age a clock past two hours and stop it
+    local card = { id = CARD, labels = {} }
+    local restore = support.start_aged(card, support.ROLE.REVIEWER, 120)
+    local result = clock.stop(backend, card, nil)
+    local kept = fs.read(clock.path(CARD))
+
+    -- Restore the environment
+    restore()
+    dev_os.setenv("XDG_STATE_HOME", previous)
+
+    -- Check the stop named the other clock and left it alone
+    eq(result.code, 1)
+    eq(
+        result.message,
+        "Pomb is away. The clock could not be put back: "
+            .. "Another clock was started for the card meanwhile."
+    )
+    eq(kept, "another\n")
+end)
+
 test("a stretch under a minute logs nothing and still clears the clock", function()
     -- Point the state at a scratch home and fake the backend
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""

@@ -97,6 +97,37 @@ test("no .dev/tests prints SKIP and exits 0", function()
     ok(out:find("SKIP .dev/tests (none)", 1, true), out)
 end)
 
+test("an unreadable .dev/tests folder fails the run naming the folder", function()
+    -- Write a script that uses up every file descriptor, so no folder opens for any user
+    local root = make_project({})
+    local dir = root .. "/.dev/tests"
+    local script = root .. "/exhaust.luau"
+    assert(fs.write(
+        script,
+        table.concat({
+            'local fs = require("@dev/fs")',
+            'local os = require("@dev/os")',
+            'local testrun = require("@dev/testrun")',
+            "while fs.open_nofollow('/dev/null') do end",
+            "local code = testrun.run(" .. string.format("%q", root) .. ")",
+            "os.stdout:flush()",
+            "os.exit(code)",
+            "",
+        }, "\n")
+    ))
+
+    -- Run it under a low descriptor limit
+    local out, code = os.capture(
+        { "sh", "-c", 'ulimit -n 64 && exec "$0" -l "$1"', runtime.exe, script },
+        { stderr = "stdout" }
+    )
+
+    -- Expect the failure and the sentence naming the folder
+    eq(code, 1, out)
+    ok(out:find("not ok - list .dev/tests", 1, true), out)
+    ok(out:find("Cannot list " .. dir .. ".", 1, true), out)
+end)
+
 test("testenv.fake puts a command on PATH and command returns its exit code and stderr", function()
     -- Fake a failing tool and a command that runs it
     local root = make_project()
