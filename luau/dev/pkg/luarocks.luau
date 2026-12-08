@@ -21,8 +21,8 @@ local function installed_rock(package)
 end
 
 ---Install a rock with luarocks.
----@param row lib.Row the tool
----@param opts lib.InstallOpts the flags
+---@param row the tool
+---@param opts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     local force = {}

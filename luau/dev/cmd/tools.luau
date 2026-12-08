@@ -38,7 +38,7 @@ local function root_env(ctx)
 end
 
 ---Write why a manifest was refused as root.
----@param reason root.Reason the reason `root.manifest_copy` named
+---@param reason the reason `root.manifest_copy` named
 ---@param manifest string absolute path of the manifest
 ---@param detail string? the path that fails the ownership check, or the copy
 ---@return string message the sentence
@@ -155,7 +155,7 @@ type InstallOpts = {
 ---Install the manifest's tools, through the package driver.
 ---@param opts the flags
 ---@param tools string[] the tools to install, empty for every tool of the manifest
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the driver's exit code, or 0 with no manifest
 function M.install(opts, tools, ctx)
     if opts.system and opts.user then
@@ -198,8 +198,8 @@ function M.install(opts, tools, ctx)
 end
 
 ---Report which of the manifest's tools are on PATH.
----@param opts { group: string? } the flags
----@param ctx command.Ctx the command's context
+---@param opts the flags
+---@param ctx the command's context
 ---@return integer code the driver's exit code, or 0 with no manifest
 function M.check(opts, ctx)
     local args = {}

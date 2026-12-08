@@ -243,8 +243,8 @@ test("ls lists the cards in column order through pass and http", function()
 end)
 
 ---Run `ls` on an export of `extra` more cards and count the requests it made.
----@param extra integer how many cards to add to the export
----@return integer requests the requests the list made
+---@param extra how many cards to add to the export
+---@return the requests the list made
 local function ls_cost(extra)
     -- Build the extra cards
     local tasks = {}

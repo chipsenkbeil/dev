@@ -117,9 +117,9 @@ end
 ---
 ---Columns split like the manifest's: the first row that is not a comment is the header, then
 ---one row per pin with name, version, sha256, url and the binary's path in the archive.
----@param path string the pins file
----@return { [string]: Pin }? pins the pins by name, nil when the file is unusable
----@return string? err what is wrong, naming the file
+---@param path the pins file
+---@return the pins by name, nil when the file is unusable
+---@return what is wrong, naming the file, nil when the pins were read
 function M.read(path: string): ({ [string]: Pin }?, string?)
     local text, why = fs.read(path)
     if not text then
@@ -371,11 +371,11 @@ end
 ---The checksum is verified before anything is extracted, and a mismatch removes the download.
 ---@param pin the pinned asset
 ---@param dir string an existing directory to work in
----@param opts { log_file: string? }? where the commands' output goes
----@return string? path the real path of the pin's file inside the unpacked archive, or of the bare download
----@return nil message always nil, which keeps the slot a lower layer's message would take
+---@param opts where the commands' output goes
+---@return the real path of the pin's file in the unpacked archive or bare download, nil on failure
+---@return always nil, which keeps the slot a lower layer's message would take
 ---@return why it failed, for `refusal`, nil when the fetch worked
----@return string? detail the url, file or path the reason names, or the actual sum on a mismatch
+---@return the url, file or path the reason names, or the actual sum on a mismatch, nil on success
 function M.fetch(pin, dir, opts)
     return unpack_pin(
         pin,
@@ -386,8 +386,8 @@ end
 
 ---List the commands `fetch` would run, as the text a dry run prints.
 ---@param pin the pinned asset
----@return string[] lines the download, checksum and unpack commands
----@return string path where the pin's file would be, under `<extract>`
+---@return the download, checksum and unpack commands
+---@return where the pin's file would be, under `<extract>`
 M.plan = plan
 
 local function drift(row, pin, dir)
@@ -442,8 +442,8 @@ end
 ---pin's sha256 before anything is extracted, a mismatch removes it and the bin directory is
 ---untouched, and an archive is chosen by the url's suffix. Every word reaches a command as one
 ---argument.
----@param row lib.Row the tool, with the pin's name as its package
----@param opts lib.InstallOpts the flags and the pins file
+---@param row the tool, with the pin's name as its package
+---@param opts the flags and the pins file
 ---@return integer code 0 on success
 function M.install(row, opts)
     local dir = bin_dir()

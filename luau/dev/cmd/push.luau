@@ -204,9 +204,9 @@ end
 ---
 ---It prints the forge, the remote and why, then one line per remote with the
 ---command's output indented under it.
----@param opts { tag: string[]? } the flags
+---@param opts the flags
 ---@param args string[] the remote names to push to, empty for the remote of record
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code 0, or 1 when a push fails
 function M.run(opts, args, ctx)
     local tags, names = {}, args

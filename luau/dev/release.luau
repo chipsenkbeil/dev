@@ -43,14 +43,14 @@ local Session = {}
 local M = {}
 
 ---Stop the installer with `  ! install-<tool>: <message>` and exit 1.
----@param message string why it stopped
+---@param message why it stopped
 function Session.die(self: Session, message: string): never
     self.__message = message
     error(STOPPED, 0)
 end
 
 ---Stop unless every named binary is on PATH.
----@param ... string the binaries
+---@param ... the binaries
 function Session.need(self: Session, ...: string)
     for i = 1, select("#", ...) do
         local name: string = select(i, ...)
@@ -61,7 +61,7 @@ function Session.need(self: Session, ...: string)
 end
 
 ---Make the scratch directory on first use and return it. It is removed when the installer ends.
----@return string path the directory
+---@return the directory
 function Session.tmp(self: Session): string
     local tmp = self.__tmp
     if tmp then
@@ -76,8 +76,8 @@ function Session.tmp(self: Session): string
 end
 
 ---Run `argv`, or print it when the session is a dry run. A command that fails stops the installer.
----@param argv string[] the command
----@param cwd string? the directory to run it in
+---@param argv the command
+---@param cwd the directory to run it in
 function Session.step(self: Session, argv: { string }, cwd: string?)
     if self.dry_run then
         local line = os.command(argv)
@@ -95,9 +95,9 @@ function Session.step(self: Session, argv: { string }, cwd: string?)
 end
 
 ---Name the release asset's platform for this machine.
----@param arches table<string, string> the asset's name for `x86_64` and `arm64`
----@return string os `linux` or `darwin`
----@return string arch the asset's architecture name
+---@param arches the asset's name for `x86_64` and `arm64`
+---@return the OS name, `linux` or `darwin`
+---@return the asset's architecture name
 function Session.platform(self: Session, arches: { [string]: string }): (string, string)
     local system = os.capture({ "uname", "-s" }):gsub("%s+$", "")
     local os_name = OS_NAMES[system]
@@ -113,9 +113,9 @@ function Session.platform(self: Session, arches: { [string]: string }): (string,
 end
 
 ---Resolve the version to install, asking GitHub for the latest release when none was given.
----@param repo string the GitHub `owner/name`
----@return string tag the release tag
----@return string bare the tag without a leading `v`
+---@param repo the GitHub `owner/name`
+---@return the release tag
+---@return the tag without a leading `v`
 function Session.resolve(self: Session, repo: string): (string, string)
     local tag = self.version
     if tag == "" then
@@ -131,9 +131,9 @@ function Session.resolve(self: Session, repo: string): (string, string)
 end
 
 ---Tell whether `bin` runs and reports `version`.
----@param bin string path of the installed binary
----@param version string the bare version wanted
----@return boolean current whether it is already at that version
+---@param bin path of the installed binary
+---@param version the bare version wanted
+---@return whether it is already at that version
 function Session.is_at(self: Session, bin: string, version: string): boolean
     if not fs.is_exec(bin) then
         return false
@@ -143,9 +143,9 @@ function Session.is_at(self: Session, bin: string, version: string): boolean
 end
 
 ---Read an environment variable, with `default` when it is unset or empty.
----@param name string the variable
----@param default string the value when it has none
----@return string value the variable or the default
+---@param name the variable
+---@param default the value when it has none
+---@return the variable or the default
 function M.env(name: string, default: string): string
     local value = os.getenv(name)
     if value == nil or value == "" then
@@ -155,7 +155,7 @@ function M.env(name: string, default: string): string
 end
 
 ---Warn on standard error when `dir` is not on PATH.
----@param dir string the directory a binary went to
+---@param dir the directory a binary went to
 function M.warn_path(dir: string)
     for entry in (os.getenv("PATH") or ""):gmatch("[^:]+") do
         if entry == dir then
@@ -168,8 +168,8 @@ end
 ---Run an installer: parse `[--dry-run] [version]`, call `body`, clean up and return the exit code.
 ---
 ---A `Session:die` or a failed step prints `  ! install-<tool>: <message>` and returns 1.
----@param tool string the installer's name
----@param args string[] the command line
+---@param tool the installer's name
+---@param args the command line
 ---@param body the installer, returning an exit code or nothing for 0
 ---@return code the exit code
 function M.main(tool: string, args: { string }, body: (session: Session) -> number?): number

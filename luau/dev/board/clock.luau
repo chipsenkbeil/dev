@@ -35,7 +35,7 @@ M.MAX_MINUTES = 1440
 M.WORDS = { [START] = true, [STOP] = true }
 
 ---Trim a role flag and refuse a blank one or one with control characters.
----@param flag string? the `--as` value
+---@param flag the `--as` value
 ---@return string? role the role, nil when the flag is missing or unusable
 function M.role(flag: string?)
     local role = flag and flag:match("^%s*(.-)%s*$")
@@ -99,7 +99,7 @@ function M.read(card)
 end
 
 ---Count the minutes a stretch logs, rounded and held within 1 to 1440, or 0 under a minute.
----@param seconds integer the elapsed seconds
+---@param seconds the elapsed seconds
 ---@return integer minutes the minutes
 function M.minutes(seconds: number)
     if seconds < SECONDS_PER_MINUTE then
@@ -156,7 +156,7 @@ end
 ---stops at twice the card's size.
 ---@param card core.Card the card, whose size sets the cap
 ---@param running the clock
----@param now integer the epoch seconds the caller counts to
+---@param now the epoch seconds the caller counts to
 ---@return integer ended the epoch seconds the clock stopped counting
 function M.ended(card, running, now: number)
     local text = fs.read(M.beat_path(card.id))
@@ -179,7 +179,7 @@ end
 ---@param backend core.Backend the board
 ---@param card core.Card the card
 ---@param note string? the note stored with the entry
----@param at integer? the epoch seconds to count to, now when nil
+---@param at the epoch seconds to count to, now when nil
 ---@return dev.cmd.board.Result result the refusal, or the line naming the logged minutes
 function M.stop(backend, card, note, at: number?)
     local prefix = card.id:sub(1, core.MIN_PREFIX)
@@ -221,7 +221,7 @@ end
 ---Stop every clock whose claim lapsed or whose cap passed, and name the ones still running.
 ---@param backend core.Backend the board
 ---@param cards core.Card[] the board's cards
----@param now integer the epoch seconds to count to
+---@param now the epoch seconds to count to
 ---@return the clocks still counting
 ---@return string[] warnings why a clock could not be stopped
 function M.sweep(backend, cards, now: number)

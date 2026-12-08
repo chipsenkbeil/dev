@@ -131,8 +131,8 @@ local function ancestors_ok(path: string, linked: boolean?): boolean
 end
 
 ---Say whether a file is root's, not a link and not writable by group or others.
----@param stat table? the file's `fs.stat` result
----@return boolean ok true for a file only root can have written
+---@param stat the file's `fs.stat` result
+---@return true for a file only root can have written
 function M.owned_quietly(stat: Stat?): boolean
     return stat ~= nil
         and stat.kind ~= fs.Kind.LINK
@@ -142,8 +142,8 @@ function M.owned_quietly(stat: Stat?): boolean
 end
 
 ---Say whether a `__pkg` call names a manifest that only root can have written.
----@param words string[] the words of the call, `__pkg` first
----@return boolean ok true when a check or install names a root-owned file no one else can write
+---@param words the words of the call, `__pkg` first
+---@return true when a check or install names a root-owned file no one else can write
 function M.driver_manifest_ok(words: { string }): boolean
     local manifest: string?
     for i = 2, #words do
@@ -229,12 +229,12 @@ end
 ---link and not writable by group or others, except that a sticky ancestor may
 ---be writable. The manifest is then opened once without following a link, and
 ---every later check and the read use that descriptor.
----@param root string absolute path of the project
----@param manifest string absolute path of `.dev/tools.tsv`
----@return string? copy path of the manifest copy inside the private folder
+---@param root absolute path of the project
+---@param manifest absolute path of `.dev/tools.tsv`
+---@return the path of the manifest copy inside the private folder, nil when it was refused
 ---@return nil message always nil, which keeps the slot a lower layer's message would take
 ---@return why the manifest was refused, nil when the copy is made
----@return string? detail the manifest, the path that fails the ownership check, or the copy
+---@return the manifest or the path that fails the check, or the copy, nil when none applies
 function M.manifest_copy(root: string, manifest: string): (string?, nil, Reason?, string?)
     local chain_reason, chain_detail = check_chain(root, manifest)
     if chain_reason then

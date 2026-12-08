@@ -107,7 +107,7 @@ end
 
 ---Resolve a revision to the one commit it names.
 ---@param root string the project root
----@param rev string a jj revset or a git revision
+---@param rev a jj revset or a git revision
 ---@return the commit and change ids, nil when the revision is not one commit
 ---@return string? message a `vcs.Reason`, or why the revision is not one commit
 function M.resolve(root, rev: string)

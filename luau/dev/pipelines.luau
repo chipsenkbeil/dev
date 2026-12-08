@@ -23,9 +23,9 @@ function M.target(rust: boolean): string?
 end
 
 ---Read the `.ci/jobs.lua` a project of a type starts with.
----@param rust boolean whether the project is a Rust one
----@param target string? the ci target the jobs run on, the placeholder when nil
----@return string text the pipeline
+---@param rust whether the project is a Rust one
+---@param target the ci target the jobs run on, the placeholder when nil
+---@return the pipeline
 function M.jobs(rust: boolean, target: string?): string
     local body = text(rust and "jobs-rust.txt" or "jobs-base.txt")
     return (body:gsub("@TARGET@", function()

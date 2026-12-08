@@ -125,10 +125,10 @@ function M.with(base: { string }, ...: string): { string }
 end
 
 ---Build a plain `git push` of refspecs to a remote.
----@param remote string the remote to push to
----@param refspecs string[] the refspecs to send
+---@param remote the remote to push to
+---@param refspecs the refspecs to send
 ---@param opts where to push from
----@return string[] argv the command line
+---@return the command line
 function M.git_push(remote: string, refspecs: { string }, opts: GitPushOpts?): { string }
     local argv = { "git" }
     if opts and opts.git_dir then
@@ -179,9 +179,9 @@ function M.remotes(root: string, backend: Backend): { string }
 end
 
 ---List the project's branches or bookmarks by name.
----@param root string absolute path of the project root
+---@param root absolute path of the project root
 ---@param backend the project's backend
----@return string[] names the branches, empty when the listing fails
+---@return the branches, empty when the listing fails
 function M.branches(root: string, backend: Backend): { string }
     local base = M.base(root, backend, { quiet = true })
     local argv: { string }
@@ -198,11 +198,11 @@ function M.branches(root: string, backend: Backend): { string }
 end
 
 ---Delete the branch or bookmark `name`, when the project lists it.
----@param root string absolute path of the project root
+---@param root absolute path of the project root
 ---@param backend the project's backend
----@param name string the branch or bookmark
----@return boolean? deleted true when deleted, false when no branch has the name, nil when the delete failed
----@return string? why what the tool printed when the delete failed
+---@param name the branch or bookmark
+---@return true when deleted, false when no branch has the name, nil when the delete failed
+---@return what the tool printed when the delete failed
 function M.delete_branch(root: string, backend: Backend, name: string): (boolean?, string?)
     local listed = false
     for _, branch in ipairs(M.branches(root, backend)) do
@@ -226,10 +226,10 @@ function M.delete_branch(root: string, backend: Backend, name: string): (boolean
 end
 
 ---List the project's tracked files.
----@param root string absolute path of the project root
+---@param root absolute path of the project root
 ---@param backend the project's backend
----@return string? names the paths, each ended by NUL, nil on failure
----@return string? err why the listing failed
+---@return the paths, each ended by NUL, nil on failure
+---@return why the listing failed
 function M.files(root: string, backend: Backend): (string?, string?)
     local argv = { "git", "ls-files", "-z" }
     if backend == M.JJ then
@@ -243,8 +243,8 @@ function M.files(root: string, backend: Backend): (string?, string?)
 end
 
 ---Pick `master` or `main`, whichever the list holds.
----@param names string[] branch names
----@return string? name the trunk's name
+---@param names branch names
+---@return the trunk's name, nil when the list holds neither
 function M.trunk(names: { string }): string?
     for _, want in ipairs({ "master", "main" }) do
         for _, name in ipairs(names) do
@@ -257,10 +257,10 @@ function M.trunk(names: { string }): string?
 end
 
 ---Name the trunk branch of a git remote, as `remote/branch`.
----@param root string absolute path of the project root
----@param remote string the remote of record
----@return string? ref the remote-tracking ref of its master or main branch
----@return string? err why the remote has none
+---@param root absolute path of the project root
+---@param remote the remote of record
+---@return the remote-tracking ref of its master or main branch, nil when the remote has none
+---@return why the remote has none
 function M.remote_trunk(root: string, remote: string): (string?, string?)
     local prefix = remote .. "/"
     local argv = M.with(
@@ -286,10 +286,10 @@ end
 ---Read a git config value from the repository's own store.
 ---
 ---For a jj project that is the git store under `.jj`.
----@param root string absolute path of the project root
+---@param root absolute path of the project root
 ---@param backend the project's backend
----@param key string the config key
----@return string value the value, empty when unset
+---@param key the config key
+---@return the value, empty when unset
 function M.config(root: string, backend: Backend, key: string): string
     local argv: { string }
     if backend == M.JJ then
@@ -306,9 +306,9 @@ function M.config(root: string, backend: Backend, key: string): string
 end
 
 ---Find the main folder of a project, whichever workspace or worktree root is in.
----@param root string absolute path of a workspace or worktree of the project
+---@param root absolute path of a workspace or worktree of the project
 ---@param backend the project's backend
----@return string main absolute path of the main folder, root itself when it cannot be told
+---@return the absolute path of the main folder, root itself when it cannot be told
 function M.main_root(root: string, backend: Backend): string
     if backend == M.JJ then
         local link = fs.join(root, ".jj", "repo")

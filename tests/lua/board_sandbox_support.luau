@@ -405,8 +405,8 @@ local TRUNK = {
 }
 
 ---Make the stub ci list one trunk run with a state.
----@param root string the sandbox root
----@param state string the state ci reports, such as `failed` or `passed`
+---@param root the sandbox root
+---@param state the state ci reports, such as `failed` or `passed`
 local function trunk_run(root, state)
     assert(
         fs.write(
@@ -417,8 +417,8 @@ local function trunk_run(root, state)
 end
 
 ---Make a sandbox with an initialised local board, which needs no server.
----@return string root the sandbox root
----@return string home the home directory
+---@return the sandbox root
+---@return the home directory
 local function local_sandbox()
     local root, home = sandbox({
         project = table.concat({ "[board]", 'backend = "local"', 'name = "mine"', "" }, "\n"),

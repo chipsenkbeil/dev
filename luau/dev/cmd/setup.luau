@@ -109,8 +109,8 @@ end
 ---comments is left as it is, and so is an alias the file already sets.
 ---@param root string the project root
 ---@param dry boolean whether nothing may be written
----@return "created"|"skipped"|"left" outcome what happened
----@return string? message the reason a file was left, or the failure of the write
+---@return one of `created`, `skipped` or `left`
+---@return the reason a file was left, or the failure of the write, nil when it was not left
 function M.write_luaurc(root, dry)
     local path = root .. "/.luaurc"
     local doc = {}
@@ -288,8 +288,8 @@ end
 ---
 ---It takes `--name` and `--dry-run`. Anything already in the project is
 ---skipped, and a dry run prints `would create:` lines and writes nothing.
----@param opts { name: string?, dry_run: boolean? } the flags
----@param ctx command.Ctx the command's context
+---@param opts the flags
+---@param ctx the command's context
 ---@return integer code 0
 function M.run(opts, ctx)
     local root = ctx.root

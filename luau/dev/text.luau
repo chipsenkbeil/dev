@@ -10,8 +10,8 @@ local function is_continuation(byte: number): boolean
 end
 
 ---Count the codepoints `s` shows, leaving out color escapes.
----@param s string text that may hold UTF-8 and SGR escapes
----@return integer columns number of display columns, taking each codepoint as one
+---@param s text that may hold UTF-8 and SGR escapes
+---@return the number of display columns, taking each codepoint as one
 function M.width(s: string): number
     local plain = s:gsub(ESCAPE, "")
     local n = 0
@@ -26,9 +26,9 @@ end
 ---Cut `s` to `width` columns, ending in an ellipsis when it is cut.
 ---
 ---Color escapes are kept so a cut line still resets its colors.
----@param s string text that may hold UTF-8 and SGR escapes
----@param width integer columns to keep
----@return string fitted `s` itself when it already fits
+---@param s text that may hold UTF-8 and SGR escapes
+---@param width columns to keep
+---@return the cut text, `s` itself when it already fits
 function M.fit(s: string, width: number): string
     if M.width(s) <= width then
         return s
@@ -58,8 +58,8 @@ function M.fit(s: string, width: number): string
 end
 
 ---Split a string into its whitespace-separated words.
----@param s string the text
----@return string[] words the words in order
+---@param s the text
+---@return the words in order
 function M.words(s: string): { string }
     local words = {}
     for word in s:gmatch("%S+") do
@@ -71,9 +71,9 @@ end
 ---Fill lines with words, breaking only between words.
 ---
 ---A word wider than `width` gets a line of its own.
----@param words string[] words that may hold SGR escapes
----@param width integer columns a line may fill
----@return string[] lines the words joined by single spaces
+---@param words words that may hold SGR escapes
+---@param width columns a line may fill
+---@return the words joined by single spaces
 function M.wrap(words: { string }, width: number): { string }
     local lines, line, used = {}, {}, 0
     for _, word in ipairs(words) do
@@ -92,16 +92,16 @@ function M.wrap(words: { string }, width: number): { string }
 end
 
 ---Cut the whitespace off the end of a string.
----@param s string the text
----@return string trimmed the text without trailing whitespace
+---@param s the text
+---@return the text without trailing whitespace
 function M.trim(s: string): string
     return (s:gsub("%s+$", ""))
 end
 
 ---Turn a message into a sentence that ends with a period and starts with a capital.
 ---A first word that looks like an identifier (a path, a flag, a dotted name) keeps its case.
----@param s string the message
----@return string sentence the message, trimmed
+---@param s the message
+---@return the message, trimmed
 function M.sentence(s: string): string
     s = M.trim(s)
     local first = s:match("^%S+") or ""
@@ -115,9 +115,9 @@ function M.sentence(s: string): string
 end
 
 ---Count things with the noun in the singular or the plural.
----@param count integer how many
----@param noun string the noun in the singular
----@return string text the count and the noun, such as `1 card` or `2 cards`
+---@param count how many
+---@param noun the noun in the singular
+---@return the count and the noun, such as `1 card` or `2 cards`
 function M.count(count: number, noun: string): string
     return count .. " " .. noun .. (count == 1 and "" or "s")
 end
@@ -138,7 +138,7 @@ end
 ---Tell whether a list holds a value.
 ---@param list the list
 ---@param want the value to look for
----@return boolean found whether the list has it
+---@return whether the list has it
 function M.contains<T>(list: { T }, want: T): boolean
     for _, item in ipairs(list) do
         if item == want then

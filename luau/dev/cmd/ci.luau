@@ -9,7 +9,7 @@ local M = {}
 ---Print a ci run's log through `ci logs` in the project root.
 ---@param run string the ci run id
 ---@param job string? the job whose log to print, nil for the run's own
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code of `ci logs`, 1 when it did not run
 function M.logs(run, job, ctx: command.Ctx)
     box.need_ci()

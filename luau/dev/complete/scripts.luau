@@ -104,8 +104,8 @@ local SCRIPTS: { [string]: string } =
     { bash = BASH, zsh = ZSH, fish = FISH, powershell = POWERSHELL }
 
 ---Return the completion script of a shell.
----@param shell string one of `SHELLS`
----@return string? script nil for an unknown shell
+---@param shell one of `SHELLS`
+---@return the script, nil for an unknown shell
 function M.for_shell(shell: string): string?
     return SCRIPTS[shell]
 end

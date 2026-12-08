@@ -185,9 +185,9 @@ end
 local PLACEHOLDERS: { [string]: string } = { string = "NAME", integer = "N", number = "N" }
 
 ---Return the usage line of a command, drawn from its spec.
----@param name string the command words joined by spaces
+---@param name the command words joined by spaces
 ---@param cmd_spec the command's spec
----@return string line `usage: dev NAME [--flag] [--flag VALUE] <arg> [arg...]`
+---@return the usage line, `usage: dev NAME [--flag] [--flag VALUE] <arg> [arg...]`
 function M.usage_line(name: string, cmd_spec: Spec): string
     local parts = { "usage: dev " .. name }
     for _, flag in ipairs(cmd_spec.flags or {}) do
@@ -206,7 +206,7 @@ end
 
 ---Print `dev <name>: <msg>` and exit 2, with the context's `usage` line under it when it has one.
 ---@param ctx the command's context
----@param msg string what is wrong with the arguments
+---@param msg what is wrong with the arguments
 function M.usage_error(ctx: Ctx, msg: string): never
     stderr:write("dev ", ctx.name, ": ", msg, "\n")
     if ctx.usage then
@@ -233,14 +233,14 @@ function M.no_args(ctx: Ctx)
 end
 
 ---Write `msg` and a newline to standard output.
----@param msg string the whole message
+---@param msg the whole message
 function M.say(msg: string)
     stdout:write(msg, "\n")
 end
 
 ---Write a captured text to standard output without its one trailing newline, and nothing for an
 ---empty text.
----@param output_text string the captured command output
+---@param output_text the captured command output
 function M.relay(output_text: string)
     if output_text == "" then
         return
@@ -249,15 +249,15 @@ function M.relay(output_text: string)
 end
 
 ---Write `msg` and a newline to standard error.
----@param msg string the whole message
+---@param msg the whole message
 function M.note(msg: string)
     stderr:write(msg, "\n")
 end
 
 ---Write the sentence for the error of `vcs.require`, `vcs.backend` or `forge.resolve`.
----@param err string a `vcs.Reason`, or another error that becomes a sentence as it is
----@param root string absolute path of the project root
----@return string sentence the message to show
+---@param err a `vcs.Reason`, or another error that becomes a sentence as it is
+---@param root absolute path of the project root
+---@return the message to show
 function M.vcs_sentence(err: string, root: string): string
     if err == vcs.Reason.NO_CHECKOUT then
         return "Neither .jj nor .git found in " .. root .. "."
@@ -269,15 +269,15 @@ function M.vcs_sentence(err: string, root: string): string
 end
 
 ---The sentence that says a command did not load, with the reason it gave.
----@param name string the command name
+---@param name the command name
 ---@param reason the reason the load gave
----@return string message the full sentence
+---@return the full sentence
 function M.load_failure(name: string, reason: unknown): string
     return "The command " .. name .. " did not load: " .. (tostring(reason):gsub("%.$", "")) .. "."
 end
 
 ---Print `msg` and exit 1.
----@param msg string the whole message
+---@param msg the whole message
 function M.die(msg: string): never
     M.note(msg)
     return os.exit(1)
@@ -285,7 +285,7 @@ end
 
 ---Print the command on standard error as `+ command` when `ctx.verbose` is 1 or more.
 ---@param ctx the command's context
----@param argv string[] the command and its arguments, joined with spaces
+---@param argv the command and its arguments, joined with spaces
 function M.show(ctx: Ctx, argv: { string })
     if ctx.verbose >= 1 then
         M.note("+ " .. table.concat(argv, " "))
@@ -293,8 +293,8 @@ function M.show(ctx: Ctx, argv: { string })
 end
 
 ---Exit 1 with one line when `binary` is not on PATH.
----@param binary string the program the command needs
----@param install string how to install it, as the warning shows
+---@param binary the program the command needs
+---@param install how to install it, as the warning shows
 function M.need(binary: string, install: string)
     if not os.which(binary) then
         M.note("Tool " .. binary .. " not found. Install it with " .. install .. ".")
@@ -305,9 +305,9 @@ end
 ---Split the `KEY=value` words, whose key starts with an uppercase letter, from the other words.
 ---
 ---The words after a `--` stay where they are.
----@param words string[] the words after the command words
----@return string[] plain the other words, in order
----@return table<string, string> vars the `KEY=value` words by key
+---@param words the words after the command words
+---@return the other words, in order
+---@return the `KEY=value` words by key
 function M.split_vars(words: { string }): ({ string }, { [string]: string })
     local plain: { string }, vars: { [string]: string } = {}, {}
     local dashed = false
@@ -353,10 +353,10 @@ end
 ---
 ---The chunk runs in a fresh environment that reads the globals, so a command file keeps its names
 ---to itself. The file must return a spec table with a `run` function.
----@param path string the file, or the embedded asset path for a builtin command
----@param embedded boolean? whether `path` is an embedded asset
+---@param path the file, or the embedded asset path for a builtin command
+---@param embedded whether `path` is an embedded asset
 ---@return the checked spec, nil when the file cannot load or fails the checks
----@return string? reason what is wrong, with no position of the chunk
+---@return what is wrong, with no position of the chunk, nil when the load succeeded
 ---@return code the reason code the refusal carries, when it carries one
 function M.load(path: string, embedded: boolean?): (Spec?, string?, string?)
     local source, why = read_source(path, embedded)
@@ -395,7 +395,7 @@ end
 ---A file that fails to load, an error the command raises and a command that returns anything but
 ---an integer all end the run with a message and no traceback. Words that do not fit the spec end
 ---it with a usage message and exit 2.
----@param path string the `.luau` file, or its embedded asset path when `ctx.source` is `builtin`
+---@param path the `.luau` file, or its embedded asset path when `ctx.source` is `builtin`
 ---@param ctx the context the command gets
 ---@param loaded the spec the registry loaded already
 ---@return code the command's exit code modulo 256 as a shell takes it, 0 when it returns nothing

@@ -24,11 +24,11 @@ function M.current()
 end
 
 ---Order two `MAJOR.MINOR.PATCH` strings.
----@param a string first version
----@param b string second version
+---@param a first version
+---@param b second version
 ---@return order -1 when `a` is older than `b`, 0 when they match, 1 when newer
 ---@return the reason `MALFORMED` when `order` is nil
----@return string? detail the malformed argument
+---@return the malformed argument, nil when `order` is set
 function M.compare(a: string, b: string): (number?, Reason?, string?)
     local left, right = parts(a), parts(b)
     if not left then

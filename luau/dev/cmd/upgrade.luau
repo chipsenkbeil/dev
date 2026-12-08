@@ -17,7 +17,7 @@ local M = {}
 ---Tell whether `path` is a binary that cargo built, which lives under a `target` folder beside a
 ---`Cargo.toml`.
 ---@param path string the path of the binary, with `/` or `\` between names
----@param exists (fun(path: string): boolean)? how to tell a file exists, `fs.exists` by default
+---@param exists how to tell a file exists, `fs.exists` by default
 ---@return boolean built whether the binary is a cargo build
 function M.cargo_build(path, exists)
     exists = exists or fs.exists

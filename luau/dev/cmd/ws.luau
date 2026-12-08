@@ -323,7 +323,7 @@ end
 ---The prune drops every prunable record, so another gone record refuses it.
 ---@param root string the folder jj runs in
 ---@param path string the workspace folder about to be made
----@param show fun(argv: string[])? nil when unset, called with the command before it runs
+---@param show the callback called with the command before it runs, nil when unset
 ---@return string? failure nil when nothing stopped it, else a sentence
 local function drop_own_record(root, path, show)
     local dir = colocated_git_dir(root)
@@ -422,9 +422,9 @@ end
 ---trunk revision, a git project a worktree on a new branch NAME at the fetched
 ---trunk of the remote of record, and any other folder a plain directory. The
 ---path is printed on standard output.
----@param opts {} the parsed flags
----@param args { name: string } the parsed arguments
----@param ctx command.Ctx the command's context
+---@param opts the parsed flags
+---@param args the parsed arguments
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.new(opts, args, ctx)
     local name = folder_name(ctx, args.name)
@@ -464,7 +464,7 @@ type MakeOpts = {
 ---branch. The workspace records what it sits on, so `stack.refresh` can keep it current.
 ---@param root string absolute path of the project root
 ---@param name string the workspace folder's name
----@param show fun(argv: string[]) called with each command before it runs
+---@param show called with each command before it runs
 ---@param opts where the workspace starts
 ---@return string? path the workspace folder, nil when it was not made
 ---@return string? message the sentence that says why it was not made
@@ -583,10 +583,10 @@ type CleanOpts = {
 ---A jj workspace whose working-copy commit is already on trunk holds nothing outside a commit.
 ---With `described_ok`, a working-copy commit that carries a description counts as committed too.
 ---@private
----@param backend vcs.Backend? the backend of the workspace folder
+---@param backend the backend of the workspace folder
 ---@param path string the workspace folder
 ---@param opts whether to refresh a stale workspace first or read it as it is
----@return boolean clean whether the folder holds nothing outside a commit
+---@return whether the folder holds nothing outside a commit
 ---@return what was found or why it could not be read, nil when the folder is clean
 function M.__clean(backend, path, opts)
     if backend == nil then
@@ -636,9 +636,9 @@ end
 ---
 ---Each line is the folder's name, a tab and its path. A project with no
 ---workspaces prints nothing.
----@param opts {} the parsed flags
----@param args {} the parsed arguments
----@param ctx command.Ctx the command's context
+---@param opts the parsed flags
+---@param args the parsed arguments
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.ls(opts, args, ctx)
     local base = workspace_root()
@@ -780,7 +780,7 @@ type DetachOpts = {
 ---name then fails. The prune is best effort, as the workspace is already forgotten. It
 ---also drops any other record whose folder is gone.
 ---@param root string the folder jj runs in
----@param show fun(argv: string[])? nil when unset, called with the command before it runs
+---@param show the callback called with the command before it runs, nil when unset
 local function drop_git_record(root, show)
     local dir = colocated_git_dir(root)
     if dir == nil then
@@ -797,7 +797,7 @@ end
 ---@param root string the folder the vcs runs in
 ---@param name string the workspace's name
 ---@param opts what to detach and show
----@return boolean ok whether the record is gone
+---@return whether the record is gone
 ---@return what stopped it, nil when it is gone
 local function detach(root, name, opts)
     local argv
@@ -968,7 +968,7 @@ end
 ---@param root string the folder jj runs in
 ---@param name string the workspace's name
 ---@param path string the missing folder
----@return boolean held whether the working copy holds changes, or could not be read
+---@return whether the working copy holds changes, or could not be read
 ---@return the refusal, set when held
 local function unsaved_missing(root, name, path)
     local escaped = name:gsub('[\\"]', "\\%0")
@@ -1219,8 +1219,8 @@ end
 ---workspace jj no longer lists is refused unless `--forgotten` is given (it
 ---then moves to the trash). A plain file directly under ROOT/<repo> is moved.
 ---@param opts the parsed flags
----@param args { name: string } the parsed arguments
----@param ctx command.Ctx the command's context
+---@param args the parsed arguments
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.rm(opts, args, ctx)
     local name = folder_name(ctx, args.name)
@@ -1749,8 +1749,8 @@ end
 ---`--dry-run` prints the plan and removes nothing, and lists the trash entries
 ---it would purge. Each action is one line and the last line counts them.
 ---@param opts the parsed flags
----@param args {} the parsed arguments
----@param ctx command.Ctx the command's context
+---@param args the parsed arguments
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.prune(opts, args, ctx)
     -- Read the flag once so every step agrees on it
@@ -1960,9 +1960,9 @@ end
 ---moves with `git worktree move`. A folder that is not a workspace of this
 ---project, one already under the root, one with changes not in a commit, and
 ---a target that exists are refused and left in place.
----@param opts {} the parsed flags
----@param args { path: string } the parsed arguments
----@param ctx command.Ctx the command's context
+---@param opts the parsed flags
+---@param args the parsed arguments
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.adopt_path(opts, args, ctx)
     local result = M.adopt(ctx.root, args.path, {

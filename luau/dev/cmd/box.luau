@@ -216,7 +216,7 @@ type CreateOpts = {
 }
 
 ---Render a decoded value for a message, null as `null`.
----@param value any a decoded value
+---@param value a decoded value
 ---@return string shown the value as text
 local function interp(value)
     value = present(value)
@@ -227,7 +227,7 @@ local function interp(value)
 end
 
 ---Render a decoded value for a table cell, null as nothing.
----@param value any a decoded value
+---@param value a decoded value
 ---@return string shown the value as text, or an empty string
 local function cell(value)
     value = present(value)
@@ -393,7 +393,7 @@ function M.need_ci()
 end
 
 ---Gather the parsed flags and arguments of a box subcommand into one table.
----@param ctx command.Ctx the subcommand's context, whose `name` heads the messages
+---@param ctx the subcommand's context, whose `name` heads the messages
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@return the flags and the positional arguments
@@ -439,7 +439,7 @@ local function valid_name(name)
 end
 
 ---Refuse a box name that breaks the rule.
----@param ctx command.Ctx the subcommand's context
+---@param ctx the subcommand's context
 ---@param name string the name as typed
 local function check_name(ctx, name)
     if not valid_name(name) then
@@ -451,7 +451,7 @@ local function check_name(ctx, name)
 end
 
 ---Take the one positional argument as a checked box name.
----@param ctx command.Ctx the subcommand's context
+---@param ctx the subcommand's context
 ---@param parsed the parsed arguments
 ---@return string name the box name
 function M.one_name(ctx, parsed)
@@ -471,7 +471,7 @@ type CallOpts = {
 }
 
 ---Read the box that a `ci box` document reports as retagged.
----@param doc any the decoded document, which may be no table
+---@param doc the decoded document, which may be no table
 ---@return table<string, any>? entry the first `retagged` entry, or nil when the list is missing or its first entry is no table
 local function first_retagged(doc)
     local retagged = type(doc) == "table" and doc.retagged or nil
@@ -484,7 +484,7 @@ end
 
 ---Print a failed ci document's message, or its raw text, to standard error.
 ---@param sub string the subcommand's name, for the messages
----@param doc any the decoded document, which may be no table
+---@param doc the decoded document, which may be no table
 ---@param out string the text the document was decoded from
 local function report_failure(sub, doc, out)
     local message = type(doc) == "table"
@@ -540,7 +540,7 @@ end
 ---A failure ends the run with ci's code, after each failing request's error
 ---message goes to standard error.
 ---@param sub string the subcommand's name, for the messages
----@param opts { target: string? }? the target the shapes document is limited to
+---@param opts the target the shapes document is limited to
 ---@return the decoded targets document
 ---@return the decoded shapes document
 ---@return string raw ci's output exactly as it printed it
@@ -772,7 +772,7 @@ type BarLine = {
 }
 
 ---Draw a bar and the words beside it, or the words alone off a terminal.
----@param screen ui.Context drawing settings
+---@param screen drawing settings
 ---@param opts the fill and the words
 ---@return string drawn the bar, a space and the words
 local function bar_line(screen, opts)
@@ -781,7 +781,7 @@ local function bar_line(screen, opts)
 end
 
 ---Draw the room lines: the hub's Boxes line, then each machine's.
----@param screen ui.Context drawing settings
+---@param screen drawing settings
 ---@param doc ci's document
 ---@return string[] lines the room lines
 local function room_lines(screen, doc)
@@ -880,7 +880,7 @@ end
 ---Show the room on each machine and the boxes.
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.ls(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1096,7 +1096,7 @@ end
 ---Show the targets a box can run, grouped by machine.
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.targets(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1183,8 +1183,8 @@ local function nothing_fits(opts)
 end
 
 ---Run a picker, ending the run when the user backs out.
----@param items picker.Item[] the rows
----@param opts picker.Opts how to show them
+---@param items the rows
+---@param opts how to show them
 ---@return string value the picked row's value
 local function choose(items, opts)
     local ok, picked = pcall(picker.run, ui.context(), items, opts)
@@ -1375,7 +1375,7 @@ end
 ---Create a box for 4 hours by default and wait until it runs.
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.create_from_flags(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1445,7 +1445,7 @@ type PickNameOpts = {
 }
 
 ---Take the box from the arguments, or pick one on a terminal.
----@param ctx command.Ctx the subcommand's context
+---@param ctx the subcommand's context
 ---@param parsed the parsed arguments
 ---@param opts how to pick
 ---@return string name the box name
@@ -1495,7 +1495,7 @@ end
 
 ---Make a filter for boxes in one state.
 ---@param state string the state a box must be in
----@return fun(box: Box): boolean keep whether a box is in that state
+---@return the filter, which says whether a box is in that state
 local function in_state(state)
     return function(candidate)
         return present(candidate.state) == state
@@ -1511,7 +1511,7 @@ end
 ---Show one box as key: value lines.
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.show(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1566,7 +1566,7 @@ end
 ---Stop a box, which ci deletes later unless it is resumed.
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.stop(opts, args, ctx)
     local name = pick_name(ctx, M.gather(ctx, opts, args), {
@@ -1591,7 +1591,7 @@ end
 ---Start a stopped box again.
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.resume(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1610,7 +1610,7 @@ end
 ---Replace a running box's lifetime, counted from now.
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.extend(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1633,7 +1633,7 @@ end
 ---Move a box to another target its machine offers.
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.retag(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1654,7 +1654,7 @@ end
 ---Reinstall a running box's tools.
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.tools_install(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)
@@ -1737,7 +1737,7 @@ end
 ---Archive a box's projects and delete it, asking first on a terminal unless `-y` is given.
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.delete(opts, args, ctx)
     local parsed = M.gather(ctx, opts, args)

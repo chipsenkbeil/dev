@@ -18,9 +18,9 @@ type FindOpts = {
 }
 
 ---Parse one config file.
----@param path string the file
----@return tree the parsed file, an empty table when it does not exist
----@return string? message `<path>:<line>: <reason>` when it is malformed or unreadable
+---@param path the file
+---@return the parsed file, an empty table when it does not exist
+---@return `<path>:<line>: <reason>` when it is malformed or unreadable, nil when it was read
 local function read(path: string): (Tree?, string?)
     if not fs.exists(path) then
         return {}, nil
@@ -111,9 +111,9 @@ end
 ---The text stands for the project file and still wins over the user file, which a
 ---caller uses to read the file as another commit holds it. Errors end the process
 ---as in `get`.
----@param root string the project root
----@param key string dotted key
----@param text string the project file's text, empty when that commit has none
+---@param root the project root
+---@param key dotted key
+---@param text the project file's text, empty when that commit has none
 ---@return value the value, or nil when neither the text nor the user file sets it
 function M.get_text(root: string, key: string, text: string): unknown
     return find(root, key, { project_text = text })
@@ -121,8 +121,8 @@ end
 
 ---Look up a dotted key with the user file winning over the project file, for a
 ---setting a host chooses for itself.
----@param root string the project root
----@param key string dotted key
+---@param root the project root
+---@param key dotted key
 ---@return value the value, or nil when neither file sets it
 function M.prefer_user(root: string, key: string): unknown
     return find(root, key, { user_first = true })

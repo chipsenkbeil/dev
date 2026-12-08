@@ -449,7 +449,7 @@ end
 ---3. A fmt with no .lua file to format prints why and returns 0.
 ---4. A fmt or lint also covers the Luau and Lua under .dev, before the project's own steps.
 ---5. Scope `dev` runs only the .dev steps and scope `project` only the project's.
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@param args string[] the words that reach the last step verbatim
 ---@param command_name the command
 ---@param scope string? `dev` or `project` to run one scope, nil for both
@@ -496,7 +496,7 @@ end
 ---Every word the command does not declare, flags included, and the words after `--` reach the
 ---last step in the order typed.
 ---@param command_name the command
----@return fun(opts: table, args: { rest: string[]? }, ctx: command.Ctx): integer run the run
+---@return the function that runs the command
 function M.runner(command_name)
     return function(opts, args, ctx)
         local words = concat(args.rest or {}, ctx.passthrough or {})

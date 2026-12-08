@@ -46,8 +46,8 @@ local function runner(cell)
 end
 
 ---Build the environment a script runs in.
----@param opts lib.InstallOpts the flags, whose `releases` the script reads
----@param run { force: boolean } whether the script is told to reinstall
+---@param opts the flags, whose `releases` the script reads
+---@param run whether the script is told to reinstall
 ---@return table<string, string> env the variables the script gets
 local function script_env(opts, run)
     return { PKG_FORCE = run.force and "1" or "0", PKG_RELEASES = opts.releases }
@@ -73,7 +73,7 @@ end
 ---
 ---It runs with no input and no output.
 ---@param package string the cell's script path and arguments
----@param opts lib.InstallOpts the flags
+---@param opts the flags
 ---@return boolean present whether the script exited 0
 function M.probe(package, opts)
     local cell = split(package)
@@ -127,8 +127,8 @@ end
 ---
 ---A URL is downloaded to a temp file first, never piped to a shell. The arguments split on blanks
 ---and are never glob-expanded.
----@param row lib.Row the tool, with the source and arguments as its package
----@param opts lib.InstallOpts the flags
+---@param row the tool, with the source and arguments as its package
+---@param opts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     if not opts.force and lib.skip_on_path(row) then

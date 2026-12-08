@@ -75,8 +75,8 @@ local function route_line(server, route)
 end
 
 ---Replace the routes the server answers, which it reads again on every request.
----@param routes { Route } the routes, the first match wins
----@param file string? the routes file to write, `routes.tsv` by default
+---@param routes the routes, the first match wins
+---@param file the routes file to write, `routes.tsv` by default
 function FakeHttp:set(routes, file)
     local lines = {}
     for index, route in ipairs(routes) do
@@ -87,23 +87,23 @@ function FakeHttp:set(routes, file)
 end
 
 ---Write a routes file the server does not read yet, for a route to switch to with `copy`.
----@param name string the file name without `.tsv`
----@param routes { Route } the routes, the first match wins
----@return string path the file, to put in a route's `copy` as `PATH>` plus `self:path()`
+---@param name the file name without `.tsv`
+---@param routes the routes, the first match wins
+---@return the file, to put in a route's `copy` as `PATH>` plus `self:path()`
 function FakeHttp:stage(name, routes)
     self:set(routes, name .. ".tsv")
     return self.dir .. "/" .. name .. ".tsv"
 end
 
 ---The file the server reads its routes from.
----@return string path the routes file
+---@return the routes file
 function FakeHttp:path()
     return self.dir .. "/routes.tsv"
 end
 
 ---Read what the server recorded, one `METHOD TARGET body=BODY` line per request with its headers
 ---indented below.
----@return string text the log, empty when nothing arrived
+---@return the log, empty when nothing arrived
 function FakeHttp:requests()
     return fs.read(self.log) or ""
 end
@@ -124,7 +124,7 @@ function FakeHttp:stop()
 end
 
 ---Start the fake HTTP server of examples/fake_http.rs on a free loopback port.
----@param routes { Route } the routes, the first match wins
+---@param routes the routes, the first match wins
 ---@return the running server, to stop with `server:stop()`
 function M.fake_http(routes)
     -- Find the built server binary
@@ -178,16 +178,16 @@ end
 ---Write a routes file the server can switch to later, and return the `copy` field that switches
 ---to it. A route that carries the result answers once and then every later request meets the
 ---staged routes, which is how a suite makes the fake remember a claim or a call count.
----@param name string the name of the stage
----@param routes { Route } the routes of the stage
----@return string copy the `copy` field to put on the route that triggers the switch
+---@param name the name of the stage
+---@param routes the routes of the stage
+---@return the `copy` field to put on the route that triggers the switch
 function FakeHttp:stage_copy(name, routes)
     return self:stage(name, routes) .. ">" .. self:path()
 end
 
 ---Split the raw JSON of an export document into one JSON text per task.
----@param text string the export document, `{"tasks":[...]}`
----@return string[] lines the tasks
+---@param text the export document, `{"tasks":[...]}`
+---@return the tasks
 function M.export_lines(text)
     local split = text:gsub('},{"id":"(%w%w%w%w%w%w%w%w%-%w%w%w%w%-)', '}\n{"id":"%1')
     split = split:gsub('^{"tasks":%[', ""):gsub("%]}$", "")
@@ -199,9 +199,9 @@ function M.export_lines(text)
 end
 
 ---Give a task's raw JSON the owner a claim would have made.
----@param line string the task JSON
----@param name string the agent name that holds it
----@return string json the task JSON
+---@param line the task JSON
+---@param name the agent name that holds it
+---@return the task JSON
 function M.owned_task(line, name)
     line = line:gsub(',"owner":.*,"claim_fence":%d+}$', "}")
     return (
@@ -234,7 +234,7 @@ export type PombRoutes = {
 ---and export of the board, one task by id and by its first eight characters, and the claim,
 ---move, comment and link calls of each task.
 ---@param opts what to answer
----@return { Route } routes the routes
+---@return the routes
 function M.pomb_task_routes(opts)
     -- Answer each task by id and by its short prefix
     local board = opts.board or "board-1"
@@ -281,15 +281,15 @@ end
 ---@endsection
 
 ---Turn an export-data answer into the page of the task list that holds the same tasks.
----@param export string the `{"tasks":[...]}` text
----@return string page the `{"items":[...],"next_cursor":null}` text
+---@param export the `{"tasks":[...]}` text
+---@return the `{"items":[...],"next_cursor":null}` text
 function M.export_page(export)
     return '{"items":' .. (export:match('^{"tasks":(.*)}%s*$') or "[]") .. ',"next_cursor":null}'
 end
 
 ---Put a Luau snippet in a file.
----@param code string the snippet
----@return string path the file
+---@param code the snippet
+---@return the file
 function M.script(code)
     local path = assert(fs.mktemp({ prefix = "snippet" }))
     assert(fs.write(path, code))
@@ -297,18 +297,18 @@ function M.script(code)
 end
 
 ---Return the command line that runs a Luau snippet under dev.
----@param code string the snippet
----@param ... string the words the snippet reads from `arg`
----@return string[] argv the command line
+---@param code the snippet
+---@param ... the words the snippet reads from `arg`
+---@return the command line
 function M.eval(code, ...)
     return { runtime.exe, "-l", M.script(code), ... }
 end
 
 ---Return the command line that runs a Luau snippet that sits beside a `.luaurc` with `aliases`.
----@param aliases table<string, string> the alias names and the folders they stand for
----@param code string the snippet
----@param ... string the words the snippet reads from `arg`
----@return string[] argv the command line
+---@param aliases the alias names and the folders they stand for
+---@param code the snippet
+---@param ... the words the snippet reads from `arg`
+---@return the command line
 function M.eval_aliased(aliases, code, ...)
     local dir = M.tempdir()
     assert(fs.write(dir .. "/.luaurc", json.encode({ aliases = aliases })))
@@ -317,16 +317,16 @@ function M.eval_aliased(aliases, code, ...)
 end
 
 ---Return the local backend's board file path for a test home.
----@param home string the test home
----@param name string the board name
----@return string path the board file
+---@param home the test home
+---@param name the board name
+---@return the board file
 function M.board_file(home, name)
     return home .. "/state/dev/boards/" .. name .. ".json"
 end
 
 ---Remove the landing turn card `dev board init` made from a local board file, to leave a test
 ---with only the cards it adds.
----@param path string the local board file
+---@param path the local board file
 function M.drop_turn_card(path)
     -- Keep every card but the turn card
     local doc = assert(json.decode(assert(fs.read(path))))
@@ -343,10 +343,10 @@ function M.drop_turn_card(path)
 end
 
 ---Look a card up in a fake backend's own list.
----@param backend { cards: fun(self: any): table<string, any>[] } the fake to search
----@param id string the card id
----@return table<string, any>? card the card with that id
----@return string? message why no card was found
+---@param backend the fake to search
+---@param id the card id
+---@return the card with that id, nil when none matches
+---@return why no card was found, nil when one was found
 function M.listed_card(backend, id)
     local cards, message = backend:cards()
     if not cards then
@@ -361,8 +361,8 @@ function M.listed_card(backend, id)
 end
 
 ---Write the record `Backend:failure` holds after a fake backend answered with a refusal text.
----@param message string? what the fake returned, nil after an answer that succeeded
----@return dev.board.pomb.Failure? failure the record, nil when the fake did not fail
+---@param message what the fake returned, nil after an answer that succeeded
+---@return the record, nil when the fake did not fail
 function M.failure_of(message)
     if type(message) ~= "string" then
         return nil
@@ -385,9 +385,9 @@ end
 
 ---Put a card in a column of a local board file, the way a landed card arrives, so the proof guard
 ---on a move into Release or Done never reads it.
----@param path string the local board file
----@param id string the card id or a prefix of it
----@param column string the column display name, one of `COLUMN_NAME`
+---@param path the local board file
+---@param id the card id or a prefix of it
+---@param column the column display name, one of `COLUMN_NAME`
 function M.place(path, id, column)
     -- Find the column's id
     local doc = assert(json.decode(assert(fs.read(path))))
@@ -411,15 +411,15 @@ function M.place(path, id, column)
 end
 
 ---Make a temporary directory.
----@return string dir the new directory
+---@return the new directory
 function M.tempdir()
     return assert(fs.mktemp({ prefix = "test", dir = true }))
 end
 
 ---Run `run` with an environment variable set, then put the variable back.
----@param name string the variable
----@param value string? the value, empty when nil
----@param run fun() the body to run
+---@param name the variable
+---@param value the value, empty when nil
+---@param run the body to run
 function M.with_env(name, value, run)
     local previous = os.getenv(name)
     os.setenv(name, value or "")
@@ -429,8 +429,8 @@ function M.with_env(name, value, run)
 end
 
 ---Run `run` with HOME pointing at a temporary home whose user config holds `text`.
----@param text string the content of `~/.config/dev/config.toml`
----@param run fun() the body to run
+---@param text the content of `~/.config/dev/config.toml`
+---@param run the body to run
 function M.with_user_config(text, run)
     -- Make a home that holds the user config
     local home = M.tempdir()
@@ -456,8 +456,8 @@ M.GIT_IDENT = {
 }
 
 ---Run git in a directory with the test identity and no signing, failing the test when git fails.
----@param dir string the repository directory
----@param ... string the git arguments
+---@param dir the repository directory
+---@param ... the git arguments
 function M.git(dir, ...)
     local argv = { "git", "-C", dir, "-c", "commit.gpgsign=false", ... }
     local code = os.run(argv, { stdout = "null", stderr = "null", env = M.GIT_IDENT })
@@ -465,9 +465,9 @@ function M.git(dir, ...)
 end
 
 ---Resolve a name to a commit in a repository.
----@param dir string the repository directory
----@param name string a ref or revision
----@return string sha the full commit id
+---@param dir the repository directory
+---@param name a ref or revision
+---@return the full commit id
 function M.rev(dir, name)
     return (os.capture({ "git", "-C", dir, "rev-parse", name }):match("^(%x+)"))
 end
@@ -482,9 +482,9 @@ local ASYNC_WAIT_SECONDS = 120
 ---Make a project directory with a `.dev` directory and stub tools in `bin`.
 ---
 ---Each stub prints its name, its arguments and its directory, then exits with `STUB_CODE`.
----@param files table<string, string> file contents by path under the project
----@param tools string[]? the stubs to make, `make`, `npm`, `cargo` and `ast-grep` when nil
----@return string root the project's real path
+---@param files file contents by path under the project
+---@param tools the stubs to make, `make`, `npm`, `cargo` and `ast-grep` when nil
+---@return the project's real path
 function M.sandbox(files, tools)
     -- Lay out the project and its tool directory
     local root = assert(fs.realpath(M.tempdir()))
@@ -510,7 +510,7 @@ end
 ---It logs its arguments to `log` under root, prints the `<second argument>.json` file and, for
 ---`fleet`, the `shapes.json` file after it, then exits with the number in an `rc` file under
 ---root when one exists.
----@param root string the project's real path from `sandbox`
+---@param root the project's real path from `sandbox`
 function M.fake_ci(root)
     local body = table
         .concat({
@@ -558,12 +558,12 @@ local function invocation(root, args, opts)
 end
 
 ---Run `dev` on a project with its `bin` first on PATH.
----@param root string the project root from `sandbox`
----@param args string[] the command line after `dev`
+---@param root the project root from `sandbox`
+---@param args the command line after `dev`
 ---@param opts where to run and what to set
----@return string output standard output, with standard error merged in unless `opts.split` is set
----@return integer? code dev's exit code
----@return string? errors standard error alone, only when `opts.split` is set
+---@return standard output, with standard error merged in unless `opts.split` is set
+---@return dev's exit code, nil when it did not exit
+---@return standard error alone, only when `opts.split` is set
 function M.dev(root, args, opts)
     -- Build the command and, when asked, keep standard error apart
     opts = opts or {}
@@ -599,8 +599,8 @@ export type Running = {
 }
 
 ---Start `dev` on a project in the background.
----@param root string the project root from `sandbox`
----@param args string[] the command line after `dev`
+---@param root the project root from `sandbox`
+---@param args the command line after `dev`
 ---@param opts where to run and what to set
 ---@return the handle of the started command
 function M.dev_async(root, args, opts)
@@ -678,7 +678,7 @@ export type PombExportTask = {
 ---latest claim, the counter a write must present to prove it still holds the task, rides on the
 ---task as `claim_fence`, which is 0 for a task never claimed.
 ---@param task the task to build
----@return string json the task object
+---@return the task object
 function M.pomb_export_task(task)
     -- Fill the defaults and the owner
     local claim_fence = task.claim_fence or 0
@@ -775,9 +775,9 @@ M.READY_DESCRIPTION = table.concat({
 M.READY_DESCRIPTION_JSON = M.READY_DESCRIPTION:gsub("\n", "\\n")
 
 ---Render outcomes as the raw JSON of an export's subtasks value.
----@param outcomes { id: string, name: string }[] the outcomes
----@param done? boolean whether every subtask is ticked
----@return string json the subtasks array
+---@param outcomes the outcomes
+---@param done whether every subtask is ticked
+---@return the subtasks array
 function M.subtasks(outcomes, done)
     local parts = {}
     for _, outcome in ipairs(outcomes) do
@@ -792,7 +792,7 @@ function M.subtasks(outcomes, done)
 end
 
 ---Build the runner checks field of an export card from `M.READY_CHECKS`.
----@return string json the fields object
+---@return the fields object
 function M.ready_fields()
     local runs = {}
     for _, row in ipairs(M.READY_CHECKS) do
@@ -850,9 +850,9 @@ M.COLUMN_NAME = {
 }
 
 ---Add the `--of code` a recheck review needs to the arguments of a `review` call.
----@param kind string the review kind
----@param args string[] the arguments
----@return string[] args the same list, with `--of code` appended for a recheck
+---@param kind the review kind
+---@param args the arguments
+---@return the same list, with `--of code` appended for a recheck
 function M.with_of(kind, args)
     if kind == "recheck" then
         args[#args + 1] = "--of"
@@ -864,10 +864,10 @@ end
 ---Walk a card to Review through In Progress and the status note.
 ---
 ---Stops at the first step that exits non-zero.
----@param run fun(args: string[]): string, integer? one-command runner returning output and code
----@param id string the card id
----@return string output the output of the last step run
----@return integer? code the exit code of the last step run
+---@param run one-command runner returning output and code
+---@param id the card id
+---@return the output of the last step run
+---@return the exit code of the last step run, nil when it did not exit
 function M.to_review(run, id)
     local steps = {
         { "board", "move", id, M.Column.PROGRESS },
@@ -885,8 +885,8 @@ function M.to_review(run, id)
 end
 
 ---The id Pomb gives a column in the fixtures, from a column constant or display name.
----@param column string the column constant or display name
----@return string id the column id
+---@param column the column constant or display name
+---@return the column id
 function M.column_id(column)
     return "col-" .. column
 end
@@ -950,11 +950,11 @@ end
 ---The files are read when this runs, so call `support.pomb_sync` again after a test writes one.
 ---Not carried over: the counters of subtask and attachment uploads, and reading a task by a short
 ---id prefix.
----@param root string the sandbox the control files sit in
----@param first_id string id of the card the task routes answer for
----@param second_id string id of the card the second page of the card list holds
----@param links_id string id of the card the link routes answer for
----@return { Route } routes the routes, the first match wins
+---@param root the sandbox the control files sit in
+---@param first_id id of the card the task routes answer for
+---@param second_id id of the card the second page of the card list holds
+---@param links_id id of the card the link routes answer for
+---@return the routes, the first match wins
 function M.pomb_routes(root, first_id, second_id, links_id)
     local routes = {}
     local function file(name)
@@ -1111,10 +1111,10 @@ function M.pomb_routes(root, first_id, second_id, links_id)
 end
 
 ---Start the fake HTTP server for a sandbox and answer with `pomb_routes`.
----@param root string the sandbox
----@param first_id string id of the card the task routes answer for
----@param second_id string id of the card the second page of the card list holds
----@param links_id string id of the card the link routes answer for
+---@param root the sandbox
+---@param first_id id of the card the task routes answer for
+---@param second_id id of the card the second page of the card list holds
+---@param links_id id of the card the link routes answer for
 ---@return the running server
 function M.pomb_server(root, first_id, second_id, links_id)
     local server = M.fake_http({})
@@ -1124,7 +1124,7 @@ function M.pomb_server(root, first_id, second_id, links_id)
 end
 
 ---Answer again from the control files, after a test wrote one.
----@param root string the sandbox `pomb_server` started a server for
+---@param root the sandbox `pomb_server` started a server for
 function M.pomb_sync(root)
     local state = POMB[root]
     state.server:set(M.pomb_routes(root, state.ids[1], state.ids[2], state.ids[3]))
@@ -1132,7 +1132,7 @@ end
 
 ---Read the requests a server logged as entries.
 ---@param server the server
----@return { method: string, target: string, text: string }[] entries one per request, in order
+---@return the entries, one per request, in order
 function M.pomb_requests(server)
     local entries = {}
     for line in (server:requests() .. "\n"):gmatch("([^\n]*)\n") do
@@ -1157,8 +1157,8 @@ local function trimmed(text)
 end
 
 ---Split an export-data document into its cards, as the old curl stub did.
----@param export string the document
----@return { id: string, json: string }[] cards the cards in order
+---@param export the document
+---@return the cards in order
 local function export_cards(export)
     local text = export:gsub('},{"id":"(%w%w%w%w%w%w%w%w%-%w%w%w%w%-)', '}\n{"id":"%1')
     local cards = {}
@@ -1177,11 +1177,11 @@ end
 ---The files are the ones the old curl stub read: boards.json, detail.json, export.json,
 ---task.json and so on. `att_step` and `sub_step` say which attachment upload and which
 ---subtask creation the routes answer, for the files that change from one call to the next.
----@param root string the sandbox directory holding the control files
----@param ids { first: string, second: string, links: string } the ids the routes answer for
----@param att_step integer which POST to /attachments the routes answer
----@param sub_step integer which POST to /subtasks the routes answer
----@return { Route } routes the routes
+---@param root the sandbox directory holding the control files
+---@param ids the ids the routes answer for
+---@param att_step which POST to /attachments the routes answer
+---@param sub_step which POST to /subtasks the routes answer
+---@return the routes
 local function pomb_routes_at(root, ids, att_step, sub_step)
     -- Treat a missing control file as the test not asking for that route
     local function control(name)
@@ -1459,9 +1459,9 @@ export type PombPlan = {
 ---differently the second time (an upload, a subtask creation, a plan with `steps`) is answered by
 ---a chain of routes files that each advancing request moves on by one.
 ---@param server the running server
----@param root string the sandbox directory holding the control files
----@param ids { first: string, second: string, links: string } the ids the routes answer for
----@param plan (PombPlan | { Route })? extra routes or a plan
+---@param root the sandbox directory holding the control files
+---@param ids the ids the routes answer for
+---@param plan extra routes or a plan
 function M.pomb_plan_sync(server, root, ids, plan)
     -- Read a control file of the sandbox
     local function control(name)

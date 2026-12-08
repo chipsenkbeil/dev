@@ -23,7 +23,7 @@ local function installed(package)
 end
 
 ---Print whether a tool is present, as a line starting `[x]`, `[~]` or `[ ]`.
----@param row lib.Row the tool
+---@param row the tool
 ---@return integer code 0 when present
 function M.check(row)
     return lib.report(row, {
@@ -57,8 +57,8 @@ local function plan(row, verb)
 end
 
 ---Install a tool with apt-get, refreshing the package lists once before the first install of a run.
----@param row lib.Row the tool
----@param opts lib.InstallOpts the flags
+---@param row the tool
+---@param opts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     local verb = kinds.Verb.INSTALL

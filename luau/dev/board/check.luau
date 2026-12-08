@@ -281,7 +281,7 @@ end
 ---dots for spaces. A `dev --remote test` or `dev --remote lint` row with a word before the double
 ---dash is refused, so a test name must come after the dash. A leading `! ` marks a negated row and
 ---is allowed.
----@param row string the row as the card holds it
+---@param row the row as the card holds it
 ---@return string? message why the row is refused, nil when it is a plain command
 function M.refusal(row: string)
     row = row:match(NEGATED) or row
@@ -370,7 +370,7 @@ end
 
 ---Say why a checks row can never run in the workspace at `root`.
 ---A `dev test` word with no slash is a test name and is not checked.
----@param row string the row as the card holds it
+---@param row the row as the card holds it
 ---@param root string the workspace the row runs in
 ---@return string? message why the row cannot run, nil when it can
 function M.unrunnable(row: string, root)
@@ -2054,11 +2054,11 @@ end
 ---
 ---With `passed`, a row of a run that did not end passed is redone even when its own job passed.
 ---Without it the record is trusted.
----@param comments {body: string}[] the card's comments, oldest first
----@param commit string the full commit id the rows would run on
----@param commands string[] the card's checks rows in order
----@param shared integer[] the places of the rows that share one ci run, empty when none do
----@return table<integer, RecordRow> rows the passed rows by place, empty when none are kept
+---@param comments the card's comments, oldest first
+---@param commit the full commit id the rows would run on
+---@param commands the card's checks rows in order
+---@param shared the places of the rows that share one ci run, empty when none do
+---@return the passed rows by place, empty when none are kept
 function M.resume(comments, commit, commands, shared, passed: ((string) -> boolean)?)
     for i = #comments, 1, -1 do
         local record = M.parse(comments[i].body)

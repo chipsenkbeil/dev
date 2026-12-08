@@ -67,8 +67,8 @@ local function header_problem(root: string, path: string): string?
 end
 
 ---List the shell and standalone header problems of a project.
----@param root string absolute project root
----@return string[] problems sorted warning lines, empty when there are none
+---@param root absolute project root
+---@return sorted warning lines, empty when there are none
 function M.problems(root: string): { string }
     local lines: { string } = {}
     for _, path in ipairs(found(root, { "-name", "*.sh" })) do
@@ -89,9 +89,9 @@ function M.problems(root: string): { string }
 end
 
 ---Name why a landing that adds files may not land without the owner's label.
----@param added string[] the paths the landing commit adds
----@param labels string[] the labels of the card
----@return string? problem the refusal, nil when the landing may go ahead
+---@param added the paths the landing commit adds
+---@param labels the labels of the card
+---@return the refusal, nil when the landing may go ahead
 function M.land_problem(added: { string }, labels: { string }): string?
     for _, label in ipairs(labels) do
         if label == M.LABEL then
@@ -111,8 +111,8 @@ function M.land_problem(added: { string }, labels: { string }): string?
 end
 
 ---Name why the running agent may not add a label.
----@param label string the label being added
----@return string? problem the refusal, nil when the label may be added
+---@param label the label being added
+---@return the refusal, nil when the label may be added
 function M.label_problem(label: string): string?
     if label == M.LABEL and (os.getenv("DEV_AGENT") or "") ~= "" then
         return "The "

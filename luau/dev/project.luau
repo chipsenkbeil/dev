@@ -155,7 +155,7 @@ local function has_lua_file(root: string): boolean
 end
 
 ---Name the project's language by the files in its root.
----@param root string project root
+---@param root project root
 ---@return nil when no file points to a type
 function M.detect_type(root: string): Kind?
     if fs.is_file(root .. "/Cargo.toml") then

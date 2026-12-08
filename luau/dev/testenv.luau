@@ -71,8 +71,8 @@ end
 ---The command prints `out` and `err`, appends its arguments as one line to
 ---`root/bin/<name>.log` and exits with `code`. Each of the three also takes a list: the
 ---Nth call uses the Nth entry and the last entry repeats.
----@param root string project directory
----@param name string command name
+---@param root project directory
+---@param name command name
 ---@param spec what the command prints and returns, `code` 0 and empty text when nil
 function M.fake(root: string, name: string, spec: Fake?)
     local code: number | { number } = 0
@@ -115,9 +115,9 @@ function M.fake(root: string, name: string, spec: Fake?)
 end
 
 ---List the argument lines a fake command logged.
----@param root string project directory
----@param name string command name
----@return string[] lines one line per call, in call order
+---@param root project directory
+---@param name command name
+---@return one line per call, in call order
 function M.calls(root: string, name: string): { string }
     local text = fs.read(root .. "/bin/" .. name .. ".log") or ""
     local lines: { string } = {}
@@ -128,15 +128,15 @@ function M.calls(root: string, name: string): { string }
 end
 
 ---Run dev in `root` with `root/bin` first on PATH.
----@param root string project directory
----@param words string[] command line after `dev`
+---@param root project directory
+---@param words command line after `dev`
 ---
 ---With `clean_env`, dev sees only PATH and `env`, and every other variable in dev's own
 ---environment and in `os.defaults.env` is removed. `unset` removes more names.
 ---@param opts `env`, `stdin`, `unset` and `clean_env`, all optional
----@return string out standard output
+---@return standard output
 ---@return code dev's exit code
----@return string err standard error alone
+---@return standard error alone
 function M.command(root: string, words: { string }, opts: CommandOpts?): (string, number, string)
     local given: CommandOpts = opts or {}
     local argv: { string } = { runtime.exe }

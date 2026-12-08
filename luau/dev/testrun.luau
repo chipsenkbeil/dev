@@ -28,7 +28,7 @@ end
 
 ---Run the registered cases from the one after `from` and print each result.
 ---@param from how many cases to skip, as counted in registration order
----@param only string? keep the cases whose name contains this text
+---@param only keep the cases whose name contains this text
 ---@return failed how many cases raised
 function M.execute(from: number, only: string?): number
     local failed = 0
@@ -61,7 +61,7 @@ function M.finish(): number?
 end
 
 ---Run every `*_test.luau` file under a project's `.dev/tests`.
----@param root string absolute path of the project root
+---@param root absolute path of the project root
 ---@return code 1 when a case failed or a file failed to load, else 0
 function M.run(root: string): number
     local dir = root .. "/.dev/tests"

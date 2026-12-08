@@ -55,7 +55,6 @@ local M = {}
 M.BOX_MARKER = "/etc/ci-box"
 
 ---Check whether dev runs inside a ci job (`CI=true`) or a dev box.
----@return boolean
 function M.is_remote_host(): boolean
     local marker = dev_os.getenv("DEV_BOX_MARKER")
     return dev_os.getenv("CI") == "true"
@@ -66,10 +65,9 @@ end
 ---A project with no pipeline file has no job and `ci` is not asked. A missing
 ---`ci` or a failed listing ends the process with the hint, `LOCAL_HINT` unless
 ---the caller passes another.
----@param root string the project root
----@param words string[] the command words
----@param hint string? the text added to a failed ci error, else `LOCAL_HINT`
----@return boolean
+---@param root the project root
+---@param words the command words
+---@param hint the text added to a failed ci error, else `LOCAL_HINT`
 function M.has_default_job(root: string, words: { string }, hint: string?): boolean
     hint = hint or LOCAL_HINT
     local job = table.concat(words, "-")
@@ -93,17 +91,16 @@ end
 
 ---Check whether an agent's local run must be refused: the command declares no
 ---`remote: false` and `ci` lists its default job, which the agent runs on ci.
----@param root string the project root
----@param words string[] the command words
----@param never_remote boolean whether the command declares `remote: false`
----@return boolean
+---@param root the project root
+---@param words the command words
+---@param never_remote whether the command declares `remote: false`
 function M.refuses_agent_local(root: string, words: { string }, never_remote: boolean): boolean
     return not never_remote and M.has_default_job(root, words, AGENT_HINT)
 end
 
 ---List the job names of the default pipeline.
----@param root string the project root
----@return string[]? names the job names in `ci` order, nil when `ci` cannot list them
+---@param root the project root
+---@return the job names in `ci` order, nil when `ci` cannot list them
 function M.default_jobs(root: string): { string }?
     local out, code = dev_os.capture(
         { "ci", "-C", root, "run", "--list", "--json" },
@@ -125,11 +122,10 @@ function M.default_jobs(root: string): { string }?
 end
 
 ---Check whether a pipeline lists a job.
----@param root string the project root
----@param job string the job name
----@param pipeline string? a pipeline under `.ci/`, else the default one
----@param hint string? text added to the error line of a failed listing
----@return boolean
+---@param root the project root
+---@param job the job name
+---@param pipeline a pipeline under `.ci/`, else the default one
+---@param hint text added to the error line of a failed listing
 function M.has_job(root: string, job: string, pipeline: string?, hint: string?): boolean
     local errfile = fs.mktemp({ prefix = "dev-remote" })
     local list = { "ci", "-C", root, "run", "--list" }
@@ -181,10 +177,10 @@ M.PRIORITY_ENV = "DEV_CI_PRIORITY"
 M.Command = { CHECK = "check", REMOTE = "remote", RELEASE = "release" }
 
 ---Name the ci run dev starts, as `repo/command` or `repo/command/card`.
----@param root string the project root
----@param command_name string the role, such as `remote`, `check`, `land` or `release`
----@param card string? the card's short id
----@return string label
+---@param root the project root
+---@param command_name the role, such as `remote`, `check`, `land` or `release`
+---@param card the card's short id
+---@return the run's label
 local function label(root: string, command_name: string, card: string?): string
     local configured = config.get(root, "board.name")
     local board = if type(configured) == "string" or type(configured) == "number"
@@ -207,10 +203,10 @@ type RunLabelOpts = {
 ---A check run is always labelled by its command and card. Otherwise a caller's non-empty
 ---`DEV_AGENT` wins, a bare run from a terminal carries none, and any other run is
 ---labelled by its command and card.
----@param root string the project root
+---@param root the project root
 ---@param env `DEV_AGENT`, `DEV_CI_COMMAND` and `DEV_CI_CARD`
 ---@param opts the run label options
----@return string? name the label to set, or nil to set none
+---@return the label to set, or nil to set none
 function M.run_label(root: string, env: { [string]: string? }, opts: RunLabelOpts): string?
     local command_name = env.DEV_CI_COMMAND or ""
     if command_name == M.Command.CHECK then
@@ -238,8 +234,8 @@ type CiRunnerOpts = {
 ---Read the target ci starts a job on when the pipeline names none.
 ---
 ---A `CI_DEFAULT_TARGET` already in the environment wins, so a caller's own choice stands.
----@param root string the project root
----@return string? target the user config's target, nil to keep the ci default
+---@param root the project root
+---@return the user config's target, nil to keep the ci default
 function M.default_target(root: string): string?
     if (dev_os.getenv("CI_DEFAULT_TARGET") or "") ~= "" then
         return nil
@@ -252,7 +248,6 @@ local function is_interrupt(err: unknown): boolean
 end
 
 ---Name the caller as ci labels its runs: `DEV_AGENT`, else `human:USER`.
----@return string
 local function caller_name(): string
     local agent = dev_os.getenv("DEV_AGENT")
     if agent ~= nil and agent ~= "" then
@@ -423,9 +418,9 @@ end
 ---The runner is `.dev/helpers/remote.luau` when the project has one, else `ci`. A
 ---command that declares `remote: false` is refused whatever the runner. Without a `--` every
 ---argument reaches the job. Arguments on both sides of a `--` are a usage error.
----@param ctx command.Ctx the command's context, whose `args` are every argument after the command words
----@param words string[] the command words
----@param args string[] the arguments after `--`
+---@param ctx the command's context, whose `args` are every argument after the command words
+---@param words the command words
+---@param args the arguments after `--`
 ---@param flags how to start the job
 ---@return code the runner's exit code
 function M.run(ctx: command.Ctx, words: { string }, args: { string }, flags: Flags): number

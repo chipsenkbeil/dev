@@ -66,7 +66,7 @@ end
 ---List the values a flag or an argument's `complete` field names.
 ---@param def the flag or arg of a spec
 ---@param ctx the completion context
----@return { Item } items nothing when the provider errors
+---@return the items, nothing when the provider errors
 function M.values(def: Def?, ctx: Context): { Item }
     if not def then
         return {}
@@ -91,8 +91,8 @@ function M.values(def: Def?, ctx: Context): { Item }
 end
 
 ---List the commands as completion items, hidden ones left out.
----@param reg registry.Registry the project's registry
----@return { Item } items one per command
+---@param reg the project's registry
+---@return one item per command
 function M.commands(reg: registry.Registry): { Item }
     local out: { Item } = {}
     for _, row in ipairs(reg:commands()) do
@@ -104,9 +104,9 @@ function M.commands(reg: registry.Registry): { Item }
 end
 
 ---List the subcommands of a parent command as completion items.
----@param reg registry.Registry the project's registry
----@param words string[] the parent's words
----@return { Item } items one per subcommand
+---@param reg the project's registry
+---@param words the parent's words
+---@return one item per subcommand
 function M.subs(reg: registry.Registry, words: { string }): { Item }
     local out: { Item } = {}
     if reg:is_parent(words) then
@@ -118,8 +118,8 @@ function M.subs(reg: registry.Registry, words: { string }): { Item }
 end
 
 ---List the help pages as completion items.
----@param root string the project root
----@return { Item } items one per help page
+---@param root the project root
+---@return one item per help page
 function M.topics(root: string): { Item }
     local out: { Item } = {}
     local seen: { [string]: boolean } = {}
@@ -225,11 +225,11 @@ end
 ---
 ---`words` holds every word typed after `dev`, the last being the one under the cursor. The list
 ---is not filtered by that word.
----@param root string the project root
----@param reg registry.Registry the project's registry
----@param words string[] the words, the last one possibly empty
----@return { Item } items the candidates
----@return string cur the word being typed
+---@param root the project root
+---@param reg the project's registry
+---@param words the words, the last one possibly empty
+---@return the candidates
+---@return the word being typed
 function M.candidates(root: string, reg: registry.Registry, words: { string }): ({ Item }, string)
     local typed = { table.unpack(words) }
     local cur = table.remove(typed) or ""
@@ -327,9 +327,9 @@ function M.candidates(root: string, reg: registry.Registry, words: { string }): 
 end
 
 ---Print `value<TAB>description` for each candidate that starts with the word being typed.
----@param root string the project root
----@param reg registry.Registry the project's registry
----@param words string[] the words typed after `dev`, the last one being completed
+---@param root the project root
+---@param reg the project's registry
+---@param words the words typed after `dev`, the last one being completed
 ---@return code 0, also when a provider fails or has nothing
 function M.run(root: string, reg: registry.Registry, words: { string }): number
     local ok, items, cur = pcall(M.candidates, root, reg, words)

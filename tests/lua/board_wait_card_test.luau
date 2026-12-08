@@ -13,11 +13,11 @@ local COLUMN = support.COLUMN_NAME
 local REVIEW = board.REVIEW_PREFIX .. " by=x kind=code verdict=PASS"
 
 ---Make a backend that serves one card, whose state each read takes from `script`.
----@param script {column: string?, reviews: integer?, ticked: integer?, broken: string?}[] the
----   state of each poll, the last one repeated
----@param listing_errors string[]? the failures of the first card listings
----@return dev.board.Backend backend
----@return {naps: number[], reads: integer} seen the naps and the number of reads
+---@param script the state of each poll
+---   The last one repeats.
+---@param listing_errors the failures of the first card listings
+---@return the backend that serves the card
+---@return the naps and the number of reads
 local function fake(script, listing_errors)
     local seen = { naps = {}, reads = 0 }
     local backend = {}
@@ -155,10 +155,10 @@ test("wait --card refuses --for beside it", function()
 end)
 
 ---Make a backend that lists cards only as a summary, with one wait reply that names `events`.
----@param cards dev.board.Card[] the cards the summary lists
----@param events {kind: string, task_id: string, column: string}[] the events of the one reply
----@return dev.board.Backend backend
----@return {summary: integer, export: integer} seen how many listings were summaries and exports
+---@param cards the cards the summary lists
+---@param events the events of the one reply
+---@return the backend that serves the summary
+---@return how many listings were summaries and exports
 local function summary_only(cards, events)
     local seen = { summary = 0, export = 0 }
     local replies = { { cursor = "1", events = {} }, { cursor = "2", events = events } }

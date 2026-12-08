@@ -246,7 +246,7 @@ local function archived(repo, name, sha)
 end
 
 ---List local branches, remote branches and anonymous jj heads, each marked landed or unlanded.
----@param ctx command.Ctx the command's context, with no arguments
+---@param ctx the command's context, with no arguments
 ---@return integer code 0
 function M.ls(ctx)
     local repo = open(ctx)
@@ -315,7 +315,7 @@ end
 ---and confirm each remote it pushed to holds it.
 ---@param rev string the revision to archive
 ---@param only string? the one remote `--to` names, nil for every remote
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code 0, or 1 when a push failed or a remote lacks the ref afterwards
 function M.archive(rev, only, ctx)
     local repo = open(ctx)
@@ -357,7 +357,7 @@ end
 
 ---Delete a branch locally and on every remote when it is landed by content or archived.
 ---@param name string the branch to delete
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code 0, or 1 when a delete failed
 function M.prune(name, ctx)
     local repo = open(ctx)

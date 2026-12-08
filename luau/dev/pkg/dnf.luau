@@ -11,7 +11,7 @@ local Channel, Verb = kinds.Channel, kinds.Verb
 local M = {}
 
 ---Print whether a tool is present, as a line starting `[x]`, `[~]` or `[ ]`.
----@param row lib.Row the tool
+---@param row the tool
 ---@return integer code 0 when present
 function M.check(row)
     return lib.report(row, {
@@ -38,8 +38,8 @@ local function plan(row, step)
 end
 
 ---Install a tool with dnf, enabling its COPR first for a `copr:` cell.
----@param row lib.Row the tool
----@param opts lib.InstallOpts the flags
+---@param row the tool
+---@param opts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     local verb = Verb.INSTALL

@@ -23,8 +23,8 @@ local KERNELS: { [string]: string } = { macos = "Darwin", freebsd = "FreeBSD", w
 local LOCAL_HINT = "Pass `--local` to build it here."
 
 ---Name the kernel and machine of this host, as `uname -sm` prints them.
----@return string kernel such as `Darwin`
----@return string machine such as `arm64`
+---@return the kernel, such as `Darwin`
+---@return the machine, such as `arm64`
 function M.platform(): (string, string)
     local out, code = os.capture({ "uname", "-sm" }, { stderr = "null" })
     local kernel, machine = out:match("^(%S+)%s+(%S+)")
@@ -38,8 +38,8 @@ function M.platform(): (string, string)
 end
 
 ---Name the kernel a ci target runs, from the OS word its name starts with.
----@param target string the target name, such as `macos-vm-rust`
----@return string kernel `Linux` for a target whose OS word is not listed
+---@param target the target name, such as `macos-vm-rust`
+---@return the kernel name, `Linux` for a target whose OS word is not listed
 function M.target_kernel(target: string): string
     local word = target:match("^(%a+)")
     return if word then KERNELS[word] or "Linux" else "Linux"
@@ -51,11 +51,11 @@ local function pipeline_of(doc: unknown): string
 end
 
 ---Find the pipeline and target that run a job on a kernel.
----@param listing string the lines of `ci run --list --all --json`, one document per pipeline
----@param job string the job name
----@param kernel string the kernel from `M.platform`
----@return string? pipeline the name of the pipeline file without its `.lua`
----@return string? target the first target of the job that runs the kernel
+---@param listing the lines of `ci run --list --all --json`, one document per pipeline
+---@param job the job name
+---@param kernel the kernel from `M.platform`
+---@return the pipeline file's name without `.lua`, nil when none runs the job on the kernel
+---@return the first target of the job that runs the kernel, nil when there is none
 function M.pick(listing: string, job: string, kernel: string): (string?, string?)
     for line in listing:gmatch("[^\n]+") do
         local doc: unknown = json.decode(line)
@@ -73,10 +73,10 @@ function M.pick(listing: string, job: string, kernel: string): (string?, string?
 end
 
 ---Find the pipeline and first target that run a job, whatever the target's OS.
----@param listing string the lines of `ci run --list --all --json`, one document per pipeline
----@param job string the job name
----@return string? pipeline the name of the pipeline file without its `.lua`
----@return string? target the first target the job lists
+---@param listing the lines of `ci run --list --all --json`, one document per pipeline
+---@param job the job name
+---@return the pipeline file's name without `.lua`, nil when none lists the job
+---@return the first target the job lists, nil when there is none
 function M.first(listing: string, job: string): (string?, string?)
     for line in listing:gmatch("[^\n]+") do
         local doc: unknown = json.decode(line)
@@ -107,11 +107,11 @@ end
 ---A fetch job runs on the first target that matches this host's OS and at its architecture. A
 ---patch job runs on its first listed target with no architecture. The listing names the user
 ---config's target, as `--remote` picks it, for a job that pins none.
----@param root string the project root
+---@param root the project root
 ---@param spec the job and file the command's header names
 ---@param opts which kind of job it is
----@return string run the ci run id
----@return string target the target the job runs on
+---@return the ci run id
+---@return the target the job runs on
 local function start(root: string, spec: command.Fetch, opts: Opts): (string, string)
     local list_env: { [string]: string | number }?
     local run_env: { [string]: string | number }? = ci_env(root)
@@ -204,10 +204,10 @@ local function start(root: string, spec: command.Fetch, opts: Opts): (string, st
 end
 
 ---Wait for a run and return the matrix index of its passed job.
----@param root string the project root
+---@param root the project root
 ---@param spec the job and file the command's header names
----@param run string the ci run id
----@param target string the target the job runs on
+---@param run the ci run id
+---@param target the target the job runs on
 ---@return index the job's matrix index, which names its artifact directory
 local function await(root: string, spec: command.Fetch, run: string, target: string): number
     os.run({ "ci", "-C", root, "ps", run, "-w" })
@@ -235,11 +235,11 @@ local function await(root: string, spec: command.Fetch, run: string, target: str
     )
 end
 
----@param root string the project root
+---@param root the project root
 ---@param spec the job and file the command's header names
 ---@param opts which kind of job it is
----@return string path the pulled file, in a new temporary directory
----@return string run the ci run id
+---@return the pulled file, in a new temporary directory
+---@return the ci run id
 local function download(root: string, spec: command.Fetch, opts: Opts): (string, string)
     if not os.which("ci") then
         return command.die("The ci client is not found. Install it and put it on PATH."), ""
@@ -260,9 +260,9 @@ end
 ---The job runs on the first target of its pipeline whose OS matches this host and at this host's
 ---architecture. It ends the process when ci cannot run it, when the run fails or when no
 ---target matches. The pulled file stays in a new temporary directory that the command owns.
----@param root string the project root
+---@param root the project root
 ---@param spec the job and file the command's header names
----@return string path the pulled file
+---@return the pulled file
 function M.pull(root: string, spec: command.Fetch): string
     return (download(root, spec, {}))
 end
@@ -273,7 +273,7 @@ end
 ---A patch that does not apply changes nothing either, because `git apply` is all or nothing. The
 ---process then ends naming the run and the kept patch. The temporary directory of a patch that
 ---applied or was empty is removed.
----@param root string the project root
+---@param root the project root
 ---@param spec the job and file the command's header names
 ---@return code the exit code, 0 once the patch applied or was empty
 function M.apply(root: string, spec: command.Fetch): number

@@ -27,10 +27,10 @@ local KINDS: { [string]: Kind } = { gerrit = Kind.GERRIT, github = Kind.GITHUB, 
 ---The kind is the first of the `JJ_FORGE` environment variable, `git config forge.kind`
 ---and detection. The remote is `git config forge.remote`, else `gerrit` for a gerrit
 ---forge, else `origin`, and it must be a remote of the project.
----@param root string absolute path of the project root
+---@param root absolute path of the project root
 ---@return nil on failure
----@return string? err a `vcs.Reason`, or why there is no forge
----@return string[]? remotes the project's remotes, when they were read before the failure
+---@return a `vcs.Reason`, or why there is no forge, nil when the forge resolved
+---@return the project's remotes, when they were read before the failure, nil when they were not
 function M.resolve(root: string): (Forge?, string?, { string }?)
     local backend, err = vcs.require(root)
     if not backend then

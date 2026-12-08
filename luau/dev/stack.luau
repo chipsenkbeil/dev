@@ -27,8 +27,8 @@ local function first_line(text: string): string?
 end
 
 ---Find the file that marks a workspace as stacked on another one.
----@param path string the workspace folder
----@return string? file the marker file, nil when the folder has no place for one
+---@param path the workspace folder
+---@return the marker file, nil when the folder has no place for one
 local function marker_file(path: string): string?
     if fs.is_dir(path .. "/.jj") then
         return path .. "/.jj/" .. MARKER
@@ -55,7 +55,7 @@ export type Marker = {
 }
 
 ---Read the marker of a workspace.
----@param path string the workspace folder
+---@param path the workspace folder
 ---@return nil when the workspace is not stacked
 function M.read(path: string): Marker?
     local file = marker_file(path)
@@ -71,7 +71,7 @@ function M.read(path: string): Marker?
 end
 
 ---Mark a workspace as stacked on another one.
----@param path string the workspace folder
+---@param path the workspace folder
 ---@param marker what it sits on
 function M.write(path: string, marker: Marker)
     local file = marker_file(path)
@@ -87,9 +87,9 @@ function M.write(path: string, marker: Marker)
 end
 
 ---Read the commit a git branch points at.
----@param root string a folder of the repository
----@param branch string the branch name
----@return string? sha nil when the branch does not exist
+---@param root a folder of the repository
+---@param branch the branch name
+---@return the commit id, nil when the branch does not exist
 function M.tip(root: string, branch: string): string?
     local out, code = os.capture(
         vcs.with(
@@ -232,9 +232,9 @@ end
 ---change when the other one was rewritten, and a notice says when its change holds conflicts. A
 ---git worktree is rebased onto the other branch's new tip, and a conflict aborts the rebase and
 ---refuses the command. A folder that is not stacked is left alone.
----@param root string the folder the command runs in
----@return string? refusal the sentence that refuses the command, nil when it may run
----@return string? notice a sentence to print, with or without a refusal
+---@param root the folder the command runs in
+---@return the sentence that refuses the command, nil when it may run
+---@return a sentence to print, with or without a refusal
 function M.refresh(root: string): (string?, string?)
     local marker = M.read(root)
     if not marker then

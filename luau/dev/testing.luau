@@ -117,7 +117,7 @@ function M.ok(value: unknown, message: string?)
 end
 
 ---Fail unless `fn` raises an error that matches `pattern`.
----@param fn function expected to raise
+---@param fn expected to raise
 ---@param pattern pattern in Lua syntax the error message must match
 function M.raises(fn: () -> (), pattern: string?)
     local ok, err = pcall(fn)

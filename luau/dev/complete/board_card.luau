@@ -21,8 +21,8 @@ local function cache_dir(): string
 end
 
 ---Return the cache file of a project's card list.
----@param root string the project root
----@return string path the file under the cache folder, named by a hash of the root
+---@param root the project root
+---@return the file under the cache folder, named by a hash of the root
 function M.cache_file(root: string): string
     return cache_dir() .. "/cards-" .. hash.sha256(root):sub(1, 16)
 end
@@ -41,9 +41,9 @@ local function sweep(file: string)
 end
 
 ---Write the cache from the card list of a project, the work of the detached refresh.
----@param root string the project root
----@param file string the cache file
----@return boolean written false when the card list could not be read or written
+---@param root the project root
+---@param file the cache file
+---@return false when the card list could not be read or written
 function M.refresh(root: string, file: string): boolean
     sweep(file)
     local out, code = dev_os.capture(

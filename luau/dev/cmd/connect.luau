@@ -106,7 +106,7 @@ end
 ---@param name string the box's name
 ---@param field string the field, `tailnet_name` or `ssh_user`
 ---@param value any what ci sent, a string or `json.null`
----@param valid fun(value: string): boolean the rule the value must meet
+---@param valid the rule the value must meet
 ---@return string value the valid value
 local function checked(name, field, value, valid)
     value = present(value)
@@ -120,7 +120,7 @@ local function checked(name, field, value, valid)
 end
 
 ---Attach to a running box, over `et` or over `ci ssh`.
----@param found box.Box the box to attach to
+---@param found the box to attach to
 ---@param opts how to attach
 ---@return integer code the exit code of a hand-off that could not start
 local function attach(found, opts)
@@ -367,7 +367,7 @@ local function connectable_row(entry)
 end
 
 ---Tell whether a box carries a project.
----@param candidate box.Box the box
+---@param candidate the box
 ---@param project string the project's name
 ---@return boolean found whether one of its projects has that name
 local function in_project(candidate, project)
@@ -380,10 +380,10 @@ local function in_project(candidate, project)
 end
 
 ---Make the picker's rows: the project's boxes, the others, the connectables, then a new-box row.
----@param boxes box.Box[] the boxes ci lists
+---@param boxes the boxes ci lists
 ---@param others the connectables ci lists
 ---@param project string the current project, empty outside one
----@return picker.Item[] items the rows
+---@return the rows
 local function items_for(boxes, others, project)
     local now = os.time()
     local ordered = {}
@@ -408,7 +408,7 @@ local function items_for(boxes, others, project)
 end
 
 ---Ask which box or connectable to connect to.
----@param boxes box.Box[] the boxes ci lists
+---@param boxes the boxes ci lists
 ---@param others the connectables ci lists
 ---@param project string the current project, empty outside one
 ---@return string value the picked name, or `__new__`
@@ -440,7 +440,7 @@ local function choose(boxes, others, project)
 end
 
 ---Tell whether ci lists a box with a name.
----@param boxes box.Box[] the boxes ci lists
+---@param boxes the boxes ci lists
 ---@param name string the name
 ---@return boolean found whether one of the boxes has it
 local function has_box(boxes, name)
@@ -453,9 +453,9 @@ local function has_box(boxes, name)
 end
 
 ---Connect to a box or a connectable, picking, resuming or creating one first.
----@param opts box.Flags the parsed flags
----@param args box.Words the parsed arguments
----@param ctx command.Ctx the context of `connect` or `box connect`
+---@param opts the parsed flags
+---@param args the parsed arguments
+---@param ctx the context of `connect` or `box connect`
 ---@return integer code the exit code of a hand-off that could not start
 local function run(opts, args, ctx)
     ctx.name = "box connect"

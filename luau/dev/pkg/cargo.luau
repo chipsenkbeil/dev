@@ -55,8 +55,8 @@ local function ensure_toolchain(opts)
 end
 
 ---Install a crate with cargo-binstall when there is one, else `cargo install --locked`.
----@param row lib.Row the tool
----@param opts lib.InstallOpts the flags
+---@param row the tool
+---@param opts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     if not opts.force then

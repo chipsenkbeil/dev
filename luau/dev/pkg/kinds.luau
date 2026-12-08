@@ -88,7 +88,7 @@ local ROUTES = {
 ---@param channel string the cell's channel
 ---@param manager the primary manager of this OS
 ---@return the party that installs it
----@return string driver the driver's name, `brew` for `dev.pkg.brew`
+---@return the driver's name, `brew` for `dev.pkg.brew`
 function M.route(channel, manager)
     local route = ROUTES[channel]
     if not route then

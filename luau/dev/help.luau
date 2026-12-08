@@ -615,19 +615,19 @@ function M.usage_error(ctx, reg, message)
 end
 
 ---Return the topic called `name`, rendered as `dev help <topic>` prints it.
----@param ctx command.Ctx the context of the command
----@param name string the topic name
----@return string? text the topic, or nil when the project and dev have none
+---@param ctx the context of the command
+---@param name the topic name
+---@return the topic, or nil when the project and dev have none
 function M.topic_text(ctx: command.Ctx, name: string): string?
     local file = topic_file(ctx, name)
     return file and topic_source(ctx, file)
 end
 
 ---Return the curated view as `dev help` prints it.
----@param ctx command.Ctx the context of the command
----@param reg registry.Registry the project's registry
----@param c ui.Context? the drawing settings, read from the terminal when nil
----@return string text the curated view
+---@param ctx the context of the command
+---@param reg the project's registry
+---@param c the drawing settings, read from the terminal when nil
+---@return the curated view
 function M.overview_text(ctx: command.Ctx, reg: registry.Registry, c: ui.Context?): string
     return overview(ctx, reg, c or screen(), {})
 end
@@ -687,8 +687,8 @@ end
 ---the topics, `-k TOPIC` prints one, `--check-topics` checks them, and a command or topic name
 ---prints its details. A topic goes through the pager when it is taller than the screen, unless
 ---`--no-pager` is given or `DEV_PAGER` is `0`.
----@param ctx command.Ctx the context, whose `args` are the arguments after `help`
----@param reg registry.Registry? the project's registry, loaded when nil
+---@param ctx the context, whose `args` are the arguments after `help`
+---@param reg the project's registry, loaded when nil
 ---@return code 0, or the process exits 2 on a usage error
 function M.run(ctx: command.Ctx, reg: registry.Registry?): number
     reg = reg or registry.load(ctx.root)

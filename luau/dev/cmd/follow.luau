@@ -280,7 +280,7 @@ end
 ---Move the repository's main checkout onto trunk.
 ---
 ---The folder the command runs in may be the main checkout, a jj workspace or a git worktree.
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.run(ctx)
     local main, err = M.main(ctx.root)

@@ -39,7 +39,7 @@ local function aur_url(row)
 end
 
 ---Print whether a tool is present, as a line starting `[x]`, `[~]` or `[ ]`.
----@param row lib.Row the tool
+---@param row the tool
 ---@return integer code 0 when present
 function M.check(row)
     return lib.report(row, {
@@ -159,8 +159,8 @@ local function install_bare(row, opts, needed)
 end
 
 ---Install a tool with pacman, or from the AUR with makepkg for an `aur:` cell.
----@param row lib.Row the tool
----@param opts lib.InstallOpts the flags
+---@param row the tool
+---@param opts the flags
 ---@return integer code 0 on success
 function M.install(row, opts)
     local needed = { "--needed" }

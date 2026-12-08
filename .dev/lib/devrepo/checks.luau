@@ -34,10 +34,10 @@ local function lines_of(text)
 end
 
 ---Find the regular files under the roots that exist.
----@param root string absolute project root
----@param roots string[] paths relative to `root`
----@param args string[] extra `find` expressions that follow `-type f`
----@return string[] files relative paths in byte order
+---@param root absolute project root
+---@param roots paths relative to `root`
+---@param args extra `find` expressions that follow `-type f`
+---@return relative paths in byte order
 function M.find(root, roots, args)
     local argv = { "find" }
     for _, path in ipairs(roots) do
@@ -65,9 +65,9 @@ function M.find(root, roots, args)
 end
 
 ---Append every file to a command prefix.
----@param prefix string[] the command and its leading arguments
----@param files string[] the files to add
----@return string[] argv a new list
+---@param prefix the command and its leading arguments
+---@param files the files to add
+---@return a new list
 function M.with_files(prefix, files)
     local argv = { table.unpack(prefix) }
     for _, file in ipairs(files) do
@@ -77,8 +77,8 @@ function M.with_files(prefix, files)
 end
 
 ---The Luau files the lint and format commands cover.
----@param root string absolute project root
----@return string[] files relative paths in byte order within each root
+---@param root absolute project root
+---@return relative paths in byte order within each root
 function M.lua_files(root)
     local files = {}
     for _, path in ipairs(LUA_ROOTS) do
@@ -90,24 +90,24 @@ function M.lua_files(root)
 end
 
 ---The Lua files of the ci pipelines, which ci runs as Lua.
----@param root string absolute project root
----@return string[] files relative paths in byte order
+---@param root absolute project root
+---@return relative paths in byte order
 function M.ci_files(root)
     return M.find(root, { ".ci" }, { "-name", "*.lua" })
 end
 
 ---Read the first line of a file.
----@param root string absolute project root
----@param file string path relative to `root`
----@return string line the first line, empty for an empty or unreadable file
+---@param root absolute project root
+---@param file path relative to `root`
+---@return the first line, empty for an empty or unreadable file
 function M.first_line(root, file)
     local text = fs.read(fs.join(root, file)) or ""
     return text:match("^[^\n]*")
 end
 
 ---The scripts the shell checks cover: a `.sh` name or a first line that names bash.
----@param root string absolute project root
----@return string[] files relative paths in byte order
+---@param root absolute project root
+---@return relative paths in byte order
 function M.shell_files(root)
     local files = {}
     for _, file in
@@ -121,15 +121,15 @@ function M.shell_files(root)
 end
 
 ---The bats files under tests.
----@param root string absolute project root
----@return string[] files relative paths in byte order
+---@param root absolute project root
+---@return relative paths in byte order
 function M.bats_files(root)
     return M.find(root, { "tests" }, { "-name", "*.bats" })
 end
 
 ---The Markdown files of the dev docs and the topic files.
----@param root string absolute project root
----@return string[] files relative paths in byte order
+---@param root absolute project root
+---@return relative paths in byte order
 function M.doc_files(root)
     return M.find(root, { "docs", ".dev/help" }, { "-name", "*.md" })
 end
@@ -137,9 +137,9 @@ end
 ---Find the prose lines wider than a limit.
 ---
 ---Fenced code, table rows and lines that hold a URL are skipped.
----@param text string contents of a Markdown file
----@param limit integer the widest a prose line may be, in columns
----@return integer[] numbers line numbers of the findings
+---@param text contents of a Markdown file
+---@param limit the widest a prose line may be, in columns
+---@return line numbers of the findings
 function M.long_lines(text, limit)
     local found = {}
     local fenced = false
@@ -157,8 +157,8 @@ function M.long_lines(text, limit)
 end
 
 ---Find the lines that are a whole `[[ ... ]]` test, which never fails a test under bash 3.2.
----@param text string contents of a bats file
----@return integer[] numbers line numbers of the findings
+---@param text contents of a bats file
+---@return line numbers of the findings
 function M.bare_assertions(text)
     local found = {}
     for number, line in ipairs(lines_of(text)) do

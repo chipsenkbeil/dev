@@ -294,10 +294,10 @@ end
 ---
 ---The first plain comment is the summary when no `summary:` line is given, and the other plain
 ---comments are `long`, the text `dev help` prints. Lines that name `shellcheck` are skipped.
----@param text string contents of the script
----@param path string script path, named in the reasons
+---@param text contents of the script
+---@param path script path, named in the reasons
 ---@return spec the checked spec, with no `run`
----@return string? reason what is wrong with the header
+---@return what is wrong with the header, nil when the header is valid
 ---@return code the code `validate` gives a spec it refuses for a reserved flag
 function M.parse(text: string, path: string): (command.Spec?, string?, string?)
     local lines = split_lines(text)

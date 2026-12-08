@@ -93,7 +93,7 @@ local function scratch_dir()
 end
 
 ---Make the scratch directory and start the guard that cleans it up when dev dies.
----@param root string the project root the suites run in
+---@param root the project root the suites run in
 ---@return the supervisor
 function M.new(root)
     local scratch = scratch_dir()
@@ -106,8 +106,8 @@ function M.new(root)
 end
 
 ---Start a suite in its own process group.
----@param index integer the suite's place in the run, which names its files
----@param suite table the suite, whose `argv` runs and which gets its file names and pid
+---@param index the suite's place in the run, which names its files
+---@param suite the suite, whose `argv` runs and which gets its file names and pid
 function Supervisor:start(index, suite)
     local base = self.scratch .. "/" .. index
     suite.out, suite.status, suite.tmp = base .. ".out", base .. ".status", base .. ".t"
@@ -150,9 +150,9 @@ local function status_of(suite)
 end
 
 ---Read a suite's exit code once it has finished.
----@param suite table a started suite
----@param check_alive boolean whether to look for a suite whose process died without a status
----@return integer? code the exit code, nil while the suite runs
+---@param suite a started suite
+---@param check_alive whether to look for a suite whose process died without a status
+---@return the exit code, nil while the suite runs
 function Supervisor:finished(suite, check_alive)
     local code = status_of(suite)
     if code or not check_alive or not suite.pid then

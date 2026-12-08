@@ -182,7 +182,7 @@ end
 ---Wrap `s` in the escapes for `...`, or return it as it is when color is off.
 ---@param ctx drawing settings
 ---@param s string text to color
----@param ... string style names from `Style`
+---@param ... style names from `Style`
 ---@return string painted text ending in a reset when it was colored
 function M.paint(ctx, s, ...)
     local styles = { ... }

@@ -299,8 +299,8 @@ end
 ---
 ---The shipped source is checked as it is, so a parameter with no type would read to a strict caller
 ---as a structural type that its own body infers.
----@param source string the module source
----@return string typed the source with each function signature typed, a wrapped one on one line
+---@param source the module source
+---@return the source with each function signature typed, a wrapped one on one line
 function M.typed_source(source: string): string
     -- Pad the source so a type on its first line is found like any other
     local padded = `\n{source}`

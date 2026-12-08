@@ -151,8 +151,8 @@ M.GLOBAL_FLAGS = GLOBAL_FLAGS
 M.VALUE_FLAGS = VALUE_SET
 
 ---Count the verbosity a word adds, one for `--verbose` and one per `v` of a run such as `-vv`.
----@param word string the word to check
----@return integer? count nil when the word is no verbosity flag
+---@param word the word to check
+---@return the count, nil when the word is no verbosity flag
 function M.verbose_count(word: string): number?
     if word == "--verbose" then
         return 1
@@ -164,8 +164,7 @@ function M.verbose_count(word: string): number?
 end
 
 ---Check whether a word is a global flag that takes no value, any run of `v` included.
----@param word string the word to check
----@return boolean
+---@param word the word to check
 function M.is_bare(word: string): boolean
     return BARE_SET[word] == true or M.verbose_count(word) ~= nil
 end
@@ -638,8 +637,8 @@ end
 ---Each layer is noun folders plus `.luau`, `.sh` and `.ps1` files. A `.sh` command needs its exec
 ---bit. For one name `.luau` beats `.sh`, which beats `.ps1`. A `.lua` file is refused with a
 ---warning.
----@param root string project root
----@param opts {warn: fun(message: string)?}? `warn` receives the warnings and writes to standard error by default
+---@param root project root
+---@param opts `warn` receives the warnings and writes to standard error by default
 ---@return the registry of the project
 function M.load(root: string, opts: { warn: ((message: string) -> ())? }?): Registry
     return setmetatable({

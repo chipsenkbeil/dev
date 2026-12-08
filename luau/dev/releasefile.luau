@@ -66,8 +66,8 @@ function M.api_url()
 end
 
 ---Name the asset of a release that this machine runs.
----@param tag string the release tag
----@return string name the asset's file name
+---@param tag the release tag
+---@return the asset's file name
 function M.asset_name(tag: string): string
     local system, arch = os.name(), os.arch()
     local triple = TRIPLES[system] and TRIPLES[system][arch]
@@ -79,11 +79,11 @@ end
 
 ---Download the asset of `tag` and `SHA256SUMS` into `dir`, and check the asset against its line.
 ---`DEV_RELEASE_URL` replaces the folder the files come from.
----@param tag string the release tag
----@param dir string an existing folder to hold both files
----@return string binary path of the checked asset
----@return string digest the checked hash
----@return string name the asset's file name
+---@param tag the release tag
+---@param dir an existing folder to hold both files
+---@return the path of the checked asset
+---@return the checked hash
+---@return the asset's file name
 function M.download(tag: string, dir: string): (string, string, string)
     local name = M.asset_name(tag)
     local base = base_url(tag)
@@ -102,7 +102,7 @@ function M.download(tag: string, dir: string): (string, string, string)
 end
 
 ---Make a downloaded asset runnable on this machine.
----@param binary string path of the asset
+---@param binary path of the asset
 function M.make_runnable(binary: string)
     if os.name() ~= "Windows" then
         assert(fs.chmod(binary, EXECUTABLE_MODE))
@@ -110,11 +110,11 @@ function M.make_runnable(binary: string)
 end
 
 ---Run `binary` and return what it prints, stopping the command when it fails.
----@param binary string path of the binary
----@param argv string[] its arguments
----@param what string the step's name for the message
----@param cwd string? the folder to run it in
----@return string out the output without trailing white space
+---@param binary path of the binary
+---@param argv its arguments
+---@param what the step's name for the message
+---@param cwd the folder to run it in
+---@return the output without trailing white space
 function M.run_binary(binary: string, argv: { string }, what: string, cwd: string?): string
     local out, code = os.capture({ binary, table.unpack(argv) }, { stderr = "stdout", cwd = cwd })
     if code ~= 0 then

@@ -450,10 +450,10 @@ end
 ---
 ---The terminal is restored on every way out, including an error while drawing. With `auto` set
 ---and exactly one enabled row, we return that row at once and draw nothing.
----@param ctx ui.Context drawing settings
----@param items { Item } rows in display order
+---@param ctx drawing settings
+---@param items rows in display order
 ---@param opts how to show and what to allow
----@return (string|{ string }|Result)? result what `Model:result` gives, nil when the user cancelled
+---@return what `Model:result` gives, nil when the user cancelled
 function M.run(ctx: ui.Context, items: { Item }, opts: Opts): (string | { string } | Result)?
     local model = M.new(items, opts)
     local only = opts.auto and only_enabled(items)

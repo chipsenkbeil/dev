@@ -43,8 +43,8 @@ end
 ---unproven card, and the `board land` command lands the rest with its turn, note and move. A
 ---project with no board gets a rebase onto trunk and a land of the change. A `.dev/land.lua`
 ---replaces all of it.
----@param flags { card: string?, wait: number?, ignore_change_run: string? } the flags
----@param ctx command.Ctx the command's context
+---@param flags the flags
+---@param ctx the command's context
 ---@return integer code the exit code
 function M.run(flags, ctx)
     local workspace = scm.workspace(ctx.root)

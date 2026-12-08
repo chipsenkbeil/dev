@@ -59,7 +59,7 @@ end
 ---sends `gerrit review --abandon`, with `--reason TEXT` as the message.
 ---@param change string the change number or Change-Id
 ---@param reason string? the message to abandon with
----@param ctx command.Ctx the command's context
+---@param ctx the command's context
 ---@return integer code 0 when the change was abandoned, 1 otherwise
 function M.run(change, reason, ctx)
     if not change:match("^[%w]+$") then

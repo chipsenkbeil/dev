@@ -33,8 +33,8 @@ local FETCH_TIMEOUT_CODE = 124
 local KEY_REFUSAL = "agent refused operation"
 
 ---Shorten a commit id for a message.
----@param commit string the full commit id
----@return string short the first characters
+---@param commit the full commit id
+---@return the first characters
 function M.short(commit: string): string
     return commit:sub(1, COMMIT_CHARS)
 end
@@ -620,7 +620,7 @@ export type Seat = {
 ---List the kinds whose newest recheck at a commit, or an identical earlier one, is clean.
 ---@param comments the card's comments, oldest first
 ---@param same whether a commit holds the same patch as the one that would land
----@return table<string, boolean> met the kinds a recheck at the commit covers
+---@return the kinds a recheck at the commit covers
 local function rechecked_kinds(comments: { { body: string } }, same: (commit: string) -> boolean)
     local newest = {}
     for _, comment in ipairs(comments) do
@@ -689,8 +689,8 @@ export type SeatsProblemOpts = {
 }
 
 ---Say whether a seat belongs to a review kind that a waiver drops.
----@param name string? the seat's name
----@return boolean waivable true for the code, style and recheck seats of those kinds
+---@param name the seat's name
+---@return true for the code, style and recheck seats of those kinds
 local function waivable_seat(name: string?): boolean
     for _, kind in ipairs(review.REQUIRED_KINDS) do
         if name == kind or name == review.seat(review.Kind.RECHECK, kind) then
