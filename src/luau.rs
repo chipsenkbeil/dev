@@ -676,16 +676,17 @@ mod tests {
         );
     }
 
+    fn grow_file<T: mlua::FromLuaMulti>(lua: &Lua) -> T {
+        lua.load(r#"return test.grow({ name = "a.txt", kind = "file", size = 4, tags = { "x" } })"#)
+            .eval()
+            .unwrap()
+    }
+
     #[test]
     fn native_struct_should_round_trip_through_luau() {
         let lua = Lua::new();
         module(&lua);
-        let entry: Entry = lua
-            .load(
-                r#"return test.grow({ name = "a.txt", kind = "file", size = 4, tags = { "x" } })"#,
-            )
-            .eval()
-            .unwrap();
+        let entry: Entry = grow_file(&lua);
         assert_eq!(entry.name, "a.txt");
         assert_eq!(entry.kind, Kind::File);
         assert_eq!(entry.size, Some(8));
@@ -707,12 +708,7 @@ mod tests {
         // Return an entry from Luau as a raw table
         let lua = Lua::new();
         module(&lua);
-        let table: mlua::Table = lua
-            .load(
-                r#"return test.grow({ name = "a.txt", kind = "file", size = 4, tags = { "x" } })"#,
-            )
-            .eval()
-            .unwrap();
+        let table: mlua::Table = grow_file(&lua);
 
         // Split the recorded shape into name and type pairs
         let shape = Entry::luau_type();
