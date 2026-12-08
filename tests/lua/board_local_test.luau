@@ -3627,6 +3627,10 @@ local function pomb(opts)
         }, "\n")
     ))
     assert(dev_os.run({ "chmod", "755", root .. "/bin/pass" }) == 0, "chmod failed")
+
+    -- Stub the pomb binary, which status looks for
+    assert(fs.write(`{root}/bin/pomb`, "#!/bin/sh\nexit 0\n"))
+    assert(dev_os.run({ "chmod", "755", `{root}/bin/pomb` }) == 0, "chmod failed")
     return root, home
 end
 
@@ -4302,7 +4306,7 @@ test("status syncs a waiting queue and reports what is left", function()
     local out = pomb_dev(root, home, { "board", "status" })
     eq(
         out,
-        "backend: pomb\nboard: dotfiles\nPomb is still unreachable, note aaaaaaaa stays queued\nqueued: 1\n"
+        `backend: pomb\nboard: dotfiles\npomb: {root}/bin/pomb\nPomb is still unreachable, note aaaaaaaa stays queued\nqueued: 1\n`
     )
 end)
 

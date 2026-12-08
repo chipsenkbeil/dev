@@ -1099,6 +1099,7 @@ local function sandbox(opts)
             "",
         }, "\n")
     )
+    executable(`{root}/bin/pomb`, "#!/bin/sh\nexit 0\n")
     return root, home, tmp
 end
 
@@ -1461,7 +1462,7 @@ test("a project with no [board] section needs --name and then gets one", functio
 
     -- Check the board status reads the new section
     out, code = dev(root, home, tmp, { "board", "status" })
-    eq(out, table.concat({ "backend: pomb", "board: demo", "" }, "\n"))
+    eq(out, table.concat({ "backend: pomb", "board: demo", `pomb: {root}/bin/pomb`, "" }, "\n"))
 end)
 
 test("a project with no .dev/config.toml takes --name and gets the file", function()

@@ -5,6 +5,7 @@ local test, eq, ok = testing.test, testing.eq, testing.ok
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local trunk = require("@dev/board/trunk")
+local pombcli = require("@dev/board/pombcli")
 local support = require("./support")
 local board_support = require("./board_support")
 local board_sandbox_support = require("./board_sandbox_support")
@@ -37,10 +38,47 @@ end)
 test("status prints the backend and the board without reaching out", function()
     local root, home = sandbox()
     local out, code = dev(root, home, { "board", "status" })
-    eq(out, "backend: pomb\nboard: dotfiles\n")
+    eq(out, `backend: pomb\nboard: dotfiles\npomb: {root}/bin/pomb\n`)
     eq(code, 0)
     eq(read(root, "calls"), "")
     eq(requests(root), "")
+end)
+
+test("status on a pomb board with no pomb on PATH says so and still exits 0", function()
+    -- Hide pomb and every other tool from the command's PATH
+    local root, home = sandbox()
+    local out, code = dev(root, home, { "board", "status" }, { env = { PATH = `{root}/none` } })
+
+    -- Expect the missing line after the board line and a clean exit
+    eq(code, 0, out)
+    eq(
+        out,
+        "backend: pomb\nboard: dotfiles\n"
+            .. "pomb: not on PATH. Install it from pomb's release, as `dev help boards` says.\n"
+    )
+end)
+
+test("locate returns the pomb on PATH and nil when PATH holds none", function()
+    -- Find the stub the sandbox puts first on PATH
+    local root = board_sandbox_support.sandbox()
+    support.with_env("PATH", `{root}/bin:{os.getenv("PATH")}`, function()
+        eq(pombcli.locate(), `{root}/bin/pomb`)
+    end)
+
+    -- Find none on a PATH without it
+    support.with_env("PATH", `{root}/none`, function()
+        eq(pombcli.locate(), nil)
+    end)
+end)
+
+test("status on a local board prints no pomb line", function()
+    -- Keep a pomb on PATH so only the backend can explain its absence
+    local root, home = board_sandbox_support.local_sandbox()
+    local out, code = dev(root, home, { "board", "status" })
+
+    -- Expect no pomb line
+    eq(code, 0, out)
+    eq(out:find("pomb:", 1, true), nil, out)
 end)
 
 test("boards lists every board the token sees and columns reads one by name", function()
@@ -137,7 +175,7 @@ test("the board name defaults to the project directory", function()
         }, "\n"),
     })
     local out = dev(root, home, { "board", "status" })
-    eq(out, "backend: pomb\nboard: " .. fs.basename(root) .. "\n")
+    eq(out, `backend: pomb\nboard: {fs.basename(root)}\npomb: {root}/bin/pomb\n`)
 end)
 
 test("a local board that was never laid out says to run init", function()

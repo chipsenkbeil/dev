@@ -2154,6 +2154,10 @@ It is machine-local. `--remote` refuses it, as does the root refusal.
 unless `--all` is given.
 
 - It prints `backend: pomb` and `board: <name>` from the config.
+- On a Pomb board it then prints `pomb: PATH` with the path of the `pomb`
+  binary, or a `pomb: not on PATH` line that says how to install it when none
+  is there. The exit code stays 0 either way, and a local board prints no such
+  line (see The pomb binary, below).
 - It then prints the trunk verdict, if any (below).
 
 `dev board status --all` then asks Pomb for every card labelled `needs:human`
@@ -2169,6 +2173,21 @@ on the boards the token sees, the one inbox across boards.
   and one more line `unreadable: <board>, <board>` names the boards the token
   could not read, in name order.
 - A local board has no other boards and prints `No cards.`
+
+#### The pomb binary
+
+`dev board` is moving onto the `pomb` binary's `pomb board` command, to have
+dev run it in place of calling the Pomb API itself. No verb calls it yet, and
+`dev board status` only reports whether it is installed.
+
+- `dev` looks for `pomb` on PATH, as any other tool, and prints the path it
+  found in the `pomb:` line of `dev board status`. A Pomb board prints that
+  line right after the board line.
+- When PATH holds none, the line reads `pomb: not on PATH` and points at this
+  section. The command still exits 0, so nothing that works today stops.
+- To install it, download the `pomb` binary from pomb's release page for your
+  platform, make it executable and put it in a folder on PATH, such as
+  `~/.local/bin`. Then run `dev board status` again to see the path.
 
 #### The trunk verdict
 

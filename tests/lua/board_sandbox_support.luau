@@ -318,6 +318,9 @@ local function sandbox(opts)
         }, "\n")
     )
 
+    -- Stub the pomb binary, which status looks for
+    executable(`{root}/bin/pomb`, "#!/bin/sh\nexit 0\n")
+
     -- Stub ci with no trunk run, or the runs a test writes to ci.json
     executable(
         root .. "/bin/ci",
