@@ -28,6 +28,17 @@ local function check(name, body)
     end
 end
 
+local WINDOWS = os.name() == "Windows"
+local SHELL = "it needs sh and the unix tools"
+
+local function unix_only(name, reason, body)
+    if WINDOWS then
+        print("skip " .. name .. ": " .. reason)
+        return
+    end
+    check(name, body)
+end
+
 local function same(actual, expected)
     if actual ~= expected then
         error(string.format("expected %s, got %s", tostring(expected), tostring(actual)), 2)
@@ -56,14 +67,14 @@ local function wait_for(path, text)
     error("timed out waiting for " .. text .. " in " .. path)
 end
 
-check("argv words with spaces and quotes reach the child unchanged", function()
+unix_only("argv words with spaces and quotes reach the child unchanged", SHELL, function()
     local hostile = "a b;$(id)'\"`\\ -x"
     local out, code = os.capture({ "printf", "%s", hostile })
     same(out, hostile)
     same(code, 0)
 end)
 
-check("capture keeps stdout and the status apart from stderr", function()
+unix_only("capture keeps stdout and the status apart from stderr", SHELL, function()
     local out, code = os.capture(
         { "sh", "-c", "echo out; echo err >&2; exit 3" },
         { stderr = "null" }
@@ -74,19 +85,19 @@ check("capture keeps stdout and the status apart from stderr", function()
     same(out, "out\nerr\n")
 end)
 
-check("capture_input sends the input through a pipe", function()
+unix_only("capture_input sends the input through a pipe", SHELL, function()
     local out, code = os.capture_input({ "cat" }, "secret\n")
     same(out, "secret\n")
     same(code, 0)
     same((pcall(os.capture_input, { "cat" }, "x", { stdout = "null" })), false)
 end)
 
-check("run returns the exit status and 128 plus the signal", function()
+unix_only("run returns the exit status and 128 plus the signal", SHELL, function()
     same(os.run({ "sh", "-c", "exit 7" }), 7)
     same(os.run({ "sh", "-c", "kill -TERM $$" }), EXIT_TERM)
 end)
 
-check("env, unset and defaults reach the child", function()
+unix_only("env, unset and defaults reach the child", SHELL, function()
     os.defaults.env.DEV_TEST_DEFAULT = "low"
     local out = os.capture(
         { "sh", "-c", 'printf %s "$DEV_TEST_DEFAULT"' },
@@ -99,19 +110,34 @@ check("env, unset and defaults reach the child", function()
     )
     same(out, "gone")
     os.defaults.env.DEV_TEST_DEFAULT = nil
-    same((pcall(os.run, { "true" }, { env = { ["BAD-NAME"] = "x" } })), false)
 end)
 
-check("setenv sets and unsets for dev and its children", function()
+check("run refuses an env name that is not a variable name", function()
+    same((pcall(os.run, { runtime.exe }, { env = { ["BAD-NAME"] = "x" } })), false)
+end)
+
+check("run and capture the dev binary itself and return its status", function()
+    local out, code = os.capture({ runtime.exe, "--version" })
+    holds(out, "dev ")
+    same(code, 0)
+    same(os.run({ runtime.exe, "--version" }), 0)
+end)
+
+check("setenv sets and unsets for dev", function()
     os.setenv("DEV_TEST_SETENV", "a b")
     same(os.getenv("DEV_TEST_SETENV"), "a b")
     same(os.vars().DEV_TEST_SETENV, "a b")
-    same(os.capture({ "sh", "-c", 'printf %s "$DEV_TEST_SETENV"' }), "a b")
     os.setenv("DEV_TEST_SETENV", nil)
     same(os.getenv("DEV_TEST_SETENV"), nil)
 end)
 
-check("cwd and stdout paths resolve as the old shell line did", function()
+unix_only("setenv reaches a child", SHELL, function()
+    os.setenv("DEV_TEST_SETENV", "a b")
+    same(os.capture({ "sh", "-c", 'printf %s "$DEV_TEST_SETENV"' }), "a b")
+    os.setenv("DEV_TEST_SETENV", nil)
+end)
+
+unix_only("cwd and stdout paths resolve as the old shell line did", SHELL, function()
     local dir = scratch()
     local log = dir .. "/log"
     os.run({ "sh", "-c", "pwd; echo more" }, { cwd = dir, stdout = log })
@@ -121,7 +147,7 @@ check("cwd and stdout paths resolve as the old shell line did", function()
     os.run({ "rm", "-rf", "--", dir })
 end)
 
-check("a missing binary gives 127 and a directory gives 126", function()
+unix_only("a missing binary gives 127 and a directory gives 126", SHELL, function()
     same(os.run({ "/no/such/program" }), EXIT_NOT_FOUND)
     same(os.run({ "/" }), EXIT_NOT_EXECUTABLE)
     local out, code = os.capture({ "no-such-program-anywhere" })
@@ -135,7 +161,7 @@ check("a missing binary gives 127 and a directory gives 126", function()
     holds(message, "No such file")
 end)
 
-check("capture_timed collects output, input and the status", function()
+unix_only("capture_timed collects output, input and the status", SHELL, function()
     local out, code = os.capture_timed(
         { "sh", "-c", "cat; echo out; exit 3" },
         10,
@@ -147,7 +173,7 @@ check("capture_timed collects output, input and the status", function()
     same(out, "out\nerr\n")
 end)
 
-check("capture_timed hands output to on_text as it arrives", function()
+unix_only("capture_timed hands output to on_text as it arrives", SHELL, function()
     local chunks = {}
     local out = os.capture_timed({ "sh", "-c", "echo first; sleep 1; echo second" }, 30, {
         on_text = function(text)
@@ -159,7 +185,7 @@ check("capture_timed hands output to on_text as it arrives", function()
     same(#chunks >= 2, true)
 end)
 
-check("a timed run kills a grandchild and returns 124", function()
+unix_only("a timed run kills a grandchild and returns 124", SHELL, function()
     local unique = 1000000 + os.getpid()
     local out, code = os.capture_timed({
         "sh",
@@ -185,7 +211,7 @@ check("a timed run kills a grandchild and returns 124", function()
     same(left, "")
 end)
 
-check("capture_timed and capture hide or redirect stderr", function()
+unix_only("capture_timed and capture hide or redirect stderr", SHELL, function()
     local out = os.capture_timed(
         { "sh", "-c", "echo out; echo err >&2" },
         10,
@@ -196,7 +222,7 @@ check("capture_timed and capture hide or redirect stderr", function()
     same(out, "out\n")
 end)
 
-check("reap kills what a finished command left running", function()
+unix_only("reap kills what a finished command left running", SHELL, function()
     local unique = 2000000 + os.getpid()
     local out, code = os.capture_timed(
         { "sh", "-c", ("sleep %d >/dev/null 2>&1 & echo done"):format(unique) },
@@ -216,7 +242,7 @@ check("reap kills what a finished command left running", function()
     same(left, "")
 end)
 
-check("a timed run with no limit runs to completion, and a signal death reports 124", function()
+unix_only("a timed run with no limit completes, and a signal death reports 124", SHELL, function()
     local out, code = os.capture_timed({ "sh", "-c", "sleep 1; echo late" }, 0)
     same(out, "late\n")
     same(code, 0)
@@ -224,7 +250,7 @@ check("a timed run with no limit runs to completion, and a signal death reports 
     same(killed, EXIT_TIMEOUT)
 end)
 
-check("spawn waits, kills the group and reports status", function()
+unix_only("spawn waits, kills the group and reports status", SHELL, function()
     local proc = assert(os.spawn({ "sh", "-c", "sleep 30" }))
     same(type(proc.pid), "number")
     same(proc:wait(0.2), nil)
@@ -234,7 +260,7 @@ check("spawn waits, kills the group and reports status", function()
     same(quick:wait(5), 4)
 end)
 
-check("a command killed by a signal runs its cleanup and exits 128 plus the signal", function()
+unix_only("a command killed by a signal runs its cleanup, exits 128 plus it", SHELL, function()
     local dir = scratch()
     for _, case in ipairs({ { "TERM", EXIT_TERM }, { "INT", EXIT_INT }, { "HUP", EXIT_HUP } }) do
         local log = dir .. "/" .. case[1]
@@ -251,7 +277,7 @@ end)
 
 -- The child signals dev as it starts, so its SIGINT lands before or after dev makes the child
 -- the foreground, and either way the child sees it once
-check("a SIGINT at the spawn and one after it each reach the child once", function()
+unix_only("a SIGINT at the spawn and one after it each reach the child once", SHELL, function()
     for _, at_spawn in ipairs({ true, false }) do
         local dir = scratch()
         local log = dir .. "/log"
@@ -275,7 +301,7 @@ check("a SIGINT at the spawn and one after it each reach the child once", functi
     end
 end)
 
-check("capture keeps a megabyte on stdout and on stderr when they merge", function()
+unix_only("capture keeps a megabyte on stdout and on stderr when they merge", SHELL, function()
     local out, code = os.capture({
         "sh",
         "-c",
@@ -285,14 +311,14 @@ check("capture keeps a megabyte on stdout and on stderr when they merge", functi
     same(code, 0)
 end)
 
-check("capture_input passes a large input through to a large output", function()
+unix_only("capture_input passes a large input through to a large output", SHELL, function()
     local input = ("x"):rep(MEGABYTE)
     local out, code = os.capture_input({ "cat" }, input)
     same(#out, MEGABYTE)
     same(code, 0)
 end)
 
-check("capture_timed and spawn see the environment overlay", function()
+unix_only("capture_timed and spawn see the environment overlay", SHELL, function()
     os.setenv("DEV_TEST_OVERLAY", "seen")
     same(os.capture_timed({ "sh", "-c", "echo $DEV_TEST_OVERLAY" }, 10), "seen\n")
     local dir = scratch()
@@ -303,7 +329,7 @@ check("capture_timed and spawn see the environment overlay", function()
     os.run({ "rm", "-rf", "--", dir })
 end)
 
-check("a signal during capture_timed raises the interrupt and ends the group", function()
+unix_only("a signal during capture_timed raises the interrupt, ends the group", SHELL, function()
     local dir = scratch()
     local unique = 3000000 + os.getpid()
     local log = dir .. "/log"
@@ -334,14 +360,14 @@ check("a signal during capture_timed raises the interrupt and ends the group", f
     os.run({ "rm", "-rf", "--", dir })
 end)
 
-check("a closed pipe ends dev quietly", function()
+unix_only("a closed pipe ends dev quietly", SHELL, function()
     local line = ("%q -l %q | head -n 1"):format(runtime.exe, here .. "/fixtures/flood.luau")
     local out, code = os.capture({ "sh", "-c", line }, { stderr = "stdout" })
     same(out, "1\n")
     same(code, 0)
 end)
 
-check("pipe feeds from's stdout into to's stdin and returns both exit codes", function()
+unix_only("pipe feeds from's stdout into to's stdin, returns both exit codes", SHELL, function()
     local dir = scratch()
     local from_code, to_code = os.pipe(
         { "sh", "-c", "printf hello; exit 4" },
@@ -353,7 +379,7 @@ check("pipe feeds from's stdout into to's stdin and returns both exit codes", fu
     os.run({ "rm", "-rf", "--", dir })
 end)
 
-check("pipe moves more bytes than one chunk across unchanged and in order", function()
+unix_only("pipe moves more bytes than one chunk across unchanged and in order", SHELL, function()
     local dir = scratch()
     local from_code, to_code = os.pipe(
         { "seq", "1", "60000" },
@@ -368,13 +394,13 @@ check("pipe moves more bytes than one chunk across unchanged and in order", func
     os.run({ "rm", "-rf", "--", dir })
 end)
 
-check("pipe closes the pipe when to exits early and waits for both", function()
+unix_only("pipe closes the pipe when to exits early and waits for both", SHELL, function()
     local from_code, to_code = os.pipe({ "yes" }, { "sh", "-c", "exit 5" })
     same(from_code, EXIT_PIPE)
     same(to_code, 5)
 end)
 
-check("pipe applies env, cwd and stderr to both commands", function()
+unix_only("pipe applies env, cwd and stderr to both commands", SHELL, function()
     local dir = scratch()
     local from_code, to_code = os.pipe(
         { "sh", "-c", 'printf "%s:%s" "$DEV_TEST_PIPE" "$(pwd -P)"; echo from >&2' },
@@ -397,7 +423,7 @@ check("pipe applies env, cwd and stderr to both commands", function()
     os.run({ "rm", "-rf", "--", dir })
 end)
 
-check("pipe runs the other command when one cannot start", function()
+unix_only("pipe runs the other command when one cannot start", SHELL, function()
     local dir = scratch()
     local from_code, to_code = os.pipe(
         { "no-such-program-anywhere" },
@@ -439,13 +465,16 @@ check("kind_of, name, arch, which, isatty and random_bytes", function()
     same(os.kind_of(0xA1FF), "link")
     same(os.kind_of(0x1000), "other")
     local name = os.name()
-    same(name == "Darwin" or name == "Linux", true)
+    same(name == "Darwin" or name == "Linux" or name == "Windows" or name == "freebsd", true)
     same(type(os.arch()), "string")
-    same(os.which("sh"):sub(1, 1), "/")
     same(os.which("no-such-program-anywhere"), nil)
     same(os.isatty(7), false)
     same(#assert(os.random_bytes(16)), 16)
     same(os.monotonic() >= 0, true)
+end)
+
+unix_only("which finds sh by an absolute path", SHELL, function()
+    same(os.which("sh"):sub(1, 1), "/")
 end)
 
 if failures > 0 then

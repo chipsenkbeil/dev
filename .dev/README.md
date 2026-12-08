@@ -308,7 +308,8 @@ tag. Push the tag with `dev push --tag TAG`.
   --release --locked --target TARGET` with `DEV_RELEASE_TAG` set to TAG, and
   print the binary's path. Flags: `--tag`, `--zigbuild`.
 - `dev release test BINARY [--tag TAG]`: run `BINARY --version`, which must
-  print `dev TAG`, then the native suite on BINARY. Flag: `--tag`.
+  print `dev TAG`, then the runtime, os and fs native suites on BINARY. Flag:
+  `--tag`.
 - `dev release publish TAG [--dir DIR]`: write `SHA256SUMS` over the
   `dev-TAG-TRIPLE` binaries under DIR, then create the GitHub release for TAG
   or upload to it, as a pre-release when TAG holds `-pre.`. It refuses to

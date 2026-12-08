@@ -12,6 +12,18 @@ local function check(name, fn)
     end
 end
 
+local WINDOWS = os.name() == "Windows"
+local MODES = "Windows has no unix permission bits"
+local LINKS = "Windows links need a privilege the test cannot count on"
+
+local function unix_only(name, reason, fn)
+    if WINDOWS then
+        print("skip " .. name .. ": " .. reason)
+        return
+    end
+    check(name, fn)
+end
+
 local root = assert(fs.mktemp({ prefix = "fs-test", dir = true }))
 
 local function is_root()
@@ -40,7 +52,11 @@ end)
 check("read of a missing file keeps the io.open reason", function()
     local text, reason = fs.read(root .. "/missing")
     assert(text == nil)
-    assert(reason == root .. "/missing: No such file or directory", reason)
+    local prefix = root .. "/missing: "
+    assert(reason:sub(1, #prefix) == prefix, reason)
+    if not WINDOWS then
+        assert(reason == prefix .. "No such file or directory", reason)
+    end
 end)
 
 check("write replaces and append adds", function()
@@ -51,7 +67,7 @@ check("write replaces and append adds", function()
     assert(fs.read(path) == "two+three")
 end)
 
-check("write applies mode to a new file only", function()
+unix_only("write applies mode to a new file only", MODES, function()
     local path = root .. "/secret"
     assert(fs.write(path, "x", { mode = 384 }))
     assert(fs.stat(path).mode % 512 == 384)
@@ -70,7 +86,7 @@ check("atomic write replaces the file and leaves no temp", function()
     assert(#names == 1 and names[1] == "f")
 end)
 
-check("failed atomic write keeps the old file whole", function()
+unix_only("failed atomic write keeps the old file whole", MODES, function()
     -- Write an old file
     local path = root .. "/keep"
     assert(fs.write(path, "old"))
@@ -133,7 +149,7 @@ check("move returns the exists reason", function()
     assert(fs.Reason.EXISTS == "exists")
 end)
 
-check("move refuses a broken link as target", function()
+unix_only("move refuses a broken link as target", LINKS, function()
     assert(fs.symlink("nowhere", root .. "/broken"))
     assert(fs.write(root .. "/m4", "4"))
     local ok, reason = fs.move(root .. "/m4", root .. "/broken")
@@ -157,9 +173,12 @@ check("list is sorted, hidden names included, no dots", function()
     assert(#empty == 0)
 end)
 
-check("list follows a link and fails with cannot list", function()
+unix_only("list follows a link", LINKS, function()
     assert(fs.symlink(root .. "/ls", root .. "/lslink"))
     assert(#assert(fs.list(root .. "/lslink")) == 3)
+end)
+
+check("list fails with cannot list", function()
     local names, text = fs.list(root .. "/nope")
     assert(names == nil and text == "cannot list " .. root .. "/nope")
 end)
@@ -169,18 +188,21 @@ check("list returns the list reason", function()
     assert(names == nil and reason == fs.Reason.LIST and reason == "list", reason)
 end)
 
-check("stat does not follow a link and reports raw mode", function()
+check("stat reports the kind and size, and nil for a missing path", function()
     local file = assert(fs.stat(root .. "/a.txt"))
     assert(file.kind == "file" and file.size == 4)
     assert(file.mode // 4096 == 8, "mode " .. file.mode)
     assert(file.uid == fs.stat(root).uid)
-    assert(fs.stat(root .. "/lslink").kind == "link")
     assert(fs.stat(root .. "/ls").kind == "dir")
-    assert(fs.stat(root .. "/broken").kind == "link")
     assert(fs.stat(root .. "/missing") == nil)
 end)
 
-check("exists, is_dir, is_file follow links and is_link sees broken ones", function()
+unix_only("stat does not follow a link", LINKS, function()
+    assert(fs.stat(root .. "/lslink").kind == "link")
+    assert(fs.stat(root .. "/broken").kind == "link")
+end)
+
+unix_only("exists, is_dir, is_file follow links and is_link sees broken ones", LINKS, function()
     assert(fs.exists(root .. "/lslink") and fs.is_dir(root .. "/lslink"))
     assert(fs.is_file(root .. "/a.txt") and not fs.is_dir(root .. "/a.txt"))
     assert(not fs.exists(root .. "/broken"))
@@ -188,7 +210,7 @@ check("exists, is_dir, is_file follow links and is_link sees broken ones", funct
     assert(not fs.is_link(root .. "/a.txt"))
 end)
 
-check("is_exec follows the permission bits", function()
+unix_only("is_exec follows the permission bits", MODES, function()
     local path = root .. "/run.sh"
     assert(fs.write(path, "#!/bin/sh\n", { mode = 493 }))
     assert(fs.is_exec(path))
@@ -199,17 +221,20 @@ check("is_exec follows the permission bits", function()
     assert(not fs.is_exec(root .. "/missing"))
 end)
 
-check("realpath and readlink keep their messages", function()
-    -- Resolve a link and a missing path
+unix_only("realpath and readlink resolve a link", LINKS, function()
     local real = assert(fs.realpath(root .. "/lslink"))
     assert(real == assert(fs.realpath(root .. "/ls")))
+    assert(fs.readlink(root .. "/lslink") == root .. "/ls")
+end)
+
+check("realpath and readlink keep their messages", function()
+    -- Resolve a missing path
     local ok, text = fs.realpath(root .. "/nope")
     assert(ok == nil and text == "cannot resolve " .. root .. "/nope")
 
-    -- Read a link and a plain file
-    assert(fs.readlink(root .. "/lslink") == root .. "/ls")
-    local text, why = fs.readlink(root .. "/a.txt")
-    assert(text == nil and why == root .. "/a.txt is not a link")
+    -- Read a plain file as a link
+    local plain, why = fs.readlink(root .. "/a.txt")
+    assert(plain == nil and why == root .. "/a.txt is not a link")
 end)
 
 check("realpath returns the resolve reason", function()
@@ -276,7 +301,7 @@ check("open_nofollow, fstat, read_fd and close", function()
     assert(bad == nil and reason)
 end)
 
-check("open_nofollow refuses a link", function()
+unix_only("open_nofollow refuses a link", LINKS, function()
     local fd, reason = fs.open_nofollow(root .. "/lslink")
     assert(fd == nil and reason)
 end)

@@ -3,7 +3,11 @@
 local command = require("@dev/command")
 local os = require("@dev/os")
 
-local SUITE = "tests/native/runtime_test.luau"
+local SUITES = {
+    "tests/native/runtime_test.luau",
+    "tests/native/os_test.luau",
+    "tests/native/fs_test.luau",
+}
 
 local function execute(opts, args, ctx)
     -- Resolve a relative binary against the project root
@@ -25,25 +29,28 @@ local function execute(opts, args, ctx)
     end
     command.say(printed)
 
-    -- Run the native suite on the shipped binary itself
-    local argv = { binary, "-l", SUITE }
-    command.show(ctx, argv)
-    if os.run(argv, { cwd = ctx.root }) ~= 0 then
-        command.die("The native suite failed on " .. args.binary .. ".")
+    -- Run each native suite on the shipped binary itself, stopping at the first failure
+    for _, suite in ipairs(SUITES) do
+        local argv = { binary, "-l", suite }
+        command.show(ctx, argv)
+        if os.run(argv, { cwd = ctx.root }) ~= 0 then
+            command.die(`The native suite {suite} failed on {args.binary}.`)
+        end
     end
     return 0
 end
 
 return command({
-    summary = "Run the native suite and --version on a release binary",
+    summary = "Run the native suites and --version on a release binary",
     group = "Release",
     remote = false,
     long = table.concat({
-        "Runs BINARY with `--version` and then BINARY with `-l ",
-        "tests/native/runtime_test.luau` in the project root.",
+        "Runs BINARY with `--version` and then BINARY with `-l SUITE` in the project root for",
+        "each of `tests/native/runtime_test.luau`, `tests/native/os_test.luau` and",
+        "`tests/native/fs_test.luau`, in that order.",
         "",
         "- `--tag TAG` refuses a binary whose `--version` is not `dev TAG`.",
-        "- It exits 1 on the first failure and prints what failed.",
+        "- It exits 1 on the first failure and prints what failed, naming the suite.",
         "",
         "```",
         "dev release test target/aarch64-apple-darwin/release/dev --tag v0.1.0-pre.1",

@@ -98,44 +98,81 @@ test("build exits 1 when cargo fails", function()
     ok(out:find("The release build for aarch64-apple-darwin failed.", 1, true), out)
 end)
 
-local function fake_binary(root, version, suite_code)
+local function fake_binary(root, version, failing_suite)
     script(
         root,
         "fakedev",
         table.concat({
             'case "$1" in',
             "    --version) echo 'dev " .. version .. "' ;;",
-            '    -l) echo "$*" >> ' .. root .. "/suite.log; exit " .. suite_code .. " ;;",
+            '    -l) echo "$*" >> ' .. root .. "/suite.log",
+            '        case "$2" in',
+            "            *" .. (failing_suite or "no-such-suite") .. ") exit 1 ;;",
+            "        esac ;;",
             "esac",
         }, "\n")
     )
     return root .. "/bin/fakedev"
 end
 
-test("test runs --version then the native suite on the binary", function()
+test("test runs --version then the three native suites in order on the binary", function()
     local root = project()
-    local binary = fake_binary(root, TAG, 0)
+    local binary = fake_binary(root, TAG, nil)
     local out, code = release(root, { "test", binary, "--tag", TAG })
     eq(code, 0, out)
     ok(out:find("dev " .. TAG, 1, true), out)
-    eq(fs.read(root .. "/suite.log"), "-l tests/native/runtime_test.luau\n")
+    eq(
+        fs.read(root .. "/suite.log"),
+        table.concat({
+            "-l tests/native/runtime_test.luau",
+            "-l tests/native/os_test.luau",
+            "-l tests/native/fs_test.luau",
+            "",
+        }, "\n")
+    )
 end)
 
 test("test refuses a binary whose version is not the tag", function()
     local root = project()
-    local binary = fake_binary(root, "0.1.0", 0)
+    local binary = fake_binary(root, "0.1.0", nil)
     local out, code = release(root, { "test", binary, "--tag", TAG })
     eq(code, 1)
     ok(out:find("prints dev 0.1.0 from --version, not dev " .. TAG, 1, true), out)
     ok(not fs.exists(root .. "/suite.log"))
 end)
 
-test("test fails when the native suite fails", function()
+test("test stops at the first failing suite and names it", function()
     local root = project()
-    local binary = fake_binary(root, TAG, 1)
+    local binary = fake_binary(root, TAG, "os_test.luau")
     local out, code = release(root, { "test", binary })
     eq(code, 1)
-    ok(out:find("The native suite failed", 1, true), out)
+    ok(out:find("The native suite tests/native/os_test.luau failed", 1, true), out)
+    eq(
+        fs.read(root .. "/suite.log"),
+        "-l tests/native/runtime_test.luau\n-l tests/native/os_test.luau\n"
+    )
+end)
+
+test("test stops after a failing first suite without running the rest", function()
+    local root = project()
+    local binary = fake_binary(root, TAG, "runtime_test.luau")
+    local out, code = release(root, { "test", binary })
+    eq(code, 1)
+    ok(out:find("The native suite tests/native/runtime_test.luau failed", 1, true), out)
+    eq(fs.read(root .. "/suite.log"), "-l tests/native/runtime_test.luau\n")
+end)
+
+test("test help names the three native suites in order", function()
+    local root = project()
+    local out, code = release(root, { "test", "--help" })
+    eq(code, 0, out)
+    local last = 0
+    for _, suite in ipairs({ "runtime_test", "os_test", "fs_test" }) do
+        local at = out:find("tests/native/" .. suite .. ".luau", 1, true)
+        ok(at, out)
+        ok(at > last, out)
+        last = at
+    end
 end)
 
 test("publish creates a pre-release with SHA256SUMS over the tag's assets", function()
