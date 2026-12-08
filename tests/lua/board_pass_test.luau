@@ -358,6 +358,99 @@ test("the keep-alive loop drops a refused cached token", function()
     eq(occurrences(read(root, "calls"), "pass show"), 1)
 end)
 
+local function gateway_failures(count, status)
+    local steps = {}
+    for _ = 1, count do
+        steps[#steps + 1] = {
+            prepend = { { path = "*/owner/renew", status = status, body = "", advance = true } },
+        }
+    end
+    steps[#steps + 1] = {}
+    return { steps = steps }
+end
+
+local function renew_loop(plan, ticks)
+    local root = sandbox()
+    with_security(root)
+    assert(fs.write(root .. "/state", "fence=7\n"))
+    override(root, plan)
+    shell(root, root .. "/pass.lock", keepalive(root, ticks, 0), "600")
+    return root
+end
+
+test("the keep-alive loop keeps the claim when a 502 is followed by a 200", function()
+    -- Answer the first renewal 502 and every later one 200, and run one tick
+    local root = renew_loop(gateway_failures(1, 502), 1)
+
+    -- Expect a retry inside the tick that left a renewal beat
+    eq(occurrences(requests(root), "/owner/renew"), 2)
+    ok(read(root, "state.beat"):find("^%d+\n$"), read(root, "state.beat"))
+end)
+
+test("the keep-alive loop counts a tick of three 5xx answers and goes on", function()
+    -- Answer the first three renewals 503, then 200, and run two ticks
+    local root = renew_loop(gateway_failures(3, 503), 2)
+
+    -- Expect three tries in the first tick and a renewal in the second
+    eq(occurrences(requests(root), "/owner/renew"), 4)
+    ok(read(root, "state.beat"):find("^%d+\n$"), read(root, "state.beat"))
+end)
+
+test("the keep-alive loop retries a renewal that got no answer", function()
+    -- Close the first connection unanswered, then answer 200, and run one tick
+    local root = renew_loop(gateway_failures(1, 0), 1)
+
+    -- Expect a second request, a beat and a log line that names the missing status
+    eq(occurrences(requests(root), "/owner/renew"), 2)
+    ok(fs.exists(root .. "/state.beat"), "the retry left no beat")
+    ok(read(root, "state.failed"):find("^%d+ none\n$"), read(root, "state.failed"))
+end)
+
+test("the keep-alive loop ends on a 4xx without a retry", function()
+    -- Answer every renewal 404 and run three ticks
+    local root = renew_loop({ { path = "*/owner/renew", status = 404, body = "{}" } }, 3)
+
+    -- Expect one request, a log line and no state
+    eq(occurrences(requests(root), "/owner/renew"), 1)
+    ok(read(root, "state.failed"):find("^%d+ 404\n$"), read(root, "state.failed"))
+    eq(fs.exists(root .. "/state"), false)
+end)
+
+test("the keep-alive loop does not retry a 500 and goes on to the next tick", function()
+    -- Answer every renewal 500 and run two ticks
+    local root = renew_loop({ { path = "*/owner/renew", status = 500, body = "{}" } }, 2)
+
+    -- Expect one request in each tick
+    eq(occurrences(requests(root), "/owner/renew"), 2)
+    ok(read(root, "state.failed"):find("^%d+ 500\n%d+ 500\n$"), read(root, "state.failed"))
+end)
+
+test("the keep-alive loop waits 2 seconds, then 4 capped at the tick, between tries", function()
+    -- Stub a sleep that logs its argument and returns at once, and answer 502 three times
+    local root = sandbox()
+    with_security(root)
+    executable(
+        root .. "/bin/sleep",
+        table.concat({ "#!/bin/sh", 'echo "$1" >>"$ROOT/naps"', "" }, "\n")
+    )
+    assert(fs.write(root .. "/state", "fence=7\n"))
+    override(root, gateway_failures(3, 502))
+
+    -- Run one tick of 3 seconds
+    shell(root, root .. "/pass.lock", keepalive(root, 1, 3), "600")
+
+    -- Expect the tick, then 2 seconds, then the 4 cut to the tick
+    eq(read(root, "naps"), "3\n2\n3\n")
+end)
+
+test("the keep-alive loop logs the time and status of each failed renewal", function()
+    -- Answer the first two renewals 502, then 200, and run one tick
+    local root = renew_loop(gateway_failures(2, 502), 1)
+
+    -- Expect one line of time and status for each failure and none for the success
+    ok(read(root, "state.failed"):find("^%d+ 502\n%d+ 502\n$"), read(root, "state.failed"))
+end)
+
 test("the keep-alive loop leaves no sleep running after a TERM", function()
     -- Stub a sleep that records its pid and runs long
     local root = sandbox()

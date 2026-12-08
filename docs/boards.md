@@ -5481,9 +5481,14 @@ The loop ends when:
 - twice the card's size in 5-minute ticks have passed: 10 for 1 Pomodoro, 20
   for 2 Pomodori and 30 for any other size, unsized included.
 
-A network failure, a 5xx or a failed `pass` read (a locked store) keeps the
-loop going until the cap. A move made outside `dev board move` does not stop
-it.
+A renewal that gets no answer or a gateway status (502, 503 or 504) is tried
+up to 3 times in its tick, after a wait of 2 and then 4 seconds that never
+exceeds the tick. Each answer that is not 2xx, and each missing answer, adds a
+line of the epoch second and the status (`none` for no answer) to
+`<card id>.failed` beside the state file. A tick whose tries all fail still
+counts, and a network failure, a 5xx or a failed `pass` read (a locked store)
+keeps the loop going until the cap. A move made outside `dev board move` does
+not stop it.
 
 A loop that ends removes its state file when the file still holds its fence.
 A crashed agent's claim lapses after its 900-second lease.

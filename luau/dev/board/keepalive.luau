@@ -3,9 +3,14 @@
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local http = require("@dev/http")
+local core = require("@dev/board/core")
 local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
+local pomb = require("@dev/board/pomb")
 
+local ATTEMPTS = 3
+local BACKOFF_SECONDS = 2
+local FAILED_SUFFIX = ".failed"
 local CONNECT_SECONDS = 10
 local REQUEST_SECONDS = 30
 local UNAUTHORIZED = 401
@@ -97,6 +102,32 @@ local function renew(args, token)
     return answer and answer.status
 end
 
+local function retryable(status)
+    if not status then
+        return true
+    end
+    local failure = { reason = core.TransportReason.REFUSED, detail = { status = status } }
+    return pomb.unreachable(failure, true)
+end
+
+local function renew_retrying(args, token)
+    local status
+    for attempt = 1, ATTEMPTS do
+        status = renew(args, token)
+        if status and status >= SUCCESS_LOW and status <= SUCCESS_HIGH then
+            return status
+        end
+        fs.append(args.state .. FAILED_SUFFIX, `{os.time()} {status or "none"}\n`)
+        if not retryable(status) then
+            return status
+        end
+        if attempt < ATTEMPTS then
+            nap(math.min(BACKOFF_SECONDS * attempt, args.tick))
+        end
+    end
+    return status
+end
+
 ---Renew a claim until its state file loses the fence, Pomb refuses a renewal
 ---or the ticks run out, then delete the state file if it still holds the fence.
 ---@param args what the loop renews and how often
@@ -111,7 +142,7 @@ function M.run(args)
         end
         local token, origin = read_token(args)
         if token and token:find(TOKEN_PATTERN) then
-            local status = renew(args, token)
+            local status = renew_retrying(args, token)
             if status and status >= SUCCESS_LOW and status <= SUCCESS_HIGH then
                 healed = false
                 fs.write(args.state .. ".beat", os.time() .. "\n")
