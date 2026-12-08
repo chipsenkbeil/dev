@@ -132,6 +132,19 @@ local function count_lines(text)
     return n
 end
 
+local function names_card(name, short)
+    return name == short or name:sub(-(#short + 1)) == "-" .. short
+end
+
+---Read the card id a workspace name carries.
+---
+---A name is the card's short id, or any text and a dash before it, as r-CARD.
+---@param name the workspace's name
+---@return the text after the last dash, or the whole name without one
+function M.workspace_card(name: string): string
+    return name:match("%-([^-]+)$") or name
+end
+
 local function worktree_problem(root, short)
     local dirs, code = os.capture(
         vcs.with(
@@ -155,7 +168,7 @@ local function worktree_problem(root, short)
         { stderr = "null" }
     )
     local branch = out:gsub("\n$", "")
-    if branch_code == 0 and branch == short then
+    if branch_code == 0 and names_card(branch, short) then
         return nil
     end
     local where = branch_code == 0 and ("the branch " .. branch) or "a detached HEAD"
@@ -187,7 +200,7 @@ function M.workspace_problem(root, short)
     end
     local names = {}
     for name in out:gmatch("[^\n]+") do
-        if name == short then
+        if names_card(name, short) then
             return nil
         end
         names[#names + 1] = name

@@ -3243,7 +3243,9 @@ The workspace rule:
 
 - In a jj project `check`, `turn` (not `--release`) and `land` first refuse,
   and do nothing else, unless the working copy's workspace is named for the
-  card's id prefix, the name `dev ws new CARD` gives.
+  card's id prefix, the name `dev ws new CARD` gives, or ends in a dash and
+  that prefix, as `r-CARD`. A linked git worktree is held to the same names on
+  its branch.
 - The refusal names the workspace it found.
 - `check --expect-fail` runs in any workspace, and a failing baseline never
   counts for land. A baseline from a trunk workspace made with `dev ws new`
@@ -3648,8 +3650,9 @@ The result:
 
 `dev land [--card CARD] [--wait SECONDS] [--ignore-change-run REASON]` is the
 one land command, and runners use nothing else. Run in the workspace
-`dev ws new` made, it reads the card id from the workspace's directory name
-and hands the card to `dev board land`, which does the landing below. A
+`dev ws new` made, it reads the card id from the workspace's directory name,
+or from the text after its last dash, as in `r-CARD`, and hands the card to
+`dev board land`, which does the landing below. `--card` wins over the name. A
 workspace whose name is no card on the board is refused and nothing lands. In
 a project with no board it rebases the change onto trunk and lands it, with
 none of the board steps. A project's `.dev/commands/land.luau` replaces

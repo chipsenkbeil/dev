@@ -4,6 +4,7 @@ local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local config = require("@dev/config")
 local guards = require("@dev/board/guards")
+local land = require("@dev/board/land")
 local scm = require("@dev/scm")
 local text = require("@dev/text")
 local command = require("@dev/command")
@@ -55,7 +56,7 @@ function M.run(flags, ctx)
         command.note(text.sentence(message))
         return 1
     end
-    local card, why = found:find_card(flags.card or workspace:name())
+    local card, why = found:find_card(flags.card or land.workspace_card(workspace:name()))
     if not card then
         local named = flags.card and ""
             or "Cannot land the workspace " .. workspace:name() .. " as a card. "

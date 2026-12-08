@@ -3611,6 +3611,37 @@ if has_jj then
         eq(#comments(home), 0)
     end)
 
+    test("check accepts a workspace named r- and the card id", function()
+        -- Name the card's workspace with a prefix
+        local root, home, ws = workspace()
+        local id = card_with(root, home, { "true" })
+        jj(ws, "workspace", "rename", "r-" .. id)
+        assert(fs.write(ws .. "/work.txt", "work\n"))
+
+        -- Check the card from it
+        local out, code = dev(root, home, { "board", "check", id }, ws)
+
+        -- Check the row ran and was recorded
+        eq(code, 0, out)
+        eq(#comments(home), 1)
+    end)
+
+    test("check refuses a workspace named r- and another card's id", function()
+        -- Name the workspace for an id the card does not have
+        local root, home, ws = workspace()
+        local id = card_with(root, home, { "true" })
+        jj(ws, "workspace", "rename", "r-deadbeef")
+
+        -- Check the card from that workspace
+        local out, code = dev(root, home, { "board", "check", id }, ws)
+
+        -- Check the refusal names the workspace and the command to make one
+        eq(code, 1, out)
+        ok(out:find("r-deadbeef", 1, true), out)
+        ok(out:find("dev ws new " .. id, 1, true), out)
+        eq(#comments(home), 0)
+    end)
+
     test("check with a second card that has its own workspace refuses before any row", function()
         -- Claim two cards, name one workspace for the first and another for the second
         local root, home, ws = workspace()

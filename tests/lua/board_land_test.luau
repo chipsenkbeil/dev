@@ -1917,6 +1917,30 @@ if has_jj then
         refused(project, id, { "elsewhere", "dev ws new " .. id })
     end)
 
+    test("land accepts a workspace named r- and the card id", function()
+        -- Verify a card and name its workspace with a prefix
+        local project = jj_project()
+        local id = verified_card(project)
+        jj(project.root, "workspace", "rename", "r-" .. id)
+
+        -- Land it through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+
+        -- Expect the card in Done
+        eq(code, 0, out)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
+
+    test("land refuses a workspace that only ends in the card id", function()
+        -- Verify a card and name its workspace with the id glued to other text
+        local project = jj_project()
+        local id = verified_card(project)
+        jj(project.root, "workspace", "rename", "r" .. id)
+
+        -- Refuse and say how to get a workspace for the card
+        refused(project, id, { "r" .. id, "dev ws new " .. id })
+    end)
+
     test("land refuses when jj cannot read the workspace list", function()
         -- Verify a card and count its comments
         local project = jj_project()
@@ -1953,6 +1977,20 @@ if has_jj then
         -- Take and release the turn despite the shared commit
         must(dev(project, { "board", "turn", id }))
         local out, code = dev(project, { "board", "turn", id, "--release" })
+        eq(code, 0, out)
+    end)
+
+    test("turn accepts a workspace named r- and the card id", function()
+        -- Name the card's workspace with a prefix
+        local project = jj_project()
+        local id = new_card(project)
+        jj(project.root, "workspace", "rename", "r-" .. id)
+
+        -- Take and release the turn from it
+        local out, code = dev(project, { "board", "turn", id })
+        eq(code, 0, out)
+        eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
+        out, code = dev(project, { "board", "turn", id, "--release" })
         eq(code, 0, out)
     end)
 

@@ -123,6 +123,16 @@ test("git worktree guard refuses a worktree that is not the card", function()
     git(root, "worktree", "add", "-q", "-b", "abc12345", base .. "/card")
     eq(land.workspace_problem(base .. "/card", "abc12345"), nil)
 
+    -- Accept a worktree on a prefixed branch and refuse one that only contains the id
+    git(root, "worktree", "add", "-q", "-b", "r-abc12345", base .. "/prefixed")
+    eq(land.workspace_problem(base .. "/prefixed", "abc12345"), nil)
+    git(root, "worktree", "add", "-q", "-b", "xabc12345", base .. "/glued")
+    problem = land.workspace_problem(base .. "/glued", "abc12345")
+    ok(problem and problem:find("dev ws new abc12345", 1, true), tostring(problem))
+    git(root, "worktree", "add", "-q", "-b", "r-abc12345-x", base .. "/suffixed")
+    problem = land.workspace_problem(base .. "/suffixed", "abc12345")
+    ok(problem and problem:find("dev ws new abc12345", 1, true), tostring(problem))
+
     -- Refuse a detached worktree
     git(root, "worktree", "add", "-q", "--detach", base .. "/loose")
     problem = land.workspace_problem(base .. "/loose", "abc12345")
