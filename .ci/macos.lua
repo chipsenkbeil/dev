@@ -9,33 +9,6 @@ local BREW_PACKAGES = "jj bats-core jq yq stow sd shellcheck shfmt stylua selene
 return {
     name = "macos",
     jobs = {
-        targets = {
-            name = "Build the release binary on ${target}",
-            matrix = { { arch = "aarch64" } },
-            run = function()
-                local triple = "aarch64-apple-darwin"
-                ci.sh(
-                    CARGO .. "rustup target add " .. triple,
-                    { name = "Add the " .. triple .. " target" }
-                )
-                ci.sh(
-                    CARGO .. "cargo build --locked --release --target " .. triple,
-                    { name = "Build for " .. triple }
-                )
-                local binary = "target/" .. triple .. "/release/dev"
-                ci.sh(
-                    "file "
-                        .. binary
-                        .. " && ls -l "
-                        .. binary
-                        .. " && "
-                        .. binary
-                        .. " -l tests/native/runtime_test.luau",
-                    { name = "Run the native suite on the release binary" }
-                )
-                ci.artifact(binary)
-            end,
-        },
         build = {
             name = "Format, lint and test the crate on ${target}",
             matrix = { { arch = "aarch64" } },

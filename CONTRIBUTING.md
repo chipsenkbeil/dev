@@ -173,6 +173,15 @@ and on a manual dispatch, never on a push or a pull request. Only a run on a
 `refs/tags/v*` ref publishes. A dispatched run builds and tests every platform
 and creates no release and no tag.
 
+The ci pipeline in `.ci/platforms.lua` is the cross-platform check. It builds
+the release binary with `cargo build --release --locked` (`cargo zigbuild` on
+Linux musl) for FreeBSD, Windows and both macOS targets too, runs
+`dev release test` on each one it can run, and saves each binary as the
+artifact `dev-TAG-TRIPLE`. The aarch64 macOS binary is cross-built on the
+Intel Mac and never run there. Run it with `ci run platforms --local -- TAG`,
+where TAG defaults to a placeholder. A card that touches platform code adds
+that command as one of its own check rows.
+
 To try a change on every platform before it lands, run `dev release dispatch`
 in its workspace. It force-pushes the current change to a `review-` branch on
 origin, starts the workflow on that branch with `gh workflow run`, waits up to
