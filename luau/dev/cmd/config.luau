@@ -16,17 +16,6 @@ local MAX_PORT_DIGITS = 5
 type Kind = "string" | "integer" | "list" | "pass"
 local Kind = { STRING = "string", INTEGER = "integer", LIST = "list", PASS = "pass" }
 
-type Key = {
-    ---the dotted key
-    name: string,
-    ---how an answer becomes a value
-    kind: Kind,
-    ---whether dev cannot work without it
-    required: boolean,
-    ---what the prompt calls it
-    ask: string,
-}
-
 local M = {}
 
 M.KEYS = {

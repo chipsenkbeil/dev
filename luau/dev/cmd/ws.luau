@@ -361,15 +361,6 @@ local function drop_own_record(root, path, show)
     return nil
 end
 
-type PlanOpts = {
-    ---nil when unset, the git start point of the worktree
-    start: string?,
-    ---nil when unset, the jj revision the workspace starts on, else trunk
-    rev: string?,
-    ---whether a git worktree is detached with no branch
-    detach: boolean?,
-}
-
 local function plan(root, name, path, opts)
     local backend = vcs.backend(root)
     if backend == vcs.JJ then

@@ -33,15 +33,6 @@ type Project = {
     path: any,
 }
 
-type Session = {
-    ---the tmux session's name
-    name: string,
-    ---whether a client is attached
-    attached: boolean,
-    ---seconds since the last use, or `json.null`
-    idle_seconds: any,
-}
-
 type Archive = {
     ---where ci wrote the archive
     path: string,

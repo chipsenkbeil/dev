@@ -8,21 +8,6 @@ local command = require("@dev/command")
 
 local REMOTE_NAMES = { "origin", "gerrit" }
 
-type Plan = {
-    ---the project's backend
-    backend: vcs.Backend,
-    ---the trunk bookmark (jj) or the current branch (git)
-    ref: string,
-    ---the commit a git push sends
-    sha: string?,
-    ---the default target, the remote of record
-    remotes: { string },
-    ---every remote `dev push` accepts by name
-    named: { string },
-    ---the forge and remote of record
-    forge: forge.Forge,
-}
-
 export type Reason = "no_trunk" | "detached" | "no_remote"
 
 ---The reasons a push finds nothing to send

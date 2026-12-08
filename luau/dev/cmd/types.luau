@@ -22,24 +22,6 @@ local Command = {
 type Scope = "dev" | "project"
 local Scope = { DEV = "dev", PROJECT = "project" }
 
----The binary a step runs, then how to install it.
-type Need = { string }
-
-type Step = {
-    ---the command and its arguments, nil for an in-process step
-    argv: { string }?,
-    ---what an in-process step does, as `dev help` shows it
-    label: string?,
-    ---the in-process step, which returns its exit code
-    run: ((ctx: command.Ctx) -> number)?,
-    ---the directory to run in, the current one when nil
-    cwd: string?,
-    ---binaries that must be on PATH before the step runs
-    needs: { Need }?,
-    ---a command that must succeed, else the warning is printed
-    probe: { argv: { string }, warning: string }?,
-}
-
 local M = { Command = Command, Scope = Scope, COMMANDS = {} }
 
 ---The `--only` flag that fmt and lint declare.
