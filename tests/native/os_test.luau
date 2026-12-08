@@ -249,6 +249,32 @@ check("a command killed by a signal runs its cleanup and exits 128 plus the sign
     os.run({ "rm", "-rf", "--", dir })
 end)
 
+-- The child signals dev as it starts, so its SIGINT lands before or after dev makes the child
+-- the foreground, and either way the child sees it once
+check("a SIGINT at the spawn and one after it each reach the child once", function()
+    for _, at_spawn in ipairs({ true, false }) do
+        local dir = scratch()
+        local log = dir .. "/log"
+        local env = { DEV_TEST_LOG = log }
+        if at_spawn then
+            env.DEV_TEST_SELF = "1"
+        end
+        local proc = assert(
+            os.spawn(
+                { runtime.exe, "-l", here .. "/fixtures/count.luau" },
+                { stdout = "null", env = env }
+            )
+        )
+        wait_for(log, "ready")
+        if not at_spawn then
+            same(os.run({ "kill", "-INT", tostring(proc.pid) }), 0)
+        end
+        same(proc:wait(10), EXIT_INT)
+        same(os.capture({ "cat", log }), "ready\nint 1\ncount 1\n")
+        os.run({ "rm", "-rf", "--", dir })
+    end
+end)
+
 check("capture keeps a megabyte on stdout and on stderr when they merge", function()
     local out, code = os.capture({
         "sh",
