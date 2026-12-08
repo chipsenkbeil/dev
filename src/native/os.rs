@@ -306,7 +306,9 @@ native_fn! {
 /// Fills `bytes` from the random device, or returns the reason it could not.
 #[cfg(unix)]
 fn fill_random(bytes: &mut [u8]) -> StdResult<(), String> {
-    let read = fs::File::open(RANDOM_DEVICE).and_then(|mut device| device.read_exact(bytes));
+    use std::fs::File;
+
+    let read = File::open(RANDOM_DEVICE).and_then(|mut device| device.read_exact(bytes));
     match read {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Err(format!(
