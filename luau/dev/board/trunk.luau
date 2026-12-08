@@ -1,39 +1,83 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local core = require("@dev/board/core")
+local land = require("@dev/board/land")
 local os = require("@dev/os")
 local json = require("@dev/json")
 
----Read the newest trunk run and file a card when it failed.
+---Read the newest run of every pipeline ci starts on trunk and file a card when one failed.
 local M = {}
 
 local CI_COMMAND = "ci"
 local READ_SECONDS = 20
+local RUN_LIMIT = 50
 local SHORT_COMMIT_CHARS = 8
-local FAILED = "failed"
+local DONE_SLACK_SECONDS = 3600
+local CARD_SIZE = "2"
+type RangeState = "known" | "no_green" | "unread"
+local RANGE = { KNOWN = "known", NO_GREEN = "no_green", UNREAD = "unread" }
+M.FAILED = "failed"
+M.PASSED = "passed"
 local UNKNOWN_LINE = "trunk: verdict unknown, ci could not be read"
 local UNREADABLE_BOARD = "the board could not be read"
 
----Build the title of the card a failed trunk run gets.
+---One trigger pipeline with its newest run and the newest green run before it.
+export type Reading = {
+    ---the pipeline's declared name
+    pipeline: string,
+    ---the newest run, with its `run` id, `commit`, `status` and `created_at`
+    run: { [string]: any },
+    ---the newest passed run older than `run`, nil when none is among the runs read
+    green: { [string]: any }?,
+}
+
+---Build the title of the card a failed trigger run gets.
+---@param pipeline the pipeline's declared name
 ---@param run the ci run id
 ---@param commit the commit the run tested
----@return title the title that names the run and the short commit
-function M.title(run: string, commit: string): string
-    return `Trunk run {run} failed at {commit:sub(1, SHORT_COMMIT_CHARS)}`
+---@return title the title that names the pipeline, the run and the short commit
+function M.title(pipeline: string, run: string, commit: string): string
+    return `{pipeline} run {run} failed at {commit:sub(1, SHORT_COMMIT_CHARS)}`
 end
 
----Read the newest trunk run of a repo from ci.
+---List the pipelines ci starts on a trunk move or nightly.
 ---@param root the project root
----@param repo the repo name ci knows the runs by
----@return run the newest run, nil when ci lists none
+---@return names the declared names in name order, empty when none runs on a trigger
 ---@return readable false when ci could not be reached or its output not read
-function M.newest(root: string, repo: string): ({ [string]: any }?, boolean)
-    -- Treat a machine without the runner as a repo with no trunk run
-    if not os.which(CI_COMMAND) then
-        return nil, true
+function M.pipelines(root: string): ({ string }, boolean)
+    -- Read the pipelines, which ci prints as one JSON object per line
+    local out, code = os.capture_timed(
+        { CI_COMMAND, "-C", root, "run", "--list", "--all", "--json" },
+        READ_SECONDS
+    )
+    if code ~= 0 then
+        return {}, false
     end
 
-    -- Read the newest run of the trunk pipeline from the runner
+    -- Keep each pipeline whose `on` table names a trunk or nightly trigger
+    local names = {}
+    for line in out:gmatch("[^\n]+") do
+        local doc = json.decode(line)
+        if type(doc) ~= "table" or type(doc.name) ~= "string" then
+            return {}, false
+        end
+        local on = doc.on
+        if type(on) == "table" and (on.trunk == true or on.nightly == true) then
+            names[#names + 1] = doc.name
+        end
+    end
+    table.sort(names)
+    return names, true
+end
+
+---Read the runs of one pipeline from ci, newest first.
+---@param root the project root
+---@param repo the repo name ci knows the runs by
+---@param pipeline the pipeline's declared name
+---@return runs the runs, empty when ci lists none
+---@return readable false when ci could not be reached or the newest run lacks a field
+local function runs_of(root: string, repo: string, pipeline: string): ({ any }, boolean)
+    -- Read the newest runs of the pipeline from the runner
     local out, code = os.capture_timed({
         CI_COMMAND,
         "-C",
@@ -43,34 +87,83 @@ function M.newest(root: string, repo: string): ({ [string]: any }?, boolean)
         "--repo",
         repo,
         "--pipeline",
-        "trunk",
+        pipeline,
         "--json",
         "-n",
-        "1",
+        tostring(RUN_LIMIT),
     }, READ_SECONDS)
 
     -- Decode the list of runs
     local doc = code == 0 and json.decode(out) or nil
     if type(doc) ~= "table" or type(doc.runs) ~= "table" then
-        return nil, false
+        return {}, false
     end
 
     -- Check the newest run holds the fields the verdict needs
-    local run = doc.runs[1]
-    if run == nil then
-        return nil, true
+    local newest = doc.runs[1]
+    if newest == nil then
+        return {}, true
     end
-    if type(run) ~= "table" or type(run.run) ~= "string" or type(run.commit) ~= "string" then
-        return nil, false
+    if
+        type(newest) ~= "table"
+        or type(newest.run) ~= "string"
+        or type(newest.commit) ~= "string"
+    then
+        return {}, false
     end
-    return run, true
+    return doc.runs, true
+end
+
+---Read the newest run of every trigger pipeline and the green run before it.
+---
+---A pipeline with no run is left out. Each reading names its run id and commit.
+---@param root the project root
+---@param repo the repo name ci knows the runs by
+---@return readings each trigger pipeline's newest run, in pipeline name order
+---@return readable false when ci could not be reached or its output not read
+function M.read(root: string, repo: string): ({ Reading }, boolean)
+    -- Treat a machine without the runner as a repo with no trigger pipeline
+    if not os.which(CI_COMMAND) then
+        return {}, true
+    end
+
+    -- Read each trigger pipeline's runs
+    local names, readable = M.pipelines(root)
+    if not readable then
+        return {}, false
+    end
+    local readings = {}
+    for _, pipeline in ipairs(names) do
+        local runs, read = runs_of(root, repo, pipeline)
+        if not read then
+            return {}, false
+        end
+        local run = runs[1]
+        if run then
+            local green
+            for i = 2, #runs do
+                local older = runs[i]
+                if
+                    type(older) == "table"
+                    and older.status == M.PASSED
+                    and type(older.commit) == "string"
+                then
+                    green = older
+                    break
+                end
+            end
+            readings[#readings + 1] = { pipeline = pipeline, run = run, green = green }
+        end
+    end
+    return readings, true
 end
 
 ---Find the card a failed run already has.
 ---@param cards the board's cards
----@param title the title the run's card carries
----@return id the card id, nil when none carries the title
-local function filed(cards: { any }, title: string): string?
+---@param reading the failed run's reading
+---@return id the card id, nil when none carries the run's title
+function M.card_for(cards: { any }, reading: Reading): string?
+    local title = M.title(reading.pipeline, reading.run.run, reading.run.commit)
     for _, card in ipairs(cards) do
         if card.name == title then
             return card.id
@@ -79,61 +172,280 @@ local function filed(cards: { any }, title: string): string?
     return nil
 end
 
----Report the repo's newest trunk run, filing a card when it failed.
----@param root the project root
----@param repo the repo name ci knows the runs by
----@param open opens the board when a card is to be filed
----@param add files a card the way `board add` does
----@return line the line to print, nil when there is nothing to say
-function M.report(
+---What filing and linking the cards of a verdict needs.
+type Filing = {
+    ---the board
+    backend: any,
+    ---the board's cards
+    cards: { any },
+    ---the board's column names
+    stages: any,
+    ---the project root
     root: string,
-    repo: string,
-    open: () -> (any, string?),
-    add: (backend: any, argv: { string }) -> any
-): string?
-    -- Say nothing unless the newest run failed
-    local run, readable = M.newest(root, repo)
-    if not readable then
-        return UNKNOWN_LINE
+    ---files a card the way `board add` does
+    add: (backend: any, argv: { string }) -> any,
+    ---says whether a revision holds a commit
+    holds: (root: string, commit: string, rev: string) -> boolean,
+}
+
+---List the landed cards whose commit the failed run holds and the last green run lacks.
+---@param filing the board and what it needs
+---@param reading the failed run's reading
+---@return found each card in the range, `id` and `name`, in board order
+---@return state `known`, `no_green` when the reading holds no green run to start the range, or
+---`unread` when the failed commit is not in the local repo
+local function range_cards(filing: Filing, reading: Reading): ({ any }, RangeState)
+    -- Name no range unless a green run starts it and the failed commit is here
+    local backend, stages = filing.backend, filing.stages
+    local green = reading.green
+    if not green then
+        return {}, RANGE.NO_GREEN
     end
-    if run == nil or run.status ~= FAILED then
-        return nil
+    if not filing.holds(filing.root, reading.run.commit, reading.run.commit) then
+        return {}, RANGE.UNREAD
     end
 
-    -- List the board's cards
-    local title = M.title(run.run, run.commit)
+    -- Skip each Done card that finished before the green run began
+    local since
+    if type(green.created_at) == "number" then
+        since = green.created_at - DONE_SLACK_SECONDS
+    end
+    local finished = {}
+    local dwell = backend.dwell and backend:dwell()
+    for _, entry in ipairs(dwell or {}) do
+        finished[entry.id] = entry.done
+    end
+
+    -- Keep each landed card whose commit sits in the range
+    local found = {}
+    local root, holds = filing.root, filing.holds
+    for _, card in ipairs(filing.cards) do
+        local waiting = card.column == stages.release
+        local done = card.done
+            and card.kind ~= core.Kind.EPIC
+            and (not since or not dwell or (finished[card.id] or since) >= since)
+        if waiting or done then
+            local comments = backend:comments(card.id)
+            local landed = comments and land.landed_commit(comments)
+            if
+                landed
+                and holds(root, landed, reading.run.commit)
+                and not holds(root, landed, green.commit)
+            then
+                found[#found + 1] = { id = card.id, name = card.name }
+            end
+        end
+    end
+    return found, RANGE.KNOWN
+end
+
+---Write the Problem section of a red run's card.
+---@param reading the failed run's reading
+---@param found the cards landed in the range
+---@param state how far the range could be read
+---@return text the sentences, one paragraph
+local function problem_text(reading: Reading, found: { any }, state: RangeState): string
+    -- Name the failed run
+    local run, green = reading.run, reading.green
     local short = run.commit:sub(1, SHORT_COMMIT_CHARS)
-    local head = `trunk: run {run.run} failed at {short}`
-    local backend, why = open()
-    local cards
-    if backend then
-        cards, why = backend:cards({ summary = true })
+    local parts = {
+        `The {reading.pipeline} pipeline run {run.run} failed on commit {short}.`,
+    }
+
+    -- Name the range since the last green run
+    if state == RANGE.NO_GREEN then
+        parts[#parts + 1] =
+            `No green run is among the newest {RUN_LIMIT} of the pipeline, so the range is unknown.`
+    else
+        local from = green.commit:sub(1, SHORT_COMMIT_CHARS)
+        parts[#parts + 1] =
+            `The last green run was {green.run} at {from}, so the range is {from}..{short}.`
     end
-    if not cards then
-        return `{head}, no card filed: {why or UNREADABLE_BOARD}`
+    if state == RANGE.UNREAD then
+        parts[#parts + 1] = "The failed commit is not in the local repo, so no card is linked."
     end
 
-    -- File a card unless one already carries the title
-    local id = filed(cards, title)
+    -- List the cards landed in the range
+    if #found > 0 then
+        local names = {}
+        for i, card in ipairs(found) do
+            names[i] = `{card.id:sub(1, core.MIN_PREFIX)} {card.name}`
+        end
+        parts[#parts + 1] = `Cards landed in the range: {table.concat(names, ", ")}.`
+    elseif state == RANGE.KNOWN then
+        parts[#parts + 1] = "No card landed in the range."
+    end
+    parts[#parts + 1] = `Read the run with \`ci ps {run.run}\` and \`ci logs {run.run} --job\`.`
+    return table.concat(parts, " ")
+end
+
+---Make the arguments that file a red run's card at the top of Ready.
+---@param reading the failed run's reading
+---@param ready the name of the Ready column
+---@param found the cards landed in the range
+---@param state how far the range could be read
+---@return argv the arguments of `board add`
+local function card_argv(
+    reading: Reading,
+    ready: string,
+    found: { any },
+    state: RangeState
+): { string }
+    local run = reading.run
+    return {
+        M.title(reading.pipeline, run.run, run.commit),
+        "--column",
+        ready,
+        "--top",
+        "--size",
+        CARD_SIZE,
+        "--label",
+        core.TRUNK_BLOCKER,
+        "--problem",
+        problem_text(reading, found, state),
+        "--change",
+        "Fix trunk forward, or revert the commit that broke it.",
+        "--out-of-scope",
+        "Bisecting the range, which ci does.",
+        "--source",
+        `dev board status, the trunk verdict of the {reading.pipeline} pipeline.`,
+        "--done-when",
+        `The cause of run {run.run} is named in a note {core.JUDGEMENT}`,
+        "--done-when",
+        `The fix or the revert lands on trunk {core.JUDGEMENT}`,
+        "--done-when",
+        `The newest {reading.pipeline} run on trunk passes {core.JUDGEMENT}`,
+        "--checks",
+        "dev --remote lint",
+        "--checks",
+        "dev --remote test",
+        "--id-only",
+    }
+end
+
+---Link every card in the range that the red card does not block yet.
+---
+---A refused link does not stop the cards after it.
+---@param backend the board
+---@param id the red card's id
+---@param found the cards landed in the range
+---@return problem why the first link failed, nil when every card is linked
+local function link_range(backend: any, id: string, found: { any }): string?
+    -- List the cards the red card already blocks
+    local linked = {}
+    for _, link in ipairs(backend:links(id) or {}) do
+        if link.kind == core.LinkKind.BLOCKS then
+            linked[link.id] = true
+        end
+    end
+
+    -- Link the others
+    local problem
+    for _, card in ipairs(found) do
+        if not linked[card.id] then
+            local ok, why = backend:link(card.id, core.LinkKind.BLOCKED_BY, id)
+            if not ok and not problem then
+                problem = `card {card.id:sub(1, core.MIN_PREFIX)} was not linked: {why}`
+            end
+        end
+    end
+    return problem
+end
+
+---Start the line about a failed run.
+---@param reading the failed run's reading
+---@return head the pipeline, the run id and the short commit
+local function head_line(reading: Reading): string
+    local run = reading.run
+    return `{reading.pipeline}: run {run.run} failed at {run.commit:sub(1, SHORT_COMMIT_CHARS)}`
+end
+
+---Report one failed run, filing its card and linking the cards in its range.
+---@param filing the board and what it needs
+---@param reading the failed run's reading
+---@return line the line to print
+local function report_red(filing: Filing, reading: Reading): string
+    -- Find the card the run already has
+    local backend = filing.backend
+    local head = head_line(reading)
+    local id = M.card_for(filing.cards, reading)
+
+    -- Find the cards landed in the range, then file the card unless one exists
+    local found, state = range_cards(filing, reading)
     if not id then
-        local stages = backend.stages
-            or core.stages(backend.column_map, backend:done_columns() or {})
-        local result = add(backend, {
-            title,
-            "--column",
-            stages.icebox,
-            "--problem",
-            `The trunk run {run.run} failed on commit {short}. `
-                .. `Read it with \`ci ps {run.run}\` and \`ci logs {run.run} --job\`, `
-                .. "and fix trunk forward.",
-            "--id-only",
-        })
+        local result = filing.add(backend, card_argv(reading, filing.stages.ready, found, state))
         if result.message then
             return `{head}, no card filed: {result.message}`
         end
         id = result.output
     end
-    return `{head}, card {id:sub(1, core.MIN_PREFIX)}`
+
+    -- Link each card in the range to it
+    local line = `{head}, card {id:sub(1, core.MIN_PREFIX)}`
+    local problem = link_range(backend, id, found)
+    if problem then
+        line ..= `, {problem}`
+    end
+    return line
+end
+
+---Report every trigger pipeline's newest run, filing a card for each that failed.
+---@param root the project root
+---@param repo the repo name ci knows the runs by
+---@param open opens the board when a card is to be filed
+---@param add files a card the way `board add` does
+---@param holds says whether a revision holds a commit, `land.holds` when nil
+---@return line the lines to print, nil when there is nothing to say
+function M.report(
+    root: string,
+    repo: string,
+    open: () -> (any, string?),
+    add: (backend: any, argv: { string }) -> any,
+    holds: ((root: string, commit: string, rev: string) -> boolean)?
+): string?
+    -- Say nothing unless some pipeline's newest run failed
+    local readings, readable = M.read(root, repo)
+    if not readable then
+        return UNKNOWN_LINE
+    end
+    local red = {}
+    for _, reading in ipairs(readings) do
+        if reading.run.status == M.FAILED then
+            red[#red + 1] = reading
+        end
+    end
+    if #red == 0 then
+        return nil
+    end
+
+    -- List the board's cards
+    local backend, why = open()
+    local cards
+    if backend then
+        cards, why = backend:cards({ summary = true })
+    end
+    local lines = {}
+    if not cards then
+        for _, reading in ipairs(red) do
+            lines[#lines + 1] = `{head_line(reading)}, no card filed: {why or UNREADABLE_BOARD}`
+        end
+        return table.concat(lines, "\n")
+    end
+
+    -- File and link each red run's card
+    local stages = backend.stages or core.stages(backend.column_map, backend:done_columns() or {})
+    local filing = {
+        backend = backend,
+        cards = cards,
+        stages = stages,
+        root = root,
+        add = add,
+        holds = holds or land.holds,
+    }
+    for _, reading in ipairs(red) do
+        lines[#lines + 1] = report_red(filing, reading)
+    end
+    return table.concat(lines, "\n")
 end
 
 return M

@@ -321,14 +321,25 @@ local function sandbox(opts)
     -- Stub the pomb binary, which status looks for
     executable(`{root}/bin/pomb`, "#!/bin/sh\nexit 0\n")
 
-    -- Stub ci with no trunk run, or the runs a test writes to ci.json
+    -- Stub ci with one trunk pipeline, or the pipelines and runs a test writes to disk
     executable(
         root .. "/bin/ci",
         table.concat({
             "#!/bin/sh",
             'echo "$*" >>"$ROOT/ci_calls"',
             '[ ! -e "$ROOT/ci_down" ] || exit 1',
-            'cat "$ROOT/ci.json" 2>/dev/null || echo \'{"runs":[]}\'',
+            'case "$*" in',
+            '*"run --list"*)',
+            [[    cat "$ROOT/ci_pipelines" 2>/dev/null || echo '{"name":"trunk","on":{"change":false,"nightly":true,"trunk":true}}']],
+            "    exit 0",
+            "    ;;",
+            "esac",
+            "pipeline=",
+            'for arg in "$@"; do',
+            '    [ "$prev" = --pipeline ] && pipeline=$arg',
+            "    prev=$arg",
+            "done",
+            [[cat "$ROOT/ci_$pipeline.json" 2>/dev/null || cat "$ROOT/ci.json" 2>/dev/null || echo '{"runs":[]}']],
             "",
         }, "\n")
     )

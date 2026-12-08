@@ -2191,23 +2191,41 @@ dev run it in place of calling the Pomb API itself. No verb calls it yet, and
 
 #### The trunk verdict
 
-`dev board status` and `dev board next` read the repo's newest trunk run
-through ci, to surface a broken trunk to the agents that work the board for a
-fix forward. They run `ci -C ROOT ps -a --repo BOARD --pipeline trunk --json
--n 1`, which names the repo by the board's name, with a 20 second limit. dev
-holds no credential for it.
+`dev board status` and `dev board next` read the newest run of every pipeline
+that ci starts on a trunk move or nightly, to surface a broken trunk to the
+agents that work the board for a fix forward. dev keeps no list of those
+pipelines. It runs `ci -C ROOT run --list --all --json`, which prints one JSON
+object per pipeline, and keeps each one whose `on` table sets `trunk` or
+`nightly`. For each it runs `ci -C ROOT ps -a --repo BOARD --pipeline NAME
+--json -n 50`, which names the repo by the board's name. Each call has a 20
+second limit, and dev holds no credential for them.
 
-- When that run failed, they file one Icebox card titled `Trunk run RUN failed
-  at SHA`, with the run id and the first 8 characters of the commit, unless a
-  card with that title exists. Both print `trunk: run RUN failed at SHA, card
-  ID` after their usual output, the same line each time the run stays the
-  newest.
-- When the newest run passed, is still going or was interrupted, the repo has
-  no trunk run, or ci is not installed on the machine, they print nothing.
+- The verdict reads the newest run by its run id and commit. The last green run
+  is the newest older `passed` run among the 50 read.
+- When a newest run failed, they file one card at the top of Ready, sized 2 and
+  labelled `trunk-blocker`, titled `PIPELINE run RUN failed at SHA` with the
+  first 8 characters of the commit, unless a card with that title exists. The
+  card names the run and the range from the last green commit to the failed
+  one, and lists the cards landed in it. With no green run among the 50, it
+  says the range is unknown. When the failed commit is not in the local repo,
+  it says so and links no card.
+- Each landed card in the range gets a `blocked_by` link to the red card. A card
+  is in the range when its landed commit is in the failed commit's history and
+  not in the green commit's, and only Release cards and Done cards that
+  finished after the green run began are read. Each run of the verdict links
+  every card in the range that the red card does not block yet, and a link that
+  failed does not stop the ones after it.
+- Both print `PIPELINE: run RUN failed at SHA, card ID` after their usual
+  output, one line per failed pipeline in name order, the same lines each time
+  the runs stay the newest. A link that failed adds `, card ID was not linked:
+  REASON` to its line.
+- When a newest run passed, is still going or was interrupted, no pipeline runs
+  on a trigger, or ci is not installed on the machine, they print nothing.
 - When ci cannot be reached, exits non-zero or prints what dev cannot read,
   they print `trunk: verdict unknown, ci could not be read` and carry on.
-- When the board cannot be read or the card cannot be filed, they print `trunk:
-  run RUN failed at SHA, no card filed: REASON`. The exit code never changes.
+- When the board cannot be read or the card cannot be filed, they print
+  `PIPELINE: run RUN failed at SHA, no card filed: REASON`. The exit code never
+  changes.
 - `next` reads the verdict only after it has printed its card, and not when its
   own read of the board failed.
 

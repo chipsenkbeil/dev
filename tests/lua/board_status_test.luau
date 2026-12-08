@@ -6,6 +6,7 @@ local os = require("@dev/os")
 local fs = require("@dev/fs")
 local trunk = require("@dev/board/trunk")
 local pombcli = require("@dev/board/pombcli")
+local core = require("@dev/board/core")
 local support = require("./support")
 local board_support = require("./board_support")
 local board_sandbox_support = require("./board_sandbox_support")
@@ -18,6 +19,11 @@ local request_count = board_sandbox_support.request_count
 local sandbox = board_sandbox_support.sandbox
 local dev = board_sandbox_support.dev
 local read = board_sandbox_support.read
+local GREEN = string.rep("a", 40)
+local RED = string.rep("b", 40)
+local MID = string.rep("d", 40)
+local IN_RANGE = string.rep("1", 40)
+local BEFORE = string.rep("2", 40)
 
 test("every subcommand without a [board] section says so and exits 1", function()
     -- Give a project with no board section
@@ -283,7 +289,7 @@ test("the token reaches the server in a header and nowhere else", function()
     eq(out:find(TOKEN, 1, true), nil)
 end)
 
-test("status files one Icebox card for a failed trunk run and never a second", function()
+test("status files one Ready card for a failed trunk run and never a second", function()
     -- Fail the newest trunk run on ci
     local root, home = board_sandbox_support.local_sandbox()
     board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
@@ -299,15 +305,17 @@ test("status files one Icebox card for a failed trunk run and never a second", f
     eq(first, `backend: local\nboard: mine\ntrunk: run f52f00 failed at bfc52869, card {id}\n`)
     eq(second, first)
 
-    -- Expect one card in Icebox and ci asked only for the newest trunk run of the board
+    -- Expect one card in Ready and ci asked for the pipelines, then the runs of the one on trunk
     local listed = dev(root, home, { "board", "ls" })
-    eq(select(2, listed:gsub("Trunk run", "")), 1, listed)
+    eq(select(2, listed:gsub("trunk run", "")), 1, listed)
     ok(
-        listed:find(support.COLUMN_NAME.ICEBOX, 1, true)
-            and listed:find("Trunk run f52f00 failed at bfc52869", 1, true),
+        listed:find(support.COLUMN_NAME.READY, 1, true)
+            and listed:find("trunk run f52f00 failed at bfc52869", 1, true),
         listed
     )
-    ok(read(root, "ci_calls"):find("ps -a --repo mine --pipeline trunk --json -n 1", 1, true))
+    local calls = read(root, "ci_calls")
+    ok(calls:find("run --list --all --json", 1, true), calls)
+    ok(calls:find("ps -a --repo mine --pipeline trunk --json -n 50", 1, true), calls)
 end)
 
 test("status prints nothing for a passed, running, interrupted or missing trunk run", function()
@@ -327,7 +335,7 @@ test("status prints nothing for a passed, running, interrupted or missing trunk 
     -- List no run at all
     assert(fs.remove(root .. "/ci.json"))
     eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
-    eq(dev(root, home, { "board", "ls" }):find("Trunk run", 1, true), nil)
+    eq(dev(root, home, { "board", "ls" }):find("trunk run", 1, true), nil)
 end)
 
 test("status says the trunk verdict is unknown when ci cannot be read", function()
@@ -364,29 +372,476 @@ test("status names the failed trunk run and files no card when the board cannot 
     ok(out:find("\ntrunk: run f52f00 failed at bfc52869, no card filed: ", 1, true), out)
 end)
 
+---Run the trunk verdict against the stub ci of a sandbox.
+local function trunk_report(root, open, add, holds)
+    local line
+    support.with_env("ROOT", root, function()
+        support.with_env("PATH", `{root}/bin:{os.getenv("PATH")}`, function()
+            line = trunk.report(root, "mine", open, add, holds)
+        end)
+    end)
+    return line
+end
+
+---The commits each revision holds
+local HELD_BY = {
+    [GREEN] = { [GREEN] = true, [BEFORE] = true },
+    [RED] = { [RED] = true, [GREEN] = true, [BEFORE] = true, [IN_RANGE] = true },
+}
+
+---Say whether a revision holds a commit by the table above.
+local function held_by_range(_, commit, rev)
+    local held = HELD_BY[rev]
+    return held ~= nil and held[commit] == true
+end
+
+---Write one line of `ci run --list --all --json`.
+local function pipeline_json(name, on)
+    local triggers = {}
+    for _, trigger in ipairs({ "change", "nightly", "trunk" }) do
+        triggers[#triggers + 1] = `"{trigger}":{on[trigger] == true}`
+    end
+    return `\{"name":"{name}","on":\{{table.concat(triggers, ",")}}}`
+end
+
+---Write the runs a pipeline lists, newest first.
+local function runs_file(root, pipeline, runs)
+    local items = {}
+    for i, run in ipairs(runs) do
+        items[i] = `\{"run":"{run.run}","commit":"{run.commit}","pipeline":"{pipeline}",`
+            .. `"status":"{run.status}","created_at":{run.created_at or 1000}}`
+    end
+    assert(fs.write(`{root}/ci_{pipeline}.json`, `\{"runs":[{table.concat(items, ",")}]}`))
+end
+
+---Read the value that follows a flag in the arguments of `board add`.
+local function flag(argv, name)
+    return argv[table.find(argv, name) + 1]
+end
+
+---Make a board that lists the cards and records what the verdict does to it.
+---
+---A card with a `landed` commit has a land note, and `links` holds each card's links by id.
+local function fake_board(cards, links)
+    local board = { added = {}, linked = {}, read = {} }
+    local backend =
+        { stages = { ready = support.COLUMN_NAME.READY, release = support.COLUMN_NAME.RELEASE } }
+    function backend.cards()
+        local listed = {}
+        for i, card in ipairs(cards) do
+            listed[i] = {
+                id = card.id,
+                name = card.name,
+                column = card.column,
+                done = card.done,
+                kind = card.kind,
+            }
+        end
+        return listed
+    end
+    function backend.comments(_, id)
+        board.read[#board.read + 1] = id
+        for _, card in ipairs(cards) do
+            if card.id == id and card.landed then
+                return { { body = `Landed commit {card.landed} (change x) on trunk, run by n.` } }
+            end
+        end
+        return {}
+    end
+    function backend.dwell()
+        if not board.done_at then
+            return nil
+        end
+        local list = {}
+        for id, done in pairs(board.done_at) do
+            list[#list + 1] = { id = id, done = done }
+        end
+        return list
+    end
+    function backend.links(_, id)
+        return (links or {})[id] or {}
+    end
+    function backend.link(_, id, kind, other)
+        if board.refuse_links then
+            return nil, board.refuse_links
+        end
+        board.linked[#board.linked + 1] = { id, kind, other }
+        return true
+    end
+    board.open = function()
+        return backend
+    end
+    board.add = function(_, argv)
+        board.added[#board.added + 1] = argv
+        return { output = `card-{#board.added}` }
+    end
+    return board
+end
+
 test("trunk report names the failed run when the card cannot be filed", function()
     -- Fail the newest trunk run and give a board that lists no card and refuses an add
     local root = board_sandbox_support.sandbox()
     board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
     local backend = {
-        stages = { icebox = support.COLUMN_NAME.ICEBOX },
+        stages = { ready = support.COLUMN_NAME.READY },
         cards = function()
             return {}
         end,
     }
-    local line
-    support.with_env("ROOT", root, function()
-        support.with_env("PATH", `{root}/bin:{os.getenv("PATH")}`, function()
-            line = trunk.report(root, "mine", function()
-                return backend
-            end, function()
-                return { message = "Board refused." }
-            end)
-        end)
+    local line = trunk_report(root, function()
+        return backend
+    end, function()
+        return { message = "Board refused." }
     end)
 
     -- Expect the refusal in the line
     eq(line, "trunk: run f52f00 failed at bfc52869, no card filed: Board refused.")
+end)
+
+test("trunk report reads each pipeline that runs on trunk or nightly and no other", function()
+    -- List four pipelines, two of them started by a trigger, and fail the newest run of both
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(
+        `{root}/ci_pipelines`,
+        table.concat({
+            pipeline_json("jobs", { change = true }),
+            pipeline_json("macos", {}),
+            pipeline_json("soak", { nightly = true }),
+            pipeline_json("trunk", { trunk = true, nightly = true }),
+            "",
+        }, "\n")
+    ))
+    runs_file(root, "soak", { { run = "s1", commit = RED, status = "failed" } })
+    runs_file(root, "trunk", { { run = "t1", commit = RED, status = "failed" } })
+    local board = fake_board({})
+
+    -- Expect one card and one line for each, and no read of the other pipelines
+    local line = trunk_report(root, board.open, board.add)
+    eq(
+        line,
+        "soak: run s1 failed at bbbbbbbb, card card-1\n"
+            .. "trunk: run t1 failed at bbbbbbbb, card card-2"
+    )
+    eq(board.added[1][1], "soak run s1 failed at bbbbbbbb")
+    eq(board.added[2][1], "trunk run t1 failed at bbbbbbbb")
+    local calls = board_sandbox_support.read(root, "ci_calls")
+    ok(calls:find("--pipeline soak", 1, true), calls)
+    ok(calls:find("--pipeline trunk", 1, true), calls)
+    eq(calls:find("--pipeline jobs", 1, true), nil)
+    eq(calls:find("--pipeline macos", 1, true), nil)
+end)
+
+test("trunk report files one Ready card with the run, the range and the cards", function()
+    -- Fail the newest run, with an interrupted run between it and the last green one
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r3", commit = RED, status = "failed" },
+        { run = "r2", commit = MID, status = "interrupted" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+
+    -- Land one card inside the range, one before it, one that waits in Release and one epic
+    local done, release = support.COLUMN_NAME.DONE, support.COLUMN_NAME.RELEASE
+    local board = fake_board({
+        { id = "aaaaaaaa-1", name = "In range", column = done, done = true, landed = IN_RANGE },
+        { id = "bbbbbbbb-2", name = "Before", column = done, done = true, landed = BEFORE },
+        { id = "cccccccc-3", name = "Waiting", column = release, landed = IN_RANGE },
+        { id = "dddddddd-4", name = "No land note", column = done, done = true },
+        {
+            id = "ffffffff-5",
+            name = "Epic",
+            column = done,
+            done = true,
+            kind = core.Kind.EPIC,
+            landed = IN_RANGE,
+        },
+    })
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect the card at the top of Ready with the run, the range and the two cards
+    eq(line, "trunk: run r3 failed at bbbbbbbb, card card-1")
+    local argv = board.added[1]
+    eq(argv[1], "trunk run r3 failed at bbbbbbbb")
+    eq(flag(argv, "--column"), support.COLUMN_NAME.READY)
+    eq(flag(argv, "--size"), "2")
+    eq(flag(argv, "--label"), core.TRUNK_BLOCKER)
+    ok(table.find(argv, "--top"), "--top")
+    local problem = flag(argv, "--problem")
+    ok(problem:find("the range is aaaaaaaa..bbbbbbbb", 1, true), problem)
+    ok(problem:find("aaaaaaaa In range, cccccccc Waiting.", 1, true), problem)
+    eq(problem:find("Before", 1, true), nil)
+    eq(problem:find("Epic", 1, true), nil)
+
+    -- Expect each card in the range blocked by the new card and no other
+    eq(board.linked, {
+        { "aaaaaaaa-1", core.LinkKind.BLOCKED_BY, "card-1" },
+        { "cccccccc-3", core.LinkKind.BLOCKED_BY, "card-1" },
+    })
+end)
+
+test("trunk report names no range when no green run is among the runs it read", function()
+    -- Fail the only run the pipeline has
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r1", commit = RED, status = "failed" } })
+    local board = fake_board({
+        {
+            id = "aaaaaaaa-1",
+            name = "In range",
+            column = support.COLUMN_NAME.DONE,
+            done = true,
+            landed = IN_RANGE,
+        },
+    })
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect a card that says the range is unknown and no card read or linked
+    eq(line, "trunk: run r1 failed at bbbbbbbb, card card-1")
+    local problem = flag(board.added[1], "--problem")
+    ok(problem:find("the range is unknown", 1, true), problem)
+    eq(board.linked, {})
+    eq(board.read, {})
+end)
+
+test("trunk report files and links nothing again once the range is linked", function()
+    -- Give the failed run a card that already blocks a card
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local board = fake_board({
+        {
+            id = "aaaaaaaa-1",
+            name = "In range",
+            column = support.COLUMN_NAME.DONE,
+            done = true,
+            landed = IN_RANGE,
+        },
+        {
+            id = "eeeeeeee-9",
+            name = "trunk run r2 failed at bbbbbbbb",
+            column = support.COLUMN_NAME.READY,
+        },
+    }, { ["eeeeeeee-9"] = { { kind = core.LinkKind.BLOCKS, id = "aaaaaaaa-1" } } })
+
+    -- Expect the same card named, no add or link, and only the range read
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+    eq(line, "trunk: run r2 failed at bbbbbbbb, card eeeeeeee")
+    eq(board.added, {})
+    eq(board.linked, {})
+    eq(board.read, { "aaaaaaaa-1" })
+end)
+
+test("trunk report links the range of a card whose first link attempt failed", function()
+    -- Give the failed run a card that blocks nothing yet
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local board = fake_board({
+        {
+            id = "aaaaaaaa-1",
+            name = "In range",
+            column = support.COLUMN_NAME.DONE,
+            done = true,
+            landed = IN_RANGE,
+        },
+        {
+            id = "eeeeeeee-9",
+            name = "trunk run r2 failed at bbbbbbbb",
+            column = support.COLUMN_NAME.READY,
+        },
+    })
+
+    -- Expect the card linked and still no second card
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+    eq(line, "trunk: run r2 failed at bbbbbbbb, card eeeeeeee")
+    eq(board.added, {})
+    eq(board.linked, { { "aaaaaaaa-1", core.LinkKind.BLOCKED_BY, "eeeeeeee-9" } })
+end)
+
+test("trunk report names the card it could not link", function()
+    -- Refuse every link
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local board = fake_board({
+        {
+            id = "aaaaaaaa-1",
+            name = "In range",
+            column = support.COLUMN_NAME.DONE,
+            done = true,
+            landed = IN_RANGE,
+        },
+    })
+    board.refuse_links = "Pomb said no."
+
+    -- Expect the card named with the reason
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+    eq(
+        line,
+        "trunk: run r2 failed at bbbbbbbb, card card-1, card aaaaaaaa was not linked: Pomb said no."
+    )
+end)
+
+test("trunk report links the cards after one the board refused", function()
+    -- Refuse the link of the first card only
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local done = support.COLUMN_NAME.DONE
+    local board = fake_board({
+        { id = "aaaaaaaa-1", name = "First", column = done, done = true, landed = IN_RANGE },
+        { id = "bbbbbbbb-2", name = "Second", column = done, done = true, landed = IN_RANGE },
+    })
+    local open = board.open()
+    local link = open.link
+    function open.link(self, id, kind, other)
+        if id == "aaaaaaaa-1" then
+            return nil, "Pomb said no."
+        end
+        return link(self, id, kind, other)
+    end
+
+    -- Expect the second card linked and the first named
+    local line = trunk_report(root, function()
+        return open
+    end, board.add, held_by_range)
+    eq(
+        line,
+        "trunk: run r2 failed at bbbbbbbb, card card-1, card aaaaaaaa was not linked: Pomb said no."
+    )
+    eq(board.linked, { { "bbbbbbbb-2", core.LinkKind.BLOCKED_BY, "card-1" } })
+end)
+
+test("trunk report links no card when the failed commit is not in the local repo", function()
+    -- Hold nothing, as a checkout that never fetched the commit does
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local board = fake_board({
+        {
+            id = "aaaaaaaa-1",
+            name = "In range",
+            column = support.COLUMN_NAME.DONE,
+            done = true,
+            landed = IN_RANGE,
+        },
+    })
+    local line = trunk_report(root, board.open, board.add, function()
+        return false
+    end)
+
+    -- Expect a card that says why it links nothing
+    eq(line, "trunk: run r2 failed at bbbbbbbb, card card-1")
+    local problem = flag(board.added[1], "--problem")
+    ok(problem:find("The failed commit is not in the local repo", 1, true), problem)
+    eq(problem:find("No card landed in the range", 1, true), nil)
+    eq(board.linked, {})
+end)
+
+test("trunk report reads a Done card that has no dwell entry", function()
+    -- Give the board a dwell list that lacks the card
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed", created_at = 100000 },
+    })
+    local board = fake_board({
+        {
+            id = "aaaaaaaa-1",
+            name = "Unknown",
+            column = support.COLUMN_NAME.DONE,
+            done = true,
+            landed = IN_RANGE,
+        },
+    })
+    board.done_at = {}
+
+    -- Expect the card read and linked
+    trunk_report(root, board.open, board.add, held_by_range)
+    eq(board.linked, { { "aaaaaaaa-1", core.LinkKind.BLOCKED_BY, "card-1" } })
+end)
+
+test("trunk report files a card for the red pipeline and none for the green one", function()
+    -- List two trigger pipelines, one red and one green
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(
+        `{root}/ci_pipelines`,
+        table.concat({
+            pipeline_json("soak", { nightly = true }),
+            pipeline_json("trunk", { trunk = true }),
+            "",
+        }, "\n")
+    ))
+    runs_file(root, "soak", { { run = "s1", commit = RED, status = "passed" } })
+    runs_file(root, "trunk", { { run = "t1", commit = RED, status = "failed" } })
+    local board = fake_board({})
+
+    -- Expect a line and a card for the red one only
+    local line = trunk_report(root, board.open, board.add)
+    eq(line, "trunk: run t1 failed at bbbbbbbb, card card-1")
+    eq(#board.added, 1)
+end)
+
+test("trunk report files the card of a failed run through the local board", function()
+    -- Open a real local board with one card waiting in Release and fail a run
+    local root, home = board_sandbox_support.local_sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local backend = require("@dev/board/localboard").new({
+        name = "mine",
+        path = support.board_file(home, "mine"),
+        private = true,
+    })
+    local waiting = assert(backend:add("Waiting", support.COLUMN_NAME.RELEASE, {}))
+    assert(backend:note(waiting.id, `Landed commit {IN_RANGE} (change x) on trunk, run by n.`))
+
+    -- Report the run with the real board command filing the card
+    local line = trunk_report(root, function()
+        return backend
+    end, function(on, argv)
+        return require("@dev/cmd/board").run("add", argv, on)
+    end, held_by_range)
+
+    -- Expect the card filed, then the board to hold the link in both directions
+    local filed = assert(line:match("card (%x+)$"), line)
+    local links = assert(backend:links(waiting.id))
+    eq(#links, 1)
+    eq(links[1].kind, core.LinkKind.BLOCKED_BY)
+    eq(links[1].id:sub(1, #filed), filed)
+    local back = assert(backend:links(links[1].id))
+    eq(back[1].kind, core.LinkKind.BLOCKS)
+    eq(back[1].id, waiting.id)
+end)
+
+test("trunk report reads no card that finished before the last green run began", function()
+    -- Fail a run whose green run began at 100000
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed", created_at = 100000 },
+    })
+    local done = support.COLUMN_NAME.DONE
+    local board = fake_board({
+        { id = "aaaaaaaa-1", name = "Old", column = done, done = true, landed = IN_RANGE },
+        { id = "bbbbbbbb-2", name = "New", column = done, done = true, landed = IN_RANGE },
+    })
+    board.done_at = { ["aaaaaaaa-1"] = 1000, ["bbbbbbbb-2"] = 99999 }
+
+    -- Expect only the card done after it to be read and linked
+    trunk_report(root, board.open, board.add, held_by_range)
+    eq(board.read, { "bbbbbbbb-2" })
+    eq(board.linked, { { "bbbbbbbb-2", core.LinkKind.BLOCKED_BY, "card-1" } })
 end)
 
 test("status prints nothing about trunk on a machine without ci", function()

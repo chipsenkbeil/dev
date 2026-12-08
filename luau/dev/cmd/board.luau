@@ -6616,7 +6616,7 @@ function Owner.print_needs_human(found)
     end
 end
 
----Print the line about the repo's newest trunk run, filing a card when it failed.
+---Print a line for each trigger pipeline whose newest run failed, filing a card for it.
 ---@param ctx the command context
 ---@param found the board settings
 ---@param board_opener opens the board when a card is to be filed

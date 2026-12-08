@@ -286,7 +286,7 @@ test("stale counts a card entered just under the limit as fresh", function()
     eq(board.run("stale", {}, fake(cards, times), NOW).output, "No stale cards.")
 end)
 
-test("next files one Icebox card for a failed trunk run and never a second", function()
+test("next files one Ready card for a failed trunk run and never a second", function()
     -- Fail the newest trunk run on ci
     local root, home = board_sandbox_support.local_sandbox()
     board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
@@ -296,15 +296,18 @@ test("next files one Icebox card for a failed trunk run and never a second", fun
     eq(code, 0, first)
     local second = dev(root, home, { "board", "next" })
 
-    -- Expect the card named both times after the usual answer
+    -- Expect the same card named both times, and the second answer to offer it from Ready
     local id = first:match("card (%x+)\n$")
     ok(id, first)
-    eq(first, `No ready cards.\ntrunk: run f52f00 failed at bfc52869, card {id}\n`)
-    eq(second, first)
+    local line = `trunk: run f52f00 failed at bfc52869, card {id}\n`
+    eq(first, `No ready cards.\n{line}`)
+    ok(second:find(`^{id}  Ready`), second)
+    eq(second:sub(-#line), line)
+    eq(select(2, second:gsub("\n", "")), 2, second)
 
     -- Expect one card on the board
     local listed = dev(root, home, { "board", "ls" })
-    eq(select(2, listed:gsub("Trunk run", "")), 1, listed)
+    eq(select(2, listed:gsub("trunk run", "")), 1, listed)
 end)
 
 test("next prints nothing for a passed trunk run and one line when ci is down", function()
