@@ -158,6 +158,46 @@ function M.read(root: string, repo: string): ({ Reading }, boolean)
     return readings, true
 end
 
+---Read each trigger pipeline's newest run at or before a commit.
+---
+---A pipeline with no run at or before the commit is left out. A run whose commit the repo does
+---not hold counts as later.
+---@param root the project root
+---@param repo the repo name ci knows the runs by
+---@param commit the commit the runs must precede or equal
+---@return readings each pipeline's `pipeline` and its `run`, in pipeline name order
+---@return readable false when ci could not be reached or its output not read
+function M.newest_at(root: string, repo: string, commit: string): ({ Reading }, boolean)
+    -- Treat a machine without the runner as a repo with no trigger pipeline
+    if not os.which(CI_COMMAND) then
+        return {}, true
+    end
+
+    -- Keep the first run of each pipeline whose commit the given commit holds
+    local names, readable = M.pipelines(root)
+    if not readable then
+        return {}, false
+    end
+    local readings = {}
+    for _, pipeline in ipairs(names) do
+        local runs, read = runs_of(root, repo, pipeline)
+        if not read then
+            return {}, false
+        end
+        for _, run in ipairs(runs) do
+            if
+                type(run) == "table"
+                and type(run.commit) == "string"
+                and land.holds(root, run.commit, commit)
+            then
+                readings[#readings + 1] = { pipeline = pipeline, run = run }
+                break
+            end
+        end
+    end
+    return readings, true
+end
+
 ---Find the card a failed run already has.
 ---@param cards the board's cards
 ---@param reading the failed run's reading

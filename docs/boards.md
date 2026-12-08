@@ -4544,6 +4544,21 @@ The revision:
   names it in its output.
 - When the workspace cannot be made, `ship` runs nothing and moves no card.
 
+The trigger check:
+
+- Before it makes the workspace, `ship` reads each trigger pipeline's newest
+  run at or before the commit REV names. A trigger pipeline is one that ci
+  starts on a trunk move or nightly, which `ci run --list --all --json` shows
+  in each pipeline's `on` table. A run counts as at or before the commit when
+  the commit holds the run's commit.
+- When one of those runs failed, `ship` exits 1 before any row runs and moves
+  no card. It names each red run, its pipeline, its short sha and the red card
+  that `dev board status` filed for it, or says there is no red card yet.
+- A trigger pipeline with no run at or before the commit does not block the
+  ship, and neither does a green or interrupted one.
+- When ci cannot be reached or its output cannot be read, `ship` prints one
+  line saying so and goes on.
+
 A failed command:
 
 - `ship` moves no card and prints the last lines of the failing row, then a

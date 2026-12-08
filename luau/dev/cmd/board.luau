@@ -4735,7 +4735,8 @@ function commands.land(backend, opts, args)
 end
 
 function commands.ship(backend, opts, _, _, _, raw)
-    return ship.ship(backend, { rev = opts.rev, command = raw.passthrough or {} }, {
+    local repo = backend.root and open.settings({ root = backend.root }).name
+    return ship.ship(backend, { rev = opts.rev, command = raw.passthrough or {}, repo = repo }, {
         move_card = move_card,
         outcome = function(home, argv)
             return M.run("outcome", argv, home)

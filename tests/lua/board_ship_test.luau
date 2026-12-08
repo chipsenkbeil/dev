@@ -72,20 +72,22 @@ local function project(extra)
     return root, home
 end
 
-local function dev(root, home, args)
-    return support.dev(root, args, {
-        env = {
-            HOME = home,
-            XDG_STATE_HOME = home .. "/state",
-            JJ_USER = "t",
-            JJ_EMAIL = "t@example.com",
-            DEV_AGENT = "dotfiles/shipper",
-            GIT_AUTHOR_NAME = "t",
-            GIT_AUTHOR_EMAIL = "t@example.com",
-            GIT_COMMITTER_NAME = "t",
-            GIT_COMMITTER_EMAIL = "t@example.com",
-        },
-    })
+local function dev(root, home, args, extra)
+    local env = {
+        HOME = home,
+        XDG_STATE_HOME = home .. "/state",
+        JJ_USER = "t",
+        JJ_EMAIL = "t@example.com",
+        DEV_AGENT = "dotfiles/shipper",
+        GIT_AUTHOR_NAME = "t",
+        GIT_AUTHOR_EMAIL = "t@example.com",
+        GIT_COMMITTER_NAME = "t",
+        GIT_COMMITTER_EMAIL = "t@example.com",
+    }
+    for name, value in pairs(extra or {}) do
+        env[name] = value
+    end
+    return support.dev(root, args, { env = env })
 end
 
 local READY_OUTCOMES = {
@@ -283,6 +285,183 @@ if os.which("jj") then
         local column, comments = state(home, id)
         eq(column, support.COLUMN_NAME.DONE)
         eq(#done_notes(comments), 0)
+    end)
+
+    local UNHELD = string.rep("c", 40)
+
+    ---Put a stub ci first on PATH that lists the given trigger pipelines and their runs.
+    ---@param root the project root
+    ---@param pipelines the trigger pipelines and the runs the stub lists for each
+    ---@return env the variables that point dev at the stub's files
+    local function trigger_ci(root, pipelines)
+        local dir = support.tempdir()
+        local listed = {}
+        for i, pipeline in ipairs(pipelines) do
+            listed[i] = string.format(
+                '{"name":"%s","on":{"change":false,"nightly":false,"trunk":true}}',
+                pipeline.name
+            )
+            local runs = {}
+            for j, run in ipairs(pipeline.runs) do
+                runs[j] = string.format(
+                    '{"run":"%s","commit":"%s","pipeline":"%s","status":"%s","created_at":1000}',
+                    run.run,
+                    run.commit,
+                    pipeline.name,
+                    run.status
+                )
+            end
+            assert(fs.write(`{dir}/{pipeline.name}.json`, `\{"runs":[{table.concat(runs, ",")}]}`))
+        end
+        listed[#listed + 1] = ""
+        assert(fs.write(`{dir}/pipelines`, table.concat(listed, "\n")))
+        local body = table.concat({
+            "#!/bin/sh",
+            '[ ! -e "$CI_DIR/down" ] || exit 1',
+            'case "$*" in',
+            '*"run --list"*)',
+            '    cat "$CI_DIR/pipelines"',
+            "    exit 0",
+            "    ;;",
+            "esac",
+            'for arg in "$@"; do',
+            '    [ "$prev" = --pipeline ] && pipeline=$arg',
+            "    prev=$arg",
+            "done",
+            'cat "$CI_DIR/$pipeline.json"',
+            "",
+        }, "\n")
+        assert(fs.mkdir(`{root}/bin`, { parents = true }), "mkdir failed")
+        assert(fs.write(`{root}/bin/ci`, body), "write failed")
+        must(os.run({ "chmod", "755", `{root}/bin/ci` }))
+        return { CI_DIR = dir }
+    end
+
+    test("ship refuses before any row runs when a trigger run at its commit is red", function()
+        -- Start a project whose release row fails, and whose trunk run failed with a card
+        local root, home = project(FAILING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local trunk = trunk_commit(root)
+        local ci = trigger_ci(root, {
+            { name = "trunk", runs = { { run = "r1", commit = trunk, status = "failed" } } },
+        })
+        local red = release_card(
+            root,
+            home,
+            `trunk run r1 failed at {trunk:sub(1, 8)}`,
+            { "It works" },
+            false
+        )
+        local waiting = release_card(root, home, "Waiting", { "It works" })
+        tick(root, home, waiting)
+
+        -- Ship the board
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+
+        -- Expect the refusal to name the run, its sha and its card, and no row to have run
+        eq(code, 1, out)
+        ok(out:find("trunk run r1 failed at " .. trunk:sub(1, 8), 1, true), out)
+        ok(out:find("red card " .. red:sub(1, board.MIN_PREFIX), 1, true), out)
+        ok(out:find("No row ran and no card moved.", 1, true), out)
+        eq(out:find("Ship went red", 1, true), nil)
+        eq((state(home, waiting)), support.COLUMN_NAME.RELEASE)
+        eq(red_notes(home, waiting), 0)
+    end)
+
+    test("ship refuses on a red run at an ancestor of its commit", function()
+        -- Fail the only run, which tested the commit before the one trunk holds
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local base = trunk_commit(root)
+        push_commit(root, "later")
+        local ci = trigger_ci(root, {
+            { name = "trunk", runs = { { run = "r1", commit = base, status = "failed" } } },
+        })
+
+        -- Expect the refusal to name the run at the ancestor
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+        eq(code, 1, out)
+        ok(out:find("trunk run r1 failed at " .. base:sub(1, 8), 1, true), out)
+    end)
+
+    test("ship names a red run that has no card yet", function()
+        -- Fail the trunk run and file no card for it
+        local root, home = project(FAILING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local trunk = trunk_commit(root)
+        local ci = trigger_ci(root, {
+            { name = "trunk", runs = { { run = "r1", commit = trunk, status = "failed" } } },
+        })
+
+        -- Expect the refusal to say no card exists
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+        eq(code, 1, out)
+        ok(out:find("no red card yet", 1, true), out)
+    end)
+
+    test("ship proceeds when every trigger run at or before its commit is green", function()
+        -- Fail a run on a commit trunk does not hold, and an older run behind a newer green one
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local base = trunk_commit(root)
+        local trunk = push_commit(root, "later")
+        local ci = trigger_ci(root, {
+            {
+                name = "soak",
+                runs = {
+                    { run = "s2", commit = trunk, status = "passed" },
+                    { run = "s1", commit = base, status = "failed" },
+                },
+            },
+            {
+                name = "nightly",
+                runs = {
+                    { run = "n2", commit = UNHELD, status = "failed" },
+                    { run = "n1", commit = trunk, status = "passed" },
+                },
+            },
+            { name = "trunk", runs = { { run = "t1", commit = trunk, status = "passed" } } },
+        })
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+
+        -- Expect the ship to run and move the card to Done
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+        eq(code, 0, out)
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
+    end)
+
+    test("ship proceeds when a trigger pipeline has no run at or before its commit", function()
+        -- List one pipeline with no run and one whose only run is on a commit trunk does not hold
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local ci = trigger_ci(root, {
+            { name = "nightly", runs = { { run = "n1", commit = UNHELD, status = "failed" } } },
+            { name = "trunk", runs = {} },
+        })
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+
+        -- Expect the ship to run and move the card to Done
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+        eq(code, 0, out)
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
+    end)
+
+    test("ship goes on and says so when ci cannot be read", function()
+        -- Make the stub ci fail
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local ci = trigger_ci(root, {})
+        assert(fs.write(`{ci.CI_DIR}/down`, ""))
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+
+        -- Expect the ship to run and the output to say the runs were not read
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+        eq(code, 0, out)
+        ok(out:find("could not be read from ci", 1, true), out)
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
     end)
 
     local function push_file(root, path, text)

@@ -8,6 +8,7 @@ local guards = require("@dev/board/guards")
 local land = require("@dev/board/land")
 local revert = require("@dev/board/revert")
 local command = require("@dev/command")
+local trunk = require("@dev/board/trunk")
 local wiring = require("@dev/board/wiring")
 
 local usage = guards.usage
@@ -410,7 +411,48 @@ type Opts = {
     rev: string?,
     ---the release command after `--`, empty for the `[board.release]` rows
     command: { string },
+    ---the repo name ci knows the runs by
+    repo: string,
 }
+
+---Refuse the ship while a trigger pipeline's newest run at or before the commit is red.
+---@param backend the board
+---@param repo the repo name ci knows the runs by
+---@param commit the full commit the ship names
+---@return refusal nil when no such run is red
+local function trigger_refusal(backend, repo, commit)
+    -- Read the newest run of each trigger pipeline at or before the commit
+    local readings, readable = trunk.newest_at(backend.root, repo, commit)
+    if not readable then
+        command.note("Trigger runs could not be read from ci, so the ship did not check them.")
+        return nil
+    end
+
+    -- Collect the runs that failed
+    local red = {}
+    for _, reading in ipairs(readings) do
+        if reading.run.status == trunk.FAILED then
+            red[#red + 1] = reading
+        end
+    end
+    if #red == 0 then
+        return nil
+    end
+
+    -- Name each red run with its sha and the card it has
+    local cards = backend:cards({ summary = true }) or {}
+    local lines = {}
+    for i, reading in ipairs(red) do
+        local id = trunk.card_for(cards, reading)
+        local card = if id then `red card {id:sub(1, core.MIN_PREFIX)}` else "no red card yet"
+        lines[i] = `{reading.pipeline} run {reading.run.run} failed at `
+            .. `{land.short(reading.run.commit)}, {card}.`
+    end
+    return failure(
+        `Trunk is red at or before {land.short(commit)}.\n{table.concat(lines, "\n")}\n`
+            .. "Fix trunk forward or revert, then ship again. No row ran and no card moved."
+    )
+end
 
 ---Ship the Release cards a tested revision holds.
 ---@param backend core.Backend the board
@@ -429,6 +471,10 @@ function M.ship(backend, opts, deps)
     local commit = land.fetched_commit(backend.root, rev)
     if not commit then
         return failure("Revision " .. rev .. " does not name one commit. No card moved.")
+    end
+    local refusal = trigger_refusal(backend, opts.repo, commit)
+    if refusal then
+        return refusal
     end
     local ws = require("@dev/cmd/ws")
     local name = `{M.WORKSPACE_PREFIX}{land.short(commit)}-{os.time()}`
