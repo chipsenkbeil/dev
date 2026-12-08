@@ -2277,6 +2277,265 @@ if has_jj then
         eq(out:find(line, first + 1, true), nil, out)
     end)
 
+    local TRIGGER_CI = table.concat({
+        "#!/bin/sh",
+        'dir=$(dirname "$0")',
+        'case "$*" in',
+        '*"run --list"*) [ ! -e "$dir/down" ] || exit 1; cat "$dir/pipelines.json" ;;',
+        '*"--pipeline platforms"*) cat "$dir/runs.json" ;;',
+        '*"ps -a"*) echo \'{"runs":[]}\' ;;',
+        "esac",
+        "",
+    }, "\n")
+
+    local TRIGGER_PIPELINES = table.concat({
+        '{"name":"jobs","pipeline":"/p/.ci/jobs.lua","on":{"change":true,"trunk":true}}',
+        '{"name":"platforms","pipeline":"/p/.ci/platforms.lua",'
+            .. '"on":{"change":false,"nightly":true,"trunk":true}}',
+        "",
+    }, "\n")
+
+    local TRIGGER_ROW = "ci run platforms --local -- v1"
+    local FREEZE_SETTING = "\n[board.trunk]\nfreeze_on_red = true\n"
+
+    local function trigger_runs(status)
+        return '{"runs":[{"run":"r7","commit":"' .. COMMIT .. '","status":"' .. status .. '"}]}'
+    end
+
+    local function set_runs(stubs, project, status)
+        -- Give the platforms pipeline one run at the commit trunk holds
+        local trunk = jj(project.root, "log", "-r", "master", "--no-graph", "-T", "commit_id")
+        local run = '{"run":"r7","commit":"' .. trunk .. '","status":"' .. status .. '"}'
+        assert(fs.write(stubs .. "/runs.json", '{"runs":[' .. run .. "]}"), "write failed")
+        return trunk
+    end
+
+    local function with_trigger_ci(runs, body)
+        -- Stand a ci that lists one change pipeline and one trigger-only pipeline
+        local stubs = support.tempdir()
+        assert(fs.write(stubs .. "/ci", TRIGGER_CI), "write failed")
+        must(dev_os.run({ "chmod", "755", stubs .. "/ci" }))
+        assert(fs.write(stubs .. "/pipelines.json", TRIGGER_PIPELINES), "write failed")
+        assert(fs.write(stubs .. "/runs.json", runs or '{"runs":[]}'), "write failed")
+
+        -- Put it ahead of the real tools for the body, then restore the path
+        local original = dev_os.getenv("PATH")
+        dev_os.setenv("PATH", stubs .. ":" .. original)
+        local ran, why = pcall(body, stubs)
+        dev_os.setenv("PATH", original)
+        assert(ran, why)
+    end
+
+    local function row_card(project, row)
+        -- Give a card the row, bring it to Verify and approve it
+        local id = new_card(project)
+        must(dev(project, { "board", "checks", id, row }))
+        to_verify(project, id)
+        approve(project, id)
+        return id
+    end
+
+    test("land refuses a card whose row runs a trigger-only pipeline", function()
+        with_trigger_ci(trigger_runs("passed"), function()
+            local project = jj_project()
+            local id = row_card(project, TRIGGER_ROW)
+
+            -- Refuse naming the row and the pipeline
+            refused(project, id, {
+                "The check row `" .. TRIGGER_ROW .. "` runs the platforms pipeline",
+                "platform-only label",
+            })
+        end)
+    end)
+
+    test("land refuses a row that names a trigger-only pipeline by path or after a flag", function()
+        for _, row in ipairs({
+            "ci run .ci/platforms.lua",
+            "ci run ./.ci/platforms.lua --local",
+            "ci run --job test platforms",
+        }) do
+            with_trigger_ci(trigger_runs("passed"), function()
+                local project = jj_project()
+                local id = row_card(project, row)
+                refused(
+                    project,
+                    id,
+                    { "The check row `" .. row .. "` runs the platforms pipeline" }
+                )
+            end)
+        end
+    end)
+
+    test("land lands past a trigger-only row when ci cannot list the pipelines", function()
+        with_trigger_ci(trigger_runs("passed"), function(stubs)
+            local project = jj_project()
+            local id = row_card(project, TRIGGER_ROW)
+            assert(fs.write(stubs .. "/down", ""), "write failed")
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+        end)
+    end)
+
+    test("land lands a platform-only card whose row runs a trigger-only pipeline", function()
+        with_trigger_ci(trigger_runs("passed"), function()
+            local project = jj_project()
+            local id = new_card(project)
+            must(dev(project, { "board", "label", id, "+platform-only" }))
+            must(dev(project, { "board", "checks", id, TRIGGER_ROW }))
+            to_verify(project, id)
+            approve(project, id)
+
+            -- Land it into Done
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+            eq(column_of(project.home), board.DEFAULT_NAMES.done)
+        end)
+    end)
+
+    test("land lands a card whose row runs a pipeline that also runs on change", function()
+        with_trigger_ci(trigger_runs("passed"), function()
+            local project = jj_project()
+            local id = row_card(project, "ci run jobs")
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+        end)
+    end)
+
+    test("with freeze_on_red, land refuses while the newest trigger run is red", function()
+        with_trigger_ci(nil, function(stubs)
+            -- Verify a card under the freeze and fail the run at trunk
+            local project = jj_project(FREEZE_SETTING)
+            local id = verified_card(project)
+            local trunk = set_runs(stubs, project, "failed")
+
+            -- File the red card the trunk verdict would have filed
+            local args = {
+                "board",
+                "add",
+                "platforms run r7 failed at " .. trunk:sub(1, 8),
+                "--problem",
+                "x",
+                "--change",
+                "x",
+                "--out-of-scope",
+                "y",
+                "--size",
+                "1",
+            }
+            add_outcomes(args)
+            local red = assert(dev(project, args):match("added (%x+)"), "no red card")
+
+            -- Refuse naming the pipeline, the run, the short commit and the red card
+            refused(project, id, {
+                "Trunk is red and `freeze_on_red` is set",
+                "platforms pipeline's run r7 failed at " .. trunk:sub(1, 8) .. ", card " .. red,
+            })
+        end)
+    end)
+
+    test("with freeze_on_red, land lands a trunk-blocker card past a red run", function()
+        with_trigger_ci(nil, function(stubs)
+            local project = jj_project(FREEZE_SETTING)
+            set_runs(stubs, project, "failed")
+            local id = new_card(project)
+            must(dev(project, { "board", "label", id, "+trunk-blocker" }))
+            to_verify(project, id)
+            approve(project, id)
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+        end)
+    end)
+
+    test("with freeze_on_red, land lands when ci cannot list the pipelines", function()
+        with_trigger_ci(nil, function(stubs)
+            local project = jj_project(FREEZE_SETTING)
+            set_runs(stubs, project, "failed")
+            local id = verified_card(project)
+            assert(fs.write(stubs .. "/down", ""), "write failed")
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+        end)
+    end)
+
+    test("with freeze_on_red, land lands once the newest trigger run is green", function()
+        with_trigger_ci(nil, function(stubs)
+            local project = jj_project(FREEZE_SETTING)
+            set_runs(stubs, project, "passed")
+            local id = verified_card(project)
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+        end)
+    end)
+
+    test("with freeze_on_red, land ignores a red run of a commit trunk does not hold", function()
+        with_trigger_ci(trigger_runs("failed"), function()
+            local project = jj_project(FREEZE_SETTING)
+            local id = verified_card(project)
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+        end)
+    end)
+
+    test("without freeze_on_red, land lands past a red trigger run", function()
+        with_trigger_ci(nil, function(stubs)
+            local project = jj_project()
+            set_runs(stubs, project, "failed")
+            local id = verified_card(project)
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+        end)
+    end)
+
+    test("land ignores a freeze_on_red that only the change sets", function()
+        with_trigger_ci(nil, function(stubs)
+            -- Leave trunk without the key and add it in the card's own working copy
+            local project = jj_project()
+            set_runs(stubs, project, "failed")
+            local path = project.root .. "/.dev/config.toml"
+            local text = assert(fs.read(path), "read failed")
+            assert(fs.write(path, text .. FREEZE_SETTING), "write failed")
+            local id = verified_card(project)
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+        end)
+    end)
+
     local function second_card(project)
         -- Spell out the fields a card needs, outcomes included
         local args = {

@@ -3838,6 +3838,24 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
 - The working-copy commit is non-empty, has a description and has no conflicts.
 - The commit adds no file under `.dev/standalone/` unless the card carries the
   `standalone-ok` label.
+- None of the card's own check rows runs a trigger-only pipeline, unless the
+  card carries the `platform-only` label. A pipeline is trigger-only when
+  `ci -C ROOT run --list --all --json` shows its `on` table setting `trunk` or
+  `nightly` and not `change`, so only a trunk move or the nightly run starts
+  it, and a row runs it when a word after `ci run` and before `--` is the
+  pipeline's name or the path of its file. A trigger pipeline
+  that also runs on `change` is no refusal. The `platform-only` label marks a
+  change that exists on one platform alone, which no Linux row can prove, so
+  its card keeps that platform's pipeline as a row. Any agent may add the
+  label with `dev board label CARD +platform-only`. The refusal names the row
+  and the pipeline. A machine with no ci, or a listing dev cannot read, never
+  refuses.
+- With `[board.trunk] freeze_on_red = true` (below), no trigger pipeline's
+  newest run at or before trunk has failed. The refusal names the pipeline,
+  the run, the first 8 characters of its commit and the red card the trunk
+  verdict filed for it,
+  and a newer run that passes lifts it. The red card itself, which carries the
+  `trunk-blocker` label, lands past the freeze, so its fix or revert can.
 - A commit that changes a synced Lua template file calls only the dev modules
   and functions that the baked list lists as baked. `sync.templates` in
   `.dev/config.toml` is a list of path prefixes, the synced templates, and
@@ -4185,6 +4203,14 @@ The settings:
   clean still refuses. `land` reads the key as trunk holds it, then from the
   user config, so the landing change cannot set the key that waives its own
   reviews, and a trunk it cannot read leaves the reviews required.
+- `freeze_on_red` under `[board.trunk]` is a boolean, false by default. When it
+  is `true`, `land` refuses while the newest run at or before trunk of any
+  pipeline that ci starts on trunk or nightly has failed, the same runs the
+  release check reads, until a newer run of that pipeline passes. Without it a
+  red trunk is fixed forward and lands go on. A card labelled `trunk-blocker`
+  is no refusal. `land` reads the key as trunk holds it, then from the user
+  config, so the landing change cannot set it, and a trunk or ci it cannot
+  read leaves the landing open. This repo leaves it unset.
 - `board.land.command` names the repo's own land command, as the words to type.
   When it is a non-empty string, `dev board land` and `dev land`
   refuse before any turn, push or move and print that command, to keep a

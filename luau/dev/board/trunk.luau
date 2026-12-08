@@ -1,5 +1,6 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
+local config = require("@dev/config")
 local core = require("@dev/board/core")
 local land = require("@dev/board/land")
 local os = require("@dev/os")
@@ -20,6 +21,11 @@ M.FAILED = "failed"
 M.PASSED = "passed"
 local UNKNOWN_LINE = "trunk: verdict unknown, ci could not be read"
 local UNREADABLE_BOARD = "the board could not be read"
+local EXEMPT_LABEL = "platform-only"
+local FREEZE_KEY = "board.trunk.freeze_on_red"
+
+---One pipeline as `ci run --list --all --json` prints it, with `name`, `pipeline` and `on`.
+type Pipeline = { [string]: any }
 
 ---One trigger pipeline with its newest run and the newest green run before it.
 export type Reading = {
@@ -40,12 +46,11 @@ function M.title(pipeline: string, run: string, commit: string): string
     return `{pipeline} run {run} failed at {commit:sub(1, SHORT_COMMIT_CHARS)}`
 end
 
----List the pipelines ci starts on a trunk move or nightly.
+---Read every pipeline ci lists, which it prints as one JSON object per line.
 ---@param root the project root
----@return names the declared names in name order, empty when none runs on a trigger
+---@return docs each pipeline's `name`, `pipeline` path and `on` table, in listing order
 ---@return readable false when ci could not be reached or its output not read
-function M.pipelines(root: string): ({ string }, boolean)
-    -- Read the pipelines, which ci prints as one JSON object per line
+local function listed(root: string): ({ Pipeline }, boolean)
     local out, code = os.capture_timed(
         { CI_COMMAND, "-C", root, "run", "--list", "--all", "--json" },
         READ_SECONDS
@@ -53,21 +58,114 @@ function M.pipelines(root: string): ({ string }, boolean)
     if code ~= 0 then
         return {}, false
     end
-
-    -- Keep each pipeline whose `on` table names a trunk or nightly trigger
-    local names = {}
+    local docs = {}
     for line in out:gmatch("[^\n]+") do
         local doc = json.decode(line)
         if type(doc) ~= "table" or type(doc.name) ~= "string" then
             return {}, false
         end
-        local on = doc.on
-        if type(on) == "table" and (on.trunk == true or on.nightly == true) then
+        docs[#docs + 1] = doc
+    end
+    return docs, true
+end
+
+---Say whether a pipeline's `on` table sets a key.
+---@param doc the pipeline as ci lists it
+---@param key the trigger, `change`, `trunk` or `nightly`
+---@return set true when the key is true
+local function triggers(doc: Pipeline, key: string): boolean
+    local on = doc.on
+    return type(on) == "table" and on[key] == true
+end
+
+---List the pipelines ci starts on a trunk move or nightly.
+---@param root the project root
+---@return names the declared names in name order, empty when none runs on a trigger
+---@return readable false when ci could not be reached or its output not read
+function M.pipelines(root: string): ({ string }, boolean)
+    local docs, readable = listed(root)
+    if not readable then
+        return {}, false
+    end
+
+    -- Keep each pipeline whose `on` table names a trunk or nightly trigger
+    local names = {}
+    for _, doc in ipairs(docs) do
+        if triggers(doc, "trunk") or triggers(doc, "nightly") then
             names[#names + 1] = doc.name
         end
     end
     table.sort(names)
     return names, true
+end
+
+---Say whether a check row runs a pipeline, as `ci run NAME` or `ci run PATH` does.
+---@param row the card's check row
+---@param doc the pipeline as ci lists it
+---@return runs true when the row names the pipeline
+local function runs_pipeline(row: string, doc: Pipeline): boolean
+    -- Read every word after `run` up to the `--` that ends the options, so a flag's value cannot
+    -- hide the pipeline
+    local words = {}
+    for word in row:gmatch("%S+") do
+        words[#words + 1] = word
+    end
+    if words[1] ~= CI_COMMAND then
+        return false
+    end
+    local at = table.find(words, "run")
+    if not at then
+        return false
+    end
+    local listed_path = if type(doc.pipeline) == "string" then doc.pipeline else ""
+    for i = at + 1, #words do
+        local word = words[i]
+        if word == "--" then
+            return false
+        end
+        local path = (word:gsub("^%./", ""))
+        if
+            word:sub(1, 1) ~= "-"
+            and (
+                word == doc.name
+                or listed_path == word
+                or listed_path:sub(-#path - 1) == "/" .. path
+            )
+        then
+            return true
+        end
+    end
+    return false
+end
+
+---Name why a card's own check rows run a pipeline that only a trigger starts.
+---
+---A pipeline is trigger-only when its `on` table sets `trunk` or `nightly` and not `change`. A
+---card with the `platform-only` label, the change that exists on one platform alone, may list
+---one. A machine without ci, or a listing dev cannot read, gives no problem.
+---@param root the project root
+---@param card the card with its `checks` rows and `labels`
+---@return problem the refusal, nil when the card may land
+function M.row_problem(root: string, card: { checks: { string }?, labels: { string }? }): string?
+    if table.find(card.labels or {}, EXEMPT_LABEL) or not os.which(CI_COMMAND) then
+        return nil
+    end
+    local docs, readable = listed(root)
+    if not readable then
+        return nil
+    end
+    for _, row in ipairs(card.checks or {}) do
+        for _, doc in ipairs(docs) do
+            local only = (triggers(doc, "trunk") or triggers(doc, "nightly"))
+                and not triggers(doc, "change")
+            if only and runs_pipeline(row, doc) then
+                return `The check row \`{row}\` runs the {doc.name} pipeline, which only a trunk `
+                    .. `or nightly trigger starts. Remove the row, or add the {EXEMPT_LABEL} `
+                    .. "label when the change exists on one platform alone."
+            end
+        end
+    end
+    return nil
 end
 
 ---Read the runs of one pipeline from ci, newest first.
@@ -210,6 +308,47 @@ function M.card_for(cards: { any }, reading: Reading): string?
         end
     end
     return nil
+end
+
+---Name why a red trigger run stops every landing, when the project asks for the freeze.
+---
+---Only `[board.trunk] freeze_on_red = true` as trunk holds it turns it on, so the landing change
+---cannot set it. Each trigger pipeline's newest run counts, and a newer green run lifts the stop.
+---A card with the `trunk-blocker` label, the red card that fixes or reverts the run, may land.
+---A trunk or ci that cannot be read gives no problem.
+---@param root the project root
+---@param repo the repo name ci knows the runs by
+---@param backend the board, to find the card filed for the red run
+---@param labels the labels of the card that lands
+---@return problem the refusal, nil when the landing may go on
+function M.freeze_problem(root: string, repo: string, backend: any, labels: { string }?): string?
+    if table.find(labels or {}, core.TRUNK_BLOCKER) then
+        return nil
+    end
+    local text = land.trunk_config(root)
+    if not text or config.get_text(root, FREEZE_KEY, text) ~= true then
+        return nil
+    end
+
+    -- Read each trigger pipeline's newest run at or before trunk, and stop at the first red one
+    local tip = land.fetched_commit(root, land.TRUNK_REVSET)
+    local readings = tip and M.newest_at(root, repo, tip) or {}
+    local red
+    for _, reading in ipairs(readings) do
+        if reading.run.status == M.FAILED then
+            red = reading
+            break
+        end
+    end
+    if not red then
+        return nil
+    end
+    local cards = backend:cards({ summary = true })
+    local id = cards and M.card_for(cards, red)
+    local card = if id then `, card {id:sub(1, core.MIN_PREFIX)}` else ""
+    return `Trunk is red and \`freeze_on_red\` is set: the {red.pipeline} pipeline's run `
+        .. `{red.run.run} failed at {red.run.commit:sub(1, SHORT_COMMIT_CHARS)}{card}. Land `
+        .. "waits until a newer run of it passes or the red card lands."
 end
 
 ---What filing and linking the cards of a verdict needs.

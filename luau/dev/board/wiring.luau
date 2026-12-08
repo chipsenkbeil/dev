@@ -4,6 +4,7 @@ local core = require("@dev/board/core")
 local check = require("@dev/board/check")
 local claims = require("@dev/board/claims")
 local config = require("@dev/config")
+local fs = require("@dev/fs")
 local os = require("@dev/os")
 local text = require("@dev/text")
 local guards = require("@dev/board/guards")
@@ -16,6 +17,7 @@ local select = require("@dev/board/select")
 local scm = require("@dev/scm")
 local standalone = require("@dev/standalone")
 local store = require("@dev/board/store")
+local trunk = require("@dev/board/trunk")
 local turn = require("@dev/board/turn")
 local vcs = require("@dev/vcs")
 local command = require("@dev/command")
@@ -1252,6 +1254,15 @@ local function land_problems(backend, card, who)
     end
     if template_problem then
         problems[#problems + 1] = template_problem
+    end
+    local trigger_problem = trunk.row_problem(backend.root, card)
+    if trigger_problem then
+        problems[#problems + 1] = trigger_problem
+    end
+    local repo = config.get(backend.root, "board.name") or fs.basename(backend.root)
+    local frozen = trunk.freeze_problem(backend.root, repo, backend, card.labels)
+    if frozen then
+        problems[#problems + 1] = frozen
     end
     local waiver = land.review_waiver(backend.root, card.checks)
     local lacking = land.missing_reviews(who.comments, state, nil, waiver)

@@ -179,8 +179,10 @@ Linux musl) for FreeBSD, Windows and both macOS targets too, runs
 `dev release test` on each one it can run, and saves each binary as the
 artifact `dev-TAG-TRIPLE`. The aarch64 macOS binary is cross-built on the
 Intel Mac and never run there. Run it with `ci run platforms --local -- TAG`,
-where TAG defaults to a placeholder. A card that touches platform code adds
-that command as one of its own check rows.
+where TAG defaults to a placeholder. A card that touches platform code carries
+the `platform-only` label and adds that command as one of its own check rows.
+Without the label, `dev board land` refuses a row that runs a pipeline only a
+trunk or nightly trigger starts.
 
 To try a change on every platform before it lands, run `dev release dispatch`
 in its workspace. It force-pushes the current change to a `review-` branch on
