@@ -3575,6 +3575,212 @@ test("a result that cannot be written is never reported as recorded", function()
     eq(result.unqueued, nil)
 end)
 
+local function gateway_backend(root, answers, opts)
+    opts = opts or {}
+    local card = {
+        id = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        name = "Card",
+        column = support.COLUMN_NAME.PROGRESS,
+        size = "unsized",
+        labels = {},
+        checks = opts.checks or { "echo run 8cb600" },
+        outcomes = {},
+    }
+    local backend = { root = root, stored = opts.stored or {}, tries = 0 }
+    function backend:done_columns()
+        return { support.COLUMN_NAME.DONE }
+    end
+    function backend:cards()
+        return { card }
+    end
+    function backend:card(id)
+        return support.listed_card(self, id)
+    end
+    function backend:comments()
+        if opts.unreadable and self.tries > 0 then
+            return nil, "curl exit 28"
+        end
+        return self.stored
+    end
+    function backend:failure(message)
+        return support.failure_of(message)
+    end
+    function backend:note(_, body)
+        if body:sub(1, 11) ~= "dev-check: " then
+            return true
+        end
+        self.tries = self.tries + 1
+        local answer = answers[self.tries] or "stored"
+        if answer ~= "lost" and answer ~= "refused" then
+            self.stored[#self.stored + 1] = { body = body }
+        end
+        if answer == "stored" then
+            return true
+        elseif answer == "refused" then
+            return nil, "Pomb answered 400."
+        end
+        return nil, "Pomb answered 502."
+    end
+    return backend
+end
+
+local function gateway_check(backend, args)
+    -- Stub the nap so the retries record their pauses and sleep never
+    local nap = os.nap
+    local naps = {}
+    os.nap = function(seconds)
+        naps[#naps + 1] = seconds
+    end
+
+    -- Check the card through the command, with the nap restored after it
+    local result
+    local passed, err = pcall(function()
+        with_passing_ci(function()
+            result = cmd_board.run("check", args or { "11111111" }, backend)
+        end)
+    end)
+    os.nap = nap
+    assert(passed, err)
+    return result, naps
+end
+
+test("a gateway answer that followed a stored record writes no second record", function()
+    -- Fake a backend that stores the record and then answers 502
+    local backend = gateway_backend(git_root(), { "stored-then-502" })
+
+    -- Check the card through the command
+    local result, naps = gateway_check(backend)
+
+    -- Check the command reported the record and the card holds it once
+    ok(result.code == nil or result.code == 0, result.message)
+    ok(result.output:find("recorded on 11111111", 1, true), result.output)
+    eq(backend.tries, 1)
+    eq(#backend.stored, 1)
+    eq(naps, { 2 })
+end)
+
+test("a gateway answer that lost the record writes it again once", function()
+    -- Fake a backend that drops the record with a 502 and then accepts it
+    local backend = gateway_backend(git_root(), { "lost" })
+
+    -- Check the card through the command
+    local result, naps = gateway_check(backend)
+
+    -- Check the record was written the second time and only once
+    ok(result.code == nil or result.code == 0, result.message)
+    eq(backend.tries, 2)
+    eq(#backend.stored, 1)
+    eq(naps, { 2 })
+end)
+
+test("a record that every gateway answer lost names the command that adopts each run", function()
+    -- Fake a backend that drops the record every time
+    local backend = gateway_backend(git_root(), { "lost", "lost", "lost" })
+
+    -- Check the card through the command
+    local result, naps = gateway_check(backend)
+
+    -- Check the tries are bounded and the run can be adopted
+    eq(result.code, 1)
+    eq(backend.tries, 3)
+    eq(#backend.stored, 0)
+    eq(naps, { 2, 2, 2 })
+    ok(result.message:find("was NOT recorded", 1, true), result.message)
+    ok(
+        result.message:find("`dev board check 11111111 --run 8cb600 --row 1`", 1, true),
+        result.message
+    )
+end)
+
+test("an answer that is no gateway error writes the record once with no pause", function()
+    -- Fake a backend that refuses the record with a 400
+    local backend = gateway_backend(git_root(), { "refused" })
+
+    -- Check the card through the command
+    local result, naps = gateway_check(backend)
+
+    -- Check it tried once, slept never and failed
+    eq(result.code, 1)
+    eq(backend.tries, 1)
+    eq(naps, {})
+    ok(result.message:find("was NOT recorded", 1, true), result.message)
+end)
+
+test("a gateway answer with notes that cannot be read stops at once", function()
+    -- Fake a backend that loses the record and then cannot list its notes
+    local backend = gateway_backend(git_root(), { "lost" }, { unreadable = true })
+
+    -- Check the card through the command
+    local result, naps = gateway_check(backend)
+
+    -- Check it did not write again on a guess
+    eq(result.code, 1)
+    eq(backend.tries, 1)
+    eq(naps, { 2 })
+end)
+
+test("a stored record of another sum does not stand for the record being written", function()
+    -- Seed a record of the same commit whose row is another command
+    local root, _, head = git_root()
+    local other = check.record(
+        { commit = head, change = "-" },
+        { { run = "true", result = check.Result.PASS, run_id = "-", code = 0, tail = "" } },
+        check.Mode.RUN
+    )
+    local backend = gateway_backend(root, { "lost" }, { stored = { { body = other } } })
+
+    -- Check the card through the command
+    local result = gateway_check(backend)
+
+    -- Check the record was written again beside it
+    ok(result.code == nil or result.code == 0, result.message)
+    eq(backend.tries, 2)
+    eq(#backend.stored, 2)
+end)
+
+test("a record that was not written names no run for a failed row", function()
+    -- Fake a backend that drops the record, for a card with a failing row
+    local backend = gateway_backend(
+        git_root(),
+        { "lost", "lost", "lost", "lost", "lost" },
+        { checks = { "echo run 8cb600", "! echo run 9dc711" } }
+    )
+
+    -- Check the card through the command
+    local result = gateway_check(backend)
+
+    -- Check the failed row holds a run id and only the row that passed is named
+    ok(result.message:find("2 fail 9dc711", 1, true), result.message)
+    ok(result.message:find("--run 8cb600 --row 1", 1, true), result.message)
+    ok(not result.message:find("--run 9dc711", 1, true), result.message)
+end)
+
+test("a record that was not written names no run for a row an earlier record kept", function()
+    -- Seed a record that holds row 1 as passed at the commit
+    local root, _, head = git_root()
+    local earlier = check.record({ commit = head, change = "-" }, {
+        {
+            run = "echo run 8cb600",
+            result = check.Result.PASS,
+            run_id = "8cb600",
+            code = 0,
+            tail = "",
+        },
+    }, check.Mode.PARTIAL)
+    local backend = gateway_backend(
+        root,
+        { "lost", "lost", "lost", "lost", "lost", "lost" },
+        { checks = { "echo run 8cb600", "echo run 9dc711" }, stored = { { body = earlier } } }
+    )
+
+    -- Check the card through the command
+    local result = gateway_check(backend)
+
+    -- Check the kept row gets no line and the row that ran does
+    ok(result.message:find("--run 9dc711 --row 2", 1, true), result.message)
+    ok(not result.message:find("--run 8cb600", 1, true), result.message)
+end)
+
 test("a second card's record that cannot be written names the cards recorded", function()
     -- Make a repo and two claimed cards that share one row
     local root = git_root()

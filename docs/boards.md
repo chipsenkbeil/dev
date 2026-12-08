@@ -3587,8 +3587,16 @@ When the comment cannot be written:
   or may not hold it. Read `dev board notes` before trusting or repeating it.``
   and the row lines. It never prints
   `recorded` then, and it is never queued, as a replay would rerun the rows.
-- A timeout or gateway error may come after Pomb stored the comment, so read
-  `notes` before repeating a long run.
+- A timeout or gateway error may come after Pomb stored the comment, so the
+  command reads the card's notes before it writes again. It writes the record
+  again only when no `dev-check:` note holds the same commit, change, mode and
+  `sum`, and it tries at most 3 times, waiting 2 seconds before each read. When
+  the notes cannot be read it stops at once.
+- When the record still cannot be written, the command also prints, for each
+  row that passed on a ci run of this check, a line that names the run and the
+  command `dev board check ID --run RUN --row N`. That command adopts the run,
+  so no passed run has to be repeated. A row kept from an earlier record gets
+  no line, and a check with `--expect-fail` prints none.
 - `note` refuses any text that begins with `dev-check:` (any case, after
   leading space). `note --edit` and `--delete` refuse a comment that holds or
   would hold it (exit 1).

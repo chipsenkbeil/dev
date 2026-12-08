@@ -151,6 +151,10 @@ test("a pomb backend records why its latest request failed", function()
         return assert(json.decode(out), out)
     end
     eq(failed(502, "b:whoami()"), { reason = Reason.REFUSED, status = 502 })
+    eq(
+        failed(502, "b:note('11111111-1111-4111-8111-111111111111', 'x')"),
+        { reason = Reason.REFUSED, status = 502 }
+    )
     eq(failed(nil, "b:cards()"), { reason = false })
     eq(
         failed("refuse", "b:whoami()", "'Board unavailable: The board has no Nope column.'"),

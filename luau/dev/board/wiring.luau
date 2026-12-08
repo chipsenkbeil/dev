@@ -8,6 +8,7 @@ local os = require("@dev/os")
 local text = require("@dev/text")
 local guards = require("@dev/board/guards")
 local land = require("@dev/board/land")
+local pomb = require("@dev/board/pomb")
 local hold = require("@dev/board/hold")
 local remote = require("@dev/remote")
 local runner = require("@dev/board/runner")
@@ -34,6 +35,8 @@ local MIN_RUN_COMMIT = 7
 local REQUIRE_CHANGE_RUN = "board.land.require_change_run"
 local REQUIRE_RECHECK = "board.land.require_recheck"
 local REVIEWER_TOKEN_SETTING = "board.pomb.reviewer_token"
+local RECORD_TRIES = 3
+local RECORD_PAUSE_SECONDS = 2
 
 ---Check the parsed flags and card of `board check`.
 ---@param root string the project root, whose config sets the default row wait
@@ -294,6 +297,82 @@ local function mac_only_files(root)
         command.die("The `" .. key .. "` setting must be a list of file paths.")
     end
     return listed
+end
+
+---Tell whether the card already holds a record with the same commit, change, mode and sum.
+---@param backend the board backend
+---@param id the card id
+---@param body the record being written
+---@return held true when the card holds it, nil when the notes could not be read
+local function holds_record(backend, id, body: string): boolean?
+    local wanted = check.parse(body)
+    local comments = backend:comments(id)
+    if not wanted or type(comments) ~= "table" then
+        return nil
+    end
+    for _, comment in ipairs(comments) do
+        local record = check.parse(comment.body)
+        if
+            record
+            and record.commit == wanted.commit
+            and record.change == wanted.change
+            and record.mode == wanted.mode
+            and record.sum == wanted.sum
+        then
+            return true
+        end
+    end
+    return false
+end
+
+---Write the comment that records a run, and write it again after a gateway answer only when the
+---card does not hold it yet.
+---
+---A gateway status or a timeout may follow a comment Pomb stored, and a comment add is not safe to
+---send twice, so each failed try reads the notes before the next one.
+---@param backend the board backend
+---@param id the card id
+---@param body the record
+---@param fence the claim's fence
+---@return ok true when the card holds the record
+---@return message why it could not be written
+local function write_record(backend, id, body: string, fence)
+    local ok, message
+    for _ = 1, RECORD_TRIES do
+        ok, message = backend:note(id, body, fence, { kind = core.NoteKind.STATUS })
+        if ok then
+            return true
+        end
+        local failure = backend.failure and backend:failure(message)
+        if not pomb.unreachable(failure, true) then
+            return nil, message
+        end
+        os.nap(RECORD_PAUSE_SECONDS)
+        local held = holds_record(backend, id, body)
+        if held then
+            return true
+        elseif held == nil then
+            return nil, message
+        end
+    end
+    return nil, message
+end
+
+---Name the commands that adopt each passed ci run of a card, for a record that was not written.
+---
+---A row kept from an earlier record is left out, as the card holds it already.
+---@param short the card's id prefix
+---@param rows the card's rows by place
+---@return lines one line for each row that passed on a ci run of this check
+local function adopt_lines(short: string, rows): { string }
+    local lines = {}
+    for place, row in ipairs(rows) do
+        if row.result == check.Result.PASS and row.run_id ~= "-" and not row.skipped then
+            lines[#lines + 1] =
+                `Row {place} passed on ci run {row.run_id}. Record it with \`dev board check {short} --run {row.run_id} --row {place}\`.`
+        end
+    end
+    return lines
 end
 
 ---Record the rows that passed, when more passed than the last record holds.
@@ -709,6 +788,7 @@ local function check_rows(opts)
                     tree = row.tree,
                     reused = row.reused,
                     held = true,
+                    skipped = true,
                 }
                 local where = row.run_id == "-" and "" or " in ci run " .. row.run_id
                 command.note(
@@ -945,13 +1025,17 @@ local function check_rows(opts)
         end
         local member_short = member.card.id:sub(1, core.MIN_PREFIX)
         local held = claims.read(member.card.id)
-        ok, message = backend:note(
+        ok, message = write_record(
+            backend,
             member.card.id,
             check.record(stamped, own, mode),
-            held and held.fence,
-            { kind = core.NoteKind.STATUS }
+            held and held.fence
         )
         if not ok then
+            local shown = { table.unpack(lines) }
+            for _, adopt in ipairs(flags.expect_fail and {} or adopt_lines(member_short, own)) do
+                shown[#shown + 1] = adopt
+            end
             return failure(
                 string.format(
                     "The result was NOT recorded on card %s. %s The board may or may not hold it. Read `dev board notes` before trusting or repeating it.%s\n%s",
@@ -963,7 +1047,7 @@ local function check_rows(opts)
                                 table.concat(shorts, ", ")
                             )
                         or "",
-                    table.concat(lines, "\n")
+                    table.concat(shown, "\n")
                 )
             )
         end

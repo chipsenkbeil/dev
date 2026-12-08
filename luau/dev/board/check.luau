@@ -196,6 +196,8 @@ export type Row = {
     reused: string?,
     ---whether `hold_trees` already read the row's run
     held: boolean?,
+    ---whether an earlier record at this commit kept the row, so this check never ran it
+    skipped: boolean?,
     ---whether a folded row's words named no line of the test log, so the row still needs its own
     ---run
     unread: boolean?,
