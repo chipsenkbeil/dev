@@ -75,6 +75,13 @@ export type Outcome = {
     done: boolean,
 }
 
+export type FileOverlap = {
+    ---the path of the chosen card
+    mine: string,
+    ---the path of the other card
+    theirs: string,
+}
+
 export type Event = {
     ---`task_added`, `task_moved`, `task_updated` or `comment_added`
     kind: string,
@@ -1149,6 +1156,35 @@ function M.names(value)
         end
     end
     return names
+end
+
+---Drop the trailing slashes of a path in a files field.
+---@param path the path as the field names it
+local function trim_path(path: string): string
+    return (path:gsub("/+$", ""))
+end
+
+---Tell whether two paths are the same or one is a parent folder of the other.
+---@param left a path of a files field
+---@param right a path of another files field
+local function paths_overlap(left: string, right: string): boolean
+    local a, b = trim_path(left), trim_path(right)
+    return a == b or a:sub(1, #b + 1) == b .. "/" or b:sub(1, #a + 1) == a .. "/"
+end
+
+---Pair each path of one files field with each path of another that it overlaps.
+---@param mine the paths of the chosen card
+---@param theirs the paths of another card
+function M.file_overlaps(mine: { string }, theirs: { string }): { FileOverlap }
+    local found = {}
+    for _, left in ipairs(mine) do
+        for _, right in ipairs(theirs) do
+            if paths_overlap(left, right) then
+                found[#found + 1] = { mine = left, theirs = right }
+            end
+        end
+    end
+    return found
 end
 
 ---Find the newest question comment that nothing answers yet.

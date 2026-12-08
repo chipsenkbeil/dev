@@ -2263,6 +2263,12 @@ prints the top Ready card that is unclaimed, not blocked and not labelled
   format. It follows only `blocked_by` links to cards on the same board, and it
   falls back to the plain line under `--lane` or `--max-size`.
 - Comments that cannot be read are exit 1.
+- For each card in In Progress, Review or Verify on the same board whose files
+  field shares a path with the card it prints, or holds a parent folder or a
+  subpath of one, `next` writes `Warning: card ID in COLUMN lists PATH, which
+  overlaps PATH of this card.` to stderr, before the card line. A card with no
+  files field or no overlap gets none, and the card still prints with the same
+  exit code.
 - `--column backlog`, `icebox`, `review`, `verify` or `release` takes the top
   such card of that column instead, else `No cards in <column>.` (exit 0).
 - `--column blocked` takes the top unclaimed card labelled `needs:lead`, or
@@ -5116,6 +5122,18 @@ A card another agent owns:
 - It is `owner_held`, printed as `Board refused: Pomb answered 409: task
   owned by NAME until TIME.` (exit 1).
 - No loop starts.
+
+The file overlap warning:
+
+- After a successful claim, `take` writes the same `Warning: card ID in COLUMN
+  lists PATH, which overlaps PATH of this card.` line to stderr as `next` does,
+  once for each pair of paths shared between the card's files field and that of
+  another card in In Progress, Review or Verify on the board. A path counts
+  when it is equal to the other, a parent folder of it, or inside it.
+- A card with no files field or no overlap gets no line, and a card in Ready,
+  Backlog or Done is never counted.
+- The warning never refuses the take or changes its exit code. A refused take
+  writes none.
 
 The claim note:
 

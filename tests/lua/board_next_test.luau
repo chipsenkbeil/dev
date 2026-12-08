@@ -29,6 +29,45 @@ test("next shows the top card or says none", function()
     eq(result.output, "No ready cards.")
 end)
 
+test(
+    "next prints the card and warns on stderr about a card in flight with a shared path",
+    function()
+        -- Seed a Ready card, a card in flight that holds its folder and a Ready card with its file
+        local export = board_sandbox_support.export_with_files("src/a.rs", {
+            { id = ID_D, column = "progress", files = "src" },
+            { id = ID_C, column = "ready", files = "src/a.rs" },
+        })
+        local root, home = board_sandbox_support.sandbox({ export = export })
+
+        -- Ask for the next card
+        local out, code, errors = dev(root, home, { "board", "next" }, { split = true })
+
+        -- Check the card still prints and only the card in flight is warned about
+        eq(code, 0, errors)
+        ok(out:find("11111111  Ready", 1, true), out)
+        eq(
+            errors,
+            "Warning: card dddddddd in In Progress lists src, which overlaps src/a.rs of this card.\n"
+        )
+    end
+)
+
+test("next warns about nothing when no card in flight shares a path", function()
+    -- Seed a Ready card with a file and a card in flight with another
+    local export = board_sandbox_support.export_with_files("src/a.rs", {
+        { id = ID_D, column = "progress", files = "lib/" },
+    })
+    local root, home = board_sandbox_support.sandbox({ export = export })
+
+    -- Ask for the next card
+    local out, code, errors = dev(root, home, { "board", "next" }, { split = true })
+
+    -- Check the card prints with no warning
+    eq(code, 0, errors)
+    ok(out:find("11111111  Ready", 1, true), out)
+    eq(errors, "")
+end)
+
 local function hosted(backend)
     function backend:card_url(id)
         return "https://pomb.example/t/" .. id

@@ -562,6 +562,31 @@ local function chain_head(backend: core.Backend): (ChainHead?, string?)
     end
 end
 
+---Write a note line for each path of a card that overlaps a path of a card in flight, and never
+---refuse.
+---@param backend the board
+---@param card the card chosen
+local function warn_file_overlaps(backend: core.Backend, card: core.Card)
+    if #(card.files or {}) == 0 then
+        return
+    end
+    local cards = backend:cards()
+    if not cards then
+        return
+    end
+    local stages = backend.stages
+    local flying = { [stages.progress] = true, [stages.review] = true, [stages.verify] = true }
+    for _, other in ipairs(cards) do
+        if other.id ~= card.id and flying[other.column] then
+            for _, pair in ipairs(core.file_overlaps(card.files, other.files or {})) do
+                command.note(
+                    `Warning: card {other.id:sub(1, core.MIN_PREFIX)} in {other.column} lists {pair.theirs}, which overlaps {pair.mine} of this card.`
+                )
+            end
+        end
+    end
+end
+
 function commands.next(backend, opts)
     local lane
     if opts.lane then
@@ -632,6 +657,7 @@ function commands.next(backend, opts)
     if not list then
         return failure(why)
     end
+    warn_file_overlaps(backend, card)
     local owners = 0
     for _, comment in ipairs(list) do
         if comment.actor == HUMAN_ACTOR then
@@ -5994,6 +6020,7 @@ local function take_once(backend, opts, args, maker_opts)
             )
         end
     end
+    warn_file_overlaps(backend, card)
     return claimed_view(backend, card, result)
 end
 

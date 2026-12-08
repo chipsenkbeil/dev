@@ -23,6 +23,7 @@ local as_agent = board_support.as_agent
 local PLANNER = board_support.PLANNER
 local DETAIL = board_sandbox_support.DETAIL
 local export_with_first_card = board_sandbox_support.export_with_first_card
+local export_with_files = board_sandbox_support.export_with_files
 local PLANNED_TEXT = board_sandbox_support.PLANNED_TEXT
 local READY_FIELDS = board_sandbox_support.READY_FIELDS
 local SUBTASKS = board_sandbox_support.SUBTASKS
@@ -64,6 +65,75 @@ test("take names --from when another agent holds the card", function()
         out:find("To take it over, run dev board take 11111111 --from dotfiles/other.", 1, true),
         out
     )
+end)
+
+local OVERLAP_CARDS = {
+    { id = "22222222-aaaa-4aaa-8aaa-aaaaaaaaaaaa", column = "progress", files = "src/" },
+    { id = "33333333-aaaa-4aaa-8aaa-aaaaaaaaaaaa", column = "review", files = "lib/b.lua" },
+    { id = "44444444-aaaa-4aaa-8aaa-aaaaaaaaaaaa", column = "progress", files = "app/main.luau" },
+    { id = "55555555-aaaa-4aaa-8aaa-aaaaaaaaaaaa", column = "progress", files = "lib/b.lua2" },
+    { id = "99999999-aaaa-4aaa-8aaa-aaaaaaaaaaaa", column = "verify", files = "docs/x.md/deep" },
+    { id = "66666666-aaaa-4aaa-8aaa-aaaaaaaaaaaa", column = "ready", files = "docs/x.md" },
+    { id = "77777777-aaaa-4aaa-8aaa-aaaaaaaaaaaa", column = "backlog", files = "docs/x.md" },
+    { id = "88888888-aaaa-4aaa-8aaa-aaaaaaaaaaaa", column = "done", files = "docs/x.md" },
+}
+
+local OVERLAP_FILES = "src/a.rs\\nlib/b.lua\\napp/\\ndocs/x.md"
+
+local VERIFY_DETAIL =
+    DETAIL:gsub('{"id":"col%-review","name":"Review"},', '%0{"id":"col-verify","name":"Verify"},')
+
+test("take warns on stderr for each path shared with a card in flight", function()
+    -- Seed a Ready card and cards in flight, waiting and done
+    local export = export_with_files(OVERLAP_FILES, OVERLAP_CARDS)
+    local root, home = sandbox({ export = export, detail = VERIFY_DETAIL })
+
+    -- Take the card
+    local out, code, errors = dev(root, home, { "board", "take", "11111111-a" }, { split = true })
+
+    -- Check each overlapping path is named and nothing else is
+    eq(code, 0, errors)
+    local lines = {}
+    for line in errors:gmatch("Warning: [^\n]*") do
+        lines[#lines + 1] = line
+    end
+    table.sort(lines)
+    eq(lines, {
+        "Warning: card 22222222 in In Progress lists src/, which overlaps src/a.rs of this card.",
+        "Warning: card 33333333 in Review lists lib/b.lua, which overlaps lib/b.lua of this card.",
+        "Warning: card 44444444 in In Progress lists app/main.luau, which overlaps app/ of this card.",
+        "Warning: card 99999999 in Verify lists docs/x.md/deep, which overlaps docs/x.md of this card.",
+    })
+    eq(out:find("Warning", 1, true), nil)
+    ok(out:find("took 11111111", 1, true), out)
+end)
+
+test("a refused take writes no overlap warning", function()
+    -- Seed overlapping cards and make another agent hold the card
+    local export = export_with_files(OVERLAP_FILES, OVERLAP_CARDS)
+    local root, home = sandbox({ export = export, detail = VERIFY_DETAIL })
+    assert(fs.write(root .. "/owner_held", ""))
+
+    -- Take the card
+    local _, code, errors = dev(root, home, { "board", "take", "11111111-a" }, { split = true })
+
+    -- Check the take was refused with no warning
+    eq(code, 1, errors)
+    eq(errors:find("Warning", 1, true), nil)
+end)
+
+test("take warns about nothing when the card has no files field", function()
+    -- Seed a Ready card with no files field beside cards in flight
+    local export = export_with_files(nil, OVERLAP_CARDS)
+    local root, home = sandbox({ export = export, detail = VERIFY_DETAIL })
+
+    -- Take the card
+    local out, code, errors = dev(root, home, { "board", "take", "11111111-a" }, { split = true })
+
+    -- Check the take succeeded with no warning
+    eq(code, 0, errors)
+    eq(errors:find("Warning", 1, true), nil)
+    ok(out:find("took 11111111", 1, true), out)
 end)
 
 test("take refuses an epic with an open child and grabs nothing", function()

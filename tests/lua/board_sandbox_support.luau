@@ -68,6 +68,37 @@ end
 
 local EXPORT = export_with_first_card()
 
+---Make an export of a planned Ready card with a files field and other cards with theirs.
+---@param first_files the lines of the Ready card's files field, none for no field
+---@param others the other cards, each with an id, a column and a files field
+local function export_with_files(
+    first_files: string?,
+    others: { { id: string, column: string, files: string } }
+): string
+    local fields = support.ready_fields()
+    if first_files then
+        fields = fields:gsub("}$", ',"runner.files":"' .. first_files .. '"}')
+    end
+    local tasks = {
+        support.pomb_export_task(setmetatable({
+            description = support.READY_DESCRIPTION_JSON,
+            subtasks = support.subtasks(support.READY_OUTCOMES),
+            fields = fields,
+        }, { __index = FIRST_CARD })),
+    }
+    for index, other in ipairs(others) do
+        tasks[#tasks + 1] = support.pomb_export_task({
+            id = other.id,
+            name = "Other " .. index,
+            column_id = support.column_id(other.column),
+            position = index + 1,
+            color_id = false,
+            fields = '{"runner.files":"' .. other.files .. '"}',
+        })
+    end
+    return '{"tasks":[' .. table.concat(tasks, ",") .. "]}"
+end
+
 local PLANNED_TEXT = support.READY_DESCRIPTION_JSON
 
 local READY_FIELDS = support.ready_fields()
@@ -775,6 +806,7 @@ return {
     COLORS = COLORS,
     FIRST_CARD = FIRST_CARD,
     export_with_first_card = export_with_first_card,
+    export_with_files = export_with_files,
     EXPORT = EXPORT,
     PLANNED_TEXT = PLANNED_TEXT,
     READY_FIELDS = READY_FIELDS,
