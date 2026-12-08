@@ -17,6 +17,11 @@ local RETRY_PAUSE_SECS = 1
 export type Reason = "no_workspace" | "no_main"
 local Reason = { NO_WORKSPACE = "no_workspace", NO_MAIN = "no_main" }
 
+export type FollowOpts = {
+    ---sleeps before the retry, `dev.os.nap` when nil
+    nap: ((seconds: number) -> ())?,
+}
+
 local M = { Reason = Reason }
 
 local function chomp(out)
@@ -101,7 +106,7 @@ local function runner(base)
     end
 end
 
-local function jj_follow(main, rev)
+local function jj_follow(main, rev, nap)
     local base = vcs.base(main, vcs.JJ, { quiet = true })
     local jj, read = runner(base)
     local out, code = jj("workspace", "update-stale")
@@ -119,7 +124,7 @@ local function jj_follow(main, rev)
     if #vcs.remotes(main, vcs.JJ) > 0 then
         out, code = jj("git", "fetch", "--all-remotes")
         if code ~= 0 and out:find(REF_RACE, 1, true) then
-            os.nap(RETRY_PAUSE_SECS)
+            nap(RETRY_PAUSE_SECS)
             out, code = jj("git", "fetch", "--all-remotes")
         end
         if code ~= 0 then
@@ -241,15 +246,16 @@ end
 ---With a commit the checkout moves onto it in place of trunk.
 ---@param main string absolute path of the main checkout
 ---@param rev string? full commit id to move onto
+---@param opts how to sleep
 ---@return string line the one line saying what happened
 ---@return integer code 0 when the checkout moved, was current or was left alone, 1 on a failure
-function M.follow(main, rev)
+function M.follow(main, rev, opts: FollowOpts?)
     local backend, err = vcs.require(main)
     if not backend then
         return "Cannot follow " .. main .. ". " .. command.vcs_sentence(err, main), 1
     end
     if backend == vcs.JJ then
-        return jj_follow(main, rev)
+        return jj_follow(main, rev, opts and opts.nap or os.nap)
     end
     return git_follow(main, rev)
 end
