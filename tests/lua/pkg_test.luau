@@ -253,6 +253,125 @@ test("groups is never a manager column and a group name never lands in a cell", 
     end
 end)
 
+local function step_probe(pause)
+    -- Write a probe that runs a failing step of each kind with a nap that only records
+    local dir = assert(fs.realpath(support.tempdir()))
+    local probe = table.concat({
+        'local lib = require("@dev/pkg/lib")',
+        "local naps = {}",
+        "local opts = { nap = function(seconds) naps[#naps + 1] = seconds end }",
+        'local row = { name = "tool" }',
+        'local argv = { "sh", "-c", "echo ran >>" .. arg[1] .. "; exit 7" }',
+        "assert(lib.run_step(row, argv, opts, false) == 7)",
+        'print("setup naps " .. #naps)',
+        "assert(lib.run_step(row, argv, opts, true) == 7)",
+        'print("naps " .. table.concat(naps, ","))',
+        "",
+    }, "\n")
+    assert(fs.write(dir .. "/probe.luau", probe))
+
+    -- Run it with the pause variable cleared or set
+    local out, code = os.capture(
+        { runtime.exe, "-l", dir .. "/probe.luau", dir .. "/ran" },
+        { stderr = "stdout", env = { PATH = os.getenv("PATH"), DEV_TOOLS_RETRY_PAUSE = pause } }
+    )
+    eq(code, 0)
+    local ran = fs.read(dir .. "/ran")
+    fs.remove(dir, { recursive = true })
+    return out, ran
+end
+
+test("the install step backs off 5 then 15 seconds and a setup step never retries", function()
+    local out, ran = step_probe("")
+
+    -- Expect the setup step to run once with no nap, then the install step to run three times
+    eq(
+        out,
+        table.concat({
+            "setup naps 0",
+            "Retrying tool (attempt 2 of 3).",
+            "Retrying tool (attempt 3 of 3).",
+            "naps 5,15",
+            "",
+        }, "\n")
+    )
+    eq(ran, string.rep("ran\n", 4))
+end)
+
+test("DEV_TOOLS_RETRY_PAUSE replaces both pauses", function()
+    local out = step_probe("0")
+    ok(out:find("naps 0,0\n", 1, true), out)
+end)
+
+local MANAGER_STUB = table.concat({
+    "#!/bin/sh",
+    'name="$(basename "$0")"',
+    'echo "$name $*" >>"$STUB_LOG"',
+    'case "$*" in',
+    "  update*) exit 0 ;;",
+    "  -S*|install*)",
+    '    [ -e "$STUB_LOG.$name" ] && exit 0',
+    '    : >"$STUB_LOG.$name"',
+    "    exit 1",
+    "    ;;",
+    "esac",
+    "exit 1",
+    "",
+}, "\n")
+
+local function count_lines(text, pattern)
+    local count = 0
+    for line in text:gmatch("[^\n]+") do
+        if line:find(pattern) then
+            count += 1
+        end
+    end
+    return count
+end
+
+test("pacman, apt and dnf each retry only their install command once it fails", function()
+    -- Put a stub of each manager on a private path, each failing its first install
+    local dir = assert(fs.realpath(support.tempdir()))
+    assert(fs.mkdir(dir .. "/stubs"))
+    for _, name in ipairs({ "pacman", "apt-get", "dnf", "rpm", "dpkg-query" }) do
+        assert(fs.write(dir .. "/stubs/" .. name, MANAGER_STUB))
+        assert(os.run({ "chmod", "755", dir .. "/stubs/" .. name }) == 0, "chmod failed")
+    end
+    assert(fs.write(dir .. "/stubs/sudo", '#!/bin/sh\nexec "$@"\n'))
+    assert(os.run({ "chmod", "755", dir .. "/stubs/sudo" }) == 0, "chmod failed")
+
+    -- Write a probe that installs one row with each driver
+    local probe = table.concat({
+        'for _, name in ipairs({ "pacman", "apt", "dnf" }) do',
+        '    local row = { name = name, binary = "zzz-none", package = "p" }',
+        '    row.channel, row.repo = "", ""',
+        '    local opts = { log_file = "", nap = function() end }',
+        '    assert(require("@dev/pkg/" .. name).install(row, opts) == 0)',
+        "end",
+        "",
+    }, "\n")
+    assert(fs.write(dir .. "/probe.luau", probe))
+
+    -- Run it
+    local out, code = os.capture({ runtime.exe, "-l", dir .. "/probe.luau" }, {
+        stderr = "stdout",
+        env = { PATH = dir .. "/stubs:" .. os.getenv("PATH"), STUB_LOG = dir .. "/log" },
+    })
+    ok(code == 0, out)
+
+    -- Expect one retry line per manager, two install runs each and a single apt update
+    for _, name in ipairs({ "pacman", "apt", "dnf" }) do
+        eq(count_lines(out, "^Retrying " .. name .. " %(attempt 2 of 3%)%.$"), 1, out)
+    end
+    ok(not out:find("attempt 3", 1, true), out)
+    local log = assert(fs.read(dir .. "/log"))
+    eq(count_lines(log, "^pacman %-S"), 2, log)
+    eq(count_lines(log, "^apt%-get install"), 2, log)
+    eq(count_lines(log, "^apt%-get update"), 1, log)
+    eq(count_lines(log, "^dnf install"), 2, log)
+    fs.remove(dir, { recursive = true })
+end)
+
 test("a failed logged command prints the last 20 lines of its output under the failure", function()
     -- Write a probe that logs a failing command and flushes the failure
     local dir = assert(fs.realpath(support.tempdir()))

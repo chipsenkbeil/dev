@@ -136,9 +136,9 @@ function M.install(row, opts)
         return lib.dry_run(row, lines)
     end
     stdout:write("  + installing ", row.name, "...\n")
-    local run_opts = { log_file = opts.log_file, env = { HOMEBREW_NO_ASK = "1" } }
-    for _, cmd in ipairs(cmds) do
-        if lib.run(cmd, run_opts) ~= 0 then
+    local run_opts = { log_file = opts.log_file, env = { HOMEBREW_NO_ASK = "1" }, nap = opts.nap }
+    for i, cmd in ipairs(cmds) do
+        if lib.run_step(row, cmd, run_opts, i == #cmds) ~= 0 then
             return lib.failed(row, lib.line(cmd))
         end
     end

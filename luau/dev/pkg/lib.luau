@@ -45,6 +45,8 @@ export type InstallOpts = {
     log_file: string,
     ---path of the pins file `release:` rows read
     releases: string,
+    ---sleeps before a retry, `dev.os.nap` when nil
+    nap: ((seconds: number) -> ())?,
 }
 
 local M = {}
@@ -126,6 +128,43 @@ function M.run(argv, opts)
     pending_failure = nil
     if logged and code ~= 0 then
         pending_failure = { path = opts.log_file, from = from }
+    end
+    return code
+end
+
+local INSTALL_TRIES = 3
+---Seconds to wait before the second and the third try
+local RETRY_PAUSES_SECS = { 5, 15 }
+
+local function retry_pause(attempt)
+    local fixed = tonumber(os.getenv("DEV_TOOLS_RETRY_PAUSE"))
+    return fixed or RETRY_PAUSES_SECS[attempt - 1]
+end
+
+---Run one command of a package manager's plan, the install command again up to twice on failure.
+---
+---Each retry prints a line and then waits, 5 seconds and then 15, or the `DEV_TOOLS_RETRY_PAUSE`
+---seconds when that is set.
+---@param row the tool
+---@param argv the command and its arguments
+---@param opts the log file, environment and directory, and `nap` to wait with
+---@param install whether this is the install command, which retries, and not a setup step
+---@return the exit status of the last try
+function M.run_step(row, argv, opts, install)
+    if not install then
+        return M.run(argv, opts)
+    end
+    local nap = opts and opts.nap or os.nap
+    local code
+    for attempt = 1, INSTALL_TRIES do
+        if attempt > 1 then
+            stdout:write(`Retrying {row.name} (attempt {attempt} of {INSTALL_TRIES}).\n`)
+            nap(retry_pause(attempt))
+        end
+        code = M.run(argv, opts)
+        if code == 0 then
+            break
+        end
     end
     return code
 end

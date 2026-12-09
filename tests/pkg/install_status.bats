@@ -18,6 +18,7 @@ setup() {
     chmod +x "$STUBS/brew" "$STUBS/uname"
     printf 'name binary brew\nfirst-tool zzz-first first-formula\nbad-tool zzz-bad bad-formula\nlast-tool zzz-last last-formula\n' >"$MANIFEST"
     export PATH="$STUBS:$PATH"
+    export DEV_TOOLS_RETRY_PAUSE=0
 }
 
 @test "a failing middle row exits nonzero and the last row still installs" {

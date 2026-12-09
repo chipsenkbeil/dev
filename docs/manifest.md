@@ -19,6 +19,12 @@ dev tools check --group rust
 `install` takes tool names (an unknown one exits 2), `--dry-run`, `--force`
 (which needs a name), `--group NAME` and one scope.
 
+A package-manager row (pacman, brew, apt and dnf, not AUR builds, cargo,
+luarocks, release or script rows) whose install command fails is run again, up
+to twice. Each retry prints `Retrying NAME (attempt N of 3).` and then waits 5
+seconds, then 15. `DEV_TOOLS_RETRY_PAUSE` sets the wait in seconds. A row that
+fails all three tries reports as it did before.
+
 ## Groups
 
 The last column of the manifest, `groups`, holds a comma-separated list of

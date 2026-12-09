@@ -69,6 +69,7 @@ local function run(dir, kernel, arch, args)
             FAKE_ARCH = arch,
             BREW_LOG = dir .. "/brew.log",
             DEV_TOOLS_BIN = dir .. "/bin",
+            DEV_TOOLS_RETRY_PAUSE = "0",
         },
     })
 end
@@ -207,6 +208,57 @@ test("a failed trust stops the tap row before its install", function()
         fs.read(dir .. "/brew.log"),
         "tap owner/formulae ask=1\ntrust --formula owner/formulae/tapped-pkg ask=1\n"
     )
+    fs.remove(dir, { recursive = true })
+end)
+
+local FLAKY_MANIFEST = table.concat({
+    "name binary brew groups",
+    "flaky flaky-zzz flaky-pkg base",
+    "",
+}, "\n")
+
+local function flaky_sandbox(failures)
+    -- Stub a brew whose install fails for its first runs, as many as the fails file says
+    local dir = sandbox(FLAKY_MANIFEST)
+    executable(
+        dir .. "/stubs/brew",
+        table.concat({
+            "#!/bin/sh",
+            '[ "$1" != list ] || exit 1',
+            'echo "$*" >>"$BREW_LOG"',
+            '[ "$(wc -l <"$BREW_LOG")" -gt "$(cat "$BREW_LOG.fails")" ]',
+            "",
+        }, "\n")
+    )
+    assert(fs.write(dir .. "/brew.log.fails", tostring(failures)))
+    return dir
+end
+
+test("an install that fails once is retried, prints one Retrying line and succeeds", function()
+    -- Install a row whose first install fails
+    local dir = flaky_sandbox(1)
+    local out, code = run(dir, "Darwin", "arm64", { "install" })
+    eq(code, 0)
+
+    -- Check the one retry line and that the install ran twice
+    ok(out:find("Retrying flaky (attempt 2 of 3).\n", 1, true), out)
+    ok(not out:find("attempt 3", 1, true), out)
+    ok(not out:find("install failed", 1, true), out)
+    eq(fs.read(dir .. "/brew.log"), "install flaky-pkg\ninstall flaky-pkg\n")
+    fs.remove(dir, { recursive = true })
+end)
+
+test("an install that fails every try runs three times and then reports install failed", function()
+    local dir = flaky_sandbox(99)
+    local out, code = run(dir, "Darwin", "arm64", { "install" })
+    eq(code, 1)
+
+    -- Check both retry lines, the failure report and the three runs
+    ok(out:find("Retrying flaky (attempt 2 of 3).\n", 1, true), out)
+    ok(out:find("Retrying flaky (attempt 3 of 3).\n", 1, true), out)
+    ok(out:find('! flaky: "brew install flaky-pkg" failed', 1, true), out)
+    ok(out:find("install failed: flaky", 1, true), out)
+    eq(fs.read(dir .. "/brew.log"), string.rep("install flaky-pkg\n", 3))
     fs.remove(dir, { recursive = true })
 end)
 

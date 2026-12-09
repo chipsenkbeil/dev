@@ -152,7 +152,7 @@ local function install_bare(row, opts, needed)
         return lib.dry_run(row, { lib.privileged_line(cmd) })
     end
     stdout:write("  + installing ", row.name, "...\n")
-    if lib.run(lib.privileged(cmd), opts) ~= 0 then
+    if lib.run_step(row, lib.privileged(cmd), opts, true) ~= 0 then
         return lib.failed(row, lib.privileged_line(cmd))
     end
     return 0

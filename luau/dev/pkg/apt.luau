@@ -83,8 +83,8 @@ function M.install(row, opts)
         return lib.dry_run(row, lines)
     end
     stdout:write("  + installing ", row.name, "...\n")
-    for _, cmd in ipairs(cmds) do
-        if lib.run(lib.privileged(cmd), opts) ~= 0 then
+    for i, cmd in ipairs(cmds) do
+        if lib.run_step(row, lib.privileged(cmd), opts, i == #cmds) ~= 0 then
             return lib.failed(row, lib.privileged_line(cmd))
         end
         refreshed = true
