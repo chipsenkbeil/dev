@@ -7,6 +7,9 @@ local runtime = require("@dev/runtime")
 local fs = require("@dev/fs")
 local check = require("@dev/board/check")
 local land = require("@dev/board/land")
+local board = require("@dev/board")
+local cmd_board = require("@dev/cmd/board")
+local board_support = require("./board_support")
 local support = require("./support")
 local wiring = require("@dev/board/wiring")
 local vcs = require("@dev/vcs")
@@ -1127,6 +1130,77 @@ test("land.git.settled_commit names a checked commit only once trunk holds it", 
         local landed, out = land.run(root)
         eq(landed, true, out)
         eq(land.settled_commit(root, record), record.commit)
+    end)
+end)
+
+local function done_move(root, parts)
+    local card = board_support.colored("green")
+    card.column = support.COLUMN_NAME.VERIFY
+    card.labels = parts.labels or {}
+    card.outcomes = board_support.outcomes(1, 1)
+    local backend = board_support.fake({ card })
+    backend.root = root
+    backend.listed = parts.notes or {}
+    local result = cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.DONE }, {
+        workspace_problem = function()
+            return nil
+        end,
+        clean_up = function()
+            return ""
+        end,
+    })
+    return result, backend
+end
+
+test("a git card with no unlanded work is refused naming the no-change label", function()
+    landing_env(function()
+        -- Name the command the refusal must carry
+        local NO_CHANGE_COMMAND = `dev board label cccccccc +{board.NO_CHANGE}`
+
+        -- Sit on a trunk commit that holds files
+        local root = with_origin({})
+        local result, backend = done_move(root, {})
+        eq(result.code, 1)
+        ok(result.message:find("Its change is not on trunk.", 1, true), result.message)
+        ok(result.message:find(NO_CHANGE_COMMAND, 1, true), result.message)
+        eq(backend:cards()[1].column, support.COLUMN_NAME.VERIFY)
+
+        -- Sit on an empty commit and read the same sentence once
+        git(root, "commit", "-q", "--allow-empty", "-m", "chore: empty")
+        result = done_move(root, {})
+        eq(result.code, 1)
+        ok(result.message:find("There is no change to land.", 1, true), result.message)
+        local first, last = result.message:find(NO_CHANGE_COMMAND, 1, true)
+        ok(first, result.message)
+        eq(result.message:find(NO_CHANGE_COMMAND, last, true), nil, result.message)
+    end)
+end)
+
+test("a git card labelled no-change moves to Done with no unlanded work", function()
+    landing_env(function()
+        local root = with_origin({})
+        local result = done_move(root, { labels = { board.NO_CHANGE } })
+        eq(result.code, nil, result.message)
+        eq(result.output, "moved cccccccc to Done")
+    end)
+end)
+
+test("a git card with a land note is refused without the no-change label sentence", function()
+    landing_env(function()
+        -- Note a landing that a side branch holds and the checked-out commit does not
+        local root = with_origin({})
+        git(root, "checkout", "-q", "-b", "side")
+        write(root, "f.txt", "f\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "feat: f")
+        local note = { body = `Landed commit {head(root):sub(1, 12)} on trunk.` }
+        git(root, "checkout", "-q", "main")
+
+        -- Refuse the move, naming dev board land and not the label
+        local result = done_move(root, { notes = { note } })
+        eq(result.code, 1)
+        ok(result.message:find("Run `dev board land cccccccc` first.", 1, true), result.message)
+        eq(result.message:find("+" .. board.NO_CHANGE, 1, true), nil, result.message)
     end)
 end)
 
