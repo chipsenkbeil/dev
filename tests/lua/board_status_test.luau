@@ -425,7 +425,7 @@ end
 ---
 ---A card with a `landed` commit has a land note, and `links` holds each card's links by id.
 local function fake_board(cards, links)
-    local board = { added = {}, linked = {}, read = {} }
+    local board = { added = {}, linked = {}, read = {}, noted = {} }
     local backend =
         { stages = { ready = support.COLUMN_NAME.READY, release = support.COLUMN_NAME.RELEASE } }
     function backend.cards()
@@ -447,8 +447,26 @@ local function fake_board(cards, links)
             if card.id == id and card.landed then
                 return { { body = `Landed commit {card.landed} (change x) on trunk, run by n.` } }
             end
+            if card.id == id and card.notes_fail then
+                return nil, "The board could not be read."
+            end
+            if card.id == id and card.notes then
+                return card.notes
+            end
         end
         return {}
+    end
+    function backend.card(_, id)
+        for _, card in ipairs(cards) do
+            if card.id == id then
+                return { id = id, description = card.description }
+            end
+        end
+        return nil, "no card"
+    end
+    function backend.note(_, id, text, _, opts)
+        board.noted[#board.noted + 1] = { id = id, text = text, kind = opts.kind }
+        return true
     end
     function backend.dwell()
         if not board.done_at then
@@ -685,23 +703,115 @@ test("trunk report starts the range at a green run that follows no other", funct
     ok(problem:find("The last green run was g1 at aaaaaaaa", 1, true), problem)
 end)
 
-test("trunk report reads no record for a failed run that already has its card", function()
-    -- Fail the newest run, give its record a first bad commit and give the run its card
+---The card a failed run r2 already has, with the fields a test sets.
+local function red_card(fields)
+    local card = {
+        id = "eeeeeeee-9",
+        name = "trunk run r2 failed at bbbbbbbb",
+        column = support.COLUMN_NAME.READY,
+    }
+    for key, value in pairs(fields or {}) do
+        card[key] = value
+    end
+    return card
+end
+
+test("trunk report reads no record for a card that already names a culprit", function()
+    -- Fail the newest run and give its card a Problem that names the first bad commit
     local root = board_sandbox_support.sandbox()
     runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
     record_file(root, "r2", `"follow":null,"first_bad":"{MID}","no_first_bad":null`)
     local board = fake_board({
-        {
-            id = "eeeeeeee-9",
-            name = "trunk run r2 failed at bbbbbbbb",
-            column = support.COLUMN_NAME.READY,
-        },
+        red_card({ description = `The ci bisect names {MID} as the first bad commit.` }),
     })
     trunk_report(root, board.open, board.add, held_by_range)
 
-    -- Expect no card filed and no read of the run's record
+    -- Expect no card filed, no note and no read of the run's record
     eq(board.added, {})
+    eq(board.noted, {})
     eq(board_sandbox_support.read(root, "ci_calls"):find("ps r2 --json", 1, true), nil)
+end)
+
+test("trunk report notes the first bad commit on a card filed before ci had it", function()
+    -- Give the run a card that names no culprit and a record that now holds one
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
+    record_file(root, "r2", `"follow":null,"first_bad":"{MID}","no_first_bad":null`)
+    local board = fake_board({ red_card({ description = "The run failed." }) })
+    trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect one note with the commit and no new card
+    eq(board.added, {})
+    eq(board.noted, {
+        {
+            id = "eeeeeeee-9",
+            text = `Late answer from ci. The ci bisect names {MID} as the first bad commit.`,
+            kind = core.NoteKind.STATUS,
+        },
+    })
+
+    -- Expect the reason in place of a commit when ci found none
+    record_file(root, "r2", `"follow":null,"first_bad":null,"no_first_bad":"no earlier passed run"`)
+    board = fake_board({ red_card() })
+    trunk_report(root, board.open, board.add, held_by_range)
+    eq(
+        board.noted[1].text,
+        "Late answer from ci. The ci bisect found no first bad commit (no earlier passed run)."
+    )
+end)
+
+test("trunk report adds no note while the bisect runs or when the record is unread", function()
+    -- Leave the record without an answer
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
+    record_file(root, "r2", `"follow":null,"first_bad":null,"no_first_bad":null`)
+    local board = fake_board({ red_card() })
+    trunk_report(root, board.open, board.add, held_by_range)
+    eq(board.noted, {})
+
+    -- Expect the same when ci has no record to print
+    assert(fs.remove(`{root}/ci_run_r2.json`))
+    trunk_report(root, board.open, board.add, held_by_range)
+    eq(board.noted, {})
+end)
+
+---Run the verdict against a red card and an answered record, and say whether it read the record.
+local function late_run(fields)
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
+    record_file(root, "r2", `"follow":null,"first_bad":"{MID}","no_first_bad":null`)
+    local board = fake_board({ red_card(fields) })
+    trunk_report(root, board.open, board.add, held_by_range)
+    local read = board_sandbox_support.read(root, "ci_calls"):find("ps r2 --json", 1, true)
+    return board, read ~= nil
+end
+
+test("trunk report adds no second note to a card that already got the late note", function()
+    -- Give the card the late note and ci an answer
+    local late = `Late answer from ci. The ci bisect names {MID} as the first bad commit.`
+    local board, read = late_run({ notes = { { body = late } } })
+
+    -- Expect no note and no read of the run's record
+    eq(board.noted, {})
+    eq(read, false)
+end)
+
+test("trunk report adds no note to a card in a finished column", function()
+    -- Finish the card while ci has an answer
+    local board, read = late_run({ done = true })
+
+    -- Expect no note and no read of the run's record
+    eq(board.noted, {})
+    eq(read, false)
+end)
+
+test("trunk report adds no note when the card's notes cannot be read", function()
+    -- Make the notes unreadable while ci has an answer
+    local board, read = late_run({ notes_fail = true })
+
+    -- Expect no note, so a failed read never repeats the late note
+    eq(board.noted, {})
+    eq(read, false)
 end)
 
 test("trunk report names no range when no green run is among the runs it read", function()
@@ -749,12 +859,12 @@ test("trunk report files and links nothing again once the range is linked", func
         },
     }, { ["eeeeeeee-9"] = { { kind = core.LinkKind.BLOCKS, id = "aaaaaaaa-1" } } })
 
-    -- Expect the same card named, no add or link, and only the range read
+    -- Expect the same card named, no add or link, and the red card's notes then the range read
     local line = trunk_report(root, board.open, board.add, held_by_range)
     eq(line, "trunk: run r2 failed at bbbbbbbb, card eeeeeeee")
     eq(board.added, {})
     eq(board.linked, {})
-    eq(board.read, { "aaaaaaaa-1" })
+    eq(board.read, { "eeeeeeee-9", "aaaaaaaa-1" })
 end)
 
 test("trunk report links the range of a card whose first link attempt failed", function()

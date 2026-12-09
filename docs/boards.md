@@ -2230,6 +2230,12 @@ second limit, and dev holds no credential for them.
   run. The card's Problem names the first bad commit when `first_bad` is set,
   and the reason when `no_first_bad` is set. While the bisect still runs, or
   when ci cannot be read, both are null and the card names neither.
+- The culprit can arrive in a later note. When a verdict finds the run's card
+  open and its Problem names no bisect answer, it reads `ci ps RUN --json`
+  again and, once ci has `first_bad` or `no_first_bad`, adds one status note
+  that starts `Late answer from ci.` and holds the same sentence. A card with
+  that note, a card whose Problem names the answer and a card in a finished
+  column cause no further note and no read of ci.
 - When a newest run failed, they file one card at the top of Ready, sized 2 and
   labelled `trunk-blocker`, titled `PIPELINE run RUN failed at SHA` with the
   first 8 characters of the commit, unless a card with that title exists. The

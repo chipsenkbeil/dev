@@ -23,6 +23,8 @@ local UNKNOWN_LINE = "trunk: verdict unknown, ci could not be read"
 local UNREADABLE_BOARD = "the board could not be read"
 local EXEMPT_LABEL = "platform-only"
 local FREEZE_KEY = "board.trunk.freeze_on_red"
+local CULPRIT_MARK = "The ci bisect"
+local LATE_PREFIX = "Late answer from ci."
 
 ---One pipeline as `ci run --list --all --json` prints it, with `name`, `pipeline` and `on`.
 type Pipeline = { [string]: any }
@@ -589,6 +591,44 @@ local function head_line(reading: Reading): string
     return `{reading.pipeline}: run {run.run} failed at {run.commit:sub(1, SHORT_COMMIT_CHARS)}`
 end
 
+---Add ci's answer about the first bad commit to a red card filed before ci had one.
+---
+---The card gets the note once. A card whose Problem names the bisect, a card that already holds
+---the late note and a card in a finished column are left alone, and ci is read only for the rest.
+---@param filing the board and what it needs
+---@param id the red card's id
+---@param reading the failed run's reading
+local function add_late_culprit(filing: Filing, id: string, reading: Reading)
+    -- Leave a finished card, and one whose Problem already names the bisect's answer
+    local backend = filing.backend
+    for _, card in ipairs(filing.cards) do
+        if card.id == id and card.done then
+            return
+        end
+    end
+    local card = backend:card(id)
+    if not card or (card.description or ""):find(CULPRIT_MARK, 1, true) then
+        return
+    end
+
+    -- Leave a card that already got the late note
+    local comments = backend:comments(id)
+    if not comments then
+        return
+    end
+    for _, comment in ipairs(comments) do
+        if comment.body:sub(1, #LATE_PREFIX) == LATE_PREFIX then
+            return
+        end
+    end
+
+    -- Ask ci again and note the answer when it has one
+    local named = culprit(filing.root, reading.run.run)
+    if named then
+        backend:note(id, `{LATE_PREFIX} {named}`, nil, { kind = core.NoteKind.STATUS })
+    end
+end
+
 ---Report one failed run, filing its card and linking the cards in its range.
 ---@param filing the board and what it needs
 ---@param reading the failed run's reading
@@ -598,6 +638,9 @@ local function report_red(filing: Filing, reading: Reading): string
     local backend = filing.backend
     local head = head_line(reading)
     local id = M.card_for(filing.cards, reading)
+    if id then
+        add_late_culprit(filing, id, reading)
+    end
 
     -- Find the cards landed in the range, then file the card unless one exists
     local found, state = range_cards(filing, reading)
