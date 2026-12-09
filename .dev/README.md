@@ -301,8 +301,7 @@ These are the project commands in `.dev/`. Each lists the flags and
 
 ### Release
 
-The workflow in `.github/workflows/release.yml` runs these on a pushed `v*`
-tag. Push the tag with `dev push --tag TAG`.
+The `platforms` pipeline on ci runs these when `dev board ship` cuts a tag.
 
 - `dev release build TARGET [--tag TAG] [--zigbuild]`: run `cargo build
   --release --locked --target TARGET` with `DEV_RELEASE_TAG` set to TAG, and
@@ -314,9 +313,3 @@ tag. Push the tag with `dev push --tag TAG`.
   `dev-TAG-TRIPLE` binaries under DIR, then create the GitHub release for TAG
   or upload to it, as a pre-release when TAG holds `-pre.`. It refuses to
   overwrite an asset. Flag: `--dir` (default `artifacts`).
-- `dev release dispatch [--timeout SECONDS] [--interval SECONDS] [--lines N]
-  [--keep]`: push the current change to a `review-` branch on origin, start
-  the workflow on it, wait, and print each job's result with the end of each
-  failed job's log, then delete the branch. Exits 1 when any job did not pass.
-  Flags: `--timeout` (default 3600), `--interval` (default 20), `--lines`
-  (default 40), `--keep` (leave the branch).

@@ -30,7 +30,7 @@ return command({
         "- `--tag TAG` sets `DEV_RELEASE_TAG`, so `dev --version` prints TAG.",
         "- `--zigbuild` builds with `cargo zigbuild`, which the static Linux musl ",
         "binary needs.",
-        "- The tag workflow runs the same cargo line before any dev exists. This ",
+        "- The `platforms` ci pipeline runs the same cargo line before any dev exists. This ",
         "command lets a person run it locally.",
         "",
         "```",

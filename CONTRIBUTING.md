@@ -168,10 +168,8 @@ through `FAKE_UID` or `FAKE_OS`) still passes.
 
 ## Releasing
 
-A release is a pushed tag. `.github/workflows/release.yml` runs on a `v*` tag
-and on a manual dispatch, never on a push or a pull request. Only a run on a
-`refs/tags/v*` ref publishes. A dispatched run builds and tests every platform
-and creates no release and no tag.
+A release is a pushed tag that `dev board ship` builds, tests and publishes on
+ci.
 
 The ci pipeline in `.ci/platforms.lua` is the cross-platform check. It builds
 the release binary with `cargo build --release --locked` (`cargo zigbuild` on
@@ -179,21 +177,12 @@ Linux musl) for FreeBSD, Windows and both macOS targets too, runs
 `dev release test` on each one it can run, and saves each binary as the
 artifact `dev-TAG-TRIPLE`. The aarch64 macOS binary is cross-built on the
 Intel Mac and never run there. Run it with `ci run platforms --local -- TAG`,
-where TAG defaults to a placeholder. A card that touches platform code carries
-the `platform-only` label and adds that command as one of its own check rows.
+where TAG defaults to a placeholder.
+
+A card proves a platform change by adding that command as one of its check
+rows. A card that touches platform code carries the `platform-only` label.
 Without the label, `dev board land` refuses a row that runs a pipeline only a
 trunk or nightly trigger starts.
-
-To try a change on every platform before it lands, run `dev release dispatch`
-in its workspace. It force-pushes the current change to a `review-` branch on
-origin, starts the workflow on that branch with `gh workflow run`, waits up to
-`--timeout` seconds (default 3600), then prints each job's result and the last
-`--lines` lines of every job that did not pass. It works for jj and git, and
-exits 1 when any job did not pass, a job marked `continue-on-error` included.
-With jj the command pushes through a bookmark of the same name and deletes that
-bookmark and the branch when the run ends, so jj never abandons the pushed
-change when the branch vanishes. `--keep` leaves them, and a timeout leaves
-them too.
 
 A green `dev board ship` cuts the next patch tag. `dev release tag` is the
 last row of `checks` under `[board.release]` in `.dev/config.toml`, so a ship
@@ -212,58 +201,29 @@ tested `dev-vX.Y.Z-TRIPLE` artifacts and publishes them with
 and the tag stays pushed, so fix forward with the next tag. `dev help boards`
 holds the flow under ship, The release pipeline.
 
-The steps below are the older `.github/workflows/release.yml` flow, which stays
-until its card removes it.
+Before the release is announced, check the binary on every fleet platform with
+the command below. Its matrix in `.ci/verify.lua` holds Linux x86_64, FreeBSD
+x86_64, Windows x86_64, macOS x86_64 and macOS aarch64, each on a neutral
+target alias. Each job runs `dev release verify` with the dev that ci puts first
+on `PATH` for a tree that holds `.dev/commands`.
 
-1. Push the tag from a workspace: `jj tag set vX.Y.Z -r REV`, then
-   `dev push --tag vX.Y.Z`. Gerrit mirrors it to GitHub.
-2. Four build jobs run in parallel. Each builds with `DEV_RELEASE_TAG` set to
-   the tag, so `dev --version` prints it, runs `dev release test` on its
-   binary and uploads it. Every job sets `timeout-minutes` to keep a hung step
-   from holding a release.
+```
+ci run .ci/verify.lua --local -- vX.Y.Z
+```
 
-   - Linux x86_64 musl builds with `cargo zigbuild` for the musl C++ compiler
-     that `mlua-sys` needs for Luau and Ubuntu lacks. It pins Zig 0.17.1 and
-     cargo-zigbuild 0.24.1, which caches the Zig download under a fixed key,
-     and fails unless `file` reports the binary as static.
-   - macOS runs on an Apple-chip runner, builds aarch64 natively and
-     cross-compiles x86_64, then tests the x86_64 binary under Rosetta.
-   - FreeBSD x86_64 builds and tests inside a FreeBSD 15.1 VM on a Linux
-     runner.
-   - Windows x86_64 builds and tests on `windows-2025`.
+The command downloads `SHA256SUMS` and the asset for its machine. It exits 1
+when the asset does not match its line, then runs the binary with `--version`,
+which must print `dev vX.Y.Z`, and with `help`. `DEV_RELEASE_URL` replaces the
+folder it downloads from.
 
-   The publish job in step 3 needs all four, so it runs only when every build
-   job passed.
-3. A last job runs the built Linux binary's `dev release publish`, which writes
-   `SHA256SUMS` and creates the GitHub release, as a pre-release when the tag
-   holds `-pre.`.
+The job also passes `--upgrade-from v0.1.13`, the first release with
+`dev upgrade`. The command downloads that release into a temp folder, runs its
+`upgrade`, and checks that `--version` then prints `dev vX.Y.Z`. `upgrade`
+installs the latest release, so run the job for the latest tag. The command
+skips the step, and says so, when the tag is v0.1.13 or older or a pre-release.
 
-4. Before the release is announced, check the binary on every fleet platform
-   with the command below. Its matrix in `.ci/verify.lua` holds Linux x86_64,
-   FreeBSD x86_64, Windows x86_64, macOS x86_64 and macOS aarch64, each on a
-   neutral target alias. Each job runs `dev release verify` with the dev that
-   ci puts first on `PATH` for a tree that holds `.dev/commands`.
-
-   ```
-   ci run .ci/verify.lua --local -- vX.Y.Z
-   ```
-
-   The command downloads `SHA256SUMS` and the asset for its machine. It exits 1
-   when the asset does not match its line, then runs the binary with
-   `--version`, which must print `dev vX.Y.Z`, and with `help`.
-   `DEV_RELEASE_URL` replaces the folder it downloads from.
-
-   The job also passes `--upgrade-from v0.1.13`, the first release with
-   `dev upgrade`. The command downloads that release into a temp folder, runs
-   its `upgrade`, and checks that `--version` then prints `dev vX.Y.Z`.
-   `upgrade` installs the latest release, so run the job for the latest tag.
-   The command skips the step, and says so, when the tag is v0.1.13 or older or
-   a pre-release.
-
-`dev release build`, `test`, `publish` and `verify` hold the logic, so the
-workflow only sets up the toolchain, the one bootstrap `cargo build` and the
-calls. A published release is never deleted or overwritten. A failed run is
-fixed forward with the next tag.
+A published release is never deleted or overwritten. A failed run is fixed
+forward with the next tag.
 
 ## The lint-set template rule
 
