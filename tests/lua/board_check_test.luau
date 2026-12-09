@@ -13,6 +13,13 @@ local support = require("./support")
 
 local has_jj = os.which("jj") ~= nil
 local IDENT = { JJ_USER = "t", JJ_EMAIL = "t@example.com" }
+local TARGET_RUN = 'echo "target=[$CI_DEFAULT_TARGET]" >> "$CI_LOG"; echo "run 8cb600"; exit 0'
+local TARGET_CONFIG = table.concat({
+    "[ci]",
+    'target = "plain-target"',
+    'rust_target = "rust-target"',
+    "",
+}, "\n")
 
 local function setup(files)
     local config = table.concat({
@@ -2049,6 +2056,10 @@ type GroupCheckOpts = {
     again: GroupCheckOpts?,
     ---project files the repo holds besides its suites, by path
     files: { [string]: string }?,
+    ---the text of the user config file, none when nil
+    config: string?,
+    ---variables set for the check, beside an empty `CI_DEFAULT_TARGET`
+    env: { [string]: string }?,
 }
 
 local function group_check(opts)
@@ -2073,6 +2084,12 @@ local function group_check(opts)
         }, "\n")
     end
     local root, home, head = git_root(files)
+
+    -- Write the user config
+    if opts.config then
+        assert(fs.mkdir(home .. "/.config/dev", { parents = true }), "mkdir failed")
+        assert(fs.write(home .. "/.config/dev/config.toml", opts.config), "write failed")
+    end
 
     -- Commit a suite that only the working copy adds
     if opts.touch then
@@ -2133,6 +2150,10 @@ local function group_check(opts)
         local log = support.tempdir() .. "/ci.log"
         env.CI_LOG = log
         env.DEV_AGENT = ""
+        env.CI_DEFAULT_TARGET = ""
+        for name, value in pairs(run.env or {}) do
+            env[name] = value
+        end
 
         -- Build the check arguments from the options
         local args = { "board", "check", id }
@@ -2193,6 +2214,41 @@ test("a card with a lint row and a test row makes one ci run", function()
         { result = "pass", run_id = "8cb600" },
         { result = "pass", run_id = "8cb600" },
     })
+end)
+
+test("a shared run starts on the target the user config names", function()
+    -- Check a card whose repo is no Rust project
+    local out, code, _, log =
+        group_check({ jobs = PASSED, run = TARGET_RUN, config = TARGET_CONFIG })
+    eq(code, 0, out)
+    eq(log, "target=[plain-target]\n")
+
+    -- Check a card whose repo is a Rust project
+    out, code, _, log = group_check({
+        jobs = PASSED,
+        run = TARGET_RUN,
+        config = TARGET_CONFIG,
+        files = { ["Cargo.toml"] = "[package]\n" },
+    })
+    eq(code, 0, out)
+    eq(log, "target=[rust-target]\n")
+end)
+
+test("a shared run leaves the ci default target when the config names none", function()
+    local out, code, _, log = group_check({ jobs = PASSED, run = TARGET_RUN })
+    eq(code, 0, out)
+    eq(log, "target=[]\n")
+end)
+
+test("a shared run keeps a CI_DEFAULT_TARGET the caller set", function()
+    local out, code, _, log = group_check({
+        jobs = PASSED,
+        run = TARGET_RUN,
+        config = TARGET_CONFIG,
+        env = { CI_DEFAULT_TARGET = "mine" },
+    })
+    eq(code, 0, out)
+    eq(log, "target=[mine]\n")
 end)
 
 local REUSED_LINT = '{"name":"lint","state":"passed","exit_code":0,"reused_from":"5ea111"},'

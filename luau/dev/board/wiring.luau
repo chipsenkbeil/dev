@@ -244,11 +244,16 @@ local function run_shared(opts, plan, env)
         DEV_CI_COMMAND = env[remote.COMMAND_ENV],
         DEV_CI_CARD = env[remote.CARD_ENV],
     }, { tty = false })
+    local run_env = { DEV_AGENT = label }
+    local target = remote.default_target(opts.backend.root)
+    if target then
+        run_env.CI_DEFAULT_TARGET = target
+    end
     local done = check.run_group({
         root = opts.backend.root,
         plan = plan,
         seconds = opts.options.seconds,
-        env = { DEV_AGENT = label },
+        env = run_env,
         attach = attach,
         on_run_id = function(run_id)
             command.note(string.format("rows %s run %s", places_text, run_id))
