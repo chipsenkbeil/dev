@@ -599,6 +599,78 @@ test("add --size passes the colour its size word names", function()
     eq(board.run("add", { "X", "--size" }, backend).code, 2)
 end)
 
+test("add refuses a card outside Icebox with the flags for what it lacks", function()
+    -- Build the add arguments with one part left out
+    local backend = fake(sample())
+    local icebox = support.COLUMN_NAME.ICEBOX
+    local whole = {
+        ["--problem"] = "x",
+        ["--change"] = "x",
+        ["--out-of-scope"] = "y",
+        ["--size"] = "1",
+        ["--done-when"] = "a",
+    }
+    local function args(without, extra)
+        local list = { "X", "--column", support.Column.BACKLOG }
+        for _, flag in ipairs({ "--problem", "--change", "--out-of-scope", "--size", "--done-when" }) do
+            if flag ~= without then
+                list[#list + 1] = flag
+                list[#list + 1] = whole[flag]
+            end
+        end
+        for _, word in ipairs(extra or {}) do
+            list[#list + 1] = word
+        end
+        return list
+    end
+
+    -- Name only the flag of the one part that is missing
+    for _, flag in ipairs({ "--problem", "--change", "--out-of-scope", "--size", "--done-when" }) do
+        local list = args(flag)
+        if flag == "--size" then
+            list = args(flag, { "--size", "UNSIZED" })
+        end
+        local result = board.run("add", list, backend)
+        eq(result.code, 2)
+        ok(
+            result.message:find("Pass " .. flag .. ", or add it to " .. icebox, 1, true),
+            result.message
+        )
+    end
+
+    -- Name every flag for a bare card and keep the Icebox alternative
+    local result = board.run("add", { "X", "--column", support.Column.BACKLOG }, backend)
+    eq(result.code, 2)
+    for _, flag in ipairs({ "--size", "--problem", "--change", "--out-of-scope", "--done-when" }) do
+        ok(result.message:find(flag, 1, true), result.message)
+    end
+    ok(result.message:find("or add it to " .. icebox, 1, true), result.message)
+
+    -- Name no flag when passing one again cannot fix the card
+    result = board.run("add", args("--problem", { "--problem", "x\nChange: y" }), backend)
+    eq(result.code, 2)
+    ok(not result.message:find("Pass", 1, true), result.message)
+    ok(result.message:find("Add it to " .. icebox, 1, true), result.message)
+    result = board.run(
+        "add",
+        args("--done-when", {
+            "--epic",
+            "--done-when",
+            "a",
+            "--done-when",
+            "b",
+            "--done-when",
+            "c",
+            "--done-when",
+            "d",
+        }),
+        backend
+    )
+    eq(result.code, 2)
+    ok(not result.message:find("Pass", 1, true), result.message)
+    eq(#backend.calls, 0)
+end)
+
 test("size sets the colour of each size word and resolves the card by prefix", function()
     local backend = fake(sample())
     local want = { ["1"] = "yellow", ["2"] = "green", ["3"] = "blue", ["3+"] = "red" }

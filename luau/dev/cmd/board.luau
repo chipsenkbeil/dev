@@ -323,6 +323,37 @@ local function unready(color)
     return color == nil or color == core.SIZES.unsized or color == core.SIZES["3+"]
 end
 
+---The add flag that supplies each part `core.unplanned` can report missing, most specific first.
+---A false flag marks a problem that passing a flag again cannot fix.
+local MISSING_FLAGS = {
+    { core.MISPLACED, false },
+    { " for an epic", false },
+    { core.SOURCE, "--source" },
+    { core.HEADINGS[3], "--out-of-scope" },
+    { core.HEADINGS[2], "--change" },
+    { core.HEADINGS[1], "--problem" },
+    { "Done when", "--done-when" },
+    { "a size", "--size" },
+}
+
+---List the add flags that supply what a card still lacks, each once, in the order reported.
+---@param missing problems from `core.unplanned`
+local function missing_flags(missing)
+    local flags, seen = {}, {}
+    for _, item in ipairs(missing) do
+        for _, pair in ipairs(MISSING_FLAGS) do
+            if item:find(pair[1], 1, true) then
+                if pair[2] and not seen[pair[2]] then
+                    seen[pair[2]] = true
+                    flags[#flags + 1] = pair[2]
+                end
+                break
+            end
+        end
+    end
+    return flags
+end
+
 ---Refusal messages for reserved card fields, by key
 local FIELD_REFUSALS = {
     [core.CHECKS_FIELD] = "The board has no checks field. Run `dev board init` to add it.",
@@ -868,14 +899,22 @@ local function add_card(backend, opts, args, held)
             epic = opts.epic,
         })
         if #missing > 0 then
+            local flags = missing_flags(missing)
+            local remedy = "Add it to " .. stages.icebox .. " or fix what it lacks."
+            if #flags > 0 then
+                remedy = "Pass "
+                    .. table.concat(flags, ", ")
+                    .. ", or add it to "
+                    .. stages.icebox
+                    .. "."
+            end
             return usage(
                 "A card outside "
                     .. stages.icebox
                     .. " needs a size, card format v4 and Done when outcomes, and this one lacks "
                     .. table.concat(missing, ", ")
-                    .. ". Pass --size, --problem and --done-when, or add it to "
-                    .. stages.icebox
-                    .. "."
+                    .. ". "
+                    .. remedy
             )
         end
     end
