@@ -1452,6 +1452,40 @@ test("--remote ci run label keeps a caller's DEV_AGENT", function()
     eq(fs.read(base .. "/log.agent"), "dotfiles/implementer/x/1\n")
 end)
 
+test("--remote passes --by with the caller's DEV_AGENT to ci run", function()
+    local root, base = setup()
+    local _, code, log = dev(
+        root,
+        base,
+        { "--remote", "test" },
+        { DEV_AGENT = "dotfiles/implementer/x/1", DEV_CI_COMMAND = "land" }
+    )
+    eq(code, 0)
+    ok(log:find("[--job] [test] [--by] [dotfiles/implementer/x/1]", 1, true), log)
+end)
+
+test("--remote passes no --by without a DEV_AGENT", function()
+    local root, base = setup()
+    local _, code, log = dev(root, base, { "--remote", "test" })
+    eq(code, 0)
+    ok(log:find("[--job] [test]", 1, true), log)
+    ok(not log:find("--by", 1, true), log)
+end)
+
+test("--remote passes no --by for a check run under a DEV_AGENT", function()
+    local remote = require("@dev/remote")
+    local root, base = setup()
+    local _, code, log = dev(root, base, { "--remote", "test" }, {
+        DEV_AGENT = "dotfiles/implementer/x/1",
+        DEV_CI_COMMAND = remote.Command.CHECK,
+        DEV_CI_CARD = "d9f0e004",
+    })
+    eq(code, 0)
+    ok(log:find("[--job] [test]", 1, true), log)
+    ok(not log:find("--by", 1, true), log)
+    ok(fs.read(base .. "/log.agent"):find("/check/d9f0e004", 1, true))
+end)
+
 test("--remote hands over the words after the command with or without a dash", function()
     -- Hand over words given without a dash
     local root, base = setup()

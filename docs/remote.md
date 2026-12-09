@@ -285,6 +285,11 @@ whatever `DEV_AGENT` holds. `dev board land` requires `DEV_AGENT` and sets no
 land command, so it never reads `<repo>/land/<card>`. Its recheck rows run as
 check runs and carry the check label.
 
+A run that keeps the caller's `DEV_AGENT` also passes it as `ci run --by NAME`,
+so the asker shows in the argv and no longer depends on env inheritance. The
+flag needs a ci client at protocol 118 or newer. A check run and a run with a
+generated label pass no `--by`.
+
 A repo's own release command exports `DEV_CI_COMMAND=release` and `DEV_CI_CARD`
 before it calls `dev --remote`.
 

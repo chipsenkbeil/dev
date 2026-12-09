@@ -334,7 +334,17 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
         argv[#argv + 1] = pipeline
     end
     local mode = run.detach and "--detach" or "--follow"
+    local name = M.run_label(run.root, {
+        DEV_AGENT = dev_os.getenv("DEV_AGENT"),
+        DEV_CI_COMMAND = dev_os.getenv(M.COMMAND_ENV),
+        DEV_CI_CARD = dev_os.getenv(M.CARD_ENV),
+    }, { tty = dev_os.isatty(0) })
     local words = { "--local", mode, "--job", job }
+    local agent = dev_os.getenv("DEV_AGENT")
+    if name == nil and agent ~= nil and agent ~= "" then
+        words[#words + 1] = "--by"
+        words[#words + 1] = agent
+    end
     if run.priority or dev_os.getenv(M.PRIORITY_ENV) == "1" then
         words[#words + 1] = "--priority"
     end
@@ -350,11 +360,6 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
         argv[#argv + 1] = word
     end
     trace(argv, opts.verbosity)
-    local name = M.run_label(run.root, {
-        DEV_AGENT = dev_os.getenv("DEV_AGENT"),
-        DEV_CI_COMMAND = dev_os.getenv(M.COMMAND_ENV),
-        DEV_CI_CARD = dev_os.getenv(M.CARD_ENV),
-    }, { tty = dev_os.isatty(0) })
     local env: { [string]: string | number } = {}
     if name then
         env.DEV_AGENT = name
