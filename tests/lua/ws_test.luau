@@ -703,8 +703,8 @@ local function seed_trash(root, env)
     -- Fill the trash with an old, a recent and an unstamped entry
     local dir = trash_dir(env, root)
     local entries = {
-        old = dir .. "/old-" .. stamp_ago(8),
-        recent = dir .. "/recent-" .. stamp_ago(6),
+        old = dir .. "/old-" .. stamp_ago(2),
+        recent = dir .. "/recent-" .. stamp_ago(0.5),
         unstamped = dir .. "/notes",
     }
     for _, entry in pairs(entries) do
@@ -863,13 +863,13 @@ test("rm moves a git folder to the trash with its ignored files", function()
     eq(fs.read(target .. "/.env"), "secret")
 end)
 
-test("rm purges trash entries older than seven days and keeps newer ones", function()
+test("rm purges trash entries older than one day and keeps newer ones", function()
     -- Fill the trash with an old, a recent and an unstamped entry
     local root, path, env = rm_setup("jj")
     local entries = seed_trash(root, env)
     local old, recent, unstamped = entries.old, entries.recent, entries.unstamped
 
-    -- Remove the folder so the trash entry past seven days is purged
+    -- Remove the folder so the trash entry past one day is purged
     local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
 
     -- Expect the move and the purge of the old entry reported

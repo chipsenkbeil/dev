@@ -469,7 +469,7 @@ rename. A folder that is a mount of its own is copied and then deleted, and
 fails with the error of `mv`.
 
 Each call then purges the trash of the repo. An entry whose name ends in a
-stamp more than seven days old is deleted and gets one line, `Purged PATH from
+stamp more than one day old is deleted and gets one line, `Purged PATH from
 the trash.` The stamp is compared as text with the stamp of the cutoff, never
 the entry's mtime, and an entry with no stamp is left alone.
 

@@ -3,7 +3,7 @@ local command = require("@dev/command")
 local ws = require("@dev/cmd/ws")
 
 return command({
-    summary = "Forget finished workspaces, abandon empty heads and purge trash over seven days old",
+    summary = "Forget finished workspaces, abandon empty heads and purge trash over one day old",
     group = "Set up a machine or project",
     remote = false,
     flags = {

@@ -3,7 +3,7 @@ local command = require("@dev/command")
 local ws = require("@dev/cmd/ws")
 
 return command({
-    summary = "Remove a workspace of this project and keep its folder in the trash for seven days",
+    summary = "Remove a workspace of this project and keep its folder in the trash for one day",
     group = "Set up a machine or project",
     remote = false,
     flags = {

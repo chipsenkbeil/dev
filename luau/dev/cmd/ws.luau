@@ -1018,7 +1018,7 @@ end
 
 local function purge(dir, opts)
     local dry = opts and opts.dry
-    local TRASH_SECS = 7 * 24 * 60 * 60
+    local TRASH_SECS = 24 * 60 * 60
     local cutoff = os.date(STAMP_FORMAT, os.time() - TRASH_SECS)
     local purged = {}
     for _, entry in ipairs(fs.list(dir) or {}) do
@@ -1134,7 +1134,7 @@ end
 ---A locked git worktree, or one whose project has another worktree with a gone
 ---folder, is refused before the move. The prune would skip the locked one or
 ---drop the other record.
----Trash entries whose stamp is over seven days old are then purged. A `reason`
+---Trash entries whose stamp is over one day old are then purged. A `reason`
 ---names what stopped the removal, and `code` is set when jj or git itself failed.
 ---With `opts.missing` the folder is already gone, so the jj workspace is
 ---forgotten or the git worktree record is removed and nothing is moved.
@@ -1756,7 +1756,7 @@ end
 ---folder with changes not in a commit are never pruned. A jj project also
 ---abandons the empty heads that nothing holds and lists the rest.
 ---
----The trash of the repo is purged of entries over seven days old, even when no
+---The trash of the repo is purged of entries over one day old, even when no
 ---workspace is pruned.
 ---
 ---`--dry-run` prints the plan and removes nothing, and lists the trash entries
