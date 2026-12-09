@@ -11,3 +11,4 @@ recheck = ["dev --remote lint", "dev --remote test"]
 
 [board.release]
 checks = ["dev --remote lint", "dev --remote test", "dev release tag"]
+pipeline = "platforms"

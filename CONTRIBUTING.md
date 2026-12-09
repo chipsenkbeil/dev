@@ -204,6 +204,17 @@ sets the next patch version on REV (default `trunk()`) and pushes it with
 release tag exists. A minor or major bump is a tag set by hand, and the next
 run counts from it.
 
+`dev board ship` builds, tests and publishes the release on ci. The `pipeline`
+key under `[board.release]` in `.dev/config.toml` names the pipeline,
+`platforms`. After the rows cut the tag, ship runs it at that tag, pulls the
+tested `dev-vX.Y.Z-TRIPLE` artifacts and publishes them with
+`dev release publish` where ship runs. When a job fails, ship publishes nothing
+and the tag stays pushed, so fix forward with the next tag. `dev help boards`
+holds the flow under ship, The release pipeline.
+
+The steps below are the older `.github/workflows/release.yml` flow, which stays
+until its card removes it.
+
 1. Push the tag from a workspace: `jj tag set vX.Y.Z -r REV`, then
    `dev push --tag vX.Y.Z`. Gerrit mirrors it to GitHub.
 2. Four build jobs run in parallel. Each builds with `DEV_RELEASE_TAG` set to

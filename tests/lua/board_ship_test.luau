@@ -41,7 +41,7 @@ local function jj(root, ...)
     return out
 end
 
-local function project(extra)
+local function project(extra, files)
     -- Sandbox the project with a local board config
     local config = table.concat({
         "[board]",
@@ -49,9 +49,11 @@ local function project(extra)
         'name = "' .. BOARD .. '"',
         "",
     }, "\n")
-    local root = support.sandbox({
-        [".dev/config.toml"] = config .. (extra or ""),
-    }, {})
+    local laid = { [".dev/config.toml"] = config .. (extra or "") }
+    for path, text in pairs(files or {}) do
+        laid[path] = text
+    end
+    local root = support.sandbox(laid, {})
 
     -- Give the project an empty user config
     local home = support.tempdir()
@@ -1477,6 +1479,277 @@ if os.which("jj") then
         local out, code = dev(root, home, { "board", "ship", "--rev", "nosuchrev" })
         eq(code, 1, out)
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    local TAGGED_RELEASE = table.concat({
+        "",
+        "[board.release]",
+        'checks = ["echo v1.2.3"]',
+        'pipeline = "platforms"',
+        "",
+    }, "\n")
+    local ARTIFACTS = table.concat({
+        '{"status":"passed","artifacts":[',
+        '{"path":"linux.1.linux-rust/dev-v1.2.3-x86_64-unknown-linux-musl","bytes":1},',
+        '{"path":"windows.1.windows-rust/dev-v1.2.3-x86_64-pc-windows-msvc","bytes":1},',
+        '{"path":"linux.1.linux-rust/notes.txt","bytes":1}]}',
+    }, "")
+
+    ---Make a project whose ship cuts v1.2.3 and releases it through a fake ci and a stub publish.
+    ---
+    ---The fake ci appends its arguments to `ci` and its `DEV_AGENT` to `agent` under `logs`.
+    ---A `fail`, `failcp` or `failpublish` file there makes the run, a pull or the publish fail,
+    ---and the stub publish writes the tag and the folder's names to `publish`. The fakes read
+    ---`logs` from `LOGS`.
+    ---@param config the `[board.release]` table
+    ---@param artifacts the document the fake `ci ps` prints
+    ---@return root the project root
+    ---@return home the home of the board
+    ---@return logs the folder that holds the logs the fakes write
+    local function releasing(config, artifacts)
+        local logs = support.tempdir()
+        local publish = table.concat({
+            'local command = require("@dev/command")',
+            'local fs = require("@dev/fs")',
+            'local os = require("@dev/os")',
+            "return command({",
+            '    summary = "A stub publish",',
+            '    group = "Release",',
+            "    remote = false,",
+            '    args = { { name = "tag", required = true } },',
+            '    flags = { { name = "dir", kind = "string", default = "artifacts" } },',
+            "    run = function(opts, args)",
+            '        local logs = assert(os.getenv("LOGS"))',
+            '        if fs.exists(logs .. "/failpublish") then',
+            "            return 1",
+            "        end",
+            "        local names = fs.list(opts.dir) or {}",
+            "        table.sort(names)",
+            '        local seen = args.tag .. " " .. table.concat(names, ",")',
+            '        assert(fs.write(logs .. "/publish", seen))',
+            "        return 0",
+            "    end,",
+            "})",
+            "",
+        }, "\n")
+        local root, home = project(config, { [".dev/commands/release/publish.luau"] = publish })
+        must(dev(root, home, { "board", "init" }))
+        assert(fs.write(`{logs}/ps.json`, artifacts))
+        local ci = table.concat({
+            "#!/bin/sh",
+            'echo "$*" >> "$LOGS/ci"',
+            'case "$*" in *"run --list"*) exit 0 ;; esac',
+            '[ "$1" != -C ] || shift 2',
+            'case "$1" in',
+            "run)",
+            '    echo "$DEV_AGENT" >> "$LOGS/agent"',
+            '    echo "run abc123"',
+            '    [ ! -f "$LOGS/fail" ] || exit 1',
+            "    ;;",
+            "ps)",
+            '    cat "$LOGS/ps.json"',
+            "    ;;",
+            "cp)",
+            '    [ ! -f "$LOGS/failcp" ] || exit 1',
+            '    mkdir -p "$3/${2##*/}"',
+            '    echo built > "$3/${2##*/}/dev"',
+            "    ;;",
+            "esac",
+            "",
+        }, "\n")
+        assert(fs.mkdir(`{root}/bin`, { parents = true }), "mkdir failed")
+        assert(fs.write(`{root}/bin/ci`, ci), "write failed")
+        must(os.run({ "chmod", "755", `{root}/bin/ci` }))
+        return root, home, logs
+    end
+
+    ---Ship a project made by `releasing`.
+    ---@param root the project root
+    ---@param home the home of the board
+    ---@param logs the folder the fakes log to
+    ---@param args the words after `board ship`
+    ---@param env more environment variables
+    ---@return out what ship printed
+    ---@return code its exit code
+    local function ship_with(root, home, logs, args, env)
+        local words = { "board", "ship" }
+        for _, word in ipairs(args or {}) do
+            words[#words + 1] = word
+        end
+        local vars = { LOGS = logs }
+        for name, value in pairs(env or {}) do
+            vars[name] = value
+        end
+        return dev(root, home, words, vars)
+    end
+
+    test("ship runs the release pipeline at the tag and publishes the tested artifacts", function()
+        -- Ship a ticked card whose rows cut v1.2.3
+        local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs)
+        eq(code, 0, out)
+
+        -- Expect the pipeline started by name at the tag, and only the tagged binaries pulled
+        local ran = assert(fs.read(`{logs}/ci`), "read failed")
+        ok(
+            ran:find(
+                "run platforms --follow --priority --revision refs/tags/v1.2.3 -- v1.2.3",
+                1,
+                true
+            ),
+            ran
+        )
+        local linux = "cp abc123:linux.1.linux-rust/dev-v1.2.3-x86_64-unknown-linux-musl"
+        local windows = "cp abc123:windows.1.windows-rust/dev-v1.2.3-x86_64-pc-windows-msvc"
+        ok(ran:find(linux, 1, true), ran)
+        ok(ran:find(windows, 1, true), ran)
+        eq(ran:find("notes.txt", 1, true), nil)
+
+        -- Expect those binaries published, the run named and the card moved with it in its note
+        eq(
+            assert(fs.read(`{logs}/publish`), "read failed"),
+            "v1.2.3 dev-v1.2.3-x86_64-pc-windows-msvc,dev-v1.2.3-x86_64-unknown-linux-musl"
+        )
+        ok(out:find("Published v1.2.3 from ci run abc123.", 1, true), out)
+        local column, comments = state(home, id)
+        eq(column, support.COLUMN_NAME.DONE)
+        ok(done_notes(comments)[1]:find("Released v1.2.3 from ci run abc123.", 1, true), out)
+
+        -- Expect the run to carry the caller's label
+        eq(assert(fs.read(`{logs}/agent`), "read failed"), "dotfiles/shipper\n")
+    end)
+
+    test("ship labels the release run by the board when the caller names no agent", function()
+        local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs, {}, { DEV_AGENT = "" })
+        eq(code, 0, out)
+        eq(assert(fs.read(`{logs}/agent`), "read failed"), `{BOARD}/release\n`)
+    end)
+
+    test("ship exits 1 naming the run and publishes nothing when a release job failed", function()
+        -- Fail the pipeline run
+        local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
+        assert(fs.write(`{logs}/fail`, ""), "write failed")
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs)
+
+        -- Expect the run named, nothing published and the card kept
+        eq(code, 1, out)
+        local named = "The release pipeline platforms run abc123 did not pass at v1.2.3."
+        ok(out:find(named, 1, true), out)
+        ok(out:find("Nothing was published and no card moved.", 1, true), out)
+        ok(not fs.exists(`{logs}/publish`), "the release was published")
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("ship publishes nothing when the run saved no artifact of the tag", function()
+        local root, home, logs = releasing(TAGGED_RELEASE, '{"status":"passed","artifacts":[]}')
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs)
+        eq(code, 1, out)
+        ok(out:find("The ci run abc123 saved no dev-v1.2.3-TRIPLE artifact.", 1, true), out)
+        ok(not fs.exists(`{logs}/publish`), "the release was published")
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("ship publishes nothing when the artifact list cannot be read", function()
+        local root, home, logs = releasing(TAGGED_RELEASE, '{"status":"passed"}')
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs)
+        eq(code, 1, out)
+        ok(out:find("The artifacts of ci run abc123 could not be read.", 1, true), out)
+        ok(not fs.exists(`{logs}/publish`), "the release was published")
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("ship publishes nothing when an artifact cannot be pulled", function()
+        local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
+        assert(fs.write(`{logs}/failcp`, ""), "write failed")
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs)
+        eq(code, 1, out)
+        ok(out:find("of ci run abc123 could not be pulled.", 1, true), out)
+        ok(not fs.exists(`{logs}/publish`), "the release was published")
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("ship moves no card when the publish command fails", function()
+        local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
+        assert(fs.write(`{logs}/failpublish`, ""), "write failed")
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs)
+        eq(code, 1, out)
+        ok(out:find("The release v1.2.3 was not published from ci run abc123.", 1, true), out)
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("ship runs the pipeline at the newest tag a row printed", function()
+        -- Print an older tag, the tag, then a line that is no tag
+        local config = TAGGED_RELEASE:gsub(
+            'checks = %["echo v1.2.3"%]',
+            'checks = ["echo v1.2.2", "echo v1.2.3", "echo noise"]'
+        )
+        local root, home, logs = releasing(config, ARTIFACTS)
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs)
+        eq(code, 0, out)
+        ok(assert(fs.read(`{logs}/ci`)):find("--revision refs/tags/v1.2.3 -- v1.2.3", 1, true), out)
+    end)
+
+    test("ship refuses a pipeline when no row printed a tag", function()
+        local config = TAGGED_RELEASE:gsub("echo v1.2.3", "true")
+        local root, home, logs = releasing(config, ARTIFACTS)
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs)
+        eq(code, 1, out)
+        ok(out:find("needs a tag, and no row printed one.", 1, true), out)
+        ok(not (fs.read(`{logs}/ci`) or ""):find("run platforms", 1, true), "the pipeline ran")
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("ship with a command after -- skips the release pipeline", function()
+        local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs, { "--", "echo", "v1.2.3" })
+        eq(code, 0, out)
+        ok(not (fs.read(`{logs}/ci`) or ""):find("run platforms", 1, true), "the pipeline ran")
+        ok(not fs.exists(`{logs}/publish`), "the release was published")
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
+    end)
+
+    test("ship refuses a pipeline key that is not a name before any row runs", function()
+        for _, bad in ipairs({ "3", '""' }) do
+            -- Make the row a ci call, which the fake logs, so a row that ran shows
+            local config = table.concat({
+                "",
+                "[board.release]",
+                'checks = ["ci rowran"]',
+                `pipeline = {bad}`,
+                "",
+            }, "\n")
+            local root, home, logs = releasing(config, ARTIFACTS)
+            local id = release_card(root, home, "First", { "It works" })
+            tick(root, home, id)
+            local out, code = ship_with(root, home, logs)
+
+            -- Expect the refusal, no row and the card kept
+            eq(code, 1, out)
+            ok(out:find("The `[board.release]` pipeline must be a pipeline name.", 1, true), out)
+            ok(not (fs.read(`{logs}/ci`) or ""):find("rowran", 1, true), "a row ran")
+            eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+        end
     end)
 end
 

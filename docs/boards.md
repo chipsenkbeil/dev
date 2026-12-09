@@ -4593,6 +4593,34 @@ The trigger check:
 - When ci cannot be reached or its output cannot be read, `ship` prints one
   line saying so and goes on.
 
+The release pipeline:
+
+- The `pipeline` key under `[board.release]` names a ci pipeline. With the key
+  set and no command after `--`, `ship` runs it once every row has passed, so
+  the rows cut the tag first.
+- The tag is the last line a row printed that reads `vMAJOR.MINOR.PATCH`,
+  which `dev release tag` prints. When no row printed one, `ship` exits 1,
+  publishes nothing and moves no card.
+- `ci` has no tag event, so `ship` starts the pipeline by name with
+  `ci run NAME --follow --priority --revision refs/tags/TAG -- TAG`. The
+  pipeline reads the tag from `ci.args`, builds the release binary on each
+  platform with it, tests it and saves each binary as the artifact
+  `dev-TAG-TRIPLE`. The run is bounded by the row limit, `board.check.seconds`.
+  The run's `DEV_AGENT` label is the caller's, else `BOARD/release`.
+- When every job passed, `ship` reads the run's artifacts with
+  `ci ps RUN --json`, pulls each `dev-TAG-TRIPLE` one into a temporary folder
+  with `ci cp RUN:PATH DIR`, and runs `dev release publish TAG --dir DIR` from
+  the pinned workspace, with the `gh` login of the machine `ship` runs on.
+  So the published binaries are the ones the pipeline tested, and no ci job
+  publishes or holds a secret.
+- When the run fails, times out or saves no artifact, `ship` exits 1, names the
+  run and the tag, publishes nothing and moves no card. The tag stays pushed,
+  and a published release is never deleted or overwritten, so the fix goes out
+  with the next tag.
+- After a publish, `ship` prints the tag and the run id, and each moved card's
+  `done` note adds `Released TAG from ci run RUN.`.
+- A key that is not a non-empty string makes `ship` exit 1 before any row runs.
+
 A failed command:
 
 - `ship` moves no card and prints the last lines of the failing row, then a

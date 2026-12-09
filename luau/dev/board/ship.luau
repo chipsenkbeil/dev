@@ -6,6 +6,7 @@ local config = require("@dev/config")
 local follow = require("@dev/cmd/follow")
 local guards = require("@dev/board/guards")
 local land = require("@dev/board/land")
+local release = require("@dev/board/release")
 local revert = require("@dev/board/revert")
 local command = require("@dev/command")
 local trunk = require("@dev/board/trunk")
@@ -71,6 +72,25 @@ local function ship_runs(backend, release_argv)
     return runs
 end
 
+---Read the ci pipeline that builds and publishes the release after the rows.
+---@param backend the board
+---@param release_argv the words after `--`, which replace the rows and the pipeline
+---@return pipeline the name under `[board.release]`, nil when none is set or a command was given
+---@return refusal why the key is not a name, nil when it is one or unset
+local function release_pipeline(backend, release_argv)
+    if #release_argv > 0 then
+        return nil
+    end
+    local name = config.get(backend.root, "board.release.pipeline")
+    if name == nil then
+        return nil
+    end
+    if type(name) ~= "string" or name == "" then
+        return nil, "The `[board.release]` pipeline must be a pipeline name."
+    end
+    return name
+end
+
 ---Check whether a command is a `dev release` one, whose failure has no test suspect.
 ---@param argv the command's words
 local function is_release(argv: { string }): boolean
@@ -87,8 +107,10 @@ end
 ---@param pin { root: string, commit: string } the workspace the rows run in and the commit it holds
 ---@param name_suspects fun(row: dev.board.check.Row): string[] the lines naming the cards behind a
 ---failed row
+---@param pipeline the ci pipeline that publishes the release after the rows, nil for none
 ---@return dev.cmd.board.Result? err the failure naming the command, nil when every one passed
-local function ship_ran(backend, runs, pin, name_suspects)
+---@return released what the publish printed, nil when no pipeline ran
+local function ship_ran(backend, runs, pin, name_suspects, pipeline)
     local remote = require("@dev/remote")
     local rows = {}
     for i, one in ipairs(runs) do
@@ -120,6 +142,22 @@ local function ship_ran(backend, runs, pin, name_suspects)
             )
         end
     end
+    if not pipeline then
+        return nil
+    end
+
+    -- Build, test and publish the tag the rows cut, where the ship runs
+    local released, refusal = release.publish({
+        root = backend.root,
+        workspace = pin.root,
+        pipeline = pipeline,
+        rows = rows,
+        seconds = check.row_seconds(backend.root),
+    })
+    if not released then
+        return failure(refusal)
+    end
+    return nil, released
 end
 
 local Ship = { DEFAULT_REV = land.TRUNK_REVSET }
@@ -222,11 +260,15 @@ end
 ---@param rev string the revset the ship covers
 ---@param commit string the full commit the revset names
 ---@param deps the board commands the batch calls
+---@param released the tag and ci run of the release the ship published, nil when it published none
 ---@return string[] lines what moved and what stayed
 ---@return boolean ok false when a note or a move failed
-local function ship_batch(backend, cards, rev, commit, deps)
+local function ship_batch(backend, cards, rev, commit, deps, released)
     local name = rev == Ship.DEFAULT_REV and "trunk" or rev
     local text = string.format("Shipped in %s, commit %s.", name, land.short(commit))
+    if released then
+        text = text .. string.format(" Released %s from ci run %s.", released.tag, released.run)
+    end
     local moved, kept, stranded, reopened, ok = {}, {}, {}, {}, true
     local landed_commits = {}
     for _, card in ipairs(cards) do
@@ -465,6 +507,10 @@ function M.ship(backend, opts, deps)
     if not runs then
         return err
     end
+    local pipeline, bad = release_pipeline(backend, opts.command)
+    if bad then
+        return failure(bad)
+    end
     if not backend.root then
         return failure("`dev board ship` needs the project's root.")
     end
@@ -489,10 +535,10 @@ function M.ship(backend, opts, deps)
         )
     end
     local pin = { root = path, commit = commit }
-    local ran, failed = pcall(ship_ran, backend, runs, pin, function(row)
+    local ran, failed, released = pcall(ship_ran, backend, runs, pin, function(row)
         local failing = { files = row.failed or {}, cases = row.cases, rev = rev, commit = commit }
         return Ship.suspects(backend, failing)
-    end)
+    end, pipeline)
     local removed = ws.remove(backend.root, name, {})
     if not ran then
         error(failed, 0)
@@ -519,7 +565,10 @@ function M.ship(backend, opts, deps)
             waiting[#waiting + 1] = card
         end
     end
-    local lines, ok = ship_batch(backend, waiting, rev, commit, deps)
+    local lines, ok = ship_batch(backend, waiting, rev, commit, deps, released)
+    if released then
+        table.insert(lines, 1, released.text)
+    end
     local main = follow.main(backend.root)
     if main then
         lines[#lines + 1] = follow.launch(main, commit)
