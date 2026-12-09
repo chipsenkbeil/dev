@@ -1,7 +1,10 @@
+use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::{env, fs};
+
+use assert_cmd::cargo::cargo_bin_cmd;
+use assert_fs::TempDir;
 
 /// Suffix of a Luau file the harness runs as one suite.
 const SUITE_SUFFIX: &str = "_test.luau";
@@ -33,11 +36,12 @@ fn fixture(name: &str) -> String {
 
 /// Runs the built dev with `args` from a folder outside the repo, so nothing reads the tree.
 fn dev(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_dev"))
+    let outside = TempDir::new().expect("the working folder should be made");
+    cargo_bin_cmd!("dev")
         .env_remove("DEV_REMOTE")
         .env_remove("VERBOSE")
         .args(args)
-        .current_dir(env::temp_dir())
+        .current_dir(outside.path())
         .output()
         .expect("the built dev should start")
 }
@@ -118,9 +122,10 @@ fn print_should_join_values_with_tabs_through_tostring() {
 
 #[test]
 fn output_should_end_dev_with_141_and_no_message_once_the_reader_is_gone() {
+    let outside = TempDir::new().expect("the working folder should be made");
     let mut child = Command::new(env!("CARGO_BIN_EXE_dev"))
         .args(["-l", &fixture("flood.luau")])
-        .current_dir(env::temp_dir())
+        .current_dir(outside.path())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -210,10 +215,11 @@ fn log_should_show_each_level_from_its_verbosity_and_never_touch_stdout() {
 fn log_should_fall_back_to_verbose_and_let_q_override_it() {
     let log = fixture("log.luau");
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_dev"))
+        let outside = TempDir::new().expect("the working folder should be made");
+        cargo_bin_cmd!("dev")
             .env("VERBOSE", "1")
             .args(args)
-            .current_dir(env::temp_dir())
+            .current_dir(outside.path())
             .output()
             .expect("the built dev should start")
     };

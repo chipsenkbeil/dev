@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::fs;
+use std::path::Path;
 use std::sync::OnceLock;
-use std::{env, fs};
+
+use assert_cmd::cargo::cargo_bin_cmd;
+use assert_fs::TempDir;
+use assert_fs::fixture::{PathChild, PathCreateDir};
 
 /// The module that stands for the native handle types, which the LuaLS text keeps in one file.
 const HANDLES: &str = "handles";
@@ -38,31 +41,23 @@ fn read_tree(root: &Path, dir: &Path, files: &mut Files) {
     }
 }
 
-/// A throwaway project folder that is removed when it goes out of scope, a panic included.
-#[derive(Debug)]
-struct Project(PathBuf);
-
-impl Drop for Project {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
-    }
-}
-
 /// Writes the types folder of a throwaway project with the built dev, and reads it back.
 fn generate() -> Files {
-    // Make a throwaway project
-    let project = Project(env::temp_dir().join(format!("dev-types-test-{}", std::process::id())));
-    fs::remove_dir_all(&project.0).ok();
-    fs::create_dir_all(project.0.join(".dev")).expect("the project folder should be made");
+    // Make a throwaway project, which goes with its folder when it drops, a panic included
+    let project = TempDir::new().expect("the project folder should be made");
+    project
+        .child(".dev")
+        .create_dir_all()
+        .expect("the project folder should be made");
 
     // Run dev luautypes in it
-    let output = Command::new(env!("CARGO_BIN_EXE_dev"))
+    let output = cargo_bin_cmd!("dev")
         .env_remove("DEV_REMOTE")
         .env_remove("VERBOSE")
         .arg("-C")
-        .arg(&project.0)
+        .arg(project.path())
         .arg("luautypes")
-        .current_dir(env::temp_dir())
+        .current_dir(project.path())
         .output()
         .expect("the built dev should start");
     assert!(
@@ -72,7 +67,7 @@ fn generate() -> Files {
     );
 
     // Read back what dev wrote
-    let types = project.0.join(".dev").join("types");
+    let types = project.path().join(".dev").join("types");
     let mut files = Files::new();
     read_tree(&types, &types, &mut files);
     files

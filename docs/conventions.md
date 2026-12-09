@@ -118,6 +118,19 @@ merges or reports the file. Each file returns one function:
 - `test.luau` returns `(ctx, args) -> number?`, which runs after nextest and
   also on a filtered run, where `args` holds the words after `--`.
 
+## Rust tests
+
+A test under `tests/*.rs` makes its temp dirs with `assert_fs::TempDir` and
+runs dev with `assert_cmd::cargo::cargo_bin_cmd!`, as T-R4 in `TESTING.md`
+says.
+
+One test keeps `std::process::Command`:
+`output_should_end_dev_with_141_and_no_message_once_the_reader_is_gone` in
+`tests/native.rs`. It reads dev's stdout line by line while dev still runs and
+then drops the reader, and `assert_cmd::Command` only runs a command to its
+end, so it has no way to hand back the child's pipe. Its folder is still a
+`TempDir`.
+
 ## CI
 
 CI only checks out the repo and runs `dev <command>`. Build steps live in the

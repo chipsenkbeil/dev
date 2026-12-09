@@ -58,6 +58,8 @@ getrandom = "0.4"
 full_moon = { version = "3", features = ["luau"] }
 
 [dev-dependencies]
+assert_cmd = "2.2.2"
+assert_fs = "1.1.4"
 syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
 
 [profile.release]
