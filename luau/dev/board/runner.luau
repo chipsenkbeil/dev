@@ -2,6 +2,7 @@
 -- Strict typing is adopted folder by folder.
 local core = require("@dev/board/core")
 local claims = require("@dev/board/claims")
+local gateway = require("@dev/board/gateway")
 local os = require("@dev/os")
 local guards = require("@dev/board/guards")
 local limits = require("@dev/board/limits")
@@ -232,30 +233,46 @@ end
 
 ---Renew the caller's claim on a card and restart its keepalive loop.
 ---
----A caller that holds no claim state for the card, or whose name is not the card's claimant,
----renews nothing.
+---A claim call that gets a gateway status or no answer is sent again, as the keepalive loop does.
+---
+---A caller whose name is not the card's claimant renews nothing, and with `retake` it says who
+---holds the card. A caller named as the claimant that holds no claim state takes the claim
+---again with `retake`, and renews nothing without it.
 ---@param backend core.Backend the board
 ---@param card core.Card the card whose claim to renew
 ---@param name string? the agent name, nil to name the host and session
 ---@param seconds integer? the seconds the loop must outlast when that passes the size's cap
+---@param retake whether a lapsed claim state is taken again and another holder is named
 ---@return string? message why the claim could not be renewed, nil when it was or nothing applied
-local function renew_claim(backend, card, name, seconds)
+local function renew_claim(backend, card, name, seconds, retake: boolean?)
     local held = claims.read(card.id)
     local who = claimant(name)
-    if not held or card.claimant ~= who then
+    if card.claimant ~= who then
+        if retake and card.claimant then
+            local short = card.id:sub(1, core.MIN_PREFIX)
+            return `{short} is held by {card.claimant}, so no claim was taken`
+        end
         return nil
     end
-    local fence, message = backend:claim(card.id, who, {
-        ttl = claims.TTL_SECONDS,
-        fence = held.fence,
-        epic = card.epic,
-    })
+    if not held and not retake then
+        return nil
+    end
+    local fence, message = gateway.claim_retrying(function()
+        return backend:claim(card.id, who, {
+            ttl = claims.TTL_SECONDS,
+            fence = held and held.fence,
+            epic = card.epic,
+        })
+    end, function(refusal)
+        return backend:failure(refusal)
+    end, claims.TICK_SECONDS)
     if not fence then
         return message
     end
     local ticks = claims.cap(card.size, seconds)
     local ok, reason, detail
-    ok, message, reason, detail = claims.write({ card = card.id, fence = fence, pid = held.pid })
+    ok, message, reason, detail =
+        claims.write({ card = card.id, fence = fence, pid = held and held.pid })
     if not ok then
         return core.file_refusal(reason, message, detail)
     end
@@ -265,7 +282,7 @@ local function renew_claim(backend, card, name, seconds)
         return message
     end
     ok, message, reason, detail =
-        claims.replace({ card = card.id, fence = fence, pid = pid }, held.pid)
+        claims.replace({ card = card.id, fence = fence, pid = pid }, held and held.pid)
     if not ok then
         if pid > 0 then
             os.run({ "kill", tostring(pid) }, { stderr = "null" })

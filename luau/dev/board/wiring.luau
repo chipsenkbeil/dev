@@ -170,8 +170,9 @@ type CheckGiven = {
 ---@param card core.Card the card whose claim to renew
 ---@param name string? the caller's agent name
 ---@param seconds integer? the seconds the claim must outlast when that passes the size's cap
-local function renew_claim(backend, card, name, seconds)
-    local why = runner.renew_claim(backend, card, name, seconds)
+---@param retake whether a lapsed claim is taken again and another holder is named
+local function renew_claim(backend, card, name, seconds, retake: boolean?)
+    local why = runner.renew_claim(backend, card, name, seconds, retake)
     if why then
         command.note("The claim was not renewed. " .. text.sentence(why))
     end
@@ -205,10 +206,10 @@ type CheckRowsOpts = {
 ---@param opts the check's card, caller and members
 ---@param seconds the seconds each claim must outlast
 local function renew_check_claims(opts: CheckRowsOpts, seconds: number?)
-    renew_claim(opts.backend, opts.card, opts.name, seconds)
+    renew_claim(opts.backend, opts.card, opts.name, seconds, true)
     for _, member in ipairs(opts.members or {}) do
         if member.card.id ~= opts.card.id then
-            renew_claim(opts.backend, member.card, opts.name, seconds)
+            renew_claim(opts.backend, member.card, opts.name, seconds, true)
         end
     end
 end
@@ -2149,6 +2150,7 @@ M.check_options = check_options
 M.check_lines = check_lines
 M.check_rows = check_rows
 M.renew_claim = renew_claim
+M.renew_check_claims = renew_check_claims
 M.card_problems = card_problems
 M.land_problems = land_problems
 M.credential_problems = credential_problems

@@ -3,13 +3,10 @@
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local http = require("@dev/http")
-local core = require("@dev/board/core")
+local gateway = require("@dev/board/gateway")
 local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
-local pomb = require("@dev/board/pomb")
 
-local ATTEMPTS = 3
-local BACKOFF_SECONDS = 2
 local FAILED_SUFFIX = ".failed"
 local CONNECT_SECONDS = 10
 local REQUEST_SECONDS = 30
@@ -102,27 +99,19 @@ local function renew(args, token)
     return answer and answer.status
 end
 
-local function retryable(status)
-    if not status then
-        return true
-    end
-    local failure = { reason = core.TransportReason.REFUSED, detail = { status = status } }
-    return pomb.unreachable(failure, true)
-end
-
 local function renew_retrying(args, token)
     local status
-    for attempt = 1, ATTEMPTS do
+    for attempt = 1, gateway.ATTEMPTS do
         status = renew(args, token)
         if status and status >= SUCCESS_LOW and status <= SUCCESS_HIGH then
             return status
         end
         fs.append(args.state .. FAILED_SUFFIX, `{os.time()} {status or "none"}\n`)
-        if not retryable(status) then
+        if not gateway.retryable(status) then
             return status
         end
-        if attempt < ATTEMPTS then
-            nap(math.min(BACKOFF_SECONDS * attempt, args.tick))
+        if attempt < gateway.ATTEMPTS then
+            nap(gateway.pause(attempt, args.tick))
         end
     end
     return status

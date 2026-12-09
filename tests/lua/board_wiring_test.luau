@@ -5,6 +5,7 @@ local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local check = require("@dev/board/check")
 local claims = require("@dev/board/claims")
+local core = require("@dev/board/core")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local localboard = require("@dev/board/localboard")
@@ -14,6 +15,7 @@ local support = require("./support")
 local turn = require("@dev/board/turn")
 local wiring = require("@dev/board/wiring")
 
+local GATEWAY = "Pomb answered 502."
 local WAIT_SECONDS = 20
 local HOLD_SECONDS = 1000
 local TOLERANCE_SECONDS = 0.001
@@ -201,6 +203,157 @@ test("a renewal keeps the loop for the longer of the cap and the row's seconds",
         eq(runner.renew_claim(stub, card, "dotfiles/a", case.seconds), nil)
         eq(ticks, case.ticks, tostring(case.seconds))
     end
+end)
+
+local function row_stub(answers)
+    -- A backend that answers each claim call in turn and records what it was asked
+    local stub = { asked = {}, started = {} }
+    function stub:claim(_, _, opts)
+        self.asked[#self.asked + 1] = opts.fence or "none"
+        local answer = table.remove(answers, 1)
+        if answer == 502 then
+            return nil, GATEWAY
+        end
+        return answer
+    end
+    function stub:failure(message)
+        if message == GATEWAY then
+            return { reason = core.TransportReason.REFUSED, detail = { status = 502 } }
+        end
+        return nil
+    end
+    function stub:keepalive(_, fence)
+        self.started[#self.started + 1] = fence
+        return 0
+    end
+    return stub
+end
+
+test("a claim call answered 502 and then 200 at a row start renews the claim", function()
+    -- A claimed card with a state file and a backend that answers 502 first
+    backend_at(board_home())
+    local card = { id = "cccc3333", size = "2 Pomodori", claimant = "dotfiles/a" }
+    assert(claims.write({ card = card.id, fence = 3 }))
+    local stub = row_stub({ 502, 4 })
+
+    -- Renew at a row start
+    local why
+    local naps = waiting(function()
+        why = runner.renew_claim(stub, card, "dotfiles/a", nil, true)
+    end)
+
+    -- The call was sent again after a pause, and the loop restarted on the new fence
+    eq(why, nil)
+    eq(stub.asked, { 3, 3 })
+    eq(naps, { 2 })
+    eq(stub.started, { 4 })
+    eq(claims.read(card.id).fence, 4)
+end)
+
+test("a claim call answered 502 three times gives up with its message", function()
+    -- A backend that answers 502 every time
+    backend_at(board_home())
+    local card = { id = "cccc3333", size = "2 Pomodori", claimant = "dotfiles/a" }
+    assert(claims.write({ card = card.id, fence = 3 }))
+    local stub = row_stub({ 502, 502, 502, 5 })
+
+    -- Renew at a row start
+    local why
+    local naps = waiting(function()
+        why = runner.renew_claim(stub, card, "dotfiles/a", nil, true)
+    end)
+
+    -- Three calls were sent with a pause between them, and the loop was left alone
+    eq(why, GATEWAY)
+    eq(#stub.asked, 3)
+    eq(naps, { 2, 4 })
+    eq(stub.started, {})
+    eq(claims.read(card.id).fence, 3)
+end)
+
+test("a row start of a check renews the claim of the card and of each member", function()
+    -- Two cards the board names for the caller, each with a lapsed claim state
+    backend_at(board_home())
+    local card = { id = "cccc3333", size = "2 Pomodori", claimant = "dotfiles/a" }
+    local member = { id = "dddd4444", size = "2 Pomodori", claimant = "dotfiles/a" }
+    local stub = row_stub({ 6, 7 })
+
+    -- Start a row for both
+    wiring.renew_check_claims({
+        name = "dotfiles/a",
+        backend = stub,
+        card = card,
+        members = { { card = card }, { card = member } },
+    }, nil)
+
+    -- Each card took its claim again with its own loop
+    eq(stub.asked, { "none", "none" })
+    eq(stub.started, { 6, 7 })
+    eq(claims.read(card.id).fence, 6)
+    eq(claims.read(member.id).fence, 7)
+end)
+
+test("a renewal for a card with no claimant or another caller's claim asks nothing", function()
+    -- A card nobody holds and a card the caller does not hold
+    backend_at(board_home())
+    local unheld = { id = "cccc3333", size = "2 Pomodori" }
+    local other = { id = "dddd4444", size = "2 Pomodori", claimant = "dotfiles/b" }
+    local stub = row_stub({ 6 })
+
+    -- Renew them as other commands do, with no row start
+    eq(runner.renew_claim(stub, unheld, "dotfiles/a", nil, true), nil)
+    eq(runner.renew_claim(stub, other, "dotfiles/a"), nil)
+
+    -- Nothing was asked and nothing started
+    eq(stub.asked, {})
+    eq(stub.started, {})
+end)
+
+test("a row start after the keepalive loop ended takes the claim again", function()
+    -- A card the board names for the caller, with no claim state left
+    backend_at(board_home())
+    local card = { id = "cccc3333", size = "2 Pomodori", claimant = "dotfiles/a" }
+    eq(claims.read(card.id), nil)
+    local stub = row_stub({ 6 })
+
+    -- Renew at a row start
+    eq(runner.renew_claim(stub, card, "dotfiles/a", nil, true), nil)
+
+    -- The claim was asked for with no old fence, and the loop and its state are back
+    eq(stub.asked, { "none" })
+    eq(stub.started, { 6 })
+    eq(claims.read(card.id).fence, 6)
+end)
+
+test("a renewal without a row start leaves a lapsed claim alone", function()
+    -- A card the board names for the caller, with no claim state left
+    backend_at(board_home())
+    local card = { id = "cccc3333", size = "2 Pomodori", claimant = "dotfiles/a" }
+    local stub = row_stub({ 6 })
+
+    -- Renew as the other commands do
+    eq(runner.renew_claim(stub, card, "dotfiles/a"), nil)
+
+    -- Nothing was asked and nothing started
+    eq(stub.asked, {})
+    eq(stub.started, {})
+    eq(claims.read(card.id), nil)
+end)
+
+test("a row start while another agent holds the card names it and takes no claim", function()
+    -- A card that the board names for another agent
+    backend_at(board_home())
+    local card = { id = "cccc3333", size = "2 Pomodori", claimant = "dotfiles/b" }
+    local stub = row_stub({ 7 })
+
+    -- Renew at a row start
+    local why = runner.renew_claim(stub, card, "dotfiles/a", nil, true)
+
+    -- The message names the holder, and no claim was asked for or started
+    ok(why:find("dotfiles/b", 1, true), why)
+    eq(stub.asked, {})
+    eq(stub.started, {})
+    eq(claims.read(card.id), nil)
 end)
 
 local function claim_stub(fails)

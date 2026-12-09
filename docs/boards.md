@@ -2123,9 +2123,16 @@ lasts 900 seconds after each renewal:
   Blocked then releases the claim.
 
 Only a caller that holds the card's claim state and is its claimant renews
-anything, and `review` renews nothing. A renewal that fails prints a note and
-the command goes on. It leaves the old claim and loop as they were and never
-releases the claim.
+anything, and `review` renews nothing. The claim call sends again, up to 3
+calls in all, on a gateway status or no answer, as the loop does. A renewal that
+fails prints a note and the command goes on. It leaves the old claim and loop as
+they were and never releases the claim.
+
+`check` also acts when a row starts and the claim state is gone, which happens
+once the loop has ended on a lapsed lease or its cap. While the board still
+names the caller, it takes the claim again and starts a new loop. While another
+agent holds the card, it prints a note that names the holder and takes no
+claim.
 
 A `move` out of In Progress to any column but Blocked also releases the claim
 once the move has succeeded. The claimant gets that release from a machine that

@@ -3901,6 +3901,12 @@ test("a second card's record that cannot be written names the cards recorded", f
     function backend:comments()
         return {}
     end
+    function backend:claim()
+        return nil, "Both cards are held elsewhere."
+    end
+    function backend:failure()
+        return nil
+    end
     function backend:note(id)
         if id == second.id then
             return nil, "curl exit 28"
