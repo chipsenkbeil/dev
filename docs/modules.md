@@ -58,7 +58,9 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `nap(secs)`, `monotonic()` and `random_bytes(n)`.
 - `append_path(dirs)`, `which(name)`, `quote(arg)`, `command(argv)` and
   `kind_of(mode)`.
-- `defaults = { env, unset, show }`, read at every spawn.
+- `defaults = { env, unset, show }`, read at every spawn. `show` echoes each
+  command to standard error and never silences the `-vv` spawn log, which
+  records every spawn.
 - `run(argv, opts)` returns the exit code, and `capture(argv, opts)` returns
   `out, code`. `capture_input(argv, input, opts)` and `capture_timed(argv,
   secs, opts)` add standard input and a time limit.

@@ -7,8 +7,8 @@ also count after it.
 
 - `-v` or `--verbose`: print each command before it runs, show debug log
   lines, and export `VERBOSE=1` to it.
-- `-vv`: also log every spawn with its folder, exit code and time, and export
-  `VERBOSE=2`.
+- `-vv`: also log every spawn with its folder, exit code and time, including
+  a spawn a command hides with `show`, and export `VERBOSE=2`.
 - `-vvv`: also trace every native `dev.*` call, and run each `.sh` command
   under `bash -x`. Only that script is traced, not the scripts or tools it
   starts. It exports `VERBOSE=3`.
