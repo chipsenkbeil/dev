@@ -4810,6 +4810,71 @@ if has_jj then
         eq(out:find("Land reran", 1, true), nil, out)
     end)
 
+    local function compile_ran(project, checked)
+        -- Run the compile rows for the checked commit while counting the rows that run
+        local ran = 0
+        local problem = land.compile_problem({
+            root = project.root,
+            commit = checked,
+            card = "abc12345",
+            rows = { "false" },
+            note = function()
+                ran = ran + 1
+            end,
+        })
+        return ran, problem
+    end
+
+    local function squashed_checked(project)
+        -- Check a change on an unlanded parent, then squash the parent into it
+        stack_on_parent(project, { args = { "-m", "test: parent" }, body = "mid\n" })
+        local checked = head(project.root)
+        jj(project.root, "squash", "--from", "@-", "--into", "@", "--use-destination-message")
+        ok(head(project.root) ~= checked, "the squash must rewrite the commit")
+        return checked
+    end
+
+    test("land runs no compile row for a squashed change on an unmoved trunk", function()
+        local project = jj_project()
+        local ran, problem = compile_ran(project, squashed_checked(project))
+        eq(ran, 0)
+        eq(problem, nil)
+    end)
+
+    test("land runs the compile rows once for a squashed change past a moved trunk", function()
+        -- Move trunk through an unrelated file and rebase the squashed change onto it
+        local project = jj_project()
+        local checked = squashed_checked(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Expect the first row to run and fail the land
+        local ran, problem = compile_ran(project, checked)
+        eq(ran, 1)
+        ok(problem and problem:find("compile row failed", 1, true), tostring(problem))
+    end)
+
+    test("land runs no compile row when the parent landed as a rewrite onto trunk", function()
+        -- Check a change on an unlanded parent, then land the parent as a rewrite
+        local project = jj_project()
+        stack_on_parent(project, { args = { "-m", "test: parent" }, body = "mid\n" })
+        local checked = head(project.root)
+        jj(project.root, "describe", "-r", "@-", "-m", "test: parent reworded")
+        jj(project.root, "bookmark", "set", "master", "-r", "@-")
+
+        -- Expect trunk to count as unmoved
+        local ran, problem = compile_ran(project, checked)
+        eq(ran, 0)
+        eq(problem, nil)
+    end)
+
+    test("land runs the compile rows when the checked commit's base cannot be read", function()
+        local project = jj_project()
+        local ran, problem = compile_ran(project, "0123456789abcdef0123456789abcdef01234567")
+        eq(ran, 1)
+        ok(problem and problem:find("compile row failed", 1, true), tostring(problem))
+    end)
+
     test("land reruns no compile row when compile is unset", function()
         -- Leave the setting unset and stand a dev stub that records its arguments
         local mark = support.tempdir() .. "/args"

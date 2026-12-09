@@ -2214,6 +2214,31 @@ local function parent_commit(root, commit)
     return out and out:match("^(%x+)\n$")
 end
 
+---Read the trunk commit a checked commit sat on.
+---
+---A parent that trunk holds, itself or as a rewrite of the same change, is that commit. A parent
+---that is still unlanded, as after a squash into the change, gives the newest trunk ancestor of
+---the checked commit instead. Git reads the parent.
+---@param root the project root
+---@param commit the checked commit
+---@return the full commit id, nil when it cannot be read or is not one commit
+local function checked_base(root, commit)
+    local parent = parent_commit(root, commit)
+    if parent == nil or vcs.backend(root) == vcs.GIT then
+        return parent
+    end
+    local landed = parent_landed(root, parent)
+    if landed == nil then
+        return nil
+    end
+    if landed ~= "" then
+        return landed
+    end
+    local base =
+        jj_out(root, "log", "-r", `heads(::{commit} & ::@-)`, "--no-graph", "-T", COMMIT_TEMPLATE)
+    return base and base:match("^(%x+)\n$")
+end
+
 ---Rerun the configured compile rows on the landing commit when it sits on another trunk commit
 ---than the checked one.
 ---
@@ -2236,7 +2261,7 @@ function M.compile_problem(opts)
     if not argvs then
         return invalid
     end
-    local was, now = parent_commit(opts.root, opts.commit), M.base_commit(opts.root)
+    local was, now = checked_base(opts.root, opts.commit), M.base_commit(opts.root)
     if was ~= nil and was == now then
         return nil
     end
