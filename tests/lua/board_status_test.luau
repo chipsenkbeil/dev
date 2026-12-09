@@ -410,7 +410,8 @@ local function runs_file(root, pipeline, runs)
     local items = {}
     for i, run in ipairs(runs) do
         items[i] = `\{"run":"{run.run}","commit":"{run.commit}","pipeline":"{pipeline}",`
-            .. `"status":"{run.status}","created_at":{run.created_at or 1000}}`
+            .. `"status":"{run.status}","follow":{run.follow or "null"},`
+            .. `"created_at":{run.created_at or 1000}}`
     end
     assert(fs.write(`{root}/ci_{pipeline}.json`, `\{"runs":[{table.concat(items, ",")}]}`))
 end
@@ -578,6 +579,129 @@ test("trunk report files one Ready card with the run, the range and the cards", 
         { "aaaaaaaa-1", core.LinkKind.BLOCKED_BY, "card-1" },
         { "cccccccc-3", core.LinkKind.BLOCKED_BY, "card-1" },
     })
+end)
+
+---Write the record `ci ps RUN --json` prints for a failed run.
+local function record_file(root, run, fields)
+    assert(fs.write(`{root}/ci_run_{run}.json`, `\{"run":"{run}","status":"failed",{fields}}`))
+end
+
+test("trunk report names the first bad commit that ci's record carries", function()
+    -- Fail the newest run and give its record a first bad commit
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
+    record_file(root, "r2", `"follow":null,"first_bad":"{MID}","no_first_bad":null`)
+    local board = fake_board({})
+    trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect the card to name the whole commit
+    local problem = flag(board.added[1], "--problem")
+    ok(problem:find(`The ci bisect names {MID} as the first bad commit.`, 1, true), problem)
+    eq(problem:find("no first bad commit", 1, true), nil)
+    ok(board_sandbox_support.read(root, "ci_calls"):find("ps r2 --json", 1, true))
+end)
+
+test("trunk report names the reason ci gave for no first bad commit", function()
+    -- Fail the newest run and give its record a reason in place of a commit
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
+    record_file(root, "r2", `"follow":null,"first_bad":null,"no_first_bad":"no earlier passed run"`)
+    local board = fake_board({})
+    trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect the reason in the card and no commit named
+    local problem = flag(board.added[1], "--problem")
+    ok(
+        problem:find("The ci bisect found no first bad commit (no earlier passed run).", 1, true),
+        problem
+    )
+    eq(problem:find("as the first bad commit", 1, true), nil)
+end)
+
+test("trunk report names no culprit while the bisect runs or when the record is unread", function()
+    -- Fail the newest run while its record holds neither answer
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
+    record_file(root, "r2", `"follow":null,"first_bad":null,"no_first_bad":null`)
+    local board = fake_board({})
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect a card with no bisect sentence
+    eq(line, "trunk: run r2 failed at bbbbbbbb, card card-1")
+    eq(flag(board.added[1], "--problem"):find("bisect", 1, true), nil)
+
+    -- Expect the same when ci has no record to print
+    assert(fs.remove(`{root}/ci_run_r2.json`))
+    board = fake_board({})
+    line = trunk_report(root, board.open, board.add, held_by_range)
+    eq(line, "trunk: run r2 failed at bbbbbbbb, card card-1")
+    eq(flag(board.added[1], "--problem"):find("bisect", 1, true), nil)
+end)
+
+test("trunk report takes a pipeline's newest run from the runs that follow no other", function()
+    -- Pass a bisect probe and a rerun that sit newer than the failed run
+    local root = board_sandbox_support.sandbox()
+    local bisect = `\{"run":"r2","kind":"bisect"}`
+    local rerun = `\{"run":"r2","kind":"rerun","cause":"scp: Connection closed"}`
+    runs_file(root, "trunk", {
+        { run = "p2", commit = GREEN, status = "passed", follow = rerun },
+        { run = "p1", commit = MID, status = "passed", follow = bisect },
+        { run = "r2", commit = RED, status = "failed" },
+    })
+
+    -- Expect the failed run to be the verdict
+    local board = fake_board({})
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+    eq(line, "trunk: run r2 failed at bbbbbbbb, card card-1")
+
+    -- Fail a probe newer than a passed run and expect no verdict at all
+    runs_file(root, "trunk", {
+        { run = "p1", commit = MID, status = "failed", follow = bisect },
+        { run = "g1", commit = GREEN, status = "passed" },
+    })
+    board = fake_board({})
+    eq(trunk_report(root, board.open, board.add, held_by_range), nil)
+    eq(board.added, {})
+end)
+
+test("trunk report starts the range at a green run that follows no other", function()
+    -- Put a passed bisect probe between the failed run and the green one
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r3", commit = RED, status = "failed" },
+        {
+            run = "p1",
+            commit = MID,
+            status = "passed",
+            follow = `\{"run":"r3","kind":"bisect"}`,
+        },
+        { run = "g1", commit = GREEN, status = "passed" },
+    })
+    local board = fake_board({})
+    trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect the range to start at the green run and not at the probe
+    local problem = flag(board.added[1], "--problem")
+    ok(problem:find("The last green run was g1 at aaaaaaaa", 1, true), problem)
+end)
+
+test("trunk report reads no record for a failed run that already has its card", function()
+    -- Fail the newest run, give its record a first bad commit and give the run its card
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
+    record_file(root, "r2", `"follow":null,"first_bad":"{MID}","no_first_bad":null`)
+    local board = fake_board({
+        {
+            id = "eeeeeeee-9",
+            name = "trunk run r2 failed at bbbbbbbb",
+            column = support.COLUMN_NAME.READY,
+        },
+    })
+    trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect no card filed and no read of the run's record
+    eq(board.added, {})
+    eq(board_sandbox_support.read(root, "ci_calls"):find("ps r2 --json", 1, true), nil)
 end)
 
 test("trunk report names no range when no green run is among the runs it read", function()

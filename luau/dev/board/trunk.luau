@@ -168,11 +168,27 @@ function M.row_problem(root: string, card: { checks: { string }?, labels: { stri
     return nil
 end
 
+---Keep the runs that count toward a pipeline's verdict.
+---
+---A run that follows another, a bisect probe or a rerun, tests an older commit for ci and is
+---never the pipeline's newest verdict or its last green run.
+---@param runs the runs ci listed, newest first
+---@return kept the runs whose `follow` is null or missing, in the same order
+local function verdict_runs(runs: { any }): { any }
+    local kept = {}
+    for _, run in ipairs(runs) do
+        if type(run) ~= "table" or json.present(run.follow) == nil then
+            kept[#kept + 1] = run
+        end
+    end
+    return kept
+end
+
 ---Read the runs of one pipeline from ci, newest first.
 ---@param root the project root
 ---@param repo the repo name ci knows the runs by
 ---@param pipeline the pipeline's declared name
----@return runs the runs, empty when ci lists none
+---@return runs the runs that count toward the verdict, empty when ci lists none
 ---@return readable false when ci could not be reached or the newest run lacks a field
 local function runs_of(root: string, repo: string, pipeline: string): ({ any }, boolean)
     -- Read the newest runs of the pipeline from the runner
@@ -198,7 +214,8 @@ local function runs_of(root: string, repo: string, pipeline: string): ({ any }, 
     end
 
     -- Check the newest run holds the fields the verdict needs
-    local newest = doc.runs[1]
+    local runs = verdict_runs(doc.runs)
+    local newest = runs[1]
     if newest == nil then
         return {}, true
     end
@@ -209,7 +226,29 @@ local function runs_of(root: string, repo: string, pipeline: string): ({ any }, 
     then
         return {}, false
     end
-    return doc.runs, true
+    return runs, true
+end
+
+---Say what ci found about a failed run's first bad commit.
+---@param root the project root
+---@param run the failed run's id
+---@return sentence the first bad commit or the reason for none, nil when ci has neither
+local function culprit(root: string, run: string): string?
+    local out, code =
+        os.capture_timed({ CI_COMMAND, "-C", root, "ps", run, "--json" }, READ_SECONDS)
+    local doc = code == 0 and json.decode(out) or nil
+    if type(doc) ~= "table" then
+        return nil
+    end
+    local first_bad = json.present(doc.first_bad)
+    if type(first_bad) == "string" then
+        return `The ci bisect names {first_bad} as the first bad commit.`
+    end
+    local reason = json.present(doc.no_first_bad)
+    if type(reason) == "string" then
+        return `The ci bisect found no first bad commit ({reason}).`
+    end
+    return nil
 end
 
 ---Read the newest run of every trigger pipeline and the green run before it.
@@ -422,8 +461,14 @@ end
 ---@param reading the failed run's reading
 ---@param found the cards landed in the range
 ---@param state how far the range could be read
+---@param named ci's answer about the first bad commit, nil when it has none yet
 ---@return text the sentences, one paragraph
-local function problem_text(reading: Reading, found: { any }, state: RangeState): string
+local function problem_text(
+    reading: Reading,
+    found: { any },
+    state: RangeState,
+    named: string?
+): string
     -- Name the failed run
     local run, green = reading.run, reading.green
     local short = run.commit:sub(1, SHORT_COMMIT_CHARS)
@@ -454,6 +499,9 @@ local function problem_text(reading: Reading, found: { any }, state: RangeState)
     elseif state == RANGE.KNOWN then
         parts[#parts + 1] = "No card landed in the range."
     end
+    if named then
+        parts[#parts + 1] = named
+    end
     parts[#parts + 1] = `Read the run with \`ci ps {run.run}\` and \`ci logs {run.run} --job\`.`
     return table.concat(parts, " ")
 end
@@ -463,12 +511,14 @@ end
 ---@param ready the name of the Ready column
 ---@param found the cards landed in the range
 ---@param state how far the range could be read
+---@param named ci's answer about the first bad commit, nil when it has none yet
 ---@return argv the arguments of `board add`
 local function card_argv(
     reading: Reading,
     ready: string,
     found: { any },
-    state: RangeState
+    state: RangeState,
+    named: string?
 ): { string }
     local run = reading.run
     return {
@@ -481,7 +531,7 @@ local function card_argv(
         "--label",
         core.TRUNK_BLOCKER,
         "--problem",
-        problem_text(reading, found, state),
+        problem_text(reading, found, state, named),
         "--change",
         "Fix trunk forward, or revert the commit that broke it.",
         "--out-of-scope",
@@ -552,7 +602,9 @@ local function report_red(filing: Filing, reading: Reading): string
     -- Find the cards landed in the range, then file the card unless one exists
     local found, state = range_cards(filing, reading)
     if not id then
-        local result = filing.add(backend, card_argv(reading, filing.stages.ready, found, state))
+        local named = culprit(filing.root, reading.run.run)
+        local argv = card_argv(reading, filing.stages.ready, found, state, named)
+        local result = filing.add(backend, argv)
         if result.message then
             return `{head}, no card filed: {result.message}`
         end

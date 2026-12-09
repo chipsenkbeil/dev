@@ -2223,6 +2223,13 @@ second limit, and dev holds no credential for them.
 
 - The verdict reads the newest run by its run id and commit. The last green run
   is the newest older `passed` run among the 50 read.
+- The verdict skips every run whose `follow` is not null, which is a bisect
+  probe or a rerun that ci started for another run. Such a run is never the
+  newest run and never the last green run.
+- When dev files the card, it runs `ci -C ROOT ps RUN --json` for the failed
+  run. The card's Problem names the first bad commit when `first_bad` is set,
+  and the reason when `no_first_bad` is set. While the bisect still runs, or
+  when ci cannot be read, both are null and the card names neither.
 - When a newest run failed, they file one card at the top of Ready, sized 2 and
   labelled `trunk-blocker`, titled `PIPELINE run RUN failed at SHA` with the
   first 8 characters of the commit, unless a card with that title exists. The
