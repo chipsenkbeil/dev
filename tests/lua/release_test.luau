@@ -24,7 +24,7 @@ local function fake_gh(root)
         root,
         "gh",
         table.concat({
-            'echo "$*" >> ' .. root .. "/bin/gh.log",
+            "printf '%s\\0' \"$*\" >> " .. root .. "/bin/gh.log",
             'case "$2" in',
             "    view)",
             "        if [ -f " .. root .. "/held ]; then",
@@ -48,7 +48,11 @@ local function project()
     end
     local root = support.sandbox(files, {})
     fake_gh(root)
-    script(root, "cargo", 'echo "$* tag=$DEV_RELEASE_TAG" >> ' .. root .. "/bin/cargo.log")
+    script(
+        root,
+        "cargo",
+        "printf '%s\\0' \"$* tag=$DEV_RELEASE_TAG\" >> " .. root .. "/bin/cargo.log"
+    )
     return root
 end
 

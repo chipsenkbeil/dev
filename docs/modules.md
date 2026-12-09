@@ -650,9 +650,14 @@ of `fallback` when `text` has none, and nil when neither has one.
     `root/bin/NAME.log` and exits `code`. Each of `out`, `err` and `code` also
     takes a list: the Nth call uses the Nth entry and the last entry repeats,
     so `out = { "running", "finished" }` answers `running` once and then
-    `finished`. The script counts its call from the lines in its own log, so
-    `calls` stays the record. A plain value answers every call alike.
-  - `calls(root, name)`: the logged lines.
+    `finished`. Each call writes its arguments to the log as one record ended
+    by a NUL byte, and the script counts its call from those NULs, so
+    `calls` stays the record and a newline in an argument costs no extra call.
+    A plain value answers every call alike.
+  - `calls(root, name)`: the logged arguments, one entry per call. A
+    hand-rolled fake that `calls` reads writes the same record with
+    `printf '%s\0' "$*" >> root/bin/NAME.log`, and `calls` fails on a log
+    that holds text with no NUL end.
   - the launcher helper, called with `(root, words, opts)`: runs the dev
     launcher in `root` with `root/bin` first on PATH and `opts.env`. It
     returns `out, code, err` with standard error apart.

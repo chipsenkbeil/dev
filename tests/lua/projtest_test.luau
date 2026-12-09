@@ -224,6 +224,46 @@ test("testenv.fake with a one-entry list answers like a plain value", function()
     eq({ seen[1].code, seen[3].code }, { 2, 2 })
 end)
 
+test("testenv.fake logs a call whose argument holds a newline as one entry", function()
+    -- Fake a tool and call it with a newline inside one argument
+    local root = make_project()
+    testenv.fake(root, "tool", {})
+    eq(os.run({ root .. "/bin/tool", "first\nsecond", "third" }), 0)
+
+    -- Check calls returns one entry holding the whole argument text
+    eq(testenv.calls(root, "tool"), { "first\nsecond third" })
+end)
+
+test("testenv.fake picks the second answer on the second call after a newline argument", function()
+    -- Fake a tool with a list answer and call it twice, the first time with a newline
+    local root = make_project()
+    testenv.fake(root, "tool", { out = { "one", "two", "three" } })
+    local first = os.capture({ root .. "/bin/tool", "a\nb\nc" })
+    local second = os.capture({ root .. "/bin/tool", "plain" })
+
+    -- Check each call counted once and the log holds both records
+    eq({ first, second }, { "one", "two" })
+    eq(testenv.calls(root, "tool"), { "a\nb\nc", "plain" })
+end)
+
+test("testenv.calls returns an empty list for a fake that never ran", function()
+    local root = make_project()
+    testenv.fake(root, "tool", {})
+    eq(testenv.calls(root, "tool"), {})
+end)
+
+test("testenv.calls fails on a log of lines and names the printf fix", function()
+    -- Write a log the way an old hand-rolled fake did, one line per call
+    local root = make_project()
+    assert(fs.mkdir(root .. "/bin", { parents = true }))
+    assert(fs.write(root .. "/bin/tool.log", "a b\n"))
+
+    -- Expect a failure that names the log and the NUL write
+    raises(function()
+        testenv.calls(root, "tool")
+    end, "tool%.log holds text with no NUL end%. Write each call with printf")
+end)
+
 test("testenv.fake with an empty list fails", function()
     raises(function()
         -- Fake a tool with an empty list

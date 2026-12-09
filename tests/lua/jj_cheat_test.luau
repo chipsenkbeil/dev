@@ -63,7 +63,7 @@ local function recorder(root, name)
     assert(fs.mkdir(`{root}/bin`, { parents = true }))
     local script = table.concat({
         "#!/bin/sh",
-        `printf '%s\\n' "$*" >> {path}.log`,
+        `printf '%s\\0' "$*" >> {path}.log`,
         "",
     }, "\n")
     assert(fs.write(path, script))

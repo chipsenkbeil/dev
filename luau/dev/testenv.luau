@@ -68,7 +68,7 @@ end
 
 ---Put an executable named `name` in `root/bin`.
 ---
----The command prints `out` and `err`, appends its arguments as one line to
+---The command prints `out` and `err`, appends its arguments as one NUL-ended record to
 ---`root/bin/<name>.log` and exits with `code`. Each of the three also takes a list: the
 ---Nth call uses the Nth entry and the last entry repeats.
 ---@param root project directory
@@ -89,8 +89,8 @@ function M.fake(root: string, name: string, spec: Fake?)
     local log = os.quote(path .. ".log")
     local lines: { string } = {
         "#!/bin/sh",
-        "printf '%s\\n' \"$*\" >> " .. log,
-        `n=$(( $(wc -l < {log}) ))`,
+        "printf '%s\\0' \"$*\" >> " .. log,
+        `n=$(( $(tr -cd '\\000' < {log} | wc -c) ))`,
     }
     local parts: { { string } } = {
         answer(out, function(text: string)
@@ -114,17 +114,20 @@ function M.fake(root: string, name: string, spec: Fake?)
     assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
 end
 
----List the argument lines a fake command logged.
+---List the arguments a fake command logged.
 ---@param root project directory
 ---@param name command name
----@return one line per call, in call order
+---@return one entry per call, in call order, with a newline in an argument kept
 function M.calls(root: string, name: string): { string }
-    local text = fs.read(root .. "/bin/" .. name .. ".log") or ""
-    local lines: { string } = {}
-    for line in text:gmatch("[^\n]*\n") do
-        lines[#lines + 1] = line:sub(1, -2)
-    end
-    return lines
+    local path = root .. "/bin/" .. name .. ".log"
+    local text = fs.read(path) or ""
+    local records = string.split(text, "\0")
+    local last = table.remove(records)
+    assert(
+        last == "",
+        `The log {path} holds text with no NUL end. Write each call with printf '%s\\0' "$*".`
+    )
+    return records
 end
 
 ---Run dev in `root` with `root/bin` first on PATH.

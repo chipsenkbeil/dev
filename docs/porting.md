@@ -425,9 +425,12 @@ A project with no `.dev/tests` prints `SKIP .dev/tests (none)` and returns 0.
 
 - `tempdir()` makes a scratch directory
 - `fake(root, name, {code, out, err})` writes an executable `root/bin/NAME`
-  that prints `out` and `err`, appends its arguments to `root/bin/NAME.log` and
-  exits `code`
-- `calls(root, name)` returns the logged lines
+  that prints `out` and `err`, appends its arguments to `root/bin/NAME.log` as
+  one NUL-ended record and exits `code`
+- `calls(root, name)` returns one entry per call, a newline in an argument
+  kept. A hand-rolled fake that `calls` reads writes each call with
+  `printf '%s\0' "$*" >> root/bin/NAME.log`, and `calls` fails on a log that
+  holds text with no NUL end
 - `command(root, words, opts)` runs the dev binary in
   `root` with `root/bin` first on PATH and `opts.env`, and returns
   `out, code, err`. `opts.stdin` feeds dev text or a `{ file = path }`,
