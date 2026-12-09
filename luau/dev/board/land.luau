@@ -2092,6 +2092,14 @@ local function row_argvs(subject: string, rows: any): ({ { string } }?, string?)
     return argvs
 end
 
+---Tell whether a configured row setting holds no rows, which only an unset value or a table with no
+---keys at all does, so a keyed table reaches `row_argvs` and is refused.
+---@param rows the configured value
+---@return true when nothing is configured
+local function rows_empty(rows: any): boolean
+    return rows == nil or (type(rows) == "table" and next(rows) == nil)
+end
+
 ---Run each row on the landing commit in order, and stop at the first that does not pass.
 ---@param opts the project, the carried commit and the note
 ---@param rows the configured rows
@@ -2162,7 +2170,7 @@ export type RecheckProblemOpts = {
 ---@return true when the rows ran and every one passed
 function M.recheck_problem(opts)
     local rows = opts.rows
-    if rows == nil or (type(rows) == "table" and #rows == 0) then
+    if rows_empty(rows) then
         return nil
     end
     local argvs, invalid = row_argvs("The `recheck` setting of `[board.land]`", rows)
@@ -2216,7 +2224,7 @@ function M.compile_problem(opts)
     if rows == nil then
         rows = M.COMPILE_DEFAULT
     end
-    if type(rows) == "table" and #rows == 0 and next(rows) == nil then
+    if rows_empty(rows) then
         return nil
     end
     local argvs, invalid = row_argvs("The `board.land.compile` setting", rows)
@@ -2244,7 +2252,7 @@ end
 ---@return the rows that ran and passed
 function M.always_problem(opts: RecheckProblemOpts & { skip: { string } })
     local rows = opts.rows
-    if rows == nil or (type(rows) == "table" and #rows == 0 and next(rows) == nil) then
+    if rows_empty(rows) then
         return nil
     end
     local argvs, invalid = row_argvs("The `board.land.always` setting", rows)

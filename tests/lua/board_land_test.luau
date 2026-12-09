@@ -4562,6 +4562,41 @@ if has_jj then
         ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
     end)
 
+    test("land refuses a recheck setting given as a keyed table", function()
+        -- Recheck with a table that has no list part and expect the setting named
+        local project = jj_project()
+        local ran = 0
+        local problem = land.recheck_problem({
+            root = project.root,
+            commit = head(project.root),
+            card = "abc12345",
+            rows = { a = 1 },
+            note = function()
+                ran = ran + 1
+            end,
+        })
+        eq(ran, 0)
+        eq(problem, "The `recheck` setting of `[board.land]` must be a list of commands.")
+    end)
+
+    test("land runs no recheck row and refuses nothing for an empty recheck list", function()
+        -- Recheck with an empty list and expect no refusal and no run
+        local project = jj_project()
+        local ran = 0
+        local problem, passed = land.recheck_problem({
+            root = project.root,
+            commit = head(project.root),
+            card = "abc12345",
+            rows = {},
+            note = function()
+                ran = ran + 1
+            end,
+        })
+        eq(ran, 0)
+        eq(problem, nil)
+        eq(passed, nil)
+    end)
+
     test("land reruns the recheck rows when the touched files cannot be read", function()
         local card_touched = land.card_touched
         land.card_touched = function()
