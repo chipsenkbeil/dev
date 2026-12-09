@@ -94,6 +94,10 @@ local STUB = table.concat({
     '            "${CI_STUB_STATUS:-passed}" "${CI_STUB_TARGET:-macos-vm-rust}"',
     "    fi",
     "    ;;",
+    '"logs 123abc")',
+    '    printf \'ci -C %s [logs] [%s] [%s] [%s]\\n\' "$root" "$2" "$3" "$4" >>"$STUB_LOG"',
+    "    printf '%s' \"${CI_STUB_LOGS:-}\"",
+    "    ;;",
     '"cp 123abc:"*)',
     '    printf \'ci -C %s [cp] [%s] [%s]\\n\' "$root" "$2" "${4:+--force}" >>"$STUB_LOG"',
     '    if [ -n "${CI_STUB_PATCH:-}" ]; then',
@@ -1203,6 +1207,98 @@ test("a patch command run remote applies the pulled patch and never runs the scr
         eq(fs.read(root .. "/a.txt"), "new\n")
         eq(log, expected)
     end
+end)
+
+local WORDS_COMMAND = table.concat({
+    "#!/usr/bin/env bash",
+    "# Move one crate.",
+    "# patch client fmt.patch",
+    "# passthrough",
+    'echo "ran-here"',
+    "",
+}, "\n")
+
+local function words_setup()
+    local root, base = setup({ ["bump.sh"] = WORDS_COMMAND })
+    assert(fs.write(root .. "/a.txt", "old\n"))
+    assert(fs.write(base .. "/patch", PATCH_TEXT))
+    return root, base, { CI_STUB_PATCH = base .. "/patch" }
+end
+
+test("a patch command hands the words after -- to the job and applies its patch", function()
+    local root, base, env = words_setup()
+    local out, code, log = dev(root, base, { "bump", "--", "-p", "serde" }, env)
+    eq(code, 0, out)
+    eq(fs.read(root .. "/a.txt"), "new\n")
+    local expected = table.concat({
+        "ci -C %s [run] [client] [--local] [--detach] [--job] [client:macos-vm-rust] [--] [-p] [serde]",
+        "ci -C %s [ps] [-w]",
+        "ci -C %s [ps] [--json]",
+        "ci -C %s [cp] [123abc:client.2.macos-vm-rust/fmt.patch] [--force]",
+        "",
+    }, "\n")
+    eq(log, expected:format(root, root, root, root))
+end)
+
+test("a patch command with no words starts the job with no -- and no log read", function()
+    local root, base, env = words_setup()
+    local out, code, log = dev(root, base, { "bump" }, env)
+    eq(code, 0, out)
+    eq(log, PATCH_LOG:format(root, root, root, root))
+end)
+
+test("a patch job that fails shows the tail of its log and leaves the files alone", function()
+    local root, base, env = words_setup()
+    local lines = {}
+    for i = 1, 25 do
+        lines[i] = "line " .. i
+    end
+    lines[26] = "error: package ID specification `nope` did not match any packages"
+    lines[27] = ""
+    env.CI_STUB_STATUS = "failed"
+    env.CI_STUB_LOGS = table.concat(lines, "\n")
+    local out, code, log = dev(root, base, { "bump", "--", "-p", "nope" }, env)
+    eq(code, 1)
+    ok(out:find("The ci run 123abc of job client did not pass.", 1, true), out)
+    ok(out:find("did not match any packages", 1, true), out)
+    ok(out:find("line 7\n", 1, true), out)
+    ok(not out:find("line 6\n", 1, true), out)
+    ok(log:find("ci -C " .. root .. " [logs] [123abc] [--job] [client]", 1, true), log)
+    eq(fs.read(root .. "/a.txt"), "old\n")
+end)
+
+local CARGO_STUB = table.concat({
+    "#!/usr/bin/env bash",
+    'printf \'cargo [%s]\\n\' "$*" >>"$STUB_LOG"',
+    'exit "${CARGO_STUB_RC:-0}"',
+    "",
+}, "\n")
+
+local function lock_setup()
+    local text = assert(fs.read(REPO .. "/.dev/commands/lock.luau"))
+    local root, base = setup({ ["lock.luau"] = text })
+    write_exec(base .. "/bin/cargo", CARGO_STUB)
+    return root, base
+end
+
+test("dev lock run here runs cargo fetch with no words and cargo update with words", function()
+    local root, base = lock_setup()
+    local out, code, log = dev(root, base, { "--local", "lock" })
+    eq(code, 0, out)
+    eq(log, "cargo [fetch]\n")
+
+    out, code, log = dev(root, base, { "--local", "lock", "--", "-p", "serde" })
+    eq(code, 0, out)
+    eq(log, "cargo [update -p serde]\n")
+end)
+
+test("dev lock run here ends with the exit code of a cargo update that fails", function()
+    local root, base = lock_setup()
+    local _, code, log = dev(root, base, { "--local", "lock", "--", "-p", "nope" }, {
+        CARGO_STUB_RC = "101",
+    })
+    eq(code, 101)
+    eq(log, "cargo [update -p nope]\n")
 end)
 
 local PATCH_TARGET_CONFIG =

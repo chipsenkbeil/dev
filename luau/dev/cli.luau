@@ -675,7 +675,7 @@ function M.main(parsed)
         command.die(command.load_failure(ctx.name, broken))
     end
     if patch_job and not on_remote_host and fetches(parsed, project_root) then
-        return fetch.apply(project_root, patch_job)
+        return fetch.apply(project_root, patch_job, ctx.passthrough)
     end
     if fetch_job and not on_remote_host and fetches(parsed, project_root) then
         os.setenv(fetch.ENV, fetch.pull(project_root, fetch_job))

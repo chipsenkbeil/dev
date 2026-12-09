@@ -145,6 +145,10 @@ the patch touches with `git apply --numstat` and applies it with `git apply` at
 the project root, never to the index. An empty patch prints `No file changed.`
 and exits 0.
 
+The words after `--` reach the job as `ci.args`. A job that did not pass ends
+dev with exit 1, the run id and the last 20 lines of that job's log, and
+changes no file.
+
 A patch that does not apply changes no file, because `git apply` is all or
 nothing. dev exits 1 and names the run id and the path where it kept the patch.
 A patch that applied, or was empty, leaves no temporary file.

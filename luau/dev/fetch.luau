@@ -15,12 +15,15 @@ M.ENV = "DEV_FETCHED"
 type Opts = {
     ---whether the job is a patch job
     patch: boolean?,
+    ---the words that reach the job as `ci.args`
+    words: { string }?,
 }
 
 local ARCHES: { [string]: string } =
     { arm64 = "aarch64", aarch64 = "aarch64", x86_64 = "x86_64", amd64 = "x86_64" }
 local KERNELS: { [string]: string } = { macos = "Darwin", freebsd = "FreeBSD", windows = "Windows" }
 local LOCAL_HINT = "Pass `--local` to build it here."
+local LOG_TAIL_LINES = 20
 
 ---Name the kernel and machine of this host, as `uname -sm` prints them.
 ---@return the kernel, such as `Darwin`
@@ -187,6 +190,12 @@ local function start(root: string, spec: command.Fetch, opts: Opts): (string, st
         argv[#argv + 1] = "--arch"
         argv[#argv + 1] = arch
     end
+    if opts.words and #opts.words > 0 then
+        argv[#argv + 1] = "--"
+        for _, word in ipairs(opts.words) do
+            argv[#argv + 1] = word
+        end
+    end
     local started, code, err = vcs.read(argv, { env = run_env })
     local run = started:match("(%w+)%s*$")
     if code ~= 0 or not run then
@@ -212,8 +221,15 @@ end
 ---@param spec the job and file the command's header names
 ---@param run the ci run id
 ---@param target the target the job runs on
+---@param opts which kind of job it is
 ---@return index the job's matrix index, which names its artifact directory
-local function await(root: string, spec: command.Fetch, run: string, target: string): number
+local function await(
+    root: string,
+    spec: command.Fetch,
+    run: string,
+    target: string,
+    opts: Opts
+): number
     os.run({ "ci", "-C", root, "ps", run, "-w" })
     local status, code = os.capture({ "ci", "-C", root, "ps", run, "--json" })
     local doc: unknown = code == 0 and json.decode(status)
@@ -228,6 +244,19 @@ local function await(root: string, spec: command.Fetch, run: string, target: str
             return index
         end
     end
+    local shown = ""
+    if opts.patch then
+        local log = os.capture(
+            { "ci", "-C", root, "logs", run, "--job", spec.job },
+            { stderr = "null" }
+        )
+        local lines: { string } = {}
+        for line in log:gmatch("[^\n]+") do
+            lines[#lines + 1] = line
+        end
+        local first = math.max(1, #lines - LOG_TAIL_LINES + 1)
+        shown = "\n" .. table.concat(lines, "\n", first, #lines)
+    end
     return command.die(
         "The ci run "
             .. run
@@ -236,6 +265,7 @@ local function await(root: string, spec: command.Fetch, run: string, target: str
             .. " did not pass. Read it with `ci logs "
             .. run
             .. "`."
+            .. shown
     )
 end
 
@@ -249,7 +279,7 @@ local function download(root: string, spec: command.Fetch, opts: Opts): (string,
         return command.die("The ci client is not found. Install it and put it on PATH."), ""
     end
     local run, target = start(root, spec, opts)
-    local index = await(root, spec, run, target)
+    local index = await(root, spec, run, target, opts)
     local dest = assert(fs.mktemp({ prefix = "dev-fetch", dir = true }))
     local artifact = table.concat({ spec.job, index, target }, ".") .. "/" .. spec.file
     local pulled = os.run({ "ci", "-C", root, "cp", run .. ":" .. artifact, dest, "--force" })
@@ -279,9 +309,10 @@ end
 ---applied or was empty is removed.
 ---@param root the project root
 ---@param spec the job and file the command's header names
+---@param words the words after `--`, which reach the job as `ci.args`
 ---@return code the exit code, 0 once the patch applied or was empty
-function M.apply(root: string, spec: command.Fetch): number
-    local path, run = download(root, spec, { patch = true })
+function M.apply(root: string, spec: command.Fetch, words: { string }): number
+    local path, run = download(root, spec, { patch = true, words = words })
     local dir = fs.dirname(path)
     local text = fs.read(path)
     if not text or not text:find("%S") then

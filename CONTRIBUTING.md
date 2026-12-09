@@ -62,7 +62,8 @@ same config. The template's `fmt` runs the ci job named `fmt` in
 `lock` runs `cargo fetch` without `--locked` and keeps the change to
 `Cargo.lock` as a patch, which dev applies here. Run it after a dependency
 floor in `Cargo.toml` rises, to refresh the lock with no cargo run on the
-laptop.
+laptop. `dev lock -- -p CRATE` runs `cargo update -p CRATE` in that job
+instead, to move one crate, such as one that crates.io yanked.
 
 A `.luau` file gets stylua, the comment checks and luau-analyze. selene and
 ast-grep read Lua only, so the project file runs them on `.ci/*.lua` alone.

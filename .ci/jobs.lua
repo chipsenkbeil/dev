@@ -62,12 +62,20 @@ return {
             name = "Update Cargo.lock for a changed manifest on ${target}",
             run = function()
                 prepare()
+                local resolve = "cargo fetch"
+                if #ci.args > 0 then
+                    resolve = "cargo update"
+                    for _, word in ipairs(ci.args) do
+                        resolve = resolve .. " " .. shell_quote(word)
+                    end
+                end
                 ci.sh(
                     "git init -q && git add -A"
                         .. " && git -c user.name=ci -c user.email=ci@localhost commit -q -m tree"
                         .. " && "
                         .. CARGO
-                        .. "cargo fetch && git diff > lock.patch",
+                        .. resolve
+                        .. " && git diff > lock.patch",
                     { name = "Resolve the new dependencies" }
                 )
                 ci.artifact(ci.capture("pwd") .. "/lock.patch")
