@@ -17,6 +17,7 @@ Share it
   push               builtin               Push the trunk or current branch to the remote of record
   board              builtin               Read and update the project's board
   branch             builtin               List, archive and prune branches by content
+  tag                builtin               Delete a tag on the remotes
 
 Set up a machine or project
   completion         builtin               Print the shell completion script for bash, zsh, fish or powershell

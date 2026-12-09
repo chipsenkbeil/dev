@@ -94,6 +94,26 @@ dev branch archive kkmpptxzrspx
 dev branch prune my-topic
 ```
 
+## dev tag
+
+`dev tag rm NAME` deletes the tag `NAME` on every remote the project has among
+`origin`, `gerrit` and the remote of record. It runs git on the project's store,
+as `dev branch` does, so it works in a jj repo and in a plain git repo.
+
+For each remote that holds the tag it prints `Tag NAME on REMOTE points at SHA.`
+and then pushes the delete. `SHA` is the commit the tag points at, so an
+annotated tag shows its commit and not the tag object. A remote without the tag
+is named and skipped. The local tag stays.
+
+It refuses, deleting nothing, a tag that starts with `v` or `batch-` (a release
+tag) and a tag no remote holds. A remote whose tags cannot be read refuses
+before anything is deleted. A remote that denies the delete, as Gerrit does
+without the permission, makes the command exit 1 and name that remote.
+
+```
+dev tag rm archive/a48ef4b6
+```
+
 ## The forge setting
 
 The forge is `gerrit`, `github` or `plain`. dev takes the first of:

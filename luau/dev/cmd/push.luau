@@ -8,6 +8,15 @@ local command = require("@dev/command")
 
 local REMOTE_NAMES = { "origin", "gerrit" }
 
+export type Store = {
+    ---the git command prefix that runs on the project's store
+    git: { string },
+    ---the git store under `.jj`, nil on a git project
+    dir: string?,
+    ---the remotes a tag command works on
+    remotes: { string },
+}
+
 export type Reason = "no_trunk" | "detached" | "no_remote"
 
 ---The reasons a push finds nothing to send
@@ -91,7 +100,11 @@ local function store_dir(root, plan)
     return text.trim(dir)
 end
 
-local function peeled(out, ref)
+---Find the commit a tag points at in the output of `git ls-remote REF REF^{}`.
+---@param out the `git ls-remote` output
+---@param ref the full tag ref, such as `refs/tags/v1`
+---@return nil when the remote lacks the ref, else the peeled commit or the ref's own object
+function M.peeled(out: string, ref: string): string?
     local found
     for line in out:gmatch("[^\n]+") do
         local sha, name = line:match("^(%x+)%s+(%S+)$")
@@ -126,7 +139,7 @@ local function check_tags(git, tags, remotes)
                 local detail = if err ~= "" then err else out
                 command.die(`The tags of {remote} cannot be read. No tag was pushed.\n{detail}`)
             end
-            local held = peeled(out, ref)
+            local held = M.peeled(out, ref)
             if held and held ~= shas[tag] then
                 command.die(
                     "The remote "
@@ -181,6 +194,20 @@ local function push_tags(ctx, plan, tags, remotes)
         end
     end
     return status
+end
+
+---Find the git command and the remotes a tag command works on.
+---@param root absolute path of the project root
+---@return nil when there is no store
+---@return why there is no store, nil when there is one
+function M.store(root: string): (Store?, string?)
+    local plan, err = resolve(root, true)
+    if not plan then
+        return nil, refusal(root, err)
+    end
+    local dir = store_dir(root, plan)
+    local git = dir and { "git", `--git-dir={dir}` } or { "git", "-C", root }
+    return { git = git, dir = dir, remotes = plan.named }
 end
 
 ---The command lines `dev help push` shows.

@@ -33,6 +33,7 @@ local FILES = {
     "branch/ls",
     "branch/archive",
     "branch/prune",
+    "tag/rm",
     "tools/install",
     "tools/check",
     "ci/logs",
@@ -47,6 +48,7 @@ local LIBRARIES = {
     "pull",
     "push",
     "setup",
+    "tag",
     "tools",
     "types",
 }

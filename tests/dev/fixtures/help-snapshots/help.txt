@@ -17,6 +17,7 @@ Share it
   push                     Push the trunk or current branch to the remote of record
   board                    Read and update the project's board
   branch                   List, archive and prune branches by content
+  tag                      Delete a tag on the remotes
 
 Set up a machine or project
   completion               Print the shell completion script for bash, zsh, fish or powershell
