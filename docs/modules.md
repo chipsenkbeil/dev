@@ -671,8 +671,12 @@ of `fallback` when `text` has none, and nil when neither has one.
 
 ### Terminal UI
 
-- `@dev/ui`: colors, tables, bars, confirm and spin. Confirm wraps the
+- `@dev/ui`: colors, tables, bars, confirm, paint and spin. Confirm wraps the
   consequence to the terminal width above the `[y/N]` question.
+  `paint(ctx, text, ...)` takes a context and the text, then any number of
+  style names from `Style`. It returns the text wrapped in those styles with a
+  reset at the end, and returns it unchanged when `ctx.color` is off or no
+  style is given.
 - `@dev/ui/markdown`: one function, `markdown(text, {width, color})`, that
   returns the text styled for a terminal.
 - `@dev/ui/picker`: a list picker, with the keys and windowing below.
@@ -745,7 +749,7 @@ fails when a listed module or function goes away.
 - `@dev/testing`: `eq`, `ok`, `raises`, `test`.
 - `@dev/testrun`: `execute`, `run`.
 - `@dev/text`: `fit`, `trim`, `words`, `wrap`.
-- `@dev/ui`: `confirm`, `context`, `table`.
+- `@dev/ui`: `confirm`, `context`, `paint`, `table`.
 - `@dev/ui/picker`: `run`.
 - `@dev/vcs`: `Reason`, `backend`, `base`, `branches`, `config`,
   `delete_branch`, `files`, `first_line`, `git_push`, `main_root`, `read`,
