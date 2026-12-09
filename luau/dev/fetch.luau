@@ -46,6 +46,10 @@ function M.target_kernel(target: string): string
 end
 
 local function pipeline_of(doc: unknown): string
+    local declared = shape.field(doc, "name")
+    if type(declared) == "string" and declared ~= "" then
+        return declared
+    end
     local path = shape.field(doc, "pipeline")
     return (fs.basename(if type(path) == "string" then path else ""):gsub("%.lua$", ""))
 end
@@ -54,7 +58,7 @@ end
 ---@param listing the lines of `ci run --list --all --json`, one document per pipeline
 ---@param job the job name
 ---@param kernel the kernel from `M.platform`
----@return the pipeline file's name without `.lua`, nil when none runs the job on the kernel
+---@return the pipeline's declared name, nil when none runs the job on the kernel
 ---@return the first target of the job that runs the kernel, nil when there is none
 function M.pick(listing: string, job: string, kernel: string): (string?, string?)
     for line in listing:gmatch("[^\n]+") do
@@ -75,7 +79,7 @@ end
 ---Find the pipeline and first target that run a job, whatever the target's OS.
 ---@param listing the lines of `ci run --list --all --json`, one document per pipeline
 ---@param job the job name
----@return the pipeline file's name without `.lua`, nil when none lists the job
+---@return the pipeline's declared name, nil when none lists the job
 ---@return the first target the job lists, nil when there is none
 function M.first(listing: string, job: string): (string?, string?)
     for line in listing:gmatch("[^\n]+") do
