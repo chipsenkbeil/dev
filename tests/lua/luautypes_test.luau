@@ -712,7 +712,7 @@ refresh_test(
 )
 
 refresh_test(
-    "refresh prunes every shared version but the running one and the one before",
+    "refresh prunes every older shared version but the newest and keeps newer ones",
     function(data)
         -- Hold three older versions, a newer one and a folder that is no version
         local shared = `{data}/dev/types`
@@ -722,9 +722,11 @@ refresh_test(
         local root = support.tempdir()
         assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
 
-        -- Keep the running version, the newest older one and the other folder, in byte order
+        -- Keep the running version, the newer one, the newest older one and the other folder
         eq(luautypes.refresh(root), nil)
-        eq(fs.list(shared), { "0.0.3", runtime.version, "notes" })
+        local want = { "0.0.3", "9999.0.0", runtime.version, "notes" }
+        table.sort(want)
+        eq(fs.list(shared), want)
         fs.remove(root, { recursive = true })
     end
 )

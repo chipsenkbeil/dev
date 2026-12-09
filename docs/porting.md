@@ -272,8 +272,9 @@ from dev's declarations is written again the next time a stale project
 refreshes, even under a current stamp. Where a link cannot be made (another
 filesystem, or a system with no hard links), the project gets its own copy as
 before, and the exit code is the same. dev keeps the copy of the running
-version and the one before it and removes the rest. A project's links keep
-their data after the removal, and the next version change relinks it.
+version, every newer one and the newest older one, and removes the older rest.
+A project's links keep their data after the removal, and the next version
+change relinks it.
 
 dev ignores the `dev` alias when it runs a file, as `@dev/NAME` is always
 built in.

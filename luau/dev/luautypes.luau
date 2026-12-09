@@ -722,18 +722,17 @@ local function linked(source: string, dest: string): (boolean?, string?)
     return ok or nil, reason
 end
 
----Remove the shared copies of every dev version but the running one and the one before it.
+---Remove the shared copies of every older dev version but the newest one.
 ---
----A project's links keep their data after a prune, and a folder whose name is no version is left.
+---A copy of the running version and of a newer one is left, which lets two dev builds used in turn
+---keep each other's copy. A project's links keep their data after a prune, and a folder whose name
+---is no version is left.
 local function prune()
     local root = M.shared_root()
     local older: { string } = {}
     for _, name in ipairs(fs.list(root) or {}) do
-        local order = version.compare(name, runtime.version)
-        if order == -1 then
+        if version.compare(name, runtime.version) == -1 then
             older[#older + 1] = name
-        elseif order == 1 then
-            fs.remove(`{root}/{name}`, { recursive = true })
         end
     end
     table.sort(older, function(a: string, b: string)
