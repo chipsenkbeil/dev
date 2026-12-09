@@ -358,6 +358,41 @@ test("the dev.command spec type is a LuaLS class with its Luau field types", fun
     end
 end)
 
+test("the os declarations export RunOpts and SpawnOpts and name them in four signatures", function()
+    -- Read the generated files of the os module
+    local files = luautypes.files()
+    local text = assert(files["os.luau"])
+
+    -- Expect each type to be exported with the shared and spawn-only fields
+    for _, line in
+        {
+            "export type RunOpts = {\n",
+            "export type SpawnOpts = {\n",
+            '    stdin: ("null" | { file: string })?,\n',
+            "    detach: boolean?,\n",
+        }
+    do
+        ok(text:find(line, 1, true), `no line {line}`)
+    end
+
+    -- Expect run, capture and exec to take RunOpts and spawn to take SpawnOpts
+    for _, line in
+        {
+            "run: (argv: { string }, opts: RunOpts?) -> number,",
+            "capture: (argv: { string }, opts: RunOpts?) -> (string, number),",
+            "exec: (argv: { string }, opts: RunOpts?) -> (nil, string),",
+            "spawn: (argv: { string }, opts: SpawnOpts?) -> (Process?, string?),",
+        }
+    do
+        ok(text:find(line, 1, true), `no signature {line}`)
+    end
+
+    -- Expect the LuaLS handle types to declare both
+    local handles = assert(files["luals/handles.lua"])
+    ok(handles:find("---@class dev.RunOpts\n", 1, true), "no LuaLS class RunOpts")
+    ok(handles:find("---@class dev.SpawnOpts\n", 1, true), "no LuaLS class SpawnOpts")
+end)
+
 test("every function of a native module carries a signature", function()
     local signed: { [string]: { [string]: boolean } } = {}
     for _, entry in runtime.signatures() do
@@ -1037,6 +1072,53 @@ if os.which("luau-analyze") then
             fs.remove(root, { recursive = true })
         end
     )
+
+    test("a strict file types its options with the exported os and testenv types", function()
+        -- Write a strict file that imports each exported type
+        local root = project()
+        local source = table.concat({
+            "--!strict",
+            'local os = require("@dev/os")',
+            'local testenv = require("@dev/testenv")',
+            "",
+            "local run_opts: os.RunOpts = {",
+            '    stdin = "null", env = { A = 1 }, cwd = "/p", unset = { "B" }, stdout = "null", stderr = "null",',
+            "}",
+            'local spawn_opts: os.SpawnOpts = { detach = true, stdin = { file = "f" } }',
+            'local fake: testenv.Fake = { code = { 0, 1 }, out = { "a" }, err = "b" }',
+            'local command_opts: testenv.CommandOpts = { stdin = { file = "f" }, clean_env = true }',
+            "",
+            'local code: number = os.run({ "true" }, run_opts)',
+            'local out: string, status: number = os.capture({ "true" }, run_opts)',
+            'local proc = os.spawn({ "true" }, spawn_opts)',
+            'local replaced, reason = os.exec({ "true" }, run_opts)',
+            'testenv.fake("/p", "tool", fake)',
+            'local text: string = testenv.command("/p", { "help" }, command_opts)',
+            "return { code, out, status, proc, replaced, reason, text }",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/consumer.luau`, source))
+
+        -- Write a twin that gives a field the wrong type
+        local twin = table.concat({
+            "--!strict",
+            'local os = require("@dev/os")',
+            "local bad: os.RunOpts = { cwd = 1 }",
+            "return bad",
+            "",
+        }, "\n")
+        assert(fs.write(`{root}/twin.luau`, twin))
+
+        -- Expect no finding for the first file and one for the twin
+        local out, code = analyze(root, "consumer.luau")
+        eq({ out, code }, { "", 0 })
+        local bad_out, bad_code = analyze(root, "twin.luau")
+        eq(bad_code, 1)
+        ok(bad_out:find("twin.luau", 1, true), `no finding for the wrong cwd: {bad_out}`)
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
 
     test(
         "a strict file uses the vcs, config, ui, pipelines and xdg results without a cast",

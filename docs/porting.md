@@ -433,6 +433,9 @@ A project with no `.dev/tests` prints `SKIP .dev/tests (none)` and returns 0.
   `opts.unset` removes variables, and `opts.clean_env = true` leaves only PATH
   and `opts.env`
 
+A test that wraps these helpers types its arguments with `testenv.Fake` and
+`testenv.CommandOpts`, which the module exports, in place of a local copy.
+
 `dev.http` does the fetching, so a test cannot stub a download with a fake
 `curl`. A `release:` pin or a `script:` source takes a `file://` url with an
 absolute path (`file://` plus `root/mirror/tool.tar.gz`), which is copied

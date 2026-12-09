@@ -6,7 +6,7 @@ local runtime = require("@dev/runtime")
 
 local M = {}
 
-type Fake = {
+export type Fake = {
     ---exit status
     code: (number | { number })?,
     ---text written to standard output
@@ -15,7 +15,7 @@ type Fake = {
     err: (string | { string })?,
 }
 
-type CommandOpts = {
+export type CommandOpts = {
     ---more environment variables
     env: { [string]: string }?,
     ---text for dev's standard input, or `{ file = path }` for a file to read

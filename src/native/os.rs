@@ -26,6 +26,38 @@ const READER: &str = "Reader";
 /// Type name the process methods are registered under.
 const PROC: &str = "Process";
 
+/// Type name the options of `run`, `capture` and `exec` are registered under.
+const RUN_OPTS: &str = "RunOpts";
+
+/// Type name the options of `spawn` are registered under.
+const SPAWN_OPTS: &str = "SpawnOpts";
+
+/// The fields of the options `run`, `capture`, `exec` and `spawn` share, with the doc of each.
+const RUN_FIELDS: [(&str, &str, &str); 6] = [
+    (
+        "env",
+        "{ [string]: string | number }?",
+        "Variables to set over dev's own.",
+    ),
+    ("unset", "{ string }?", "Variable names to remove."),
+    ("cwd", "string?", "The folder to run in."),
+    (
+        "stdin",
+        "(\"null\" | { file: string })?",
+        "`\"null\"` for /dev/null, or `{ file = path }` to read that file.",
+    ),
+    (
+        "stdout",
+        "string?",
+        "`\"null\"`, `\"inherit\"` or a file path.",
+    ),
+    (
+        "stderr",
+        "string?",
+        "`\"null\"`, `\"inherit\"`, `\"stdout\"` or a file path.",
+    ),
+];
+
 /// Module name the exit hook is registered under, which type files skip.
 const EXIT_HOOK: &str = "_exit";
 
@@ -773,7 +805,7 @@ native_fn! {
     /// # Errors
     ///
     /// Raises on a bad option or a NUL byte in a word.
-    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, stdin: (\"null\" | { file: string })?, stdout: string?, stderr: string? }?) -> number"]
+    #[luau = "(argv: { string }, opts: RunOpts?) -> number"]
     pub fn run(lua: &Lua, argv: Table, opts: Option<Table>) -> mlua::Result<i32> {
         let spec = spec_of(lua, "run", &argv_of(&argv)?, opts.as_ref(), true)?;
         prepare(lua, &spec)?;
@@ -801,7 +833,7 @@ native_fn! {
     /// # Errors
     ///
     /// Raises on a bad option or a NUL byte in a word.
-    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, stdin: (\"null\" | { file: string })?, stdout: string?, stderr: string? }?) -> (string, number)"]
+    #[luau = "(argv: { string }, opts: RunOpts?) -> (string, number)"]
     pub fn capture(lua: &Lua, argv: Table, opts: Option<Table>) -> mlua::Result<(LuaString, i32)> {
         let spec = spec_of(lua, "capture", &argv_of(&argv)?, opts.as_ref(), true)?;
         collect(lua, &spec, None)
@@ -968,7 +1000,7 @@ native_fn! {
     /// # Errors
     ///
     /// Raises on a bad option or a NUL byte in a word.
-    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, stdin: (\"null\" | { file: string })?, stdout: string?, stderr: string? }?) -> (nil, string)"]
+    #[luau = "(argv: { string }, opts: RunOpts?) -> (nil, string)"]
     pub fn exec(lua: &Lua, argv: Table, opts: Option<Table>) -> mlua::Result<(Option<bool>, String)> {
         let spec = spec_of(lua, "exec", &argv_of(&argv)?, opts.as_ref(), true)?;
         prepare(lua, &spec)?;
@@ -1022,7 +1054,7 @@ native_fn! {
     /// # Errors
     ///
     /// Raises on a bad option or a NUL byte in a word.
-    #[luau = "(argv: { string }, opts: { env: { [string]: string | number }?, unset: { string }?, cwd: string?, detach: boolean?, stdin: (\"null\" | { file: string })?, stdout: string?, stderr: string? }?) -> (Process?, string?)"]
+    #[luau = "(argv: { string }, opts: SpawnOpts?) -> (Process?, string?)"]
     pub fn spawn(
         lua: &Lua,
         argv: Table,
@@ -1280,6 +1312,17 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
         "defaults",
         "{ env: { [string]: string | number }, unset: { string }, show: boolean }".to_owned(),
         "Environment and echo settings every spawn starts from.",
+    );
+
+    for (name, luau_type, doc) in RUN_FIELDS {
+        luau::value(RUN_OPTS, name, luau_type.to_owned(), doc);
+        luau::value(SPAWN_OPTS, name, luau_type.to_owned(), doc);
+    }
+    luau::value(
+        SPAWN_OPTS,
+        "detach",
+        "boolean?".to_owned(),
+        "Start a new session that outlives dev.",
     );
 
     let proc_methods = lua.create_table()?;

@@ -74,6 +74,10 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   `stdout` or `stderr` is opened for append and created when missing, so an
   existing file keeps its content, and a caller that wants a fresh file makes
   it first with `dev.fs.mktemp`.
+- `os.RunOpts` is the type of the shared `opts` of `run`, `capture` and
+  `exec`, and `os.SpawnOpts` adds `detach` for `spawn`. A repo imports them
+  with `local os = require("@dev/os")` and writes `os.RunOpts` in place of a
+  copy of the table, which breaks whenever dev adds a field.
 - `exec(argv, opts)` replaces dev and returns only on failure. Once a call has
   failed, later calls run the command as a child and exit with its status.
 - `spawn(argv, opts)` starts a child without waiting and returns a process
@@ -651,6 +655,10 @@ of `fallback` when `text` has none, and nil when neither has one.
     returns `out, code, err` with standard error apart.
 
   `tests/lua/projtest_test.luau` pins all three helpers.
+
+  The module also exports the types Fake, the spec of the `fake` helper, and
+  CommandOpts, the options of the launcher helper. A repo imports them with
+  `testenv.Fake` and `testenv.CommandOpts` in place of a copy of each table.
 
 ### System, release and terminal
 
