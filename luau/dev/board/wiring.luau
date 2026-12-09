@@ -1178,6 +1178,10 @@ local function card_problems(backend, card, who)
             .. ", and only a card in "
             .. stages.verify
             .. " lands."
+        if card.column == stages.progress then
+            local move = `dev board move {card.id:sub(1, core.MIN_PREFIX)} review`
+            problems[#problems] ..= ` Move it to {stages.review} with \`{move}\`.`
+        end
     end
     if card.claimant and card.claimant ~= who.name then
         problems[#problems + 1] = "It is claimed by "

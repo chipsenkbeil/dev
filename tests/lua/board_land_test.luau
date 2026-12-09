@@ -2908,6 +2908,25 @@ if has_jj then
         eq(column_of(project.home, id), support.COLUMN_NAME.REVIEW)
     end)
 
+    test("land refuses a card in In Progress and names the move to Review", function()
+        -- Put a card in In Progress
+        local project = jj_project()
+        local id = new_card(project)
+        must(dev(project, { "board", "move", id, support.Column.PROGRESS }))
+
+        -- Refuse to land it and name the move to Review for that card
+        local move = `Move it to Review with \`dev board move {id:sub(1, 8)} review\`.`
+        local out = refused(
+            project,
+            id,
+            { "It is in In Progress, and only a card in Verify lands. " .. move }
+        )
+
+        -- Keep the other reasons beside it
+        ok(out:find("3 of 3 outcomes are unticked", 1, true), out)
+        eq(column_of(project.home, id), support.COLUMN_NAME.PROGRESS)
+    end)
+
     test("land refuses a repo that names its own land command and pushes nothing", function()
         -- Verify a card in a repo that names its own land command
         local project = jj_project(table.concat({
