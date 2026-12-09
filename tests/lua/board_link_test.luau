@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/cmd/board")
 local json = require("@dev/json")
+local pomb = require("@dev/board/pomb")
 local support = require("./support")
 local board_support = require("./board_support")
 local ID_A = board_support.ID_A
@@ -13,6 +14,7 @@ local ID_D = board_support.ID_D
 local V2 = board_support.V2
 local fake = board_support.fake
 local sample = board_support.sample
+local UNKNOWN_COLUMN = "?"
 
 test("move to Ready with unreadable outcomes sends no move", function()
     -- Make a Backlog card whose outcomes cannot be read
@@ -302,6 +304,55 @@ test("link names the BOARD:PREFIX form when a bare prefix matches no card", func
         result.message,
         "No card starts with eeeeeeee. For a card on another board, give BOARD:PREFIX."
     )
+end)
+
+test("link refuses the full id of a card on another board and writes no link", function()
+    -- Answer the far card's id with a card in a column this board lacks, as Pomb does
+    local backend = fake(sample())
+    local own_card = backend.card
+    function backend:card(id)
+        if id == ID_D then
+            return { id = ID_D, name = "Far", column = UNKNOWN_COLUMN, labels = {}, checks = {} }
+        end
+        return own_card(self, id)
+    end
+
+    -- Link to it by its full id
+    local result = board.run("link", { "11111111-a", "blocked_by", ID_D }, backend)
+
+    -- Refuse with the sentence that names BOARD:PREFIX and send nothing
+    eq(result.code, 1)
+    eq(
+        result.message,
+        `No card starts with {ID_D}. For a card on another board, give BOARD:PREFIX.`
+    )
+    eq(#backend.calls, 0)
+end)
+
+test("a Pomb card read from a task of another board names the unknown column", function()
+    -- Answer a task whose column this board lacks
+    local backend = assert(pomb.new({ url = "https://pomb.example", name = "mine", token = "t" }))
+    backend.__detail = { columns = { { id = "own", name = support.COLUMN_NAME.READY } } }
+    backend.__colors = {}
+    backend.__values = {}
+    function backend:__load()
+        return true
+    end
+    function backend:__request()
+        return { id = ID_D, name = "Far", column_id = "elsewhere" }
+    end
+    function backend:__lane_name()
+        return nil
+    end
+    function backend:__column_done()
+        return false
+    end
+
+    -- Read the task as a card
+    local card = backend:card(ID_D)
+
+    -- Name the column with the sentinel find_card skips
+    eq(card.column, UNKNOWN_COLUMN)
 end)
 
 test("links lists each link with the kind, the id prefix and the board", function()
