@@ -287,7 +287,7 @@ check runs and carry the check label.
 
 A run that keeps the caller's `DEV_AGENT` also passes it as `ci run --by NAME`,
 so the asker shows in the argv and no longer depends on env inheritance. The
-flag needs a ci client at protocol 118 or newer. A check run and a run with a
+flag needs a ci client at protocol 108 or newer. A check run and a run with a
 generated label pass no `--by`.
 
 A repo's own release command exports `DEV_CI_COMMAND=release` and `DEV_CI_CARD`
