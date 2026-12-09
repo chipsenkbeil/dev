@@ -92,7 +92,22 @@ local CHECK_WIDTH = "comment width"
 local CHECK_STANZAS = "stanza headers"
 local CHECK_CONCAT = "concat fixtures"
 local CONCAT_OPEN = "table.concat({"
-local Kind = {
+export type Kind = "none" | "blank" | "comment" | "doc" | "code" | "open"
+type KindSet = {
+    ---a line before any line was read
+    NONE: Kind,
+    ---an empty line
+    BLANK: Kind,
+    ---a plain comment line
+    COMMENT: Kind,
+    ---a doc comment line
+    DOC: Kind,
+    ---a line of code
+    CODE: Kind,
+    ---a code line that opens a table
+    OPEN: Kind,
+}
+local Kind: KindSet = {
     NONE = "none",
     BLANK = "blank",
     COMMENT = "comment",
@@ -101,7 +116,8 @@ local Kind = {
     OPEN = "open",
 }
 export type Marker = "//" | "--" | "#"
-local Marker = { SLASH = "//", DASH = "--", HASH = "#" }
+local Marker: { SLASH: Marker, DASH: Marker, HASH: Marker } =
+    { SLASH = "//", DASH = "--", HASH = "#" }
 ---The terminators that end a shell `case` arm.
 local CASE_ARM_ENDS = { [";;"] = true, [";&"] = true, [";;&"] = true }
 ---The last characters of a line that opens a literal in a `//` file.
@@ -127,7 +143,7 @@ local function trim_left(text: string): string
     return (text:gsub("^%s+", ""))
 end
 
-local function classify(body: string, marker: Marker): string
+local function classify(body: string, marker: Marker): Kind
     if marker == Marker.SLASH then
         if starts(body, "///") or starts(body, "//!") then
             return Kind.DOC
@@ -394,7 +410,7 @@ function M.spacing(text: string, marker: Marker): { number }
 end
 
 ---The prefixes of the doc and block comments, which are never prose, per marker.
-local NOT_PROSE: { [string]: { string } } = {
+local NOT_PROSE: { [Marker]: { string } } = {
     [Marker.SLASH] = { "///", "//!" },
     [Marker.DASH] = { "---", "--[[" },
     [Marker.HASH] = {},
