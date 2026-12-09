@@ -42,7 +42,10 @@ to standard error.
 - `exe`: the canonical path of the running binary.
 - `version`: the release version, which `dev.version` reads.
 - `loaded`: the `require` cache, keyed by `@dev/NAME` for a dev module and by
-  the file's real path for any other.
+  the file's real path for any other. It is for reading and is no test
+  seam. A test that writes to it to replace `@dev/os` or `@dev/command`
+  reaches into dev's own requires and breaks when dev reorders them (see
+  "Testing a command" in `dev help porting`).
 
 ### @dev/globals
 

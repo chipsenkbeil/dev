@@ -446,6 +446,20 @@ absolute path (`file://` plus `root/mirror/tool.tar.gz`), which is copied
 through the same sha256 check and unpacking as an https download. A test writes
 the archive under its temp directory and points the pin at it.
 
+A test that would stub `@dev/os` or `@dev/command` through
+`dev.runtime.loaded` drives the real command with `testenv.command` instead
+and fakes the outside tool with `testenv.fake`. The cache is for reading, and
+dev does not support writing to it from a test. Here `sync` is a project
+command in `root` that runs `git fetch origin`:
+
+```luau
+local root = testenv.tempdir()
+testenv.fake(root, "git", { code = 0, out = "", err = "" })
+local _, code = testenv.command(root, { "sync" }, {})
+eq(code, 0)
+eq(testenv.calls(root, "git")[1], "fetch origin")
+```
+
 ### A golden-output harness
 
 dev has no golden or snapshot helper, and `command` cannot set a working
