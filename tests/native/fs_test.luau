@@ -14,7 +14,7 @@ end
 
 local WINDOWS = os.name() == "Windows"
 local MODES = "Windows has no unix permission bits"
-local LINKS = "Windows links need a privilege the test cannot count on"
+local LINKS = "it needs the privilege to make symbolic links, which this Windows account lacks"
 
 local function unix_only(name, reason, fn)
     if WINDOWS then
@@ -25,6 +25,23 @@ local function unix_only(name, reason, fn)
 end
 
 local root = assert(fs.mktemp({ prefix = "fs-test", dir = true }))
+
+local function can_link()
+    local probe = root .. "/probe-link"
+    local made = fs.symlink("probe-target", probe)
+    fs.remove(probe)
+    return made == true
+end
+
+local LINKABLE = not WINDOWS or can_link()
+
+local function linked(name, fn)
+    if not LINKABLE then
+        print(`skip {name}: {LINKS}`)
+        return
+    end
+    check(name, fn)
+end
 
 local function is_root()
     local probe = root .. "/probe"
@@ -149,7 +166,7 @@ check("move returns the exists reason", function()
     assert(fs.Reason.EXISTS == "exists")
 end)
 
-unix_only("move refuses a broken link as target", LINKS, function()
+linked("move refuses a broken link as target", function()
     assert(fs.symlink("nowhere", root .. "/broken"))
     assert(fs.write(root .. "/m4", "4"))
     local ok, reason = fs.move(root .. "/m4", root .. "/broken")
@@ -173,7 +190,7 @@ check("list is sorted, hidden names included, no dots", function()
     assert(#empty == 0)
 end)
 
-unix_only("list follows a link", LINKS, function()
+linked("list follows a link", function()
     assert(fs.symlink(root .. "/ls", root .. "/lslink"))
     assert(#assert(fs.list(root .. "/lslink")) == 3)
 end)
@@ -197,12 +214,12 @@ check("stat reports the kind and size, and nil for a missing path", function()
     assert(fs.stat(root .. "/missing") == nil)
 end)
 
-unix_only("stat does not follow a link", LINKS, function()
+linked("stat does not follow a link", function()
     assert(fs.stat(root .. "/lslink").kind == "link")
     assert(fs.stat(root .. "/broken").kind == "link")
 end)
 
-unix_only("exists, is_dir, is_file follow links and is_link sees broken ones", LINKS, function()
+linked("exists, is_dir, is_file follow links and is_link sees broken ones", function()
     assert(fs.exists(root .. "/lslink") and fs.is_dir(root .. "/lslink"))
     assert(fs.is_file(root .. "/a.txt") and not fs.is_dir(root .. "/a.txt"))
     assert(not fs.exists(root .. "/broken"))
@@ -221,10 +238,15 @@ unix_only("is_exec follows the permission bits", MODES, function()
     assert(not fs.is_exec(root .. "/missing"))
 end)
 
-unix_only("realpath and readlink resolve a link", LINKS, function()
+linked("realpath resolves a link and readlink names the same file", function()
     local real = assert(fs.realpath(root .. "/lslink"))
     assert(real == assert(fs.realpath(root .. "/ls")))
-    assert(fs.readlink(root .. "/lslink") == root .. "/ls")
+    local target = assert(fs.readlink(root .. "/lslink"))
+    local want = root .. "/ls"
+    assert(fs.realpath(target) == fs.realpath(want), `{target} vs {want}`)
+    if not WINDOWS then
+        assert(target == want, target)
+    end
 end)
 
 check("realpath and readlink keep their messages", function()
@@ -301,7 +323,7 @@ check("open_nofollow, fstat, read_fd and close", function()
     assert(bad == nil and reason)
 end)
 
-unix_only("open_nofollow refuses a link", LINKS, function()
+linked("open_nofollow refuses a link", function()
     local fd, reason = fs.open_nofollow(root .. "/lslink")
     assert(fd == nil and reason)
 end)
