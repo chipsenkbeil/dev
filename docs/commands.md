@@ -70,8 +70,11 @@ whole name, and dev then warns once that the file shadows the folder.
 Subcommands nest to any depth. Such a command run with no subcommand, or an
 unknown one, exits 2 and lists the subcommands.
 
-A command word has no hyphen. A hyphen reads as two words, so a name such as
-`install-tools` is a command and a subcommand. Flags keep their hyphens.
+A command word may hold a hyphen, so `.dev/commands/gerrit/listen-build.luau`
+is the command `gerrit listen-build`. A subcommand folder is preferred. A
+`--remote` job name joins the words with hyphens (`dev help remote`), so the
+words `a b-c` and `a b c` share the job `a-b-c`. dev's own tree has no
+hyphenated word, and `tests/lua/nesting_test.luau` checks it.
 
 The first line of `<command>/DESCRIPTION` describes the command. Without it,
 `dev help` lists the subcommand names.
@@ -309,8 +312,17 @@ The fields:
   `source`, `passthrough`, `vars` and `argv`, the unparsed words.
 
 A flag that takes a value takes the next word verbatim, even one that
-starts with a dash. A word that holds whitespace before any `=` is never a
-flag.
+starts with a dash, so `--prune -1` passes `-1`. A word that holds whitespace
+before any `=` is never a flag.
+
+Every flag has a long name, and a `short` beside it is optional. A flag or
+argument `name` starts with an ASCII letter or digit and holds only letters,
+digits, `_` and `-`. A `short` is one letter or digit other than `h`.
+
+A literal `--` before the `rest` argument's first word is consumed. The words
+after it go to `ctx.passthrough` with `passthrough`, and to the arguments
+without it. From the `rest` argument's first word on, a later `--` stays in
+the list as typed, and `ctx.passthrough` stays empty.
 
 `-h` and `--help` are never parsed by a spec. They always print help. A flag
 named `help` or with the short `h` is refused by `dev help --check-topics`.

@@ -499,6 +499,21 @@ test("a directory with no flat script of the same name gives no warning", functi
     fs.remove(root, { recursive = true })
 end)
 
+test("a command file named with a hyphen resolves under that one word", function()
+    -- Add a hyphenated file at the top and under a folder
+    local root = make_project()
+    scripted(root, ".dev/commands/install-tools.sh", described("Hyphenated top."))
+    scripted(root, ".dev/commands/n/listen-build.sh", described("Hyphenated sub."))
+    local reg = registry.load(root)
+
+    -- Check each file is one command word and not a command with a subcommand
+    eq(reg:find({ "install-tools" }).desc, "Hyphenated top.")
+    eq(reg:find({ "n", "listen-build" }).desc, "Hyphenated sub.")
+    eq(reg:is_parent("install"), false)
+    eq(reg:find({ "install", "tools" }), nil)
+    fs.remove(root, { recursive = true })
+end)
+
 test("a flag named help makes the command's spec fail to load", function()
     local root = make_project()
     scripted(

@@ -94,8 +94,9 @@ local command = require("@dev/command")
 
 ### File names have no hyphen
 
-A `.dev` command or hidden helper file name has no hyphen (a hyphen
-reads as a subcommand). A helper uses an underscore after its leading double
+A `.dev` command or hidden helper file name has no hyphen (the registry
+accepts one, and `docs/commands.md` says why a subcommand folder is
+preferred). A helper uses an underscore after its leading double
 underscore. The file `.dev/__run-tests.sh` becomes `.dev/__run_tests.sh`.
 
 ## Lua under .dev
