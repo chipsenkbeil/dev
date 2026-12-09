@@ -453,7 +453,7 @@ end
 ---@return what is missing, nil when no test is touched or a test review is recorded
 function M.missing_test_review(
     comments: { { body: string } },
-    state: { commit: string, change: string },
+    state: check.State,
     opts: { root: string?, touched: { string }?, carried: string? }
 ): string?
     local tests = {}
@@ -655,7 +655,7 @@ end
 ---@return one line per kind with no clean recheck
 function M.required_rechecks(
     comments: { { body: string } },
-    state: { commit: string, change: string },
+    state: check.State,
     root: string?,
     reported: { string }?
 ): { string }
@@ -1298,7 +1298,7 @@ export type UncarriedProblemOpts = {
     ---the card's comments, oldest first
     comments: { { body: string } },
     ---the checked commit and the change id
-    at: { commit: string, change: string },
+    at: check.State,
     ---the card's checks rows
     rows: { string },
     ---the row prefix and rows of `review_waiver`, nil when the key is unset
