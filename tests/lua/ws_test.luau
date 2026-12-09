@@ -1992,6 +1992,46 @@ test("prune lists a non-empty jj head and a stale bookmark and changes nothing",
     eq(fs.exists(log), false)
 end)
 
+local function change_id_setup(interdiff)
+    -- Hold a head that shares its change id with a trunk commit
+    local root, _, env, log = prune_setup("jj")
+    env.env.WORKSPACES = "default"
+    env.env.ROOTS = ""
+    env.env.STRAYS = ("c"):rep(40) .. "\tfeat: x\n"
+    env.env.HEAD_DESCRIPTION = "kkkkkkkkkkkk\nfeat: x"
+    env.env.TRUNK_MATCHES = ("d"):rep(40) .. "\n"
+    env.env.INTERDIFF = interdiff
+
+    -- Hand back the project, the env and the log
+    return root, env, log
+end
+
+test("prune leaves a head whose change id is on trunk but whose interdiff is not empty", function()
+    -- Hold a head that differs from its trunk commit
+    local root, env, log = change_id_setup("A later\n")
+
+    -- Prune so the edited head is weighed against the trunk commit
+    local out, code = support.dev(root, { "ws", "prune" }, env)
+
+    -- Expect the head listed as left alone and no abandon
+    eq(code, 0, out)
+    ok(out:find("Left non-empty head cccccccccccc (feat: x) alone.", 1, true), out)
+    eq(out:find("landed head", 1, true), nil)
+    eq(fs.exists(log), false)
+end)
+
+test("prune plans to abandon a head whose change id is on trunk with an empty interdiff", function()
+    -- Hold a head that matches its trunk commit
+    local root, env = change_id_setup("")
+
+    -- Plan the prune
+    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+
+    -- Expect the head planned for abandon
+    eq(code, 0, out)
+    ok(out:find("Would abandon landed head cccccccccccc (feat: x)", 1, true), out)
+end)
+
 test("prune never touches the default workspace or a dirty folder", function()
     -- Seed a done card whose folder is dirty and a default workspace with a gone folder
     local root, dir, env, log = prune_setup("jj")
@@ -3382,17 +3422,24 @@ if dev_os.which("jj") then
 
         -- Hold a rewritten copy by Change-Id, one by title and diff, and one unlanded head
         local by_trailer =
-            change(base, table.concat({ "feat: one, rewritten", "", trailer }, "\n"), "other", "x")
+            change(base, table.concat({ "feat: one, rewritten", "", trailer }, "\n"), "t1", "1")
         local by_title = change(base, "feat: two", "t2", "2")
         local unlanded = change(base, "feat: three", "t3", "3")
+
+        -- Hold a copy by Change-Id that carries a later edit on top of the landed patch
+        change(base, table.concat({ "feat: one, edited", "", trailer }, "\n"), "t1", "1")
+        assert(fs.write(root .. "/later", "edit"))
+        local edited = real_jj(root, "log", "-r", "@", "--no-graph", "-T", "commit_id")
 
         -- Leave the working copy on trunk with the config folder visible to dev
         real_jj(root, "new", "tip")
         local env = adopt_env()
         env.env.XDG_CONFIG_HOME = dev_os.getenv("XDG_CONFIG_HOME")
 
-        -- Hand back the project, the env and the three heads
-        return root, env, { trailer = by_trailer, title = by_title, unlanded = unlanded }
+        -- Hand back the project, the env and the four heads
+        return root,
+            env,
+            { trailer = by_trailer, title = by_title, unlanded = unlanded, edited = edited }
     end
 
     test("prune abandons a head whose change id or title and diff is on trunk", function()
@@ -3407,10 +3454,24 @@ if dev_os.which("jj") then
         ok(out:find("Abandoned landed head " .. heads.trailer:sub(1, 12), 1, true), out)
         ok(out:find("Abandoned landed head " .. heads.title:sub(1, 12), 1, true), out)
         ok(out:find("Left non-empty head " .. heads.unlanded:sub(1, 12), 1, true), out)
-        ok(out:find("Pruned 0 workspaces and 2 heads. Left 1 item alone.", 1, true), out)
+        ok(out:find("Pruned 0 workspaces and 2 heads. Left 2 items alone.", 1, true), out)
         eq(head_ids(root, "all()"):find(heads.trailer, 1, true), nil)
         eq(head_ids(root, "all()"):find(heads.title, 1, true), nil)
         ok(head_ids(root, heads.unlanded):find(heads.unlanded, 1, true) ~= nil)
+    end)
+
+    test("prune keeps a head whose Change-Id is on trunk but carries a later edit", function()
+        -- Hold the landed heads and one Change-Id copy with an extra edit
+        local root, env, heads = landed_project()
+
+        -- Prune so only the heads with an empty interdiff go
+        local out, code = support.dev(root, { "ws", "prune" }, env)
+
+        -- Expect the edited head listed as left alone and still present
+        eq(code, 0, out)
+        ok(out:find("Left non-empty head " .. heads.edited:sub(1, 12), 1, true), out)
+        eq(out:find("Abandoned landed head " .. heads.edited:sub(1, 12), 1, true), nil)
+        ok(head_ids(root, heads.edited):find(heads.edited, 1, true) ~= nil)
     end)
 
     test("prune dry-run lists the landed heads and abandons none", function()

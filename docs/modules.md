@@ -554,8 +554,9 @@ commits needs one run per commit.
 
 It then abandons every non-empty head that nothing holds and that trunk
 already holds. A head is landed when a commit of `::trunk()` has its change id
-or its Gerrit `Change-Id` trailer, or has its first line and an empty
-`jj interdiff`. Each round can expose the parent of an abandoned head, so it
+or its Gerrit `Change-Id` trailer, or has its first line, and `jj interdiff`
+against that commit is empty. A head with a later edit is listed and left
+alone. Each round can expose the parent of an abandoned head, so it
 repeats up to 20 times, and a dry run plans one round.
 
 It lists and leaves alone every other non-empty head that nothing holds, and

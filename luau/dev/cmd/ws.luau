@@ -1561,6 +1561,19 @@ local function quoted(unescaped)
     return `"{escaped}"`
 end
 
+local function same_diff_as_any(root, head, ids)
+    for tried, id in ipairs(ids) do
+        if tried > MAX_TITLE_MATCHES then
+            break
+        end
+        local diff = jj_capture(root, "interdiff", "--from", id, "--to", head.id, "--summary")
+        if diff == "" then
+            return true
+        end
+    end
+    return false
+end
+
 local function same_title_on_trunk(root, head)
     local found = jj_capture(
         root,
@@ -1571,18 +1584,14 @@ local function same_title_on_trunk(root, head)
         "-T",
         HEAD_TEMPLATE
     )
-    local tried = 0
+    local ids = {}
     for line in (found or ""):gmatch("[^\n]+") do
         local id, title = line:match("^(%x+)\t(.*)$")
-        if id and title == head.description and tried < MAX_TITLE_MATCHES then
-            tried += 1
-            local diff = jj_capture(root, "interdiff", "--from", id, "--to", head.id, "--summary")
-            if diff == "" then
-                return true
-            end
+        if id and title == head.description then
+            ids[#ids + 1] = id
         end
     end
-    return false
+    return same_diff_as_any(root, head, ids)
 end
 
 local function head_landed(root, head)
@@ -1611,7 +1620,11 @@ local function head_landed(root, head)
             "-T",
             'commit_id ++ "\\n"'
         )
-        if on_trunk and on_trunk:match("%x") then
+        local ids = {}
+        for id in (on_trunk or ""):gmatch("%x+") do
+            ids[#ids + 1] = id
+        end
+        if same_diff_as_any(root, head, ids) then
             return true
         end
     end
