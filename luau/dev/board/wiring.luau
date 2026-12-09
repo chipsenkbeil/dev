@@ -628,12 +628,21 @@ local function check_rows(opts)
         local baseline = check.baseline(card.checks, argvs, own)
         commands, argvs, skipped = baseline.commands, baseline.argvs, baseline.skipped
     end
+    local named: { [number]: boolean }? = nil
+    if flags.rows then
+        named = {}
+        for _, place in ipairs(flags.rows) do
+            named[place] = true
+        end
+    end
     local narrowed = {}
     argvs = select.narrow_rows(backend.root, commands, argvs, function()
         return land.card_touched(backend.root)
     end, function(row, count)
         narrowed[row] = count
-        command.note(string.format("Row %d narrowed to %d suites.", row, count))
+        if not named or named[row] then
+            command.note(string.format("Row %d narrowed to %d suites.", row, count))
+        end
     end)
     ---suites narrowing added per row, which `record` writes as ran=
     local ran: { [number]: { string } } = {}
@@ -863,14 +872,16 @@ local function check_rows(opts)
     })
     for i, argv in ipairs(argvs) do
         if mac[i] then
-            command.note(
-                string.format(
-                    "Not running row %d of %d. It is a mac-only test: %s",
-                    i,
-                    #argvs,
-                    commands[i]
+            if not chosen or chosen[i] then
+                command.note(
+                    string.format(
+                        "Not running row %d of %d. It is a mac-only test: %s",
+                        i,
+                        #argvs,
+                        commands[i]
+                    )
                 )
-            )
+            end
             rows[i] = check.not_run(commands[i])
         elseif guest[i] then
             if not rows[i] then

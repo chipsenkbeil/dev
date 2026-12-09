@@ -2484,6 +2484,77 @@ test("a named test row starts no ci run of its own beside a plain test row", fun
     })
 end)
 
+test("check --rows prints no narrowing note for a test row it leaves out", function()
+    -- Narrow the test row to a suite the commit adds, and name only the third row
+    local out, code = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "3",
+        rows = { "dev --remote lint", "dev --remote test", "true" },
+        touch = "tests/b_test.lua",
+    })
+
+    -- Expect no line about the row left out
+    eq(code, 0, out)
+    ok(not out:find("narrowed", 1, true), out)
+
+    -- Name the test row and expect its note
+    out, code = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "1,2",
+        rows = { "dev --remote lint", "dev --remote test", "true" },
+        touch = "tests/b_test.lua",
+    })
+    eq(code, 0, out)
+    ok(out:find("Row 2 narrowed to 1 suites.", 1, true), out)
+end)
+
+test("check --rows naming one test row prints only that row's narrowing note", function()
+    -- Fake the dev a lone test row starts, so no real dev or ci runs
+    local out, code, _, log = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "2",
+        own = "exit 0",
+        rows = { "dev --remote lint", "dev --remote test", "true" },
+        touch = "tests/b_test.lua",
+    })
+
+    -- Expect the note for row 2, and the fake dev to have run the narrowed row
+    eq(code, 0, out)
+    ok(out:find("Row 2 narrowed to 1 suites.", 1, true), out)
+    ok(not out:find("Row 1", 1, true), out)
+    ok(not out:find("Row 3", 1, true), out)
+    ok(log:find("test -- tests/b_test.lua", 1, true), log)
+end)
+
+test("check --rows prints the mac-only note only for a mac row it names", function()
+    -- List two mac-only suites and name the first of their rows
+    local other = "tests/lua/other_mac_test.lua"
+    local config = table.concat({
+        "[board]",
+        'backend = "local"',
+        'name = "mine"',
+        "",
+        "[board.check]",
+        'mac_only = ["' .. MAC_FILE .. '", "' .. other .. '"]',
+        "",
+    }, "\n")
+    local out, code = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "1,2",
+        rows = { "true", MAC_ROW, "dev --remote test -- " .. other },
+        files = { [".dev/config.toml"] = config, [MAC_FILE] = "x\n", [other] = "x\n" },
+    })
+
+    -- Expect the note for the named row and none for the other
+    eq(code, 0, out)
+    ok(out:find("Not running row 2 of 3.", 1, true), out)
+    ok(not out:find("Not running row 3", 1, true), out)
+end)
+
 test("check --rows keeps an unchosen named test row out of the plain test row's run", function()
     local out, code, body, log = group_check({
         jobs = PASSED,
