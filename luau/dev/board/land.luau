@@ -899,7 +899,7 @@ function M.stack_note(root)
 end
 
 local function base_revset(commit)
-    return string.format("heads((::%s-) ~ (%s))", commit, BARE_LINK)
+    return `heads((::{commit}-) ~ ({BARE_LINK}))`
 end
 
 local function git_parents(root, rev)
@@ -1169,15 +1169,8 @@ end
 local UPDATE_STALE = "Run `jj workspace update-stale` there."
 
 local function update_child(root, child)
-    local conflict = jj_out(
-        root,
-        "log",
-        "-r",
-        string.format('"%s"@', (child.name:gsub('[\\"]', "\\%0"))),
-        "--no-graph",
-        "-T",
-        'conflict ++ "\\n"'
-    )
+    local name = child.name:gsub('[\\"]', "\\%0")
+    local conflict = jj_out(root, "log", "-r", `"{name}"@`, "--no-graph", "-T", 'conflict ++ "\\n"')
     if conflict == nil or conflict:find("true", 1, true) then
         return string.format(
             "Left the workspace %s at %s alone: its commit has conflicts after the rebase. %s",
@@ -1233,15 +1226,7 @@ function M.rebase(root)
         return false
     end
     local stacked = os.capture(
-        jj(
-            root,
-            "log",
-            "-r",
-            string.format("(%s) ~ (%s)", UNLANDED, BARE_LINK),
-            "--no-graph",
-            "-T",
-            COMMIT_TEMPLATE
-        ),
+        jj(root, "log", "-r", `({UNLANDED}) ~ ({BARE_LINK})`, "--no-graph", "-T", COMMIT_TEMPLATE),
         { stderr = "null" }
     )
     if stacked ~= "" then
@@ -1251,7 +1236,7 @@ function M.rebase(root)
         root,
         "log",
         "-r",
-        string.format("(%s) & (%s)", UNLANDED, BARE_LINK),
+        `({UNLANDED}) & ({BARE_LINK})`,
         "--no-graph",
         "-T",
         COMMIT_TEMPLATE
@@ -1405,15 +1390,8 @@ local function parent_landed(root, base_rev)
     if not id then
         return nil
     end
-    local landed = jj_out(
-        root,
-        "log",
-        "-r",
-        string.format("change_id(%s) & ::@-", id),
-        "--no-graph",
-        "-T",
-        COMMIT_TEMPLATE
-    )
+    local landed =
+        jj_out(root, "log", "-r", `change_id({id}) & ::@-`, "--no-graph", "-T", COMMIT_TEMPLATE)
     if landed == nil then
         return nil
     end
@@ -2605,9 +2583,9 @@ local function candidate_name(candidate)
 end
 
 local function trunk_copy(root, candidate)
-    local matcher = string.format("change_id(%s)", candidate.change)
+    local matcher = `change_id({candidate.change})`
     if candidate.trailer then
-        matcher = string.format('description(substring:"Change-Id: %s")', candidate.trailer)
+        matcher = `description(substring:"Change-Id: {candidate.trailer}")`
     end
     local out =
         jj_out(root, "log", "-r", matcher .. " & ::trunk()", "--no-graph", "-T", COMMIT_TEMPLATE)
