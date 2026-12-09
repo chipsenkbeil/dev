@@ -79,7 +79,7 @@ A project uses a board when `.dev/config.toml` has a `[board]` section:
 ```toml
 [board]
 backend = "pomb"
-name = "dotfiles"
+name = "proj"
 ```
 
 `backend` is `pomb` or `local`, and `name` defaults to the project
@@ -202,7 +202,7 @@ environment or prompt. NAME is the claimant name, so it follows
 
 The command runs only for a lead, and so does `delete`. Both read one helper,
 which counts a `DEV_AGENT` as the lead when its role segment (the second) is
-`lead`, as in `dotfiles/lead`, or when it holds no slash and stdin is a
+`lead`, as in `proj/lead`, or when it holds no slash and stdin is a
 terminal. Any other role is refused. On a Pomb board init runs only for a lead
 too, and `--admin` is not held to that guard.
 
@@ -323,7 +323,7 @@ token of its own.
 - The lead mints one per reviewer name with `dev board token mint --role ROLE
   --as NAME`, for the code reviewer, the style reviewer, the test reviewer,
   the recheck reviewer and the verifier, for example
-  `dotfiles/<kind>-reviewer/f5f0e007`.
+  `proj/<kind>-reviewer/f5f0e007`.
 - The runner messages the lead with the role and name pairs before it
   dispatches only when no standing token exists. It never mints, reads or
   prints a token.
@@ -370,8 +370,8 @@ works.
   - calls: read the board, create and move cards, set fields and labels,
     comment, link, claim, heartbeat and release.
   - deletes: none. Its `init` needs `lead`, which the lead runs.
-- Aide agent: preset `work`, assigned boards only.
-  - calls: the subagent's calls, with notes written with `--as aide`.
+- a project's own agent: preset `work`, assigned boards only.
+  - calls: the subagent's calls.
   - deletes: none. It never holds `lead`.
 
 Every delete an agent holds is of its own work, except that only the lead
@@ -655,8 +655,8 @@ them:
 - A blocker in one no longer blocks.
 
 The other stages come from a `[board.columns]` table, read with the project file
-over the user file. Each stage defaults to its standard name:
-`dotfiles/bin/.config/dev/config.toml` ships:
+over the user file. Each stage defaults to its standard name, which this table
+spells out:
 
 ```toml
 [board.columns]
@@ -2000,14 +2000,14 @@ one word of letters, digits and `.`, `-`, `_` and `/`, else exit 2. `ls` shows
 it as the holder.
 
 Agents name themselves `<repo>/<role>[/<card>]`: the board name, any role word
-and an optional card id, as in `dotfiles/lead` and
-`dotfiles/implementer/f5f0e007`. Each part is letters, digits, `.`, `_` and `-`.
+and an optional card id, as in `proj/lead` and
+`proj/implementer/f5f0e007`. Each part is letters, digits, `.`, `_` and `-`.
 The usual roles are `lead`, `runner`, `planner`, `implementer`, one
 `<kind>-reviewer` for each review kind, `verifier`, `land`, `release` and
 `check`.
 
 A grab on a Pomb card sends the role part of that name as the owner's `role`,
-so `dotfiles/implementer/f5f0e007` sends `implementer`.
+so `proj/implementer/f5f0e007` sends `implementer`.
 
 A name of another shape is refused with
 `An agent name is <repo>/<role>[/<card>], got NAME.` (exit 2). That happens when
@@ -2912,7 +2912,7 @@ the lead.
 - A `DEV_AGENT` that is not a lead name is refused with exit 1 before any token
   is read or any call is made.
 - A lead name has a role segment (the second) of `lead`, as in
-  `dotfiles/lead/CARD/1`, or holds no slash and stdin is a terminal.
+  `proj/lead/CARD/1`, or holds no slash and stdin is a terminal.
   `token mint` reads the same helper.
 - A local board has no bin and exits 1.
 - Pomb's refusals print as they come. A `permission_denied` 403 names the
@@ -4362,7 +4362,7 @@ Following trunk:
   names the primary checkout it left and the landed commit. The checkout
   follows at `ship` or at the lead's `dev follow`, never at `land`.
 - A project `.dev/commands/follow.luau` or `follow.sh` replaces the built-in for
-  `land` and `ship` alike. `dev help follow` and `docs/dev/flags.md`
+  `land` and `ship` alike. `dev help follow` and `docs/flags.md`
   describe the command.
 - A caller whose `DEV_AGENT` has a workspace role, such as `implementer`, never
   moves the main checkout. `land` and `ship` then print one line naming the

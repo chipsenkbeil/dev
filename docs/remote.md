@@ -213,7 +213,7 @@ ci -C <root> run --local --follow --job <job> -- <args>
 ## Agents
 
 An agent sets `DEV_AGENT` to its name, `repo/role[/card]` as `dev board` takes
-it (`dev help boards`), such as `dotfiles/implementer/f5f0e007`.
+it (`dev help boards`), such as `proj/implementer/f5f0e007`.
 
 ### The local refusal
 

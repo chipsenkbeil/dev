@@ -26,8 +26,8 @@ group names, or `-` for none. `--group NAME` on `install` and on `check` keeps
 only the rows whose list holds NAME. It combines with every scope, `--dry-run`,
 `--force` and tool names.
 
-The groups today are `base` (the lint and VCS tools) and `rust` (the Rust
-toolchain and its lint set). An unknown group, or a tool named outside the
+A project names its own groups, such as `base` for its lint and VCS tools and
+`rust` for its Rust toolchain. An unknown group, or a tool named outside the
 group, exits 2 and names it. A manifest with no `groups` column has no groups,
 so `--group` on it is an unknown group.
 
@@ -81,24 +81,17 @@ In that column:
 Every tool therefore comes from a `release:` pin, a `script:` row, `cargo:` or
 something outside dev tools.
 
-### The base group
+### Tools with no macOS binary
 
-The column pins ripgrep, fd, jq, yq, sd, gh, jujutsu, shellcheck, shfmt and
-stylua through `release:`. It marks git, zsh and dash `system:`.
+A tool that ships no x86_64 macOS binary release, and that Homebrew is not
+there to build, takes a `script:` cell in the `darwin-x86_64` column, such as
+`script:scripts/install-NAME.lua,bin:-`. The script sits in the project's own
+`scripts/` folder, and dev ships none.
 
-It drops difftastic, tokei, watchexec, hyperfine, ast-grep and selene with
-`-`. The selene release zip is arm64 only, and `dev lint` runs on ci by
-default. The base group needs no cargo on Intel macOS.
+A tool whose release is arm64 only, or that the project does not need on Intel
+macOS, takes `-` in that column.
 
-### bats and stow
-
-Neither has an x86_64 macOS binary release, and Homebrew is not there to build
-them. In the dotfiles repo's `.dev/tools.tsv`, their cells are
-`script:scripts/install-bats.lua,bin:-` and
-`script:scripts/install-stow.lua,bin:-`. The scripts sit in that repo's
-`scripts/` folder, which this repo does not have.
-
-Both scripts are a few lines over `dev.pkg.source`. It takes `--check`,
+Such a script is a few lines over `dev.pkg.source`. It takes `--check`,
 `[--dry-run]` and `PKG_FORCE`, and reads the pin named after the tool from
 `PKG_RELEASES` (the pins file `dev tools` gives every script, else
 `.dev/releases.tsv`).
@@ -106,10 +99,10 @@ Both scripts are a few lines over `dev.pkg.source`. It takes `--check`,
 It fetches and verifies the pin through `dev.pkg.release.fetch`, the code the
 `release:` channel runs: download, sha256 check and only then extraction. It
 then builds in the source directory against the prefix `DEV_TOOLS_PREFIX`, else
-`~/.local`. The build uses the Xcode tools and the perl macOS ships:
-
-- bats-core: `bash ./install.sh <prefix>`.
-- GNU Stow: `./configure --prefix=<prefix>`, `make` and `make install`.
+`~/.local`. The build uses the Xcode tools and the perl macOS ships. The
+fixtures `tests/pkg/fixtures/install-bats.luau` (`bash ./install.sh <prefix>`)
+and `tests/pkg/fixtures/install-stow.luau` (`./configure --prefix=<prefix>`,
+`make` and `make install`) show two builds.
 
 `--check` exits 0 when the binary is in `<prefix>/bin` or on PATH. The cells
 carry `bin:-`, and the row is checked by running the script, so
@@ -117,41 +110,25 @@ carry `bin:-`, and the row is checked by running the script, so
 there unless forced.
 
 A dry run prints the download, checksum and unpack lines and then each build
-command with its `cd`. The stow script runs through `ensure_stow` when none
-is on PATH, and keeps stow as it is when one is.
-`tests/lua/pkg_source_test.luau` runs both scripts, kept as the fixtures under
-`tests/pkg/fixtures/`, against a stub tarball on a local server and a stub
-`make` in a temporary prefix.
+command with its `cd`. A script that installs a tool only when none is on
+PATH keeps an existing one as it is.
+`tests/lua/pkg_source_test.luau` runs both fixtures against a stub tarball on a
+local server and a stub `make` in a temporary prefix.
 
-### The rust group
+### Rust tools
 
-The rust rows and their scripts below are the dotfiles repo's. Each rust row
-routes on its own:
+A tool with no x86_64 macOS asset can take a `cargo:NAME` cell. The cargo
+driver runs cargo-binstall, which takes quickinstall's prebuilt build or
+compiles the crate. That install has no sha256 pin.
 
-- cargo-binstall, cargo-deny, cargo-nextest and sccache are `release:` pins
-  (cargo-nextest ships one universal build).
-- rustup is `script:scripts/install-rustup-darwin.lua,bin:-`. The row is
-  checked by running the script, so `~/.cargo/bin` need not be on PATH.
-- rustfmt-nightly keeps `scripts/install-rustfmt-nightly.lua`.
-- build-tools is `system:cc`.
-- zig, cargo-zigbuild and rust-darwin-targets are `-` (only cross builds
-  from Linux use them).
-- cargo-sort is `cargo:cargo-sort`.
+A script that installs a toolchain, such as rustup, reads its installer's pin
+through `dev.pkg.release.fetch`, which checks the sha256 before the file is
+made executable or run. It skips when the tool is in `CARGO_HOME/bin` (else
+`~/.cargo/bin`) or on PATH, and `--check` is that test. The row is checked by
+running the script, so `~/.cargo/bin` need not be on PATH.
 
-Upstream ships no x86_64 macOS asset for cargo-sort. The cargo driver runs
-cargo-binstall, which takes quickinstall's prebuilt build or compiles the
-crate. That one install has no sha256 pin.
-
-`scripts/install-rustup-darwin.lua` reads the `rustup-init` pin through
-`dev.pkg.release.fetch`, which checks the sha256 before the file is made
-executable or run. It runs `rustup-init` with
-`-y --no-modify-path --default-toolchain 1.99.1`, the toolchain the lint set
-pins, and skips when `rustup` is in `CARGO_HOME/bin` (else `~/.cargo/bin`) or
-on PATH. `--check` is that test.
-
-The dotfiles repo's `tests/lua/pkg_pins_rust_test.lua` covers every rust row,
-the dry run order and the script against a stub `curl` and a stub
-`rustup-init`.
+A build tool that the system provides takes `system:cc`, and a tool only cross
+builds use takes `-`.
 
 ## Ubuntu
 
@@ -164,37 +141,31 @@ install of a run is preceded by one `apt-get update`.
 the tool. `dpkg-query` decides what counts as installed, so a package that is
 removed with its configuration left behind is installed again.
 
-The column fills the base group, and every other row is `-` except pass and
-gnupg. `dev tools install` on Ubuntu therefore installs the base group. The
-column is for x86_64 Ubuntu 24.04 (the pins are x86_64 builds).
+A project fills the column for the groups it installs on Ubuntu and marks every
+other row `-`. A pin's url fixes its architecture, so a project that pins
+x86_64 builds targets x86_64 Ubuntu. Where Ubuntu names a command differently,
+the cell carries `bin:NAME`. Ubuntu's `fd-find` package installs `fdfind`, for
+example, so its cell carries `bin:fdfind` and no `fd` is put on PATH.
 
-The packages are `ripgrep`, `fd-find`, `sd`, `jq`, `hyperfine`, `shellcheck`,
-`shfmt`, `bats`, `git`, `gh`, `zsh`, `dash` and `stow`. Ubuntu names
-the `fd-find` command `fdfind`, so its cell carries `bin:fdfind` and no `fd` is
-put on PATH.
-
-The `*-linux` pins in `.dev/releases.tsv` cover what Ubuntu 24.04 lacks or
-ships wrongly: `jujutsu`, `yq`, `stylua`, `difftastic`, `watchexec`, `ast-grep`
-and `selene`. The `yq` in apt is the Python wrapper, not mikefarah's. tokei is
-`-` (Ubuntu has no package and upstream publishes no current Linux build).
+A tool that Ubuntu lacks or ships wrongly takes a `*-linux` pin in
+`.dev/releases.tsv`. The `yq` in apt is the Python wrapper, not mikefarah's,
+so a project that needs the latter pins it.
 
 ### A fresh machine
 
-A fresh Ubuntu machine runs the dotfiles repo's
-`bash scripts/prelude/ubuntu.sh`. It installs
-`ca-certificates`, `curl`, `git`, `jq`, `stow`, `unzip` and `xz-utils`. Then run
-`dev tools install --group base`.
-
-The pins need `curl`, `tar`, `unzip`, `xz-utils` (for watchexec) and
-`sha256sum`.
+A fresh Ubuntu machine needs a prelude that installs what the driver itself
+uses, then `dev tools install --group base` (or the project's own group). The
+pins need `curl`, `tar`, `unzip`, `sha256sum` and, for a `.tar.xz` archive,
+`xz-utils`. A project that keeps its prelude as a script, such as
+`scripts/prelude/ubuntu.sh`, runs it first.
 
 ### Without sudo
 
 A user without `sudo` splits the work by scope. Root installs the apt packages,
 and the user runs `dev tools install --user` for the pins.
 
-`docs/aide-agent.md` does this for the Aide server, with the package list in
-its own script, so root runs no code from the user's clone.
+Keep the root step's package list in a script that root owns, to run no code
+from the user's clone as root.
 
 ## Pins
 
@@ -281,10 +252,11 @@ the last three commands (with `--group rust` on `check` for a rust-group pin).
 
 ## A fresh Intel guest
 
-The guest has the Xcode command line tools, no `brew` and a dotfiles archive
-unpacked into its current directory. `dev` finds the project from the
+The guest has the Xcode command line tools, no `brew` and an archive of the
+project unpacked into its current directory. `dev` finds the project from the
 directory holding `.dev` when there is no `.jj` or `.git`, so run these from
-the archive root. None of them needs `sudo`.
+the archive root. None of them needs `sudo`. This example runs the project's
+own prelude and its `base` and `rust` groups:
 
 ```
 bash scripts/prelude/mac.sh
@@ -294,26 +266,25 @@ dev tools install --group rust
 dev tools check
 ```
 
-The prelude builds the pinned tools the `base` group needs into `~/.local` and
-needs `curl`, `tar`, `make` and a compiler (all from the Xcode tools).
+A prelude such as `scripts/prelude/mac.sh` builds into `~/.local` the tools the
+first group needs before `dev tools` runs, and needs `curl`, `tar`, `make` and
+a compiler (all from the Xcode tools).
 
-The `base` group needs `curl`, `tar`, `unzip` and `shasum` for the pins, and
-Xcode's `perl` and `make` for stow. The `rust` group installs rustup with
-toolchain 1.99.1, the nightly rustfmt, cargo-sort and the pinned cargo tools.
+The pins need `curl`, `tar`, `unzip` and `shasum`. A source build needs
+Xcode's `perl` and `make`.
 
 ### The archive
 
-The dotfiles archive must hold these paths and keep the execute bit on `dev`.
-The manifest, prelude and scripts are the dotfiles repo's:
+The archive must hold these paths and keep the execute bit on `dev`. The
+manifest, prelude and scripts are the project's:
 
 - `dev`, the binary
-- `` (the whole directory)
 - `.dev/tools.tsv`
 - `.dev/releases.tsv`
-- `scripts/prelude/mac.sh`
+- the project's prelude, such as `scripts/prelude/mac.sh`
 - every local `script:` source in the manifest, cut at the first comma
 
-List the script paths with this command, run in the dotfiles repo, after a
+List the script paths with this command, run in the project root, after a
 manifest change.
 
 ```
@@ -346,7 +317,7 @@ with dev's modules available as `@dev/NAME`. Any other source runs as
 `bash <path> <args>`. The dry-run line prints whichever was chosen.
 
 The arguments split on blanks and are never glob-expanded, and no shell sees
-them. A row for a pinned tool, such as stow or bats, names
+them. A row for a pinned tool built from source names
 `scripts/install-*.lua`. `luau/dev/pkg/script.luau` gives each the pins file as
 `PKG_RELEASES`.
 
@@ -392,9 +363,10 @@ gives that copy to the driver.
 
 ### Running the driver
 
-The driver runs under a scrubbed environment. `DOTFILES` is ignored and the
-driver is the built-in `dev __pkg` of the running binary (`dev.runtime.exe`,
-never found through `PATH`).
+The driver runs under a scrubbed environment. An environment variable that
+names a driver location, such as `DOTFILES`, is ignored. The driver is the
+built-in `dev __pkg` of the running binary (`dev.runtime.exe`, never found
+through `PATH`).
 
 The driver runs through a constant `sh -c` wrapper. The wrapper takes the copy
 and the driver command as arguments and removes the temp copy on exit, `INT`

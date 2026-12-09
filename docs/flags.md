@@ -382,7 +382,7 @@ name in `.ci/soak.lua`. The default pipeline runs on every patchset, so `soak`
 stays out of `.ci/jobs.lua`.
 
 Every other command goes to `dev.remote.ci_runner`. The topic is
-`docs/dev/remote.md`.
+`docs/remote.md`.
 
 `--remote` refuses every command that declares `remote: false` in its header or
 its built-in row. The refusal exits 2 whatever the runner, with this message:

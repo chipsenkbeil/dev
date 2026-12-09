@@ -106,7 +106,7 @@ A class in a `.dev/lib` file is named after its file. The file
 
 ### Project checks go in `.dev/project`
 
-A repo that syncs the dotfiles lint templates never edits
+A repo that syncs the lint-set templates never edits
 `.dev/commands/lint.luau`, `fmt.luau` or `test.luau` (a sync replaces them).
 Its own checks go in `.dev/project/lint.luau`, `fmt.luau` and
 `test.luau`, each optional. A template command loads its file with
