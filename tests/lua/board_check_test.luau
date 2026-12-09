@@ -1787,6 +1787,8 @@ local ENDED_DOC =
 
 local FINISHED_AND_QUEUED_DOC =
     '{"status":"running","jobs":[{"name":"lint","state":"passed","exit_code":0,"started_at":1796182084,"elapsed_secs":1},{"name":"test","state":"queued","exit_code":null,"started_at":null,"elapsed_secs":null}]}'
+local TWO_QUEUED_DOC =
+    '{"status":"running","jobs":[{"name":"lint","state":"queued","exit_code":null,"started_at":null,"elapsed_secs":null},{"name":"test","state":"queued","exit_code":null,"started_at":null,"elapsed_secs":null}]}'
 local FAILED_DOC =
     '{"status":"failed","jobs":[{"name":"test","state":"failed","exit_code":3,"started_at":1796182084,"elapsed_secs":3}]}'
 
@@ -1856,16 +1858,31 @@ test("a row whose job ran past the limit records a timeout", function()
     eq(watches, 0)
 end)
 
-test("a row whose job never starts records a timeout naming the queue limit", function()
+test("a row whose only job never starts records a timeout naming that job and the cap", function()
     local row = limit_row({ doc = QUEUED_DOC, cap = 1 })
     eq(row.result, "timeout")
-    eq(row.reason, "The job of ci run 8cb600 never started in the queue limit of 1 seconds.")
+    eq(row.reason, "Job test of ci run 8cb600 never started in the queue limit of 1 seconds.")
 end)
 
-test("a row with one job finished and another queued ends at the queue limit", function()
+test("a row with one job finished and another queued names the queued job at the cap", function()
     local row = limit_row({ doc = FINISHED_AND_QUEUED_DOC, cap = 1, ends_on = 99 })
     eq(row.result, "timeout")
-    eq(row.reason, "The job of ci run 8cb600 never started in the queue limit of 1 seconds.")
+    eq(row.reason, "Job test of ci run 8cb600 never started in the queue limit of 1 seconds.")
+end)
+
+test("a row whose two jobs never start names both at the cap", function()
+    local row = limit_row({ doc = TWO_QUEUED_DOC, cap = 1 })
+    eq(row.result, "timeout")
+    eq(
+        row.reason,
+        "Jobs lint, test of ci run 8cb600 never started in the queue limit of 1 seconds."
+    )
+end)
+
+test("a row whose started job gains no run time says that no job progressed", function()
+    local row = limit_row({ doc = RUNNING_DOC:format(0), cap = 1, ends_on = 99 })
+    eq(row.result, "timeout")
+    eq(row.reason, "No job of ci run 8cb600 progressed in the queue limit of 1 seconds.")
 end)
 
 test("a row whose run ends failed while it waited records a fail", function()

@@ -3343,7 +3343,8 @@ How a row runs:
   queue does not count. When the limit passes while the jobs have run for less,
   dev keeps waiting with `ci ps RUN --watch`. A run that
   gains no job run time over 86400 seconds of waiting records `timeout` with
-  a reason that names the run and says its job never started.
+  a reason that names the run and the jobs that never started, or says that no
+  job progressed when every job has started.
 - A row that outlasts it is killed and recorded as `timeout`, as is a row that
   exits 124 or is killed from outside.
 - When a timed-out row printed a ci run id, dev reads the run's state with

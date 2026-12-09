@@ -807,6 +807,33 @@ local function longest_job_run(doc: { [string]: any }): number?
     return longest
 end
 
+---Say why a run made no progress in the queue limit, from the jobs that never started.
+---@param doc the run's `ci ps --json` document
+---@param run_id the ci run id
+---@return reason names the jobs with no start time, or says that no job progressed
+local function stalled_reason(doc: { [string]: any }, run_id: string): string
+    local names = {}
+    for _, job in ipairs(doc.jobs) do
+        if type(job) == "table" and type(job.started_at) ~= "number" then
+            table.insert(names, tostring(job.name))
+        end
+    end
+    if #names == 0 then
+        return string.format(
+            "No job of ci run %s progressed in the queue limit of %d seconds.",
+            run_id,
+            M.QUEUE_SECONDS
+        )
+    end
+    return string.format(
+        "%s %s of ci run %s never started in the queue limit of %d seconds.",
+        #names == 1 and "Job" or "Jobs",
+        table.concat(names, ", "),
+        run_id,
+        M.QUEUE_SECONDS
+    )
+end
+
 type Waited = {
     ---what the wait printed
     output: string,
@@ -843,12 +870,7 @@ local function wait_out_queue(root: string, run_id: string, seconds: number): (W
         if ran <= last then
             queued = queued + left
             if queued > M.QUEUE_SECONDS then
-                return nil,
-                    string.format(
-                        "The job of ci run %s never started in the queue limit of %d seconds.",
-                        run_id,
-                        M.QUEUE_SECONDS
-                    )
+                return nil, stalled_reason(doc, run_id)
             end
         end
         local out, code = os.capture_timed(
