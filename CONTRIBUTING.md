@@ -196,11 +196,11 @@ run counts from it.
 
 `dev board ship` builds, tests and publishes the release on ci. The `pipeline`
 key under `[board.release]` in `.dev/config.toml` names the pipeline,
-`platforms`. After the rows cut the tag, ship runs it at that tag, pulls the
-tested `dev-vX.Y.Z-TRIPLE` artifacts and publishes them with
-`dev release publish` where ship runs. When a job fails, ship publishes nothing
-and the tag stays pushed, so fix forward with the next tag. `dev help boards`
-holds the flow under ship, The release pipeline.
+`platforms`. After the rows cut the tag, ship runs it on its workspace's tree,
+which sits at that tag, pulls the tested `dev-vX.Y.Z-TRIPLE` artifacts and
+publishes them with `dev release publish` where ship runs. When a job fails,
+ship publishes nothing and the tag stays pushed, so fix forward with the next
+tag. `dev help boards` holds the flow under ship, The release pipeline.
 
 Before the release is announced, check the binary on every fleet platform with
 the command below. Its matrix in `.ci/verify.lua` holds Linux x86_64, FreeBSD

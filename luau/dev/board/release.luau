@@ -114,7 +114,7 @@ function M.publish(opts: Opts): (Released?, string?)
             `The release pipeline {opts.pipeline} needs a tag, and no row printed one. {NOTHING}`
     end
 
-    -- Run the pipeline by name at the tag, which is the one run that builds and tests the release
+    -- Run the pipeline by name on the tagged tree, the one run that builds and tests the release
     local remote = require("@dev/remote")
     local env = {}
     local label = remote.run_label(opts.root, {
@@ -127,19 +127,18 @@ function M.publish(opts: Opts): (Released?, string?)
     local words = {
         "run",
         opts.pipeline,
+        "--local",
         "--follow",
         "--priority",
-        "--revision",
-        `refs/tags/{tag}`,
         "--",
         tag,
     }
-    local argv = { CI_COMMAND, "-C", opts.root }
+    local argv = { CI_COMMAND, "-C", opts.workspace }
     for _, word in ipairs(words) do
         argv[#argv + 1] = word
     end
     local row = check.run({
-        root = opts.root,
+        root = opts.workspace,
         run = table.concat(words, " "),
         argv = argv,
         seconds = opts.seconds,

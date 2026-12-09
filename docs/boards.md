@@ -4631,11 +4631,13 @@ The release pipeline:
   which `dev release tag` prints. When no row printed one, `ship` exits 1,
   publishes nothing and moves no card.
 - `ci` has no tag event, so `ship` starts the pipeline by name with
-  `ci run NAME --follow --priority --revision refs/tags/TAG -- TAG`. The
-  pipeline reads the tag from `ci.args`, builds the release binary on each
-  platform with it, tests it and saves each binary as the artifact
-  `dev-TAG-TRIPLE`. The run is bounded by the row limit, `board.check.seconds`.
-  The run's `DEV_AGENT` label is the caller's, else `BOARD/release`.
+  `ci -C WORKSPACE run NAME --local --follow --priority -- TAG`, where
+  WORKSPACE is the pinned workspace at the tagged commit. The run uploads that
+  workspace's tree, never the project root's. The pipeline reads the tag from
+  `ci.args`, builds the release binary on each platform with it, tests it and
+  saves each binary as the artifact `dev-TAG-TRIPLE`. The run is bounded by
+  the row limit, `board.check.seconds`. The run's `DEV_AGENT` label
+  is the caller's, else `BOARD/release`.
 - When every job passed, `ship` reads the run's artifacts with
   `ci ps RUN --json`, pulls each `dev-TAG-TRIPLE` one into a temporary folder
   with `ci cp RUN:PATH DIR`, and runs `dev release publish TAG --dir DIR` from

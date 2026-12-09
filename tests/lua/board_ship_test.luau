@@ -1539,10 +1539,13 @@ if os.which("jj") then
             "#!/bin/sh",
             'echo "$*" >> "$LOGS/ci"',
             'case "$*" in *"run --list"*) exit 0 ;; esac',
-            '[ "$1" != -C ] || shift 2',
+            'dir=""',
+            '[ "$1" != -C ] || { dir=$2; shift 2; }',
             'case "$1" in',
             "run)",
             '    echo "$DEV_AGENT" >> "$LOGS/agent"',
+            '    echo "$dir" >> "$LOGS/dir"',
+            '    ls "$dir" >> "$LOGS/tree"',
             '    echo "run abc123"',
             '    [ ! -f "$LOGS/fail" ] || exit 1',
             "    ;;",
@@ -1593,14 +1596,12 @@ if os.which("jj") then
 
         -- Expect the pipeline started by name at the tag, and only the tagged binaries pulled
         local ran = assert(fs.read(`{logs}/ci`), "read failed")
-        ok(
-            ran:find(
-                "run platforms --follow --priority --revision refs/tags/v1.2.3 -- v1.2.3",
-                1,
-                true
-            ),
-            ran
+        local dir = assert(fs.read(`{logs}/dir`), "read failed"):match("^[^\n]+")
+        eq(
+            ran:match("[^\n]*run platforms[^\n]*"),
+            `-C {dir} run platforms --local --follow --priority -- v1.2.3`
         )
+        ok(not ran:find("--revision", 1, true), ran)
         local linux = "cp abc123:linux.1.linux-rust/dev-v1.2.3-x86_64-unknown-linux-musl"
         local windows = "cp abc123:windows.1.windows-rust/dev-v1.2.3-x86_64-pc-windows-msvc"
         ok(ran:find(linux, 1, true), ran)
@@ -1703,7 +1704,25 @@ if os.which("jj") then
         tick(root, home, id)
         local out, code = ship_with(root, home, logs)
         eq(code, 0, out)
-        ok(assert(fs.read(`{logs}/ci`)):find("--revision refs/tags/v1.2.3 -- v1.2.3", 1, true), out)
+        ok(assert(fs.read(`{logs}/ci`)):find("--priority -- v1.2.3", 1, true), out)
+    end)
+
+    test("ship runs the pipeline on the workspace at the tag, not the root", function()
+        -- Land a card, then push a newer commit and ship at the card's commit
+        local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
+        local id = release_card(root, home, "First", { "It works" })
+        local pinned = trunk_commit(root)
+        push_commit(root, "later")
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs, { "--rev", pinned })
+        eq(code, 0, out)
+
+        -- Expect the run in a ship workspace holding the seed file and not the later one
+        local dir = assert(fs.read(`{logs}/dir`), "read failed"):match("^[^\n]+")
+        ok(dir ~= root and dir:find("/ship-", 1, true), dir)
+        local tree = assert(fs.read(`{logs}/tree`), "read failed")
+        ok(tree:find("seed.txt", 1, true), tree)
+        ok(not tree:find("later.txt", 1, true), tree)
     end)
 
     test("ship refuses a pipeline when no row printed a tag", function()
