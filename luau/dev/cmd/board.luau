@@ -5676,6 +5676,24 @@ end
 function commands.lint(backend, opts, args)
     local strict = opts.strict == true
     local open_only = opts.open == true and not args.card
+    local known = {}
+    for _, rule in pairs(lint.RULE) do
+        known[rule] = true
+    end
+    local wanted
+    for _, name in ipairs(listed(opts.rule) or {}) do
+        if not known[name] then
+            return usage(
+                string.format(
+                    "No lint rule is named %s. The rules are %s.",
+                    name,
+                    table.concat(lint.names(), ", ")
+                )
+            )
+        end
+        wanted = wanted or {}
+        wanted[name] = true
+    end
     local required, bad = lint_rows(backend, "required")
     if bad then
         return bad
@@ -5741,13 +5759,17 @@ function commands.lint(backend, opts, args)
         if not rules then
             return failure(why)
         end
-        for i, rule in ipairs(rules) do
-            if owned[i] then
-                rule = rule .. OWNER_MARK
-            else
-                fixable = true
+        for i, found in ipairs(rules) do
+            if not wanted or wanted[found.rule] then
+                local text = found.text
+                if owned[i] then
+                    text = text .. OWNER_MARK
+                else
+                    fixable = true
+                end
+                rows[#rows + 1] =
+                    { card.id:sub(1, core.MIN_PREFIX), card.column, "[" .. found.rule .. "]", text }
             end
-            rows[#rows + 1] = { card.id:sub(1, core.MIN_PREFIX), card.column, rule }
         end
     end
     if #rows == 0 then

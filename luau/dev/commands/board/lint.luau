@@ -8,6 +8,7 @@ return command({
     flags = {
         { name = "strict", kind = "boolean", help = "Count every rule as a finding" },
         { name = "open", kind = "boolean", help = "Skip cards in a done column" },
+        { name = "rule", kind = "string", help = "Report only this rule", repeatable = true },
     },
     args = {
         { name = "card", help = "The card", complete = "board-card" },

@@ -6,7 +6,11 @@ local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
+local lint = require("@dev/board/lint")
 local review = require("@dev/board/review")
+
+---The stable rule names the lint tests assert
+local R = lint.RULE
 local support = require("./support")
 
 ---Board column names the lint tests use
@@ -105,9 +109,18 @@ end
 local function findings(output)
     local lines = {}
     for line in output:gmatch("[^\n]+") do
-        lines[#lines + 1] = (line:gsub("%s+", " "))
+        local plain = line:gsub("%s+", " "):gsub("%[[%a%-]+%] ", "", 1)
+        lines[#lines + 1] = plain
     end
     return lines
+end
+
+local function rule_names(output)
+    local names = {}
+    for name in output:gmatch("%[([%a%-]+)%]") do
+        names[#names + 1] = name
+    end
+    return names
 end
 
 test("lint reports one line per rule a card breaks and exits 1", function()
@@ -154,6 +167,22 @@ test("lint reports one line per rule a card breaks and exits 1", function()
         "00000009 In Progress in progress with no claimant",
         "00000011 Done outcomes unreadable",
         "00000012 Backlog lacks Done when outcomes",
+    })
+
+    -- Expect each finding to print the stable name of its rule
+    eq(rule_names(result.output), {
+        R.SIZE,
+        R.PLAN,
+        R.PLAN,
+        R.CHECKS_ROW,
+        R.RED_READY,
+        R.WORDS,
+        R.HUMAN_COLUMN,
+        R.HUMAN_NO_QUESTION,
+        R.BLOCKED_NO_REASON,
+        R.NO_CLAIMANT,
+        R.OUTCOMES_UNREADABLE,
+        R.PLAN,
     })
 end)
 
@@ -467,6 +496,7 @@ test("lint reports an open card missing a required row", function()
         "00000005 Review checks lack the required row: dev --remote lint",
         "00000005 Review checks lack the required row: dev --remote test",
     })
+    eq(rule_names(result.output), { R.REQUIRED_ROWS, R.REQUIRED_ROWS, R.REQUIRED_ROWS })
     eq(result.code, 1)
 end)
 
@@ -547,6 +577,78 @@ test("lint reports an open card missing a bare row", function()
     eq(result.code, 1)
 end)
 
+local function bare_beside_other_rule()
+    local cards = {
+        card(1, NAME.READY, { outcomes = outcomes(3), checks = { "dev --remote test" } }),
+        card(2, NAME.PROGRESS, {
+            outcomes = outcomes(3),
+            checks = { "dev --remote test" },
+            claimant = false,
+        }),
+        card(3, NAME.READY, { outcomes = outcomes(3), checks = { "dev --remote test" } }),
+    }
+    return required_board(cards, BARE_CONFIG)
+end
+
+test("lint --rule passes a bare-rows run beside a card that breaks another rule", function()
+    -- Run the whole board and see the other rule fail it
+    local whole = cmd_board.run("lint", { "--open" }, bare_beside_other_rule())
+    eq(whole.code, 1)
+    eq(findings(whole.output), { "00000002 In Progress in progress with no claimant" })
+
+    -- Filter to the bare-rows rule and expect a clean exit
+    local filtered = { "--open", "--rule", R.BARE_ROWS }
+    local result = cmd_board.run("lint", filtered, bare_beside_other_rule())
+    eq(result.output, "No findings.")
+    eq(result.code, nil)
+end)
+
+test("lint --rule keeps only the named rules and exits on them", function()
+    -- Build a card that lacks the bare row beside one with no claimant
+    local cards = bare_cards()
+    cards[2].claimant = false
+    local fake = required_board(cards, BARE_CONFIG)
+
+    -- Name one rule and expect its findings alone
+    local result = cmd_board.run("lint", { "--rule", R.BARE_ROWS }, fake)
+    eq(result.code, 1)
+    eq(rule_names(result.output), { R.BARE_ROWS, R.BARE_ROWS })
+
+    -- Name two rules and expect both
+    result = cmd_board.run("lint", { "--rule", R.NO_CLAIMANT, "--rule", R.BARE_ROWS }, fake)
+    eq(result.code, 1)
+    eq(rule_names(result.output), { R.BARE_ROWS, R.NO_CLAIMANT, R.BARE_ROWS })
+
+    -- Combine a card with a rule and expect that card's findings of the rule
+    result = cmd_board.run("lint", { "00000005", "--rule", R.BARE_ROWS }, fake)
+    eq(findings(result.output), { "00000005 Review checks lack the bare row: dev --remote test" })
+    result = cmd_board.run("lint", { "00000002", "--rule", R.BARE_ROWS }, fake)
+    eq(result.output, "No findings.")
+end)
+
+test("lint --rule exits 0 when the named rule's only findings belong to the owner", function()
+    -- Build a needs:human card whose missing section only the owner fixes
+    local problem_only = table.concat({ "## Problem", "why" }, "\n")
+    local cards = {
+        card(1, NAME.BLOCKED, { labels = { "needs:human" }, description = problem_only }),
+    }
+    local held = { comments = { [cards[1].id] = { { kind = "question", body = "which?" } } } }
+
+    -- Expect the finding listed with the owner mark and a clean exit
+    local result = cmd_board.run("lint", { "--rule", R.PLAN }, backend(cards, held))
+    eq(result.code, nil)
+    eq(rule_names(result.output), { R.PLAN, R.PLAN })
+end)
+
+test("lint --rule refuses an unknown name and lists the rule names", function()
+    local result = cmd_board.run("lint", { "--rule", R.BARE_ROWS, "--rule", "nope" }, backend({}))
+    eq(result.code, 2)
+    ok(result.message:find("No lint rule is named nope.", 1, true), result.message)
+    for _, name in ipairs(lint.names()) do
+        ok(result.message:find(name, 1, true), result.message)
+    end
+end)
+
 test("lint without a bare_rows list keeps today's findings", function()
     local result = cmd_board.run("lint", {}, required_board(bare_cards(), ""))
     eq(result.output, "No findings.")
@@ -584,10 +686,12 @@ test("lint flags an outcome that names no deciding check in Ready and In Progres
     }
 
     -- Expect only the Ready and In Progress bare outcomes flagged
-    eq(findings(cmd_board.run("lint", {}, backend(cards)).output), {
+    local output = cmd_board.run("lint", {}, backend(cards)).output
+    eq(findings(output), {
         "00000001 " .. NAME.READY .. " outcome names no deciding check: bare",
         "00000003 " .. NAME.PROGRESS .. " outcome names no deciding check: bare",
     })
+    eq(rule_names(output), { R.OUTCOME_CHECK, R.OUTCOME_CHECK })
 end)
 
 test("lint flags an outcome that requires the change on main", function()
@@ -602,12 +706,14 @@ test("lint flags an outcome that requires the change on main", function()
     }
 
     -- Expect both flagged
-    eq(findings(cmd_board.run("lint", {}, backend(cards)).output), {
+    local output = cmd_board.run("lint", {}, backend(cards)).output
+    eq(findings(output), {
         "00000001 "
             .. NAME.BACKLOG
             .. " outcome requires the change on main: The change is on main",
         "00000002 " .. NAME.BACKLOG .. " outcome requires the change on main: It works after land",
     })
+    eq(rule_names(output), { R.OUTCOME_ON_MAIN, R.OUTCOME_ON_MAIN })
 end)
 
 test("lint passes an outcome that does not wait for land", function()
@@ -643,7 +749,9 @@ test("lint flags a Done card with outcomes and an open child", function()
     function fake:family()
         return { children = { done = 1, total = 2 } }
     end
-    eq(findings(cmd_board.run("lint", {}, fake).output), { "00000001 Done 1 of 2 children open" })
+    local output = cmd_board.run("lint", {}, fake).output
+    eq(findings(output), { "00000001 Done 1 of 2 children open" })
+    eq(rule_names(output), { R.CHILDREN_OPEN })
 end)
 
 test("lint fails when the children of a card cannot be read", function()
@@ -879,7 +987,7 @@ test("dev board lint exits 1 on a bad local board and 0 on a clean one", functio
     -- Expect the lint to fail on the long card
     out, code = dev({ "board", "lint" })
     eq(code, 1, out)
-    ok(out:find("Backlog +over 400 words"), out)
+    ok(out:find("Backlog +%[words%] +over 400 words"), out)
 end)
 
 test("strict holds a Done card to the v3 sections, by flag and by the config", function()
@@ -892,7 +1000,7 @@ test("strict holds a Done card to the v3 sections, by flag and by the config", f
     -- Fail it under the --strict flag
     out, code = dev({ "board", "lint", "--strict" })
     eq(code, 1, out)
-    ok(out:find("Done +lacks ## Problem"), out)
+    ok(out:find("Done +%[plan%] +lacks ## Problem"), out)
 
     -- Fail it under the strict config alone
     local strict = table.concat({
@@ -905,7 +1013,7 @@ test("strict holds a Done card to the v3 sections, by flag and by the config", f
     bare_done_card(dev, path)
     out, code = dev({ "board", "lint" })
     eq(code, 1, out)
-    ok(out:find("Done +lacks ## Change"), out)
+    ok(out:find("Done +%[plan%] +lacks ## Change"), out)
 end)
 
 test("lint holds a Done card to its outcomes only under strict", function()
@@ -928,6 +1036,7 @@ test("lint holds a Done card to its outcomes only under strict", function()
         "00000001 Done 2 of 3 outcomes unticked",
         "00000002 Done lacks Done when outcomes",
     })
+    eq(rule_names(result.output), { R.OUTCOMES_UNTICKED, R.PLAN })
 end)
 
 test("a strict setting that is not a boolean is refused", function()
@@ -1043,6 +1152,14 @@ test("lint lists an agent-asked needs:human card that is unsized or outside Bloc
         "00000002 Ready agent question outside Blocked",
         "00000003 Icebox agent question on an unsized card",
         "00000003 Icebox agent question outside Blocked",
+    })
+    eq(rule_names(result.output), {
+        R.SIZE,
+        R.AGENT_QUESTION_UNSIZED,
+        R.HUMAN_COLUMN,
+        R.AGENT_QUESTION_COLUMN,
+        R.AGENT_QUESTION_UNSIZED,
+        R.AGENT_QUESTION_COLUMN,
     })
 end)
 
@@ -1192,7 +1309,8 @@ end)
 test("lint flags a Done card whose builder also reviewed it", function()
     local out, code = done_card_with("project-run/aaaa", "project-run/aaaa")
     eq(code, 1, out)
-    ok(out:find("Done +built and reviewed by the same name: project%-run/aaaa"), out)
+    ok(out:find("built and reviewed by the same name: project%-run/aaaa"), out)
+    eq(rule_names(out), { R.BUILT_AND_REVIEWED })
 end)
 
 test("lint flags a Done card whose builder also ticked an outcome", function()
@@ -1201,6 +1319,7 @@ test("lint flags a Done card whose builder also ticked an outcome", function()
     })
     eq(code, 1, out)
     ok(out:find("built and verified by the same name: project%-run/aaaa"), out)
+    eq(rule_names(out), { R.BUILT_AND_VERIFIED })
 end)
 
 test("lint stays clean for a verifier who never built the Done card", function()

@@ -9,6 +9,40 @@ local M = {}
 ---The most words an open card's description holds.
 M.MAX_WORDS = 400
 
+---The stable name of each rule, which `dev board lint --rule` takes and every finding prints.
+M.RULE = {
+    SIZE = "size",
+    PLAN = "plan",
+    OUTCOMES_UNREADABLE = "outcomes-unreadable",
+    CHECKS_ROW = "checks-row",
+    REQUIRED_ROWS = "required-rows",
+    BARE_ROWS = "bare-rows",
+    OUTCOME_CHECK = "outcome-check",
+    OUTCOME_ON_MAIN = "outcome-on-main",
+    RED_READY = "red-ready",
+    WORDS = "words",
+    HUMAN_COLUMN = "human-column",
+    AGENT_QUESTION_UNSIZED = "agent-question-unsized",
+    AGENT_QUESTION_COLUMN = "agent-question-column",
+    HUMAN_NO_QUESTION = "human-no-question",
+    BLOCKED_NO_REASON = "blocked-no-reason",
+    NO_CLAIMANT = "no-claimant",
+    CHILDREN_OPEN = "children-open",
+    OUTCOMES_UNTICKED = "outcomes-unticked",
+    BUILT_AND_REVIEWED = "built-and-reviewed",
+    BUILT_AND_VERIFIED = "built-and-verified",
+}
+
+---List every rule name, sorted.
+function M.names()
+    local names = {}
+    for _, name in pairs(M.RULE) do
+        names[#names + 1] = name
+    end
+    table.sort(names)
+    return names
+end
+
 export type Opts = {
     ---the board's columns
     stages: core.Stages,
@@ -30,6 +64,8 @@ export type Facts = {
     ---the card's children, total 0 when it has none, and whether it is an epic
     children: () -> ({ done: number, total: number, epic: boolean? }?, string?),
 }
+
+local RULE = M.RULE
 
 ---The actor kind a comment from a token carries.
 local AGENT = core.ACTOR.AGENT
@@ -149,9 +185,9 @@ end
 ---List the rules a card breaks.
 ---@param card core.Card the card
 ---@param opts the board's columns, the lazy reads and whether Done cards are held to the v4 sections too
----@return string[]? rules what is wrong with the card, empty when it follows every rule
----@return string? message why a read failed
----@return table<integer, true>? owned the indexes of the rules only the owner can fix
+---@return the rule name and text of each finding, empty when the card follows every rule
+---@return why a read failed
+---@return the indexes of the findings only the owner can fix
 function M.card(card, opts)
     if core.is_turn_card(card) then
         return {}, nil, {}
@@ -160,8 +196,8 @@ function M.card(card, opts)
     local rules = {}
     local owned = {}
     local human = core.labelled(card, core.NEEDS_HUMAN)
-    local function add(rule, agent)
-        rules[#rules + 1] = rule
+    local function add(rule, text, agent)
+        rules[#rules + 1] = { rule = rule, text = text }
         if human and not agent then
             owned[#rules] = true
         end
@@ -204,11 +240,12 @@ function M.card(card, opts)
         })
         for _, item in ipairs(missing) do
             if item ~= "a size" or not dropped then
-                add("lacks " .. item, item == "a size")
+                local rule = item == "a size" and RULE.SIZE or RULE.PLAN
+                add(rule, "lacks " .. item, item == "a size")
             end
         end
         if card.outcomes_unreadable then
-            add("outcomes unreadable")
+            add(RULE.OUTCOMES_UNREADABLE, "outcomes unreadable")
         end
     end
     if open then
@@ -237,39 +274,43 @@ function M.card(card, opts)
                 return nil, why
             end
             if found.total == 0 and lacks_checks then
-                add("no checks row")
+                add(RULE.CHECKS_ROW, "no checks row")
             end
             if found.total == 0 and lacks_required then
                 for _, row in ipairs(core.missing_rows(card.checks, opts.required)) do
-                    add("checks lack the required row: " .. row)
+                    add(RULE.REQUIRED_ROWS, "checks lack the required row: " .. row)
                 end
             end
             if found.total == 0 and lacks_bare then
                 for _, row in ipairs(core.missing_bare_rows(card.checks, opts.bare)) do
-                    add("checks lack the bare row: " .. row)
+                    add(RULE.BARE_ROWS, "checks lack the bare row: " .. row)
                 end
             end
             if found.total == 0 and names_checks then
                 for _, name in ipairs(core.unnamed_checks(card.outcomes, card.checks)) do
-                    add("outcome names no deciding check: " .. name)
+                    add(RULE.OUTCOME_CHECK, "outcome names no deciding check: " .. name)
                 end
             end
         end
         for _, outcome in ipairs(card.outcomes) do
             if not outcome.done and waits_for_land(outcome.name) then
-                add("outcome requires the change on main: " .. outcome.name)
+                add(RULE.OUTCOME_ON_MAIN, "outcome requires the change on main: " .. outcome.name)
             end
         end
         if column == stages.ready and card.color == core.SIZES["3+"] then
-            add("red card in " .. column)
+            add(RULE.RED_READY, "red card in " .. column)
         end
         local words = word_count(card.description)
         if words > M.MAX_WORDS then
-            add("over " .. M.MAX_WORDS .. " words (" .. words .. ")")
+            add(RULE.WORDS, "over " .. M.MAX_WORDS .. " words (" .. words .. ")")
         end
     end
     if human and column ~= stages.blocked and column ~= stages.icebox then
-        add(core.NEEDS_HUMAN .. " outside " .. stages.blocked .. " and " .. stages.icebox, true)
+        add(
+            RULE.HUMAN_COLUMN,
+            core.NEEDS_HUMAN .. " outside " .. stages.blocked .. " and " .. stages.icebox,
+            true
+        )
     end
     local unsized = core.has_color(card, core.SIZES.unsized)
     if human then
@@ -279,14 +320,18 @@ function M.card(card, opts)
         end
         if agent_asked(list) then
             if unsized then
-                add("agent question on an unsized card", true)
+                add(RULE.AGENT_QUESTION_UNSIZED, "agent question on an unsized card", true)
             end
             if column ~= stages.blocked then
-                add("agent question outside " .. stages.blocked, true)
+                add(RULE.AGENT_QUESTION_COLUMN, "agent question outside " .. stages.blocked, true)
             end
         end
         if not core.open_question(list) then
-            add(core.NEEDS_HUMAN .. " with no open question, ask with dev board ask", true)
+            add(
+                RULE.HUMAN_NO_QUESTION,
+                core.NEEDS_HUMAN .. " with no open question, ask with dev board ask",
+                true
+            )
         end
     end
     if column == stages.blocked then
@@ -295,11 +340,11 @@ function M.card(card, opts)
             return nil, why
         end
         if rule then
-            add(rule)
+            add(RULE.BLOCKED_NO_REASON, rule)
         end
     end
     if column == stages.progress and not card.claimant and not core.labelled(card, core.RUN) then
-        add("in progress with no claimant")
+        add(RULE.NO_CLAIMANT, "in progress with no claimant")
     end
     if landed then
         local found, why = children()
@@ -308,13 +353,13 @@ function M.card(card, opts)
         end
         local unfinished = core.open_children(found)
         if unfinished > 0 then
-            add(unfinished .. " of " .. found.total .. " children open")
+            add(RULE.CHILDREN_OPEN, unfinished .. " of " .. found.total .. " children open")
         end
     end
     if landed and opts.strict == true and not card.outcomes_unreadable then
         local unticked_rule = unticked(card)
         if unticked_rule then
-            add(unticked_rule)
+            add(RULE.OUTCOMES_UNTICKED, unticked_rule)
         end
     end
     if landed then
@@ -324,11 +369,11 @@ function M.card(card, opts)
         end
         local shared = overlap(comments)
         if shared then
-            add(shared)
+            add(RULE.BUILT_AND_REVIEWED, shared)
         end
         shared = verified_overlap(comments)
         if shared then
-            add(shared)
+            add(RULE.BUILT_AND_VERIFIED, shared)
         end
     end
     return rules, nil, owned

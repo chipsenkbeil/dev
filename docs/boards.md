@@ -1604,18 +1604,32 @@ comments it cannot read, gets a `Could not` line after the section.
 An orchestrator can run it at startup and re-plan, escalate or ice each card it
 lists, and scope the Icebox ones.
 
-`lint [CARD] [--strict] [--open]` reports every card that breaks the board's
-rules. The guards in `move`, `add` and `discard` stop a bad write only when it
-goes through `dev board`, and lint also sees the cards written in the Pomb UI,
-by another client or before a guard existed.
+`lint [CARD] [--strict] [--open] [--rule NAME]...` reports every card that
+breaks the board's rules. The guards in `move`, `add` and `discard` stop a bad
+write only when it goes through `dev board`, and lint also sees the cards
+written in the Pomb UI, by another client or before a guard existed.
 
 With a `CARD` id prefix, lint reports only that card, so a checks row of
 `dev board lint CARD` fails only for its own card. A prefix that matches no card
 or more than one is exit 1.
 
+With `--rule NAME`, which may repeat, lint reports and exits on only the
+findings of the named rules. A checks row that proves one rule runs
+`dev board lint --open --rule bare-rows`, and it passes beside an open card that
+breaks another rule. A name outside the list below is exit 2, and the message
+lists the names.
+
 It makes no write of its own and calls no model. Like every board command on a
 Pomb board, it first replays any queued changes. Each finding is one line of id
-prefix, column and rule, in board order.
+prefix, column, rule name in brackets and rule text, in board order.
+
+The rule names are `size`, `plan`, `outcomes-unreadable`, `checks-row`,
+`required-rows`, `bare-rows`, `outcome-check`, `outcome-on-main`, `red-ready`,
+`words`, `human-column`, `agent-question-unsized`, `agent-question-column`,
+`human-no-question`, `blocked-no-reason`, `no-claimant`, `children-open`,
+`outcomes-unticked`, `built-and-reviewed` and `built-and-verified`. The `plan`
+rule covers the v4 sections, their shapes and the outcome count, and the others
+each name one finding in the list below.
 
 A finding only the owner can fix ends in `(owner)`. That is any finding on a
 `needs:human` card, except a missing size and a `needs:human` label outside
@@ -3000,14 +3014,20 @@ Exit codes:
 
 ### lint
 
-`dev board lint [CARD] [--strict] [--open]` reads every card (`backend:cards`)
-and prints one line per broken rule. With `CARD`, it resolves the prefix with
-`board.resolve` and lints only that card.
+`dev board lint [CARD] [--strict] [--open] [--rule NAME]...` reads every card
+(`backend:cards`) and prints one line per broken rule. With `CARD`, it resolves
+the prefix with `board.resolve` and lints only that card.
+
+- `--rule NAME` keeps only the findings whose rule name matches, and the exit
+  follows the kept findings alone. The names are the values of
+  `dev.board.lint.RULE`, which `dev.board.lint.names` lists sorted. A name not
+  in that set is exit 2, and the message lists every name.
 
 - `--open` skips the cards in the Done column, so findings on live cards are not
   buried under old ones. A named `CARD` is linted whatever its column. Without
   `--open` every Done card is still linted.
-- Each line holds the id prefix, column and rule, aligned, in board order.
+- Each line holds the id prefix, column, rule name in brackets and rule text,
+  aligned, in board order.
 - A finding on a `needs:human` card ends in `(owner)`, unless it is
   `lacks a size`, `needs:human outside ...`, `needs:human with no open
   question ...` or `agent question ...`, which `dev.board.lint.card`
@@ -3015,7 +3035,8 @@ and prints one line per broken rule. With `CARD`, it resolves the prefix with
   owner's).
 - It exits 1 only when a finding without the mark is left.
 - A clean board prints `No findings.` and exits 0.
-- A flag other than `--strict` or `--open`, or a second card, is exit 2.
+- A flag other than `--strict`, `--open` or `--rule`, or a second card, is exit
+  2.
   A `CARD` that matches no card or several is exit 1.
 - `--strict` is also on when `board.lint.strict` is `true` in the config
   (`config.get`, project over user file). A non-boolean value is exit 1.
