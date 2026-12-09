@@ -1865,6 +1865,7 @@ local function rebase_carry(opts)
         end
         newest_problem = newest_problem or problem
     end
+    local partial_problem
     for _, commit in ipairs(partial) do
         local problem, failed_read = carry_problem(root, state, commit)
         if not problem then
@@ -1873,8 +1874,12 @@ local function rebase_carry(opts)
         if failed_read then
             return nil, problem, true
         end
+        partial_problem = partial_problem or problem
     end
     if #candidates == 0 then
+        if partial_problem then
+            return nil, `{unmet} {partial_problem}`
+        end
         return nil, unmet
     end
     return nil, newest_problem

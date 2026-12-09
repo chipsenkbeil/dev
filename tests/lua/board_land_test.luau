@@ -6147,6 +6147,29 @@ if has_jj then
         end
     )
 
+    test("land names the changed patch beside the missing review in its first refusal", function()
+        -- Check a commit that has no review
+        local project = jj_project()
+        local id = new_card(project)
+        to_verify(project, id)
+        must(dev(project, { "board", "check", id }))
+        local at_check = head(project.root)
+        tick_all(project, id)
+
+        -- Change the patch, move trunk and rebase onto it
+        assert(fs.write(project.root .. "/shared.txt", LAST_OTHER), "write failed")
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Refuse once, naming the missing review and the changed patch
+        local out = refused(project, id, {
+            "No code review of change",
+            "differs from the checked commit " .. at_check:sub(1, 12),
+        })
+        local _, repeats = out:gsub("The check at commit", "")
+        eq(repeats, 1, out)
+    end)
+
     test("land refuses a working copy that holds conflicts", function()
         -- Bring a card to Verify and note its change
         local project = jj_project()
