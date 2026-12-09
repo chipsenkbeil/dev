@@ -447,6 +447,22 @@ local function replace(path: string, text: string)
     assert(fs.write(path, text))
 end
 
+---Read the user id the suite runs as.
+local function running_uid(): number
+    local out, status = os.capture({ "id", "-u" })
+    assert(status == 0, "id -u failed")
+    return assert(tonumber((out:gsub("%s+", ""))), "id -u printed no number")
+end
+
+test("a read-only file refuses a write from every user id but root", function()
+    local root = support.tempdir()
+    assert(fs.write(`{root}/probe`, "x\n"))
+    assert(fs.chmod(`{root}/probe`, READ_ONLY))
+    local written = fs.write(`{root}/probe`, "y\n") ~= nil
+    eq(written, running_uid() == 0)
+    fs.remove(root, { recursive = true })
+end)
+
 ---Run a test with `XDG_DATA_HOME` in a temporary folder, so no shared copy lands in the real one.
 local function refresh_test(name: string, body: (data: string) -> ())
     test(name, function()
@@ -617,9 +633,11 @@ refresh_test("refresh builds real folders of hard links into one shared copy", f
         eq(fs.read(`{dest}/{path}`), fs.read(`{shared}/{path}`), path)
     end
 
-    -- The shared files are read-only, so a write through the project's link fails
+    -- The shared files are read-only, so a write through the project's link fails, except for root
     eq(permissions(`{shared}/os.luau`), READ_ONLY)
-    eq((fs.write(`{dest}/os.luau`, "return {}\n")), nil)
+    if running_uid() ~= 0 then
+        eq((fs.write(`{dest}/os.luau`, "return {}\n")), nil)
+    end
     eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
     eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
 
