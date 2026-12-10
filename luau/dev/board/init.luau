@@ -149,17 +149,6 @@ function CardHandle.land_problem(self: CardHandle, ignore_change_run: string?): 
     return table.concat(problems, " ")
 end
 
-type CopiedRow = {
-    ---the row's command as the card holds it
-    run: string,
-    ---how the row ended
-    result: string,
-    ---the ci run id, `-` when the row printed none
-    run_id: string,
-    ---the last line a failed row printed when it printed no run id
-    reason: string?,
-}
-
 ---Copy the rows of the newest passing run recorded at a commit, under the card's own commands.
 ---@param comments the card's comments, oldest first
 ---@param at the checked commit and the card's checks rows
@@ -167,7 +156,7 @@ type CopiedRow = {
 local function copied_check(
     comments: { core.Comment },
     at: { commit: string, rows: { string } }
-): { CopiedRow }?
+): { check.Row }?
     for i = #comments, 1, -1 do
         local record: check.Record? = check.parse(comments[i].body)
         if
@@ -176,12 +165,14 @@ local function copied_check(
             and record.commit == at.commit
             and #record.rows == #at.rows
         then
-            local copied: { CopiedRow } = {}
+            local copied: { check.Row } = {}
             for n, row in ipairs(record.rows) do
                 copied[n] = {
                     run = at.rows[n],
                     result = row.result,
                     run_id = row.run_id,
+                    code = 0,
+                    tail = "",
                     reason = row.reason,
                 }
             end

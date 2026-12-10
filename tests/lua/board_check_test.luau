@@ -1132,11 +1132,16 @@ test("a partial record never lets a card land or blocks a carry", function()
     local done = { body = check.record(state, { first, first }, check.Mode.RUN) }
     eq(land.checks_problem({ done, partial }, state, { "true", "true" }), nil)
 
-    -- Check the carry runs again for the partial record alone and not once a run follows it
-    local opts = { root = "/nonexistent", comments = { partial }, state = state, rows = rows }
-    ok(select("#", land.carry(opts)) > 1)
-    opts.comments = { partial, done }
-    eq(select("#", land.carry(opts)), 1)
+    -- Record an earlier passing run of the same change at another commit
+    local earlier_state = { commit = string.rep("b", 40), change = "chg" }
+    local earlier = { body = check.record(earlier_state, { first, first }, check.Mode.RUN) }
+
+    -- Check a partial record leaves the carry going, and a run after it stops the carry
+    local opts =
+        { root = "/nonexistent", comments = { earlier, partial }, state = state, rows = rows }
+    ok(select(2, land.carry(opts)) ~= nil)
+    opts.comments = { earlier, partial, done }
+    eq({ land.carry(opts) }, { nil, nil, nil })
 end)
 
 test("a 147 row check record stays under the pomb comment cap", function()

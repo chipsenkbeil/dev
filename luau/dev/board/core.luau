@@ -458,6 +458,8 @@ export type Backend = {
     needs_human: (self: Backend) -> ({ HumanCard }?, ({ string } | string)?),
     ---the backend of another board on the same server, or nil and a message
     other_board: (self: Backend, name: string) -> (Backend?, string?),
+    ---whether the board exists, or nil and a message
+    find: (self: Backend) -> (boolean?, string?),
     ---the names of the boards the token sees, in the server's order, or nil and a message
     boards: (self: Backend) -> ({ string }?, string?),
     ---the columns of the named board, or of this one when nil, in board order, or nil and a

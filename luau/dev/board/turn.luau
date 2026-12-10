@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local os = require("@dev/os")
 local store = require("@dev/board/store")
@@ -56,7 +55,7 @@ export type Turn = {
 ---A source of numbers in [0, 1).
 export type Random = () -> number
 
-type PollerOpts = {
+export type PollerOpts = {
     ---`M.entropy` when nil
     random: Random?,
 }
@@ -95,9 +94,9 @@ export type Record = {
 }
 
 ---Parse a holder record from the body of a note.
----@param body string the text of a note
+---@param body the text of a note
 ---@return the fields, nil when the body is no holder record
-local function record(body)
+local function record(body: string): Record?
     local name, card, taken, fence, lease, hold = body:match(HOLDER_PATTERN)
     if not name then
         return nil
@@ -106,16 +105,16 @@ local function record(body)
         name = name,
         card = card,
         taken = taken,
-        fence = tonumber(fence),
-        lease = tonumber(lease),
+        fence = assert(tonumber(fence)),
+        lease = assert(tonumber(lease)),
         hold = hold == "1",
     }
 end
 
 ---Turn the backend's `reason` into a sentence that follows another sentence.
----@param reason string? the backend's message
----@return string sentence a space and the reason as a capitalized sentence, empty when none
-local function sentence_after(reason)
+---@param reason the backend's message
+---@return sentence a space and the reason as a capitalized sentence, empty when none
+local function sentence_after(reason: string?): string
     if not reason or reason == "" then
         return ""
     end
@@ -125,8 +124,8 @@ local function sentence_after(reason)
     return " " .. (text:find("[.!?]$") and text or text .. ".")
 end
 
-local function find(cards)
-    local found
+local function find(cards: { core.Card }): core.Card?
+    local found: core.Card?
     for _, card in ipairs(cards) do
         if card.name == M.NAME and not card.done and (not found or card.id < found.id) then
             found = card
@@ -143,12 +142,12 @@ type LookupOpts = {
     relist: boolean?,
 }
 
-local function lookup(backend, opts)
+local function lookup(backend: core.Backend, opts: LookupOpts?): (core.Card?, string?)
     local id = remembered[backend]
     if id and not (opts and opts.relist) then
         local card = backend:card(id)
         if card and card.name == M.NAME and not card.done then
-            return card
+            return card, nil
         end
     end
     local cards, message = backend:cards({ summary = true })
@@ -157,35 +156,36 @@ local function lookup(backend, opts)
     end
     local found = find(cards)
     remembered[backend] = found and found.id or nil
-    return found
+    return found, nil
 end
 
-local function turn_card(backend)
+local function turn_card(backend: core.Backend): (core.Card?, string?)
     local card, message = lookup(backend)
     if card then
-        return card
+        return card, nil
     end
     if message then
         return nil, "The landing turn card could not be read." .. sentence_after(message)
     end
-    local added
-    added, message = backend:add(M.NAME, backend.stages.icebox, { once = true })
+    local added: core.Card?
+    added, message =
+        backend:add(M.NAME, assert(backend.stages).icebox, { checks = {}, once = true })
     if not added then
         return nil, "The landing turn card could not be added." .. sentence_after(message)
     end
     card, message = lookup(backend)
     if card then
-        return card
+        return card, nil
     end
     return nil, "The landing turn card could not be read." .. sentence_after(message)
 end
 
 ---Find the newest holder record `name` wrote.
----@param comments {body: string}[] the notes of the turn card, oldest first
----@param name string the name that took the turn
+---@param comments the notes of the turn card, oldest first
+---@param name the name that took the turn
 ---@return the record, nil when `name` wrote none
-local function newest_note(comments, name)
-    local newest
+local function newest_note(comments: { core.Comment }, name: string): Record?
+    local newest: Record?
     for _, comment in ipairs(comments) do
         local held = record(comment.body)
         if held and held.name == name then
@@ -195,20 +195,24 @@ local function newest_note(comments, name)
     return newest
 end
 
-local function taken_at(backend, card, name)
+local function taken_at(
+    backend: core.Backend,
+    card: core.Card,
+    name: string
+): (string | false | nil, string?)
     local comments, message = backend:comments(card.id)
     if not comments then
         return nil, message
     end
     local newest = newest_note(comments, name)
-    return newest and newest.taken or false
+    return newest and newest.taken or false, nil
 end
 
 type OwnClaimOpts = {
     ---the turn card
     holding: core.Card,
     ---the notes of the turn card, oldest first
-    comments: { { body: string } },
+    comments: { core.Comment },
     ---the name that may hold the claim
     name: string,
     ---the short id of the card the claim was taken for
@@ -216,7 +220,7 @@ type OwnClaimOpts = {
 }
 
 ---@param opts the claim options
-local function own_claim(opts)
+local function own_claim(opts: OwnClaimOpts): Turn?
     local holding = opts.holding
     if holding.claimant ~= opts.name or type(holding.claim_fence) ~= "number" then
         return nil
@@ -240,43 +244,43 @@ end
 ---
 ---The hold counts when its claimant is `name` and the newest holder note of `name` is a hold
 ---for `card`, so a stale fence or a `left` note does not hide it.
----@param backend core.Backend the board backend
----@param name string the name that holds
----@param card string the short id of the card the claim was taken for
+---@param backend the board backend
+---@param name the name that holds
+---@param card the short id of the card the claim was taken for
 ---@return the claim under its live fence, nil when `name` has none
----@return string? message why the board could not be read
-function M.claimed(backend, name, card)
+---@return message why the board could not be read
+function M.claimed(backend: core.Backend, name: string, card: string): (Turn?, string?)
     local holding, message = lookup(backend, { relist = true })
     if not holding then
         return nil,
             message and ("The landing turn card could not be read." .. sentence_after(message))
     end
-    local comments
+    local comments: { core.Comment }?
     comments, message = backend:comments(holding.id)
     if not comments then
         return nil,
             "The notes of the landing turn card could not be read." .. sentence_after(message)
     end
     local own = own_claim({ holding = holding, comments = comments, name = name, card = card })
-    return own and own.hold and own or nil
+    return own and own.hold and own or nil, nil
 end
 
-local function holder_of(backend, card)
+local function holder_of(backend: core.Backend, card: core.Card?): (Holder?, string?)
     if not card or not card.claimant then
-        return nil
+        return nil, nil
     end
     local taken, message = taken_at(backend, card, card.claimant)
     if taken == nil then
         return nil, message
     end
-    return { name = card.claimant, since = taken or nil }
+    return { name = card.claimant, since = taken or nil }, nil
 end
 
 ---Read who holds the turn.
----@param backend core.Backend the board backend
+---@param backend the board backend
 ---@return who holds it, nil when no one does
----@return string? message why the board could not be read
-function M.holder(backend)
+---@return message why the board could not be read
+function M.holder(backend: core.Backend): (Holder?, string?)
     local card, message = lookup(backend, { relist = true })
     if not card then
         return nil, message
@@ -286,8 +290,8 @@ end
 
 ---Describe `holder` for a refusal.
 ---@param holder who holds the turn
----@return string text the holder and since when
-function M.describe(holder)
+---@return text the holder and since when
+function M.describe(holder: Holder): string
     return string.format(
         "The landing turn is held by %s%s.",
         holder.name,
@@ -304,10 +308,10 @@ type Asker = {
     expires: string,
 }
 
-local function queue(comments)
+local function queue(comments: { core.Comment }): { Asker }
     local ASK_PATTERN = "^dev%-turn: ask holder=(%S+) card=(%S+) until=(%S+)$"
-    local line = {}
-    local function drop(name, card)
+    local line: { Asker } = {}
+    local function drop(name: string, card: string)
         for i = #line, 1, -1 do
             if line[i].name == name and line[i].card == card then
                 table.remove(line, i)
@@ -316,21 +320,24 @@ local function queue(comments)
     end
     for _, comment in ipairs(comments) do
         local name, card, expires = comment.body:match(ASK_PATTERN)
-        if name then
+        if name and card and expires then
             drop(name, card)
             line[#line + 1] = { name = name, card = card, expires = expires }
         end
-        name, card = comment.body:match(LEFT_PATTERN)
-        if not name then
+        local gone: string?, gone_card: string?
+        gone, gone_card = comment.body:match(LEFT_PATTERN)
+        if not gone then
             local held = record(comment.body)
-            name, card = held and held.name, held and held.card
+            if held then
+                gone, gone_card = held.name, held.card
+            end
         end
-        if name then
-            drop(name, card)
+        if gone and gone_card then
+            drop(gone, gone_card)
         end
     end
     local now = store.stamp()
-    local live = {}
+    local live: { Asker } = {}
     for _, asker in ipairs(line) do
         if asker.expires > now then
             live[#live + 1] = asker
@@ -339,7 +346,7 @@ local function queue(comments)
     return live
 end
 
-local function note_ask(backend, id, asker)
+local function note_ask(backend: core.Backend, id: string, asker: Asker): (boolean?, string?)
     return backend:note(
         id,
         string.format(
@@ -354,13 +361,17 @@ local function note_ask(backend, id, asker)
     )
 end
 
-local function rotate(backend, card, comments)
+local function rotate(
+    backend: core.Backend,
+    card: core.Card,
+    comments: { core.Comment }
+): (core.Card?, string?)
     local line = queue(comments)
     local current = backend:card(card.id)
     if not current or current.claimant then
-        return card
+        return card, nil
     end
-    local done = backend.stages:done_column()
+    local done = assert(backend.stages):done_column()
     local moved, message, reason = backend:move(card.id, done)
     if not moved and (message or ""):find("limit reached", 1, true) then
         return nil,
@@ -376,33 +387,33 @@ local function rotate(backend, card, comments)
                 message or core.move_refusal(reason, nil, done)
             )
     end
-    local fresh_card
+    local fresh_card: core.Card?
     fresh_card, message = turn_card(backend)
     if not fresh_card then
         return nil, message
     end
     for _, asker in ipairs(line) do
-        local ok
+        local ok: boolean?
         ok, message = note_ask(backend, fresh_card.id, asker)
         if not ok then
             return nil, message
         end
     end
-    return fresh_card
+    return fresh_card, nil
 end
 
-local function open_card(backend)
+local function open_card(backend: core.Backend): (core.Card?, { core.Comment }?, string?)
     local holding, message = turn_card(backend)
     if not holding then
         return nil, nil, message
     end
-    local comments
+    local comments: { core.Comment }?
     comments, message = backend:comments(holding.id)
     if not comments then
         return nil, nil, message
     end
     if holding.claimant or #comments < M.MAX_NOTES then
-        return holding, comments
+        return holding, comments, nil
     end
     holding, message = rotate(backend, holding, comments)
     if not holding then
@@ -412,10 +423,10 @@ local function open_card(backend)
     if not comments then
         return nil, nil, message
     end
-    return holding, comments
+    return holding, comments, nil
 end
 
-type AskOpts = {
+export type AskOpts = {
     ---the name that waits
     name: string,
     ---the short id of the card that wants to land
@@ -425,11 +436,11 @@ type AskOpts = {
 }
 
 ---Join the line for the turn.
----@param backend core.Backend the board backend
+---@param backend the board backend
 ---@param opts the asker and how long it waits
----@return true? ok true once the ask is on the board
----@return string? message why it could not be written
-function M.ask(backend, opts)
+---@return ok true once the ask is on the board
+---@return message why it could not be written
+function M.ask(backend: core.Backend, opts: AskOpts): (boolean?, string?)
     local holding, _, message = open_card(backend)
     if not holding then
         return nil, message
@@ -439,10 +450,10 @@ function M.ask(backend, opts)
 end
 
 ---Leave the line for the turn, which a live hold of the same name and card survives.
----@param backend core.Backend the board backend
----@param name string the name that waited
----@param card string the short id of the card that wanted to land
-function M.leave(backend, name, card)
+---@param backend the board backend
+---@param name the name that waited
+---@param card the short id of the card that wanted to land
+function M.leave(backend: core.Backend, name: string, card: string)
     local holding = turn_card(backend)
     if holding and not M.held(backend, name, card) then
         backend:note(
@@ -454,7 +465,7 @@ function M.leave(backend, name, card)
     end
 end
 
-local function note_holder(backend, held)
+local function note_holder(backend: core.Backend, held: Turn): (boolean?, string?)
     return backend:note(
         held.card,
         string.format(
@@ -480,20 +491,25 @@ export type TakeOpts = {
 }
 
 ---Ask for the turn once, which only the first card in line gets.
----@param backend core.Backend the board backend
----@param name string the name that asks
----@param card string the short id of the card that wants to land
+---@param backend the board backend
+---@param name the name that asks
+---@param card the short id of the card that wants to land
 ---@param opts a hold and how long its lease lasts
 ---@return the turn, nil when it is not free
----@return string? message who holds it, or why the board failed
----@return string? place a key for `Poll:pace` that changes with the line or the holder, nil when this card takes the turn or the board could not be read
-function M.take(backend, name, card, opts)
+---@return message who holds it, or why the board failed
+---@return place a key for `Poll:pace` that changes with the line or the holder, nil when this card takes the turn or the board could not be read
+function M.take(
+    backend: core.Backend,
+    name: string,
+    card: string,
+    opts: TakeOpts?
+): (Turn?, string?, string?)
     local seconds = opts and opts.seconds
     local lease = seconds or M.LEASE_SECONDS
     local hold = opts and opts.hold or false
     local holding, comments, message = open_card(backend)
-    if not holding then
-        return nil, message
+    if not holding or not comments then
+        return nil, message, nil
     end
     local line = queue(comments)
     local place = #line + 1
@@ -524,19 +540,20 @@ function M.take(backend, name, card, opts)
                     own.taken,
                     M.MAX_HOLD_SECONDS,
                     ending
-                )
+                ),
+                nil
         end
         lease, hold = seconds or own.lease, true
     end
-    local fence
+    local fence: number?
     fence, message =
         backend:claim(holding.id, name, { ttl = lease, lease = true, fence = own and own.fence })
     if fence then
-        local canonical
+        local canonical: core.Card?
         canonical, message = lookup(backend, { relist = true })
         if not canonical then
             backend:release(holding.id, fence)
-            return nil, "The landing turn card could not be read." .. sentence_after(message)
+            return nil, "The landing turn card could not be read." .. sentence_after(message), nil
         end
         if canonical.id ~= holding.id then
             backend:release(holding.id, fence)
@@ -550,7 +567,7 @@ function M.take(backend, name, card, opts)
                 or ("The landing turn could not be taken." .. sentence_after(message)),
             place .. ":" .. (holder and holder.name or "")
     end
-    local mine = {
+    local mine: Turn = {
         card = holding.id,
         fence = fence,
         holder = name,
@@ -559,13 +576,15 @@ function M.take(backend, name, card, opts)
         for_card = card,
         taken = own and own.hold and own.taken or store.stamp(),
     }
-    local noted
+    local noted: boolean?
     noted, message = note_holder(backend, mine)
     if not noted then
         backend:release(holding.id, fence)
-        return nil, "The landing turn was taken but could not be noted." .. sentence_after(message)
+        return nil,
+            "The landing turn was taken but could not be noted." .. sentence_after(message),
+            nil
     end
-    return mine
+    return mine, nil, nil
 end
 
 local Poll = {}
@@ -574,8 +593,8 @@ Poll.__index = Poll
 export type Poll = typeof(setmetatable({} :: PollFields, Poll))
 
 ---Draw a number in [0, 1) from the system's random bytes.
----@return number fraction the number drawn
-function M.entropy()
+---@return fraction the number drawn
+function M.entropy(): number
     local bytes = assert(os.random_bytes(ENTROPY_BYTES))
     local n = 0
     for i = 1, ENTROPY_BYTES do
@@ -587,7 +606,7 @@ end
 ---Start pacing the polls of one waiter.
 ---@param opts the source of jitter
 ---@return the state `Poll:pace` advances
-function M.poller(opts)
+function M.poller(opts: PollerOpts?): Poll
     local random = opts and opts.random or M.entropy
     return setmetatable({ __delay = M.POLL_SECONDS, __random = random, __started = false }, Poll)
 end
@@ -596,9 +615,9 @@ end
 ---
 ---The delay grows from `POLL_SECONDS` toward `POLL_MAX_SECONDS` while `key` stays the
 ---same and starts over when it changes, and jitter shortens each sleep by up to `POLL_JITTER`.
----@param key string? the place `take` returned, nil when the board failed
----@return number seconds how long to sleep
-function Poll:pace(key)
+---@param key the place `take` returned, nil when the board failed
+---@return seconds how long to sleep
+function Poll.pace(self: Poll, key: string?): number
     if self.__started and key == self.__key then
         self.__delay = math.min(self.__delay * M.POLL_BACKOFF, M.POLL_MAX_SECONDS)
     else
@@ -614,27 +633,28 @@ end
 ---A hold stays on the board until its holder lands, gives it back or loses it,
 ---so a hold whose claim is gone is reported as lost, and a card that never
 ---held one gets neither a turn nor a message.
----@param backend core.Backend the board backend
----@param name string the name that holds
----@param card string the short id of the card the hold is for
+---@param backend the board backend
+---@param name the name that holds
+---@param card the short id of the card the hold is for
 ---@return the turn in hand, nil with no live hold
----@return string? message why a hold that was taken is gone, or why the board failed
----@return boolean? lost true when the hold ran out or was taken by another, nil otherwise
-function M.held(backend, name, card)
+---@return message why a hold that was taken is gone, or why the board failed
+---@return lost true when the hold ran out or was taken by another, nil otherwise
+function M.held(backend: core.Backend, name: string, card: string): (Turn?, string?, boolean?)
     local holding, message = lookup(backend)
     if not holding and message then
-        return nil, "The landing turn card could not be read." .. sentence_after(message)
+        return nil, "The landing turn card could not be read." .. sentence_after(message), nil
     end
     if not holding then
-        return nil
+        return nil, nil, nil
     end
-    local comments
+    local comments: { core.Comment }?
     comments, message = backend:comments(holding.id)
     if not comments then
         return nil,
-            "The notes of the landing turn card could not be read." .. sentence_after(message)
+            "The notes of the landing turn card could not be read." .. sentence_after(message),
+            nil
     end
-    local newest
+    local newest: Record?
     for _, comment in ipairs(comments) do
         local held = record(comment.body)
         if held and held.name == name and held.card == card then
@@ -646,9 +666,9 @@ function M.held(backend, name, card)
         end
     end
     if not newest or not newest.hold then
-        return nil
+        return nil, nil, nil
     end
-    local seen
+    local seen: string?
     if not holding.claimant then
         seen = "The landing turn card has no live claim."
     elseif holding.claimant ~= name then
@@ -679,7 +699,9 @@ function M.held(backend, name, card)
         hold = true,
         for_card = card,
         taken = newest.taken,
-    }
+    },
+        nil,
+        nil
 end
 
 export type Renewal = {
@@ -697,10 +719,10 @@ export type Extension = Renewal & {
 }
 
 ---Renew `turn`, which fails once another card has it.
----@param backend core.Backend the board backend
+---@param backend the board backend
 ---@param turn the turn in hand
 ---@return the renewal and why it failed
-function M.renew(backend, turn)
+function M.renew(backend: core.Backend, turn: Turn): Renewal
     if turn.hold and store.stamp(store.now() - M.MAX_HOLD_SECONDS) >= turn.taken then
         return {
             ok = false,
@@ -737,11 +759,11 @@ function M.renew(backend, turn)
 end
 
 ---Renew `turn` for at least `seconds`, then go back to the lease the holder asked for.
----@param backend core.Backend the board backend
+---@param backend the board backend
 ---@param turn the turn in hand
----@param seconds integer the lease of this one renewal, never below the turn's own lease
+---@param seconds the lease of this one renewal, never below the turn's own lease
 ---@return the renewal and why it failed
-function M.stretch(backend, turn, seconds)
+function M.stretch(backend: core.Backend, turn: Turn, seconds: number): Renewal
     local own = turn.lease
     turn.lease = math.max(own, seconds)
     local result = M.renew(backend, turn)
@@ -752,11 +774,11 @@ end
 ---Renew a hold for `seconds` and record that lease, so a later landing renews to it.
 ---
 ---Sets `held.lease` to `seconds` before renewing and keeps it when the renewal fails.
----@param backend core.Backend the board backend
+---@param backend the board backend
 ---@param held the hold in hand
----@param seconds integer the new lease
+---@param seconds the new lease
 ---@return the extension and why it failed
-function M.extend(backend, held, seconds)
+function M.extend(backend: core.Backend, held: Turn, seconds: number): Extension
     held.lease = seconds
     local renewal = M.renew(backend, held)
     if not renewal.ok then
@@ -776,11 +798,11 @@ function M.extend(backend, held, seconds)
 end
 
 ---Give `turn` back, and end a hold on the board too, so a later `held` finds nothing.
----@param backend core.Backend the board backend
+---@param backend the board backend
 ---@param turn the turn in hand
----@return true? ok true when the claim was released
----@return string? message why the claim was not released
-function M.release(backend, turn)
+---@return ok true when the claim was released
+---@return message why the claim was not released
+function M.release(backend: core.Backend, turn: Turn): (boolean?, string?)
     local released, message, reason, detail = backend:release(turn.card, turn.fence)
     if released and turn.hold then
         M.leave(backend, turn.holder, turn.for_card)
@@ -789,7 +811,7 @@ function M.release(backend, turn)
         local why = message or core.release_refusal(reason, nil, detail, turn.fence)
         return nil, "The landing turn could not be released." .. sentence_after(why)
     end
-    return released
+    return released, nil
 end
 
 return M

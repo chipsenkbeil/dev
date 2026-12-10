@@ -1,4 +1,5 @@
 --!strict
+local core = require("@dev/board/core")
 local os = require("@dev/os")
 local vcs = require("@dev/vcs")
 
@@ -101,7 +102,7 @@ end
 ---@param comments the card's comments, oldest first
 ---@param cases the failing cases of this ship
 ---@return the epoch seconds of the first such red note, nil when it has none
-function M.red_since(comments: { { body: string } }, cases: { string }): number?
+function M.red_since(comments: { core.Comment }, cases: { string }): number?
     local since: number? = nil
     for _, comment in ipairs(comments) do
         local epoch = comment.body:match(RED_PATTERN)
@@ -117,7 +118,7 @@ end
 ---Read the landed commit of the newest revert note that no later land note follows.
 ---@param comments the card's comments, oldest first
 ---@return the short landed commit that was reverted, nil when none is pending
-function M.reverted(comments: { { body: string } }): string?
+function M.reverted(comments: { core.Comment }): string?
     local commit: string? = nil
     for _, comment in ipairs(comments) do
         if landed(comment.body) then

@@ -86,16 +86,13 @@ test("an embedded function takes the types its doc lines state", function()
     )
 end)
 
-test("a parameter whose doc type does not translate is any", function()
+test("a function typed in its source keeps its own types in the declaration", function()
     local text = assert(luautypes.files()["board/land.luau"])
     ok(
-        text:find(
-            "function M.missing_reviews(comments: any, state: any, root: string?, waiver: any)",
-            1,
-            true
-        ),
-        "missing_reviews is not typed"
+        text:find("    comments: { core.Comment },\n    state: check.State,", 1, true),
+        "missing_reviews lost its source types"
     )
+    ok(text:find("    waiver: Waiver?\n): { string }", 1, true), "missing_reviews lost its types")
 end)
 
 test("typed_source writes each shape of doc type as Luau", function()

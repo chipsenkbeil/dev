@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local abandon = require("@dev/cmd/abandon")
 local core = require("@dev/board/core")
 local check = require("@dev/board/check")
@@ -12,6 +11,7 @@ local json = require("@dev/json")
 local remote = require("@dev/remote")
 local review = require("@dev/board/review")
 local select = require("@dev/board/select")
+local shape = require("@dev/shape")
 local vcs = require("@dev/vcs")
 
 local M = {}
@@ -39,7 +39,7 @@ function M.short(commit: string): string
     return commit:sub(1, COMMIT_CHARS)
 end
 
-local function sentence(text)
+local function sentence(text: string): string
     text = text:gsub("^%l", string.upper)
     if not text:find("%.$") then
         text = text .. "."
@@ -47,18 +47,18 @@ local function sentence(text)
     return text
 end
 
-local function tool_name(root)
+local function tool_name(root: string): string
     if vcs.backend(root) == vcs.GIT then
         return vcs.LABEL[vcs.GIT]
     end
     return "The `jj` command"
 end
 
-local function jj(root, ...)
+local function jj(root: string, ...: string): { string }
     return vcs.with(vcs.base(root, vcs.JJ, { quiet = true }), ...)
 end
 
-local function jj_out(root, ...)
+local function jj_out(root: string, ...: string): string?
     local out, code = os.capture(jj(root, ...), { stderr = "null" })
     if code ~= 0 then
         return nil
@@ -66,7 +66,7 @@ local function jj_out(root, ...)
     return out
 end
 
-local function git_out(root, ...)
+local function git_out(root: string, ...: string): string?
     local argv = vcs.with(vcs.base(root, vcs.GIT), ...)
     local out, code = os.capture(argv, { stderr = "null" })
     if code ~= 0 then
@@ -75,11 +75,11 @@ local function git_out(root, ...)
     return out
 end
 
-local function interdiff(root, commit, target)
+local function interdiff(root: string, commit: string, target: string): string?
     return jj_out(root, "interdiff", "--from", commit, "--to", target, "--name-only")
 end
 
-local function parent_tree(root, commit)
+local function parent_tree(root: string, commit: string): string?
     local tree = git_out(root, "rev-parse", "--verify", "--quiet", commit .. "^^{tree}")
     if tree == nil then
         tree = git_out(root, "hash-object", "-t", "tree", "/dev/null")
@@ -87,7 +87,7 @@ local function parent_tree(root, commit)
     return tree and tree:match("^%x+")
 end
 
-local function identical(root, commit, state)
+local function identical(root: string, commit: string, state: check.State): boolean
     if vcs.backend(root) == vcs.GIT then
         local base = parent_tree(root, commit)
         local theirs = parent_tree(root, state.commit)
@@ -108,9 +108,9 @@ local function identical(root, commit, state)
     return interdiff(root, commit, state.commit) == ""
 end
 
-local function same_patch(root, state)
-    local seen = {}
-    return function(commit)
+local function same_patch(root: string?, state: check.State): (commit: string) -> boolean
+    local seen: { [string]: boolean } = {}
+    return function(commit: string): boolean
         if commit == state.commit then
             return true
         end
@@ -124,7 +124,7 @@ local function same_patch(root, state)
     end
 end
 
-local function count_lines(text)
+local function count_lines(text: string): number
     local n = 0
     for _ in text:gmatch("[^\n]+") do
         n = n + 1
@@ -132,7 +132,7 @@ local function count_lines(text)
     return n
 end
 
-local function names_card(name, short)
+local function names_card(name: string, short: string): boolean
     return name == short or name:sub(-(#short + 1)) == "-" .. short
 end
 
@@ -145,7 +145,7 @@ function M.workspace_card(name: string): string
     return name:match("%-([^-]+)$") or name
 end
 
-local function worktree_problem(root, short)
+local function worktree_problem(root: string, short: string): string?
     local dirs, code = os.capture(
         vcs.with(
             vcs.base(root, vcs.GIT),
@@ -182,10 +182,10 @@ local function worktree_problem(root, short)
 end
 
 ---Say whether the working copy sits in the workspace `dev ws new` names for a card.
----@param root string the project root
----@param short string the card's short id, which names its workspace
----@return string? problem why this is the wrong workspace, nil in the right one or a git checkout that is not a linked worktree
-function M.workspace_problem(root, short)
+---@param root the project root
+---@param short the card's short id, which names its workspace
+---@return problem why this is the wrong workspace, nil in the right one or a git checkout that is not a linked worktree
+function M.workspace_problem(root: string, short: string): string?
     local backend = vcs.backend(root)
     if backend == vcs.GIT then
         return worktree_problem(root, short)
@@ -217,11 +217,11 @@ end
 ---Name the change a landing would carry.
 ---
 ---The working-copy commit must hold work, carry a description and have no conflicts.
----@param root string the project root
----@return check.State? state the commit and change
----@return string? message a `vcs.Reason`, or why the working copy cannot land
-function M.state(root)
-    local state, message = check.state(root)
+---@param root the project root
+---@return state the commit and change
+---@return message a `vcs.Reason`, or why the working copy cannot land
+function M.state(root: string): (check.State?, string?)
+    local state: check.State?, message: string? = check.state(root)
     if not state then
         return nil, message
     end
@@ -246,23 +246,23 @@ function M.state(root)
         if not body:match("%S") then
             return nil, "The working-copy commit has no description."
         end
-        return state
+        return state, nil
     end
     local out, code = os.capture(
         jj(root, "log", "-r", "@", "--no-graph", "-T", SHAPE_TEMPLATE),
         { stderr = "null" }
     )
-    local shape, naming = out:match("^(%a+) (%a+)\n?$")
-    if code ~= 0 or not shape then
+    local kind, naming = out:match("^(%a+) (%a+)\n?$")
+    if code ~= 0 or not kind then
         return nil, "The `jj` command could not read the working-copy commit of " .. root .. "."
     end
-    if shape == "empty" then
+    if kind == "empty" then
         return nil, M.EMPTY
     end
     if naming == "bare" then
         return nil, "The working-copy commit has no description."
     end
-    return state
+    return state, nil
 end
 
 local function of_change(record: { change: string }, state: check.State): boolean
@@ -279,19 +279,20 @@ end
 ---@param state the commit that would land
 ---@param root the project root
 ---@return the commit with the change the records name, or the state as given
-function M.resolved(comments: { { body: string } }, state: check.State, root: string?): check.State
+function M.resolved(comments: { core.Comment }, state: check.State, root: string?): check.State
     if state.change ~= review.NO_CHANGE or not root then
         return state
     end
     local same = same_patch(root, state)
     for i = #comments, 1, -1 do
         local body = comments[i].body
-        local record = review.parse(body) or check.parse(body)
+        local reviewed: review.Record? = review.parse(body)
+        local checked: check.Record? = if reviewed then nil else check.parse(body)
+        local record = reviewed or checked
         if
             record
             and record.change ~= review.NO_CHANGE
-            and record.mode ~= check.Mode.EXPECT_FAIL
-            and record.commit
+            and not (checked and checked.mode == check.Mode.EXPECT_FAIL)
             and same(record.commit)
         then
             return { commit = state.commit, change = record.change, resolved = true }
@@ -302,15 +303,22 @@ end
 
 local REVIEW_EXEMPT_KEY = "board.land.review_exempt_check"
 
+export type Waiver = {
+    ---the checks row prefix whose passing run waives the code and style reviews
+    prefix: string,
+    ---the card's checks rows
+    rows: { string },
+}
+
 ---Read the `[board.land] review_exempt_check` setting as trunk holds it.
 ---
 ---The landing change cannot set the key that waives its own reviews. A trunk config that cannot
 ---be read, a value that is no non-empty string and an unset key all give nil, so the reviews stay
 ---required.
----@param root string the project root
----@param rows string[] the card's checks rows
----@return {prefix: string, rows: string[]}? waiver the row prefix and the rows, nil when unset
-function M.review_waiver(root, rows)
+---@param root the project root
+---@param rows the card's checks rows
+---@return waiver the row prefix and the rows, nil when unset
+function M.review_waiver(root: string, rows: { string }): Waiver?
     local text = M.trunk_config(root)
     if not text then
         return nil
@@ -332,17 +340,17 @@ end
 ---row that starts with the prefix must have passed. A card with no such row, a failed, timed out
 ---or skipped one, a stale record, and a record at another commit or made with `--expect-fail`
 ---give false. A per-card record written by a union check reads the same as a single-card one.
----@param comments {body: string}[] the card's comments, oldest first
----@param state check.State the commit that would land
----@param waiver {prefix: string, rows: string[]}? the waiver, nil when the key is unset
----@return boolean exempt true when the code and style reviews are waived
-function M.reviews_waived(comments, state, waiver)
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@param waiver the waiver, nil when the key is unset
+---@return exempt true when the code and style reviews are waived
+function M.reviews_waived(comments: { core.Comment }, state: check.State, waiver: Waiver?): boolean
     if not waiver or waiver.prefix == "" then
         return false
     end
-    local latest
+    local latest: check.Record? = nil
     for _, comment in ipairs(comments) do
-        local record = check.parse(comment.body)
+        local record: check.Record? = check.parse(comment.body)
         if record and record.commit == state.commit and record.mode == check.Mode.RUN then
             latest = record
         elseif not record then
@@ -378,23 +386,32 @@ end
 ---does, when `root` is given, and a state already resolved comes back as it was.
 ---
 ---A waiver that `reviews_waived` accepts drops the code and style kinds, and nothing else.
----@param comments {body: string}[] the card's comments, oldest first
----@param state check.State the commit that would land
----@param root string? the project root, which lets an identical earlier patch count
----@param waiver any the row prefix and the card's rows from `review_waiver`, nil when unset
----@return string[] missing one line per review that is absent
-function M.missing_reviews(comments, state, root, waiver)
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@param root the project root, which lets an identical earlier patch count
+---@param waiver the row prefix and the card's rows from `review_waiver`, nil when unset
+---@return missing one line per review that is absent
+function M.missing_reviews(
+    comments: { core.Comment },
+    state: check.State,
+    root: string?,
+    waiver: Waiver?
+): { string }
     state = M.resolved(comments, state, root)
     local waived = M.reviews_waived(comments, state, waiver)
     local same = same_patch(root, state)
-    local reviews = {}
+    local reviews: { review.Record } = {}
     for _, comment in ipairs(comments) do
-        local record = review.parse(comment.body)
+        local record: review.Record? = review.parse(comment.body)
         if record and of_change(record, state) then
             reviews[#reviews + 1] = record
         end
     end
-    local function has_kind(kind, matches, of)
+    local function has_kind(
+        kind: string,
+        matches: (commit: string) -> boolean,
+        of: string?
+    ): boolean
         for _, record in ipairs(reviews) do
             if record.kind == kind and record.of == of and matches(record.commit) then
                 return true
@@ -402,15 +419,15 @@ function M.missing_reviews(comments, state, root, waiver)
         end
         return false
     end
-    local function has_any(kind)
-        return has_kind(kind, function()
+    local function has_any(kind: string): boolean
+        return has_kind(kind, function(): boolean
             return true
         end)
     end
-    local function has_here(kind, of)
+    local function has_here(kind: string, of: string?): boolean
         return has_kind(kind, same, of)
     end
-    local missing = {}
+    local missing: { string } = {}
     for _, kind in ipairs(review.OF_KINDS) do
         local required = table.find(review.REQUIRED_KINDS, kind) ~= nil
         if waived and required then
@@ -467,11 +484,11 @@ export type MissingTestReviewOpts = {
 ---@param opts the project root, the touched paths and the commit whose reviews carry over
 ---@return what is missing, nil when no test is touched or a test review is recorded
 function M.missing_test_review(
-    comments: { { body: string } },
+    comments: { core.Comment },
     state: check.State,
     opts: MissingTestReviewOpts
 ): string?
-    local tests, listed = {}, {}
+    local tests: { string }, listed: { [string]: boolean } = {}, {}
     for _, path in ipairs(opts.touched or {}) do
         if select.is_test_path(path, opts.test_paths) then
             tests[#tests + 1] = path
@@ -488,7 +505,7 @@ function M.missing_test_review(
     end
     local same = same_patch(opts.root, state)
     for _, comment in ipairs(comments) do
-        local record = review.parse(comment.body)
+        local record: review.Record? = review.parse(comment.body)
         local is_test = record
             and (
                 record.kind == review.Kind.TEST
@@ -496,6 +513,7 @@ function M.missing_test_review(
             )
         if
             is_test
+            and record
             and of_change(record, state)
             and (same(record.commit) or record.commit == opts.carried)
         then
@@ -515,10 +533,10 @@ function M.missing_test_review(
 end
 
 ---Build the key of a review slot from its kind and the kind it rechecks.
----@param kind string a review kind
----@param of string? the kind a recheck covers
----@return string key
-local function slot_key(kind, of)
+---@param kind a review kind
+---@param of the kind a recheck covers
+---@return key the slot's key
+local function slot_key(kind: string, of: string?): string
     return kind .. "/" .. (of or "")
 end
 
@@ -529,17 +547,21 @@ end
 ---
 ---A git state that names no change is resolved against the card's records first, as `resolved`
 ---does, when `root` is given, and a state already resolved comes back as it was.
----@param comments {body: string}[] the card's comments, oldest first
----@param state check.State the commit that would land
----@param root string? the project root, which lets a review of an identical earlier patch count
----@return string[] refused one line per kind, naming the reviewer
-function M.refused_reviews(comments, state, root)
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@param root the project root, which lets a review of an identical earlier patch count
+---@return refused one line per kind, naming the reviewer
+function M.refused_reviews(
+    comments: { core.Comment },
+    state: check.State,
+    root: string?
+): { string }
     state = M.resolved(comments, state, root)
     local same = same_patch(root, state)
-    local latest = {}
-    local cleared = {}
+    local latest: { [string]: review.Record } = {}
+    local cleared: { [string]: boolean } = {}
     for _, comment in ipairs(comments) do
-        local record = review.parse(comment.body)
+        local record: review.Record? = review.parse(comment.body)
         if record and of_change(record, state) and same(record.commit) then
             latest[slot_key(record.kind, record.of)] = record
             if record.kind == review.Kind.RECHECK and record.of then
@@ -549,8 +571,8 @@ function M.refused_reviews(comments, state, root)
             end
         end
     end
-    local refused = {}
-    local slots = {}
+    local refused: { string } = {}
+    local slots: { string } = {}
     for _, kind in ipairs(review.OF_KINDS) do
         slots[#slots + 1] = slot_key(kind)
         slots[#slots + 1] = slot_key(review.Kind.RECHECK, kind)
@@ -575,7 +597,7 @@ function M.refused_reviews(comments, state, root)
                 record.of and " of " .. record.of or "",
                 record.by,
                 M.short(state.commit),
-                record.verdict
+                tostring(record.verdict)
             )
         end
     end
@@ -592,30 +614,31 @@ export type SharedReview = {
 }
 
 ---List the newest review of each kind, whoever recorded it, that sits on a claimant's credential.
----@param comments {body: string, who: string?}[] the card's comments, oldest first
----@param state check.State the commit that would land
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
 ---@return one per newest review, in comment order
-function M.shared_credentials(comments, state)
-    local claimed = {}
+function M.shared_credentials(comments: { core.Comment }, state: check.State): { SharedReview }
+    local claimed: { [string]: string } = {}
     for _, comment in ipairs(comments) do
         local claimant = core.last_claimant({ comment })
         if claimant and comment.who then
             claimed[comment.who] = claimant
         end
     end
-    local newest = {}
+    local newest: { [string]: number } = {}
     for index, comment in ipairs(comments) do
-        local record = review.parse(comment.body)
+        local record: review.Record? = review.parse(comment.body)
         if record and of_change(record, state) then
             newest[slot_key(record.kind, record.of)] = index
         end
     end
-    local shared = {}
+    local shared: { SharedReview } = {}
     for index, comment in ipairs(comments) do
-        local record = review.parse(comment.body)
+        local record: review.Record? = review.parse(comment.body)
         local claimant = record and comment.who and claimed[comment.who]
         if
-            claimant
+            record
+            and claimant
             and of_change(record, state)
             and newest[slot_key(record.kind, record.of)] == index
         then
@@ -625,19 +648,6 @@ function M.shared_credentials(comments, state)
     return shared
 end
 
-export type Seat = {
-    ---the seat's name
-    name: string?,
-    ---the seat's role
-    role: string?,
-    ---the answer, nil before one
-    verdict: string?,
-    ---the commit the answer is about
-    revision: string?,
-    ---the credential that took the seat, nil when nobody did
-    holder: string?,
-}
-
 ---List the kinds whose newest recheck at a commit, an identical earlier one or the carried one is
 ---clean.
 ---@param comments the card's comments, oldest first
@@ -645,13 +655,13 @@ export type Seat = {
 ---@param carried the commit whose reviews carry over, nil for none
 ---@return the kinds a recheck at the commit covers
 local function rechecked_kinds(
-    comments: { { body: string } },
+    comments: { core.Comment },
     same: (commit: string) -> boolean,
     carried: string?
-)
-    local newest = {}
+): { [string]: boolean }
+    local newest: { [string]: review.Record } = {}
     for _, comment in ipairs(comments) do
-        local record = review.parse(comment.body)
+        local record: review.Record? = review.parse(comment.body)
         if
             record
             and record.kind == review.Kind.RECHECK
@@ -662,7 +672,7 @@ local function rechecked_kinds(
             newest[record.of] = record
         end
     end
-    local met = {}
+    local met: { [string]: boolean } = {}
     for kind, record in pairs(newest) do
         if record.verdict == review.Verdict.CLEAN then
             met[kind] = true
@@ -681,13 +691,13 @@ end
 ---@param reported the problem lines already found
 ---@return one line per kind with no clean recheck
 function M.required_rechecks(
-    comments: { { body: string } },
+    comments: { core.Comment },
     state: check.State,
     root: string?,
     reported: { string }?
 ): { string }
     local met = rechecked_kinds(comments, same_patch(root, state))
-    local missing = {}
+    local missing: { string } = {}
     for _, kind in ipairs(review.REQUIRED_KINDS) do
         local recheck_row = `dev board review --kind recheck --of {kind} --rev @`
         local named = false
@@ -708,7 +718,7 @@ export type SeatsProblemOpts = {
     ---an earlier commit whose reviews carry over to the commit
     carried: string?,
     ---the card's comments, oldest first
-    comments: { { body: string } },
+    comments: { core.Comment },
     ---the project root, which lets an identical earlier patch count
     root: string?,
     ---true when the code and style reviews are waived
@@ -764,13 +774,13 @@ end
 ---With `opts.waived` the code and style seats and their recheck seats are skipped, and the test
 ---seats stay.
 ---@param seats the card's seats
----@param commit string the full commit id that would land
+---@param commit the full commit id that would land
 ---@param opts the carried commit, the card's comments and the project root
----@return string[] problems one reason per seat, empty when every seat approved
-function M.seats_problem(seats, commit, opts)
+---@return problems one reason per seat, empty when every seat approved
+function M.seats_problem(seats: { core.Seat }, commit: string, opts: SeatsProblemOpts): { string }
     local same = same_patch(opts.root, { commit = commit, change = "-" })
     local rechecked = rechecked_kinds(opts.comments, same, opts.carried)
-    local approved = {}
+    local approved: { [string]: boolean } = {}
     for _, seat in ipairs(seats) do
         local revision = seat.revision
         if
@@ -782,7 +792,7 @@ function M.seats_problem(seats, commit, opts)
             approved[seat.name] = true
         end
     end
-    local problems = {}
+    local problems: { string } = {}
     for _, seat in ipairs(seats) do
         if opts.waived and waivable_seat(seat.name) then
             continue
@@ -799,7 +809,7 @@ function M.seats_problem(seats, commit, opts)
                 covered = covered and rechecked[kind] == true
             end
         end
-        local reason
+        local reason: string? = nil
         if seat.verdict == review.SeatVerdict.CHANGES_NEEDED then
             if not covered then
                 reason = string.format("The %s asks for changes.", label)
@@ -817,7 +827,9 @@ function M.seats_problem(seats, commit, opts)
                 M.short(commit)
             )
         end
-        problems[#problems + 1] = reason
+        if reason then
+            problems[#problems + 1] = reason
+        end
     end
     return problems
 end
@@ -825,17 +837,17 @@ end
 ---Say whether the newest run of the checks at a commit passed every row.
 ---
 ---A record made with `--expect-fail` never counts.
----@param comments {body: string}[] the card's comments, oldest first
----@param state check.State the commit that would land
----@param rows string[] the card's checks rows
----@return string? problem what is missing, nil when every row passed
-function M.checks_problem(comments, state, rows)
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@param rows the card's checks rows
+---@return problem what is missing, nil when every row passed
+function M.checks_problem(comments: { core.Comment }, state: check.State, rows: { string }): string?
     if #rows == 0 then
         return "The card has no checks rows. Nothing proves the change."
     end
-    local latest, unreadable
+    local latest: check.Record?, unreadable: boolean? = nil, nil
     for _, comment in ipairs(comments) do
-        local record = check.parse(comment.body)
+        local record: check.Record? = check.parse(comment.body)
         if record and record.commit == state.commit and record.mode == check.Mode.RUN then
             latest, unreadable = record, false
         elseif not record then
@@ -875,7 +887,7 @@ function M.checks_problem(comments, state, rows)
             M.short(state.commit)
         )
     end
-    local bad = {}
+    local bad: { string } = {}
     for i, row in ipairs(latest.rows) do
         local result = row.result
         if result ~= check.Result.PASS and result ~= check.Result.NOT_RUN then
@@ -889,25 +901,26 @@ function M.checks_problem(comments, state, rows)
             table.concat(bad, " ")
         )
     end
+    return nil
 end
 
 ---Fetch a remote, retrying once when the ssh agent refuses the signature.
 ---
 ---A fetch that runs past the limit returns code 124. After a timeout or a second refusal the
 ---output is led by what the owner must do.
----@param root string the project root, a jj project
----@param remote_name string the remote to fetch
----@return string output what the fetch wrote
----@return integer code the exit status of the last attempt
-local function fetch(root, remote_name)
-    local argv
+---@param root the project root, a jj project
+---@param remote_name the remote to fetch
+---@return output what the fetch wrote
+---@return code the exit status of the last attempt
+local function fetch(root: string, remote_name: string): (string, number)
+    local argv: { string }
     if vcs.backend(root) == vcs.GIT then
         argv = vcs.with(vcs.base(root, vcs.GIT), "fetch", remote_name)
     else
         argv = jj(root, "git", "fetch", "--remote", remote_name)
     end
     local seconds = tonumber(os.getenv("DEV_LAND_FETCH_SECONDS")) or FETCH_SECONDS
-    local out, code, refused
+    local out: string, code: number, refused: boolean
     for _ = 1, FETCH_ATTEMPTS do
         out, code = os.capture_timed(argv, seconds, { merge = true })
         refused = out:find(KEY_REFUSAL, 1, true) ~= nil
@@ -928,7 +941,7 @@ local function fetch(root, remote_name)
     return out, code
 end
 
-local function parent_on_trunk(root, opts)
+local function parent_on_trunk(root: string, opts: { behind_tip: boolean? }?): boolean
     local parents = os.capture(jj(root, "log", "-r", "@-", "--no-graph", "-T", COMMIT_TEMPLATE), {
         stderr = "null",
     })
@@ -941,9 +954,9 @@ local function parent_on_trunk(root, opts)
 end
 
 ---Say that the change may be a stack, which land refuses.
----@param root string the project root
----@return string? note a sentence when the parent is off trunk, else nil
-function M.stack_note(root)
+---@param root the project root
+---@return note a sentence when the parent is off trunk, else nil
+function M.stack_note(root: string): string?
     if vcs.backend(root) ~= vcs.JJ or parent_on_trunk(root, { behind_tip = true }) then
         return nil
     end
@@ -959,16 +972,16 @@ function M.stack_note(root)
         .. "squash the commits into one change before the final check."
 end
 
-local function base_revset(commit)
+local function base_revset(commit: string): string
     return `heads((::{commit}-) ~ ({BARE_LINK}))`
 end
 
-local function git_parents(root, rev)
+local function git_parents(root: string, rev: string): { string }?
     local out = git_out(root, "rev-list", "--parents", "-n", "1", rev)
     if out == nil then
         return nil
     end
-    local parents = {}
+    local parents: { string } = {}
     for id in out:gmatch("%x+") do
         parents[#parents + 1] = id
     end
@@ -976,26 +989,26 @@ local function git_parents(root, rev)
     return parents
 end
 
-local function git_parent_on_trunk(root, remote_name)
+local function git_parent_on_trunk(root: string, remote_name: string): (boolean?, string?)
     local ref, why = vcs.remote_trunk(root, remote_name)
     if not ref then
-        return nil, "The remote " .. why .. "."
+        return nil, "The remote " .. (why or "") .. "."
     end
     local trunk = git_out(root, "rev-parse", "--verify", ref .. "^{commit}")
     local parents = git_parents(root, "HEAD")
     if not trunk or not parents then
         return nil, "Git could not read the parent of the working-copy commit or " .. ref .. "."
     end
-    return #parents == 1 and parents[1] == trunk:match("^%x+")
+    return #parents == 1 and parents[1] == trunk:match("^%x+"), nil
 end
 
 ---Fetch the remote of record and say whether the change still sits on trunk.
----@param root string the project root
----@return string? problem what is wrong, nil when the change's parent is the current trunk
-function M.trunk_problem(root)
+---@param root the project root
+---@return problem what is wrong, nil when the change's parent is the current trunk
+function M.trunk_problem(root: string): string?
     local found, why = forge.resolve(root)
     if not found then
-        return "Trunk cannot be compared. " .. command.vcs_sentence(why, root)
+        return "Trunk cannot be compared. " .. command.vcs_sentence(why or "", root)
     end
     local out, code = fetch(root, found.remote)
     if code ~= 0 then
@@ -1008,7 +1021,7 @@ function M.trunk_problem(root)
     if vcs.backend(root) == vcs.GIT then
         local on_trunk, read_why = git_parent_on_trunk(root, found.remote)
         if on_trunk == nil then
-            return "Trunk cannot be compared. " .. read_why
+            return "Trunk cannot be compared. " .. (read_why or "")
         end
         if not on_trunk then
             return "Trunk has moved since the change was built. Rebase it onto the remote trunk, "
@@ -1020,27 +1033,29 @@ function M.trunk_problem(root)
         return "Trunk has moved since the change was built. "
             .. "Rebase it onto `trunk()`, then record the reviews and run `dev board check` again."
     end
+    return nil
 end
 
-local function ci_ps(root, ...)
-    local argv = { "ci", "-C", root, "ps", ... }
+local function ci_ps(root: string, ...: string): unknown
+    local argv: { string } = { "ci", "-C", root, "ps", ... }
     argv[#argv + 1] = "--json"
     local out, code = os.capture(argv, { stderr = "null" })
-    local doc = code == 0 and json.decode(out)
-    return type(doc) == "table" and doc or nil
+    local doc: unknown = code == 0 and json.decode(out)
+    return if type(doc) == "table" then doc else nil
 end
 
-local function started_at(run)
-    if type(run.created_at) == "number" then
-        return run.created_at
+local function started_at(run: unknown): number
+    local created = shape.field(run, "created_at")
+    if type(created) == "number" then
+        return created
     end
     return 0
 end
 
-local function newest_run(runs, digits)
-    local newest
+local function newest_run(runs: { unknown }, digits: string): unknown
+    local newest: unknown = nil
     for _, run in ipairs(runs) do
-        local source = type(run) == "table" and run.source
+        local source = shape.field(run, "source")
         if type(source) == "string" and source:sub(-COMMIT_CHARS) == digits then
             if not newest or started_at(run) > started_at(newest) then
                 newest = run
@@ -1050,12 +1065,13 @@ local function newest_run(runs, digits)
     return newest
 end
 
-local function failed_jobs(root, run)
+local function failed_jobs(root: string, run: string): { string }
     local doc = ci_ps(root, run)
-    local names = {}
-    for _, job in ipairs(doc and type(doc.jobs) == "table" and doc.jobs or {}) do
-        if type(job) == "table" and job.state == "failed" and type(job.job) == "string" then
-            names[#names + 1] = job.job
+    local names: { string } = {}
+    for _, job in ipairs(shape.items(shape.field(doc, "jobs"))) do
+        local name = shape.field(job, "job")
+        if shape.field(job, "state") == "failed" and type(name) == "string" then
+            names[#names + 1] = name
         end
     end
     return names
@@ -1072,16 +1088,20 @@ export type ChangeRunProblemOpts = {
 ---Outside gerrit it finds nothing to refuse. None at all never refuses here, and the second value
 ---says so. The third value is true when a run of the commit exists, false when the lookup found
 ---none, and nil when nothing was looked up.
----@param root string the project root
----@param commit string the commit to land
+---@param root the project root
+---@param commit the commit to land
 ---@param opts the optional refusals
----@return string? problem the refusal, nil when the run passed or none was found
----@return string? seen the line that says what was found instead, nil outside gerrit
----@return boolean? found whether a run of the commit exists, nil when nothing was looked up
-function M.change_run_problem(root, commit, opts)
+---@return problem the refusal, nil when the run passed or none was found
+---@return seen the line that says what was found instead, nil outside gerrit
+---@return found whether a run of the commit exists, nil when nothing was looked up
+function M.change_run_problem(
+    root: string,
+    commit: string,
+    opts: ChangeRunProblemOpts?
+): (string?, string?, boolean?)
     local found = forge.resolve(root)
     if not found or found.kind ~= forge.Kind.GERRIT then
-        return nil
+        return nil, nil, nil
     end
     local backend = vcs.backend(root)
     local url = backend and vcs.config(root, backend, "remote." .. found.remote .. ".url") or ""
@@ -1090,46 +1110,49 @@ function M.change_run_problem(root, commit, opts)
         return nil,
             "No change run was looked up. The remote "
                 .. found.remote
-                .. " is not ssh://host/project."
+                .. " is not ssh://host/project.",
+            nil
     end
-    local doc = ci_ps(root, "-a", "--repo", project, "-n", RUN_HISTORY)
-    if not doc or type(doc.runs) ~= "table" then
-        return nil, "No change run was looked up. `ci ps -a` failed."
+    local runs = shape.field(ci_ps(root, "-a", "--repo", project, "-n", RUN_HISTORY), "runs")
+    if type(runs) ~= "table" then
+        return nil, "No change run was looked up. `ci ps -a` failed.", nil
     end
     local digits = commit:sub(1, COMMIT_CHARS)
-    local newest = newest_run(doc.runs, digits)
+    local newest = newest_run(shape.items(runs), digits)
     if not newest then
         return nil, "No change run of commit " .. digits .. " was found.", false
     end
-    local going = newest.status == "running" or newest.status == "queued"
+    local status = shape.field(newest, "status")
+    local run = tostring(shape.field(newest, "run"))
+    local going = status == "running" or status == "queued"
     if going and opts and opts.require_run then
         return string.format(
             "The change run %s of commit %s is still going. Wait for it to finish, or land with "
                 .. "`--ignore-change-run REASON`.",
-            newest.run,
+            run,
             digits
         ),
             nil,
             true
     end
-    if newest.status ~= "failed" then
+    if status ~= "failed" then
         return nil,
             string.format(
                 "The change run %s of commit %s is %s, so it does not stop the landing.",
-                newest.run,
+                run,
                 digits,
-                tostring(newest.status)
+                tostring(status)
             ),
             true
     end
-    local jobs = failed_jobs(root, newest.run)
+    local jobs = failed_jobs(root, run)
     return string.format(
         "The change run %s of commit %s failed%s. Read it with `ci logs %s`, fix it and upload "
             .. "again, or land with `--ignore-change-run REASON`.",
-        newest.run,
+        run,
         digits,
         #jobs > 0 and (" in " .. table.concat(jobs, ", ")) or "",
-        newest.run
+        run
     ),
         nil,
         true
@@ -1139,11 +1162,11 @@ end
 ---
 ---It judges the rebased commit as `change_run_problem` does with finished runs required, and also
 ---refuses when no run of it exists. The rebase left the run of the earlier commit behind.
----@param root string the project root
----@param commit string the rebased commit to land
----@return string? problem the refusal, nil when the run passed or nothing was looked up
----@return string? seen the line that says what was found instead, nil outside gerrit
-function M.rebased_run_problem(root, commit)
+---@param root the project root
+---@param commit the rebased commit to land
+---@return problem the refusal, nil when the run passed or nothing was looked up
+---@return seen the line that says what was found instead, nil outside gerrit
+function M.rebased_run_problem(root: string, commit: string): (string?, string?)
     local problem, seen, found = M.change_run_problem(root, commit, { require_run = true })
     if problem or found ~= false then
         return problem, seen
@@ -1153,14 +1176,15 @@ function M.rebased_run_problem(root, commit)
             .. "it with `jj submit` and wait for its run, or land with "
             .. "`--ignore-change-run REASON`.",
         commit:sub(1, COMMIT_CHARS)
-    )
+    ),
+        nil
 end
 
 ---Add the reason a failed change run was ignored to a done note.
----@param note string the done note
----@param ignore string? the reason given with `--ignore-change-run`
----@return string note the note, with the reason when one was given
-function M.ignored_run_note(note, ignore)
+---@param note the done note
+---@param ignore the reason given with `--ignore-change-run`
+---@return note the note, with the reason when one was given
+function M.ignored_run_note(note: string, ignore: string?): string
     if not ignore then
         return note
     end
@@ -1168,13 +1192,13 @@ function M.ignored_run_note(note, ignore)
     return string.format("%s The change run check was skipped: %s.", note, reason)
 end
 
-local function git_rebase(root, remote_name)
+local function git_rebase(root: string, remote_name: string): (boolean?, string?)
     local on_trunk, why = git_parent_on_trunk(root, remote_name)
     if on_trunk == nil then
-        return nil, "Trunk cannot be compared. " .. why
+        return nil, "Trunk cannot be compared. " .. (why or "")
     end
     if on_trunk then
-        return false
+        return false, nil
     end
     local ref = assert(vcs.remote_trunk(root, remote_name))
     local parents = git_parents(root, "HEAD")
@@ -1191,10 +1215,17 @@ local function git_rebase(root, remote_name)
         os.capture(vcs.with(vcs.base(root, vcs.GIT), "rebase", "--abort"), { stderr = "null" })
         return nil, "The rebase onto trunk failed. " .. out
     end
-    return true
+    return true, nil
 end
 
-local function child_workspaces(root)
+type Child = {
+    ---the workspace's name
+    name: string,
+    ---the folder the workspace sits in
+    path: string,
+}
+
+local function child_workspaces(root: string): { Child }?
     local out = jj_out(
         root,
         "log",
@@ -1207,7 +1238,7 @@ local function child_workspaces(root)
     if out == nil then
         return nil
     end
-    local children, seen = {}, {}
+    local children: { Child }, seen: { [string]: boolean } = {}, {}
     for printed in out:gmatch("[^\n]+") do
         local name = printed
         if printed:sub(1, 1) == '"' and printed:sub(-1) == '"' then
@@ -1229,7 +1260,7 @@ end
 
 local UPDATE_STALE = "Run `jj workspace update-stale` there."
 
-local function update_child(root, child)
+local function update_child(root: string, child: Child): string
     local name = child.name:gsub('[\\"]', "\\%0")
     local conflict = jj_out(root, "log", "-r", `"{name}"@`, "--no-graph", "-T", 'conflict ++ "\\n"')
     if conflict == nil or conflict:find("true", 1, true) then
@@ -1261,15 +1292,15 @@ end
 ---
 ---The change's descendants move with it, and each workspace whose working copy sat on it is updated
 ---unless its commit has conflicts.
----@param root string the project root
----@return boolean? rebased true when the change moved, false when it already sat on trunk
----@return string? problem why trunk could not be read or the rebase failed
----@return string[]? notes one sentence for each workspace the rebase moved or left alone
-function M.rebase(root)
+---@param root the project root
+---@return rebased true when the change moved, false when it already sat on trunk
+---@return problem why trunk could not be read or the rebase failed
+---@return notes one sentence for each workspace the rebase moved or left alone
+function M.rebase(root: string): (boolean?, string?, { string }?)
     local UNLANDED = "::@- ~ ::trunk()"
     local found, why = forge.resolve(root)
     if not found then
-        return nil, "Trunk cannot be compared. " .. command.vcs_sentence(why, root)
+        return nil, "Trunk cannot be compared. " .. command.vcs_sentence(why or "", root), nil
     end
     local out, code = fetch(root, found.remote)
     if code ~= 0 then
@@ -1278,20 +1309,22 @@ function M.rebase(root)
                 "The fetch from %s failed. Trunk cannot be compared.\n%s",
                 found.remote,
                 out
-            )
+            ),
+            nil
     end
     if vcs.backend(root) == vcs.GIT then
-        return git_rebase(root, found.remote)
+        local rebased, problem = git_rebase(root, found.remote)
+        return rebased, problem, nil
     end
     if parent_on_trunk(root) then
-        return false
+        return false, nil, nil
     end
     local stacked = os.capture(
         jj(root, "log", "-r", `({UNLANDED}) ~ ({BARE_LINK})`, "--no-graph", "-T", COMMIT_TEMPLATE),
         { stderr = "null" }
     )
     if stacked ~= "" then
-        return nil, "The change sits on an unlanded parent. Land the parent first."
+        return nil, "The change sits on an unlanded parent. Land the parent first.", nil
     end
     local bare = jj_out(
         root,
@@ -1303,35 +1336,35 @@ function M.rebase(root)
         COMMIT_TEMPLATE
     )
     if bare == nil then
-        return nil, "The `jj` command could not read the empty parents of the change."
+        return nil, "The `jj` command could not read the empty parents of the change.", nil
     end
-    local ids = {}
+    local ids: { string } = {}
     for id in bare:gmatch("%x+") do
         ids[#ids + 1] = id
     end
     if #ids > 0 then
         out, code = os.capture(jj(root, "abandon", table.unpack(ids)), { stderr = "stdout" })
         if code ~= 0 then
-            return nil, "The empty parent could not be abandoned. " .. out
+            return nil, "The empty parent could not be abandoned. " .. out, nil
         end
     end
     local children = child_workspaces(root)
     if children == nil then
-        return nil, "The `jj` command could not read the workspaces that sit on the change."
+        return nil, "The `jj` command could not read the workspaces that sit on the change.", nil
     end
     out, code = os.capture(jj(root, "rebase", "-s", "@", "-d", "trunk()"), { stderr = "stdout" })
     if code ~= 0 then
-        return nil, "The rebase onto trunk failed. " .. out
+        return nil, "The rebase onto trunk failed. " .. out, nil
     end
-    local notes = {}
+    local notes: { string } = {}
     for _, child in ipairs(children) do
         notes[#notes + 1] = update_child(root, child)
     end
     return true, nil, notes
 end
 
-local function file_set(out)
-    local set = {}
+local function file_set(out: string): { [string]: boolean }
+    local set: { [string]: boolean } = {}
     for line in out:gmatch("[^\n]+") do
         set[line] = true
     end
@@ -1342,18 +1375,18 @@ export type UncarriedProblemOpts = {
     ---the project root
     root: string,
     ---the card's comments, oldest first
-    comments: { { body: string } },
+    comments: { core.Comment },
     ---the checked commit and the change id
     at: check.State,
     ---the card's checks rows
     rows: { string },
     ---the row prefix and rows of `review_waiver`, nil when the key is unset
-    waiver: { prefix: string, rows: { string } }?,
+    waiver: Waiver?,
 }
 
 ---@param opts the checked commit and the card's records
----@return string? problem what the checked commit lacks, nil when it lacks nothing
-local function uncarried_problem(opts)
+---@return problem what the checked commit lacks, nil when it lacks nothing
+local function uncarried_problem(opts: UncarriedProblemOpts): string?
     local problem = M.checks_problem(opts.comments, opts.at, opts.rows)
     if problem then
         return problem
@@ -1366,12 +1399,20 @@ local function uncarried_problem(opts)
     if #refused > 0 then
         return table.concat(refused, " ")
     end
+    return nil
 end
 
-local function checked_commits(root, comments, state, rows, waiver)
-    local found, partial, seen, why = {}, {}, {}, nil
+local function checked_commits(
+    root: string,
+    comments: { core.Comment },
+    state: check.State,
+    rows: { string },
+    waiver: Waiver?
+): ({ string }, { string }, string?)
+    local found: { string }, partial: { string }, seen: { [string]: boolean }, why: string? =
+        {}, {}, {}, nil
     for i = #comments, 1, -1 do
-        local record = check.parse(comments[i].body)
+        local record: check.Record? = check.parse(comments[i].body)
         if
             record
             and record.mode == check.Mode.RUN
@@ -1380,7 +1421,8 @@ local function checked_commits(root, comments, state, rows, waiver)
             and not seen[record.commit]
         then
             seen[record.commit] = true
-            local at = { commit = record.commit, change = state.change, resolved = state.resolved }
+            local at: check.State =
+                { commit = record.commit, change = state.change, resolved = state.resolved }
             local problem = uncarried_problem({
                 root = root,
                 comments = comments,
@@ -1406,7 +1448,11 @@ local function checked_commits(root, comments, state, rows, waiver)
     return found, partial, why
 end
 
-local function git_carry_problem(root, state, commit)
+local function git_carry_problem(
+    root: string,
+    state: check.State,
+    commit: string
+): (string?, boolean?)
     local label = M.short(commit)
     local parents = git_parents(root, commit)
     if parents == nil then
@@ -1434,18 +1480,20 @@ local function git_carry_problem(root, state, commit)
         return string.format(
             "The checked commit %s does not sit on a single ancestor of trunk.",
             label
-        )
+        ),
+            nil
     end
     if not identical(root, commit, state) then
         return string.format(
             "This commit differs from the checked commit %s. Run `dev board check` again.",
             label
-        )
+        ),
+            nil
     end
-    return nil
+    return nil, nil
 end
 
-local function parent_landed(root, base_rev)
+local function parent_landed(root: string, base_rev: string): string?
     local change = jj_out(root, "log", "-r", base_rev, "--no-graph", "-T", 'change_id ++ "\\n"')
     local id = change and change:match("%S+")
     if not id then
@@ -1459,7 +1507,7 @@ local function parent_landed(root, base_rev)
     return landed:match("%S+") or ""
 end
 
-local function carry_problem(root, state, commit)
+local function carry_problem(root: string, state: check.State, commit: string): (string?, boolean?)
     if vcs.backend(root) == vcs.GIT then
         return git_carry_problem(root, state, commit)
     end
@@ -1473,7 +1521,8 @@ local function carry_problem(root, state, commit)
             "The checked commit %s is not of change %s in this repo.",
             label,
             state.change
-        )
+        ),
+            nil
     end
     local base_rev = base_revset(commit)
     local base = jj_out(root, "log", "-r", base_rev, "--no-graph", "-T", COMMIT_TEMPLATE)
@@ -1505,7 +1554,8 @@ local function carry_problem(root, state, commit)
         return string.format(
             "The checked commit %s does not sit on a single ancestor of trunk.",
             label
-        )
+        ),
+            nil
     end
     local differs = interdiff(root, commit, state.commit)
     if differs == nil then
@@ -1519,13 +1569,14 @@ local function carry_problem(root, state, commit)
         return string.format(
             "This commit differs from the checked commit %s. Run `dev board check` again.",
             label
-        )
+        ),
+            nil
     end
-    return nil
+    return nil, nil
 end
 
-local function sorted_set(set)
-    local paths = {}
+local function sorted_set(set: { [string]: boolean }): { string }
+    local paths: { string } = {}
     for path in pairs(set) do
         paths[#paths + 1] = path
     end
@@ -1533,7 +1584,7 @@ local function sorted_set(set)
     return paths
 end
 
-local function sorted_paths(root, rev, template)
+local function sorted_paths(root: string, rev: string, template: string): { string }?
     local out = jj_out(root, "log", "-r", rev, "--no-graph", "-T", template)
     if not out then
         return nil
@@ -1541,7 +1592,14 @@ local function sorted_paths(root, rev, template)
     return sorted_set(file_set(out))
 end
 
-local function git_paths(root, rev, opts)
+type PathsOpts = {
+    ---true to list only the files the commit adds
+    only_added: boolean?,
+    ---true to list the source of a moved or copied file as well
+    with_sources: boolean?,
+}
+
+local function git_paths(root: string, rev: string, opts: PathsOpts): { string }?
     local only_added = opts.only_added
     local out = git_out(
         root,
@@ -1558,11 +1616,11 @@ local function git_paths(root, rev, opts)
     if not out then
         return nil
     end
-    local words = {}
+    local words: { string } = {}
     for word in out:gmatch("([^%z]+)") do
         words[#words + 1] = word
     end
-    local set = {}
+    local set: { [string]: boolean } = {}
     local i = 1
     while i <= #words do
         local kind = words[i]:sub(1, 1)
@@ -1580,10 +1638,10 @@ local function git_paths(root, rev, opts)
 end
 
 ---List the files a commit adds, a moved or copied file counting at its new path.
----@param root string the project root
----@param rev string the revset of one jj commit or the id of one git commit
----@return string[]? paths the sorted paths, nil when the files could not be read
-function M.added(root, rev)
+---@param root the project root
+---@param rev the revset of one jj commit or the id of one git commit
+---@return paths the sorted paths, nil when the files could not be read
+function M.added(root: string, rev: string): { string }?
     if vcs.backend(root) == vcs.GIT then
         return git_paths(root, rev, { only_added = true })
     end
@@ -1593,10 +1651,10 @@ function M.added(root, rev)
 end
 
 ---List the files a commit touches, a moved or copied file counting at both paths.
----@param root string the project root
----@param rev string the revset of one jj commit or the id of one git commit
----@return string[]? paths the sorted paths, nil when they could not be read
-function M.touched_with_sources(root, rev)
+---@param root the project root
+---@param rev the revset of one jj commit or the id of one git commit
+---@return paths the sorted paths, nil when they could not be read
+function M.touched_with_sources(root: string, rev: string): { string }?
     if vcs.backend(root) == vcs.GIT then
         return git_paths(root, rev, { with_sources = true })
     end
@@ -1606,17 +1664,17 @@ function M.touched_with_sources(root, rev)
 end
 
 ---List the files the working-copy commit touches, a moved or copied file counting at both paths.
----@param root string the project root
----@return string[]? paths the sorted paths, nil when they could not be read
-function M.card_touched(root)
+---@param root the project root
+---@return paths the sorted paths, nil when they could not be read
+function M.card_touched(root: string): { string }?
     return M.touched_with_sources(root, vcs.backend(root) == vcs.GIT and "HEAD" or "@")
 end
 
 ---List the files a commit touches, a moved or copied file counting at its new path.
----@param root string the project root
----@param rev string the revset of one jj commit or the id of one git commit
----@return string[]? paths the sorted paths, nil when the files could not be read
-function M.touched(root, rev)
+---@param root the project root
+---@param rev the revset of one jj commit or the id of one git commit
+---@return paths the sorted paths, nil when the files could not be read
+function M.touched(root: string, rev: string): { string }?
     if vcs.backend(root) == vcs.GIT then
         return git_paths(root, rev, {})
     end
@@ -1636,21 +1694,26 @@ local FULL_CONTEXT_LINES = "1000000"
 ---@return why the paths could not be read
 function M.test_paths(root: string): ({ string }?, string?)
     local text = M.trunk_config(root)
-    local value = nil
+    local value: unknown = nil
     if text then
         value = config.get_text(root, TEST_PATHS_KEY, text)
     end
     if value == nil then
-        return select.DEFAULT_TEST_PATHS
+        return select.DEFAULT_TEST_PATHS, nil
     end
-    local valid = type(value) == "table" and #value > 0
-    for _, path in ipairs(valid and value or {}) do
+    local items = shape.items(value)
+    local paths: { string } = {}
+    local valid = type(value) == "table" and #items > 0
+    for _, path in ipairs(items) do
         valid = valid and type(path) == "string" and path:find("%S") ~= nil
+        if type(path) == "string" then
+            paths[#paths + 1] = path
+        end
     end
     if not valid then
         return nil, `The \`{TEST_PATHS_KEY}\` setting must be a list of paths.`
     end
-    return value
+    return paths, nil
 end
 
 ---Find the Rust files a unified diff changes in a test.
@@ -1660,7 +1723,7 @@ end
 ---@param patch the unified diff, with `diff --git` headers
 ---@return the sorted paths of the Rust files that change a test
 function M.rust_test_files(patch: string): { string }
-    local found, path, in_test, in_hunk = {}, nil, false, false
+    local found: { [string]: boolean }, path: string?, in_test, in_hunk = {}, nil, false, false
     for line in patch:gmatch("[^\n]*") do
         local header = line:match("^diff %-%-git a/.- b/(.+)$")
         if header then
@@ -1689,14 +1752,14 @@ end
 ---@param touched the paths the commit touches
 ---@return the sorted paths, nil when the diff could not be read
 function M.rust_tests(root: string, commit: string, touched: { string }): { string }?
-    local any = false
+    local rust = false
     for _, path in ipairs(touched) do
-        any = any or path:match("%.rs$") ~= nil
+        rust = rust or path:match("%.rs$") ~= nil
     end
-    if not any then
+    if not rust then
         return {}
     end
-    local patch
+    local patch: string?
     if vcs.backend(root) == vcs.GIT then
         patch = git_out(
             root,
@@ -1728,9 +1791,9 @@ end
 
 ---Turn a path glob into a Lua pattern, where `**` crosses a slash and `*` and `?` stay inside one
 ---path segment.
----@param glob string the glob
----@return string pattern the anchored Lua pattern
-local function glob_pattern(glob)
+---@param glob the glob
+---@return pattern the anchored Lua pattern
+local function glob_pattern(glob: string): string
     local escaped = glob:gsub("[%^%$%(%)%%%.%[%]%+%-]", "%%%0")
     escaped = escaped:gsub("%*%*", "\0"):gsub("%*", "[^/]*"):gsub("%?", "[^/]"):gsub("%z", ".*")
     return "^" .. escaped .. "$"
@@ -1771,10 +1834,10 @@ function M.edits_check_definition(touched: { string }?): boolean
 end
 
 ---Say whether a landing commit touches a path that deploys.
----@param touched string[]? the paths the commit touches, nil when they could not be read
----@param globs string[] the `[board.land] deployed` globs
----@return boolean deploys true when a path matches a glob, or when the paths could not be read
-function M.deploys(touched, globs)
+---@param touched the paths the commit touches, nil when they could not be read
+---@param globs the `[board.land] deployed` globs
+---@return deploys true when a path matches a glob, or when the paths could not be read
+function M.deploys(touched: { string }?, globs: { string }): boolean
     if not touched then
         return true
     end
@@ -1789,32 +1852,36 @@ function M.deploys(touched, globs)
 end
 
 ---List the dev modules and functions a template file takes, skipping full-line comments.
----@param text string the template file's text
----@return string[] calls the sorted entries, each a module or a function
-function M.dev_calls(text)
-    local kept = {}
+---@param text the template file's text
+---@return calls the sorted entries, each a module or a function
+function M.dev_calls(text: string): { string }
+    local kept: { string } = {}
     for line in (text .. "\n"):gmatch("([^\n]*)\n") do
         if not line:find("^%s*%-%-") then
             kept[#kept + 1] = line
         end
     end
     text = table.concat(kept, "\n")
-    local found = {}
-    local alias = {}
+    local found: { [string]: boolean } = {}
+    local alias: { [string]: string } = {}
     for name, path in text:gmatch('local ([%a_][%w_]*) = require%("(@dev/[%w_/]+)"%)') do
-        local module = path:sub(2):gsub("/", ".")
-        alias[name] = module
-        found[module] = true
+        if name and path then
+            local module = path:sub(2):gsub("/", ".")
+            alias[name] = module
+            found[module] = true
+        end
     end
     for path, fn in text:gmatch('require%("(@dev/[%w_/]+)"%)%.([%a_][%w_]*)') do
-        local module = path:sub(2):gsub("/", ".")
-        found[module] = true
-        found[module .. "." .. fn] = true
+        if path and fn then
+            local module = path:sub(2):gsub("/", ".")
+            found[module] = true
+            found[module .. "." .. fn] = true
+        end
     end
     local at = 1
     while true do
         local first, last, name, fn = text:find("([%a_][%w_]*)%.([%a_][%w_]*)", at)
-        if not first then
+        if not first or not last or not name or not fn then
             break
         end
         local before = first > 1 and text:sub(first - 1, first - 1) or ""
@@ -1823,7 +1890,7 @@ function M.dev_calls(text)
         end
         at = last + 1
     end
-    local out = {}
+    local out: { string } = {}
     for entry in pairs(found) do
         out[#out + 1] = entry
     end
@@ -1832,26 +1899,29 @@ function M.dev_calls(text)
 end
 
 ---Read the path prefixes the project's `sync.templates` setting names.
----@param root string the project root
----@return string[]? prefixes the prefixes, nil when the setting is unset or malformed
-function M.sync_templates(root)
+---@param root the project root
+---@return prefixes the prefixes, nil when the setting is unset or malformed
+function M.sync_templates(root: string): { string }?
     local value = config.get(root, "sync.templates")
-    if type(value) ~= "table" or #value == 0 then
+    local items = shape.items(value)
+    if type(value) ~= "table" or #items == 0 then
         return nil
     end
-    for _, prefix in ipairs(value) do
+    local prefixes: { string } = {}
+    for _, prefix in ipairs(items) do
         if type(prefix) ~= "string" then
             return nil
         end
+        prefixes[#prefixes + 1] = prefix
     end
-    return value
+    return prefixes
 end
 
 ---Tell whether a path starts with one of the synced template prefixes.
----@param prefixes string[] the `sync.templates` prefixes
----@param path string the repo-relative path
----@return boolean synced true when a prefix starts the path
-function M.is_synced_template(prefixes, path)
+---@param prefixes the `sync.templates` prefixes
+---@param path the repo-relative path
+---@return synced true when a prefix starts the path
+function M.is_synced_template(prefixes: { string }, path: string): boolean
     for _, prefix in ipairs(prefixes) do
         if path:sub(1, #prefix) == prefix then
             return true
@@ -1889,10 +1959,10 @@ local function baked_text(
 end
 
 ---Name why a synced Lua template file may not call a dev function the baked dev lacks.
----@param root string the project root, a jj project
----@param touched string[] the paths the landing commit touches
----@return string? problem the refusal, nil when the landing may go ahead
-function M.template_problem(root, touched)
+---@param root the project root, a jj project
+---@param touched the paths the landing commit touches
+---@return problem the refusal, nil when the landing may go ahead
+function M.template_problem(root: string, touched: { string }): string?
     local prefixes = M.sync_templates(root)
     local baked_file = config.get(root, "sync.baked")
     if not prefixes or type(baked_file) ~= "string" then
@@ -1910,7 +1980,7 @@ function M.template_problem(root, touched)
     local backend = vcs.backend(root) or vcs.JJ
     local listed = ""
     for _, prefix in ipairs(prefixes) do
-        local part
+        local part: string?
         if backend == vcs.GIT then
             part = git_out(root, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", prefix)
             part = part and part:gsub("%z", "\n")
@@ -1931,19 +2001,17 @@ function M.template_problem(root, touched)
         end
         listed = listed .. part .. "\n"
     end
-    local rebuilt_at = config.get(root, "sync.baked_rev")
-    if type(rebuilt_at) ~= "string" then
-        rebuilt_at = nil
-    end
+    local configured = config.get(root, "sync.baked_rev")
+    local rebuilt_at: string? = if type(configured) == "string" then configured else nil
     local text = baked_text(root, backend, baked_file, rebuilt_at)
     if not text then
         return `The rev {rebuilt_at} that sync.baked_rev names is not a known commit.`
     end
-    local baked = {}
+    local baked: { [string]: boolean } = {}
     for entry in text:gmatch("[^\n]+") do
         baked[entry] = true
     end
-    local lacking = {}
+    local lacking: { [string]: boolean } = {}
     for path in listed:gmatch("[^\n]+") do
         if path:find("%.lua$") then
             for _, call in ipairs(M.dev_calls(fs.read(root .. "/" .. path) or "")) do
@@ -1953,7 +2021,7 @@ function M.template_problem(root, touched)
             end
         end
     end
-    local names = {}
+    local names: { string } = {}
     for call in pairs(lacking) do
         names[#names + 1] = call
     end
@@ -1976,57 +2044,57 @@ export type LandOpts = {
     ---the project root, a jj project
     root: string,
     ---the card's comments, oldest first
-    comments: { { body: string } },
+    comments: { core.Comment },
     ---the commit that would land
     state: check.State,
     ---the card's checks rows
     rows: { string },
     ---the row prefix and rows of `review_waiver`, nil when the key is unset
-    waiver: { prefix: string, rows: { string } }?,
+    waiver: Waiver?,
 }
 
-local function rebase_carry(opts)
+local function rebase_carry(opts: LandOpts): (string?, string?, boolean?, boolean?)
     local root, comments, state, rows = opts.root, opts.comments, opts.state, opts.rows
     local candidates, partial, unmet = checked_commits(root, comments, state, rows, opts.waiver)
     if #candidates == 0 and #partial == 0 then
-        return nil, unmet
+        return nil, unmet, nil, nil
     end
     local moved = M.trunk_problem(root)
     if moved then
-        return nil, moved, true
+        return nil, moved, true, nil
     end
-    local newest_problem
+    local newest_problem: string?
     for _, commit in ipairs(candidates) do
         local problem, failed_read = carry_problem(root, state, commit)
         if not problem then
-            return commit
+            return commit, nil, nil, nil
         end
         if failed_read then
-            return nil, problem, true
+            return nil, problem, true, nil
         end
         newest_problem = newest_problem or problem
     end
-    local partial_problem
+    local partial_problem: string?
     for _, commit in ipairs(partial) do
         local problem, failed_read = carry_problem(root, state, commit)
         if not problem then
             return commit, nil, nil, true
         end
         if failed_read then
-            return nil, problem, true
+            return nil, problem, true, nil
         end
         partial_problem = partial_problem or problem
     end
     if #candidates == 0 then
         if partial_problem then
-            return nil, `{unmet} {partial_problem}`
+            return nil, `{unmet} {partial_problem}`, nil, nil
         end
-        return nil, unmet
+        return nil, unmet, nil, nil
     end
-    return nil, newest_problem
+    return nil, newest_problem, nil, nil
 end
 
-local function same_tree(root, commit, state)
+local function same_tree(root: string, commit: string, state: check.State): boolean?
     if vcs.backend(root) == vcs.GIT then
         local old = git_out(root, "rev-parse", commit .. "^{tree}")
         local new = git_out(root, "rev-parse", state.commit .. "^{tree}")
@@ -2042,11 +2110,11 @@ local function same_tree(root, commit, state)
     return out == ""
 end
 
-local function tree_carry(opts)
+local function tree_carry(opts: LandOpts): (string?, string?)
     local root, comments, state, rows = opts.root, opts.comments, opts.state, opts.rows
-    local seen = {}
+    local seen: { [string]: boolean } = {}
     for i = #comments, 1, -1 do
-        local record = check.parse(comments[i].body)
+        local record: check.Record? = check.parse(comments[i].body)
         if
             record
             and record.mode == check.Mode.RUN
@@ -2055,7 +2123,8 @@ local function tree_carry(opts)
             and not seen[record.commit]
         then
             seen[record.commit] = true
-            local at = { commit = record.commit, change = state.change, resolved = state.resolved }
+            local at: check.State =
+                { commit = record.commit, change = state.change, resolved = state.resolved }
             if not M.checks_problem(comments, at, rows) then
                 local same = same_tree(root, record.commit, state)
                 if same == nil then
@@ -2067,11 +2136,12 @@ local function tree_carry(opts)
                         )
                 end
                 if same then
-                    return record.commit
+                    return record.commit, nil
                 end
             end
         end
     end
+    return nil, nil
 end
 
 ---Find a checked commit whose check and reviews a rebased commit may keep.
@@ -2099,20 +2169,20 @@ end
 ---of an unlanded parent into the change. The reviews do not carry then. The third value is true
 ---for either carry.
 ---@param opts the project, the card's records and the landing commit
----@return string? commit the checked commit the records carry over from
----@return string? problem why it is refused, nil when it carries or no commit was checked
----@return boolean? check_only true when only the check carries and the reviews stay stale
-function M.carry(opts)
+---@return commit the checked commit the records carry over from
+---@return problem why it is refused, nil when it carries or no commit was checked
+---@return check_only true when only the check carries and the reviews stay stale
+function M.carry(opts: LandOpts): (string?, string?, boolean?)
     local root, comments, state = opts.root, opts.comments, opts.state
     for _, comment in ipairs(comments) do
-        local own = check.parse(comment.body)
+        local own: check.Record? = check.parse(comment.body)
         local commit, mode = check.unreadable(comment.body)
         local finished = own and own.mode ~= check.Mode.PARTIAL
         if
-            (finished and own.commit == state.commit)
+            (finished and own and own.commit == state.commit)
             or (commit == state.commit and mode ~= check.Mode.PARTIAL)
         then
-            return nil
+            return nil, nil, nil
         end
     end
     local commit, problem, stop, check_only = rebase_carry(opts)
@@ -2121,63 +2191,63 @@ function M.carry(opts)
     end
     local same, read_problem = tree_carry(opts)
     if read_problem then
-        return nil, read_problem
+        return nil, read_problem, nil
     end
     if same then
         local moved = M.trunk_problem(root)
         if moved then
-            return nil, moved
+            return nil, moved, nil
         end
         return same, nil, true
     end
-    return nil, problem
+    return nil, problem, nil
 end
 
 local CONFIG_PATH = ".dev/config.toml"
 
 ---Read the project config file as trunk holds it.
----@param root string the project root
----@return string? text the file's text, empty when trunk has no such file
----@return string? problem why trunk or its file could not be read
-function M.trunk_config(root)
+---@param root the project root
+---@return text the file's text, empty when trunk has no such file
+---@return problem why trunk or its file could not be read
+function M.trunk_config(root: string): (string?, string?)
     if vcs.backend(root) == vcs.GIT then
         local found, why = forge.resolve(root)
         if not found then
-            return nil, "Trunk cannot be read. " .. command.vcs_sentence(why, root)
+            return nil, "Trunk cannot be read. " .. command.vcs_sentence(why or "", root)
         end
         local ref, ref_why = vcs.remote_trunk(root, found.remote)
         if not ref then
-            return nil, "Trunk cannot be read. The remote " .. ref_why .. "."
+            return nil, "Trunk cannot be read. The remote " .. (ref_why or "") .. "."
         end
         local listed = git_out(root, "ls-tree", "--name-only", ref, "--", CONFIG_PATH)
         if listed == nil then
             return nil, "Git could not list " .. CONFIG_PATH .. " at " .. ref .. "."
         end
         if listed == "" then
-            return ""
+            return "", nil
         end
         local text = git_out(root, "show", ref .. ":" .. CONFIG_PATH)
         if text == nil then
             return nil, "Git could not read " .. CONFIG_PATH .. " at " .. ref .. "."
         end
-        return text
+        return text, nil
     end
     local listed = jj_out(root, "file", "list", "-r", TRUNK_REVSET, CONFIG_PATH)
     if listed == nil then
         return nil, "The `jj` command could not list " .. CONFIG_PATH .. " at trunk."
     end
     if listed == "" then
-        return ""
+        return "", nil
     end
     local text = jj_out(root, "file", "show", "-r", TRUNK_REVSET, CONFIG_PATH)
     if text == nil then
         return nil, "The `jj` command could not read " .. CONFIG_PATH .. " at trunk."
     end
-    return text
+    return text, nil
 end
 
-local function patch_text(root, commit)
-    local out
+local function patch_text(root: string, commit: string?): string?
+    local out: string?
     if vcs.backend(root) == vcs.GIT then
         out = git_out(
             root,
@@ -2196,8 +2266,8 @@ local function patch_text(root, commit)
     if out == nil then
         return nil
     end
-    local lines = {}
-    local index
+    local lines: { string } = {}
+    local index: string?
     for line in out:gmatch("[^\n]*\n?") do
         if line:find("^diff ") then
             index = nil
@@ -2218,31 +2288,35 @@ end
 ---Turn a configured row list into the argv of each row.
 ---@param subject the setting as a refusal names it
 ---@param rows the configured value
----@return one argv per row
+---@return rows the rows as strings
+---@return argvs one argv per row
 ---@return why the value is not a list of runnable commands
-local function row_argvs(subject: string, rows: any): ({ { string } }?, string?)
-    if type(rows) ~= "table" or (#rows == 0 and next(rows) ~= nil) then
-        return nil, `{subject} must be a list of commands.`
+local function row_argvs(subject: string, rows: unknown): ({ string }?, { { string } }?, string?)
+    local items = shape.items(rows)
+    if type(rows) ~= "table" or (#items == 0 and next(rows) ~= nil) then
+        return nil, nil, `{subject} must be a list of commands.`
     end
-    local argvs = {}
-    for i, row in ipairs(rows) do
+    local strings: { string } = {}
+    local argvs: { { string } } = {}
+    for i, row in ipairs(items) do
         if type(row) ~= "string" then
-            return nil, `{subject} has a row {i} that is not a string.`
+            return nil, nil, `{subject} has a row {i} that is not a string.`
         end
         local argv, why = check.argv(row)
         if not argv then
-            return nil, `{subject} has a row {i} that cannot be run. {sentence(why)}`
+            return nil, nil, `{subject} has a row {i} that cannot be run. {sentence(why or "")}`
         end
+        strings[i] = row
         argvs[i] = argv
     end
-    return argvs
+    return strings, argvs, nil
 end
 
 ---Tell whether a configured row setting holds no rows, which only an unset value or a table with no
 ---keys at all does, so a keyed table reaches `row_argvs` and is refused.
 ---@param rows the configured value
 ---@return true when nothing is configured
-local function rows_empty(rows: any): boolean
+local function rows_empty(rows: unknown): boolean
     return rows == nil or (type(rows) == "table" and next(rows) == nil)
 end
 
@@ -2258,7 +2332,6 @@ local function run_rows(
     argvs: { { string } },
     label: { verb: string, name: string, lead: string? }
 ): string?
-    local ran = {}
     for i, argv in ipairs(argvs) do
         local narrowed, count = select.narrow(opts.root, argv, function()
             return M.card_touched(opts.root)
@@ -2267,7 +2340,7 @@ local function run_rows(
         opts.note(
             string.format("%s row %d of %d with `%s`%s.", label.verb, i, #argvs, rows[i], narrowing)
         )
-        ran[i] = check.run({
+        local ran = check.run({
             root = opts.root,
             run = rows[i],
             argv = narrowed,
@@ -2278,16 +2351,17 @@ local function run_rows(
                 [remote.PRIORITY_ENV] = "1",
             },
         })
-        if ran[i].result ~= check.Result.PASS then
+        if ran.result ~= check.Result.PASS then
             return string.format(
                 "%s The %s row failed. Nothing was pushed.\n%s\n%s",
                 label.lead or `Trunk moved since the check at {M.short(opts.commit)}.`,
                 label.name,
-                check.line(i, ran[i]),
-                ran[i].tail
+                check.line(i, ran),
+                ran.tail
             )
         end
     end
+    return nil
 end
 
 export type RecheckProblemOpts = {
@@ -2297,10 +2371,15 @@ export type RecheckProblemOpts = {
     commit: string,
     ---the short id of the card that lands
     card: string,
-    ---the configured rows of the setting being run
-    rows: any,
+    ---the configured rows of the setting being run, as the config holds them
+    rows: unknown,
     ---says which row is about to run
     note: (text: string) -> (),
+}
+
+export type AlwaysProblemOpts = RecheckProblemOpts & {
+    ---the rows that the recheck or compile rows ran in this land
+    skip: { string },
 }
 
 ---Rerun the configured recheck rows on the landing commit when its patch is not the checked one,
@@ -2312,16 +2391,15 @@ export type RecheckProblemOpts = {
 ---runs the rows whatever its patch, so the files trunk holds are held to what they must now pass.
 ---A row fails the landing when it does not pass, and the first failure stops the run.
 ---@param opts the project, the carried commit and the configured rows
----@return the refusal naming the failing row and its run id, nil when none ran or every row passed
----@return true when the rows ran and every one passed
-function M.recheck_problem(opts)
-    local rows = opts.rows
-    if rows_empty(rows) then
-        return nil
+---@return problem the refusal naming the failing row and its run id, nil when none ran or every row passed
+---@return passed true when the rows ran and every one passed
+function M.recheck_problem(opts: RecheckProblemOpts): (string?, boolean?)
+    if rows_empty(opts.rows) then
+        return nil, nil
     end
-    local argvs, invalid = row_argvs("The `recheck` setting of `[board.land]`", rows)
-    if not argvs then
-        return invalid
+    local rows, argvs, invalid = row_argvs("The `recheck` setting of `[board.land]`", opts.rows)
+    if not rows or not argvs then
+        return invalid, nil
     end
     local old, new = patch_text(opts.root, opts.commit), patch_text(opts.root, nil)
     if old == nil or new == nil then
@@ -2329,10 +2407,11 @@ function M.recheck_problem(opts)
             "%s could not read the patch of the checked commit %s.",
             tool_name(opts.root),
             M.short(opts.commit)
-        )
+        ),
+            nil
     end
     if old == new and not M.edits_check_definition(M.card_touched(opts.root)) then
-        return nil
+        return nil, nil
     end
     local failed = run_rows(opts, rows, argvs, { verb = "Rechecking", name = "recheck" })
     return failed, failed == nil or nil
@@ -2345,8 +2424,8 @@ M.COMPILE_DEFAULT = {}
 ---@param root the project root
 ---@param commit the commit to read
 ---@return the full commit id, nil when it cannot be read or is not one commit
-local function parent_commit(root, commit)
-    local out
+local function parent_commit(root: string, commit: string): string?
+    local out: string?
     if vcs.backend(root) == vcs.GIT then
         out = git_out(root, "rev-parse", commit .. "^")
     else
@@ -2363,7 +2442,7 @@ end
 ---@param root the project root
 ---@param commit the checked commit
 ---@return the full commit id, nil when it cannot be read or is not one commit
-local function checked_base(root, commit)
+local function checked_base(root: string, commit: string): string?
     local parent = parent_commit(root, commit)
     if parent == nil or vcs.backend(root) == vcs.GIT then
         return parent
@@ -2388,27 +2467,27 @@ end
 ---`COMPILE_DEFAULT` when the setting is unset, and an empty list runs none. The first row that
 ---fails stops the run. The caller skips this when the recheck rows ran.
 ---@param opts the project, the carried commit and the configured rows
----@return the refusal naming the failing row and its run id, nil when none ran or every row passed
----@return the rows that ran and passed
-function M.compile_problem(opts)
-    local rows = opts.rows
-    if rows == nil then
-        rows = M.COMPILE_DEFAULT
+---@return problem the refusal naming the failing row and its run id, nil when none ran or every row passed
+---@return ran the rows that ran and passed
+function M.compile_problem(opts: RecheckProblemOpts): (string?, { string }?)
+    local configured = opts.rows
+    if configured == nil then
+        configured = M.COMPILE_DEFAULT
     end
-    if rows_empty(rows) then
-        return nil
+    if rows_empty(configured) then
+        return nil, nil
     end
-    local argvs, invalid = row_argvs("The `board.land.compile` setting", rows)
-    if not argvs then
-        return invalid
+    local rows, argvs, invalid = row_argvs("The `board.land.compile` setting", configured)
+    if not rows or not argvs then
+        return invalid, nil
     end
     local was, now = checked_base(opts.root, opts.commit), M.base_commit(opts.root)
     if was ~= nil and was == now then
-        return nil
+        return nil, nil
     end
     local failed = run_rows(opts, rows, argvs, { verb = "Rerunning", name = "compile" })
     if failed then
-        return failed
+        return failed, nil
     end
     return nil, rows
 end
@@ -2419,22 +2498,21 @@ end
 ---holds the commit. A row that the recheck or compile rows ran in this land does not run again,
 ---matched by its text. Unset or an empty list runs none. The first row that fails stops the run.
 ---@param opts the project, the landing commit, the configured rows and the rows that already ran
----@return the refusal naming the failing row and its run id, nil when none ran or every row passed
----@return the rows that ran and passed
-function M.always_problem(opts: RecheckProblemOpts & { skip: { string } })
-    local rows = opts.rows
-    if rows_empty(rows) then
-        return nil
+---@return problem the refusal naming the failing row and its run id, nil when none ran or every row passed
+---@return ran the rows that ran and passed
+function M.always_problem(opts: AlwaysProblemOpts): (string?, { string }?)
+    if rows_empty(opts.rows) then
+        return nil, nil
     end
-    local argvs, invalid = row_argvs("The `board.land.always` setting", rows)
-    if not argvs then
-        return invalid
+    local rows, argvs, invalid = row_argvs("The `board.land.always` setting", opts.rows)
+    if not rows or not argvs then
+        return invalid, nil
     end
-    local skipped = {}
+    local skipped: { [string]: boolean } = {}
     for _, row in ipairs(opts.skip) do
         skipped[row] = true
     end
-    local kept, kept_argvs = {}, {}
+    local kept: { string }, kept_argvs: { { string } } = {}, {}
     for i, row in ipairs(rows) do
         if not skipped[row] then
             kept[#kept + 1] = row
@@ -2442,7 +2520,7 @@ function M.always_problem(opts: RecheckProblemOpts & { skip: { string } })
         end
     end
     if #kept == 0 then
-        return nil
+        return nil, nil
     end
     local failed = run_rows(opts, kept, kept_argvs, {
         verb = "Running",
@@ -2450,7 +2528,7 @@ function M.always_problem(opts: RecheckProblemOpts & { skip: { string } })
         lead = `Land runs the always rows on commit {M.short(opts.commit)}.`,
     })
     if failed then
-        return failed
+        return failed, nil
     end
     return nil, kept
 end
@@ -2464,9 +2542,9 @@ function M.unreadable_note(change: string, name: string, commit: string): string
 end
 
 ---Read the commit a card's newest land note names.
----@param comments {body: string}[] the card's comments, oldest first
----@return string? commit the commit id, nil when the newest land note names none or there is none
-function M.landed_commit(comments)
+---@param comments the card's comments, oldest first
+---@return commit the commit id, nil when the newest land note names none or there is none
+function M.landed_commit(comments: { core.Comment }): string?
     local patterns = { "^Landed commit (%x+) ", "^landed (%x+) on [^%s/]+/main" }
     for i = #comments, 1, -1 do
         local body = comments[i].body
@@ -2484,13 +2562,14 @@ function M.landed_commit(comments)
             return nil
         end
     end
+    return nil
 end
 
 ---Read the commit the working-copy commit sits on.
----@param root string the project root
----@return string? commit the full commit id, nil when it cannot be read or is not one commit
-function M.base_commit(root)
-    local out
+---@param root the project root
+---@return commit the full commit id, nil when it cannot be read or is not one commit
+function M.base_commit(root: string): string?
+    local out: string?
     if vcs.backend(root) == vcs.GIT then
         out = git_out(root, "rev-parse", "HEAD^")
     else
@@ -2500,19 +2579,22 @@ function M.base_commit(root)
 end
 
 ---Read the commit that holds a change on trunk, which `jj land` may have rewritten.
----@param root string the project root
----@param change string the change id, which survives the rewrite, ignored in git
----@return string? commit the full commit id, nil when trunk does not hold exactly one commit of the change, or in git when the remote trunk does not hold HEAD
-function M.trunk_commit(root, change)
+---@param root the project root
+---@param change the change id, which survives the rewrite, ignored in git
+---@return commit the full commit id, nil when trunk does not hold exactly one commit of the change, or in git when the remote trunk does not hold HEAD
+function M.trunk_commit(root: string, change: string): string?
     if vcs.backend(root) == vcs.GIT then
         local found = forge.resolve(root)
         if not found then
             return nil
         end
         local _, fetched = fetch(root, found.remote)
-        local ref = fetched == 0 and vcs.remote_trunk(root, found.remote)
-        local head = ref and git_out(root, "rev-parse", "HEAD")
-        if not head or not git_out(root, "merge-base", "--is-ancestor", "HEAD", ref) then
+        local ref: string? = nil
+        if fetched == 0 then
+            ref = vcs.remote_trunk(root, found.remote)
+        end
+        local head = if ref then git_out(root, "rev-parse", "HEAD") else nil
+        if not ref or not head or not git_out(root, "merge-base", "--is-ancestor", "HEAD", ref) then
             return nil
         end
         return head:match("^(%x+)\n$")
@@ -2526,10 +2608,10 @@ end
 ---holds a rewrite of the change and the workspace still holds the copy from before. A change id on
 ---trunk with another patch finds none.
 ---Git has no change id, so a git project finds none.
----@param root string the project root
----@param state check.State the working-copy commit and its change
----@return string? commit the full commit id on trunk, nil when trunk holds no such copy
-function M.pushed_commit(root, state)
+---@param root the project root
+---@param state the working-copy commit and its change
+---@return commit the full commit id on trunk, nil when trunk holds no such copy
+function M.pushed_commit(root: string, state: check.State): string?
     if vcs.backend(root) == vcs.GIT then
         return nil
     end
@@ -2543,10 +2625,10 @@ function M.pushed_commit(root, state)
 end
 
 ---Read the one commit a revision names once the remote of record is fetched.
----@param root string the project root
----@param revset string the jj revset, or in git a revision where the default trunk revset names the remote trunk
----@return string? commit the full commit id, nil when the fetch or the read failed or the revset holds more than one commit
-function M.fetched_commit(root, revset)
+---@param root the project root
+---@param revset the jj revset, or in git a revision where the default trunk revset names the remote trunk
+---@return commit the full commit id, nil when the fetch or the read failed or the revset holds more than one commit
+function M.fetched_commit(root: string, revset: string): string?
     local found = forge.resolve(root)
     if not found then
         return nil
@@ -2556,7 +2638,7 @@ function M.fetched_commit(root, revset)
         return nil
     end
     if vcs.backend(root) == vcs.GIT then
-        local rev = revset
+        local rev: string? = revset
         if revset == TRUNK_REVSET then
             rev = vcs.remote_trunk(root, found.remote)
         end
@@ -2574,20 +2656,20 @@ function M.fetched_commit(root, revset)
 end
 
 ---Read the git tree id of a commit.
----@param root string the project root
----@param commit string the commit id
+---@param root the project root
+---@param commit the commit id
 ---@return tree the id in lower case, nil when git cannot read the commit
-function M.tree_id(root, commit)
+function M.tree_id(root: string, commit: string): string?
     local out = git_out(root, "rev-parse", "--verify", "--quiet", commit .. "^{tree}")
     local tree = out and out:match("^(%x+)\n?$")
     return tree and tree:lower()
 end
 
 ---Say whether the working copy holds the tree of a commit and nothing else.
----@param root string the project root
----@param commit string the commit id
----@return boolean same true when the working-copy tree equals the commit's tree, false when it differs or a read failed
-function M.same_tree(root, commit)
+---@param root the project root
+---@param commit the commit id
+---@return same true when the working-copy tree equals the commit's tree, false when it differs or a read failed
+function M.same_tree(root: string, commit: string): boolean
     if vcs.backend(root) == vcs.GIT then
         local status = git_out(root, "status", "--porcelain")
         local head = git_out(root, "rev-parse", "HEAD^{tree}")
@@ -2598,11 +2680,11 @@ function M.same_tree(root, commit)
 end
 
 ---Say whether a commit is an ancestor of a revision, or the revision itself.
----@param root string the project root
----@param commit string the commit id, full or shortened
----@param rev string the jj revset naming one revision, or in git a revision
----@return boolean held true when the revision holds the commit
-function M.holds(root, commit, rev)
+---@param root the project root
+---@param commit the commit id, full or shortened
+---@param rev the jj revset naming one revision, or in git a revision
+---@return held true when the revision holds the commit
+function M.holds(root: string, commit: string, rev: string): boolean
     if vcs.backend(root) == vcs.GIT then
         return git_out(root, "merge-base", "--is-ancestor", commit, rev) ~= nil
     end
@@ -2620,11 +2702,11 @@ end
 
 ---Say whether a revision holds a revert of a landed commit, found by the line `This reverts
 ---commit`.
----@param root string the project root
----@param landed string the landed commit, full or shortened
----@param rev string the jj revset naming one revision, or in git a revision
----@return boolean held true when a commit in the revision's history names the landed commit
-function M.reverts(root, landed, rev)
+---@param root the project root
+---@param landed the landed commit, full or shortened
+---@param rev the jj revset naming one revision, or in git a revision
+---@return held true when a commit in the revision's history names the landed commit
+function M.reverts(root: string, landed: string, rev: string): boolean
     local text = "This reverts commit " .. landed
     if vcs.backend(root) == vcs.GIT then
         local out = git_out(root, "log", rev, "-F", "--grep=" .. text, "--format=%H", "-n1")
@@ -2643,10 +2725,10 @@ function M.reverts(root, landed, rev)
 end
 
 ---Read the commit on the remote trunk that a check record's change landed as.
----@param root string the project root
----@param record check.Record the card's newest run record
----@return string? commit the full commit id, nil when trunk does not hold the change or a read failed
-function M.settled_commit(root, record)
+---@param root the project root
+---@param record the card's newest run record
+---@return commit the full commit id, nil when trunk does not hold the change or a read failed
+function M.settled_commit(root: string, record: check.Record): string?
     if vcs.backend(root) ~= vcs.GIT then
         return M.trunk_commit(root, record.change)
     end
@@ -2661,14 +2743,14 @@ function M.settled_commit(root, record)
     return record.commit
 end
 
-local function git_run(root)
+local function git_run(root: string): (boolean, string)
     local found, why = forge.resolve(root)
     if not found then
-        return false, "Trunk cannot be pushed. " .. command.vcs_sentence(why, root)
+        return false, "Trunk cannot be pushed. " .. command.vcs_sentence(why or "", root)
     end
     local ref, read_why = vcs.remote_trunk(root, found.remote)
     if not ref then
-        return false, "The remote " .. read_why .. "."
+        return false, "The remote " .. (read_why or "") .. "."
     end
     local head = git_out(root, "rev-parse", "HEAD")
     if not head then
@@ -2685,15 +2767,15 @@ end
 ---
 ---`dev sync --check` prints `differs: PATH` or `missing: PATH` for each drifted file. A path the
 ---commit does not touch drifted because a synced template changed, so the advice says to sync.
----@param output string what the failed land printed
----@param touched string[] the paths the landing commit touches
----@return string? advice the sentence to append, nil when no printed drift is the template's
-function M.template_drift(output, touched)
-    local mine = {}
+---@param output what the failed land printed
+---@param touched the paths the landing commit touches
+---@return advice the sentence to append, nil when no printed drift is the template's
+function M.template_drift(output: string, touched: { string }): string?
+    local mine: { [string]: boolean } = {}
     for _, path in ipairs(touched) do
         mine[path] = true
     end
-    local found = {}
+    local found: { string } = {}
     for line in output:gmatch("[^\n]+") do
         local path = line:match("^%s*differs: (%S+)") or line:match("^%s*missing: (%S+)")
         if path and not mine[path] then
@@ -2721,7 +2803,7 @@ export type Candidate = {
     trailer: string?,
 }
 
-local function jj_candidates(root)
+local function jj_candidates(root: string): { Candidate }?
     local out = jj_out(
         root,
         "log",
@@ -2734,10 +2816,10 @@ local function jj_candidates(root)
     if out == nil then
         return nil
     end
-    local found = {}
+    local found: { Candidate } = {}
     for line in out:gmatch("[^\n]*") do
         local commit, change = line:match("^@@ (%x+) (%S+)$")
-        if commit then
+        if commit and change then
             table.insert(found, 1, { commit = commit, change = change })
         elseif found[1] then
             local trailer = line:match("^Change%-Id: (I%x+)%s*$")
@@ -2749,7 +2831,7 @@ local function jj_candidates(root)
     return found
 end
 
-local function candidate_name(candidate)
+local function candidate_name(candidate: Candidate): string
     return "change "
         .. candidate.change:sub(1, COMMIT_CHARS)
         .. " (commit "
@@ -2757,7 +2839,7 @@ local function candidate_name(candidate)
         .. ")"
 end
 
-local function trunk_copy(root, candidate)
+local function trunk_copy(root: string, candidate: Candidate): string?
     local matcher = `change_id({candidate.change})`
     if candidate.trailer then
         matcher = `description(substring:"Change-Id: {candidate.trailer}")`
@@ -2767,9 +2849,9 @@ local function trunk_copy(root, candidate)
     return out and out:match("^(%x+)")
 end
 
-local function jj_ids(root, revset)
+local function jj_ids(root: string, revset: string): { string }
     local out = jj_out(root, "log", "-r", revset, "--no-graph", "-T", COMMIT_TEMPLATE)
-    local ids = {}
+    local ids: { string } = {}
     for id in (out or ""):gmatch("%x+") do
         ids[#ids + 1] = id
     end
@@ -2787,7 +2869,7 @@ export type Drop = {
     lines: { string },
 }
 
-local function rebase_children(root, drop, children)
+local function rebase_children(root: string, drop: Drop, children: string): boolean
     local name, copy, lines = candidate_name(drop.candidate), drop.copy, drop.lines
     local out, code =
         os.capture(jj(root, "rebase", "-s", children, "-d", copy), { stderr = "stdout" })
@@ -2809,7 +2891,7 @@ local function rebase_children(root, drop, children)
     return true
 end
 
-local function abandon_landed(root, drop)
+local function abandon_landed(root: string, drop: Drop)
     local change, copy, lines = drop.candidate.change, drop.copy, drop.lines
     local name = candidate_name(drop.candidate)
     if #jj_ids(root, change .. " & (working_copies() ~ @)") > 0 then
@@ -2835,8 +2917,8 @@ local function abandon_landed(root, drop)
     lines[#lines + 1] = `Abandoned {name}, landed on trunk as {M.short(copy)}.`
 end
 
-local function drop_jj(root, candidates, lines)
-    local landed, changes = {}, {}
+local function drop_jj(root: string, candidates: { Candidate }, lines: { string })
+    local landed: { { candidate: Candidate, copy: string } }, changes: { string } = {}, {}
     for _, candidate in ipairs(candidates) do
         local copy = trunk_copy(root, candidate)
         if copy == nil then
@@ -2847,14 +2929,14 @@ local function drop_jj(root, candidates, lines)
         end
     end
     local excluded = if #changes > 0 then ` ~ ({table.concat(changes, " | ")})` else ""
-    for _, drop in ipairs(landed) do
-        drop.excluded = excluded
-        drop.lines = lines
+    for _, held in ipairs(landed) do
+        local drop: Drop =
+            { candidate = held.candidate, copy = held.copy, excluded = excluded, lines = lines }
         abandon_landed(root, drop)
     end
 end
 
-local function git_branch(root)
+local function git_branch(root: string): string?
     local out = git_out(root, "symbolic-ref", "--short", "-q", "HEAD")
     return out and out:match("^(%S+)")
 end
@@ -2881,9 +2963,9 @@ local function drop_remote_branch(root: string, opts: DropRemoteBranchOpts)
     end
 end
 
-local function drop_git(root, branch, lines)
+local function drop_git(root: string, branch: string, lines: { string })
     local found = forge.resolve(root)
-    local ref = found and vcs.remote_trunk(root, found.remote)
+    local ref = if found then vcs.remote_trunk(root, found.remote) else nil
     if not found or not ref or not M.trunk_commit(root, "-") then
         return
     end
@@ -2911,12 +2993,12 @@ local function drop_git(root, branch, lines)
     if deleted then
         lines[#lines + 1] = `Deleted branch {branch}.`
     elseif deleted == nil then
-        lines[#lines + 1] = "Kept branch " .. branch .. ". " .. why
+        lines[#lines + 1] = "Kept branch " .. branch .. ". " .. (why or "")
     end
 end
 
 local function lines_of(text: string): { string }
-    local lines = {}
+    local lines: { string } = {}
     for line in text:gmatch("[^\n]+") do
         lines[#lines + 1] = line
     end
@@ -2967,11 +3049,11 @@ end
 ---a fresh commit on trunk. Commits are named by id because the change is divergent while both
 ---copies are visible. A trunk bookmark that the stopped land left conflicted is pointed at the
 ---remote's trunk.
----@param root string the project root
----@param commit string the working-copy commit to abandon
----@param copy string the trunk commit that holds its change
----@return string line what happened, a kept line when a step failed
-function M.drop_pushed(root, commit, copy)
+---@param root the project root
+---@param commit the working-copy commit to abandon
+---@param copy the trunk commit that holds its change
+---@return line what happened, a kept line when a step failed
+function M.drop_pushed(root: string, commit: string, copy: string): string
     local name = M.short(commit)
     local children = `children({commit})`
     if #jj_ids(root, children) > 0 then
@@ -3000,15 +3082,15 @@ end
 ---Once trunk is fetched and holds a candidate's Change-Id, the local original goes: in jj the
 ---change is abandoned after its unlanded children move onto the trunk copy, and in git the landed
 ---branch is deleted here and on the remote. A candidate that trunk does not hold stays.
----@param root string the project root
----@return boolean ok true when the land exited 0
----@return string output what the land printed
----@return string[] dropped one line for each change abandoned, branch deleted or candidate kept
-function M.run(root)
+---@param root the project root
+---@return ok true when the land exited 0
+---@return output what the land printed
+---@return dropped one line for each change abandoned, branch deleted or candidate kept
+function M.run(root: string): (boolean, string, { string })
     local in_git = vcs.backend(root) == vcs.GIT
-    local candidates = not in_git and jj_candidates(root)
-    local branch = in_git and git_branch(root)
-    local ok, out
+    local candidates: { Candidate }? = if in_git then nil else jj_candidates(root)
+    local branch: string? = if in_git then git_branch(root) else nil
+    local ok: boolean, out: string
     if in_git then
         ok, out = git_run(root)
     else
@@ -3018,7 +3100,7 @@ function M.run(root)
         )
         ok, out = code == 0, printed
     end
-    local lines = {}
+    local lines: { string } = {}
     if not ok then
         return false, out, lines
     end
@@ -3026,7 +3108,7 @@ function M.run(root)
         drop_git(root, branch, lines)
     elseif candidates and #candidates > 0 then
         local found = forge.resolve(root)
-        local fetched
+        local fetched: number?
         if found then
             local _, fetch_code = fetch(root, found.remote)
             fetched = fetch_code

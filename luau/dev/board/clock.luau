@@ -77,31 +77,7 @@ export type Running = {
     name: string,
 }
 
----What a board command returns: the line to print on success, a code and a message on failure.
-export type Result = {
-    ---what to print on success
-    output: string?,
-    ---what went wrong
-    message: string?,
-    ---2 for a usage error, 1 for a failure or a lint finding, nil on success
-    code: number?,
-    ---lines for standard error when the change still went through
-    warnings: { string }?,
-    ---whether the output goes through the pager when it is taller than the screen
-    page: boolean?,
-    ---true when the refusal must not be queued for a later sync, as a move to Done is not
-    unqueued: boolean?,
-    ---true when the landing turn was lost before the landing
-    lost: boolean?,
-    ---true when trunk moved under the turn and nothing was pushed
-    moved: boolean?,
-    ---true when the change is on trunk although the result is a failure
-    landed: boolean?,
-    ---true when a card word named no one card, as opposed to a board that failed to answer
-    unresolved: boolean?,
-    ---true when the board refused the time entry of a clock stop
-    refused: boolean?,
-}
+export type Result = guards.Result
 
 local function refuse(
     made: { read code: number?, read message: string? },

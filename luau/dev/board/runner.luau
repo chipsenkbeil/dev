@@ -16,16 +16,7 @@ local M = {
     limits = limits,
 }
 
-export type Result = {
-    ---what to print on success
-    output: string?,
-    ---what went wrong
-    message: string?,
-    ---2 for a usage error, 1 for a failure, nil on success
-    code: number?,
-    ---lines for standard error when the change still went through
-    warnings: { string }?,
-}
+export type Result = guards.Result
 
 local CLAIMANT_CHARS = guards.CLAIMANT_CHARS
 local index_of = require("@dev/text").index_of

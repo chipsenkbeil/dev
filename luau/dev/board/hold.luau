@@ -31,15 +31,7 @@ export type Hold = {
     id: string?,
 }
 
----What a check returns to the command: output on success, a failure code and message otherwise.
-export type Result = {
-    ---the exit code of a failure, nil on success
-    code: number?,
-    ---what a failure says
-    message: string?,
-    ---what a success prints
-    output: string?,
-}
+export type Result = guards.Result
 
 local function refuse(made: { read code: number?, read message: string? }): Result
     return { code = made.code, message = made.message }

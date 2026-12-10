@@ -133,7 +133,7 @@ function M.publish(opts: PublishOpts): (Released?, string?)
 
     -- Run the pipeline by name on the tagged tree, the one run that builds and tests the release
     local remote = require("@dev/remote")
-    local env: { [string]: string } = {}
+    local env: { [string]: string | number } = {}
     local label = remote.run_label(opts.root, {
         DEV_AGENT = os.getenv("DEV_AGENT"),
         DEV_CI_COMMAND = remote.Command.RELEASE,

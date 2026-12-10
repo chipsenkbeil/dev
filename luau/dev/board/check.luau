@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local config = require("@dev/config")
 local os = require("@dev/os")
@@ -7,6 +6,7 @@ local fs = require("@dev/fs")
 local json = require("@dev/json")
 local registry = require("@dev/registry")
 local review = require("@dev/board/review")
+local shape = require("@dev/shape")
 local vcs = require("@dev/vcs")
 local command = require("@dev/command")
 
@@ -26,9 +26,9 @@ M.MAX_SECONDS = 86400
 ---
 ---A `[board.check]` table with a `seconds` key in the config sets it, and a value that is not
 ---a whole number from 1 to `MAX_SECONDS` ends the process with exit 1.
----@param root string the project root
----@return integer seconds the configured wait, `DEFAULT_SECONDS` when none is set
-function M.row_seconds(root)
+---@param root the project root
+---@return seconds the configured wait, `DEFAULT_SECONDS` when none is set
+function M.row_seconds(root: string): number
     local key = "board.check.seconds"
     local value: unknown = config.get(root, key)
     if value == nil then
@@ -44,7 +44,9 @@ function M.row_seconds(root)
             "The `" .. key .. "` setting must be a whole number from 1 to " .. M.MAX_SECONDS .. "."
         )
     end
-    return value
+
+    -- die() never returns, which the analyzer does not follow through the or-chain
+    return value :: number
 end
 
 local SHELL_CHARS = "[|&;<>()$`\\\"'*?!\n]"
@@ -53,7 +55,7 @@ local RG_COMMAND = "rg"
 local RG_USAGE_EXIT = 2
 local GLOB_HINT = " To filter files, pass `rg -t TYPE` or `rg -g GLOB`."
 ---The rg flags that take a value word
-local RG_VALUE_FLAGS = {
+local RG_VALUE_FLAGS: { [string]: boolean } = {
     ["--color"] = true,
     ["--sort"] = true,
     ["--sortr"] = true,
@@ -91,7 +93,8 @@ local RG_VALUE_FLAGS = {
     ["--context"] = true,
 }
 ---The rg flags that supply the pattern
-local RG_PATTERN_FLAGS = { ["-e"] = true, ["-f"] = true, ["--regexp"] = true, ["--file"] = true }
+local RG_PATTERN_FLAGS: { [string]: boolean } =
+    { ["-e"] = true, ["-f"] = true, ["--regexp"] = true, ["--file"] = true }
 local JJ_TEMPLATE = 'commit_id ++ " " ++ change_id ++ " " ++ if(conflict, "conflict", "clean")'
 local JJ_EMPTY_TEMPLATE = 'if(empty, "empty", "full") ++ " " ++ parents.map(|parent| parent.change_id()'
     .. ' ++ if(parent.immutable(), ":immutable", "")).join(" ")'
@@ -123,13 +126,14 @@ local DETACH_FLAG = "--detach"
 local DOUBLE_DASH = "--"
 local STATE_SECONDS = 20
 local STANDARD_TEST = "test"
-local STANDARD_JOBS = { lint = true, [STANDARD_TEST] = true }
-local STANDARD_ROWS = { ["dev --remote lint"] = true, ["dev --remote test"] = true }
+local STANDARD_JOBS: { [string]: boolean } = { lint = true, [STANDARD_TEST] = true }
+local STANDARD_ROWS: { [string]: boolean } =
+    { ["dev --remote lint"] = true, ["dev --remote test"] = true }
 local LOGS_SECONDS = 60
 local TREE_SHOWN = 12
 local PASSED_STATE = "passed"
 ---The ci job states of a job that ended without passing
-local ENDED_STATES = { failed = true, interrupted = true }
+local ENDED_STATES: { [string]: boolean } = { failed = true, interrupted = true }
 
 ---How a checks row ended.
 export type Result = "pass" | "fail" | "timeout" | "error" | "not-run"
@@ -203,11 +207,14 @@ export type Row = {
     unread: boolean?,
 }
 
+---The test from `runs_own` that says whether a command starts a ci run of its own.
+export type Own = (name: string) -> boolean
+
 ---Split a row into its words.
----@param row string the row without its leading `! `
----@return string[] words the row's words
-local function split_words(row)
-    local words = {}
+---@param row the row without its leading `! `
+---@return words the row's words
+local function split_words(row: string): { string }
+    local words: { string } = {}
     for word in row:gmatch("%S+") do
         words[#words + 1] = word
     end
@@ -215,10 +222,10 @@ local function split_words(row)
 end
 
 ---Find the command of a dev row after dev's flags.
----@param words string[] the row's words, dev first
----@return integer? command_at the index of the command, nil when a double dash or the row's end comes first
----@return boolean remote true when `--remote` came before the command
-local function find_command(words)
+---@param words the row's words, dev first
+---@return command_at the index of the command, nil when a double dash or the row's end comes first
+---@return remote true when `--remote` came before the command
+local function find_command(words: { string }): (number?, boolean)
     local remote = false
     local i = 2
     while words[i] and words[i] ~= DOUBLE_DASH do
@@ -239,19 +246,19 @@ end
 M.find_command = find_command
 
 ---Say why a `dev --remote test` or `dev --remote lint` row passes a word before the double dash.
----@param row string the row without its leading `! `
----@return string? message why the row is refused, nil when it is allowed
-local function bare_name(row)
+---@param row the row without its leading `! `
+---@return message why the row is refused, nil when it is allowed
+local function bare_name(row: string): string?
     local words = split_words(row)
     if words[1] ~= DEV_COMMAND then
         return nil
     end
     local command_at, remote = find_command(words)
     local name = command_at and words[command_at]
-    if not (name == "test" or name == "lint") then
+    if not command_at or not (name == "test" or name == "lint") then
         return nil
     end
-    local extra
+    local extra: string?
     local k = command_at + 1
     while k <= #words and words[k] ~= "--" do
         local word = words[k]
@@ -264,7 +271,10 @@ local function bare_name(row)
         end
         k = k + 1
     end
-    if not (remote and extra) then
+    if not remote then
+        return nil
+    end
+    if not extra then
         return nil
     end
     return string.format(
@@ -284,8 +294,8 @@ end
 ---dash is refused, so a test name must come after the dash. A leading `! ` marks a negated row and
 ---is allowed.
 ---@param row the row as the card holds it
----@return string? message why the row is refused, nil when it is a plain command
-function M.refusal(row: string)
+---@return message why the row is refused, nil when it is a plain command
+function M.refusal(row: string): string?
     row = row:match(NEGATED) or row
     local bad = row:match(SHELL_CHARS)
     if bad then
@@ -309,9 +319,9 @@ function M.refusal(row: string)
 end
 
 ---List the paths an rg row names after its pattern.
----@param words string[] the row's words, rg first
----@return string[] paths the positional words that follow the pattern
-local function rg_paths(words)
+---@param words the row's words, rg first
+---@return paths the positional words that follow the pattern
+local function rg_paths(words: { string }): { string }
     local paths, patterned, positional = {}, false, false
     local i = 2
     while i <= #words do
@@ -334,10 +344,10 @@ local function rg_paths(words)
 end
 
 ---List the paths a `dev test` row gives after its double dash, the words with a slash.
----@param words string[] the row's words, dev first
----@return string[] paths the slashed words after the double dash, empty on a non-test row
-local function test_paths(words)
-    local paths = {}
+---@param words the row's words, dev first
+---@return paths the slashed words after the double dash, empty on a non-test row
+local function test_paths(words: { string }): { string }
+    local paths: { string } = {}
     if words[1] ~= DEV_COMMAND then
         return paths
     end
@@ -359,9 +369,9 @@ local function test_paths(words)
 end
 
 ---Say whether a program named `name` sits in a PATH directory, which a shell builtin does not.
----@param name string the first word of a row
----@return boolean found true when a PATH directory holds an executable of that name
-local function on_path(name)
+---@param name the first word of a row
+---@return found true when a PATH directory holds an executable of that name
+local function on_path(name: string): boolean
     for dir in (os.getenv("PATH") or ""):gmatch("[^:]+") do
         if fs.is_exec(fs.join(dir, name)) then
             return true
@@ -373,9 +383,9 @@ end
 ---Say why a checks row can never run in the workspace at `root`.
 ---A `dev test` word with no slash is a test name and is not checked.
 ---@param row the row as the card holds it
----@param root string the workspace the row runs in
----@return string? message why the row cannot run, nil when it can
-function M.unrunnable(row: string, root)
+---@param root the workspace the row runs in
+---@return message why the row cannot run, nil when it can
+function M.unrunnable(row: string, root: string): string?
     row = row:match(NEGATED) or row
     local words = split_words(row)
     local first = words[1]
@@ -417,43 +427,43 @@ end
 ---Split a checks row into the words of one command.
 ---
 ---A leading `! ` marks a negated row and is dropped.
----@param row string the row as the card holds it
----@return string[]? argv the command and its arguments
----@return string? message why the row is not a plain command, from `refusal`
-function M.argv(row)
+---@param row the row as the card holds it
+---@return argv the command and its arguments
+---@return message why the row is not a plain command, from `refusal`
+function M.argv(row: string): ({ string }?, string?)
     row = row:match(NEGATED) or row
     local message = M.refusal(row)
     if message then
         return nil, message
     end
-    local argv = {}
+    local argv: { string } = {}
     for word in row:gmatch("%S+") do
         argv[#argv + 1] = word
     end
     if #argv == 0 then
         return nil, "A checks row is blank."
     end
-    return argv
+    return argv, nil
 end
 
-local function jj_state(root)
+local function jj_state(root: string): (State?, string?)
     local base = vcs.base(root, vcs.JJ, { quiet = true })
     local out, code = os.capture(
         vcs.with(base, "log", "-r", "@", "--no-graph", "-T", JJ_TEMPLATE),
         { stderr = "null" }
     )
     local commit, change, conflict = out:match("^(%x+) (%a+) (%a+)\n?$")
-    if code ~= 0 or not commit then
+    if code ~= 0 or not commit or not change then
         return nil, "The `jj` command could not name the working-copy commit of " .. root .. "."
     end
     if conflict == "conflict" then
         return nil,
             "The working-copy commit has conflicts. Its checks mean nothing. Resolve them, then run `dev board check` again."
     end
-    return { commit = commit, change = change }
+    return { commit = commit, change = change }, nil
 end
 
-local function git_state(root)
+local function git_state(root: string): (State?, string?)
     local base = vcs.base(root, vcs.GIT)
     local status, code = os.capture(vcs.with(base, "status", "--porcelain"), { stderr = "null" })
     if code ~= 0 then
@@ -477,16 +487,16 @@ local function git_state(root)
     if code ~= 0 or not head then
         return nil, "The `git` command has no commit at HEAD in " .. root .. "."
     end
-    return { commit = head, change = review.NO_CHANGE }
+    return { commit = head, change = review.NO_CHANGE }, nil
 end
 
 ---Name the commit a result would belong to.
 ---
 ---Refuses a jj working copy that has conflicts and a git tree that is dirty.
----@param root string the project root
+---@param root the project root
 ---@return the commit and change, nil when no commit holds the working copy
----@return string? message a `vcs.Reason`, or why no commit holds the working copy
-function M.state(root)
+---@return message a `vcs.Reason`, or why no commit holds the working copy
+function M.state(root: string): (State?, string?)
     local backend, message = vcs.require(root)
     if not backend then
         return nil, message
@@ -520,20 +530,20 @@ function M.empty_refusal(root: string, short: string): string?
         ),
         { stderr = "null" }
     )
-    local shape, parent, immutable = out:match("^(%a+) ?(%a*)(:?%a*)\n?$")
-    if code ~= 0 or shape ~= "empty" then
+    local kind, parent, immutable = out:match("^(%a+) ?(%a*)(:?%a*)\n?$")
+    if code ~= 0 or kind ~= "empty" then
         return nil
     end
     local message = "The working-copy commit is empty, so a result recorded on it cannot land."
     if immutable ~= "" then
         message ..= ` Its parent is immutable, so a card with nothing to land carries the {core.NO_CHANGE} label: run \`dev board label {short} {core.NO_CHANGE}\`, and check records on the empty commit after that.`
-    elseif parent ~= "" then
+    elseif parent and parent ~= "" then
         message = message .. " Run `jj edit " .. parent .. "` and check that change."
     end
     return message
 end
 
-local function last_line(output)
+local function last_line(output: string): string?
     local last
     for line in output:gmatch("[^\n]+") do
         if line:match("%S") then
@@ -543,7 +553,7 @@ local function last_line(output)
     return last and last:match("^%s*(.-)%s*$")
 end
 
-local function drain_refusal(output)
+local function drain_refusal(output: string): string?
     for line in output:gmatch("[^\n]+") do
         if
             line:find(DRAIN_REFUSAL, 1, true)
@@ -553,9 +563,10 @@ local function drain_refusal(output)
             return (line:gsub("^%s+", ""):gsub(ERROR_PREFIX, ""))
         end
     end
+    return nil
 end
 
-local function drain_cap_refusal(output)
+local function drain_cap_refusal(output: string): string?
     for line in output:gmatch("[^\n]+") do
         if line:find(DRAIN_CAP, 1, true) then
             return (line:gsub("^%s+", ""):gsub(ERROR_PREFIX, ""))
@@ -564,7 +575,7 @@ local function drain_cap_refusal(output)
     return last_line(output)
 end
 
-local function hub_refusal(output, code)
+local function hub_refusal(output: string, code: number): string?
     local refused = drain_refusal(output)
     if not refused and code == DRAINING_EXIT then
         refused = drain_cap_refusal(output)
@@ -572,8 +583,8 @@ local function hub_refusal(output, code)
     return refused
 end
 
-local function tail_of(output)
-    local lines = {}
+local function tail_of(output: string): string
+    local lines: { string } = {}
     for line in output:gmatch("[^\n]+") do
         lines[#lines + 1] = line
     end
@@ -581,8 +592,9 @@ local function tail_of(output)
     return table.concat(lines, "\n", first)
 end
 
-local function failed_files(output)
-    local seen, files = {}, {}
+local function failed_files(output: string): { string }
+    local seen: { [string]: boolean } = {}
+    local files: { string } = {}
     for path in output:gmatch("%f[%w]FAIL ([%w_./%-]+%.%w+)") do
         if not seen[path] then
             seen[path] = true
@@ -592,8 +604,9 @@ local function failed_files(output)
     return files
 end
 
-local function failed_cases(output, files)
-    local under, header = {}, nil
+local function failed_cases(output: string, files: { string }): { string }
+    local under: { [string]: { string } } = {}
+    local header: string? = nil
     for line in output:gmatch("[^\n]+") do
         local path = line:match("^> (.+)$")
         local name = line:match("^not ok %- (.+)$")
@@ -604,7 +617,8 @@ local function failed_cases(output, files)
             table.insert(under[header], name)
         end
     end
-    local seen, cases = {}, {}
+    local seen: { [string]: boolean } = {}
+    local cases: { string } = {}
     for _, path in ipairs(files) do
         for _, key in ipairs(under[path] or { path }) do
             if not seen[key] then
@@ -617,9 +631,9 @@ local function failed_cases(output, files)
 end
 
 ---Log words that mark a passed result
-local PASSED_WORDS = { PASS = true, SKIP = true }
+local PASSED_WORDS: { [string]: boolean } = { PASS = true, SKIP = true }
 ---Log words that mark a failed result
-local FAILED_WORDS = { FAIL = true, TIMEOUT = true }
+local FAILED_WORDS: { [string]: boolean } = { FAIL = true, TIMEOUT = true }
 ---The prefix of a log word that marks a result killed by a signal
 local SIGNAL_PREFIX = "SIG"
 ---The first word of a TAP line that marks a passed result
@@ -627,23 +641,23 @@ local TAP_OK = "ok"
 ---The shape of a libtest result line, captured as its test name and verdict
 local LIBTEST_LINE = "^%s*test%s+(.-)%s+%.%.%.%s+(%S+)%s*$"
 ---The verdicts a libtest result line ends with, mapped to whether they pass
-local LIBTEST_VERDICTS = { ok = true, ignored = true, FAILED = false }
+local LIBTEST_VERDICTS: { [string]: boolean } = { ok = true, ignored = true, FAILED = false }
 
 ---Say whether a log word is a word the row names.
----@param line_word string a word of a result line
----@param word string a word of the row
----@return boolean named true when it equals the word, sits under it as a directory or holds it as whole `::` segments
-local function word_names(line_word, word)
+---@param line_word a word of a result line
+---@param word a word of the row
+---@return named true when it equals the word, sits under it as a directory or holds it as whole `::` segments
+local function word_names(line_word: string, word: string): boolean
     return line_word == word
         or line_word:sub(1, #word + 1) == word .. "/"
         or ("::" .. line_word .. "::"):find("::" .. word .. "::", 1, true) ~= nil
 end
 
 ---Say whether a result line names a word.
----@param line string a result line
----@param word string a word of the row
----@return boolean named true when one of the line's words names it
-local function line_names(line, word)
+---@param line a result line
+---@param word a word of the row
+---@return named true when one of the line's words names it
+local function line_names(line: string, word: string): boolean
     for line_word in line:gmatch("%S+") do
         if word_names(line_word, word) then
             return true
@@ -653,17 +667,21 @@ local function line_names(line, word)
 end
 
 ---Read what a test log says of the tests a row names.
----@param log string the test job's log
----@param words string[] the test names, suite files or directories the row names
----@param expect_fail boolean? whether the run is meant to show the row failing
----@return string result one of `Result`
----@return string? reason what the log lacked or the first line that failed
----@return boolean? unread true when no result line names a word and none failed
-function M.named_result(log, words, expect_fail)
+---@param log the test job's log
+---@param words the test names, suite files or directories the row names
+---@param expect_fail whether the run is meant to show the row failing
+---@return result one of `Result`
+---@return reason what the log lacked or the first line that failed
+---@return unread true when no result line names a word and none failed
+function M.named_result(
+    log: string,
+    words: { string },
+    expect_fail: boolean?
+): (string, string?, boolean?)
     -- Keep only the lines that carry a test result
-    local results = {}
+    local results: { { passed: boolean, line: string, names: string } } = {}
     for line in log:gmatch("[^\n]+") do
-        local first = line:match("^%s*(%S+)")
+        local first = line:match("^%s*(%S+)") or ""
         local name, verdict = line:match(LIBTEST_LINE)
         local libtest = LIBTEST_VERDICTS[verdict]
         local passed = PASSED_WORDS[first] == true or first == TAP_OK or libtest == true
@@ -679,29 +697,32 @@ function M.named_result(log, words, expect_fail)
     end
 
     -- Find every result line that names each word
-    local absent, failure
+    local absent: string? = nil
+    local failure: string? = nil
     for _, word in ipairs(words) do
         local found = false
         for _, entry in ipairs(results) do
             if line_names(entry.names, word) then
                 found = true
-                if not entry.passed then
-                    failure = failure or entry.line:match("^%s*(.-)%s*$")
+                if not entry.passed and not failure then
+                    failure = entry.line:match("^%s*(.-)%s*$")
                 end
             end
         end
-        absent = absent or (not found and word or nil)
+        if not found and not absent then
+            absent = word
+        end
     end
 
     -- Report a failed line before a word the log never names
     if failure then
-        return M.Result.FAIL, failure
+        return M.Result.FAIL, failure, nil
     end
     if absent then
         local result = expect_fail and M.Result.FAIL or M.Result.ERROR
         return result, "no result line names " .. absent, true
     end
-    return M.Result.PASS
+    return M.Result.PASS, nil, nil
 end
 
 export type RunOpts = {
@@ -714,7 +735,7 @@ export type RunOpts = {
     ---how long the row may run
     seconds: number,
     ---variables set for the row
-    env: { [string]: string }?,
+    env: { [string]: string | number }?,
     ---called with the row's ci run id once its line is complete
     on_run_id: ((run_id: string) -> ())?,
     ---whether the run is meant to show the row failing
@@ -722,9 +743,9 @@ export type RunOpts = {
 }
 
 ---Say whether a row is sent to ci.
----@param argv string[] the row's words
----@return boolean remote true for a `ci` row and a `dev` row that holds `--remote` before the double dash
-local function is_remote(argv)
+---@param argv the row's words
+---@return remote true for a `ci` row and a `dev` row that holds `--remote` before the double dash
+local function is_remote(argv: { string }): boolean
     if argv[1] == CI_COMMAND then
         return true
     end
@@ -746,11 +767,11 @@ end
 ---
 ---A shell exits 126 for a file it cannot run and 127 for a command it cannot find. A ci row prints
 ---`run <id>` once its run starts, so a row that exits non-zero without that line never started.
----@param argv string[] the row's words
----@param code integer the exit status
----@param run_id string? the run id the row printed
----@return boolean never true when the command never started
-function M.never_started(argv, code, run_id)
+---@param argv the row's words
+---@param code the exit status
+---@param run_id the run id the row printed
+---@return never true when the command never started
+function M.never_started(argv: { string }, code: number, run_id: string?): boolean
     if run_id or code == 0 or code == TIMEOUT_EXIT then
         return false
     end
@@ -761,19 +782,18 @@ function M.never_started(argv, code, run_id)
 end
 
 ---Read the state of a ci run.
----@param run_id string the ci run id
----@return string? status the state ci reports, nil when ci cannot say
-local function run_status(run_id)
+---@param run_id the ci run id
+---@return status the state ci reports, nil when ci cannot say
+local function run_status(run_id: string): string?
     local out, code = os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
-    local doc = code == 0 and json.decode(out) or nil
-    local status = type(doc) == "table" and doc.status or nil
+    local status = shape.field(code == 0 and json.decode(out) or nil, "status")
     return type(status) == "string" and status or nil
 end
 
 ---Say what state the ci run of a row that hit its limit was in.
----@param run_id string the ci run id the row printed
----@return string reason one sentence for the record, short enough to keep
-local function timeout_reason(run_id)
+---@param run_id the ci run id the row printed
+---@return reason one sentence for the record, short enough to keep
+local function timeout_reason(run_id: string): string
     local status = run_status(run_id)
     if not status then
         return "The ci run state could not be read at the limit."
@@ -784,24 +804,28 @@ end
 ---Read the document `ci ps RUN --json` prints.
 ---@param run_id the ci run id
 ---@return doc the document, nil when ci cannot say
-local function run_document(run_id: string): { [string]: any }?
+local function run_document(run_id: string): unknown
     local out, code = os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
     local doc = code == 0 and json.decode(out) or nil
-    return type(doc) == "table" and doc or nil
+    if type(doc) == "table" then
+        return doc
+    end
+    return nil
 end
 
 ---Read how long the jobs of a run have run, from the start of the one that ran longest.
 ---@param doc the run's `ci ps --json` document
 ---@return seconds the longest run time, 0 while no job started, nil when the run lists no jobs
-local function longest_job_run(doc: { [string]: any }): number?
-    if type(doc.jobs) ~= "table" or #doc.jobs == 0 then
+local function longest_job_run(doc: unknown): number?
+    local jobs = shape.items(shape.field(doc, "jobs"))
+    if #jobs == 0 then
         return nil
     end
     local longest = 0
-    for _, job in ipairs(doc.jobs) do
-        if type(job) == "table" and type(job.started_at) == "number" then
-            local elapsed = type(job.elapsed_secs) == "number" and job.elapsed_secs or 0
-            longest = math.max(longest, elapsed)
+    for _, item in ipairs(jobs) do
+        if type(shape.field(item, "started_at")) == "number" then
+            local elapsed = shape.field(item, "elapsed_secs")
+            longest = math.max(longest, type(elapsed) == "number" and elapsed or 0)
         end
     end
     return longest
@@ -811,11 +835,11 @@ end
 ---@param doc the run's `ci ps --json` document
 ---@param run_id the ci run id
 ---@return reason names the jobs with no start time, or says that no job progressed
-local function stalled_reason(doc: { [string]: any }, run_id: string): string
-    local names = {}
-    for _, job in ipairs(doc.jobs) do
-        if type(job) == "table" and type(job.started_at) ~= "number" then
-            table.insert(names, tostring(job.name))
+local function stalled_reason(doc: unknown, run_id: string): string
+    local names: { string } = {}
+    for _, item in ipairs(shape.items(shape.field(doc, "jobs"))) do
+        if type(item) == "table" and type(shape.field(item, "started_at")) ~= "number" then
+            table.insert(names, tostring(shape.field(item, "name")))
         end
     end
     if #names == 0 then
@@ -857,14 +881,15 @@ local function wait_out_queue(root: string, run_id: string, seconds: number): (W
         local doc = run_document(run_id)
         local ran = doc and longest_job_run(doc)
         if not doc or not ran then
-            return nil
+            return nil, nil
         end
-        if doc.status == PASSED_STATE then
-            return { output = text, code = 0 }
-        elseif ENDED_STATES[doc.status] then
-            return { output = text, code = 1 }
+        local state = shape.field(doc, "status")
+        if state == PASSED_STATE then
+            return { output = text, code = 0 }, nil
+        elseif type(state) == "string" and ENDED_STATES[state] then
+            return { output = text, code = 1 }, nil
         elseif settled or ran >= seconds then
-            return nil
+            return nil, nil
         end
         local left = seconds - ran
         if ran <= last then
@@ -885,18 +910,18 @@ local function wait_out_queue(root: string, run_id: string, seconds: number): (W
 end
 
 ---Make the `on_text` callback that hands the first `run <id>` line to `on_run_id`.
----@param on_run_id fun(run_id: string)? called once with the id, nil to watch nothing
----@return (fun(text: string))? watch the callback, nil when nothing is watched
-local function run_id_watcher(on_run_id)
+---@param on_run_id called once with the id, nil to watch nothing
+---@return watch the callback, nil when nothing is watched
+local function run_id_watcher(on_run_id: ((run_id: string) -> ())?): ((text: string) -> ())?
     if not on_run_id then
         return nil
     end
     local pending, announced = "", false
-    return function(text)
+    return function(text: string)
         pending = pending .. text
         while not announced do
             local line, rest = pending:match("^([^\n]*)\n(.*)$")
-            if not line then
+            if not line or not rest then
                 return
             end
             pending = rest
@@ -912,7 +937,7 @@ end
 ---Run one checks row to its end or its time limit.
 ---@param opts the row and where it runs
 ---@return how it ended
-function M.run(opts)
+function M.run(opts: RunOpts): Row
     local output, code = os.capture_timed(opts.argv, opts.seconds, {
         cwd = opts.root,
         merge = true,
@@ -920,17 +945,17 @@ function M.run(opts)
         on_text = run_id_watcher(opts.on_run_id),
     })
     local negated = opts.run:match(NEGATED) ~= nil
-    local queue_reason
+    local queue_reason: string?
     local started = code == TIMEOUT_EXIT and not negated and M.run_id(output)
     if started then
-        local ended
+        local ended: Waited?
         ended, queue_reason = wait_out_queue(opts.root, started, opts.seconds)
         if ended then
             output, code = output .. ended.output, ended.code
         end
     end
     local passed = code == 0
-    local note
+    local note: string?
     if negated then
         passed = code == NEGATED_PASS_EXIT
         if code == 0 then
@@ -940,7 +965,8 @@ function M.run(opts)
         end
     end
     local run_id = M.run_id(output)
-    local reason, refused
+    local reason: string?
+    local refused: string?
     if not run_id and code ~= 0 then
         refused = hub_refusal(output, code)
     end
@@ -952,8 +978,14 @@ function M.run(opts)
         reason = last_line(output)
     end
     if result == M.Result.TIMEOUT and run_id then
-        reason = queue_reason or timeout_reason(run_id)
-        note = note or reason
+        if queue_reason then
+            reason = queue_reason
+        else
+            reason = timeout_reason(run_id)
+        end
+        if not note then
+            note = reason
+        end
     end
     if result == M.Result.PASS and run_id and not negated then
         local status = run_status(run_id)
@@ -966,12 +998,16 @@ function M.run(opts)
     if opts.argv[1] == RG_COMMAND and code == RG_USAGE_EXIT then
         result = M.Result.ERROR
         note = "The row is an error, not a fail: rg exited 2, so it could not search."
-        reason = reason or last_line(output)
+        if not reason then
+            reason = last_line(output)
+        end
     end
     if opts.expect_fail and not refused and M.never_started(opts.argv, code, run_id) then
         result = M.Result.ERROR
         note = string.format("The row never started (exit %d). Its failure proves nothing.", code)
-        reason = reason or last_line(output)
+        if not reason then
+            reason = last_line(output)
+        end
     end
     local files = failed_files(output)
     return {
@@ -988,9 +1024,9 @@ function M.run(opts)
 end
 
 ---Find the ci run id a row printed, from the `run <id>` line of `ci run --follow`.
----@param output string the row's output, with standard error in it
----@return string? run_id the id, nil when no line names one
-function M.run_id(output)
+---@param output the row's output, with standard error in it
+---@return run_id the id, nil when no line names one
+function M.run_id(output: string): string?
     for line in output:gmatch("[^\n]+") do
         local id = line:match(RUN_LINE)
         if id then
@@ -1001,11 +1037,11 @@ function M.run_id(output)
 end
 
 ---Say whether a row is a plain `dev --remote JOB` row that can start on its own.
----@param row_text string the row as the card holds it
----@param argv string[] the row's words, without a leading `! `
+---@param row_text the row as the card holds it
+---@param argv the row's words, without a leading `! `
 ---@param own from `runs_own`, nil to take every name as a job
----@return boolean detachable true for a row that is not negated and runs one job
-function M.detachable(row_text, argv, own)
+---@return detachable true for a row that is not negated and runs one job
+function M.detachable(row_text: string, argv: { string }, own: Own?): boolean
     return not row_text:match(NEGATED) and M.job_row(argv, own) ~= nil
 end
 
@@ -1019,7 +1055,7 @@ export type StartOpts = {
     ---how long the start may take
     seconds: number,
     ---variables set for the start
-    env: { [string]: string }?,
+    env: { [string]: string | number }?,
 }
 
 ---Start a ci row with `--detach` and read the id of its ci run, without waiting for the run.
@@ -1027,10 +1063,10 @@ export type StartOpts = {
 ---`dev --remote --detach` prints the bare run id, where a followed run prints a `run <id>` line. On
 ---a ci box dev runs the row itself and prints none, so an exit 0 with no id is a passed row.
 ---@param opts the row and where it starts
----@return string? run_id the ci run id, nil when the run did not start
+---@return run_id the ci run id, nil when the run did not start
 ---@return how the row ended, set when the run did not start
-function M.start(opts)
-    local argv = {}
+function M.start(opts: StartOpts): (string?, Row?)
+    local argv: { string } = {}
     for i, word in ipairs(opts.argv) do
         argv[#argv + 1] = word
         if i == 2 and word == REMOTE_FLAG then
@@ -1042,12 +1078,15 @@ function M.start(opts)
         merge = true,
         env = opts.env,
     })
-    local run_id
+    local run_id: string?
     for line in output:gmatch("[^\n]+") do
-        run_id = line:match(RUN_LINE) or line:match("^(%x+)$") or run_id
+        local found = line:match(RUN_LINE) or line:match("^(%x+)$")
+        if found then
+            run_id = found
+        end
     end
     if run_id and code == 0 then
-        return run_id
+        return run_id, nil
     end
     if code == 0 then
         return nil, { run = opts.run, run_id = NO_RUN, result = M.Result.PASS, code = 0, tail = "" }
@@ -1091,22 +1130,23 @@ export type Plan = {
 ---@param root the project root
 ---@param list_jobs the default pipeline's job names, called once and only for a flagged command
 ---@return own true for a command that starts its own ci run
-function M.runs_own(root: string, list_jobs: () -> { string }?): (name: string) -> boolean
+function M.runs_own(root: string, list_jobs: () -> { string }?): Own
     local reg = registry.load(root, { warn = function() end })
-    local jobs
-    return function(name)
+    local jobs: { [string]: boolean }? = nil
+    return function(name: string): boolean
         local row = reg:find({ name })
         local spec = row and row.script and reg:spec(row)
         if not spec or not (spec.runs_local == true or spec.fetch ~= nil or spec.patch ~= nil) then
             return false
         end
+        local listed: { [string]: boolean } = jobs or {}
         if jobs == nil then
-            jobs = {}
             for _, job in ipairs(list_jobs() or {}) do
-                jobs[job] = true
+                listed[job] = true
             end
+            jobs = listed
         end
-        return not jobs[name]
+        return not listed[name]
     end
 end
 
@@ -1119,12 +1159,12 @@ local function remote_shape(argv: { string }): (string?, { string }?)
         or not name
         or not name:match("^[%w_][%w_%-]*$")
     then
-        return nil
+        return nil, nil
     end
-    local words = {}
+    local words: { string } = {}
     if argv[4] ~= nil then
         if argv[4] ~= DOUBLE_DASH then
-            return nil
+            return nil, nil
         end
         for i = 5, #argv do
             words[#words + 1] = argv[i]
@@ -1134,14 +1174,14 @@ local function remote_shape(argv: { string }): (string?, { string }?)
 end
 
 ---Read the job and the words after the double dash of a `dev --remote JOB [-- WORDS]` row.
----@param argv string[] the row's words
+---@param argv the row's words
 ---@param own from `runs_own`, nil to take every name as a job
 ---@return job the job name, nil when the row is any other command or runs its own ci run
----@return string[]? words the words after the double dash
-function M.job_row(argv, own)
+---@return words the words after the double dash
+function M.job_row(argv: { string }, own: Own?): (string?, { string }?)
     local job, words = remote_shape(argv)
     if not job or (own and own(job)) then
-        return nil
+        return nil, nil
     end
     return job, words
 end
@@ -1161,18 +1201,19 @@ export type Baseline = {
 ---card adds can fail on unchanged code, so the baseline drops the standard rows. It keeps the
 ---standard test row when a new row is a test, which is a `dev --remote test` row with words after
 ---the double dash. A card whose rows are all standard keeps every row.
----@param commands string[] the card's checks rows as it holds them
----@param argvs string[][] the rows' words, without a leading `! `
+---@param commands the card's checks rows as it holds them
+---@param argvs the rows' words, without a leading `! `
 ---@param own from `runs_own`, nil to take every name as a job
 ---@return the rows to run
-function M.baseline(commands, argvs, own)
-    local standard, new_test = {}, false
+function M.baseline(commands: { string }, argvs: { { string } }, own: Own?): Baseline
+    local standard: { [number]: string } = {}
+    local new_test = false
     for i, argv in ipairs(argvs) do
         local job, words = nil, nil
         if not commands[i]:match(NEGATED) then
             job, words = M.job_row(argv, own)
         end
-        if job and STANDARD_JOBS[job] and #words == 0 then
+        if job and words and STANDARD_JOBS[job] and #words == 0 then
             standard[i] = job
         elseif job == STANDARD_TEST then
             new_test = true
@@ -1199,19 +1240,26 @@ end
 ---one passes words, and every job is a job the default pipeline holds. A ci run without `--job`
 ---starts every job of the pipeline and hands the same words to each, and one `--job` per row
 ---starts only the rows' jobs, so the plan marks itself filtered when the pipeline holds more.
----@param commands string[] the card's checks rows as it holds them
----@param argvs string[][] the rows' words, without a leading `! `
----@param list_jobs fun(): string[]? the default pipeline's job names, called for a candidate only
+---@param commands the card's checks rows as it holds them
+---@param argvs the rows' words, without a leading `! `
+---@param list_jobs the default pipeline's job names, called for a candidate only
 ---@param own from `runs_own`, nil to take every name as a job
 ---@return nil when every row runs on its own
-function M.plan(commands, argvs, list_jobs, own)
-    local rows, seen, args = {}, {}, nil
+function M.plan(
+    commands: { string },
+    argvs: { { string } },
+    list_jobs: () -> { string }?,
+    own: Own?
+): Plan?
+    local rows: { GroupRow } = {}
+    local seen: { [string]: boolean } = {}
+    local args: { string }? = nil
     for i, argv in ipairs(argvs) do
         local job, words = nil, nil
         if not commands[i]:match(NEGATED) then
             job, words = M.job_row(argv, own)
         end
-        if job then
+        if job and words then
             if seen[job] or (#words > 0 and args) then
                 return nil
             end
@@ -1227,12 +1275,12 @@ function M.plan(commands, argvs, list_jobs, own)
     if not names then
         return nil
     end
-    local held = {}
+    local held: { [string]: boolean } = {}
     for _, name in ipairs(names) do
         held[name] = true
     end
     for _, row in ipairs(rows) do
-        if not held[row.job] then
+        if not row.job or not held[row.job] then
             return nil
         end
     end
@@ -1253,23 +1301,29 @@ export type Fold = {
 ---The host is the one row that is exactly `dev --remote test`. A guest is a row of the form
 ---`dev --remote test -- WORDS` whose words are all names, files or directories, with none starting
 ---with a dash. A host that carries words, after narrowing, gains each guest word it lacks.
----@param commands string[] the card's checks rows as it holds them
----@param argvs string[][] the rows' words after narrowing, without a leading `! `
----@param apart table<integer, boolean>? the places that run another way and never join
+---@param commands the card's checks rows as it holds them
+---@param argvs the rows' words after narrowing, without a leading `! `
+---@param apart the places that run another way and never join
 ---@param own from `runs_own`, nil to take every name as a job
 ---@return nil with no host, more than one, or no guest
-function M.fold(commands, argvs, apart, own)
-    local host, guests = nil, {}
+function M.fold(
+    commands: { string },
+    argvs: { { string } },
+    apart: { [number]: boolean }?,
+    own: Own?
+): Fold?
+    local host: number? = nil
+    local guests: { number } = {}
     for i, argv in ipairs(argvs) do
         local row_text = commands[i]
         if not row_text:match(NEGATED) and not (apart and apart[i]) then
             local job, words = M.job_row(argv, own)
-            if job == STANDARD_TEST and STANDARD_ROWS[row_text:match("^%s*(.-)%s*$")] then
+            if job == STANDARD_TEST and STANDARD_ROWS[row_text:match("^%s*(.-)%s*$") or ""] then
                 if host then
                     return nil
                 end
                 host = i
-            elseif job == STANDARD_TEST and #words > 0 then
+            elseif job == STANDARD_TEST and words and #words > 0 then
                 local named = true
                 for _, word in ipairs(words) do
                     named = named and word:sub(1, 1) ~= "-"
@@ -1283,16 +1337,16 @@ function M.fold(commands, argvs, apart, own)
     if not host or #guests == 0 then
         return nil
     end
-    local merged = { table.unpack(argvs[host]) }
+    local merged: { string } = { table.unpack(argvs[host]) }
     local _, held = M.job_row(merged)
-    if #held > 0 then
-        local have = {}
+    if held and #held > 0 then
+        local have: { [string]: boolean } = {}
         for _, word in ipairs(held) do
             have[word] = true
         end
         for _, place in ipairs(guests) do
             local _, words = M.job_row(argvs[place])
-            for _, word in ipairs(words) do
+            for _, word in ipairs(words or {}) do
                 if not have[word] then
                     have[word] = true
                     merged[#merged + 1] = word
@@ -1320,40 +1374,42 @@ export type JobResult = {
 local function job_results(run_id: string): ({ [string]: JobResult }?, string?)
     local out, code = os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
     local doc = code == 0 and json.decode(out) or nil
-    if type(doc) ~= "table" or type(doc.jobs) ~= "table" then
-        return nil
+    local listed = shape.field(doc, "jobs")
+    if type(listed) ~= "table" then
+        return nil, nil
     end
-    local results = {}
-    for _, entry in ipairs(doc.jobs) do
-        if type(entry) == "table" and type(entry.name) == "string" then
-            local seen = results[entry.name] or { passed = true, code = 0 }
-            local failed = entry.state ~= PASSED_STATE
-            if type(entry.reused_from) == "string" then
-                seen.reused = entry.reused_from
+    local results: { [string]: JobResult } = {}
+    for _, entry in ipairs(shape.items(listed)) do
+        local name = shape.field(entry, "name")
+        if type(name) == "string" then
+            local state = shape.field(entry, "state")
+            local seen: JobResult = results[name] or { passed = true, code = 0 }
+            local failed = state ~= PASSED_STATE
+            local reused_from = shape.field(entry, "reused_from")
+            if type(reused_from) == "string" then
+                seen.reused = reused_from
             end
             seen.passed = seen.passed and not failed
             if failed and not seen.state then
-                seen.state = tostring(entry.state)
+                seen.state = tostring(state)
             end
             if failed and seen.code == 0 then
-                seen.code = type(entry.exit_code) == "number"
-                        and entry.exit_code ~= 0
-                        and entry.exit_code
-                    or 1
+                local exit_code = shape.field(entry, "exit_code")
+                seen.code = type(exit_code) == "number" and exit_code ~= 0 and exit_code or 1
             end
-            results[entry.name] = seen
+            results[name] = seen
         end
     end
-    local status = if type(doc.status) == "string" then doc.status else nil
-    return results, status
+    local status = shape.field(doc, "status")
+    return results, if type(status) == "string" then status else nil
 end
 
 ---Name the jobs of a run that failed and that no row claims, sorted.
 local function unclaimed_failures(
-    results: { [string]: { passed: boolean } },
+    results: { [string]: JobResult },
     claimed: { [string]: boolean }
 ): { string }
-    local names = {}
+    local names: { string } = {}
     for name, found in pairs(results) do
         if not found.passed and not claimed[name] then
             names[#names + 1] = name
@@ -1368,15 +1424,22 @@ function M.run_passed(run_id: string): boolean
     return run_status(run_id) == PASSED_STATE
 end
 
+export type Guest = {
+    ---the guest row as the card holds it
+    run: string,
+    ---the guest's test names, suite files or directories
+    words: { string },
+}
+
 ---Record the named test rows that rode on a plain test row's ci run, from that run's test log.
 ---@param host the plain test row, which holds the ci run id
----@param guests {run: string, words: string[]}[] the rows to record, each with a non-empty word list
----@param expect_fail boolean? whether the run is meant to show the guests failing
+---@param guests the rows to record, each with a non-empty word list
+---@param expect_fail whether the run is meant to show the guests failing
 ---@return one row for each guest, in the order given, with `unread` set on a guest no log line names
-function M.folded(host, guests, expect_fail)
+function M.folded(host: Row, guests: { Guest }, expect_fail: boolean?): { Row }
     local timed_out = host.result == M.Result.TIMEOUT
     local log = ""
-    local broken
+    local broken: string?
     local log_run = host.run_id
     if not timed_out and host.run_id ~= NO_RUN then
         local results, status = job_results(host.run_id)
@@ -1402,13 +1465,13 @@ function M.folded(host, guests, expect_fail)
         local argv = { CI_COMMAND, "logs", log_run, "--job", STANDARD_TEST }
         log = os.capture_timed(argv, LOGS_SECONDS, { merge = true })
     end
-    local rows = {}
+    local rows: { Row } = {}
     for k, guest in ipairs(guests) do
         local result, reason, unread = M.Result.TIMEOUT, nil, nil
         if broken then
             result, reason = expect_fail and M.Result.ERROR or M.Result.FAIL, broken
         elseif not timed_out then
-            local words = {}
+            local words: { string } = {}
             for i, word in ipairs(guest.words) do
                 local plain = word:gsub("^%./+", ""):gsub("/+$", "")
                 words[i] = plain ~= "" and plain or word
@@ -1441,11 +1504,11 @@ function M.folded(host, guests, expect_fail)
 end
 
 ---Choose the one row of a one-row card as a plan, to record a run that already started.
----@param commands string[] the card's checks rows as it holds them
----@param argvs string[][] the rows' words, without a leading `! `
+---@param commands the card's checks rows as it holds them
+---@param argvs the rows' words, without a leading `! `
 ---@param own from `runs_own`, nil to take every name as a job
 ---@return nil unless the card has one plain `dev --remote` row
-function M.single_plan(commands, argvs, own)
+function M.single_plan(commands: { string }, argvs: { { string } }, own: Own?): Plan?
     if #argvs ~= 1 then
         return nil
     end
@@ -1466,8 +1529,8 @@ function M.row_plan(
     commands: { string },
     argvs: { { string } },
     row: number,
-    own: ((name: string) -> boolean)?
-): (any?, string?)
+    own: Own?
+): (Plan?, string?)
     if not argvs[row] then
         return nil, M.Refusal.NO_ROW
     end
@@ -1479,7 +1542,7 @@ function M.row_plan(
         return nil, M.Refusal.NOT_JOB
     end
     local job = if own and own(name) then nil else name
-    return { rows = { { index = row, job = job, run = commands[row] } }, args = words }
+    return { rows = { { index = row, job = job, run = commands[row] } }, args = words or {} }, nil
 end
 
 ---Read the newest record at a commit and check that a later run can fill one of its rows.
@@ -1494,11 +1557,11 @@ end
 ---@return reason one of `Refusal` when no row can be replaced
 ---@return partial true when the record is a partial one, whose `not-run` rows are gaps
 function M.earlier_rows(
-    comments: { { body: string } },
+    comments: { core.Comment },
     commit: string,
     commands: { string },
     row: number
-): ({ [number]: any }?, string?, boolean?)
+): ({ [number]: Row }?, string?, boolean?)
     for i = #comments, 1, -1 do
         local record = M.parse(comments[i].body)
         if
@@ -1510,13 +1573,13 @@ function M.earlier_rows(
                 #record.rows > #commands
                 or record.sum ~= M.fingerprint({ table.unpack(commands, 1, #record.rows) })
             then
-                return nil, M.Refusal.OTHER_ROWS
+                return nil, M.Refusal.OTHER_ROWS, nil
             end
             local held = record.rows[row]
             if held and held.result ~= M.Result.TIMEOUT and held.result ~= M.Result.NOT_RUN then
-                return nil, M.Refusal.NOT_TIMEOUT
+                return nil, M.Refusal.NOT_TIMEOUT, nil
             end
-            local rows = {}
+            local rows: { [number]: Row } = {}
             for place, one in ipairs(record.rows) do
                 if place ~= row then
                     rows[place] = {
@@ -1536,14 +1599,14 @@ function M.earlier_rows(
             return rows, nil, record.mode == M.Mode.PARTIAL
         end
     end
-    return {}
+    return {}, nil, nil
 end
 
 ---Read the last lines one job of a ci run printed.
----@param run_id string the ci run id
----@param job string the job name
----@return string tail the lines, empty when ci cannot say
-local function job_tail(run_id, job)
+---@param run_id the ci run id
+---@param job the job name
+---@return tail the lines, empty when ci cannot say
+local function job_tail(run_id: string, job: string): string
     local argv = { CI_COMMAND, "logs", run_id, "--job", job }
     local out = os.capture_timed(argv, LOGS_SECONDS, { merge = true })
     return tail_of(out)
@@ -1557,7 +1620,7 @@ export type RunGroupOpts = {
     ---how long the run may take
     seconds: number,
     ---variables set for the run
-    env: { [string]: string }?,
+    env: { [string]: string | number }?,
     ---called with the run's ci run id once its line is complete
     on_run_id: ((run_id: string) -> ())?,
     ---the id of a ci run that already started, which is waited on, not started
@@ -1565,12 +1628,11 @@ export type RunGroupOpts = {
 }
 
 ---Find the commit a ci run holds.
----@param run_id string the ci run id
----@return string? commit the commit id ci shows, nil when ci cannot say
-function M.run_commit(run_id)
+---@param run_id the ci run id
+---@return commit the commit id ci shows, nil when ci cannot say
+function M.run_commit(run_id: string): string?
     local out, code = os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
-    local doc = code == 0 and json.decode(out) or nil
-    local source = type(doc) == "table" and doc.source
+    local source = shape.field(code == 0 and json.decode(out) or nil, "source")
     return type(source) == "string" and source:match("@(%x+)$") or nil
 end
 
@@ -1580,16 +1642,18 @@ end
 ---once for a run that has ended.
 ---@param opts the plan and where it runs
 ---@return one per plan row, in the plan's order, all with the one run id
-function M.run_group(opts)
-    local argv
+function M.run_group(opts: RunGroupOpts): { Row }
+    local argv: { string }
     if opts.attach then
         argv = { CI_COMMAND, "-C", opts.root, "ps", opts.attach, "--watch" }
     else
         argv = { CI_COMMAND, "-C", opts.root, "run", "--local", "--follow" }
         if opts.plan.filtered then
             for _, entry in ipairs(opts.plan.rows) do
-                argv[#argv + 1] = "--job"
-                argv[#argv + 1] = entry.job
+                if entry.job then
+                    argv[#argv + 1] = "--job"
+                    argv[#argv + 1] = entry.job
+                end
             end
         end
         argv[#argv + 1] = DOUBLE_DASH
@@ -1606,9 +1670,9 @@ function M.run_group(opts)
     local run_id = opts.attach or M.run_id(output)
     local refused = not run_id and code ~= 0 and hub_refusal(output, code) or nil
     local timed_out = code == TIMEOUT_EXIT
-    local reason
+    local reason: string?
     if timed_out and run_id then
-        local ended
+        local ended: Waited?
         ended, reason = wait_out_queue(opts.root, run_id, opts.seconds)
         if ended then
             output, code, timed_out = output .. ended.output, ended.code, false
@@ -1616,23 +1680,32 @@ function M.run_group(opts)
             reason = reason or timeout_reason(run_id)
         end
     end
-    local results, status
+    local results: { [string]: JobResult }?
+    local status: string?
     if run_id and not timed_out then
         results, status = job_results(run_id)
     end
-    local whole = results
-        and {
+    local whole_state = "unread"
+    if status then
+        whole_state = status
+    end
+    local whole: JobResult? = nil
+    if results then
+        local made: JobResult = {
             passed = status == PASSED_STATE,
-            state = status or "unread",
+            state = whole_state,
             code = if code ~= 0 then code else 1,
         }
-    local function result_of(entry)
+        whole = made
+    end
+    local function result_of(entry: GroupRow): JobResult?
         if entry.job then
             return results and results[entry.job]
         end
         return whole
     end
-    local claimed, own_failed = {}, false
+    local claimed: { [string]: boolean } = {}
+    local own_failed = false
     for _, entry in ipairs(opts.plan.rows) do
         if entry.job then
             claimed[entry.job] = true
@@ -1644,11 +1717,11 @@ function M.run_group(opts)
     local tainted = results ~= nil
         and not opts.plan.filtered
         and (#stray > 0 or (status ~= PASSED_STATE and not own_failed))
-    local rows = {}
+    local rows: { Row } = {}
     for k, entry in ipairs(opts.plan.rows) do
         local found = result_of(entry)
-        local ended = found and ENDED_STATES[found.state]
-        local row = {
+        local ended = found and found.state and ENDED_STATES[found.state]
+        local row: Row = {
             run = entry.run,
             run_id = run_id or NO_RUN,
             refused = refused,
@@ -1668,21 +1741,30 @@ function M.run_group(opts)
             if found and not entry.job then
                 what = `the run was {found.state}, not passed.`
             elseif found then
-                what = string.format("job %s was %s, not passed.", entry.job, found.state)
+                what = string.format(
+                    "job %s was %s, not passed.",
+                    tostring(entry.job),
+                    tostring(found.state)
+                )
             elseif results then
-                what = string.format("job %s is not among the jobs ci read.", entry.job)
+                what = string.format("job %s is not among the jobs ci read.", tostring(entry.job))
             end
             row.tail =
                 string.format("The ci run %s: %s\n%s", run_id or NO_RUN, what, tail_of(output))
         elseif tainted and found and found.passed then
             row.result, row.code = M.Result.FAIL, 1
-            local what
+            local what: string
             if #stray > 0 then
                 what = `job {table.concat(stray, ", ")} failed and no row names it.`
             else
                 what = string.format("the run was %s, not passed.", status or "in no known state")
             end
-            row.tail = string.format("The ci run %s failed: %s\n%s", run_id, what, tail_of(output))
+            row.tail = string.format(
+                "The ci run %s failed: %s\n%s",
+                tostring(run_id),
+                what,
+                tail_of(output)
+            )
         elseif not (found and found.passed) then
             row.result = M.Result.FAIL
             row.code = found and found.code or (code ~= 0 and code or 1)
@@ -1703,8 +1785,8 @@ end
 ---Read the git tree id a `ci ps --json` document names.
 ---@param doc the run's document
 ---@return tree the id in lower case, nil when ci names none
-local function document_tree(doc: { [string]: any }): string?
-    local tree = doc.tree
+local function document_tree(doc: unknown): string?
+    local tree = shape.field(doc, "tree")
     if type(tree) == "string" and tree:match("^%x+$") then
         return tree:lower()
     end
@@ -1715,26 +1797,27 @@ end
 ---@param doc the run's document
 ---@param job the job's name, nil to take the first reused job
 ---@return run the run id, nil when the job ran itself
-local function document_reused(doc: { [string]: any }, job: string?): string?
-    if type(doc.jobs) ~= "table" then
-        return nil
-    end
-    for _, entry in ipairs(doc.jobs) do
-        local from = if type(entry) == "table" then entry.reused_from else nil
-        if type(from) == "string" and from:match("^%x+$") and (not job or entry.name == job) then
+local function document_reused(doc: unknown, job: string?): string?
+    for _, item in ipairs(shape.items(shape.field(doc, "jobs"))) do
+        local from = shape.field(item, "reused_from")
+        if
+            type(from) == "string"
+            and from:match("^%x+$")
+            and (not job or shape.field(item, "name") == job)
+        then
             return from
         end
     end
     return nil
 end
 
-type HoldOpts = {
+export type HoldOpts = {
     ---the finished rows by their place, which may hold gaps
     rows: { [number]: Row },
     ---the rows' words, one per place
     argvs: { { string } },
     ---the test for a command that starts its own ci run, from `runs_own`
-    own: (name: string) -> boolean,
+    own: Own,
     ---the git tree id of the checked commit, nil when it could not be read
     expected: string?,
     ---whether the rows are meant to fail, which only notes a mismatch
@@ -1748,9 +1831,9 @@ type HoldOpts = {
 ---@param opts the rows and the checked commit's tree
 ---@return notes the sentences to print after the rows, in place order
 function M.hold_trees(opts: HoldOpts): { string }
-    local notes = {}
-    local docs = {}
-    local function read(run_id: string): { [string]: any }?
+    local notes: { string } = {}
+    local docs: { [string]: unknown } = {}
+    local function read(run_id: string): unknown
         if docs[run_id] == nil then
             docs[run_id] = run_document(run_id) or false
         end
@@ -1768,7 +1851,7 @@ function M.hold_trees(opts: HoldOpts): { string }
             local job = M.job_row(opts.argvs[place], opts.own)
             row.tree = tree
             row.reused = if doc then document_reused(doc, job) else nil
-            local problem
+            local problem: string?
             if row.result == M.Result.PASS then
                 if not doc then
                     notes[#notes + 1] = string.format(
@@ -1827,10 +1910,10 @@ function M.hold_trees(opts: HoldOpts): { string }
 end
 
 ---Write one row's line of a run.
----@param index integer the row's place, counted from 1
+---@param index the row's place, counted from 1
 ---@param row the finished row
----@return string line the line
-function M.line(index, row)
+---@return line the line
+function M.line(index: number, row: Row): string
     return string.format("%d %s %s %s", index, row.result, row.run_id, row.run)
 end
 
@@ -1850,9 +1933,9 @@ export type Summary = {
 
 ---Count the rows that passed and say whether the run showed what it was meant to.
 ---@param rows the finished rows
----@param expect_fail boolean whether every row was meant to fail
+---@param expect_fail whether every row was meant to fail
 ---@return the counts and the verdict
-function M.summarize(rows, expect_fail)
+function M.summarize(rows: { Row }, expect_fail: boolean): Summary
     local passed, errors, proves_nothing, not_run = 0, 0, 0, 0
     for _, row in ipairs(rows) do
         if row.result == M.Result.PASS then
@@ -1881,13 +1964,13 @@ end
 
 ---Say whether a row is a `dev --remote test` row that names only files the project lists as
 ---mac-only.
----@param argv string[] the row's words
----@param listed table<string, boolean> the listed files as a set
+---@param argv the row's words
+---@param listed the listed files as a set
 ---@param own from `runs_own`, nil to take every name as a job
----@return boolean named true when the row has words after the double dash and all are listed
-function M.mac_only(argv, listed, own)
+---@return named true when the row has words after the double dash and all are listed
+function M.mac_only(argv: { string }, listed: { [string]: boolean }, own: Own?): boolean
     local job, words = M.job_row(argv, own)
-    if job ~= STANDARD_TEST or #words == 0 then
+    if job ~= STANDARD_TEST or not words or #words == 0 then
         return false
     end
     for _, word in ipairs(words) do
@@ -1899,16 +1982,16 @@ function M.mac_only(argv, listed, own)
 end
 
 ---Make the row for a command that was never started.
----@param row_text string the row as the card holds it
+---@param row_text the row as the card holds it
 ---@return the row, with no run id
-function M.not_run(row_text)
+function M.not_run(row_text: string): Row
     return { run = row_text, run_id = NO_RUN, result = M.Result.NOT_RUN, code = 0, tail = "" }
 end
 
 ---Sum a list of checks rows into a value that differs when a row changes.
----@param commands string[] the card's checks rows in order
----@return string sum eight lowercase hex digits
-function M.fingerprint(commands)
+---@param commands the card's checks rows in order
+---@return sum eight lowercase hex digits
+function M.fingerprint(commands: { string }): string
     local hash = FNV_OFFSET
     for _, row_text in ipairs(commands) do
         for i = 1, #row_text + 1 do
@@ -1925,17 +2008,20 @@ end
 ---A reason line is left out when it would push the comment past its 4800-byte budget.
 ---@param state the commit the rows ran on
 ---@param rows the finished rows
----@param mode (string|boolean)? one of `Mode`, or a boolean where true means `Mode.EXPECT_FAIL`, and nil or false means `Mode.RUN`
----@return string text the comment body, which begins with the reserved prefix
-function M.record(state, rows, mode)
+---@param mode one of `Mode`, or a boolean where true means `Mode.EXPECT_FAIL`, and nil or false means `Mode.RUN`
+---@return text the comment body, which begins with the reserved prefix
+function M.record(state: State, rows: { Row }, mode: (string | boolean)?): string
     -- Fold the boolean form into a named mode
-    if not mode or mode == true then
-        mode = mode and M.Mode.EXPECT_FAIL or M.Mode.RUN
+    local named: string
+    if type(mode) == "string" then
+        named = mode
+    else
+        named = mode and M.Mode.EXPECT_FAIL or M.Mode.RUN
     end
 
     -- Build each row line and add up the bytes the lines take
-    local commands = {}
-    local lines = {}
+    local commands: { string } = {}
+    local lines: { string } = {}
     local size = 0
     for i, row in ipairs(rows) do
         commands[i] = row.run
@@ -1958,7 +2044,7 @@ function M.record(state, rows, mode)
         core.CHECK_PREFIX,
         state.commit,
         state.change,
-        mode,
+        named,
         #rows,
         M.fingerprint(commands)
     )
@@ -2011,21 +2097,24 @@ export type Record = {
 }
 
 ---Read a comment that `record` wrote.
----@param body string the comment body
+---@param body the comment body
 ---@return nil when the body is not a record
-function M.parse(body)
+function M.parse(body: string): Record?
     -- Split the head from the row lines and read the head fields
     local head, rest = body:match("^([^\n]*)\n?(.*)$")
+    if not head or not rest then
+        return nil
+    end
     local bare, proof = head:match("^(.*) proof=(%S+)$")
     head = bare or head
     local prefix, commit, change, mode, count, sum =
         head:match("^(%S+) commit=(%x+) change=(%S+) mode=(%S+) rows=(%d+) sum=(%x+)$")
-    if prefix ~= core.CHECK_PREFIX then
+    if prefix ~= core.CHECK_PREFIX or not (commit and change and mode and sum) then
         return nil
     end
 
     -- Read each row line, and attach each reason line to the row above it
-    local rows = {}
+    local rows: { RecordRow } = {}
     for line in rest:gmatch("[^\n]+") do
         local reason = line:match("^%s+(%S.*)$")
         if reason then
@@ -2035,19 +2124,23 @@ function M.parse(body)
             rows[#rows].reason = reason
         else
             local index, result, run_id, fields = line:match("^(%d+) ([%a-]+) (%S+)(.*)$")
-            if not index or tonumber(index) ~= #rows + 1 then
+            if not (index and result and run_id and fields) or tonumber(index) ~= #rows + 1 then
                 return nil
             end
             if run_id ~= NO_RUN and not run_id:match("^%x+$") then
                 return nil
             end
-            local row = { result = result, run_id = run_id }
+            local row: RecordRow = { result = result, run_id = run_id }
             for key, value in fields:gmatch(" (%a+)=(%S+)") do
+                if not value then
+                    return nil
+                end
                 if key == "ran" and not row.ran then
-                    row.ran = {}
+                    local ran: { string } = {}
                     for suite in value:gmatch("[^,]+") do
-                        row.ran[#row.ran + 1] = suite
+                        ran[#ran + 1] = suite
                     end
+                    row.ran = ran
                 elseif key == "tree" and not row.tree and value:match("^%x+$") then
                     row.tree = value
                 elseif key == "reused" and not row.reused and value:match("^%x+$") then
@@ -2083,7 +2176,13 @@ end
 ---@param commands the card's checks rows in order
 ---@param shared the places of the rows that share one ci run, empty when none do
 ---@return the passed rows by place, empty when none are kept
-function M.resume(comments, commit, commands, shared, passed: ((string) -> boolean)?)
+function M.resume(
+    comments: { core.Comment },
+    commit: string,
+    commands: { string },
+    shared: { number },
+    passed: ((run_id: string) -> boolean)?
+): { [number]: RecordRow }
     for i = #comments, 1, -1 do
         local record = M.parse(comments[i].body)
         if
@@ -2093,7 +2192,8 @@ function M.resume(comments, commit, commands, shared, passed: ((string) -> boole
             and #record.rows <= #commands
             and record.sum == M.fingerprint({ table.unpack(commands, 1, #record.rows) })
         then
-            local kept, ended = {}, {}
+            local kept: { [number]: RecordRow } = {}
+            local ended: { [string]: boolean } = {}
             for place, row in ipairs(record.rows) do
                 if row.result == M.Result.PASS then
                     if passed and row.run_id ~= NO_RUN then
@@ -2121,14 +2221,15 @@ function M.resume(comments, commit, commands, shared, passed: ((string) -> boole
 end
 
 ---Read the commit of a comment that carries a record's head but does not parse.
----@param body string the comment body
----@return string? commit the full commit id, nil when the body has no record head or parses as a record
----@return string? mode the mode the head names, nil when it names none
-function M.unreadable(body)
+---@param body the comment body
+---@return commit the full commit id, nil when the body has no record head or parses as a record
+---@return mode the mode the head names, nil when it names none
+function M.unreadable(body: string): (string?, string?)
     local prefix, commit = body:match("^(%S+) commit=(%x+)")
     if prefix == core.CHECK_PREFIX and not M.parse(body) then
         return commit, body:match("^[^\n]* mode=(%S+)")
     end
+    return nil, nil
 end
 
 return M

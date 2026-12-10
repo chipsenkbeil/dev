@@ -1,9 +1,9 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local check = require("@dev/board/check")
 local land = require("@dev/board/land")
 local review = require("@dev/board/review")
+local trunk = require("@dev/board/trunk")
 local command = require("@dev/command")
 local os = require("@dev/os")
 local text = require("@dev/text")
@@ -17,17 +17,43 @@ local FAILURE = 1
 local CLAIMANT_CHARS = 200
 local AS_FLAG = "--as"
 
+---What a board command returns: the line to print on success, a code and a message on failure.
+export type Result = {
+    ---what to print on success
+    output: string?,
+    ---what went wrong
+    message: string?,
+    ---2 for a usage error, 1 for a failure or a lint finding, nil on success
+    code: number?,
+    ---lines for standard error when the change still went through
+    warnings: { string }?,
+    ---whether the output goes through the pager when it is taller than the screen
+    page: boolean?,
+    ---true when the refusal must not be queued for a later sync, as a move to Done is not
+    unqueued: boolean?,
+    ---true when the landing turn was lost before the landing
+    lost: boolean?,
+    ---true when trunk moved under the turn and nothing was pushed
+    moved: boolean?,
+    ---true when the change is on trunk although the result is a failure
+    landed: boolean?,
+    ---true when a card word named no one card, as opposed to a board that failed to answer
+    unresolved: boolean?,
+    ---true when the board refused the time entry of a clock stop
+    refused: boolean?,
+}
+
 ---Build a usage error result.
----@param message string what the caller got wrong
----@return dev.cmd.board.Result result the error with the usage code
-local function usage(message)
+---@param message what the caller got wrong
+---@return result the error with the usage code
+local function usage(message: string): Result
     return { message = message, code = USAGE }
 end
 
 ---Build a failure result, making a single-line message a full sentence.
----@param message string what went wrong
----@return dev.cmd.board.Result result the error with the failure code
-local function failure(message)
+---@param message what went wrong
+---@return result the error with the failure code
+local function failure(message: string?): Result
     if type(message) == "string" and not message:find("\n") and not message:find("[?!]%s*$") then
         message = text.sentence(message)
     end
@@ -35,24 +61,24 @@ local function failure(message)
 end
 
 ---Mark a refusal as one a queue must not keep.
----@param result dev.cmd.board.Result the refusal
----@return dev.cmd.board.Result result the same refusal, marked unqueued
-local function unqueued(result)
+---@param result the refusal
+---@return result the same refusal, marked unqueued
+local function unqueued(result: Result): Result
     result.unqueued = true
     return result
 end
 
 ---Read the agent name from a flag or DEV_AGENT.
----@param flag string? the name given with the flag, nil to read DEV_AGENT
----@return string? name the name, nil when none is set
----@return dev.cmd.board.Result? err the usage error, set when the name is malformed
-local function agent_name(flag)
+---@param flag the name given with the flag, nil to read DEV_AGENT
+---@return name the name, nil when none is set
+---@return err the usage error, set when the name is malformed
+local function agent_name(flag: string?): (string?, Result?)
     local name = flag
     if name == nil then
         name = os.getenv("DEV_AGENT")
     end
     if name == nil or (flag == nil and name == "") then
-        return nil
+        return nil, nil
     end
     if #name > CLAIMANT_CHARS or not name:find("^[%w._/-]+$") then
         return nil,
@@ -62,18 +88,18 @@ local function agent_name(flag)
                     .. " characters."
             )
     end
-    return name
+    return name, nil
 end
 
 ---Refuse a board that still has the In Review column and lacks a stage column.
----@param backend core.Backend the board
----@return dev.cmd.board.Result? refusal naming `dev board init`, nil when the board needs no migration
-local function stage_refusal(backend)
+---@param backend the board
+---@return refusal naming `dev board init`, nil when the board needs no migration
+local function stage_refusal(backend: core.Backend): Result?
     local rows = backend:columns()
     if type(rows) ~= "table" then
         return nil
     end
-    local has = {}
+    local has: { [string]: boolean } = {}
     for _, row in ipairs(rows) do
         has[row.name:lower()] = true
     end
@@ -94,10 +120,10 @@ local function stage_refusal(backend)
 end
 
 ---Refuse the first checks row that is not a plain command.
----@param runs string[] the rows as given
----@param root string? the workspace the rows run in, nil to skip the PATH and path checks
----@return dev.cmd.board.Result? refusal a usage error naming the row, nil when every row is plain
-local function row_refusal(runs, root)
+---@param runs the rows as given
+---@param root the workspace the rows run in, nil to skip the PATH and path checks
+---@return refusal a usage error naming the row, nil when every row is plain
+local function row_refusal(runs: { string }, root: string?): Result?
     for _, run in ipairs(runs) do
         local why = check.refusal(run) or root and check.unrunnable(run, root)
         if why then
@@ -108,10 +134,10 @@ local function row_refusal(runs, root)
 end
 
 ---Refuse a command run outside the jj workspace `dev ws new` names for the card.
----@param backend core.Backend the board the command runs on
----@param short string the card's short id
----@return dev.cmd.board.Result? refusal a failure naming the workspace found, nil when the command may go on
-local function workspace_refusal(backend, short)
+---@param backend the board the command runs on
+---@param short the card's short id
+---@return refusal a failure naming the workspace found, nil when the command may go on
+local function workspace_refusal(backend: core.Backend, short: string): Result?
     if not backend.root then
         return nil
     end
@@ -123,11 +149,11 @@ local function workspace_refusal(backend, short)
 end
 
 ---Open the Pomb board named `name` with this board's column map, root and stages.
----@param backend core.Backend the board the command runs on
----@param name string the other board's name
----@return core.Backend? home the named board, nil when it cannot be opened
----@return string? why the reason, set when home is nil
-local function other_home(backend, name)
+---@param backend the board the command runs on
+---@param name the other board's name
+---@return home the named board, nil when it cannot be opened
+---@return why the reason, set when home is nil
+local function other_home(backend: core.Backend, name: string): (core.Backend?, string?)
     local home, why = backend:other_board(name)
     if not home then
         return nil, why
@@ -139,37 +165,41 @@ local function other_home(backend, name)
     if not found then
         return nil, "Pomb has no board named " .. name .. "."
     end
-    core.retarget(home, backend.column_map, backend.root, home:done_columns())
-    return home
+    local finished = home:done_columns()
+    core.retarget(home, backend.column_map, backend.root, finished)
+    return home, nil
 end
 
 ---Split a card word into the board it names and the card prefix.
----@param word string? the card word
----@return string? board the board name, nil when the word names no board
----@return string? prefix the card prefix after the board name
-local function split_board(word)
+---@param word the card word
+---@return board the board name, nil when the word names no board
+---@return prefix the card prefix after the board name
+local function split_board(word: string?): (string?, string?)
     return (word or ""):match("^(.+):([^:]*)$")
 end
 
 ---Move to the board named by a `BOARD:PREFIX` card word or a `--board NAME` right after the card.
 ---
 ---The card word in `rest` is the bare prefix. Without either, this board stays.
----@param backend core.Backend the board the command runs on
----@param args string[] the command's words, the card first
----@return core.Backend? home the board to act on, nil when refused
----@return string[]? rest the words with the board named off, nil when refused
----@return dev.cmd.board.Result? refused the usage error or failure, set when home is nil
-local function on_board(backend, args)
+---@param backend the board the command runs on
+---@param args the command's words, the card first
+---@return home the board to act on, nil when refused
+---@return rest the words with the board named off, nil when refused
+---@return refused the usage error or failure, set when home is nil
+local function on_board(
+    backend: core.Backend,
+    args: { string }
+): (core.Backend?, { string }?, Result?)
     local named, prefix = split_board(args[1])
-    if named then
+    if named and prefix then
         local home, why = other_home(backend, named)
         if not home then
             return nil, nil, failure(why)
         end
-        return home, { prefix, table.unpack(args, 2) }
+        return home, { prefix, table.unpack(args, 2) }, nil
     end
     if args[2] ~= "--board" then
-        return backend, args
+        return backend, args, nil
     end
     if not args[3] then
         return nil, nil, usage("The `--board` flag needs a board name.")
@@ -178,16 +208,16 @@ local function on_board(backend, args)
     if not home then
         return nil, nil, failure(why)
     end
-    return home, { args[1], table.unpack(args, 4) }
+    return home, { args[1], table.unpack(args, 4) }, nil
 end
 
 ---Refuse a card given as BOARD:PREFIX to a command that only works on this board.
----@param word string? the card word
----@param command_name string the command's name
----@return dev.cmd.board.Result? refused the failure naming the board, nil when the card is on this board
-local function foreign_refusal(word, command_name)
+---@param word the card word
+---@param command_name the command's name
+---@return refused the failure naming the board, nil when the card is on this board
+local function foreign_refusal(word: string?, command_name: string): Result?
     local named = split_board(word)
-    if not named then
+    if not named or not word then
         return nil
     end
     return failure(
@@ -202,14 +232,19 @@ local function foreign_refusal(word, command_name)
 end
 
 ---Refuse a move of an epic with an open child into Ready, a WIP-limited column or a done column.
----@param backend core.Backend the board
----@param card core.Card the card
----@param column string the column it moves to
----@param kids {done: integer, total: integer}? the epic's children from its task read
----@return dev.cmd.board.Result? err the refusal, nil when the move is allowed
-local function children_refusal(backend, card, column, kids)
+---@param backend the board
+---@param card the card
+---@param column the column it moves to
+---@param kids the epic's children from its task read
+---@return err the refusal, nil when the move is allowed
+local function children_refusal(
+    backend: core.Backend,
+    card: core.Card,
+    column: string,
+    kids: { done: number, total: number }?
+): Result?
     local unfinished = core.open_children(kids)
-    if unfinished == 0 or card.column == column then
+    if not kids or unfinished == 0 or card.column == column then
         return nil
     end
     local stages = backend.stages or core.stages()
@@ -248,13 +283,14 @@ local function children_refusal(backend, card, column, kids)
             )
         end
     end
+    return nil
 end
 
 ---Refuse a move into a column when Pomb sent the card's outcomes in a form dev cannot read.
----@param card core.Card the card
----@param column string the column name the refusal names
----@return dev.cmd.board.Result? err the refusal, nil when the outcomes are readable
-local function unreadable_refusal(card, column)
+---@param card the card
+---@param column the column name the refusal names
+---@return err the refusal, nil when the outcomes are readable
+local function unreadable_refusal(card: core.Card, column: string): Result?
     if card.outcomes_unreadable then
         return failure(
             "Card "
@@ -264,13 +300,14 @@ local function unreadable_refusal(card, column)
                 .. ". Its outcomes cannot be read from Pomb. They cannot be checked."
         )
     end
+    return nil
 end
 
 ---Refuse a move to Done that the card's outcomes do not allow.
----@param card core.Card the card
----@param column string the board's Done column name the refusal names
----@return dev.cmd.board.Result? err the refusal, nil when every outcome is ticked
-local function done_refusal(card, column)
+---@param card the card
+---@param column the board's Done column name the refusal names
+---@return err the refusal, nil when every outcome is ticked
+local function done_refusal(card: core.Card, column: string): Result?
     local id: string = card.id:sub(1, core.MIN_PREFIX)
     local unreadable = unreadable_refusal(card, column)
     if unreadable then
@@ -279,7 +316,7 @@ local function done_refusal(card, column)
     if core.children_closed(card.epic) then
         return nil
     end
-    local open = {}
+    local open: { string } = {}
     for i, outcome in ipairs(card.outcomes) do
         if not outcome.done then
             open[#open + 1] = i .. ". " .. outcome.name
@@ -308,24 +345,28 @@ end
 ---
 ---The record is not matched to a commit, since a no-change card is checked on an empty commit. A
 ---record made with `--expect-fail` is skipped, and a card with no record is not refused.
----@param backend dev.cmd.board.Backend the board
----@param card core.Card the card being moved
----@param column string the board's Done column name the refusal names
----@return dev.cmd.board.Result? err the refusal, nil when no row of the newest record failed
-local function no_change_check_refusal(backend, card, column)
+---@param backend the board
+---@param card the card being moved
+---@param column the board's Done column name the refusal names
+---@return err the refusal, nil when no row of the newest record failed
+local function no_change_check_refusal(
+    backend: core.Backend,
+    card: core.Card,
+    column: string
+): Result?
     local id: string = card.id:sub(1, core.MIN_PREFIX)
     local comments, why = backend:comments(card.id)
     if not comments then
         return unqueued(failure(why))
     end
-    local latest
+    local latest: check.Record?
     for _, comment in ipairs(comments) do
         local record = check.parse(comment.body)
         if record and record.mode ~= check.Mode.EXPECT_FAIL then
             latest = record
         end
     end
-    local bad = {}
+    local bad: { string } = {}
     for i, row in ipairs(latest and latest.rows or {}) do
         if row.result ~= check.Result.PASS and row.result ~= check.Result.NOT_RUN then
             bad[#bad + 1] = string.format(
@@ -354,15 +395,15 @@ local function no_change_check_refusal(backend, card, column)
 end
 
 ---Refuse a move into Review or Verify by a card that skipped the stage before it.
----@param stages core.Stages the board's columns
----@param card core.Card the card being moved
----@param column string the column it moves to
----@return dev.cmd.board.Result? err the refusal, nil when the move keeps the stage order
-local function skipped_refusal(stages, card, column)
+---@param stages the board's columns
+---@param card the card being moved
+---@param column the column it moves to
+---@return err the refusal, nil when the move keeps the stage order
+local function skipped_refusal(stages: core.Stages, card: core.Card, column: string): Result?
     if card.column == column then
         return nil
     end
-    local first
+    local first: string
     if column == stages.review then
         local claimed = card.column == stages.progress and card.claimant
         if claimed or card.column == stages.verify then
@@ -411,7 +452,7 @@ export type ProofRefusalOpts = {
 ---Name the route that closes a card which lands nothing.
 ---@param card the card being moved
 ---@return the no-change sentence both refusals print
-local function no_change_route(card)
+local function no_change_route(card: core.Card): string
     return `To close a card that lands nothing, run \`dev board label {card.id:sub(
         1,
         core.MIN_PREFIX
@@ -421,7 +462,7 @@ end
 ---Say whether a card's notes tie it to a commit, by a land note or a check record.
 ---@param comments the card's comments
 ---@return true when a land note or a check record at a commit exists
-local function tied_to_commit(comments)
+local function tied_to_commit(comments: { core.Comment }): boolean
     if land.landed_commit(comments) then
         return true
     end
@@ -435,18 +476,23 @@ local function tied_to_commit(comments)
 end
 
 ---Refuse a move into Release or Done that the check, the reviews and the outcomes do not back.
----@param backend core.Backend the board
----@param card core.Card the card being moved
----@param column string the column it moves to
+---@param backend the board
+---@param card the card being moved
+---@param column the column it moves to
 ---@param opts how to read the commit
----@return dev.cmd.board.Result? err the refusal, nil when the card is proven or the project has no version control to prove it against
-local function proof_refusal(backend, card, column, opts)
+---@return err the refusal, nil when the card is proven or the project has no version control to prove it against
+local function proof_refusal(
+    backend: core.Backend,
+    card: core.Card,
+    column: string,
+    opts: ProofRefusalOpts?
+): Result?
     local root = backend.root
     local read = opts and opts.state or root and vcs.backend(root) and land.state
     if not root or not read then
         return nil
     end
-    local problems = {}
+    local problems: { string } = {}
     local state, why = read(root)
     if state then
         local comments = backend:comments(card.id) or {}
@@ -476,7 +522,7 @@ local function proof_refusal(backend, card, column, opts)
         if why == land.EMPTY then
             problems[1] = `{why} {no_change_route(card)}`
         else
-            problems[1] = command.vcs_sentence(why, root)
+            problems[1] = command.vcs_sentence(why or "", root)
         end
     end
     local open = done_refusal(card, column)
@@ -489,17 +535,17 @@ local function proof_refusal(backend, card, column, opts)
 end
 
 ---Refuse a tick that the claimant or a missing name does not allow.
----@param card core.Card the card
----@param flag string? the ticker name given with the flag
----@return dev.cmd.board.Result? err the refusal, nil when the tick may go on
----@return string? ticker the ticker name, set when the tick may go on
-local function tick_refused(card, flag)
+---@param card the card
+---@param flag the ticker name given with the flag
+---@return err the refusal, nil when the tick may go on
+---@return ticker the ticker name, set when the tick may go on
+local function tick_refused(card: core.Card, flag: string?): (Result?, string?)
     if not card.claimant and not flag then
-        return nil
+        return nil, nil
     end
     local ticker, why = agent_name(flag)
     if why then
-        return why
+        return why, nil
     end
     if not card.claimant then
         return nil, ticker
@@ -509,7 +555,8 @@ local function tick_refused(card, flag)
             "Ticking an outcome on a claimed card needs the ticker's name. Pass it with `"
                 .. AS_FLAG
                 .. " NAME`, or set DEV_AGENT."
-        )
+        ),
+            nil
     end
     if ticker == card.claimant then
         return failure(
@@ -518,23 +565,24 @@ local function tick_refused(card, flag)
                 .. " is claimed by "
                 .. ticker
                 .. ". Its claimant cannot tick its outcomes."
-        )
+        ),
+            nil
     end
     return nil, ticker
 end
 
 ---Read the role segment of an agent name.
----@param name string the agent name
----@return string? role the segment after the first slash, nil when the name has none
-local function role_of(name)
+---@param name the agent name
+---@return role the segment after the first slash, nil when the name has none
+local function role_of(name: string): string?
     return name:match("^[^/]*/([^/]*)")
 end
 
 ---Check whether a name is the lead or carries no role at a terminal.
----@param name string the agent name
----@param interactive boolean? whether stdin is a terminal, nil to read it
----@return boolean lead true when the name may run lead-only commands
-local function is_lead(name, interactive)
+---@param name the agent name
+---@param interactive whether stdin is a terminal, nil to read it
+---@return lead true when the name may run lead-only commands
+local function is_lead(name: string, interactive: boolean?): boolean
     if not name:find("/", 1, true) then
         if interactive == nil then
             return os.isatty(0)
@@ -545,9 +593,9 @@ local function is_lead(name, interactive)
 end
 
 ---Check whether a name has a reviewing role, which is a review kind followed by `-reviewer`.
----@param name string the agent name
----@return boolean reviewer true for the reviewer of one of the review kinds
-local function is_reviewer(name)
+---@param name the agent name
+---@return reviewer true for the reviewer of one of the review kinds
+local function is_reviewer(name: string): boolean
     local role = role_of(name)
     for _, kind in ipairs(review.KINDS) do
         if role == kind .. "-reviewer" then
@@ -558,27 +606,31 @@ local function is_reviewer(name)
 end
 
 ---Check whether a name has the verifier role.
----@param name string the agent name
----@return boolean verifier true for the verifier
-local function is_verifier(name)
+---@param name the agent name
+---@return verifier true for the verifier
+local function is_verifier(name: string): boolean
     return role_of(name) == "verifier"
 end
 
 ---Check whether a name has a role that edits a card without building it.
----@param name string the agent name
----@return boolean edits true for the lead and planner roles
-local function edits_without_building(name)
+---@param name the agent name
+---@return edits true for the lead and planner roles
+local function edits_without_building(name: string): boolean
     local role = role_of(name)
     return role == "lead" or role == "planner"
 end
 
 ---Refuse a change to a claimed card by an agent that claimed it now or before, or is not the lead.
----@param backend core.Backend the board
----@param card core.Card the card
----@param opts {what: string, as: string?} the change refused and the name given with the flag
----@return dev.cmd.board.Result? err the refusal, nil when the caller may change the card
-local function claimant_refused(backend, card, opts)
-    local names = {}
+---@param backend the board
+---@param card the card
+---@param opts the change refused and the name given with the flag
+---@return err the refusal, nil when the caller may change the card
+local function claimant_refused(
+    backend: core.Backend,
+    card: core.Card,
+    opts: { what: string, as: string? }
+): Result?
+    local names: { string } = {}
     local given, env = opts.as, os.getenv("DEV_AGENT")
     if given and given:find("/", 1, true) then
         names[#names + 1] = given
@@ -586,7 +638,8 @@ local function claimant_refused(backend, card, opts)
     if env and env:find("/", 1, true) then
         names[#names + 1] = env
     end
-    local held_by_other = card.claimant and not is_lead(env or "")
+    local claimant = card.claimant
+    local held_by_other = claimant and not is_lead(env or "")
     if #names == 0 and not held_by_other then
         return nil
     end
@@ -595,14 +648,11 @@ local function claimant_refused(backend, card, opts)
         return failure(why)
     end
     for _, name in ipairs(names) do
-        if
-            name == card.claimant
-            or (not edits_without_building(name) and core.worked(past, name))
-        then
+        if name == claimant or (not edits_without_building(name) and core.worked(past, name)) then
             return failure(
                 "Card "
                     .. card.id:sub(1, core.MIN_PREFIX)
-                    .. (name == card.claimant and " is" or " was")
+                    .. (name == claimant and " is" or " was")
                     .. " claimed by "
                     .. name
                     .. ". "
@@ -613,28 +663,30 @@ local function claimant_refused(backend, card, opts)
             )
         end
     end
-    if held_by_other then
+    if claimant and held_by_other then
         return failure(
             "Card "
                 .. card.id:sub(1, core.MIN_PREFIX)
                 .. " is claimed by "
-                .. card.claimant
+                .. claimant
                 .. ". Only the lead may "
                 .. opts.what
                 .. " while it is claimed. Move the card to Backlog or ask the lead."
         )
     end
+    return nil
 end
 
 export type Refusal = "not_lead"
-local Refusal = { NOT_LEAD = "not_lead" }
+local Refusal: { NOT_LEAD: "not_lead" } = { NOT_LEAD = "not_lead" }
 
 ---Refuse a lead-only command run under another agent name.
 ---@return `NOT_LEAD` when the caller is not a lead, nil otherwise
-local function delete_refusal()
+local function delete_refusal(): Refusal?
     if not is_lead(os.getenv("DEV_AGENT") or "") then
         return Refusal.NOT_LEAD
     end
+    return nil
 end
 
 M.USAGE = USAGE
@@ -648,11 +700,15 @@ M.agent_name = agent_name
 M.stage_refusal = stage_refusal
 M.row_refusal = row_refusal
 ---Say whether the commit a card's land note names is already on trunk.
----@param backend core.Backend the board
----@param card core.Card the card
----@param opts {holds: (fun(root: string, commit: string, rev: string): boolean)?}? `holds` reads the ancestry, `land.holds` when nil
----@return boolean landed true when trunk holds the landed commit
-local function landed_on_trunk(backend, card, opts)
+---@param backend the board
+---@param card the card
+---@param opts `holds` reads the ancestry, `land.holds` when nil
+---@return landed true when trunk holds the landed commit
+local function landed_on_trunk(
+    backend: core.Backend,
+    card: core.Card,
+    opts: { holds: trunk.Holds? }?
+): boolean
     local root = backend.root
     local holds = opts and opts.holds
     if not root or not (holds or vcs.backend(root)) then
