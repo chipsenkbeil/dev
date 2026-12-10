@@ -980,6 +980,43 @@ function M.path(root: string, name: string): string?
     return listed_folder(root, name, fs.realpath(base))
 end
 
+export type WorkReason = "jj_refresh" | "jj_list" | "git_status" | "git_list"
+
+type WorkReasonSet = {
+    ---jj could not refresh the workspace
+    JJ_REFRESH: WorkReason,
+    ---jj could not list the commits
+    JJ_LIST: WorkReason,
+    ---git could not read the status
+    GIT_STATUS: WorkReason,
+    ---git could not list the commits
+    GIT_LIST: WorkReason,
+}
+
+local WorkReason: WorkReasonSet = {
+    JJ_REFRESH = "jj_refresh",
+    JJ_LIST = "jj_list",
+    GIT_STATUS = "git_status",
+    GIT_LIST = "git_list",
+}
+M.WorkReason = WorkReason
+
+export type WorkFailure = {
+    ---which read stopped
+    reason: WorkReason,
+    ---the first line the failed command printed, nil when it printed none
+    detail: string?,
+}
+
+export type CardWork = {
+    ---the workspace folder
+    path: string,
+    ---one line per unlanded commit or change, nil when it could not be read
+    work: { string }?,
+    ---what stopped the read, nil when it was read
+    why: WorkFailure?,
+}
+
 ---Name what a workspace holds that has not landed.
 ---
 ---A jj workspace holds its non-empty commits above trunk, its working copy included. A git
@@ -988,14 +1025,14 @@ end
 ---@param path the workspace folder
 ---@return work one line per commit or change, nil when the workspace cannot be read
 ---@return why what stopped the read
-function M.work(path: string): ({ string }?, string?)
+function M.work(path: string): ({ string }?, WorkFailure?)
     local backend = vcs.backend(path)
     local work: { string } = {}
     if backend == vcs.JJ then
         local base = vcs.base(path, backend, { quiet = true })
         local read_out, status, err = vcs.read(vcs.with(base, "workspace", "update-stale"))
         if status ~= 0 then
-            return nil, vcs.first_line(err, read_out) or "jj could not refresh the workspace"
+            return nil, { reason = WorkReason.JJ_REFRESH, detail = vcs.first_line(err, read_out) }
         end
         local argv = vcs.with(
             base,
@@ -1008,7 +1045,7 @@ function M.work(path: string): ({ string }?, string?)
         )
         local out, code, err = vcs.read(argv)
         if code ~= 0 then
-            return nil, vcs.first_line(err, out) or "jj could not list the commits"
+            return nil, { reason = WorkReason.JJ_LIST, detail = vcs.first_line(err, out) }
         end
         for line in out:gmatch("[^\n]+") do
             work[#work + 1] = line
@@ -1021,7 +1058,8 @@ function M.work(path: string): ({ string }?, string?)
     local base = vcs.base(path, backend)
     local status_out, status_code, status_err = vcs.read(vcs.with(base, "status", "--porcelain"))
     if status_code ~= 0 then
-        return nil, vcs.first_line(status_err, status_out) or "git could not read the status"
+        return nil,
+            { reason = WorkReason.GIT_STATUS, detail = vcs.first_line(status_err, status_out) }
     end
     local log = vcs.with(base, "log", "--format=%h %s", "HEAD", "--not")
     local found = forge.resolve(path)
@@ -1041,7 +1079,7 @@ function M.work(path: string): ({ string }?, string?)
     end
     local out, code, err = vcs.read(log)
     if code ~= 0 then
-        return nil, vcs.first_line(err, out) or "git could not list the commits"
+        return nil, { reason = WorkReason.GIT_LIST, detail = vcs.first_line(err, out) }
     end
     for line in out:gmatch("[^\n]+") do
         work[#work + 1] = line

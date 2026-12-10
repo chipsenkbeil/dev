@@ -38,6 +38,7 @@ local spec = require("@dev/spec")
 local runtime = require("@dev/runtime")
 local wait = require("@dev/board/wait")
 local wiring = require("@dev/board/wiring")
+local ws = require("@dev/cmd/ws")
 
 local UNKNOWN_COLUMN = "?"
 local USAGE = guards.USAGE
@@ -2027,15 +2028,31 @@ end
 ---@param backend the board
 ---@param card the card
 ---@param opts the read, injected by tests
----@return string? path the workspace folder, nil when the card has none
----@return string[]? work one line per unlanded commit or change, nil when it could not be read
----@return string? why what stopped the read
-local function workspace_work(backend, card, opts)
+---@return the folder with what it holds and what stopped the read, nil when the card has none
+local function workspace_work(backend, card, opts): ws.CardWork?
     if not backend.root then
         return nil
     end
     local read = opts and opts.workspace_work or M.workspace_work
     return read(backend.root, card.id:sub(1, core.MIN_PREFIX))
+end
+
+---Wording for a read that stopped with no output, by reason
+local WORK_UNREAD: { [ws.WorkReason]: string } = {
+    [ws.WorkReason.JJ_REFRESH] = "jj could not refresh the workspace",
+    [ws.WorkReason.JJ_LIST] = "jj could not list the commits",
+    [ws.WorkReason.GIT_STATUS] = "git could not read the status",
+    [ws.WorkReason.GIT_LIST] = "git could not list the commits",
+}
+
+---Say what stopped the read of a workspace.
+---@param why the failure `ws.work` reported
+---@return the reason, which the command printed or else names the read that failed
+local function unread_reason(why: ws.WorkFailure?): string
+    if not why then
+        return "unknown error"
+    end
+    return why.detail or WORK_UNREAD[why.reason]
 end
 
 ---Refuse to close a card whose workspace holds unlanded work.
@@ -2045,10 +2062,11 @@ end
 ---@param opts the read, injected by tests
 ---@return the refusal naming the work, nil when the workspace is empty or absent
 local function unlanded_refusal(backend, card, verb, opts)
-    local path, work, why = workspace_work(backend, card, opts)
-    if not path then
+    local held = workspace_work(backend, card, opts)
+    if not held then
         return nil
     end
+    local path, work = held.path, held.work
     local short = card.id:sub(1, core.MIN_PREFIX)
     if not work then
         return failure(
@@ -2057,7 +2075,7 @@ local function unlanded_refusal(backend, card, verb, opts)
                 short,
                 verb,
                 path,
-                text.sentence(why or "unknown error")
+                text.sentence(unread_reason(held.why))
             )
         )
     end
@@ -2096,18 +2114,18 @@ local function leave_workspace(backend, card, column, opts)
     then
         return ""
     end
-    local path, work, why = workspace_work(backend, card, opts)
-    if not path then
+    local held = workspace_work(backend, card, opts)
+    if not held then
         return ""
     end
-    if work and #work == 0 then
+    if held.work and #held.work == 0 then
         return (opts and opts.clean_up or M.clean_up)(backend.root, card.id:sub(1, core.MIN_PREFIX))
     end
     return string.format(
         "\nKept the workspace %s. %s",
-        path,
-        work and "It holds unlanded work."
-            or text.sentence("It could not be read: " .. (why or "unknown error"))
+        held.path,
+        held.work and "It holds unlanded work."
+            or text.sentence("It could not be read: " .. unread_reason(held.why))
     )
 end
 
@@ -2474,7 +2492,7 @@ type MoveOpts = {
     clean_up: ((root: string, short: string) -> string)?,
     ---reads the card's workspace folder and what it holds that has not landed,
     ---`M.workspace_work` when nil
-    workspace_work: ((root: string, short: string) -> (string?, { string }?, string?))?,
+    workspace_work: ((root: string, short: string) -> ws.CardWork?)?,
     ---makes the card's workspace for a take, `M.new_workspace` when nil
     new_workspace: ((root: string, short: string) -> (string?, string?))?,
     ---sleeps between tries, `dev_os.nap` when nil
@@ -4392,7 +4410,6 @@ end
 ---@param short string the card's short id, which names both
 ---@return string lines what was deleted, removed or kept, each on its own line
 function M.clean_up(root, short)
-    local ws = require("@dev/cmd/ws")
     local kind = vcs.backend(root)
     local lines = {}
     local function add(line)
@@ -4453,17 +4470,14 @@ end
 ---Read the folder of a card's workspace and what it holds that has not landed.
 ---@param root string absolute path of the project root dev runs in
 ---@param short string the card's short id, which names its workspace
----@return string? path the workspace folder, nil when the card has none
----@return string[]? work one line per unlanded commit or change, nil when it could not be read
----@return string? why what stopped the read
-function M.workspace_work(root, short)
-    local ws = require("@dev/cmd/ws")
+---@return the folder with what it holds and what stopped the read, nil when the card has none
+function M.workspace_work(root, short): ws.CardWork?
     local path = ws.path(root, short)
     if not path then
         return nil
     end
     local work, why = ws.work(path)
-    return path, work, why
+    return { path = path, work = work, why = why }
 end
 
 ---Make the workspace of a card that a take claimed, or find the one it already has.
@@ -4474,7 +4488,6 @@ end
 ---@return string? why what stopped it, nil when the project has no version control
 ---@return boolean? fresh true when this call made the workspace
 function M.new_workspace(root, short, on)
-    local ws = require("@dev/cmd/ws")
     if not vcs.backend(root) then
         return nil
     end
@@ -4494,7 +4507,7 @@ end
 ---@param short string the card's short id, which names its workspace
 ---@return string? path the workspace folder, nil when the card has none
 function M.workspace_of(root, short)
-    return require("@dev/cmd/ws").path(root, short)
+    return ws.path(root, short)
 end
 
 type CompanionCardsOpts = {

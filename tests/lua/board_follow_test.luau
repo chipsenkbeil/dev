@@ -399,45 +399,10 @@ end)
 
 for _, kind in ipairs({ "jj", "git" }) do
     if os.which(kind) and os.which("git") then
-        local IDENT = { JJ_USER = "t", JJ_EMAIL = "t@example.com" }
+        local IDENT = support.JJ_IDENT
         local SHORT = "cccccccc"
-
-        local function quietly(argv, env)
-            local code = os.run(argv, { stdout = "null", stderr = "null", env = env })
-            assert(code == 0, "failed: " .. table.concat(argv, " "))
-        end
-
-        local function project()
-            local root = assert(fs.realpath(support.tempdir()))
-            local bare = support.tempdir()
-            quietly({ "git", "init", "--bare", "-q", "-b", "master", bare })
-            if kind == "jj" then
-                quietly({ "jj", "git", "init", root }, IDENT)
-                quietly({ "jj", "-R", root, "git", "remote", "add", "origin", bare }, IDENT)
-                assert(fs.write(root .. "/base", "1"))
-                quietly({ "jj", "-R", root, "commit", "-m", "base" }, IDENT)
-                quietly({ "jj", "-R", root, "bookmark", "create", "master", "-r", "@-" }, IDENT)
-                quietly({
-                    "jj",
-                    "-R",
-                    root,
-                    "git",
-                    "push",
-                    "--remote",
-                    "origin",
-                    "--bookmark",
-                    "master",
-                }, IDENT)
-            else
-                quietly({ "git", "init", "-q", "-b", "master", root })
-                assert(fs.write(root .. "/base", "1"))
-                support.git(root, "add", "-A")
-                support.git(root, "commit", "-q", "-m", "base")
-                support.git(root, "remote", "add", "origin", bare)
-                support.git(root, "push", "-q", "origin", "master")
-            end
-            return root
-        end
+        local quietly = support.quietly
+        local project = kind == "jj" and support.jj_project or support.git_project
 
         local function within(run)
             local vars = {
@@ -451,16 +416,9 @@ for _, kind in ipairs({ "jj", "git" }) do
                 GIT_COMMITTER_NAME = "t",
                 GIT_COMMITTER_EMAIL = "t@example.com",
             }
-            local previous = {}
-            for name, value in pairs(vars) do
-                previous[name] = os.getenv(name)
-                os.setenv(name, value)
-            end
-            local passed, err = pcall(run, project())
-            for name in pairs(vars) do
-                os.setenv(name, previous[name] or "")
-            end
-            assert(passed, err)
+            support.with_vars(vars, function()
+                run(project())
+            end)
         end
 
         local function in_progress(root, column)

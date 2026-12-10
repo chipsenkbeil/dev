@@ -464,6 +464,70 @@ function M.git(dir, ...)
     assert(code == 0, "git failed: " .. table.concat({ ... }, " "))
 end
 
+---The user and email a test's jj commits carry.
+M.JJ_IDENT = { JJ_USER = "t", JJ_EMAIL = "t@example.com" }
+
+---Run a command with no output, failing the test when it fails.
+---@param argv the command and its arguments
+---@param env the extra environment, none when nil
+function M.quietly(argv, env)
+    local code = os.run(argv, { stdout = "null", stderr = "null", env = env })
+    assert(code == 0, "failed: " .. table.concat(argv, " "))
+end
+
+---Run `run` with environment variables set, then put each back.
+---@param vars the variables by name
+---@param run the body to run
+function M.with_vars(vars, run)
+    local previous = {}
+    for name, value in pairs(vars) do
+        previous[name] = os.getenv(name)
+        os.setenv(name, value)
+    end
+    local passed, err = pcall(run)
+    for name in pairs(vars) do
+        os.setenv(name, previous[name] or "")
+    end
+    assert(passed, err)
+end
+
+---Make an empty bare git repository to push to.
+---@return the repository directory
+function M.bare_remote()
+    local bare = M.tempdir()
+    M.quietly({ "git", "init", "--bare", "-q", "-b", "master", bare })
+    return bare
+end
+
+---Make a jj project whose base commit is published as master to a bare remote.
+---@return the project root
+function M.jj_project()
+    local root = assert(fs.realpath(M.tempdir()))
+    M.quietly({ "jj", "git", "init", root }, M.JJ_IDENT)
+    M.quietly({ "jj", "-R", root, "git", "remote", "add", "origin", M.bare_remote() }, M.JJ_IDENT)
+    assert(fs.write(root .. "/base", "1"))
+    M.quietly({ "jj", "-R", root, "commit", "-m", "base" }, M.JJ_IDENT)
+    M.quietly({ "jj", "-R", root, "bookmark", "create", "master", "-r", "@-" }, M.JJ_IDENT)
+    M.quietly(
+        { "jj", "-R", root, "git", "push", "--remote", "origin", "--bookmark", "master" },
+        M.JJ_IDENT
+    )
+    return root
+end
+
+---Make a git project whose base commit is published as master to a bare remote.
+---@return the project root
+function M.git_project()
+    local root = assert(fs.realpath(M.tempdir()))
+    M.quietly({ "git", "init", "-q", "-b", "master", root })
+    assert(fs.write(root .. "/base", "1"))
+    M.git(root, "add", "-A")
+    M.git(root, "commit", "-q", "-m", "base")
+    M.git(root, "remote", "add", "origin", M.bare_remote())
+    M.git(root, "push", "-q", "origin", "master")
+    return root
+end
+
 ---Resolve a name to a commit in a repository.
 ---@param dir the repository directory
 ---@param name a ref or revision

@@ -7,6 +7,7 @@ local check = require("@dev/board/check")
 local clock = require("@dev/board/clock")
 local review = require("@dev/board/review")
 local cmd_board = require("@dev/cmd/board")
+local ws = require("@dev/cmd/ws")
 local os = require("@dev/os")
 local support = require("./support")
 local board_support = require("./board_support")
@@ -267,7 +268,7 @@ test("a move to Done refuses a workspace that holds unlanded work", function()
     local result = done_move(backend, {
         workspace_work = function(root, short)
             eq({ root, short }, { "/proof", "cccccccc" })
-            return WORKSPACE, UNLANDED
+            return { path = WORKSPACE, work = UNLANDED }
         end,
     })
     eq(result.code, 1)
@@ -286,7 +287,10 @@ end)
 test("a move to Done refuses a workspace it cannot read", function()
     local result = done_move(proven_backend(), {
         workspace_work = function()
-            return WORKSPACE, nil, "no such repo"
+            return {
+                path = WORKSPACE,
+                why = { reason = ws.WorkReason.JJ_LIST, detail = "no such repo" },
+            }
         end,
     })
     eq(result.code, 1)
@@ -296,11 +300,51 @@ test("a move to Done refuses a workspace it cannot read", function()
     )
 end)
 
+for reason, sentence in pairs({
+    [ws.WorkReason.JJ_REFRESH] = "Jj could not refresh the workspace.",
+    [ws.WorkReason.JJ_LIST] = "Jj could not list the commits.",
+    [ws.WorkReason.GIT_STATUS] = "Git could not read the status.",
+    [ws.WorkReason.GIT_LIST] = "Git could not list the commits.",
+}) do
+    test(
+        "a move to Done words the " .. reason .. " reason when the command printed nothing",
+        function()
+            local result = done_move(proven_backend(), {
+                workspace_work = function()
+                    return { path = WORKSPACE, why = { reason = reason } }
+                end,
+            })
+            eq(result.code, 1)
+            ok(
+                result.message:find(
+                    "Its workspace /w/cccccccc could not be read: " .. sentence,
+                    1,
+                    true
+                ),
+                result.message
+            )
+        end
+    )
+end
+
+test("a move to Done words a workspace with no recorded reason as unknown", function()
+    local result = done_move(proven_backend(), {
+        workspace_work = function()
+            return { path = WORKSPACE }
+        end,
+    })
+    eq(result.code, 1)
+    ok(
+        result.message:find("Its workspace /w/cccccccc could not be read: Unknown error.", 1, true),
+        result.message
+    )
+end)
+
 test("a move to Done removes an empty workspace", function()
     local removed = {}
     local result = done_move(proven_backend(), {
         workspace_work = function()
-            return WORKSPACE, {}
+            return { path = WORKSPACE, work = {} }
         end,
         clean_up = function(root, short)
             removed[#removed + 1] = { root, short }
@@ -370,7 +414,7 @@ for _, column in ipairs({
         local removed = {}
         local result = cmd_board.move(backend, { "cccccccc", column }, {
             workspace_work = function()
-                return WORKSPACE, {}
+                return { path = WORKSPACE, work = {} }
             end,
             clean_up = function(root, short)
                 removed[#removed + 1] = { root, short }
@@ -386,7 +430,7 @@ for _, column in ipairs({
         local backend = leaving()
         local result = cmd_board.move(backend, { "cccccccc", column }, {
             workspace_work = function()
-                return WORKSPACE, UNLANDED
+                return { path = WORKSPACE, work = UNLANDED }
             end,
             clean_up = function()
                 error("a workspace was removed")
@@ -408,7 +452,7 @@ test("a move from In Progress to Ready removes an empty workspace", function()
     local removed = {}
     local result = cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.READY }, {
         workspace_work = function()
-            return WORKSPACE, {}
+            return { path = WORKSPACE, work = {} }
         end,
         clean_up = function(root, short)
             removed[#removed + 1] = { root, short }
@@ -438,7 +482,10 @@ test("a move to Blocked keeps a workspace it cannot read and says so", function(
     local backend = leaving()
     local result = cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.BLOCKED }, {
         workspace_work = function()
-            return WORKSPACE, nil, "jj broke"
+            return {
+                path = WORKSPACE,
+                why = { reason = ws.WorkReason.JJ_LIST, detail = "jj broke" },
+            }
         end,
     })
     eq(result.code, nil)

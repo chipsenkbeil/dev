@@ -12,7 +12,7 @@ local DONE_ID = "aaaaaaaa"
 local OPEN_ID = "bbbbbbbb"
 local SLEEP_POLLS = 100
 local SLEEP_POLL_SECONDS = 0.05
-local IDENT = { JJ_USER = "t", JJ_EMAIL = "t@example.com" }
+local IDENT = support.JJ_IDENT
 local NOISE = "Warning: Deprecated user-level config: git.sign-on-push is updated"
 
 local JJ_STUB = table.concat({
@@ -3673,56 +3673,11 @@ if dev_os.which("jj") then
     end)
 end
 
-local function with_vars(vars, run)
-    -- Set each variable and remember what it held
-    local previous = {}
-    for name, value in pairs(vars) do
-        previous[name] = dev_os.getenv(name)
-        dev_os.setenv(name, value)
-    end
-
-    -- Run the body and keep its outcome
-    local passed, err = pcall(run)
-
-    -- Restore the variables
-    for name in pairs(vars) do
-        dev_os.setenv(name, previous[name] or "")
-    end
-
-    -- Raise the body's failure after the restore
-    assert(passed, err)
-end
-
-local function quietly(argv, env)
-    local code = dev_os.run(argv, { stdout = "null", stderr = "null", env = env })
-    assert(code == 0, "failed: " .. table.concat(argv, " "))
-end
-
-local function bare_remote()
-    local bare = support.tempdir()
-    quietly({ "git", "init", "--bare", "-q", "-b", "master", bare })
-    return bare
-end
+local with_vars = support.with_vars
+local quietly = support.quietly
 
 if dev_os.which("jj") and dev_os.which("git") then
-    local function jj_project()
-        -- Make a jj project with a bare remote
-        local root = assert(fs.realpath(support.tempdir()))
-        quietly({ "jj", "git", "init", root }, IDENT)
-        quietly({ "jj", "-R", root, "git", "remote", "add", "origin", bare_remote() }, IDENT)
-
-        -- Commit a base and publish it as master
-        assert(fs.write(root .. "/base", "1"))
-        quietly({ "jj", "-R", root, "commit", "-m", "base" }, IDENT)
-        quietly({ "jj", "-R", root, "bookmark", "create", "master", "-r", "@-" }, IDENT)
-        quietly(
-            { "jj", "-R", root, "git", "push", "--remote", "origin", "--bookmark", "master" },
-            IDENT
-        )
-
-        -- Hand back the project
-        return root
-    end
+    local jj_project = support.jj_project
 
     local function made_in(root, base, name)
         -- Make the workspace with a central root and a jj identity in the env
@@ -3800,21 +3755,7 @@ if dev_os.which("jj") and dev_os.which("git") then
 end
 
 if dev_os.which("git") then
-    local function git_project()
-        -- Make a git project with a base commit
-        local root = assert(fs.realpath(support.tempdir()))
-        quietly({ "git", "init", "-q", "-b", "master", root })
-        assert(fs.write(root .. "/base", "1"))
-        support.git(root, "add", "-A")
-        support.git(root, "commit", "-q", "-m", "base")
-
-        -- Publish master to a bare remote
-        support.git(root, "remote", "add", "origin", bare_remote())
-        support.git(root, "push", "-q", "origin", "master")
-
-        -- Hand back the project
-        return root
-    end
+    local git_project = support.git_project
 
     test("work lists a git worktree's changes and commits no branch reaches", function()
         -- Make a git project and a worktree of it under a central root
@@ -3853,7 +3794,7 @@ local NOISY_JJ = table.concat({
     "#!/bin/sh",
     'echo "' .. NOISE .. '" >&2',
     'if [ -n "$JJ_FAIL" ]; then echo "Error: second line" >&2; exit 1; fi',
-    'case "$*" in *" log "*) printf "$JJ_LOG" ;; esac',
+    'case "$*" in *" log "*) [ -n "$JJ_FAIL_LOG" ] && exit 1; printf "$JJ_LOG" ;; esac',
     "exit 0",
     "",
 }, "\n")
@@ -3889,10 +3830,52 @@ test("work names the first stderr line when the jj read fails", function()
     with_vars(vars, function()
         local work, why = ws.work(path)
         eq(work, nil)
-        eq(why, NOISE)
-        ok(why:find("second line", 1, true) == nil, why)
+        eq(why, { reason = ws.WorkReason.JJ_REFRESH, detail = NOISE })
     end)
 end)
+
+test("work reports the listing as the reason when jj fails to list the commits", function()
+    -- Make jj refresh the workspace and then fail to list
+    local vars = { JJ_FAIL_LOG = "1" }
+    local path = noisy_jj_workspace(vars)
+
+    -- Expect the listing reason and the first stderr line
+    with_vars(vars, function()
+        local work, why = ws.work(path)
+        eq(work, nil)
+        eq(why, { reason = ws.WorkReason.JJ_LIST, detail = NOISE })
+    end)
+end)
+
+local NOISY_GIT = table.concat({
+    "#!/bin/sh",
+    'case "$*" in *" status "*) [ "$GIT_FAIL" = status ] && exit 1 ;; esac',
+    'case "$*" in *" log "*) [ "$GIT_FAIL" = log ] && echo "fatal: bad log" >&2 && exit 1 ;; esac',
+    "exit 0",
+    "",
+}, "\n")
+
+for _, fail in ipairs({ "status", "log" }) do
+    test("work reports the " .. fail .. " reason when git fails to read it", function()
+        -- Make a git folder whose git fails on one command
+        local path = assert(fs.realpath(support.tempdir())) .. "/feat"
+        assert(fs.mkdir(path .. "/.git", { parents = true }))
+        local bin = assert(fs.realpath(support.tempdir()))
+        assert(fs.write(bin .. "/git", NOISY_GIT))
+        assert(dev_os.run({ "chmod", "755", bin .. "/git" }) == 0, "chmod failed")
+        local vars = { GIT_FAIL = fail, PATH = bin .. ":" .. dev_os.getenv("PATH") }
+
+        -- Expect the matching reason, with the printed line only when git printed one
+        with_vars(vars, function()
+            local work, why = ws.work(path)
+            eq(work, nil)
+            eq(why, {
+                reason = fail == "status" and ws.WorkReason.GIT_STATUS or ws.WorkReason.GIT_LIST,
+                detail = fail == "log" and "fatal: bad log" or nil,
+            })
+        end)
+    end)
+end
 
 test("adopt reads parent ids from stdout and ignores a jj warning on stderr", function()
     -- Make jj warn with hex-looking words on stderr and list one parent
