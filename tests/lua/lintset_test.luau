@@ -1134,7 +1134,7 @@ test("a strict project module names its ctx type from @dev/lintset", function()
         "    return ctx.verbose",
         "end",
         "local test_run: lintset.TestProject = function(ctx: lintset.TestCtx, args: { string })",
-        "    return #args + #ctx.root",
+        "    return #args + #ctx.root, true",
         "end",
         'local loaded_lint: lintset.LintProject? = lintset.project_module(".", "lint")',
         'local loaded_fmt: lintset.FmtProject? = lintset.project_module(".", "fmt")',

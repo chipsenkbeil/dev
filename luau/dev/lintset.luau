@@ -76,8 +76,9 @@ export type LintProject = (lint: Lint, ctx: LintCtx) -> ()
 export type FmtProject = (ctx: FmtCtx) -> number?
 
 ---Name the function `.dev/project/test.luau` returns, which gets the words after `--` and gives
----the exit code.
-export type TestProject = (ctx: TestCtx, args: { string }) -> number?
+---the exit code and whether the words selected a suite. A false there lets the test command fail a
+---filter that no nextest test matched either.
+export type TestProject = (ctx: TestCtx, args: { string }) -> (number?, boolean?)
 
 local M = {}
 local COMMENT_COLUMNS = 100

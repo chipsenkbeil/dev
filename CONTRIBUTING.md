@@ -102,9 +102,12 @@ runs only the suites at each path under `tests/` and refuses a path that names
 no suite with exit 2. A leading `./` and a trailing slash are dropped from a
 path first. A run whose words name no suite is a nextest filter and runs no
 suite, so a bare word such as `tests` goes to nextest and runs no suite. A
-run with filter words passes nextest `--no-tests=pass`, so a path filter that
-matches no Rust test does not fail it, and an unfiltered run with no Rust
-tests fails.
+run with filter words accepts a nextest run that finds no tests, so a path
+filter that matches no Rust test does not fail it, but the run fails when its
+words select no nextest test and no suite. Its last line says the filter
+matched nothing and that nextest filters by test name. An unfiltered run with
+no Rust tests fails. To narrow a run to one file's tests, name a test or give
+the suite path.
 
 `dev board check` and the `dev board land` recheck narrow a plain
 `dev --remote test` row, one with no words after it, to the suites that cover

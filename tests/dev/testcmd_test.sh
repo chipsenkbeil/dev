@@ -239,6 +239,67 @@ case "$child" in
     ;;
 esac
 
+REAL="$TMP/real"
+mkdir -p "$REAL/.dev/lib/devrepo" "$REAL/.dev/commands" "$REAL/.dev/project" "$REAL/tests/a" "$REAL/stub"
+cp "$REPO/.dev/commands/test.luau" "$REAL/.dev/commands/test.luau"
+cp "$REPO/.dev/project/test.luau" "$REAL/.dev/project/test.luau"
+cp "$REPO/.dev/lib/devrepo/checks.luau" "$REPO/.dev/lib/devrepo/supervise.luau" "$REAL/.dev/lib/devrepo/"
+cp "$REPO/.luaurc" "$REAL/"
+printf 'exit 0\n' >"$REAL/tests/a/pass_test.sh"
+cat >"$REAL/stub/cargo" <<'EOF'
+#!/bin/sh
+for arg in "$@"; do
+    [ "$arg" = "--no-tests=pass" ] && exit 0
+done
+[ "$1 $2" = "nextest run" ] && exit "${FAKE_NEXTEST_EXIT:-0}"
+exit 0
+EOF
+chmod 755 "$REAL/stub/cargo"
+
+BARE="$TMP/bare"
+mkdir -p "$BARE/.dev/lib/devrepo" "$BARE/.dev/commands" "$BARE/stub"
+cp "$REAL/.dev/commands/test.luau" "$BARE/.dev/commands/test.luau"
+cp "$REAL/.dev/lib/devrepo/checks.luau" "$REAL/.dev/lib/devrepo/supervise.luau" "$BARE/.dev/lib/devrepo/"
+cp "$REAL/.luaurc" "$BARE/"
+cp "$REAL/stub/cargo" "$BARE/stub/cargo"
+
+real_dev() {
+    (cd "${ROOT:-$REAL}" && env "PATH=${ROOT:-$REAL}/stub:$PATH" "$@" "$DEV" test "${WORDS[@]}" 2>&1)
+}
+
+WORDS=(nomatch)
+out="$(real_dev FAKE_NEXTEST_EXIT=4)"
+rc=$?
+assert_eq "a filter that selects no nextest test and no suite exits 1" "$rc" "1"
+assert_eq "an empty filter ends on the line that says nothing matched" "${out##*$'\n'}" "The filter matched nothing: nextest filters by test name, so name a test or give a suite path."
+
+WORDS=(tests/a/pass_test.sh)
+out="$(real_dev FAKE_NEXTEST_EXIT=4)"
+rc=$?
+assert_eq "a filter that selects only a suite passes" "$rc" "0"
+assert_line "a filter that selects only a suite runs it" "$out" "PASS tests/a/pass_test.sh"
+
+WORDS=(somename)
+out="$(real_dev FAKE_NEXTEST_EXIT=0)"
+rc=$?
+assert_eq "a filter that selects only nextest tests passes" "$rc" "0"
+assert_not_contains "a filter that selects only nextest tests prints no failure" "$out" "matched nothing"
+
+WORDS=(somename)
+out="$(real_dev FAKE_NEXTEST_EXIT=100)"
+rc=$?
+assert_eq "a failing nextest filter keeps its exit code" "$rc" "100"
+
+WORDS=()
+out="$(real_dev FAKE_NEXTEST_EXIT=4)"
+rc=$?
+assert_eq "an unfiltered run with no nextest test keeps its exit code" "$rc" "4"
+
+WORDS=(nomatch)
+out="$(ROOT="$BARE" real_dev FAKE_NEXTEST_EXIT=4)"
+rc=$?
+assert_eq "a filter that matches no nextest test keeps its exit code without a project module" "$rc" "4"
+
 if [ "$fails" -gt 0 ]; then
     printf '\n%d failure(s)\n' "$fails"
     exit 1

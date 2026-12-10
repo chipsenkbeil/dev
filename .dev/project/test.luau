@@ -37,11 +37,11 @@ local function suite_paths(words: { string }): { string }
     return paths
 end
 
-local function execute(ctx: command.Ctx, words: { string }): number?
-    -- Leave a run that only filters Rust tests to nextest
+local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
+    -- Leave a run that only filters Rust tests to nextest, and say no suite was selected
     local paths = suite_paths(words)
     if #words > 0 and #paths == 0 then
-        return 0
+        return 0, false
     end
     command.need("bats", "brew install bats-core")
 
@@ -298,7 +298,7 @@ local function execute(ctx: command.Ctx, words: { string }): number?
         command.say(table.concat(words, " "))
         stdout:flush()
     end
-    return if failed == 0 then 0 else 1
+    return if failed == 0 then 0 else 1, true
 end
 
 return execute
