@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local command = require("@dev/command")
 local config = require("@dev/config")
 local os = require("@dev/os")
@@ -12,6 +11,7 @@ local project = require("@dev/project")
 local registry = require("@dev/registry")
 local remote = require("@dev/remote")
 local root = require("@dev/root")
+local shape = require("@dev/shape")
 local spec = require("@dev/spec")
 local stack = require("@dev/stack")
 local vcs = require("@dev/vcs")
@@ -20,9 +20,54 @@ local version = require("@dev/version")
 local stderr = os.stderr
 local ROOT_REFUSAL = "As root, dev runs only `dev tools install` and `dev tools check`.\n"
 
+---The global flags and the words after them, as the core reads them from the command line.
+export type Globals = {
+    ---number of words after the first `--`, 0 when none was typed
+    after: number,
+    ---name `--agent` gives, nil when it was not given
+    agent: string?,
+    ---the command words and their arguments, without the first `--` and the verbosity words
+    args: { string },
+    ---whether `--local` and `--remote` were both given
+    conflict: boolean,
+    ---whether a `--` was typed, even with nothing after it
+    dashed: boolean,
+    ---whether `--detach` was given
+    detach: boolean,
+    ---whether `DEV_REMOTE` says 0, no or false
+    env_local: boolean,
+    ---the `--job-timeout` value, empty when the flag had none, nil when it was not given
+    job_timeout: string?,
+    ---verbosity, from 0 to the highest the log allows
+    level: number,
+    ---whether `--local` was given
+    local_flag: boolean,
+    ---whether `--priority` was given
+    priority: boolean,
+    ---whether `-q` or `--quiet` was given
+    quiet: boolean,
+    ---whether `--remote` or `DEV_REMOTE` asks for a remote run, and `--local` does not
+    remote: boolean,
+    ---verbosity words taken from after the first command word, with where each one stood
+    stripped: { { at: number, word: string } },
+}
+
+type AgentLocalOpts = {
+    ---the project root
+    project_root: string,
+    ---the command words
+    words: { string },
+    ---whether the command declares `remote: false`
+    never_remote: boolean,
+    ---whether the command is a global script
+    is_global: boolean,
+    ---the command word as typed when it carries a source prefix
+    prefixed_name: string?,
+}
+
 local M = {}
 
-local function default_is_remote(project_root)
+local function default_is_remote(project_root: string): boolean
     local setting = config.prefer_user(project_root, "remote.default")
     if setting ~= nil and setting ~= "remote" and setting ~= "local" then
         command.die(
@@ -34,15 +79,21 @@ local function default_is_remote(project_root)
     return setting ~= "local"
 end
 
-local function require_min_version(project_root)
+local function require_min_version(project_root: string)
     local wanted = config.get(project_root, "dev.min_version")
     if wanted == nil then
+        return
+    end
+    local malformed = "The `dev.min_version` setting must be MAJOR.MINOR.PATCH, not "
+    if type(wanted) ~= "string" then
+        command.die(malformed .. tostring(wanted) .. ".")
         return
     end
     local current = version.current()
     local order, _, bad = version.compare(current, wanted)
     if order == nil then
-        command.die("The `dev.min_version` setting must be MAJOR.MINOR.PATCH, not " .. bad .. ".")
+        command.die(malformed .. tostring(bad) .. ".")
+        return
     end
     if order < 0 then
         command.die(
@@ -51,14 +102,18 @@ local function require_min_version(project_root)
     end
 end
 
-local function remote_default(project_root, words, never_remote)
+local function remote_default(
+    project_root: string,
+    words: { string },
+    never_remote: boolean
+): boolean
     if os.getuid() == 0 or never_remote then
         return false
     end
     return default_is_remote(project_root) and remote.has_default_job(project_root, words)
 end
 
-local function fetches(parsed, project_root)
+local function fetches(parsed: Globals, project_root: string): boolean
     if parsed.remote then
         return true
     end
@@ -66,7 +121,7 @@ local function fetches(parsed, project_root)
         and default_is_remote(project_root)
 end
 
-local function refuse_agent_local(opts)
+local function refuse_agent_local(opts: AgentLocalOpts)
     if (os.getenv("DEV_AGENT") or "") == "" then
         return
     end
@@ -84,9 +139,9 @@ local function refuse_agent_local(opts)
     end
 end
 
-local function repo_guarded(project_root)
+local function repo_guarded(project_root: string): { [string]: boolean }
     local names = config.get(project_root, "agent.primary_guarded")
-    local listed = {}
+    local listed: { [string]: boolean } = {}
     if names == nil then
         return listed
     end
@@ -94,18 +149,18 @@ local function repo_guarded(project_root)
         .. project_root
         .. "/.dev/config.toml must be a list of command names."
     if type(names) ~= "table" then
-        command.die(malformed)
+        return command.die(malformed)
     end
-    for _, name in ipairs(names) do
+    for _, name in ipairs(shape.items(names)) do
         if type(name) ~= "string" then
-            command.die(malformed)
+            return command.die(malformed)
         end
         listed[name] = true
     end
     return listed
 end
 
-local function requires_word(requires, wanted)
+local function requires_word(requires: { string }, wanted: string): boolean
     for _, word in ipairs(requires) do
         if word == wanted then
             return true
@@ -114,14 +169,15 @@ local function requires_word(requires, wanted)
     return false
 end
 
-local function refuse_agent_primary(project_root, words, requires)
+local function refuse_agent_primary(project_root: string, words: { string }, requires: { string })
     local agent = os.getenv("DEV_AGENT") or ""
     if agent == "" then
         return
     end
     local role = agent:match("^[^/]*/([^/]*)")
     local name = table.concat(words, " ")
-    local guarded, who
+    local guarded: boolean? = nil
+    local who = ""
     if role == "lead" then
         guarded = requires_word(requires, "lead")
         who = "lead role"
@@ -161,7 +217,7 @@ local function refuse_agent_primary(project_root, words, requires)
     os.exit(2)
 end
 
-local function root_gate(args)
+local function root_gate(args: { string })
     if os.getuid() ~= 0 then
         return
     end
@@ -175,46 +231,47 @@ local function root_gate(args)
     end
 end
 
-local function exec_or_exit(argv, opts)
+local function exec_or_exit(argv: { string })
     os.defaults.show = false
-    local _, message = os.exec(argv, opts)
+    local _, message = os.exec(argv)
     stderr:write("The command `", argv[1], "` could not run: ", message, ".\n")
     os.exit(os.EXEC_FAILED)
 end
 
-local function tail(list, from)
-    local out = {}
+local function tail(list: { string }, from: number): { string }
+    local out: { string } = {}
     for i = from, #list do
         out[#out + 1] = list[i]
     end
     return out
 end
 
-local function is_help(word)
+local function is_help(word: string): boolean
     return word == "-h" or word == "--help"
 end
 
-local function help_flag(rest, after)
+local function help_flag(rest: { string }, after: number): string?
     for i = 1, #rest - after do
         if is_help(rest[i]) then
             return rest[i]
         end
     end
+    return nil
 end
 
-local function parent_usage_error(reg, words, message)
+local function parent_usage_error(reg: registry.Registry, words: { string }, message: string): never
     stderr:write("dev ", table.concat(words, " "), ": ", message, "\n\n")
     help.parent(reg, words, { stderr = true })
-    os.exit(2)
+    return os.exit(2)
 end
 
 ---The words after the command words as the command's parser reads them, with `--` back in place
 ---when words follow it.
-local function with_dashes(rest, after)
+local function with_dashes(rest: { string }, after: number): { string }
     if after == 0 then
         return rest
     end
-    local out = {}
+    local out: { string } = {}
     local split = #rest - after
     for i = 1, split do
         out[#out + 1] = rest[i]
@@ -229,7 +286,7 @@ end
 local UNSAFE_WORD = "[^%w_%-%./:=@%%%+,]"
 
 ---Run-placement flags mapped to whether each takes a value word
-local PLACEMENT_FLAGS = {
+local PLACEMENT_FLAGS: { [string]: boolean } = {
     ["--local"] = false,
     ["--remote"] = false,
     ["--detach"] = false,
@@ -246,9 +303,14 @@ local PLACEMENT_FLAGS = {
 ---@param resolved_spec the spec of the resolved command
 ---@param rest the words after the command words
 ---@param after how many of them follow `--`
-local function refuse_misplaced_global(ctx, resolved_spec, rest, after)
+local function refuse_misplaced_global(
+    ctx: command.Ctx,
+    resolved_spec: command.Spec?,
+    rest: { string },
+    after: number
+)
     -- Note each flag the command declares itself and whether it takes a value
-    local owned = {}
+    local owned: { [string]: boolean } = {}
     for _, flag in ipairs(resolved_spec and resolved_spec.flags or {}) do
         local takes_value = flag.kind ~= "boolean"
         owned["--" .. flag.name] = takes_value
@@ -259,7 +321,8 @@ local function refuse_misplaced_global(ctx, resolved_spec, rest, after)
 
     -- Collect each misplaced flag with the value it takes
     local split = #rest - after
-    local moved, skipped = {}, {}
+    local moved: { string } = {}
+    local skipped: { [number]: boolean } = {}
     local i = 1
     while i <= split do
         local word = rest[i]
@@ -283,13 +346,13 @@ local function refuse_misplaced_global(ctx, resolved_spec, rest, after)
     end
 
     -- Build the line with the flags moved before the command word
-    local kept = {}
+    local kept: { string } = {}
     for index, word in ipairs(rest) do
         if not skipped[index] then
             kept[#kept + 1] = word
         end
     end
-    local line = { "dev" }
+    local line: { string } = { "dev" }
     for _, group in ipairs({ moved, ctx.words, with_dashes(kept, after) }) do
         for _, word in ipairs(group) do
             line[#line + 1] = if word == "" or word:find(UNSAFE_WORD) then os.quote(word) else word
@@ -304,22 +367,27 @@ end
 
 ---Give the stripped verbosity words back to a command that opted out of the globals or declares
 ---its own `-v`, `-q` or `--quiet`, and return the level that is left.
----@param resolved_spec command.Spec? the spec of the resolved command
----@param parsed dev.globals the global flags, whose `args` get the words back
----@return integer level the verbosity after the retake
-local function retake_verbosity(resolved_spec, parsed)
+---@param resolved_spec the spec of the resolved command
+---@param parsed the global flags, whose `args` get the words back
+---@return level the verbosity after the retake
+---@return back the positions of the retaken words, nil when none came back
+local function retake_verbosity(
+    resolved_spec: command.Spec?,
+    parsed: Globals
+): (number, { [number]: boolean }?)
     local level = log.verbosity()
     if not resolved_spec or #parsed.stripped == 0 then
-        return level
+        return level, nil
     end
-    local owned = {}
+    local owned: { [string]: boolean } = {}
     for _, flag in ipairs(resolved_spec.flags or {}) do
         owned["--" .. flag.name] = true
         if flag.short then
             owned["-" .. flag.short] = true
         end
     end
-    local entries, indexes = {}, {}
+    local entries: { { at: number, word: string } } = {}
+    local indexes: { number } = {}
     for index, entry in ipairs(parsed.stripped) do
         local own = owned[entry.word] or (entry.word:find("^%-v+$") ~= nil and owned["-v"])
         if resolved_spec.globals == false or own then
@@ -328,10 +396,10 @@ local function retake_verbosity(resolved_spec, parsed)
         end
     end
     if #indexes == 0 then
-        return level
+        return level, nil
     end
     level = log.retake(indexes)
-    local back = {}
+    local back: { [number]: boolean } = {}
     for i = #entries, 1, -1 do
         table.insert(parsed.args, entries[i].at, entries[i].word)
         back[entries[i].at] = true
@@ -343,12 +411,17 @@ end
 ---
 ---A retaken word may sit inside the path (`dev board -q land`), so the path is the first
 ---`path_length` words that were not retaken, and every other word is a command word.
----@param args string[] the words with the retaken ones put back
----@param back table<integer, boolean>? the positions of the retaken words
----@param path_length integer how many words name the command
----@return string[] rest the words after the command path
-local function words_after_path(args, back, path_length)
-    local rest, seen = {}, 0
+---@param args the words with the retaken ones put back
+---@param back the positions of the retaken words
+---@param path_length how many words name the command
+---@return rest the words after the command path
+local function words_after_path(
+    args: { string },
+    back: { [number]: boolean }?,
+    path_length: number
+): { string }
+    local rest: { string } = {}
+    local seen = 0
     for index, word in ipairs(args) do
         if seen < path_length and not (back and back[index]) then
             seen = seen + 1
@@ -359,7 +432,7 @@ local function words_after_path(args, back, path_length)
     return rest
 end
 
-local function prepare(ctx)
+local function prepare(ctx: command.Ctx)
     os.defaults.env.DEV_ROOT = ctx.root
     if ctx.verbose >= 1 then
         os.defaults.env.VERBOSE = tostring(ctx.verbose)
@@ -368,22 +441,27 @@ local function prepare(ctx)
     end
 end
 
-local function flag_environment(flag_spec, opts)
+local function flag_environment(flag_spec: command.Spec, opts: { [string]: unknown })
     local unset = os.defaults.unset or {}
     for _, flag in ipairs(flag_spec.flags or {}) do
         local value = opts[(flag.name:gsub("-", "_"))]
-        local text
+        local text: string?
         if type(value) == "table" then
-            text = table.concat(value, "\n")
+            local items: { string } = {}
+            for _, item in ipairs(shape.items(value)) do
+                items[#items + 1] = tostring(item)
+            end
+            text = table.concat(items, "\n")
         elseif value == true then
             text = "1"
         elseif value ~= nil and value ~= false then
             text = tostring(value)
         end
         local key = "DEV_FLAG_" .. flag.name:upper():gsub("-", "_")
-        os.defaults.env[key] = text
         if text == nil then
             unset[#unset + 1] = key
+        else
+            os.defaults.env[key] = text
         end
     end
     os.defaults.unset = unset
@@ -391,28 +469,29 @@ end
 
 ---Return the spec a `.sh` command's words are checked against, open to any words when the
 ---script declares no `# arg:` line.
-local function open_words_spec(base_spec)
-    if #base_spec.args > 0 then
+local function open_words_spec(base_spec: command.Spec): command.Spec
+    if base_spec.args and #base_spec.args > 0 then
         return base_spec
     end
-    local open = {}
-    for key, value in pairs(base_spec) do
-        open[key] = value
-    end
+    local open = table.clone(base_spec)
     open.args = { { name = "words", list = true } }
     return open
 end
 
-local function positional_words(words_spec, args, passthrough)
-    local words = {}
-    for _, arg in ipairs(words_spec.args) do
+local function positional_words(
+    words_spec: command.Spec,
+    args: { [string]: unknown },
+    passthrough: { string }?
+): { string }
+    local words: { string } = {}
+    for _, arg in ipairs(words_spec.args or {}) do
         local value = args[arg.name]
         if type(value) == "table" then
-            for _, word in ipairs(value) do
-                words[#words + 1] = word
+            for _, word in ipairs(shape.items(value)) do
+                words[#words + 1] = tostring(word)
             end
         elseif value ~= nil then
-            words[#words + 1] = value
+            words[#words + 1] = tostring(value)
         end
     end
     for _, word in ipairs(passthrough or {}) do
@@ -421,30 +500,36 @@ local function positional_words(words_spec, args, passthrough)
     return words
 end
 
-local function run_shell(row, shell_spec, ctx)
+local function run_shell(
+    row: registry.Row,
+    script: string,
+    shell_spec: command.Spec,
+    ctx: command.Ctx
+)
     local checked = open_words_spec(shell_spec)
     local opts, args, passthrough = spec.parse(checked, ctx.argv)
     ctx.usage = ctx.usage or command.usage_line(ctx.name, shell_spec)
     if not opts then
         command.usage_error(ctx, tostring(args))
+        return
     end
     prepare(ctx)
     flag_environment(shell_spec, opts)
     local words = positional_words(checked, args, passthrough)
-    local relative = registry.relative(row, ctx.root)
+    local relative = registry.relative({ source = row.source, script = script }, ctx.root)
     if ctx.verbose >= 1 then
         stderr:write("+ ", relative, #words > 0 and " " or "", table.concat(words, " "), "\n")
     end
-    local argv
-    if row.lang == "ps1" then
+    local argv: { string }
+    if row.lang == registry.Lang.PS1 then
         if os.name() ~= "Windows" then
             command.die("A .ps1 command runs only on Windows.")
         end
-        argv = { "pwsh", "-File", row.script }
+        argv = { "pwsh", "-File", script }
     elseif log.xtrace() then
-        argv = { "bash", "-x", row.script }
+        argv = { "bash", "-x", script }
     else
-        argv = { row.script }
+        argv = { script }
     end
     for _, word in ipairs(words) do
         argv[#argv + 1] = word
@@ -452,12 +537,12 @@ local function run_shell(row, shell_spec, ctx)
     exec_or_exit(argv)
 end
 
-local function run_as_root(parsed)
+local function run_as_root(parsed: Globals): number
     local args = parsed.args
     local is_driver = args[1] == root.DRIVER
-    local words = is_driver and { args[1] } or { args[1], args[2] }
+    local words = if is_driver then { args[1] } else { args[1], args[2] }
     local rest = tail(args, #words + 1)
-    local ctx = {
+    local ctx: command.Ctx = {
         name = table.concat(words, " "),
         words = words,
         root = project.root(),
@@ -473,8 +558,9 @@ local function run_as_root(parsed)
     }
     local reg = registry.load(ctx.root):view(registry.Source.BUILTIN)
     local row = reg:find(words)
-    if not (row and row.script) then
-        help.usage_error(ctx, reg, "unknown command " .. ctx.name)
+    local script = row and row.script
+    if not (row and script) then
+        return help.usage_error(ctx, reg, "unknown command " .. ctx.name)
     end
     if parsed.remote and not help_flag(rest, parsed.after) then
         local never_remote = reg:declared(words)
@@ -486,10 +572,10 @@ local function run_as_root(parsed)
         }))
     end
     prepare(ctx)
-    return command.run(row.script, ctx, (reg:spec(row)))
+    return command.run(script, ctx, (reg:spec(row)))
 end
 
-local function check_flags(parsed)
+local function check_flags(parsed: Globals)
     if parsed.conflict then
         stderr:write("The flags `--local` and `--remote` cannot be used together.\n")
         os.exit(2)
@@ -513,11 +599,17 @@ local function check_flags(parsed)
 end
 
 ---Walk a parent command's subcommands down to the row that runs.
-local function descend(reg, words, rest, parsed)
+local function descend(
+    reg: registry.Registry,
+    words: { string },
+    start: { string },
+    parsed: Globals
+): (registry.Row?, { string })
     local row = reg:find(words)
+    local rest = start
     while row and row.parent do
         local first = rest[1]
-        local sub
+        local sub: registry.Row?
         if first and first ~= "help" and not is_help(first) then
             words[#words + 1] = first
             sub = reg:find(words)
@@ -526,11 +618,13 @@ local function descend(reg, words, rest, parsed)
         if not sub then
             if not first then
                 parent_usage_error(reg, words, "needs a subcommand")
+                return row, rest
             end
             if first == "help" or help_flag(rest, parsed.after) then
                 os.exit(help.parent(reg, words))
             end
             parent_usage_error(reg, words, "unknown subcommand " .. first)
+            return row, rest
         end
         words[#words + 1] = first
         row, rest = sub, tail(rest, 2)
@@ -543,9 +637,9 @@ end
 ---The checks of the global flags, the root gate and the usage errors come first. A command found
 ---in the registry runs in this process when it is a `.luau` file and replaces dev when it is a
 ---`.sh` or `.ps1` file. A command the registry does not know is a usage error.
----@param parsed dev.globals the global flags and the words after them, from the core
----@return integer? code the exit code, nil for 0
-function M.main(parsed)
+---@param parsed the global flags and the words after them, from the core
+---@return code the exit code, nil for 0
+function M.main(parsed: Globals): number?
     check_flags(parsed)
     if parsed.local_flag then
         os.setenv("DEV_LOCAL", "1")
@@ -570,24 +664,23 @@ function M.main(parsed)
     if source then
         local found, reason = reg:find({ name })
         if not found then
-            stderr:write(registry.sentence(reason), "\n")
+            stderr:write(registry.sentence(reason or ""), "\n")
             os.exit(2)
         end
         if parsed.remote then
             stderr:write("The flag `--remote` does not take a command with a source prefix.\n")
             os.exit(2)
         end
-        reg, name = reg:view(source), bare
+        reg, name = reg:view(source), bare or name
     end
-    local words, rest = { name }, tail(args, 2)
-    local row
-    row, rest = descend(reg, words, rest, parsed)
+    local words = { name }
+    local row, rest = descend(reg, words, tail(args, 2), parsed)
     local level, back = retake_verbosity(row and row.script and (reg:spec(row)) or nil, parsed)
     if back then
         rest = words_after_path(parsed.args, back, #words)
     end
     local passthrough = parsed.after > 0 and tail(rest, #rest - parsed.after + 1) or {}
-    local ctx = {
+    local ctx: command.Ctx = {
         name = table.concat(words, " "),
         words = words,
         root = project_root,
@@ -600,14 +693,15 @@ function M.main(parsed)
         source = row and row.source or nil,
         verbose = level,
     }
-    local flag
+    local flag: string?
     if name ~= "help" then
         flag = help_flag(rest, parsed.after)
     elseif is_help(rest[1]) then
         flag = rest[1]
     end
     local never_remote, requires = reg:declared(words)
-    local row_spec, broken
+    local row_spec: command.Spec?
+    local broken: string?
     if row and row.script then
         row_spec, broken = reg:spec(row)
     end
@@ -668,11 +762,12 @@ function M.main(parsed)
     if not on_remote_host then
         refuse_agent_primary(project_root, words, requires)
     end
-    if not (row and row.script) then
-        help.usage_error(ctx, reg, "unknown command " .. name)
+    local script = row and row.script
+    if not (row and script) then
+        return help.usage_error(ctx, reg, "unknown command " .. name)
     end
     if not row_spec then
-        command.die(command.load_failure(ctx.name, broken))
+        return command.die(command.load_failure(ctx.name, broken))
     end
     if patch_job and not on_remote_host and fetches(parsed, project_root) then
         return fetch.apply(project_root, patch_job, ctx.passthrough)
@@ -680,12 +775,13 @@ function M.main(parsed)
     if fetch_job and not on_remote_host and fetches(parsed, project_root) then
         os.setenv(fetch.ENV, fetch.pull(project_root, fetch_job))
     end
-    if row.lang == "luau" then
+    if row.lang == registry.Lang.LUAU then
         prepare(ctx)
         os.defaults.show = ctx.verbose >= 1
-        return command.run(row.script, ctx, row_spec)
+        return command.run(script, ctx, row_spec)
     end
-    run_shell(row, row_spec, ctx)
+    run_shell(row, script, row_spec, ctx)
+    return nil
 end
 
 return M

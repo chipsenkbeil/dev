@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local command = require("@dev/command")
 local os = require("@dev/os")
 local follow = require("@dev/cmd/follow")
@@ -20,13 +19,22 @@ local GROUPS = { "Check your work", "Share it", "Set up a machine or project", "
 local HIDDEN = "Hidden"
 local OVERRIDE = "(override)"
 ---The built-in commands whose help lists the commands they run.
-local LISTED = { push = push, pull = pull, follow = follow }
-local SEE_ALSO_FIELD = require("@dev/spec").SEE_ALSO_FIELD
+local LISTED: { [string]: { commands: (root: string) -> { string } } } =
+    { push = push, pull = pull, follow = follow }
 local TOPIC_WIDTH = 100
 local LESS_FILTER = " -+F"
 local LESS_RAW = " -R"
 local FILTER_HINT = "& filters · / searches · q quits"
-local HELP_CTX = { name = "help" }
+local HELP_CTX: command.Ctx = {
+    name = "help",
+    words = { "help" },
+    root = "",
+    argv = {},
+    args = {},
+    vars = {},
+    passthrough = {},
+    verbose = 0,
+}
 local ONE_COMMAND = "`dev help <command>` for one command and `dev help <page>` for a help page."
 local GLOBAL_FLAG_HELP = {
     { "-v", "print each command before it runs, and debug log lines" },
@@ -52,33 +60,84 @@ local GLOBAL_FLAG_HELP = {
     { "--agent NAME", "export DEV_AGENT=NAME to the command" },
 }
 
-type CommandOpts = {
-    ---One word for a command, two for a subcommand.
+export type CommandOpts = {
+    ---one word for a command, two for a subcommand
     words: { string },
-    ---True for the usage and flags `dev <command> -h` shows.
+    ---true for the usage and flags `dev <command> -h` shows
     short: boolean?,
 }
 
 type ParentOpts = {
-    ---Print on standard error, for a usage error.
+    ---print on standard error, for a usage error
     stderr: boolean?,
+}
+
+type PageArgs = {
+    ---whether the text is the curated view
+    curated: boolean?,
+    ---whether paging is off
+    no_pager: boolean?,
+}
+
+type OverviewOpts = {
+    ---whether the hidden commands are listed too
+    all: boolean?,
+}
+
+type HelpSpec = {
+    ---the flags in help order
+    flags: { command.Flag },
+    ---the positional arguments in order
+    args: { command.Arg },
+    ---whether the command runs here under the remote default
+    runs_local: boolean?,
+    ---the markdown a command's long help prints
+    long: string?,
+    ---the help pages the command points at
+    see_also: { string }?,
+}
+
+type NoteDef = {
+    ---whether it must be given
+    required: boolean?,
+    ---whether it may repeat
+    repeatable: boolean?,
+    ---whether it takes the rest
+    list: boolean?,
+    ---the value when it is absent
+    default: unknown?,
+    ---the words it may take
+    choices: { string }?,
+}
+
+type SectionOpts = {
+    ---the heading
+    title: string,
+    ---the rows under it
+    rows: { Row },
+    ---whether the section draws in the compact style
+    compact: boolean?,
+    ---the width of the name column at least
+    width: number?,
+    ---the width of the mark column at least
+    markw: number?,
 }
 
 local M = {}
 
-local function fail(message)
-    command.usage_error(HELP_CTX, message)
+local function fail(message: string): never
+    return command.usage_error(HELP_CTX, message)
 end
 
-local function screen()
+local function screen(): ui.Context
     return ui.context({ interactive = false })
 end
 
-local function pad(s, width)
+local function pad(s: string, width: number): string
     return s .. string.rep(" ", width - text.width(s))
 end
 
-local function widths(rows)
+local function widths(rows: { Row }): (number, number)
     local width, markw = 0, 0
     for _, row in ipairs(rows) do
         width = math.max(width, text.width(row.name))
@@ -87,11 +146,11 @@ local function widths(rows)
     return width, markw
 end
 
-local function fit_line(c, line)
+local function fit_line(c: ui.Context, line: string): string
     return c.color and text.fit(line, c.width) or line
 end
 
-local function row_text(c, lead, desc)
+local function row_text(c: ui.Context, lead: string, desc: string): string
     local line = lead .. desc
     if not c.color or text.width(line) <= c.width then
         return line
@@ -102,22 +161,24 @@ local function row_text(c, lead, desc)
 end
 
 type Row = {
-    ---The command, subcommand or topic.
+    ---the command, subcommand or topic
     name: string,
-    ---The text of the mark column, `(override)` or the source.
+    ---the text of the mark column, `(override)` or the source
     mark: string?,
-    ---The description.
+    ---the description
     desc: string,
+    ---the heading it is listed under
+    group: string?,
 }
 
-local function pointer(c, line)
-    local styled = line:gsub("`([^`]+)`", function(span)
+local function pointer(c: ui.Context, line: string): string
+    local styled = line:gsub("`([^`]+)`", function(span: string): string
         return c.color and ui.paint(c, span, Style.CYAN) or "`" .. span .. "`"
     end)
     return fit_line(c, styled) .. "\n"
 end
 
-local function section(c, out, spec)
+local function section(c: ui.Context, out: { string }, spec: SectionOpts)
     local title, rows, compact = spec.title, spec.rows, spec.compact
     if #rows == 0 then
         return
@@ -141,21 +202,22 @@ local function section(c, out, spec)
     end
 end
 
-local function topic_rows(ctx)
-    local seen, rows = {}, {}
+local function topic_rows(ctx: command.Ctx): { Row }
+    local seen: { [string]: boolean } = {}
+    local rows: { Row } = {}
     for _, file in ipairs(topics.files(ctx.root)) do
         if not seen[file.name] then
             seen[file.name] = true
             rows[#rows + 1] = { name = file.name, desc = topics.summary(file) }
         end
     end
-    table.sort(rows, function(a, b)
+    table.sort(rows, function(a: Row, b: Row): boolean
         return a.name < b.name
     end)
     return rows
 end
 
-local function topic_file(ctx, name)
+local function topic_file(ctx: command.Ctx, name: string): topics.File?
     if not name:find(NAME) then
         return nil
     end
@@ -164,9 +226,10 @@ local function topic_file(ctx, name)
             return file
         end
     end
+    return nil
 end
 
-local function render_markdown(source)
+local function render_markdown(source: string): string
     if ui.context({ width = TOPIC_WIDTH }).color then
         local _, cols = term.size()
         return markdown(source, { width = math.min(cols, TOPIC_WIDTH), color = true })
@@ -174,44 +237,51 @@ local function render_markdown(source)
     return source
 end
 
-local function topic_source(ctx, file)
-    local text = topics.text(file)
+local function topic_source(ctx: command.Ctx, file: topics.File): string
+    local body = topics.text(file)
     if file.builtin and file.name == topics.OVERVIEW then
         for _, other in ipairs(topics.files(ctx.root)) do
             if not other.builtin and other.name == topics.OVERVIEW then
-                text = text .. "\n" .. topics.text(other)
+                body = body .. "\n" .. topics.text(other)
             end
         end
     end
-    return render_markdown(text)
+    return render_markdown(body)
 end
 
-local function page(content, opts)
+local function page(content: string, opts: PageArgs?)
     local plan = M.page_plan(opts, os.getenv("PAGER"), os.getenv("DEV_PAGER"))
-    if plan.hint and ui.should_page(content, plan.page) then
-        plan.page.fallback = content
-        content = M.hinted(content, screen())
+    local shown = content
+    if plan.hint and ui.should_page(shown, plan.page) then
+        plan.page.fallback = shown
+        shown = M.hinted(shown, screen())
     end
-    ui.page(content, plan.page)
+    ui.page(shown, plan.page)
 end
 
-local function print_topic(ctx, name, opts)
+local function print_topic(ctx: command.Ctx, name: string, opts: PageArgs?)
     local file = topic_file(ctx, name)
     if not file then
         fail("Unknown help page " .. name .. ". Run `dev help --topics` to list them.")
+        return
     end
     page(topic_source(ctx, file), opts)
 end
 
-local function project_type(ctx)
+local function project_type(ctx: command.Ctx): string
     return project.detect_type(ctx.root) or project.Kind.NONE
 end
 
-local function source_label(row)
+local function source_label(row: registry.Row): string
     return row.replaces and row.source .. " over " .. row.replaces or row.source
 end
 
-local function hidden_subs(reg, name, mark, rows)
+local function hidden_subs(
+    reg: registry.Registry,
+    name: string | { string },
+    mark: string,
+    rows: { Row }
+)
     for _, sub in ipairs(reg:subs(name, { all = true })) do
         if sub.hidden then
             rows[#rows + 1] = { group = HIDDEN, name = sub.name, mark = mark, desc = sub.desc }
@@ -222,9 +292,9 @@ local function hidden_subs(reg, name, mark, rows)
     end
 end
 
-local function command_rows(reg, opts)
+local function command_rows(reg: registry.Registry, opts: OverviewOpts): { Row }
     local all = opts.all
-    local rows = {}
+    local rows: { Row } = {}
     for _, row in ipairs(reg:commands()) do
         local mark = all and source_label(row) or row.replaces and OVERRIDE or ""
         if not row.hidden then
@@ -239,8 +309,8 @@ local function command_rows(reg, opts)
     return rows
 end
 
-local function in_group(rows, group)
-    local out = {}
+local function in_group(rows: { Row }, group: string): { Row }
+    local out: { Row } = {}
     for _, row in ipairs(rows) do
         if row.group == group then
             out[#out + 1] = row
@@ -249,24 +319,31 @@ local function in_group(rows, group)
     return out
 end
 
-local function group_order(rows)
-    local order, seen = {}, { [HIDDEN] = true }
+local function group_order(rows: { Row }): { string }
+    local order: { string } = {}
+    local seen: { [string]: boolean } = { [HIDDEN] = true }
     for _, group in ipairs(GROUPS) do
         seen[group] = true
         order[#order + 1] = group
     end
     for _, row in ipairs(rows) do
-        if not seen[row.group] then
-            seen[row.group] = true
-            order[#order + 1] = row.group
+        local group = row.group
+        if group and not seen[group] then
+            seen[group] = true
+            order[#order + 1] = group
         end
     end
     return order
 end
 
-local function overview(ctx, reg, c, opts)
+local function overview(
+    ctx: command.Ctx,
+    reg: registry.Registry,
+    c: ui.Context,
+    opts: OverviewOpts
+): string
     local all = opts.all
-    local out = {}
+    local out: { string } = {}
     local rows, listed = command_rows(reg, opts), topic_rows(ctx)
     local width, markw = widths(rows)
     width = math.max(width, (widths(listed)))
@@ -309,16 +386,17 @@ local function overview(ctx, reg, c, opts)
 end
 
 ---Return a command's description and subcommands as `dev help <command>` prints them.
----@param reg registry.Registry the project's registry
----@param c ui.Context the drawing settings
----@param words string[] the command's words
----@return string text the command's help
-function M.parent_text(reg, c, words)
-    local out = {}
+---@param reg the project's registry
+---@param c the drawing settings
+---@param words the command's words
+---@return the command's help
+function M.parent_text(reg: registry.Registry, c: ui.Context, words: { string }): string
+    local out: { string } = {}
     local name = table.concat(words, " ")
     local row = reg:find(words)
-    out[#out + 1] = ui.paint(c, "dev " .. name, Style.BOLD) .. "\n  " .. row.desc .. "\n"
-    local subs = {}
+    local desc = if row then row.desc else ""
+    out[#out + 1] = ui.paint(c, "dev " .. name, Style.BOLD) .. "\n  " .. desc .. "\n"
+    local subs: { Row } = {}
     for _, sub in ipairs(reg:subs(words)) do
         subs[#subs + 1] = {
             name = sub.words[#sub.words],
@@ -333,7 +411,7 @@ function M.parent_text(reg, c, words)
     return table.concat(out)
 end
 
-local function flag_label(flag)
+local function flag_label(flag: command.Flag): string
     local label = "--" .. flag.name
     if flag.short then
         label = "-" .. flag.short .. ", " .. label
@@ -344,8 +422,8 @@ local function flag_label(flag)
     return label
 end
 
-local function notes_text(def)
-    local notes = {}
+local function notes_text(def: NoteDef): string
+    local notes: { string } = {}
     if def.required then
         notes[#notes + 1] = "required"
     end
@@ -364,13 +442,13 @@ local function notes_text(def)
     return #notes > 0 and " (" .. table.concat(notes, "; ") .. ")" or ""
 end
 
-local function arg_label(arg)
+local function arg_label(arg: command.Arg): string
     local name = arg.name .. (arg.list and "..." or "")
     return arg.required and "<" .. name .. ">" or "[" .. name .. "]"
 end
 
-local function usage_line(name, spec)
-    local parts = { "dev " .. name }
+local function usage_line(name: string, spec: HelpSpec): string
+    local parts: { string } = { "dev " .. name }
     if #spec.flags > 0 then
         parts[#parts + 1] = "[flags]"
     end
@@ -380,32 +458,30 @@ local function usage_line(name, spec)
     return table.concat(parts, " ")
 end
 
-local function spec_of(reg, row)
-    local ok, spec, reason = pcall(reg.spec, reg, row)
-    if not ok then
-        spec, reason = nil, spec
-    end
+local function spec_of(reg: registry.Registry, row: registry.Row): HelpSpec
+    local ok, loaded, why = pcall(reg.spec, reg, row)
+    local spec: command.Spec? = if ok then loaded else nil
+    local reason = if ok then why else loaded
     if not spec and reason then
         command.note(`The spec of {row.name} does not load. {text.sentence(tostring(reason))}`)
     end
-    spec = spec or {}
     return {
-        flags = spec.flags or {},
-        args = spec.args or {},
-        runs_local = spec.runs_local,
-        long = spec.long,
-        see_also = spec[SEE_ALSO_FIELD],
+        flags = if spec then spec.flags or {} else {},
+        args = if spec then spec.args or {} else {},
+        runs_local = if spec then spec.runs_local else nil,
+        long = if spec then spec.long else nil,
+        see_also = if spec then spec.see_also else nil,
     }
 end
 
-local function entry_line(entry, width)
+local function entry_line(entry: { string }, width: number): string
     if entry[2] == "" then
         return `  {entry[1]}\n`
     end
     return `  {pad(entry[1], width)}{text.GAP}{entry[2]}\n`
 end
 
-local function pad_all(entries)
+local function pad_all(entries: { { string } }): number
     local width = 0
     for _, entry in ipairs(entries) do
         width = math.max(width, text.width(entry[1]))
@@ -413,38 +489,46 @@ local function pad_all(entries)
     return width
 end
 
-local function built_in_runs(ctx, c, row)
+local function built_in_runs(ctx: command.Ctx, c: ui.Context, row: registry.Row): string
     if row.source ~= registry.Source.BUILTIN then
         return ""
     end
-    local scope, lines
+    local scope = ""
+    local lines: { string }?
     if types.COMMANDS[row.name] then
         local kind = project_type(ctx)
         scope = ` ({kind} project)`
         lines = types.commands(ctx.root, kind, row.name)
-    elseif LISTED[row.name] then
-        scope = ""
-        lines = LISTED[row.name].commands(ctx.root)
+    else
+        local listed = LISTED[row.name]
+        if listed then
+            lines = listed.commands(ctx.root)
+        end
     end
     if not lines then
         return ""
     end
-    local out = { `\n{ui.paint(c, "the built-in runs", Style.BOLD)}{scope}\n` }
+    local out: { string } = { `\n{ui.paint(c, "the built-in runs", Style.BOLD)}{scope}\n` }
     for _, line in ipairs(lines) do
         out[#out + 1] = `  {line}\n`
     end
     return table.concat(out)
 end
 
-local function command_text(ctx, reg, c, opts)
+local function command_text(
+    ctx: command.Ctx,
+    reg: registry.Registry,
+    c: ui.Context,
+    opts: CommandOpts
+): string
     local words, short = opts.words, opts.short
     local name = table.concat(words, " ")
     local row = reg:find(words)
     if not row or row.parent then
-        fail("Unknown command " .. name .. ". Run `dev help -a` to list them.")
+        return fail("Unknown command " .. name .. ". Run `dev help -a` to list them.")
     end
     local spec = spec_of(reg, row)
-    local out = {}
+    local out: { string } = {}
     out[#out + 1] = ui.paint(c, "dev " .. name, Style.BOLD)
         .. (row.replaces and " (" .. source_label(row) .. ")" or "")
         .. "\n  "
@@ -460,9 +544,15 @@ local function command_text(ctx, reg, c, opts)
         .. "\n"
     if #spec.flags > 0 then
         out[#out + 1] = "\n" .. ui.paint(c, "flags", Style.BOLD) .. "\n"
-        local entries = {}
+        local entries: { { string } } = {}
         for _, flag in ipairs(spec.flags) do
-            entries[#entries + 1] = { flag_label(flag), (flag.help or "") .. notes_text(flag) }
+            local notes = notes_text({
+                required = flag.required,
+                repeatable = flag.repeatable,
+                default = flag.default,
+                choices = flag.choices,
+            })
+            entries[#entries + 1] = { flag_label(flag), (flag.help or "") .. notes }
         end
         local width = pad_all(entries)
         for _, entry in ipairs(entries) do
@@ -475,9 +565,12 @@ local function command_text(ctx, reg, c, opts)
     end
     if not short and #spec.args > 0 then
         out[#out + 1] = "\n" .. ui.paint(c, "arguments", Style.BOLD) .. "\n"
-        local entries = {}
+        local entries: { { string } } = {}
         for _, arg in ipairs(spec.args) do
-            entries[#entries + 1] = { arg_label(arg), (arg.help or "") .. notes_text(arg) }
+            entries[#entries + 1] = {
+                arg_label(arg),
+                (arg.help or "") .. notes_text({ required = arg.required, list = arg.list }),
+            }
         end
         local width = pad_all(entries)
         for _, entry in ipairs(entries) do
@@ -488,17 +581,18 @@ local function command_text(ctx, reg, c, opts)
         out[#out + 1] = "\nRun `dev " .. name .. " --help` for every flag and argument.\n"
         return table.concat(out)
     end
-    local long = type(spec.long) == "table" and table.concat(spec.long, "\n") or spec.long
-    if type(long) == "string" and long ~= "" then
+    local long = spec.long
+    if long and long ~= "" then
         out[#out + 1] = "\n" .. (render_markdown(long):gsub("\n*$", "\n"))
     end
     out[#out + 1] = built_in_runs(ctx, c, row)
-    if type(spec.see_also) == "table" and #spec.see_also > 0 then
-        local pages = {}
-        for _, page in ipairs(spec.see_also) do
-            pages[#pages + 1] = `\`dev help {page}\``
+    local see_also = spec.see_also
+    if see_also and #see_also > 0 then
+        local pages: { string } = {}
+        for _, name_of_page in ipairs(see_also) do
+            pages[#pages + 1] = `\`dev help {name_of_page}\``
         end
-        local last = table.remove(pages)
+        local last = table.remove(pages) or ""
         local listed = if #pages > 0 then `{table.concat(pages, ", ")} and {last}` else last
         out[#out + 1] = `\nSee {listed}.\n`
     end
@@ -516,11 +610,11 @@ end
 ---Print the details of one command or subcommand.
 ---
 ---An unknown name is a usage error of `dev help`, exit 2.
----@param ctx command.Ctx the context of the command
----@param reg registry.Registry the project's registry
+---@param ctx the context of the command
+---@param reg the project's registry
 ---@param opts which command, and whether to print the short form
----@return integer code 0
-function M.command(ctx, reg, opts)
+---@return code 0
+function M.command(ctx: command.Ctx, reg: registry.Registry, opts: CommandOpts): number
     os.stdout:write(command_text(ctx, reg, screen(), opts))
     return 0
 end
@@ -529,27 +623,27 @@ end
 ---
 ---On a terminal it always goes through the pager, with a hint line on filtering at its end when
 ---the pager is less.
----@param ctx command.Ctx the context of the command
----@param reg registry.Registry the project's registry
----@param opts { no_pager: boolean? }? whether paging is off
----@return integer code 0
-function M.overview(ctx, reg, opts)
+---@param ctx the context of the command
+---@param reg the project's registry
+---@param opts whether paging is off
+---@return code 0
+function M.overview(ctx: command.Ctx, reg: registry.Registry, opts: PageArgs?): number
     page(M.overview_text(ctx, reg), { no_pager = opts and opts.no_pager, curated = true })
     return 0
 end
 
 ---Tell whether the pager `$PAGER` names is less.
----@param pager string? the value of `PAGER`
----@return boolean less true when its first word has the basename `less`
-function M.uses_less(pager)
+---@param pager the value of `PAGER`
+---@return whether its first word has the basename `less`
+function M.uses_less(pager: string?): boolean
     local first = pager and pager:match("^%s*(%S+)")
     return first ~= nil and first:match("[^/]*$") == "less"
 end
 
 type PagePlan = {
-    ---The options for `dev.ui.page`.
+    ---the options for `dev.ui.page`
     page: ui.PageOpts,
-    ---Whether a paged text ends in the filter hint.
+    ---whether a paged text ends in the filter hint
     hint: boolean,
 }
 
@@ -557,61 +651,64 @@ type PagePlan = {
 ---
 ---A set `PAGER` wins over the built-in pager. A `PAGER` that names less gets `-R`, so colour shows,
 ---and on the curated view the filter hint and `-+F`, which cancels a `-F`.
----@param opts { curated: boolean?, no_pager: boolean? }? whether it is the curated view, and whether paging is off
----@param pager string? the value of `PAGER`
----@param dev_pager string? the value of `DEV_PAGER`
+---@param opts whether it is the curated view, and whether paging is off
+---@param pager the value of `PAGER`
+---@param dev_pager the value of `DEV_PAGER`
 ---@return the pager options, a curated view paging at any height
-function M.page_plan(opts, pager, dev_pager)
-    opts = opts or {}
-    local plan = { page = { allowed = not opts.no_pager and dev_pager ~= "0" }, hint = false }
+function M.page_plan(opts: PageArgs?, pager: string?, dev_pager: string?): PagePlan
+    local given: PageArgs = opts or {}
+    local plan: PagePlan = {
+        page = { allowed = not given.no_pager and dev_pager ~= "0" },
+        hint = false,
+    }
     local less = M.uses_less(pager)
-    if opts.curated then
+    if given.curated then
         plan.page.rows = 0
-        if less then
+        if less and pager then
             plan.hint = true
             plan.page.pager = pager .. LESS_FILTER
         end
     end
-    if less then
+    if less and pager then
         plan.page.pager = (plan.page.pager or pager) .. LESS_RAW
     end
     return plan
 end
 
 ---Append the line that tells a pager's reader how to filter and search.
----@param content string the text a pager will show
----@param c ui.Context the drawing settings, which decide the dim style
----@return string hinted `content` and a blank line and the hint
-function M.hinted(content, c)
+---@param content the text a pager will show
+---@param c the drawing settings, which decide the dim style
+---@return `content` and a blank line and the hint
+function M.hinted(content: string, c: ui.Context): string
     return content .. "\n" .. ui.paint(c, FILTER_HINT, Style.DIM) .. "\n"
 end
 
 ---Refuse a flag or argument a command does not take.
 ---
 ---It prints the message and the curated view on standard error, then exits 2.
----@param ctx command.Ctx the context of the command
----@param reg registry.Registry the project's registry
----@param arg string the argument that is not taken
-function M.bad_argument(ctx, reg, arg)
+---@param ctx the context of the command
+---@param reg the project's registry
+---@param arg the argument that is not taken
+function M.bad_argument(ctx: command.Ctx, reg: registry.Registry, arg: string): never
     local message = "Unknown flag " .. arg .. "."
     if arg:sub(1, 1) ~= "-" then
         message = "Unknown argument " .. arg .. "."
     end
     os.stderr:write("dev ", ctx.name, ": ", message, "\n\n")
     os.stderr:write(overview(ctx, reg, screen():stderr(), {}))
-    os.exit(2)
+    return os.exit(2)
 end
 
 ---Refuse a combination of arguments a command does not take.
 ---
 ---It prints `dev: <message>` and the curated view on standard error, then exits 2.
----@param ctx command.Ctx the context of the command
----@param reg registry.Registry the project's registry
----@param message string what is wrong
-function M.usage_error(ctx, reg, message)
+---@param ctx the context of the command
+---@param reg the project's registry
+---@param message what is wrong
+function M.usage_error(ctx: command.Ctx, reg: registry.Registry, message: string): never
     os.stderr:write("dev: ", message, "\n\n")
     os.stderr:write(overview(ctx, reg, screen():stderr(), {}))
-    os.exit(2)
+    return os.exit(2)
 end
 
 ---Return the topic called `name`, rendered as `dev help <topic>` prints it.
@@ -637,20 +734,20 @@ end
 ---It pages when it is taller than the screen, and `DEV_PAGER=0` prints it directly. With
 ---`curated` it pages on any terminal, and with less as the pager it ends in the filter hint and
 ---cancels a `-F`.
----@param content string the text to show
----@param opts { curated: boolean? }? whether the text is the curated view
-function M.page(content, opts)
+---@param content the text to show
+---@param opts whether the text is the curated view
+function M.page(content: string, opts: PageArgs?)
     page(content, opts)
 end
 
 ---Print a command's description and its subcommands.
----@param reg registry.Registry the project's registry
----@param name string|string[] the command's words, or its name when it is one word
+---@param reg the project's registry
+---@param name the command's words, or its name when it is one word
 ---@param opts where to print
----@return integer code 0
-function M.parent(reg, name, opts)
+---@return code 0
+function M.parent(reg: registry.Registry, name: string | { string }, opts: ParentOpts?): number
     local c = screen()
-    local words = type(name) == "string" and { name } or name
+    local words: { string } = if type(name) == "string" then { name } else name
     if opts and opts.stderr then
         os.stderr:write(M.parent_text(reg, c:stderr(), words))
     else
@@ -663,17 +760,17 @@ end
 ---
 ---It loads its own registry with the header warnings silenced, and checks the project and builtin
 ---layers alone so the problems match on a machine with global commands and on ci.
----@param root string project root
----@return topics.Problem[] problems the problems in the order they were found
-function M.topic_problems(root)
+---@param root project root
+---@return the problems in the order they were found
+function M.topic_problems(root: string): { topics.Problem }
     local reg = registry.load(root, { warn = function() end }):without_global()
     return topics.check(reg)
 end
 
 ---Print each problem the topic check finds as `file:line: message` on standard error.
----@param ctx command.Ctx the context of the command
----@return integer code 1 when there is a problem, else 0
-function M.check_topics(ctx)
+---@param ctx the context of the command
+---@return code 1 when there is a problem, else 0
+function M.check_topics(ctx: command.Ctx): number
     local problems = M.topic_problems(ctx.root)
     for _, found in ipairs(problems) do
         os.stderr:write(found.file, ":", found.line, ": ", found.message, "\n")
@@ -692,7 +789,7 @@ end
 ---@return code 0, or the process exits 2 on a usage error
 function M.run(ctx: command.Ctx, reg: registry.Registry?): number
     reg = reg or registry.load(ctx.root)
-    local args = {}
+    local args: { string } = {}
     local no_pager = false
     for _, arg in ipairs(ctx.args) do
         if arg == "--no-pager" then
@@ -754,7 +851,7 @@ function M.run(ctx: command.Ctx, reg: registry.Registry?): number
         if reason then
             fail(registry.sentence(reason))
         end
-        local parent = { first }
+        local parent: { string } = { first }
         for i = 2, #args do
             if not reg:is_parent(parent) then
                 fail("The command " .. table.concat(parent, " ") .. " has no subcommands.")

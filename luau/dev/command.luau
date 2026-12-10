@@ -165,15 +165,17 @@ export type Spec = {
     run: (opts: { [string]: unknown }, args: { [string]: unknown }, ctx: Ctx) -> number?,
 }
 
+local WORKSPACE_ROLES: { [string]: boolean } = {
+    runner = true,
+    implementer = true,
+    planner = true,
+    reviewer = true,
+    verifier = true,
+}
+
 local M = {
     ---Agent roles that work in a workspace, never the primary checkout
-    WORKSPACE_ROLES = {
-        runner = true,
-        implementer = true,
-        planner = true,
-        reviewer = true,
-        verifier = true,
-    },
+    WORKSPACE_ROLES = WORKSPACE_ROLES,
 }
 
 ---Name the role of the caller's `DEV_AGENT`, the middle part of `repo/role/card`.
