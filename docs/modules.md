@@ -229,6 +229,28 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   refuses.
 - `encode(tree)` writes a tree as TOML.
 
+### @dev/regex
+
+- `compile(pattern)` returns a handle, or `nil, reason` when the pattern does
+  not compile. The reason names the byte of a syntax error, as `invalid
+  pattern at byte N: ...`. A compiled pattern is cached by its text, so
+  compiling it again costs a lookup.
+- The syntax is the Rust regex crate's: alternation, counted repetition and
+  Unicode classes work, and look-around and backreferences do not.
+- `handle:is_match(text)` tells whether the pattern matches anywhere.
+- `handle:find(text)` returns the 1-based first and last byte of the first
+  match, or `nil, nil`.
+- `handle:captures(text)` returns the first match as a table, or `nil`. Key 0
+  is the whole match, each group that took part is under its number, and each
+  named group is also under its name.
+- `handle:gmatch(text)` returns an iterator over every match, each a table as
+  `captures` gives.
+- `handle:replace(text, with, limit?)` replaces every match, or the first
+  `limit`. `with` is a template that writes `$1` or `${name}` for a group and
+  `$$` for a dollar sign, or a function that gets the match table and returns
+  the string to write.
+- `text` must be valid UTF-8, and any other string raises.
+
 ### @dev/manifest
 
 - `parse(text)` reads a tools manifest, and `column` and `select` read one

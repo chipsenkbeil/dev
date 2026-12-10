@@ -28,6 +28,7 @@ local MODULES = {
     manifest = require("@dev/manifest"),
     term = require("@dev/term"),
     progress = require("@dev/progress"),
+    regex = require("@dev/regex"),
     spec = require("@dev/spec"),
 }
 

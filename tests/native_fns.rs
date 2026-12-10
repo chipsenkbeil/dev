@@ -15,7 +15,12 @@ const CREATORS: [&str; 3] = [
 const OUTSIDE_FN: &str = "<module>";
 
 /// Internal closures that are not module functions, as `(file, enclosing function, reason)`.
-const ALLOWED: [(&str, &str, &str); 5] = [
+const ALLOWED: [(&str, &str, &str); 6] = [
+    (
+        "src/native/regex.rs",
+        "iterate",
+        "the `gmatch` iterator is a per-call closure over one match list, not a module function",
+    ),
     (
         "src/runtime.rs",
         "new",

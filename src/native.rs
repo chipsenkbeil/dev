@@ -24,6 +24,8 @@ pub mod pager;
 pub mod process;
 /// `dev.progress`: a live progress line for a long step.
 pub mod progress;
+/// `dev.regex`: regular expressions.
+pub mod regex;
 /// `dev.runtime`: chunk loading, the module path and the embedded files.
 pub mod runtime;
 /// `dev.secret`: prefixed secret references.

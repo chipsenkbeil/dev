@@ -39,6 +39,8 @@ fs4 = "0.13"
 full_moon = { version = "3", features = ["luau"] }
 include_dir = "0.7"
 mlua = { version = "0.12", features = ["luau"] }
+regex = "1"
+regex-syntax = "0.8"
 rustls-platform-verifier = "0.7"
 serde_json = "1.0.157"
 sha2 = "0.10"
