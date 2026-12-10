@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
-use mlua::{AnyUserData, Function, Lua, LuaString, Table, Value, Variadic};
+use mlua::{
+    AnyUserData, Function, IntoLuaMulti, Lua, LuaString, MultiValue, Nil, Table, Value, Variadic,
+};
 
 use crate::native::process::{self, Group, Sink, Spec};
 use crate::native::{progress, signals};
@@ -1245,6 +1247,125 @@ native_fn! {
     }
 }
 
+/// Checks the arguments of `seek` and returns the whence word and the offset, which default to
+/// `cur` and 0 as Lua's `file:seek` does.
+fn seek_args(whence: Option<String>, offset: Option<i64>) -> mlua::Result<(String, i64)> {
+    let whence = whence.unwrap_or_else(|| "cur".to_owned());
+    if matches!(whence.as_str(), "set" | "cur" | "end") {
+        Ok((whence, offset.unwrap_or(0)))
+    } else {
+        Err(mlua::Error::runtime(format!(
+            "bad argument #1 to 'seek' (invalid option '{whence}')"
+        )))
+    }
+}
+
+/// Returns the system's message for `errno`, as Lua's `file:seek` gives it.
+#[cfg(unix)]
+fn errno_message(errno: rustix::io::Errno) -> String {
+    let text = io::Error::from(errno).to_string();
+    match text.split_once(" (os error") {
+        Some((message, _)) => message.to_owned(),
+        None => text,
+    }
+}
+
+/// Moves the offset of standard stream `fd` and returns the new one. `behind` counts the bytes dev
+/// read ahead of the descriptor's offset, which `cur` does not count.
+#[cfg(unix)]
+fn seek_fd(fd: i32, whence: &str, offset: i64, behind: i64) -> StdResult<u64, String> {
+    use rustix::fs::{SeekFrom, seek};
+
+    let stream = match fd {
+        0 => rustix::stdio::stdin(),
+        1 => rustix::stdio::stdout(),
+        _ => rustix::stdio::stderr(),
+    };
+    let from = match whence {
+        "set" => {
+            let start =
+                u64::try_from(offset).map_err(|_| errno_message(rustix::io::Errno::INVAL))?;
+            SeekFrom::Start(start)
+        }
+        "cur" => SeekFrom::Current(offset.saturating_sub(behind)),
+        _ => SeekFrom::End(offset),
+    };
+    seek(stream, from).map_err(errno_message)
+}
+
+/// Reports that `fd` cannot seek on a platform with no `lseek`.
+#[cfg(not(unix))]
+fn seek_fd(_fd: i32, _whence: &str, _offset: i64, _behind: i64) -> StdResult<u64, String> {
+    Err("seek is not supported on this platform".to_owned())
+}
+
+/// Returns what `seek` returns: the new offset, or `nil` and the message.
+fn seek_result(lua: &Lua, result: StdResult<u64, String>) -> mlua::Result<MultiValue> {
+    match result {
+        Ok(offset) => offset.into_lua_multi(lua),
+        Err(message) => (Nil, message).into_lua_multi(lua),
+    }
+}
+
+native_fn! {
+    /// Moves the offset of the stream, as Lua's `file:seek` does, and returns the new offset.
+    ///
+    /// `whence` is `"set"`, `"cur"` (the default) or `"end"`. A pipe or a terminal cannot seek, so
+    /// the call returns `nil` and the message. The stream is flushed first.
+    ///
+    /// # Errors
+    ///
+    /// Raises for an unknown `whence` and when the flush fails.
+    #[luau = "(self: Writer, whence: string?, offset: number?) -> (number?, string?)"]
+    #[name = "seek"]
+    pub fn seek_out(
+        lua: &Lua,
+        this: Table,
+        whence: Option<String>,
+        offset: Option<i64>,
+    ) -> mlua::Result<MultiValue> {
+        let (whence, offset) = seek_args(whence, offset)?;
+        let fd = this.get::<i32>("fd")?;
+        if fd != 2 {
+            runtime::flush_out(lua)?;
+        }
+        seek_result(lua, seek_fd(fd, &whence, offset, 0))
+    }
+}
+
+native_fn! {
+    /// Moves the offset of standard input, as Lua's `file:seek` does, and returns the new offset.
+    ///
+    /// `whence` is `"set"`, `"cur"` (the default) or `"end"`. Input dev read ahead is dropped, so
+    /// the next read starts at the new offset. A pipe or a terminal cannot seek, so the call
+    /// returns `nil` and the message and drops nothing.
+    ///
+    /// # Errors
+    ///
+    /// Raises for an unknown `whence` and when a read ahead fails.
+    #[luau = "(self: Reader, whence: string?, offset: number?) -> (number?, string?)"]
+    #[name = "seek"]
+    pub fn seek_in(
+        lua: &Lua,
+        _this: Table,
+        whence: Option<String>,
+        offset: Option<i64>,
+    ) -> mlua::Result<MultiValue> {
+        let (whence, offset) = seek_args(whence, offset)?;
+        if let Err(message) = seek_fd(0, "cur", 0, 0) {
+            return seek_result(lua, Err(message));
+        }
+        let mut stdin = io::stdin().lock();
+        let ahead = stdin.fill_buf().map_err(mlua::Error::external)?.len();
+        let behind = i64::try_from(ahead).unwrap_or(i64::MAX);
+        let result = seek_fd(0, &whence, offset, behind);
+        if result.is_ok() {
+            stdin.consume(ahead);
+        }
+        seek_result(lua, result)
+    }
+}
+
 /// Makes a stream table for descriptor `fd` that reads its methods from `methods`.
 fn stream(lua: &Lua, methods: &Table, fd: i32) -> mlua::Result<Table> {
     let table = lua.create_table()?;
@@ -1342,6 +1463,7 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
     let writer = lua.create_table()?;
     write::register(lua, WRITER, &writer)?;
     flush::register(lua, WRITER, &writer)?;
+    seek_out::register(lua, WRITER, &writer)?;
     luau::value(
         WRITER,
         "fd",
@@ -1354,6 +1476,7 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
     luau::value(NAME, "stderr", WRITER.to_owned(), "Dev's standard error.");
     let reader = lua.create_table()?;
     read::register(lua, READER, &reader)?;
+    seek_in::register(lua, READER, &reader)?;
     luau::value(
         READER,
         "fd",

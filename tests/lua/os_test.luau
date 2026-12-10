@@ -254,6 +254,128 @@ test("stdin file feeds the file to capture and run", function()
     fs.remove(dir, { recursive = true })
 end)
 
+test("stdin seek set rewinds a file so a second read returns the same bytes", function()
+    -- Write a script that reads all of stdin, rewinds it and reads again
+    local snippet = table.concat({
+        'local os = require("@dev/os")',
+        'local first = os.stdin:read("*a")',
+        'local offset = os.stdin:seek("set", 0)',
+        'local second = os.stdin:read("*a")',
+        'os.stdout:write(first, "|", offset, "|", second)',
+    }, "\n")
+    local dir = assert(fs.mktemp({ prefix = "seek", dir = true }))
+    local path = dir .. "/input"
+    assert(fs.write(path, "abc\ndef\n"))
+
+    -- Run it with the file as stdin
+    local out = dev_os.capture(
+        { runtime.exe, "-l", support.script(snippet) },
+        { stdin = { file = path } }
+    )
+
+    -- Check both reads saw every byte
+    eq(out, "abc\ndef\n|0|abc\ndef\n")
+    fs.remove(dir, { recursive = true })
+end)
+
+test("stdin seek cur counts the input dev read ahead and end counts from the end", function()
+    -- Write a script that reads one line, then seeks relative to the offset and the end
+    local snippet = table.concat({
+        'local os = require("@dev/os")',
+        'local line = os.stdin:read("*l")',
+        'local here = os.stdin:seek("cur")',
+        'local moved = os.stdin:seek("cur", 1)',
+        'local last = os.stdin:seek("end", -4)',
+        'os.stdout:write(line, "|", here, "|", moved, "|", last, "|", os.stdin:read("*a"))',
+    }, "\n")
+    local dir = assert(fs.mktemp({ prefix = "seek", dir = true }))
+    local path = dir .. "/input"
+    assert(fs.write(path, "abc\ndef\n"))
+
+    -- Run it with the file as stdin
+    local out = dev_os.capture(
+        { runtime.exe, "-l", support.script(snippet) },
+        { stdin = { file = path } }
+    )
+
+    -- Check the offsets and the text read after the last seek
+    eq(out, "abc|4|5|4|def\n")
+    fs.remove(dir, { recursive = true })
+end)
+
+test("stdin seek refuses an unknown whence and a negative set offset", function()
+    -- Write a script that seeks file input to a negative offset and reports the refusal
+    local snippet = table.concat({
+        'local os = require("@dev/os")',
+        'local offset, message = os.stdin:seek("set", -1)',
+        'local ok = pcall(os.stdin.seek, os.stdin, "bad")',
+        'os.stdout:write(tostring(offset), "|", message, "|", tostring(ok))',
+    }, "\n")
+    local dir = assert(fs.mktemp({ prefix = "seek", dir = true }))
+    local path = dir .. "/input"
+    assert(fs.write(path, "abc\n"))
+
+    -- Run it with the file as stdin
+    local out = dev_os.capture(
+        { runtime.exe, "-l", support.script(snippet) },
+        { stdin = { file = path } }
+    )
+
+    -- Check the negative offset returned the message and the unknown whence raised
+    eq(out, "nil|Invalid argument|false")
+    fs.remove(dir, { recursive = true })
+end)
+
+test("stdout seek flushes the output and writes at the new offset", function()
+    -- Write a script that writes, seeks back into its own output and writes again
+    local snippet = table.concat({
+        'local os = require("@dev/os")',
+        'os.stdout:write("hello world")',
+        'local offset = os.stdout:seek("set", 6)',
+        "os.stdout:write(tostring(offset))",
+    }, "\n")
+    local dir = assert(fs.mktemp({ prefix = "seek", dir = true }))
+    local path = dir .. "/output"
+
+    -- Run it with a file as stdout
+    local status = dev_os.run({
+        "sh",
+        "-c",
+        [["$1" -l "$2" >"$3"]],
+        "sh",
+        runtime.exe,
+        support.script(snippet),
+        path,
+    })
+
+    -- Check the second write replaced the text from offset 6
+    eq(status, 0)
+    eq(fs.read(path), "hello 6orld")
+    fs.remove(dir, { recursive = true })
+end)
+
+test("stdin seek on a pipe returns nil and a message", function()
+    -- Write a script that seeks piped input and reports what it got
+    local snippet = table.concat({
+        'local os = require("@dev/os")',
+        'local offset, message = os.stdin:seek("set", 0)',
+        'os.stdout:write(tostring(offset), "|", type(message), "|", os.stdin:read("*a"))',
+    }, "\n")
+
+    -- Run it with a pipe as stdin
+    local out = dev_os.capture({
+        "sh",
+        "-c",
+        [[printf piped | "$1" -l "$2"]],
+        "sh",
+        runtime.exe,
+        support.script(snippet),
+    })
+
+    -- Check the seek failed and the input stayed readable
+    eq(out, "nil|string|piped")
+end)
+
 test("stdin file feeds the file to a spawned child", function()
     -- Spawn a child that copies its input
     local dir = assert(fs.mktemp({ prefix = "stdin", dir = true }))

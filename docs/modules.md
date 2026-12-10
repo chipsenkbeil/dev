@@ -130,7 +130,13 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   - `by_name` knows HUP, INT, QUIT, KILL and TERM only. `run` and `capture`
     report an exit code as it is, never 128 plus a signal.
   - The null device is `NUL`.
-- `stdout` and `stderr` with `write` and `flush`, and `stdin` with `read`.
+- `stdout` and `stderr` with `write`, `flush` and `seek`, and `stdin` with
+  `read` and `seek`. `stream:seek(whence?, offset?)` takes `"set"`, `"cur"` (the
+  default) or `"end"` and an offset (default 0), and returns the new offset like
+  Lua's `file:seek`. On a pipe or a terminal it returns `nil` and the message.
+  A seek on `stdin` drops the input dev read ahead, so the next `read` starts
+  at the new offset. The Luau signature is `(self: Reader | Writer, whence:
+  string?, offset: number?) -> (number?, string?)`.
 - `exit(code?)`, `on_exit(fn)`, `run_cleanups()`, `interrupt_code()`,
   `SIGNAL_EXIT_BASE` (128) and `EXEC_FAILED` (126).
 
