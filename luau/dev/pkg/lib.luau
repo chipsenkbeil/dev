@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local kinds = require("@dev/pkg/kinds")
@@ -36,30 +35,37 @@ export type Row = {
     repo: string,
 }
 
-export type InstallOpts = {
+export type CommandOpts = {
+    ---the file the command's output is appended to, empty or nil for the terminal
+    log_file: string?,
+    ---variables to set over dev's own
+    env: { [string]: string | number }?,
+    ---the folder to run in
+    cwd: string?,
+    ---sleeps before a retry, `dev.os.nap` when nil
+    nap: ((seconds: number) -> ())?,
+}
+
+export type InstallOpts = CommandOpts & {
     ---whether to print the commands without running them
     dry_run: boolean,
     ---whether to reinstall what is present
     force: boolean,
-    ---the file the commands' output is appended to, empty for the terminal
-    log_file: string,
     ---path of the pins file `release:` rows read
     releases: string,
-    ---sleeps before a retry, `dev.os.nap` when nil
-    nap: ((seconds: number) -> ())?,
 }
 
 local M = {}
 
 ---Split a manager cell into its channel, package, repo and binary.
----@param cell string `[channel:]package[,repo:owner/project][,bin:override]`
+---@param cell `[channel:]package[,repo:owner/project][,bin:override]`
 ---@return the parts, nil for the `-` cell that means not available here
-function M.parse_cell(cell)
+function M.parse_cell(cell: string): Cell?
     if cell == UNAVAILABLE_CELL then
         return nil
     end
-    local head = cell:match("^[^,]*")
-    local parsed = { channel = Channel.BARE, package = head, repo = "", bin = "" }
+    local head = cell:match("^[^,]*") or ""
+    local parsed: Cell = { channel = Channel.BARE, package = head, repo = "", bin = "" }
     local colon = head:find(":", 1, true)
     if colon then
         parsed.channel = head:sub(1, colon - 1)
@@ -77,8 +83,8 @@ end
 
 ---Say whether a cell's package and repo are plain words that cannot become an option.
 ---@param parsed the parsed cell
----@return boolean valid true for a script cell, which is a path or URL, and for plain words
-function M.valid_package(parsed)
+---@return whether the cell is a script, which is a path or URL, or holds plain words
+function M.valid_package(parsed: Cell): boolean
     if parsed.channel == Channel.SCRIPT then
         return true
     end
@@ -92,11 +98,11 @@ local FAILURE_TAIL_LINES = 20
 
 local pending_failure: { path: string, from: number }?
 
-local function log_size(path)
+local function log_size(path: string): number
     return #(fs.read(path) or "")
 end
 
-local function print_tail(path, from)
+local function print_tail(path: string, from: number)
     local text = (fs.read(path) or ""):sub(from + 1)
     local lines = {}
     for line in text:gmatch("[^\n]+") do
@@ -111,23 +117,24 @@ end
 ---
 ---A failing command with a log file is remembered, and `flush_failure` prints the tail of its
 ---output.
----@param argv string[] the command and its arguments
+---@param argv the command and its arguments
 ---@param opts the log file, environment and directory
----@return integer? code the command's exit status
-function M.run(argv, opts)
-    opts = opts or {}
-    local run_opts = { env = opts.env, cwd = opts.cwd }
-    local logged = opts.log_file and opts.log_file ~= ""
+---@return the command's exit status
+function M.run(argv: { string }, opts: CommandOpts?): number
+    local options: CommandOpts = opts or {}
+    local run_opts: os.RunOpts = { env = options.env, cwd = options.cwd }
+    local log_file = options.log_file or ""
+    local logged = log_file ~= ""
     local from = 0
     if logged then
-        run_opts.stdout = opts.log_file
+        run_opts.stdout = log_file
         run_opts.stderr = "stdout"
-        from = log_size(opts.log_file)
+        from = log_size(log_file)
     end
     local code = os.run(argv, run_opts)
     pending_failure = nil
     if logged and code ~= 0 then
-        pending_failure = { path = opts.log_file, from = from }
+        pending_failure = { path = log_file, from = from }
     end
     return code
 end
@@ -136,7 +143,7 @@ local INSTALL_TRIES = 3
 ---Seconds to wait before the second and the third try
 local RETRY_PAUSES_SECS = { 5, 15 }
 
-local function retry_pause(attempt)
+local function retry_pause(attempt: number): number
     local fixed = tonumber(os.getenv("DEV_TOOLS_RETRY_PAUSE"))
     return fixed or RETRY_PAUSES_SECS[attempt - 1]
 end
@@ -150,12 +157,12 @@ end
 ---@param opts the log file, environment and directory, and `nap` to wait with
 ---@param install whether this is the install command, which retries, and not a setup step
 ---@return the exit status of the last try
-function M.run_step(row, argv, opts, install)
+function M.run_step(row: Row, argv: { string }, opts: CommandOpts?, install: boolean): number
     if not install then
         return M.run(argv, opts)
     end
     local nap = opts and opts.nap or os.nap
-    local code
+    local code = 0
     for attempt = 1, INSTALL_TRIES do
         if attempt > 1 then
             stdout:write(`Retrying {row.name} (attempt {attempt} of {INSTALL_TRIES}).\n`)
@@ -179,9 +186,9 @@ function M.flush_failure()
 end
 
 ---Find the binary to probe on PATH.
----@param binary string the binary, `-` for none
----@return string? path where it is, nil when there is no binary or it is not on PATH
-function M.on_path(binary)
+---@param binary the binary, `-` for none
+---@return where it is, nil when there is no binary or it is not on PATH
+function M.on_path(binary: string): string?
     if binary == NO_PROBE_BINARY then
         return nil
     end
@@ -189,16 +196,16 @@ function M.on_path(binary)
 end
 
 ---Say whether a command exits 0 with its output thrown away.
----@param argv string[] the command and its arguments
----@return boolean ok whether it exits 0
-function M.succeeds(argv)
+---@param argv the command and its arguments
+---@return whether it exits 0
+function M.succeeds(argv: { string }): boolean
     return os.run(argv, { stdin = "null", stdout = "null", stderr = "null" }) == 0
 end
 
 ---Prefix a command with sudo unless this process is root.
----@param argv string[] the command and its arguments
----@return string[] argv the command, behind sudo for a user
-function M.privileged(argv)
+---@param argv the command and its arguments
+---@return the command, behind sudo for a user
+function M.privileged(argv: { string }): { string }
     if os.getuid() == 0 then
         return argv
     end
@@ -206,18 +213,18 @@ function M.privileged(argv)
 end
 
 ---Join a command into the text a dry run and a failure message print.
----@param argv string[] the command and its arguments
----@return string line the words joined by spaces
-function M.line(argv)
+---@param argv the command and its arguments
+---@return the words joined by spaces
+function M.line(argv: { string }): string
     return table.concat(argv, " ")
 end
 
 ---Join a privileged command, with the sudo prefix a user gets, into the text a dry run prints.
 ---
 ---Root gets no sudo, and its line starts with a space.
----@param argv string[] the command without sudo
----@return string line the words joined by spaces
-function M.privileged_line(argv)
+---@param argv the command without sudo
+---@return the words joined by spaces
+function M.privileged_line(argv: { string }): string
     if os.getuid() == 0 then
         return " " .. M.line(argv)
     end
@@ -234,8 +241,8 @@ export type Probes = {
 ---Print a status line for a tool found on PATH or in the manager's registry.
 ---@param row the tool
 ---@param probes how to find it beyond PATH
----@return integer code 0 when the tool is present
-function M.report(row, probes)
+---@return 0 when the tool is present
+function M.report(row: Row, probes: Probes): number
     local path = M.on_path(row.binary)
     if path then
         stdout:write("[x] ", row.name, "\t(", path, ")\n")
@@ -249,7 +256,8 @@ function M.report(row, probes)
         end
         return 0
     end
-    path = probes.elsewhere and probes.elsewhere()
+    local elsewhere = probes.elsewhere
+    path = if elsewhere then elsewhere() else nil
     if path then
         stdout:write("[x] ", row.name, "\t(", path, ")\n")
         return 0
@@ -260,17 +268,17 @@ end
 
 ---Print that a tool is skipped, and return the success code.
 ---@param row the tool
----@param reason string why, such as `already on PATH`
----@return integer code 0
-function M.skip(row, reason)
+---@param reason why, such as `already on PATH`
+---@return 0
+function M.skip(row: Row, reason: string): number
     stdout:write("  = ", row.name, " ", reason, ", skipping\n")
     return 0
 end
 
 ---Skip a tool whose binary is on PATH.
 ---@param row the tool
----@return boolean skipped whether it was on PATH and the skip line was printed
-function M.skip_on_path(row)
+---@return whether it was on PATH and the skip line was printed
+function M.skip_on_path(row: Row): boolean
     if M.on_path(row.binary) then
         M.skip(row, "already on PATH")
         return true
@@ -280,9 +288,9 @@ end
 
 ---Print a dry run's plan for a tool, and return the success code.
 ---@param row the tool
----@param lines string[] the commands the run would make
----@return integer code 0
-function M.dry_run(row, lines)
+---@param lines the commands the run would make
+---@return 0
+function M.dry_run(row: Row, lines: { string }): number
     stdout:write("  + ", row.name, " (dry-run):\n")
     for _, line in ipairs(lines) do
         stdout:write("      ", line, "\n")
@@ -292,9 +300,9 @@ end
 
 ---Print that a command failed, and return the failure code.
 ---@param row the tool
----@param line string the command as `line` printed it
----@return integer code 1
-function M.failed(row, line)
+---@param line the command as `line` printed it
+---@return 1
+function M.failed(row: Row, line: string): number
     note("  ! " .. row.name .. ': "' .. line .. '" failed')
     M.flush_failure()
     return 1

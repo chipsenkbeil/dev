@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local release = require("@dev/release")
@@ -22,7 +21,7 @@ export type Spec = {
 
 local M = {}
 
-local function prefix()
+local function prefix(): string?
     local given = release.env("DEV_TOOLS_PREFIX", "")
     if given ~= "" then
         return given
@@ -34,7 +33,7 @@ local function prefix()
     return fs.join(home, ".local")
 end
 
-local function installed(spec, dir)
+local function installed(spec: Spec, dir: string): string?
     local path = fs.join(dir, "bin", spec.binary)
     if fs.is_exec(path) then
         return path
@@ -42,10 +41,10 @@ local function installed(spec, dir)
     return os.which(spec.binary)
 end
 
-local function install(spec, session)
+local function install(spec: Spec, session: release.Session): number
     local dir = prefix()
     if not dir then
-        session:die("No prefix. Set DEV_TOOLS_PREFIX or HOME.")
+        return session:die("No prefix. Set DEV_TOOLS_PREFIX or HOME.")
     end
     if release.env("PKG_FORCE", "0") ~= "1" then
         local found = installed(spec, dir)
@@ -58,13 +57,13 @@ local function install(spec, session)
     local file = release.env("PKG_RELEASES", DEFAULT_PINS)
     local all, err = pkg_release.read(file)
     if not all then
-        session:die(err)
+        return session:die(err or `The pins in {file} are unusable.`)
     end
     local pin = all[spec.tool]
     if not pin then
-        session:die(`No pin named {spec.tool} in {file}.`)
+        return session:die(`No pin named {spec.tool} in {file}.`)
     end
-    local root
+    local root: string
     if session.dry_run then
         local lines, source = pkg_release.plan(pin)
         for _, line in ipairs(lines) do
@@ -75,7 +74,7 @@ local function install(spec, session)
         stdout:write("  + building ", spec.tool, " ", pin.version, " into ", dir, "\n")
         local found, _, reason, detail = pkg_release.fetch(pin, session:tmp())
         if not found then
-            session:die(pkg_release.refusal(pin, reason, detail))
+            return session:die(pkg_release.refusal(pin, reason, detail))
         end
         root = fs.dirname(found)
     end
@@ -92,15 +91,15 @@ end
 ---does nothing when it is there, unless `PKG_FORCE` is 1, downloads and verifies the pin's
 ---archive before extracting it, then runs the spec's build commands in the source directory.
 ---@param spec the tool
----@param args string[] the command line
----@return integer code the exit code
-function M.main(spec, args)
+---@param args the command line
+---@return the exit code
+function M.main(spec: Spec, args: { string }): number
     if args[1] == "--check" then
         local dir = prefix()
         local found = (if dir then installed(spec, dir) else nil) or os.which(spec.binary)
         return if found then 0 else 1
     end
-    return release.main(spec.tool, args, function(session)
+    return release.main(spec.tool, args, function(session: release.Session): number
         return install(spec, session)
     end)
 end

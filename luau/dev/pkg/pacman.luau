@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local kinds = require("@dev/pkg/kinds")
@@ -29,21 +28,21 @@ export type Build = {
     tmp: string,
 }
 
-local function build_user()
+local function build_user(): string
     local user = os.getenv("AUR_BUILD_USER")
     return user ~= nil and user ~= "" and user or DEFAULT_BUILD_USER
 end
 
-local function aur_url(row)
+local function aur_url(row: lib.Row): string
     return AUR_URL .. row.package .. ".git"
 end
 
 ---Print whether a tool is present, as a line starting `[x]`, `[~]` or `[ ]`.
 ---@param row the tool
----@return integer code 0 when present
-function M.check(row)
+---@return 0 when present
+function M.check(row: lib.Row): number
     return lib.report(row, {
-        registered = function()
+        registered = function(): boolean
             return lib.succeeds({ "pacman", "-Q", "--", row.package })
         end,
     })
@@ -54,15 +53,15 @@ end
 ---The wrapper sets its trap, writes the drop-in with mode 0440, runs the build and removes the
 ---drop-in on exit and on `INT`, `TERM` and `HUP`, stopping the build too. The path and the line
 ---reach it as arguments, never inside its script.
----@param sudoers string the drop-in's path
----@param line string the drop-in's content
----@param build string[] the build command
----@return string[] argv the wrapped command
-function M.guarded_build(sudoers, line, build)
+---@param sudoers the drop-in's path
+---@param line the drop-in's content
+---@param build the build command
+---@return the wrapped command
+function M.guarded_build(sudoers: string, line: string, build: { string }): { string }
     return { "sh", "-c", GUARDED_BUILD, "sh", sudoers, line, table.unpack(build) }
 end
 
-local function prepare_build_user(user, opts)
+local function prepare_build_user(user: string, opts: lib.InstallOpts): boolean
     if lib.succeeds({ "id", "-u", user }) then
         return true
     end
@@ -73,7 +72,7 @@ local function prepare_build_user(user, opts)
     return true
 end
 
-local function build_as_root(row, build)
+local function build_as_root(row: lib.Row, build: Build): boolean
     local user = build_user()
     local url = aur_url(row)
     local dir = build.tmp .. "/" .. row.package
@@ -99,7 +98,7 @@ local function build_as_root(row, build)
     return true
 end
 
-local function build_as_user(row, build)
+local function build_as_user(row: lib.Row, build: Build): boolean
     local url = aur_url(row)
     local dir = build.tmp .. "/" .. row.package
     if lib.run({ "git", "clone", "--depth", "1", url, dir }, build.opts) ~= 0 then
@@ -114,7 +113,7 @@ local function build_as_user(row, build)
     return true
 end
 
-local function install_from_aur(row, opts)
+local function install_from_aur(row: lib.Row, opts: lib.InstallOpts): number
     if lib.run(lib.privileged(BUILD_PREREQUISITES), opts) ~= 0 then
         note("  ! " .. row.name .. ": could not install AUR build prerequisites")
         return 1
@@ -123,8 +122,8 @@ local function install_from_aur(row, opts)
     if not tmp then
         return 1
     end
-    local build = { opts = opts, tmp = tmp }
-    local built
+    local build: Build = { opts = opts, tmp = tmp }
+    local built: boolean
     if os.getuid() == 0 then
         built = build_as_root(row, build)
     else
@@ -134,7 +133,7 @@ local function install_from_aur(row, opts)
     return built and 0 or 1
 end
 
-local function aur_plan(row)
+local function aur_plan(row: lib.Row): { string }
     local as_root = os.getuid() == 0 and ", as " .. build_user() or ""
     return {
         lib.privileged_line(BUILD_PREREQUISITES),
@@ -143,8 +142,8 @@ local function aur_plan(row)
     }
 end
 
-local function install_bare(row, opts, needed)
-    local cmd = { "pacman", "-S", table.unpack(needed) }
+local function install_bare(row: lib.Row, opts: lib.InstallOpts, needed: { string }): number
+    local cmd: { string } = { "pacman", "-S", table.unpack(needed) }
     for _, word in ipairs({ "--noconfirm", "--", row.package }) do
         cmd[#cmd + 1] = word
     end
@@ -161,9 +160,9 @@ end
 ---Install a tool with pacman, or from the AUR with makepkg for an `aur:` cell.
 ---@param row the tool
 ---@param opts the flags
----@return integer code 0 on success
-function M.install(row, opts)
-    local needed = { "--needed" }
+---@return 0 on success
+function M.install(row: lib.Row, opts: lib.InstallOpts): number
+    local needed: { string } = { "--needed" }
     if opts.force then
         needed = {}
     elseif lib.skip_on_path(row) then

@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local http = require("@dev/http")
@@ -23,9 +22,9 @@ export type Cell = {
     args: { string },
 }
 
-local function split(package)
-    local source = package:match("^[^ ]*")
-    local args = {}
+local function split(package: string): Cell
+    local source = package:match("^[^ ]*") or ""
+    local args: { string } = {}
     for word in package:sub(#source + 2):gmatch("[^ \t\n]+") do
         args[#args + 1] = word
     end
@@ -36,9 +35,9 @@ end
 ---
 ---A `.lua` or `.luau` source runs under dev's own `-l`, and any other source under bash.
 ---@param cell the script's source and arguments
----@return string[] exec the words ahead of the script's path
----@return string shown the same words as a dry run prints them
-local function runner(cell)
+---@return the words ahead of the script's path
+---@return the same words as a dry run prints them
+local function runner(cell: Cell): ({ string }, string)
     if cell.source:find(LUA_SUFFIX) then
         return { runtime.exe, "-l" }, "dev -l"
     end
@@ -48,17 +47,20 @@ end
 ---Build the environment a script runs in.
 ---@param opts the flags, whose `releases` the script reads
 ---@param run whether the script is told to reinstall
----@return table<string, string> env the variables the script gets
-local function script_env(opts, run)
+---@return the variables the script gets
+local function script_env(
+    opts: { releases: string },
+    run: { force: boolean }
+): { [string]: string | number }
     return { PKG_FORCE = run.force and "1" or "0", PKG_RELEASES = opts.releases }
 end
 
-local function tail(cell)
+local function tail(cell: Cell): string
     return #cell.args > 0 and " " .. table.concat(cell.args, " ") or ""
 end
 
-local function command(exec, path, cell)
-    local argv = {}
+local function command(exec: { string }, path: string, cell: Cell): { string }
+    local argv: { string } = {}
     for _, word in ipairs(exec) do
         argv[#argv + 1] = word
     end
@@ -72,10 +74,10 @@ end
 ---Run a script row's script with `--check` and say whether it exits 0.
 ---
 ---It runs with no input and no output.
----@param package string the cell's script path and arguments
+---@param package the cell's script path and arguments
 ---@param opts the flags
----@return boolean present whether the script exited 0
-function M.probe(package, opts)
+---@return whether the script exited 0
+function M.probe(package: string, opts: { releases: string }): boolean
     local cell = split(package)
     local argv = command(runner(cell), cell.source, cell)
     argv[#argv + 1] = "--check"
@@ -87,7 +89,7 @@ function M.probe(package, opts)
     }) == 0
 end
 
-local function install_remote(row, opts, cell)
+local function install_remote(row: lib.Row, opts: lib.InstallOpts, cell: Cell): number
     local exec, shown = runner(cell)
     local suffix = cell.source:find(LUA_SUFFIX) and "lua" or "sh"
     local target = "/tmp/" .. row.name .. "-install." .. suffix
@@ -120,7 +122,7 @@ local function install_remote(row, opts, cell)
         env = script_env(opts, { force = opts.force }),
     })
     fs.remove(tmp)
-    return code or 1
+    return code
 end
 
 ---Run a `script:` cell's script unless its binary is on PATH.
@@ -129,8 +131,8 @@ end
 ---and are never glob-expanded.
 ---@param row the tool, with the source and arguments as its package
 ---@param opts the flags
----@return integer code 0 on success
-function M.install(row, opts)
+---@return 0 on success
+function M.install(row: lib.Row, opts: lib.InstallOpts): number
     if not opts.force and lib.skip_on_path(row) then
         return 0
     end
@@ -146,7 +148,7 @@ function M.install(row, opts)
     return lib.run(command(exec, cell.source, cell), {
         log_file = opts.log_file,
         env = script_env(opts, { force = opts.force }),
-    }) or 1
+    })
 end
 
 return M

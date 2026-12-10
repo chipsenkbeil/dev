@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local lib = require("@dev/pkg/lib")
@@ -8,7 +7,7 @@ local stdout = os.stdout
 
 local M = {}
 
-local function installed_crate(package)
+local function installed_crate(package: string): boolean
     local out, code = os.capture({ "cargo", "install", "--list" }, { stderr = "null" })
     if code ~= 0 then
         return false
@@ -22,18 +21,19 @@ local function installed_crate(package)
     return false
 end
 
-local function find_binstall()
+local function find_binstall(): string?
     if os.which("cargo-binstall") then
         return "cargo-binstall"
     end
     local home = os.getenv("HOME")
-    local fallback = home and home .. "/.cargo/bin/cargo-binstall"
+    local fallback = if home then home .. "/.cargo/bin/cargo-binstall" else nil
     if fallback and fs.is_exec(fallback) then
         return fallback
     end
+    return nil
 end
 
-local function command(row, opts)
+local function command(row: lib.Row, opts: lib.InstallOpts): { string }
     local binstall = find_binstall()
     local cmd = { "cargo", "install", "--locked" }
     if binstall then
@@ -46,7 +46,7 @@ local function command(row, opts)
     return cmd
 end
 
-local function ensure_toolchain(opts)
+local function ensure_toolchain(opts: lib.InstallOpts): boolean
     if os.which("rustup") and not lib.succeeds({ "rustup", "show", "active-toolchain" }) then
         stdout:write("  + rustup has no default toolchain, installing stable\n")
         return lib.run({ "rustup", "default", "stable" }, opts) == 0
@@ -57,8 +57,8 @@ end
 ---Install a crate with cargo-binstall when there is one, else `cargo install --locked`.
 ---@param row the tool
 ---@param opts the flags
----@return integer code 0 on success
-function M.install(row, opts)
+---@return 0 on success
+function M.install(row: lib.Row, opts: lib.InstallOpts): number
     if not opts.force then
         if lib.skip_on_path(row) then
             return 0
@@ -74,7 +74,7 @@ function M.install(row, opts)
         return 1
     end
     stdout:write("  + installing ", row.name, " (cargo)...\n")
-    return lib.run(cmd, opts) or 1
+    return lib.run(cmd, opts)
 end
 
 return M

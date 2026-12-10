@@ -1,10 +1,19 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local M = {}
 
 export type Scope = "system" | "user" | "third_party"
 
-M.Scope = { SYSTEM = "system", USER = "user", THIRD_PARTY = "third_party" }
+type ScopeSet = {
+    ---the OS package manager installs it, with root
+    SYSTEM: Scope,
+    ---the user installs it into their home
+    USER: Scope,
+    ---a package manager the OS does not ship installs it
+    THIRD_PARTY: Scope,
+}
+
+local Scope: ScopeSet = { SYSTEM = "system", USER = "user", THIRD_PARTY = "third_party" }
+M.Scope = Scope
 
 export type Channel =
     ""
@@ -19,7 +28,32 @@ export type Channel =
     | "script"
     | "system"
 
-M.Channel = {
+type ChannelSet = {
+    ---a plain package of the primary manager
+    BARE: Channel,
+    ---a Homebrew cask
+    CASK: Channel,
+    ---a Homebrew tap
+    TAP: Channel,
+    ---an Arch user repository package
+    AUR: Channel,
+    ---a Fedora COPR package
+    COPR: Channel,
+    ---a crate
+    CARGO: Channel,
+    ---a Flatpak app
+    FLATPAK: Channel,
+    ---a LuaRocks rock
+    LUAROCKS: Channel,
+    ---a release archive
+    RELEASE: Channel,
+    ---an install script
+    SCRIPT: Channel,
+    ---a tool the system provides
+    SYSTEM: Channel,
+}
+
+local Channel: ChannelSet = {
     BARE = "",
     CASK = "cask",
     TAP = "tap",
@@ -32,67 +66,105 @@ M.Channel = {
     SCRIPT = "script",
     SYSTEM = "system",
 }
+M.Channel = Channel
 
 export type Manager = "brew" | "pacman" | "dnf" | "apt" | "darwin-x86_64"
 
-M.Manager = {
+type ManagerSet = {
+    ---Homebrew
+    BREW: Manager,
+    ---pacman
+    PACMAN: Manager,
+    ---dnf
+    DNF: Manager,
+    ---apt
+    APT: Manager,
+    ---the Intel macOS release platform
+    DARWIN_X86_64: Manager,
+}
+
+local Manager: ManagerSet = {
     BREW = "brew",
     PACMAN = "pacman",
     DNF = "dnf",
     APT = "apt",
     DARWIN_X86_64 = "darwin-x86_64",
 }
+M.Manager = Manager
+
+export type LinuxManager = {
+    ---the binary whose presence picks the manager
+    binary: string,
+    ---the manager the binary stands for
+    manager: Manager,
+}
 
 ---The package manager each binary on PATH stands for, in the order they are tried on Linux.
-M.LINUX_MANAGERS = {
-    { binary = "pacman", manager = M.Manager.PACMAN },
-    { binary = "dnf", manager = M.Manager.DNF },
-    { binary = "apt-get", manager = M.Manager.APT },
+local LINUX_MANAGERS: { LinuxManager } = {
+    { binary = "pacman", manager = Manager.PACMAN },
+    { binary = "dnf", manager = Manager.DNF },
+    { binary = "apt-get", manager = Manager.APT },
 }
+M.LINUX_MANAGERS = LINUX_MANAGERS
 
 export type Verb = "install" | "reinstall"
 
-M.Verb = { INSTALL = "install", REINSTALL = "reinstall" }
+type VerbSet = {
+    ---install what is missing
+    INSTALL: Verb,
+    ---install again what is present
+    REINSTALL: Verb,
+}
+
+local Verb: VerbSet = { INSTALL = "install", REINSTALL = "reinstall" }
+M.Verb = Verb
 
 ---The binary column value that means there is no command to probe.
 M.NO_PROBE_BINARY = "-"
 
 ---The drivers that have a module, by name.
-M.DRIVERS = {
-    [M.Manager.BREW] = true,
-    [M.Manager.PACMAN] = true,
-    [M.Manager.DNF] = true,
-    [M.Manager.APT] = true,
-    [M.Channel.CARGO] = true,
-    [M.Channel.LUAROCKS] = true,
-    [M.Channel.SCRIPT] = true,
-    [M.Channel.RELEASE] = true,
-    [M.Channel.SYSTEM] = true,
+local DRIVERS: { [string]: boolean } = {
+    [Manager.BREW] = true,
+    [Manager.PACMAN] = true,
+    [Manager.DNF] = true,
+    [Manager.APT] = true,
+    [Channel.CARGO] = true,
+    [Channel.LUAROCKS] = true,
+    [Channel.SCRIPT] = true,
+    [Channel.RELEASE] = true,
+    [Channel.SYSTEM] = true,
+}
+M.DRIVERS = DRIVERS
+
+type Route = {
+    ---who installs the channel
+    scope: Scope,
+    ---the driver of its own, nil for the primary manager
+    driver: Channel?,
 }
 
-local C, S = M.Channel, M.Scope
-local ROUTES = {
-    [C.CARGO] = { scope = S.USER, driver = C.CARGO },
-    [C.FLATPAK] = { scope = S.USER, driver = C.FLATPAK },
-    [C.SCRIPT] = { scope = S.USER, driver = C.SCRIPT },
-    [C.RELEASE] = { scope = S.USER, driver = C.RELEASE },
-    [C.SYSTEM] = { scope = S.USER, driver = C.SYSTEM },
-    [C.LUAROCKS] = { scope = S.THIRD_PARTY, driver = C.LUAROCKS },
-    [C.AUR] = { scope = S.THIRD_PARTY },
-    [C.COPR] = { scope = S.THIRD_PARTY },
+local ROUTES: { [string]: Route } = {
+    [Channel.CARGO] = { scope = Scope.USER, driver = Channel.CARGO },
+    [Channel.FLATPAK] = { scope = Scope.USER, driver = Channel.FLATPAK },
+    [Channel.SCRIPT] = { scope = Scope.USER, driver = Channel.SCRIPT },
+    [Channel.RELEASE] = { scope = Scope.USER, driver = Channel.RELEASE },
+    [Channel.SYSTEM] = { scope = Scope.USER, driver = Channel.SYSTEM },
+    [Channel.LUAROCKS] = { scope = Scope.THIRD_PARTY, driver = Channel.LUAROCKS },
+    [Channel.AUR] = { scope = Scope.THIRD_PARTY },
+    [Channel.COPR] = { scope = Scope.THIRD_PARTY },
 }
 
 ---Decide who installs a channel and which driver handles it.
 ---
 ---A channel with no driver of its own, and every unknown one, goes to the primary manager.
----@param channel string the cell's channel
+---@param channel the cell's channel
 ---@param manager the primary manager of this OS
 ---@return the party that installs it
 ---@return the driver's name, `brew` for `dev.pkg.brew`
-function M.route(channel, manager)
+function M.route(channel: string, manager: string): (Scope, string)
     local route = ROUTES[channel]
     if not route then
-        return S.SYSTEM, manager
+        return Scope.SYSTEM, manager
     end
     return route.scope, route.driver or manager
 end
