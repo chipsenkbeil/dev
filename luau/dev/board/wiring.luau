@@ -1874,12 +1874,7 @@ local function land_held(opts)
             name
         )
     else
-        done_note = string.format(
-            "Landed change %s, run by %s. Trunk could not be read after the land, so %s is the commit from before it and may differ from the one on trunk.",
-            state.change,
-            name,
-            commit
-        )
+        done_note = land.unreadable_note(state.change, name, commit)
     end
     if carried and check_only then
         done_note = string.format(

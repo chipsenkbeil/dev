@@ -2421,6 +2421,14 @@ function M.always_problem(opts: RecheckProblemOpts & { skip: { string } })
     return nil, kept
 end
 
+---Write the land note for a land whose trunk could not be read afterward.
+---@param change the landed change id
+---@param name the claimant that ran the land
+---@param commit the commit from before the land
+function M.unreadable_note(change: string, name: string, commit: string): string
+    return `Landed change {change}, run by {name}. Trunk could not be read after the land, so {commit} is the commit from before it and may differ from the one on trunk.`
+end
+
 ---Read the commit a card's newest land note names.
 ---@param comments {body: string}[] the card's comments, oldest first
 ---@return string? commit the commit id, nil when the newest land note names none or there is none
@@ -2434,7 +2442,11 @@ function M.landed_commit(comments)
                 return commit
             end
         end
-        if body:match("^Landed change ") then
+        if
+            body:match(
+                "^Landed change [^,]+, run by [^,]+%. Trunk could not be read after the land,"
+            )
+        then
             return nil
         end
     end

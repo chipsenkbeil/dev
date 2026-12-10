@@ -1105,6 +1105,36 @@ test("the fake board answers dwell and comments as the real local board does", f
     eq(real_reads.bare_count, 0)
 end)
 
+test("a free-form note opening with Landed change does not hide the land commit", function()
+    -- Post a runner's status note after dev land's own note
+    local _, home = board_sandbox_support.local_sandbox()
+    local backend = require("@dev/board/localboard").new({
+        name = "mine",
+        path = support.board_file(home, "mine"),
+        private = true,
+    })
+    local card = assert(backend:add("Landed", support.COLUMN_NAME.RELEASE, {}))
+    assert(backend:note(card.id, `Landed commit {IN_RANGE} (change x) on trunk, run by n.`))
+    assert(backend:note(card.id, "Landed change snksspqxmutq as commit 371eb6b995c6"))
+
+    -- Expect the land note's commit to be read through the runner's note
+    eq(land.landed_commit(assert(backend:comments(card.id))), IN_RANGE)
+end)
+
+test("the land note written when trunk could not be read still names no commit", function()
+    -- Write the note dev land leaves when it could not read trunk after the land
+    local done_note = land.unreadable_note("snksspqxmutq", "dev/implementer/ebd04a08", IN_RANGE)
+
+    -- Expect it to stop the search over an older land note
+    eq(
+        land.landed_commit({
+            { body = `Landed commit {BEFORE} (change x) on trunk, run by n.` },
+            { body = done_note },
+        }),
+        nil
+    )
+end)
+
 test("trunk report reads no card that finished before the last green run began", function()
     -- Fail a run whose green run began at 100000
     local root = board_sandbox_support.sandbox()
