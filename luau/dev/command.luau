@@ -124,6 +124,12 @@ export type Fetch = {
     file: string,
 }
 
+---The parsed flags of a command, by flag name, for a handler to narrow.
+export type Opts = { [string]: unknown }
+
+---The parsed positional arguments of a command, by argument name, for a handler to narrow.
+export type Args = { [string]: unknown }
+
 export type Spec = {
     [string]: unknown,
     ---the one line `dev help` shows
@@ -162,7 +168,7 @@ export type Spec = {
     ---the help pages `dev help` points at
     see_also: { string }?,
     ---runs the command
-    run: (opts: { [string]: unknown }, args: { [string]: unknown }, ctx: Ctx) -> number?,
+    run: (opts: Opts, args: Args, ctx: Ctx) -> number?,
 }
 
 local WORKSPACE_ROLES: { [string]: boolean } = {

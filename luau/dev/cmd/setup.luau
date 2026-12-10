@@ -8,6 +8,7 @@ local json = require("@dev/json")
 local luautypes = require("@dev/luautypes")
 local vcs = require("@dev/vcs")
 local command = require("@dev/command")
+local shape = require("@dev/shape")
 local text = require("@dev/text")
 local setup = require("@dev/board/setup")
 
@@ -313,14 +314,14 @@ end
 ---@param opts the flags
 ---@param ctx the command's context
 ---@return 0
-function M.run(opts: { [string]: unknown }, ctx: command.Ctx): number
+function M.run(opts: command.Opts, ctx: command.Ctx): number
     local root = ctx.root
-    local name = opts.name
+    local name = shape.text(opts.name)
     local run: Run = {
         ctx = ctx,
         root = root,
         dry = opts.dry_run == true,
-        name = if type(name) == "string" and name ~= "" then name else fs.basename(root),
+        name = if name and name ~= "" then name else fs.basename(root),
         hint = "git remote add",
         created = {},
         skipped = {},

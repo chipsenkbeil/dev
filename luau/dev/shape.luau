@@ -45,4 +45,24 @@ function M.words(value: unknown): { string }
     return out
 end
 
+---Read a value that arrived untyped as a string.
+---@param value the value, which may be any Lua value
+---@return found the value, nil when it is no string
+function M.text(value: unknown): string?
+    if type(value) == "string" then
+        return value
+    end
+    return nil
+end
+
+---Read a value that arrived untyped as a number.
+---@param value the value, which may be any Lua value
+---@return found the value, nil when it is no number
+function M.number(value: unknown): number?
+    if type(value) == "number" then
+        return value
+    end
+    return nil
+end
+
 return M

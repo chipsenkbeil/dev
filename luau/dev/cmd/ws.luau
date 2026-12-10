@@ -10,8 +10,6 @@ local command = require("@dev/command")
 
 local M = {}
 
-type Parsed = { [string]: unknown }
-
 type Show = (argv: { string }) -> ()
 
 type RmOpts = {
@@ -43,18 +41,18 @@ local IDLE_REVSET = "@ | (@- ~ ::trunk())"
 local IDLE_TEMPLATE =
     'if(current_working_copy, if(empty && description == "", "", "changes"), "changes")'
 
-type Step = "gone" | "done" | "idle" | "keep"
-type StepSet = {
+type StepKind = "gone" | "done" | "idle" | "keep"
+type StepKindSet = {
     ---the workspace's folder is gone
-    GONE: Step,
+    GONE: StepKind,
     ---a done card names the workspace
-    DONE: Step,
+    DONE: StepKind,
     ---no card names the workspace and it holds no change
-    IDLE: Step,
+    IDLE: StepKind,
     ---the workspace is the one dev runs in
-    KEEP: Step,
+    KEEP: StepKind,
 }
-local Step: StepSet = { GONE = "gone", DONE = "done", IDLE = "idle", KEEP = "keep" }
+local StepKind: StepKindSet = { GONE = "gone", DONE = "done", IDLE = "idle", KEEP = "keep" }
 
 type Leave = "elsewhere"
 local Leave: { ELSEWHERE: Leave } = { ELSEWHERE = "elsewhere" }
@@ -75,7 +73,7 @@ local function stamp_of(time: number?): string
     return stamp
 end
 
-export type Refusal =
+type Refusal =
     "no_vcs"
     | "still_there"
     | "not_forgettable"
@@ -160,9 +158,9 @@ local Refusal: RefusalSet = {
 }
 M.Refusal = Refusal
 
-export type Reason = {
-    ---why the workspace stayed, nil when it did not
-    reason: Refusal?,
+type Reason = {
+    ---why the workspace stayed
+    reason: Refusal,
     ---the folder the reason is about
     path: string?,
     ---the workspace's name
@@ -181,14 +179,23 @@ export type Reason = {
     stayed: string?,
 }
 
-export type RemoveResult = Reason & {
-    ---whether the workspace is gone
-    ok: boolean,
-    ---the move, set when the workspace is gone
-    message: string?,
+type Removed = {
+    ---the workspace is gone
+    ok: true,
+    ---the move
+    message: string,
     ---one sentence for each trash entry purged
     purged: { string },
 }
+
+type Refused = Reason & {
+    ---the workspace stayed
+    ok: false,
+    ---one sentence for each trash entry purged, always empty
+    purged: { string },
+}
+
+type RemoveResult = Removed | Refused
 
 ---The sentence writer of each refusal.
 local DESCRIPTIONS: { [Refusal]: (why: Reason) -> string } = {
@@ -279,7 +286,7 @@ local DESCRIPTIONS: { [Refusal]: (why: Reason) -> string } = {
 ---@param why the refusal, a `RemoveResult` included
 ---@return the full sentences a person reads
 function M.describe(why: Reason): string
-    return sentence(DESCRIPTIONS[assert(why.reason)](why))
+    return sentence(DESCRIPTIONS[why.reason](why))
 end
 
 local function refused_snapshot(err: string): boolean
@@ -520,7 +527,7 @@ end
 ---@param args the parsed arguments
 ---@param ctx the command's context
 ---@return code the exit code
-function M.new(opts: Parsed, args: Parsed, ctx: command.Ctx): number
+function M.new(opts: command.Opts, args: command.Args, ctx: command.Ctx): number
     local name = folder_name(ctx, args.name)
     local path, message, code = M.make(ctx.root, name, function(argv: { string })
         command.show(ctx, argv)
@@ -544,7 +551,7 @@ local function first_line(chunk: string): string?
     return nil
 end
 
-export type MakeOpts = {
+type MakeOpts = {
     ---nil when unset, the name of the workspace whose change the new one starts on
     on: string?,
     ---nil when unset, the commit the workspace is pinned at, which a git worktree holds detached
@@ -671,7 +678,7 @@ function M.make(
     return path, nil, nil
 end
 
-export type CleanOpts = {
+type CleanOpts = {
     ---false when unset, true to update a stale jj workspace before the check
     refresh: boolean?,
     ---false when unset, true to read a stale jj workspace without updating it
@@ -743,7 +750,7 @@ end
 ---@param args the parsed arguments
 ---@param ctx the command's context
 ---@return code the exit code
-function M.ls(opts: Parsed, args: Parsed, ctx: command.Ctx): number
+function M.ls(opts: command.Opts, args: command.Args, ctx: command.Ctx): number
     local base = workspace_root()
     local dir = fs.join(base, repo_name(base, ctx.root))
     for _, name in ipairs(fs.list(dir) or {}) do
@@ -779,7 +786,7 @@ local function forgotten(root: string, name: string): boolean
     return true
 end
 
-export type Process = {
+type Process = {
     ---the process id
     pid: string,
     ---the process's command name
@@ -848,7 +855,7 @@ local function processes_inside(dir: string): { Process }
     return kept
 end
 
-export type RemoveOpts = {
+type RemoveOpts = {
     ---false when unset, skips only the refusal of the workspace dev runs in and moves a jj
     ---workspace's `@` off a change already on trunk
     inside: boolean?,
@@ -935,9 +942,9 @@ end
 ---Build the result of a removal that stopped.
 ---@param why the refusal
 ---@return the removal result
-local function refused(why: Reason): RemoveResult
-    -- a Reason is a RemoveResult once ok and purged are set
-    local result = table.clone(why) :: RemoveResult
+local function refused(why: Reason): Refused
+    -- A Reason is a Refused once ok and purged are set
+    local result = table.clone(why) :: Refused
     result.ok = false
     result.purged = {}
     return result
@@ -1370,7 +1377,7 @@ end
 ---@param args the parsed arguments
 ---@param ctx the command's context
 ---@return code the exit code
-function M.rm(opts: Parsed, args: Parsed, ctx: command.Ctx): number
+function M.rm(opts: command.Opts, args: command.Args, ctx: command.Ctx): number
     local name = folder_name(ctx, args.name)
     local result = M.remove(ctx.root, name, {
         forgotten = opts.forgotten == true,
@@ -1385,7 +1392,7 @@ function M.rm(opts: Parsed, args: Parsed, ctx: command.Ctx): number
             command.note(M.describe(result))
             return result.code
         end
-        command.die(M.describe(result))
+        return command.die(M.describe(result))
     end
     print(result.message)
     for _, line in ipairs(result.purged) do
@@ -1517,7 +1524,7 @@ type PlanStep = {
     ---the workspace's folder
     path: string,
     ---what the prune does with the workspace, nil when it leaves it alone
-    kind: Step?,
+    kind: StepKind?,
     ---why the prune leaves the workspace alone
     why: Leave?,
     ---what a kept workspace is kept for
@@ -1540,7 +1547,7 @@ local function plan_workspaces(
         local step: PlanStep = { name = space.name, path = space.path }
         local card = finished and finished[space.name]
         if not fs.exists(space.path) then
-            step.kind = Step.GONE
+            step.kind = StepKind.GONE
             ordered[#ordered + 1] = step
         elseif card or finished or idle then
             local base = workspace_root()
@@ -1551,7 +1558,8 @@ local function plan_workspaces(
                 step.why = Leave.ELSEWHERE
                 leftover[#leftover + 1] = step
             elseif card or (owned and idle and workspace_idle(root, space.path, {})) then
-                step.kind = there == here and Step.KEEP or (card and Step.DONE or Step.IDLE)
+                step.kind = there == here and StepKind.KEEP
+                    or (card and StepKind.DONE or StepKind.IDLE)
                 step.note = "it is the workspace dev runs in"
                 steps[#steps + 1] = step
             elseif finished then
@@ -1589,7 +1597,7 @@ local function leave_workspaces(label: string, leftover: { PlanStep }): number
 end
 
 local function workspace_line(label: string, step: PlanStep, opts: { verb: string }): string
-    if step.kind == Step.GONE then
+    if step.kind == StepKind.GONE then
         return string.format(
             "%s %s %s. Its folder %s is gone.",
             opts.verb,
@@ -1598,7 +1606,7 @@ local function workspace_line(label: string, step: PlanStep, opts: { verb: strin
             step.path
         )
     end
-    if step.kind == Step.IDLE then
+    if step.kind == StepKind.IDLE then
         return string.format("%s %s %s. It is idle.", opts.verb, label, step.name)
     end
     return string.format("%s %s %s. Its card is done.", opts.verb, label, step.name)
@@ -1623,7 +1631,7 @@ local function prune_workspaces(
     local freed: { string } = {}
     local gone: { [string]: boolean } = {}
     for _, step in ipairs(steps) do
-        if step.kind == Step.GONE then
+        if step.kind == StepKind.GONE then
             gone[step.path] = true
         end
     end
@@ -1632,8 +1640,8 @@ local function prune_workspaces(
         local message: string?
         local purged: { string }?
         local why: Reason?
-        local removes = step.kind == Step.DONE or step.kind == Step.IDLE
-        if step.kind == Step.KEEP then
+        local removes = step.kind == StepKind.DONE or step.kind == StepKind.IDLE
+        if step.kind == StepKind.KEEP then
             local kept_why: Reason = { reason = Refusal.KEPT, detail = step.note }
             ok, why = false, kept_why
         elseif opts.dry then
@@ -1641,7 +1649,7 @@ local function prune_workspaces(
             if removes and fs.is_link(step.path) then
                 local link_why: Reason = { reason = Refusal.LINK, path = step.path }
                 ok, why = false, link_why
-            elseif step.kind == Step.GONE and opts.backend == vcs.JJ then
+            elseif step.kind == StepKind.GONE and opts.backend == vcs.JJ then
                 local held: boolean
                 held, why = unsaved_missing(ctx.root, step.name, step.path)
                 ok = not held
@@ -1659,13 +1667,18 @@ local function prune_workspaces(
             end
         else
             local result = M.remove(ctx.root, step.name, {
-                missing = step.kind == Step.GONE and step.path or nil,
+                missing = step.kind == StepKind.GONE and step.path or nil,
                 show = function(argv: { string })
                     command.show(ctx, argv)
                 end,
             })
-            ok, message, purged, why = result.ok, result.message, result.purged, result
-            failure = failure or result.code
+            purged = result.purged
+            if result.ok then
+                ok, message = true, result.message
+            else
+                ok, why = false, result
+                failure = failure or result.code
+            end
         end
         if ok then
             pruned = pruned + 1
@@ -1983,7 +1996,7 @@ end
 ---@param args the parsed arguments
 ---@param ctx the command's context
 ---@return code the exit code
-function M.prune(opts: Parsed, args: Parsed, ctx: command.Ctx): number
+function M.prune(opts: command.Opts, args: command.Args, ctx: command.Ctx): number
     -- Read the flag once so every step agrees on it
     local dry = opts.dry_run == true
 
@@ -2042,7 +2055,7 @@ function M.prune(opts: Parsed, args: Parsed, ctx: command.Ctx): number
     return failure or 0
 end
 
-export type AdoptOpts = {
+type AdoptOpts = {
     ---nil when unset, called with the command before it runs
     show: ((argv: { string }) -> ())?,
 }
@@ -2178,12 +2191,7 @@ function M.adopt(root: string, path: string, opts: AdoptOpts?): RemoveResult
         path = real,
     })
     if trashed.ok then
-        trashed.message = "Adopted "
-            .. space.name
-            .. " at "
-            .. target
-            .. ". "
-            .. assert(trashed.message)
+        trashed.message = "Adopted " .. space.name .. " at " .. target .. ". " .. trashed.message
     else
         trashed.detail = string.format(
             "workspace %s is now at %s and its old folder stays at %s: %s",
@@ -2207,7 +2215,7 @@ end
 ---@param args the parsed arguments
 ---@param ctx the command's context
 ---@return code the exit code
-function M.adopt_path(opts: Parsed, args: Parsed, ctx: command.Ctx): number
+function M.adopt_path(opts: command.Opts, args: command.Args, ctx: command.Ctx): number
     local path = args.path
     if type(path) ~= "string" then
         return command.usage_error(ctx, "PATH is one workspace folder, got " .. tostring(path))
@@ -2221,9 +2229,9 @@ function M.adopt_path(opts: Parsed, args: Parsed, ctx: command.Ctx): number
         if result.code and not result.stayed then
             return result.code
         end
-        command.die(M.describe(result))
+        return command.die(M.describe(result))
     end
-    command.say(assert(result.message))
+    command.say(result.message)
     for _, line in ipairs(result.purged) do
         command.say(line)
     end

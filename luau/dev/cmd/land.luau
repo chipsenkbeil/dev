@@ -5,6 +5,7 @@ local config = require("@dev/config")
 local guards = require("@dev/board/guards")
 local land = require("@dev/board/land")
 local scm = require("@dev/scm")
+local shape = require("@dev/shape")
 local text = require("@dev/text")
 local command = require("@dev/command")
 
@@ -41,12 +42,11 @@ type AgentName = (flag: string?) -> (string?, cmd_board.Result?)
 
 local M = {}
 
-local function read_flags(opts: { [string]: unknown }): Flags
-    local card, wait, reason = opts.card, opts.wait, opts.ignore_change_run
+local function read_flags(opts: command.Opts): Flags
     return {
-        card = if type(card) == "string" then card else nil,
-        wait = if type(wait) == "number" then wait else nil,
-        ignore_change_run = if type(reason) == "string" then reason else nil,
+        card = shape.text(opts.card),
+        wait = shape.number(opts.wait),
+        ignore_change_run = shape.text(opts.ignore_change_run),
     }
 end
 
@@ -85,7 +85,7 @@ end
 ---@param opts the flags
 ---@param ctx the command's context
 ---@return the exit code
-function M.run(opts: { [string]: unknown }, ctx: command.Ctx): number
+function M.run(opts: command.Opts, ctx: command.Ctx): number
     -- Read the flags
     local flags = read_flags(opts)
 

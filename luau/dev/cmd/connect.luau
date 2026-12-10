@@ -225,7 +225,7 @@ local function connect_failed(raw: string)
     local out = raw:gsub("\n+$", "")
     local doc: unknown = json.decode(out)
     local reported = shape.field(shape.field(doc, "error"), "message")
-    local message: string = if type(reported) == "string" then reported else out
+    local message: string = shape.text(reported) or out
     local shown = message:match("^[^\n]*") or ""
     for line in message:gmatch("[^\n]+") do
         if line:find("^error:") then
@@ -244,18 +244,6 @@ end
 ---@return ok whether it is 1 to 40 of a-z, 0-9 and -
 local function safe_name(name: string?): boolean
     return name ~= nil and #name <= MAX_NAME and name:find("^[a-z0-9%-]+$") ~= nil
-end
-
----Read a key of a decoded document as text.
----@param entry the decoded document
----@param key the key to read
----@return text the value, nil when it is not text
-local function text_of(entry: unknown, key: string): string?
-    local value = shape.field(entry, key)
-    if type(value) == "string" then
-        return value
-    end
-    return nil
 end
 
 ---Keep the printable ASCII of a note from ci.
@@ -325,22 +313,20 @@ local function connectables(opts: ConnectablesOpts): { Connectable }
     if type(doc) ~= "table" then
         command.die("The `ci ssh ls` command printed no document.")
     end
-    for _, note in ipairs(shape.items(shape.field(doc, "notes"))) do
-        if type(note) == "string" then
-            command.note("Ci said: " .. plain(note))
-        end
+    for _, note in ipairs(shape.words(shape.field(doc, "notes"))) do
+        command.note("Ci said: " .. plain(note))
     end
     local found: { Connectable } = {}
     for _, entry in ipairs(shape.items(shape.field(doc, "things"))) do
         if shape.field(entry, "kind") == "host" then
-            local name = text_of(entry, "name")
+            local name = shape.text(shape.field(entry, "name"))
             if name ~= nil and safe_name(name) then
                 found[#found + 1] = {
                     name = name,
-                    machine = text_of(entry, "machine"),
-                    kind = text_of(entry, "kind"),
-                    user = text_of(entry, "user"),
-                    state = text_of(entry, "state"),
+                    machine = shape.text(shape.field(entry, "machine")),
+                    kind = shape.text(shape.field(entry, "kind")),
+                    user = shape.text(shape.field(entry, "user")),
+                    state = shape.text(shape.field(entry, "state")),
                 }
             else
                 command.note("Skipping a connectable with an invalid name.")

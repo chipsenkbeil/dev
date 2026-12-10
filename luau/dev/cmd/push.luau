@@ -48,8 +48,6 @@ type Plan = {
 
 local M = { Reason = Reason }
 
-local words_of = shape.words
-
 local function resolve(root: string, tags_only: boolean?): (Plan?, string?)
     local backend, err = vcs.require(root)
     if not backend then
@@ -277,10 +275,10 @@ end
 ---@param args the remote names to push to, a list of names, empty for the remote of record
 ---@param ctx the command's context
 ---@return code 0, or 1 when a push fails
-function M.run(opts: { [string]: unknown }, args: unknown, ctx: command.Ctx): number
+function M.run(opts: command.Opts, args: unknown, ctx: command.Ctx): number
     local tags: { string } = {}
-    local names = words_of(args)
-    for _, tag in ipairs(words_of(opts.tag)) do
+    local names = shape.words(args)
+    for _, tag in ipairs(shape.words(opts.tag)) do
         if not text.contains(tags, tag) then
             tags[#tags + 1] = tag
         end

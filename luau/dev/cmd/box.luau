@@ -8,8 +8,10 @@ local ui = require("@dev/ui")
 local picker = require("@dev/ui/picker")
 local command = require("@dev/command")
 
+local shape = require("@dev/shape")
+
 local present = json.present
-local field = require("@dev/shape").field
+local field = shape.field
 local stderr = dev_os.stderr
 local MAX_NAME = 40
 local SECONDS_PER_MINUTE = 60
@@ -26,11 +28,14 @@ local M = {
 
 local State, Exit = M.State, M.Exit
 
-export type Project = {
+---A value of `T`, or the `json.null` that a decoded document holds for none.
+type Nullable<T> = T | typeof(json.null)
+
+type Project = {
     ---the project's name, or `json.null`
-    name: unknown,
+    name: Nullable<string>,
     ---where the project is on the box, or `json.null`
-    path: unknown,
+    path: Nullable<string>,
 }
 
 export type Box = {
@@ -49,30 +54,30 @@ export type Box = {
     ---the projects on the box
     projects: { Project },
     ---the host name on the tailnet, or `json.null`
-    tailnet_name: unknown,
+    tailnet_name: Nullable<string>,
     ---the user to log in as, shown for a single box, or `json.null`
-    ssh_user: unknown,
+    ssh_user: Nullable<string>,
     ---the machine the box runs on, or `json.null`
-    machine: unknown,
+    machine: Nullable<string>,
     ---who made the box
     created_by: string,
     ---the lifetime in hours, `json.null` when kept
-    ttl_hours: unknown,
+    ttl_hours: Nullable<number>,
     ---RFC 3339 time a running box ends, or `json.null`
-    expires_at: unknown,
+    expires_at: Nullable<string>,
     ---RFC 3339 time the box was stopped, or `json.null`
-    stopped_at: unknown,
+    stopped_at: Nullable<string>,
     ---RFC 3339 time a stopped box is deleted, or `json.null`
-    delete_after: unknown,
+    delete_after: Nullable<string>,
     ---the sessions, `json.null` when unknown
-    tmux_sessions: unknown,
+    tmux_sessions: Nullable<{ unknown }>,
     ---the archive of a deleted box, or `json.null`
-    archive: unknown,
+    archive: Nullable<{ [string]: unknown }>,
     ---what went wrong with the box, or `json.null`
-    error: unknown,
+    error: Nullable<string>,
 }
 
-export type Cap = {
+type Cap = {
     ---boxes running
     running: number,
     ---most boxes that may run
@@ -83,7 +88,7 @@ export type Cap = {
     memory_max_gib: number,
 }
 
-export type Machine = {
+type Machine = {
     ---the machine's name
     name: string,
     ---boxes running on it
@@ -93,19 +98,19 @@ export type Machine = {
     ---memory a new box could still get, negative when overcommitted
     new_box_room_gib: number,
     ---memory the machine has, `json.null` where it reads no meminfo
-    host_total_gib: unknown,
+    host_total_gib: Nullable<number>,
     ---whether ci could ask the machine
     reachable: boolean,
 }
 
-export type Installed = {
+type Installed = {
     ---the project's name
     project: string,
     ---whether it has a `.dev/tools.tsv`
     manifest: boolean,
 }
 
-export type Doc = {
+type Doc = {
     ---true for a document ci succeeded with
     ok: boolean,
     ---the box a one-box subcommand answers about
@@ -158,7 +163,7 @@ export type Words = {
     projects: { string }?,
 }
 
-export type Args = {
+type Args = {
     ---the `--target` value
     target: string?,
     ---the `--shape` value
@@ -189,7 +194,7 @@ export type Args = {
     pos: { string },
 }
 
-export type CreateOpts = {
+type CreateOpts = {
     ---the target to create on, ci's default when nil
     target: string?,
     ---the shape to create, ci's default when nil
@@ -230,26 +235,6 @@ local function cell(value: unknown): string
         return ""
     end
     return tostring(shown)
-end
-
----Read a decoded value that must be a string.
----@param value a decoded value
----@return the value, or nil when it is no string
-local function text_of(value: unknown): string?
-    if type(value) == "string" then
-        return value
-    end
-    return nil
-end
-
----Read a decoded value that must be a number.
----@param value a decoded value
----@return the value, or nil when it is no number
-local function number_of(value: unknown): number?
-    if type(value) == "number" then
-        return value
-    end
-    return nil
 end
 
 ---Read the sessions of a box.
@@ -501,7 +486,7 @@ function M.one_name(ctx: command.Ctx, parsed: Args): string
     return parsed.pos[1]
 end
 
-export type CallOpts = {
+type CallOpts = {
     ---what a spinner says on a terminal while ci runs, none by default
     label: string?,
 }
@@ -579,35 +564,35 @@ function M.call(sub: string, args: { string }, opts: CallOpts?): (Doc, string)
     return doc :: Doc, raw
 end
 
-export type Target = {
+type Target = {
     ---the target's name
     target: string,
     ---`linux`, `windows` or `macos`, or `json.null`
-    os: unknown,
+    os: Nullable<string>,
     ---the machines that host it
     machines: { string },
     ---the image its boxes start from, or `json.null`
-    image: unknown,
+    image: Nullable<string>,
     ---the smallest shape it takes, `json.null` for no minimum
-    min_shape: unknown,
+    min_shape: Nullable<string>,
     ---whether a box could start now
     can_take_box_now: boolean,
     ---why not, when it could not, or `json.null`
-    reason: unknown,
+    reason: Nullable<string>,
 }
 
-export type MachineFit = {
+type MachineFit = {
     ---the machine
     machine: string,
     ---`start`, `wait` or `never`, null when ci could not ask the machine
     fits: string,
     ---why it waits or never fits, or `json.null`
-    reason: unknown,
+    reason: Nullable<string>,
     ---what to watch for, or `json.null`
-    warning: unknown,
+    warning: Nullable<string>,
 }
 
-export type ShapeTarget = {
+type ShapeTarget = {
     ---the target's name
     target: string,
     ---whether the shape is under the target's minimum
@@ -616,7 +601,7 @@ export type ShapeTarget = {
     machines: { MachineFit },
 }
 
-export type Shape = {
+type Shape = {
     ---the shape's name
     name: string,
     ---processor count
@@ -629,14 +614,14 @@ export type Shape = {
     targets: { ShapeTarget },
 }
 
-export type TargetsDoc = {
+type TargetsDoc = {
     ---true for a document ci succeeded with
     ok: boolean,
     ---the targets a box can run on
     targets: { Target }?,
 }
 
-export type ShapesDoc = {
+type ShapesDoc = {
     ---true for a document ci succeeded with
     ok: boolean,
     ---the shapes a box can have
@@ -647,7 +632,7 @@ export type ShapesDoc = {
     cap: Cap?,
 }
 
-export type FleetOpts = {
+type FleetOpts = {
     ---the target the shapes document is limited to
     target: string?,
 }
@@ -857,7 +842,7 @@ function M.activity(box: Box): string
         if field(session, "attached") == true then
             return "attached"
         end
-        local idle = number_of(field(session, "idle_seconds"))
+        local idle = shape.number(field(session, "idle_seconds"))
         if idle ~= nil and (shortest == nil or idle < shortest) then
             shortest = idle
         end
@@ -946,7 +931,7 @@ local function room_lines(screen: ui.Context, doc: Doc): { string }
             lines[#lines + 1] = head .. string.format("Boxes   %d running", machine.running)
             local used = machine.memory_limits_gib
             local free = machine.new_box_room_gib
-            local host_total = number_of(present(machine.host_total_gib))
+            local host_total = shape.number(present(machine.host_total_gib))
             local total = host_total or used + math.max(free, 0)
             local room = if free < 0
                 then string.format("overcommitted by %g GiB", -free)
@@ -1080,13 +1065,13 @@ end
 ---@return the name of the shape with the least memory, then the fewest CPUs, `-` for none
 local function smallest_shape(shapes: { Shape }): string
     local best: Shape? = nil
-    for _, shape in ipairs(shapes) do
+    for _, candidate in ipairs(shapes) do
         if
             best == nil
-            or shape.memory_gib < best.memory_gib
-            or (shape.memory_gib == best.memory_gib and shape.cpu < best.cpu)
+            or candidate.memory_gib < best.memory_gib
+            or (candidate.memory_gib == best.memory_gib and candidate.cpu < best.cpu)
         then
-            best = shape
+            best = candidate
         end
     end
     return best and cell(best.name) or "-"
@@ -1097,7 +1082,7 @@ end
 ---@param shapes the shapes ci lists
 ---@return `min_shape`, else the smallest shape
 local function min_shape(target: Target, shapes: { Shape }): string
-    return text_of(present(target.min_shape)) or smallest_shape(shapes)
+    return shape.text(present(target.min_shape)) or smallest_shape(shapes)
 end
 
 ---Say why a target cannot take a box now.
@@ -1115,7 +1100,7 @@ local function room_words(machine: Machine): string
     if machine.reachable == false then
         return "unreachable"
     end
-    local room = number_of(present(machine.new_box_room_gib))
+    local room = shape.number(present(machine.new_box_room_gib))
     if room == nil then
         return "room unknown"
     end
@@ -1316,23 +1301,23 @@ local function fit_of(entry: ShapeTarget?): (string, string?)
         if fit.fits == Fit.WAIT then
             waits = waits or fit
         elseif fit.fits == Fit.START then
-            return Fit.START, text_of(present(fit.warning))
+            return Fit.START, shape.text(present(fit.warning))
         else
-            never_reason = never_reason or text_of(present(fit.reason))
+            never_reason = never_reason or shape.text(present(fit.reason))
         end
     end
     if waits then
-        return Fit.WAIT, text_of(present(waits.warning))
+        return Fit.WAIT, shape.text(present(waits.warning))
     end
     return Fit.NEVER, never_reason
 end
 
 ---Find how a shape fits a target.
----@param shape the shape
+---@param size the shape
 ---@param name the target's name
 ---@return the shape's entry for the target, nil when no entry names the target
-local function shape_entry(shape: Shape, name: string): ShapeTarget?
-    for _, candidate in ipairs(shape.targets or {}) do
+local function shape_entry(size: Shape, name: string): ShapeTarget?
+    for _, candidate in ipairs(size.targets or {}) do
         if candidate.target == name then
             return candidate
         end
@@ -1349,9 +1334,9 @@ local function target_fit(target: Target, shapes: { Shape }): string
         return Fit.START
     end
     local least = min_shape(target, shapes)
-    for _, shape in ipairs(shapes) do
-        if shape.name == least then
-            return (fit_of(shape_entry(shape, target.target)))
+    for _, size in ipairs(shapes) do
+        if size.name == least then
+            return (fit_of(shape_entry(size, target.target)))
         end
     end
     return Fit.NEVER
@@ -1406,8 +1391,8 @@ local function pick_shape(target: string): string
     local enabled = 0
     local initial: string? = nil
     local names: { [string]: boolean } = {}
-    for i, shape in ipairs(doc.shapes or {}) do
-        local entry = shape_entry(shape, target)
+    for i, size in ipairs(doc.shapes or {}) do
+        local entry = shape_entry(size, target)
         for _, fit in ipairs(entry and entry.machines or {}) do
             names[fit.machine] = true
         end
@@ -1420,11 +1405,11 @@ local function pick_shape(target: string): string
             notes[#notes + 1] = note
         end
         items[i] = {
-            value = cell(shape.name),
+            value = cell(size.name),
             cells = {
-                cell(shape.name),
-                cell(shape.cpu) .. " CPU",
-                cell(shape.memory_gib) .. " GiB",
+                cell(size.name),
+                cell(size.cpu) .. " CPU",
+                cell(size.memory_gib) .. " GiB",
                 table.concat(notes, " · "),
             },
         }
@@ -1437,8 +1422,8 @@ local function pick_shape(target: string): string
         else
             enabled = enabled + 1
         end
-        if shape.default == true then
-            initial = cell(shape.name)
+        if size.default == true then
+            initial = cell(size.name)
         end
     end
     local machines: { string } = {}
@@ -1481,16 +1466,16 @@ function M.create_from_flags(opts: Flags, args: Words, ctx: command.Ctx): number
             projects = { project }
         end
     end
-    local target, shape = parsed.target, parsed.shape
+    local target, size = parsed.target, parsed.shape
     if M.interactive() and not target then
         target = pick_target(projects[1])
-        if not shape then
-            shape = pick_shape(target)
+        if not size then
+            size = pick_shape(target)
         end
     end
     M.create({
         target = target,
-        shape = shape,
+        shape = size,
         arch = parsed.arch,
         by = parsed.by,
         ttl = parsed.ttl,
@@ -1514,7 +1499,7 @@ local function tmux_text(found: Box): string
     end
     local items: { string } = {}
     for i, session in ipairs(sessions) do
-        local idle = number_of(field(session, "idle_seconds")) or 0
+        local idle = shape.number(field(session, "idle_seconds")) or 0
         local state = field(session, "attached") == true and "attached" or "idle " .. span(idle)
         items[i] = interp(field(session, "name")) .. " (" .. state .. ")"
     end

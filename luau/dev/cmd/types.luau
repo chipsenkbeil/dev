@@ -9,7 +9,7 @@ local shape = require("@dev/shape")
 
 local Kind = project.Kind
 
-export type Command = "lint" | "fmt" | "test" | "build" | "run" | "fetch"
+type Command = "lint" | "fmt" | "test" | "build" | "run" | "fetch"
 type CommandSet = {
     ---the lint command
     LINT: Command,
@@ -33,23 +33,23 @@ local Command: CommandSet = {
     FETCH = "fetch",
 }
 
-export type Scope = "dev" | "project"
-type ScopeSet = {
+type Only = "dev" | "project"
+type OnlySet = {
     ---the .dev Luau
-    DEV: Scope,
+    DEV: Only,
     ---the project type
-    PROJECT: Scope,
+    PROJECT: Only,
 }
-local Scope: ScopeSet = { DEV = "dev", PROJECT = "project" }
+local Only: OnlySet = { DEV = "dev", PROJECT = "project" }
 
-export type Probe = {
+type Probe = {
     ---the command whose failure skips the step
     argv: { string },
     ---the warning a failed probe prints
     warning: string,
 }
 
-export type Step = {
+type Step = {
     ---the command and its arguments, nil for a step that runs a function
     argv: { string }?,
     ---the folder to run in
@@ -68,13 +68,13 @@ type Planner = (root: string, command_name: string, args: { string }) -> ({ Step
 
 local COMMANDS: { [string]: boolean } = {}
 
-local M = { Command = Command, Scope = Scope, COMMANDS = COMMANDS }
+local M = { Command = Command, COMMANDS = COMMANDS }
 
 ---The `--only` flag that fmt and lint declare.
 local only_flag: command.Flag = {
     name = "only",
     kind = "string",
-    choices = { Scope.DEV, Scope.PROJECT },
+    choices = { Only.DEV, Only.PROJECT },
     help = "Run one scope, the .dev Luau or the project type",
 }
 M.only_flag = only_flag
@@ -92,8 +92,6 @@ local function concat<T>(base: { T }, extra: { T }): { T }
     end
     return out
 end
-
-local words_of = shape.words
 
 local function shell_word(word: string): string
     if word:find("^[%w_@%%+=:,./-]+$") then
@@ -531,10 +529,10 @@ end
 ---@param scope `dev` or `project` to run one scope, nil for both
 ---@return code 0 when every command passed
 function M.run(ctx: command.Ctx, command_name: string, args: { string }, scope: string?): number
-    local dev_scope_steps: { Step } = if scope == Scope.PROJECT
+    local dev_scope_steps: { Step } = if scope == Only.PROJECT
         then {}
         else dev_steps(ctx.root, command_name)
-    if scope == Scope.DEV then
+    if scope == Only.DEV then
         if #dev_scope_steps == 0 then
             command.note("No .luau or .lua file lies under .dev. Nothing to do.")
             return 0
@@ -577,19 +575,12 @@ end
 ---last step in the order typed.
 ---@param command_name the command
 ---@return the function that runs the command
-function M.runner(command_name: string): (
-    opts: { [string]: unknown },
-    args: { [string]: unknown },
-    ctx: command.Ctx
-) -> number
-    return function(
-        opts: { [string]: unknown },
-        args: { [string]: unknown },
-        ctx: command.Ctx
-    ): number
-        local words = concat(words_of(args.rest), ctx.passthrough or {})
-        local only = opts.only
-        return M.run(ctx, command_name, words, if type(only) == "string" then only else nil)
+function M.runner(
+    command_name: string
+): (opts: command.Opts, args: command.Args, ctx: command.Ctx) -> number
+    return function(opts: command.Opts, args: command.Args, ctx: command.Ctx): number
+        local words = concat(shape.words(args.rest), ctx.passthrough or {})
+        return M.run(ctx, command_name, words, shape.text(opts.only))
     end
 end
 

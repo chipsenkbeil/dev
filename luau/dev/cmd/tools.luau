@@ -16,7 +16,7 @@ local REMOVE_COPY =
 local Scope = require("@dev/pkg/kinds").Scope
 local shape = require("@dev/shape")
 
-export type InstallOpts = {
+type InstallOpts = {
     ---whether to print the commands without running them
     dry_run: boolean?,
     ---whether to reinstall what is already present
@@ -154,12 +154,11 @@ local function manifest_path(ctx: command.Ctx): string?
     return nil
 end
 
-local function install_opts(flags: { [string]: unknown }): InstallOpts
-    local group = flags.group
+local function install_opts(flags: command.Opts): InstallOpts
     return {
         dry_run = flags.dry_run == true,
         force = flags.force == true,
-        group = if type(group) == "string" then group else nil,
+        group = shape.text(flags.group),
         system = flags.system == true,
         user = flags.user == true,
     }
@@ -170,7 +169,7 @@ end
 ---@param tools the tools to install, a list of names, empty for every tool of the manifest
 ---@param ctx the command's context
 ---@return code the driver's exit code, or 0 with no manifest
-function M.install(flags: { [string]: unknown }, tools: unknown, ctx: command.Ctx): number
+function M.install(flags: command.Opts, tools: unknown, ctx: command.Ctx): number
     local opts = install_opts(flags)
     if opts.system and opts.user then
         command.usage_error(ctx, "--system and --user cannot be combined")
@@ -205,10 +204,8 @@ function M.install(flags: { [string]: unknown }, tools: unknown, ctx: command.Ct
         args[#args + 1] = "--scope"
         args[#args + 1] = scope
     end
-    for _, name in ipairs(shape.items(tools)) do
-        if type(name) == "string" then
-            args[#args + 1] = name
-        end
+    for _, name in ipairs(shape.words(tools)) do
+        args[#args + 1] = name
     end
     return run_driver(ctx, "install", manifest, args)
 end
@@ -217,7 +214,7 @@ end
 ---@param flags the flags
 ---@param ctx the command's context
 ---@return code the driver's exit code, or 0 with no manifest
-function M.check(flags: { [string]: unknown }, ctx: command.Ctx): number
+function M.check(flags: command.Opts, ctx: command.Ctx): number
     local opts = install_opts(flags)
     local args: { string } = {}
     if opts.group then
