@@ -322,9 +322,52 @@ test("a move from In Progress to Review logs the implementer and starts a review
     -- Expect the implementer's time logged and a reviewer clock started
     eq(started.code, nil, started.message)
     eq(result.message, nil)
+    eq(result.output, "moved cccccccc to Review")
     eq(backend.calls[#backend.calls], { "log_time", ID_C, 40, "implementer", nil })
     eq(ticking.role, support.ROLE.REVIEWER)
     eq(ticking.start, support.CLOCK_START + 40 * 60)
+end)
+
+test("a move whose clock log is refused prints the dropped minutes and notes the card", function()
+    -- Point the clock state at a fresh directory and claim an In Progress card
+    local previous = dev_os.getenv("XDG_STATE_HOME") or ""
+    dev_os.setenv("XDG_STATE_HOME", support.tempdir())
+    local name = "dotfiles/implementer/11111111"
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    card.column = PROGRESS_NAME
+    card.claimant = name
+    local backend = fake({ card })
+    backend.time_refusal = "Limit reached (at most 500 time entries started per day)"
+
+    -- Age the implementer clock to 40 minutes
+    local restore, started = support.start_aged(card, support.ROLE.IMPLEMENTER, 40 * 60)
+
+    -- Move the card to Review as its claimant while the board refuses the time entry
+    local result
+    as_agent(name, function()
+        result = board.run("move", { "cccccccc", support.Column.REVIEW }, backend)
+    end)
+    restore()
+    dev_os.setenv("XDG_STATE_HOME", previous)
+
+    -- Expect the move to succeed, the dropped line on stdout and the status note on the card
+    eq(started.code, nil, started.message)
+    eq(result.message, nil)
+    eq(
+        result.output,
+        "moved cccccccc to Review\nThe clock dropped 40 minutes on cccccccc. "
+            .. backend.time_refusal
+            .. "."
+    )
+    local noted = backend.calls[#backend.calls]
+    eq(noted[1], "note")
+    eq(
+        noted[3],
+        "The implementer clock dropped 40 minutes. The board refused the log: "
+            .. backend.time_refusal
+            .. "."
+    )
 end)
 
 test("time prints the refusal of the backend", function()

@@ -352,22 +352,24 @@ end
 ---@param claimant the name the claim is held under
 ---@return why the clock could not follow, nil when it did
 ---@return detail the clock's own message for the reason
+---@return lost the minutes the board refused to log, nil when none
 function M.follow(
     backend: core.Backend,
     card: core.Card,
     column: string?,
     claimant: string
-): (Reason?, string?)
+): (Reason?, string?, number?)
     if backend.timed == false then
-        return nil, nil
+        return nil, nil, nil
     end
     local role = column and M.column_role(assert(backend.stages), column, claimant)
     local running = M.read(card.id)
     if running and running.role == role then
-        return nil, nil
+        return nil, nil, nil
     end
     local reason: Reason?
     local detail: string?
+    local refused_minutes: number?
     if running then
         local stopped = M.stop(backend, card)
         if stopped.code then
@@ -375,6 +377,7 @@ function M.follow(
             fs.remove(M.path(card.id))
             reason, detail = M.Reason.DROPPED, stopped.message
             if stopped.refused and lost > 0 then
+                refused_minutes = lost
                 local refusal = (stopped.message or ""):gsub("%.$", "")
                 backend:note(
                     card.id,
@@ -391,7 +394,7 @@ function M.follow(
             reason, detail = M.Reason.NOT_STARTED, started.message
         end
     end
-    return reason, detail
+    return reason, detail, refused_minutes
 end
 
 ---Run `time start` or `time stop` from its parsed words and flags.

@@ -67,13 +67,14 @@ test("follow posts a status note naming the role, minutes and refusal", function
 
     -- Follow the card to Review while the board refuses only the time entry
     backend.time_refusal = "Limit reached (at most 500 time entries started per day)"
-    local reason, detail = clock.follow(backend, card, support.COLUMN_NAME.REVIEW, LEAD)
+    local reason, detail, lost = clock.follow(backend, card, support.COLUMN_NAME.REVIEW, LEAD)
     restore()
     os.setenv("XDG_STATE_HOME", previous)
 
-    -- Expect one status note after the refused log
+    -- Expect one status note after the refused log and the lost minutes returned
     eq(started.code, nil, started.message)
     eq(reason, clock.Reason.DROPPED)
+    eq(lost, 42)
     eq(detail, backend.time_refusal .. ".")
     eq(#backend.calls, 2)
     eq(backend.calls[2], {
@@ -162,6 +163,42 @@ test("follow logs nothing for a stretch under a minute and starts the next role"
     eq(backend.calls, {})
     eq(ticking.role, support.ROLE.REVIEWER)
     eq(ticking.start, support.CLOCK_START + 30)
+end)
+
+test("take prints the minutes a refused clock log dropped", function()
+    -- Point the state at a fresh directory
+    local previous = os.getenv("XDG_STATE_HOME") or ""
+    os.setenv("XDG_STATE_HOME", support.tempdir())
+
+    -- Hold a Ready card with a 40 minute reviewer clock that the take must stop
+    local card = colored("green")
+    card.column = support.COLUMN_NAME.READY
+    local backend = fake({ card })
+    backend.time_refusal = "Limit reached (at most 500 time entries started per day)"
+    function backend:claim()
+        return 7
+    end
+    function backend:keepalive()
+        return 0
+    end
+    local restore, started = support.start_aged(card, support.ROLE.REVIEWER, 40 * 60)
+
+    -- Take the card while the board refuses the time entry
+    local result = cmd_board.take(backend, { "cccccccc", "--as", "dotfiles/implementer/cccccccc" })
+    restore()
+    os.setenv("XDG_STATE_HOME", previous)
+
+    -- Expect the take to succeed and print the dropped line
+    eq(started.code, nil, started.message)
+    eq(result.code, nil, result.message)
+    ok(
+        result.output:find(
+            "\nThe clock dropped 40 minutes on cccccccc. " .. backend.time_refusal .. ".",
+            1,
+            true
+        ),
+        result.output
+    )
 end)
 
 test("count returns the read reason for an unreadable queue", function()

@@ -54,6 +54,10 @@ local function clock_note(opening, reason, detail)
     return note_text
 end
 
+local function dropped_line(card, lost, detail)
+    return `The clock dropped {lost} minutes on {card.id:sub(1, core.MIN_PREFIX)}. {detail}`
+end
+
 local function queue_unreadable(path, reason, message)
     if reason == queue.Reason.READ then
         return "Cannot read the queue at " .. path .. ". " .. text.sentence(message)
@@ -2423,8 +2427,9 @@ local function move_once(backend, flags, words, opts)
             command.note("Moved, but the done note was not written. " .. text.sentence(why or ""))
         end
     end
+    local clock_lost: string?
     if own_claim then
-        local reason, detail = clock.follow(
+        local reason, detail, lost = clock.follow(
             backend,
             card,
             carried and stages.verify or column,
@@ -2433,6 +2438,7 @@ local function move_once(backend, flags, words, opts)
         if reason then
             command.note(clock_note("Moved, but its clock did not follow.", reason, detail))
         end
+        clock_lost = if lost then dropped_line(card, lost, detail) else nil
     end
     if own_claim and column ~= stages.progress and column ~= stages.blocked then
         claims.stop(card.id)
@@ -2455,6 +2461,9 @@ local function move_once(backend, flags, words, opts)
             .. card.id:sub(1, core.MIN_PREFIX)
             .. " to "
             .. stages.verify
+    end
+    if clock_lost then
+        result.output ..= "\n" .. clock_lost
     end
     if closes then
         result.output = result.output
@@ -6066,11 +6075,14 @@ local function take_once(backend, opts, args, maker_opts)
         end
         card.column = stages.progress
     end
-    local reason, detail = clock.follow(backend, card, card.column, claimant(name))
+    local reason, detail, lost = clock.follow(backend, card, card.column, claimant(name))
     if reason then
         command.note(
             clock_note("Took card " .. short .. ", but its clock did not follow.", reason, detail)
         )
+    end
+    if lost then
+        result.output ..= "\n" .. dropped_line(card, lost, detail)
     end
     if from then
         local ok, message = backend:note(
