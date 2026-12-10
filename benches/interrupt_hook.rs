@@ -38,11 +38,8 @@ fn fastest(lua: &Lua, source: &str) -> Duration {
         .expect("there is at least one run")
 }
 
-// A debug build skews the timing, so only the bench ci job runs it with --release --ignored
-// ast-grep-ignore: test-ignore
-#[ignore = "a benchmark, run by the bench ci job in release mode"]
-#[test]
-fn interrupt_hook_should_cost_little_per_iteration() {
+/// Prints how much the interrupt hook adds to each workload.
+fn main() {
     let hooked = dev::runtime::new().expect("dev's Luau state should start");
     let plain = Lua::new();
     for (name, source) in WORKLOADS {

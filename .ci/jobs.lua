@@ -144,9 +144,10 @@ return {
         },
         bench = {
             name = "Measure the interrupt hook on ${target}",
+            matrix = { { target = "linux-rust" } },
             run = function()
                 ci.sh(
-                    CARGO .. "cargo test --locked --release --test bench -- --ignored --nocapture",
+                    CARGO .. "cargo bench --locked --bench interrupt_hook",
                     { name = "Run the benchmark" }
                 )
             end,
