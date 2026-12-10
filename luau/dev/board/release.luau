@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local check = require("@dev/board/check")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
@@ -21,7 +20,7 @@ local NOTHING = "Nothing was published and no card moved."
 ---@return tag the last line a row printed that is a version tag, nil when none is
 function M.tag(rows: { check.Row }): string?
     for i = #rows, 1, -1 do
-        local found
+        local found: string?
         for line in (rows[i].tail or ""):gmatch("[^\n]+") do
             if line:match(TAG_LINE) then
                 found = line
@@ -34,6 +33,24 @@ function M.tag(rows: { check.Row }): string?
     return nil
 end
 
+local function fields(value: unknown): { [string]: unknown }?
+    if type(value) ~= "table" then
+        return nil
+    end
+
+    -- Decoded JSON holds anything, and each field is checked where it is read
+    return value :: { [string]: unknown }
+end
+
+local function items(value: unknown): { unknown }?
+    if type(value) ~= "table" then
+        return nil
+    end
+
+    -- Decoded JSON holds anything, and each item is checked where it is read
+    return value :: { unknown }
+end
+
 ---List the artifacts of a run that hold the binary of a tag.
 ---@param root the project root
 ---@param run_id the ci run id
@@ -42,19 +59,19 @@ end
 local function artifact_paths(root: string, run_id: string, tag: string): { string }?
     local out, code =
         os.capture_timed({ CI_COMMAND, "-C", root, "ps", run_id, "--json" }, READ_SECONDS)
-    local doc = code == 0 and json.decode(out) or nil
-    if type(doc) ~= "table" or type(doc.artifacts) ~= "table" then
+    local doc: unknown = if code == 0 then json.decode(out) else nil
+    local record = fields(doc)
+    local artifacts = record and items(record.artifacts)
+    if not artifacts then
         return nil
     end
     local prefix = `dev-{tag}-`
-    local paths = {}
-    for _, artifact in ipairs(doc.artifacts) do
-        if
-            type(artifact) == "table"
-            and type(artifact.path) == "string"
-            and fs.basename(artifact.path):sub(1, #prefix) == prefix
-        then
-            paths[#paths + 1] = artifact.path
+    local paths: { string } = {}
+    for _, artifact in ipairs(artifacts) do
+        local entry = fields(artifact)
+        local path = entry and entry.path
+        if type(path) == "string" and fs.basename(path):sub(1, #prefix) == prefix then
+            paths[#paths + 1] = path
         end
     end
     return paths
@@ -89,7 +106,7 @@ export type Released = {
     text: string,
 }
 
-type Opts = {
+export type PublishOpts = {
     ---the project root ci runs in
     root: string,
     ---the workspace at the shipped commit, where `dev release publish` runs
@@ -106,7 +123,7 @@ type Opts = {
 ---@param opts the project, the pipeline, the rows and the limit
 ---@return released the tag, the run id and what the publish printed, nil when nothing was published
 ---@return refusal the sentences that say why nothing was published
-function M.publish(opts: Opts): (Released?, string?)
+function M.publish(opts: PublishOpts): (Released?, string?)
     -- Take the tag a row printed
     local tag = M.tag(opts.rows)
     if not tag then
@@ -116,7 +133,7 @@ function M.publish(opts: Opts): (Released?, string?)
 
     -- Run the pipeline by name on the tagged tree, the one run that builds and tests the release
     local remote = require("@dev/remote")
-    local env = {}
+    local env: { [string]: string } = {}
     local label = remote.run_label(opts.root, {
         DEV_AGENT = os.getenv("DEV_AGENT"),
         DEV_CI_COMMAND = remote.Command.RELEASE,
@@ -178,7 +195,7 @@ function M.publish(opts: Opts): (Released?, string?)
     if code ~= 0 then
         return nil, `The release {tag} was not published from ci run {id}. No card moved.\n{out}`
     end
-    return { tag = tag, run = id, text = `Published {tag} from ci run {id}.\n{out}` }
+    return { tag = tag, run = id, text = `Published {tag} from ci run {id}.\n{out}` }, nil
 end
 
 return M

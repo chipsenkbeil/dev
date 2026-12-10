@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local core = require("@dev/board/core")
 local pomb = require("@dev/board/pomb")
@@ -18,7 +17,10 @@ function M.retryable(status: number?): boolean
     if not status then
         return true
     end
-    local failure = { reason = core.TransportReason.REFUSED, detail = { status = status } }
+    local failure: pomb.Failure = {
+        reason = core.TransportReason.REFUSED,
+        detail = { status = status },
+    }
     return pomb.unreachable(failure, true)
 end
 
@@ -36,12 +38,12 @@ end
 ---@param cap the longest pause between two calls
 ---@return what the last call returned
 ---@return the refusal of the last call, nil when it answered
-function M.claim_retrying(
-    call: () -> (any, string?),
-    failure: (message: string?) -> any,
+function M.claim_retrying<T>(
+    call: () -> (T?, string?),
+    failure: (message: string?) -> unknown,
     cap: number
-): (any, string?)
-    local result, message
+): (T?, string?)
+    local result: T?, message: string?
     for attempt = 1, M.ATTEMPTS do
         result, message = call()
         if result then
