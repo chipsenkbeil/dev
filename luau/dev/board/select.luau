@@ -15,6 +15,9 @@ export type Users = { [string]: { [string]: boolean } }
 
 local ROW = { "dev", "--remote", "test" }
 local TESTS_PREFIX = "tests/"
+local NATIVE_PREFIX = "tests/native/"
+local EMBEDDED_PREFIX = "luau/dev/"
+local RUNTIME = "@dev/runtime"
 ---The paths a project holds its tests under when it names none.
 M.DEFAULT_TEST_PATHS = { TESTS_PREFIX }
 local REQUIRE = "require%s*%(?%s*[\"']([%w_%.%-@/]+)[\"']"
@@ -159,10 +162,54 @@ local function closure_of(start: string, users: Users, prefix_users: Users): { [
     return closure
 end
 
+---Find the suites that drive the dev binary.
+---
+---A bats or shell suite runs it. A Luau suite runs it when it requires `@dev/runtime` for the
+---binary's path, or requires a test helper that does.
+---@param sources the text of each Lua file and suite by path from the root
+---@param users the loaders by required name
+---@return the suite paths
+local function binary_suites(sources: Sources, users: Users): { string }
+    -- Seed the walk with the test files that require the runtime
+    local reaching: { [string]: boolean } = {}
+    local queue: { string } = {}
+    for path in pairs(users[RUNTIME] or {}) do
+        if path:sub(1, #TESTS_PREFIX) == TESTS_PREFIX and not reaching[path] then
+            reaching[path] = true
+            queue[#queue + 1] = path
+        end
+    end
+
+    -- Add the test helpers and suites that load those files
+    local head = 1
+    while head <= #queue do
+        for user in pairs(users[queue[head]] or {}) do
+            if user:sub(1, #TESTS_PREFIX) == TESTS_PREFIX and not reaching[user] then
+                reaching[user] = true
+                queue[#queue + 1] = user
+            end
+        end
+        head = head + 1
+    end
+
+    -- Keep the bats, shell and reaching Luau suites outside tests/native
+    local out: { string } = {}
+    for path in pairs(sources) do
+        local luau = path:match("%.luau?$") ~= nil
+        local native = path:sub(1, #NATIVE_PREFIX) == NATIVE_PREFIX
+        if is_suite(path) and not native and (not luau or reaching[path]) then
+            out[#out + 1] = path
+        end
+    end
+    return out
+end
+
 ---Pick the suites that cover a change from the text of every Lua file and suite.
 ---
 ---A touched suite is picked itself. A touched Lua module picks every Lua suite that requires it,
 ---directly, through the modules that require it, or through a concatenated require, and no other.
+---A touched module under `luau/dev/` also picks every suite that drives the dev binary, which
+---embeds it.
 ---A touched file that is not a Lua module or a suite, a touched test helper, or a touched module
 ---that no Lua suite reaches or that a command file loads leaves the map unsure.
 ---@param sources the text of each Lua file and suite by path from the root
@@ -182,6 +229,7 @@ function M.pick(sources: Sources, touched: { string }): { string }?
     local users, prefix_users = loaders(sources, names)
     local selected: { [string]: boolean } = {}
     local changed: { string } = {}
+    local embedded = false
     for _, path in ipairs(touched) do
         local name = names[path]
         if is_suite(path) then
@@ -190,6 +238,7 @@ function M.pick(sources: Sources, touched: { string }): { string }?
             end
         elseif name and path:sub(1, #TESTS_PREFIX) ~= TESTS_PREFIX then
             changed[#changed + 1] = name
+            embedded = embedded or path:sub(1, #EMBEDDED_PREFIX) == EMBEDDED_PREFIX
         else
             return nil
         end
@@ -216,6 +265,11 @@ function M.pick(sources: Sources, touched: { string }): { string }?
         end
         if not reached then
             return nil
+        end
+    end
+    if embedded then
+        for _, suite in ipairs(binary_suites(sources, users)) do
+            selected[suite] = true
         end
     end
     local out: { string } = {}

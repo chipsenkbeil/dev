@@ -1770,9 +1770,15 @@ the working-copy change. This is the selection rule:
   file under a `luau/` folder, which `@dev/x/y` reaches as `x/y.luau` or
   `x/y/init.luau`, and a relative `./helper` require resolves against the
   requiring file. A Lua module under a `lua/` folder is required by its dotted
-  name, such as `dev.fs`. A bats or shell suite, a suite that requires
-  `dev.testenv`, and a suite that names a fixture or reads the source are not
-  picked, and `dev board ship` runs the whole suite as the backstop.
+  name, such as `dev.fs`. A suite that requires `dev.testenv`, and a suite that
+  names a fixture or reads the source, are not picked, and `dev board ship`
+  runs the whole suite as the backstop.
+- A touched module under `luau/dev/` also picks every suite that drives the
+  dev binary, which embeds the module, so such a suite never needs to require
+  it. Those are every bats suite, every shell suite, and every Luau
+  suite under `tests/` (not `tests/native/`) that requires `@dev/runtime` for
+  the binary's path, directly or through a test helper that does. A change
+  outside `luau/dev/` picks none of them.
 - A touched file that is not a Lua module or a suite, a touched test helper,
   or a touched module that no Lua suite reaches leaves the whole suite running.
 - A touched module that a command file loads, directly or through other

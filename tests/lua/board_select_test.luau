@@ -22,9 +22,19 @@ local function sources()
         ["tests/lua/cmd_test.luau"] = 'local cmd = require("@dev/cmd/board")',
         ["tests/lua/driver_test.luau"] = 'local driver = require("@dev/driver")',
         ["tests/lua/ui_test.luau"] = 'local support = require("./support")',
-        ["tests/dev/help.bats"] = "run dev help",
-        ["tests/dev/other.bats"] = "run dev other",
     }
+end
+
+local function with_binary_suites()
+    local all = sources()
+    all["tests/dev/help.bats"] = "run dev help"
+    all["tests/dev/dev_test.sh"] = '"$DEV" help'
+    all["tests/dev/test-pkg.sh"] = '"$DEV" pkg'
+    all["tests/lua/spawn_test.luau"] = 'local runtime = require("@dev/runtime")'
+    all["tests/lua/helper_test.luau"] = 'local support = require("./drive")'
+    all["tests/lua/drive.luau"] = 'local runtime = require("@dev/runtime")'
+    all["tests/native/os_test.luau"] = 'local runtime = require("@dev/runtime")'
+    return all
 end
 
 test("a changed module picks the Luau suites that require it", function()
@@ -84,7 +94,6 @@ test("a changed module picks only the suites that load it", function()
     -- Add fifty suites that never load the module
     local all = sources()
     for i = 1, 50 do
-        all["tests/dev/cli" .. i .. ".bats"] = "run dev help"
         all["tests/lua/cli" .. i .. "_test.luau"] = 'local support = require("./other")'
     end
 
@@ -106,8 +115,8 @@ test("a module and a suite pick both", function()
     eq(got, { "tests/lua/board_test.luau", "tests/lua/text_test.luau" })
 end)
 
-test("a changed module leaves out a suite that only runs dev or reads its source", function()
-    -- Add a suite that runs dev and one that reads a source
+test("a changed module leaves out a suite that only fakes dev or reads its source", function()
+    -- Add a suite that fakes dev and one that reads a source
     local all = sources()
     all["tests/lua/env_test.luau"] = 'local env = require("@dev/testenv")'
     all["tests/lua/reads_test.luau"] = 'local text = fs.read(dir .. "/text.luau")'
@@ -117,6 +126,25 @@ test("a changed module leaves out a suite that only runs dev or reads its source
 
     -- Leave both added suites out
     eq(got, { "tests/lua/text_test.luau" })
+end)
+
+test("a changed luau/dev module also picks the bats, shell and Luau suites that run dev", function()
+    local got = select.pick(with_binary_suites(), { LIB .. "text.luau" })
+    eq(got, {
+        "tests/dev/dev_test.sh",
+        "tests/dev/help.bats",
+        "tests/dev/test-pkg.sh",
+        "tests/lua/helper_test.luau",
+        "tests/lua/spawn_test.luau",
+        "tests/lua/text_test.luau",
+    })
+end)
+
+test("a change outside luau/dev picks no suite that only runs dev", function()
+    local all = with_binary_suites()
+    all["lua/dev/fs.lua"] = "return {}"
+    all["tests/lua/fs_test.lua"] = 'local fs = require("dev.fs")'
+    eq(select.pick(all, { "lua/dev/fs.lua" }), { "tests/lua/fs_test.lua" })
 end)
 
 test("a file that is not a Luau module leaves the map unsure", function()
