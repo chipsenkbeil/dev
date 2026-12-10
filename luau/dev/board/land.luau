@@ -442,23 +442,44 @@ function M.missing_reviews(comments, state, root, waiver)
     return missing
 end
 
+export type MissingTestReviewOpts = {
+    ---the project root, which lets an identical earlier patch count
+    root: string?,
+    ---the paths the commit touches
+    touched: { string }?,
+    ---the path prefixes that hold tests, which default to `tests/`
+    test_paths: { string }?,
+    ---the Rust files whose test code the commit changes
+    rust_tests: { string }?,
+    ---the commit whose reviews carry over
+    carried: string?,
+}
+
 ---Name the missing test review of a change that edits a test.
 ---
 ---A review of the test kind, or a recheck of it, at the commit, at an earlier commit with the
 ---same patch or at the carried commit meets it, whatever its verdict. A verdict that is not clean
 ---is `refused_reviews`' to name.
+---
+---A touched path under a test path counts, and so does a Rust file in `rust_tests`.
 ---@param comments the card's comments, oldest first
 ---@param state the commit that would land
----@param opts the project root, the paths the commit touches and the commit whose reviews carry over
+---@param opts the project root, the touched paths and the commit whose reviews carry over
 ---@return what is missing, nil when no test is touched or a test review is recorded
 function M.missing_test_review(
     comments: { { body: string } },
     state: check.State,
-    opts: { root: string?, touched: { string }?, carried: string? }
+    opts: MissingTestReviewOpts
 ): string?
-    local tests = {}
+    local tests, listed = {}, {}
     for _, path in ipairs(opts.touched or {}) do
-        if select.is_test_path(path) then
+        if select.is_test_path(path, opts.test_paths) then
+            tests[#tests + 1] = path
+            listed[path] = true
+        end
+    end
+    for _, path in ipairs(opts.rust_tests or {}) do
+        if not listed[path] then
             tests[#tests + 1] = path
         end
     end
@@ -1567,6 +1588,108 @@ function M.touched(root, rev)
     end
     local TOUCHED_TEMPLATE = 'self.diff().files().map(|f| f.target().path() ++ "\\n").join("")'
     return sorted_paths(root, rev, TOUCHED_TEMPLATE)
+end
+
+local TEST_PATHS_KEY = "board.test_paths"
+local FULL_CONTEXT_LINES = "1000000"
+
+---Read the paths the project holds its tests under, as trunk's `[board] test_paths` lists them.
+---
+---The landing change cannot set the list that decides whether it needs a test review. An unset key,
+---a trunk without the file and a trunk that cannot be read give `tests/`.
+---@param root the project root
+---@return the path prefixes, nil when the setting is not a list of paths
+---@return why the paths could not be read
+function M.test_paths(root: string): ({ string }?, string?)
+    local text = M.trunk_config(root)
+    local value = nil
+    if text then
+        value = config.get_text(root, TEST_PATHS_KEY, text)
+    end
+    if value == nil then
+        return select.DEFAULT_TEST_PATHS
+    end
+    local valid = type(value) == "table" and #value > 0
+    for _, path in ipairs(valid and value or {}) do
+        valid = valid and type(path) == "string" and path:find("%S") ~= nil
+    end
+    if not valid then
+        return nil, `The \`{TEST_PATHS_KEY}\` setting must be a list of paths.`
+    end
+    return value
+end
+
+---Find the Rust files a unified diff changes in a test.
+---
+---A file counts when a changed line is a `#[test]` or `#[cfg(test)]` attribute, or any changed line
+---follows a `#[cfg(test)]` line in the same file. The diff needs enough context to hold the file.
+---@param patch the unified diff, with `diff --git` headers
+---@return the sorted paths of the Rust files that change a test
+function M.rust_test_files(patch: string): { string }
+    local found, path, in_test, in_hunk = {}, nil, false, false
+    for line in patch:gmatch("[^\n]*") do
+        local header = line:match("^diff %-%-git a/.- b/(.+)$")
+        if header then
+            path = header:match("%.rs$") and header or nil
+            in_test, in_hunk = false, false
+        elseif line:sub(1, 2) == "@@" then
+            in_hunk = true
+        elseif path and in_hunk then
+            local sign, body = line:sub(1, 1), line:sub(2)
+            local marker = body:match("^%s*#%[cfg%(test%)%]") ~= nil
+            local changed = sign == "+" or sign == "-"
+            if marker then
+                in_test = true
+            end
+            if changed and (in_test or body:match("^%s*#%[test%]") ~= nil) then
+                found[path] = true
+            end
+        end
+    end
+    return sorted_set(found)
+end
+
+---List the Rust files a commit changes in a test.
+---@param root the project root
+---@param commit the revset of one jj commit or the id of one git commit
+---@param touched the paths the commit touches
+---@return the sorted paths, nil when the diff could not be read
+function M.rust_tests(root: string, commit: string, touched: { string }): { string }?
+    local any = false
+    for _, path in ipairs(touched) do
+        any = any or path:match("%.rs$") ~= nil
+    end
+    if not any then
+        return {}
+    end
+    local patch
+    if vcs.backend(root) == vcs.GIT then
+        patch = git_out(
+            root,
+            "diff-tree",
+            "-p",
+            "-m",
+            "--root",
+            "--no-commit-id",
+            "--no-color",
+            "--no-ext-diff",
+            "-U" .. FULL_CONTEXT_LINES,
+            commit
+        )
+    else
+        patch = jj_out(
+            root,
+            "diff",
+            "--git",
+            "--color",
+            "never",
+            "--context",
+            FULL_CONTEXT_LINES,
+            "-r",
+            commit
+        )
+    end
+    return patch and M.rust_test_files(patch)
 end
 
 ---Turn a path glob into a Lua pattern, where `**` crosses a slash and `*` and `?` stay inside one

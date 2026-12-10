@@ -539,6 +539,62 @@ test("missing_test_review wants a test review only of a change that edits a test
     eq(land.missing_test_review({}, STATE, { touched = {} }), nil)
 end)
 
+test("missing_test_review counts the project's test paths and Rust test files", function()
+    -- Count a path under a listed test path and no longer count tests/
+    local spec = { touched = { "spec/a.lua", "src/x.rs" }, test_paths = { "spec/" } }
+    local problem = land.missing_test_review({}, STATE, spec)
+    ok(problem:find("spec/a.lua", 1, true), problem)
+    local plain = { touched = { "tests/a.lua" }, test_paths = { "spec/" } }
+    eq(land.missing_test_review({}, STATE, plain), nil)
+
+    -- Keep tests/ as the default
+    ok(land.missing_test_review({}, STATE, { touched = { "tests/a.lua" } }) ~= nil)
+
+    -- Count a Rust file that changes a test, once when its path is a test path too
+    local rust = land.missing_test_review({}, STATE, { touched = {}, rust_tests = { "src/x.rs" } })
+    ok(rust:find("src/x.rs", 1, true), rust)
+    local both = { touched = { "tests/a.rs" }, rust_tests = { "tests/a.rs" } }
+    local line = land.missing_test_review({}, STATE, both)
+    ok(line:find("tests/a.rs, and no test review", 1, true), line)
+
+    -- Meet the rule with a test review
+    eq(land.missing_test_review({ reviewed("test", COMMIT) }, STATE, both), nil)
+end)
+
+test("rust_test_files names the files whose test code a patch changes", function()
+    -- Build a patch from per-file diffs with the whole file as context
+    local function patch(path, lines)
+        return table.concat({
+            "diff --git a/" .. path .. " b/" .. path,
+            "index 1..2 100644",
+            "--- a/" .. path,
+            "+++ b/" .. path,
+            "@@ -1,9 +1,9 @@",
+            table.concat(lines, "\n"),
+            "",
+        }, "\n")
+    end
+    local module = { " fn a() {}", " #[cfg(test)]", " mod tests {", "-    one", "+    two", " }" }
+    local before = { "-fn a() {}", "+fn a() { 1; }", " #[cfg(test)]", " mod tests {", " }" }
+    local attribute = { " fn a() {}", "+#[test]", "+fn t() {}" }
+    local marker = { " fn a() {}", "+#[cfg(test)]", "+mod tests {}" }
+    local text = { "+#[test]" }
+
+    -- Count a change after the marker, the marker itself and a test attribute
+    eq(land.rust_test_files(patch("src/a.rs", module)), { "src/a.rs" })
+    eq(land.rust_test_files(patch("src/a.rs", attribute)), { "src/a.rs" })
+    eq(land.rust_test_files(patch("src/a.rs", marker)), { "src/a.rs" })
+
+    -- Skip a change before the marker, a file that is not Rust and an empty patch
+    eq(land.rust_test_files(patch("src/a.rs", before)), {})
+    eq(land.rust_test_files(patch("notes.txt", text)), {})
+    eq(land.rust_test_files(""), {})
+
+    -- Keep each file's marker to itself and sort the result
+    local both = patch("src/z.rs", module) .. patch("src/b.rs", before) .. patch("src/c.rs", module)
+    eq(land.rust_test_files(both), { "src/c.rs", "src/z.rs" })
+end)
+
 local function judged(kind, commit, opts)
     return {
         body = review.record(

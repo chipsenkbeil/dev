@@ -1327,9 +1327,19 @@ local function land_problems(backend, card, who)
     for _, line in ipairs(refused) do
         problems[#problems + 1] = line
     end
+    local test_paths, test_paths_problem = land.test_paths(backend.root)
+    local rust_tests = touched and land.rust_tests(backend.root, state.commit, touched)
+    if not test_paths then
+        problems[#problems + 1] = test_paths_problem
+    end
+    if touched and not rust_tests then
+        problems[#problems + 1] = `{tool} could not read the diff of the Rust files.`
+    end
     local test_missing = land.missing_test_review(who.comments, state, {
         root = backend.root,
         touched = touched,
+        test_paths = test_paths,
+        rust_tests = rust_tests,
         carried = not check_only and carried or nil,
     })
     if test_missing then

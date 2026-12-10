@@ -214,32 +214,31 @@ test("git test review of an identical earlier patch meets a commit that edits a 
     ok(changed ~= nil, "a review of another patch met the rule")
 end)
 
-test("land_problems refuses a commit that edits a test until a test review exists", function()
-    -- Build a checker that lists the land problems of a Verify card in a repo
-    local function landing(root)
-        local backend = {
-            root = root,
-            stages = {
-                verify = support.COLUMN_NAME.VERIFY,
-                release = support.COLUMN_NAME.RELEASE,
-                done_column = function()
-                    return support.COLUMN_NAME.DONE
-                end,
-            },
-        }
-        local card = {
-            id = "81f0e017-0000-4000-8000-000000000000",
-            column = support.COLUMN_NAME.VERIFY,
-            labels = {},
-            outcomes = {},
-            checks = {},
-        }
-        return function(comments)
-            local who = { name = "dev/implementer/x", comments = comments }
-            return table.concat(wiring.land_problems(backend, card, who), "\n")
-        end
+local function landing(root)
+    local backend = {
+        root = root,
+        stages = {
+            verify = support.COLUMN_NAME.VERIFY,
+            release = support.COLUMN_NAME.RELEASE,
+            done_column = function()
+                return support.COLUMN_NAME.DONE
+            end,
+        },
+    }
+    local card = {
+        id = "81f0e017-0000-4000-8000-000000000000",
+        column = support.COLUMN_NAME.VERIFY,
+        labels = {},
+        outcomes = {},
+        checks = {},
+    }
+    return function(comments)
+        local who = { name = "dev/implementer/x", comments = comments }
+        return table.concat(wiring.land_problems(backend, card, who), "\n")
     end
+end
 
+test("land_problems refuses a commit that edits a test until a test review exists", function()
     -- Commit an edit to a test
     local root = repo({ ["tests/a_test.lua"] = "one\n" })
     write(root, "tests/a_test.lua", "two\n")
@@ -1116,6 +1115,112 @@ test("review_waiver reads the exempt row from trunk and never from the change", 
     end)
 end)
 
+test("test_paths reads the list from trunk and falls back to tests/", function()
+    landing_env(function()
+        -- Read the list that trunk holds
+        local list = table.concat({ "[board]", 'test_paths = ["spec/", "t/"]', "" }, "\n")
+        local held = with_origin({ [".dev/config.toml"] = list })
+        eq(land.test_paths(held), { "spec/", "t/" })
+
+        -- Fall back to tests/ when trunk's config sets no list
+        local unset = with_origin({ [".dev/config.toml"] = "[board]\n" })
+        eq(land.test_paths(unset), { "tests/" })
+
+        -- Ignore a list that only the working copy sets
+        local own = with_origin({})
+        write(own, ".dev/config.toml", list)
+        eq(land.test_paths(own), { "tests/" })
+
+        -- Fall back to tests/ when trunk cannot be read
+        eq(land.test_paths(repo({})), { "tests/" })
+
+        -- Refuse a value that is not a list of paths
+        for _, value in ipairs({ "[]", '""', "3", '["a", 3]', '[" "]' }) do
+            local text = table.concat({ "[board]", "test_paths = " .. value, "" }, "\n")
+            local odd = with_origin({ [".dev/config.toml"] = text })
+            local paths, problem = land.test_paths(odd)
+            eq(paths, nil)
+            ok(problem:find("board.test_paths", 1, true), problem)
+        end
+    end)
+end)
+
+local RUST_MODULE = table.concat({
+    "fn a() {}",
+    "",
+    "#[cfg(test)]",
+    "mod tests {",
+    "    #[test]",
+    "    fn t() {",
+    "        assert!(true);",
+    "    }",
+    "}",
+    "",
+}, "\n")
+
+test("land_problems wants a test review for a Rust test edit and a bad test_paths", function()
+    landing_env(function()
+        -- Edit inside the test module and expect a refusal that a test review meets
+        local root = repo({ ["src/a.rs"] = RUST_MODULE })
+        write(root, "src/a.rs", (RUST_MODULE:gsub("assert!%(true%)", "assert!(false)")))
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "fix: test")
+        local lines = landing(root)
+        local text = lines({})
+        ok(text:find("The change edits src/a.rs, and no test review is recorded", 1, true), text)
+        eq(lines({ review_of("test", head(root)) }):find("no test review", 1, true), nil)
+
+        -- Edit above the test module and expect no refusal
+        local above = repo({ ["src/a.rs"] = RUST_MODULE })
+        write(above, "src/a.rs", (RUST_MODULE:gsub("fn a%(%) {}", "fn a() { 1; }")))
+        git(above, "add", "-A")
+        git(above, "commit", "-q", "-m", "fix: code")
+        eq(landing(above)({}):find("no test review", 1, true), nil)
+
+        -- Refuse a test_paths value that is not a list and name the key
+        local bad = table.concat({ "[board]", "test_paths = 3", "" }, "\n")
+        local odd = with_origin({ [".dev/config.toml"] = bad })
+        write(odd, "x.txt", "x\n")
+        git(odd, "add", "-A")
+        git(odd, "commit", "-q", "-m", "fix: x")
+        local refused = landing(odd)({})
+        ok(refused:find("`board.test_paths` setting must be a list of paths", 1, true), refused)
+    end)
+end)
+
+test("rust_tests names the Rust files whose test code a commit changes", function()
+    landing_env(function()
+        -- Hold a file with a test module, a file without one and a plain text file
+        local module = RUST_MODULE
+        local files = { ["src/a.rs"] = module, ["src/b.rs"] = "fn b() {}\n", ["n.txt"] = "n\n" }
+        local root = repo(files)
+
+        -- Expect an edit in the test module to name its file and an edit of other code not to
+        local edited = module:gsub("assert!%(true%)", "assert!(false)")
+        write(root, "src/a.rs", edited)
+        write(root, "src/b.rs", "fn b() { 1; }\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "test: edit")
+        eq(land.rust_tests(root, head(root), { "src/a.rs", "src/b.rs" }), { "src/a.rs" })
+
+        -- Expect an edit above the test module not to count
+        write(root, "src/a.rs", (edited:gsub("fn a%(%) {}", "fn a() { 1; }")))
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "fix: edit")
+        eq(land.rust_tests(root, head(root), { "src/a.rs" }), {})
+
+        -- Expect a new file with a test function to count
+        write(root, "src/c.rs", table.concat({ "#[test]", "fn c() {}", "" }, "\n"))
+        write(root, "n.txt", "#[test]")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "test: add")
+        eq(land.rust_tests(root, head(root), { "n.txt", "src/c.rs" }), { "src/c.rs" })
+
+        -- Read no diff when the commit touches no Rust file
+        eq(land.rust_tests(root, head(root), { "n.txt" }), {})
+    end)
+end)
+
 test("land.git.settled_commit names a checked commit only once trunk holds it", function()
     landing_env(function()
         -- Rebase a work branch onto trunk and record its commit
@@ -1229,6 +1334,27 @@ if os.which("jj") then
             eq(land.fetched_commit(worktree, pushed), pushed)
             eq(land.holds(worktree, pushed, "HEAD"), true)
             eq(land.holds(worktree, head(worktree), pushed), false)
+        end)
+    end)
+
+    test("rust_tests reads the diff of a jj commit", function()
+        landing_env(function()
+            -- Make a jj repo holding a Rust file with a test module
+            local root = assert(fs.realpath(support.tempdir()))
+            local init = { stdout = "null", stderr = "null" }
+            eq(os.run({ "jj", "git", "init", root }, init), 0)
+            eq(vcs.backend(root), vcs.JJ)
+            write(root, "src/a.rs", RUST_MODULE)
+            eq(land.rust_tests(root, "@", { "src/a.rs" }), { "src/a.rs" })
+
+            -- Move to a child that edits code above the module and expect no test edit
+            eq(os.run({ "jj", "-R", root, "new" }, init), 0)
+            write(root, "src/a.rs", (RUST_MODULE:gsub("fn a%(%) {}", "fn a() { 1; }")))
+            eq(land.rust_tests(root, "@", { "src/a.rs" }), {})
+
+            -- Edit the module and expect the file named
+            write(root, "src/a.rs", (RUST_MODULE:gsub("assert!%(true%)", "assert!(false)")))
+            eq(land.rust_tests(root, "@", { "src/a.rs" }), { "src/a.rs" })
         end)
     end)
 end

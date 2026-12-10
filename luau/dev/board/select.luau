@@ -10,6 +10,8 @@ local M = {}
 
 local ROW = { "dev", "--remote", "test" }
 local TESTS_PREFIX = "tests/"
+---The paths a project holds its tests under when it names none.
+M.DEFAULT_TEST_PATHS = { TESTS_PREFIX }
 local REQUIRE = "require%s*%(?%s*[\"']([%w_%.%-]+)[\"']"
 local PREFIX_REQUIRE = "require%s*%(?%s*[\"']([%w_%.%-]+%.)[\"']%s*%.%."
 
@@ -24,11 +26,17 @@ local function is_suite(path)
         or base:match("^test%-.*%.sh$") ~= nil
 end
 
----Say whether a path sits under the tests directory.
----@param path string a path from the project root
----@return boolean test true when the path is a test or a test helper
-function M.is_test_path(path)
-    return path:sub(1, #TESTS_PREFIX) == TESTS_PREFIX
+---Say whether a path sits under one of the test paths.
+---@param path a path from the project root
+---@param prefixes the test paths, which default to `tests/`
+---@return true when the path is a test or a test helper
+function M.is_test_path(path: string, prefixes: { string }?): boolean
+    for _, prefix in ipairs(prefixes or M.DEFAULT_TEST_PATHS) do
+        if path:sub(1, #prefix) == prefix then
+            return true
+        end
+    end
+    return false
 end
 
 local function module_name(path)
