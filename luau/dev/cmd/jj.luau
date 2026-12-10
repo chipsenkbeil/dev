@@ -243,7 +243,7 @@ local function page(path: string): number
         local pager = os.getenv("PAGER")
         argv = { if pager == nil or pager == "" then "less" else pager, path }
     end
-    return os.run(argv) or 1
+    return os.run(argv)
 end
 
 local function sheet_path(): string
