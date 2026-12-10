@@ -1,10 +1,7 @@
 -- Run each job on the macOS target
-local CARGO = "export PATH=$HOME/.cargo/bin:$PATH; "
+local CARGO = "export PATH=$HOME/.cargo/bin:$HOME/.local/bin:$PATH; "
 local NIGHTLY_RUSTFMT =
     "cargo +nightly fmt --version || rustup toolchain install nightly --profile minimal -c rustfmt"
-local BREW_FIRST = "export PATH=/opt/homebrew/bin:$PATH; "
-local BREW_PACKAGES = "jj bats-core jq yq stow sd shellcheck shfmt stylua selene luau"
-    .. " ast-grep cargo-nextest dash-shell ripgrep fd bash coreutils flock fish"
 
 return {
     name = "macos",
@@ -25,15 +22,20 @@ return {
         },
         test = {
             name = "test on ${target}",
-            matrix = { { arch = "aarch64" } },
+            matrix = { { target = "macos-rust", arch = "x86_64" } },
             run = function()
-                ci.sh(
-                    "HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet " .. BREW_PACKAGES,
-                    { name = "install packages" }
-                )
+                if #ci.args == 0 then
+                    error(
+                        "Name the test paths after --, as in: ci run macos --local -- tests/dev/confirm.bats"
+                    )
+                end
+                local paths = {}
+                for _, path in ipairs(ci.args) do
+                    table.insert(paths, "'" .. path:gsub("'", "'\\''") .. "'")
+                end
                 ci.sh(CARGO .. "cargo build --locked --bins --examples", { name = "build dev" })
                 ci.sh(
-                    BREW_FIRST .. CARGO .. "./target/debug/dev test </dev/null",
+                    CARGO .. "./target/debug/dev test " .. table.concat(paths, " ") .. " </dev/null",
                     { name = "test" }
                 )
             end,

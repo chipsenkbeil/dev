@@ -265,6 +265,20 @@ STUB
     [ "$(grep -c i "$log")" -eq 1 ]
 }
 
+@test "a SIGHUP sent to dev's pid alone reaches a child in dev's group once" {
+    local ready="$BATS_TEST_TMPDIR/ready" log="$BATS_TEST_TMPDIR/hups" devpid
+    set -m
+    dev -l "$RUN_CHILD" sh -c "${COUNT_INT//INT/HUP}" sh "$log" "$ready" >/dev/null 2>&1 &
+    devpid=$!
+    set +m
+    pty_wait_for "$ready"
+    kill -HUP "$devpid"
+    local status=0
+    wait "$devpid" || status=$?
+    [ "$status" -eq 129 ]
+    [ "$(grep -c i "$log")" -eq 1 ]
+}
+
 @test "a ctrl-c from the terminal reaches a child in dev's group once" {
     local log="$BATS_TEST_TMPDIR/ints"
     READY="$BATS_TEST_TMPDIR/ready"

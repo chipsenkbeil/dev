@@ -125,6 +125,11 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
     gets SIGTERM always. It gets SIGINT or SIGHUP when another process sends
     it to dev's pid alone, such as `kill -INT PID`. A terminal's Ctrl-C or
     hangup already reaches it through the group, so dev adds no second copy.
+    dev tells the two apart by the sender pid in the signal's siginfo. On
+    macOS a pty reports the process that holds its master as the sender, not
+    pid 0 as Linux does. dev there treats the parent of its session leader as
+    the terminal when its group is in the foreground of a tty, so a Ctrl-C
+    still counts as the terminal's and not as another process's.
     A signal that another process sends to dev's whole group reaches it twice.
   - Both `pipe` children share dev's process group, and a signal that dev
     forwards goes to `to`. Once `to` ends, the pipe closes and `from` ends at
