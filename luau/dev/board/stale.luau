@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local wait = require("@dev/board/wait")
 local clock = require("@dev/board/clock")
@@ -9,8 +8,9 @@ local guards = require("@dev/board/guards")
 local runner = require("@dev/board/runner")
 local store = require("@dev/board/store")
 
-local usage = guards.usage
-local failure = guards.failure
+local command = require("@dev/command")
+local shape = require("@dev/shape")
+
 local index_of = require("@dev/text").index_of
 
 ---The stale command, which lists the cards that sat too long where they are.
@@ -25,58 +25,116 @@ local ANSWERED_NOTE = " (answered, waiting for your move)"
 ---Todo file names under the project root
 local TODO_FILES = { "TODO.md", "docs/TODO.md" }
 
-local function append(lines, more)
+type Row = {
+    ---the card's full id
+    id: string,
+    ---the card's column
+    column: string,
+    ---the card's size label
+    size: string,
+    ---the card's title, with the reason it is listed
+    name: string,
+    ---the whole days it sat, nil for a row counted in hours
+    days: number?,
+    ---the whole hours it sat, nil for a row counted in days
+    hours: number?,
+    ---the time it entered the column, in seconds since the epoch
+    at: number,
+    ---whether the owner answered while it waited
+    answered: boolean?,
+}
+
+type Other = {
+    ---the board, nil when it could not be opened
+    backend: core.Backend?,
+    ---why it could not be opened
+    failed: string?,
+}
+
+type LimitOpts = {
+    ---the limit when the flag is not given
+    default: number,
+    ---the unit the usage message names
+    unit: string,
+}
+
+local function usage(message: string): clock.Result
+    local result = guards.usage(message)
+    return { message = result.message, code = result.code }
+end
+
+local function failure(message: string?): clock.Result
+    if message == nil then
+        return { code = guards.FAILURE }
+    end
+    local result = guards.failure(message)
+    return { message = result.message, code = result.code }
+end
+
+local function older(a: Row, b: Row): boolean
+    if a.at ~= b.at then
+        return a.at < b.at
+    end
+    return a.id < b.id
+end
+
+local function append(lines: { string }, more: { string })
     for _, line in ipairs(more) do
         lines[#lines + 1] = line
     end
 end
 
-local function warning(text)
+local function warning(text: string): string
     local bare = text:gsub("%.$", "")
     return bare:sub(1, 1):upper() .. bare:sub(2) .. "."
 end
 
-local function stale_rows(cards)
-    local rows = {}
+local function stale_rows(cards: { Row }): { string }
+    local rows: { { string } } = {}
     for _, card in ipairs(cards) do
         rows[#rows + 1] = {
             card.id:sub(1, core.MIN_PREFIX),
             card.column,
-            card.hours and card.hours .. "h" or card.days .. "d",
+            if card.hours then card.hours .. "h" else tostring(card.days) .. "d",
             card.size,
-            card.name .. (card.answered and ANSWERED_NOTE or ""),
+            card.name .. (if card.answered then ANSWERED_NOTE else ""),
         }
     end
     return core.table_lines(rows)
 end
 
-local function whole_limit(flag, value, opts)
+local function whole_limit(flag: string, value: string?, opts: LimitOpts): number | clock.Result
     if not value then
         return opts.default
     end
-    local limit = value:find("^%d+$") and tonumber(value)
+    local limit = if value:find("^%d+$") then tonumber(value) else nil
     if not limit or limit < 1 then
-        return nil,
-            usage(
-                "The "
-                    .. flag
-                    .. " flag needs a whole number of "
-                    .. opts.unit
-                    .. ", 1 or more: "
-                    .. value
-                    .. "."
-            )
+        return usage(
+            "The "
+                .. flag
+                .. " flag needs a whole number of "
+                .. opts.unit
+                .. ", 1 or more: "
+                .. value
+                .. "."
+        )
     end
     return limit
 end
 
-local function icebox_latest(backend, card, stamp, limit, now)
+local function icebox_latest(
+    backend: core.Backend,
+    card: core.Card,
+    stamp: string?,
+    limit: number,
+    now: number
+): (number?, string?)
     local latest: number? = if stamp then box.parse_time(stamp) else nil
     if not latest then
         return nil, warning("could not date " .. card.id .. " " .. card.name)
     end
     if (now - latest) / box.SECONDS_PER_DAY < limit then
-        return nil
+        return nil, nil
     end
     local list = backend:comments(card.id)
     if not list then
@@ -89,14 +147,22 @@ local function icebox_latest(backend, card, stamp, limit, now)
         end
         latest = math.max(latest, at)
     end
-    return latest
+    return latest, nil
 end
 
-local function icebox_rows(backend, cards, entered, limit, now)
-    local found, undated = {}, {}
+local function icebox_rows(
+    backend: core.Backend,
+    cards: { core.Card },
+    entered: { [string]: string },
+    limit: number,
+    now: number
+): ({ Row }, { string })
+    local stages = assert(backend.stages)
+    local found: { Row } = {}
+    local undated: { string } = {}
     for _, card in ipairs(cards) do
         if
-            card.column == backend.stages.icebox
+            card.column == stages.icebox
             and index_of(card.labels, core.NEEDS_HUMAN) == nil
             and not core.is_turn_card(card)
         then
@@ -119,20 +185,22 @@ local function icebox_rows(backend, cards, entered, limit, now)
         end
     end
     table.sort(undated)
-    table.sort(found, function(a, b)
-        if a.at ~= b.at then
-            return a.at < b.at
-        end
-        return a.id < b.id
-    end)
+    table.sort(found, older)
     return found, undated
 end
 
-local function flight_rows(backend, cards, entered, limit, now)
-    local stages = backend.stages
-    local flying = { [stages.progress] = true, [stages.review] = true, [stages.verify] = true }
+local function flight_rows(
+    backend: core.Backend,
+    cards: { core.Card },
+    entered: { [string]: string },
+    limit: number,
+    now: number
+): { Row }
+    local stages = assert(backend.stages)
+    local flying: { [string]: boolean } =
+        { [stages.progress] = true, [stages.review] = true, [stages.verify] = true }
     local days = limit * box.SECONDS_PER_HOUR / box.SECONDS_PER_DAY
-    local found = {}
+    local found: { Row } = {}
     for _, card in ipairs(cards) do
         if flying[card.column] and not card.claimant and not card.done then
             local latest = icebox_latest(backend, card, entered[card.id], days, now)
@@ -151,24 +219,26 @@ local function flight_rows(backend, cards, entered, limit, now)
             end
         end
     end
-    table.sort(found, function(a, b)
-        if a.at ~= b.at then
-            return a.at < b.at
-        end
-        return a.id < b.id
-    end)
+    table.sort(found, older)
     return found
 end
 
-local function started_rows(backend, cards, entered, now)
-    local stages = backend.stages
-    local started = { [stages.progress] = true, [stages.review] = true }
-    local waiting = { [stages.backlog] = true, [stages.ready] = true }
-    local found, warnings, others = {}, {}, {}
+local function started_rows(
+    backend: core.Backend,
+    cards: { core.Card },
+    entered: { [string]: string },
+    now: number
+): ({ Row }, { string })
+    local stages = assert(backend.stages)
+    local started: { [string]: boolean } = { [stages.progress] = true, [stages.review] = true }
+    local waiting: { [string]: boolean } = { [stages.backlog] = true, [stages.ready] = true }
+    local found: { Row } = {}
+    local warnings: { string } = {}
+    local others: { [string]: Other } = {}
     for _, card in ipairs(cards) do
-        local list
+        local list: { core.Link }?
         if waiting[card.column] and not card.done then
-            local why
+            local why: string?
             list, why = backend:links(card.id)
             if not list then
                 warnings[#warnings + 1] = warning(
@@ -182,17 +252,19 @@ local function started_rows(backend, cards, entered, now)
             end
         end
         for _, link in ipairs(list or {}) do
-            if link.kind == "blocked_by" and link.board then
-                local target = link.board .. ":" .. link.id:sub(1, core.MIN_PREFIX)
-                local other = others[link.board]
+            local board_name = link.board
+            if link.kind == "blocked_by" and board_name then
+                local target = board_name .. ":" .. link.id:sub(1, core.MIN_PREFIX)
+                local other = others[board_name]
                 if other == nil then
-                    local opened, message = backend:other_board(link.board)
-                    other = opened or { failed = message }
-                    others[link.board] = other
+                    local opened, why = backend:other_board(board_name)
+                    other = { backend = opened, failed = if opened then nil else why }
+                    others[board_name] = other
                 end
-                local blocker, message
-                if not other.failed then
-                    blocker, message = other:card(link.id)
+                local blocker: core.Card?
+                local message: string?
+                if other.backend and not other.failed then
+                    blocker, message = other.backend:card(link.id)
                 end
                 if other.failed or not blocker then
                     warnings[#warnings + 1] = warning(
@@ -227,66 +299,62 @@ local function started_rows(backend, cards, entered, now)
     return found, warnings
 end
 
-type Opts = {
-    ---the `--days` value
-    days: string?,
-    ---the `--icebox-days` value
-    icebox_days: string?,
-    ---the `--lead-hours` value
-    lead_hours: string?,
-    ---the `--flight-hours` value
-    flight_hours: string?,
-}
-
 ---List the cards that sat too long in a column, and the other things a board should clear.
----@param backend core.Backend the board
+---@param backend the board
 ---@param opts the flags the spec parsed
----@param now integer? the time in seconds since the epoch, the clock when nil
----@return dev.cmd.board.Result result the report
-function M.stale(backend, opts, now)
-    local limit, refusal =
-        whole_limit("--days", opts.days, { default = STALE_DAYS, unit = DAYS_UNIT })
-    if not limit then
-        return refusal
+---@param since the time in seconds since the epoch, the clock when nil
+---@return the report
+function M.stale(backend: core.Backend, opts: command.Opts, since: number?): clock.Result
+    local limit =
+        whole_limit("--days", shape.text(opts.days), { default = STALE_DAYS, unit = DAYS_UNIT })
+    if type(limit) ~= "number" then
+        return limit
     end
-    local icebox_limit
-    icebox_limit, refusal =
-        whole_limit("--icebox-days", opts.icebox_days, { default = ICEBOX_DAYS, unit = DAYS_UNIT })
-    if not icebox_limit then
-        return refusal
+    local icebox_limit = whole_limit(
+        "--icebox-days",
+        shape.text(opts.icebox_days),
+        { default = ICEBOX_DAYS, unit = DAYS_UNIT }
+    )
+    if type(icebox_limit) ~= "number" then
+        return icebox_limit
     end
-    local lead_limit
-    lead_limit, refusal = whole_limit(
+    local lead_limit = whole_limit(
         "--lead-hours",
-        opts.lead_hours,
+        shape.text(opts.lead_hours),
         { default = LEAD_HOURS, unit = runner.limits.HOURS }
     )
-    if not lead_limit then
-        return refusal
+    if type(lead_limit) ~= "number" then
+        return lead_limit
     end
-    local flight_limit
-    flight_limit, refusal = whole_limit(
+    local flight_limit = whole_limit(
         "--flight-hours",
-        opts.flight_hours,
+        shape.text(opts.flight_hours),
         { default = FLIGHT_HOURS, unit = runner.limits.HOURS }
     )
-    if not flight_limit then
-        return refusal
+    if type(flight_limit) ~= "number" then
+        return flight_limit
     end
     local cards, message = backend:cards()
     if not cards then
         return failure(message)
     end
-    local entered
-    entered, message = backend:entered()
-    if not entered then
-        return failure(message)
+    local read, why = backend:entered()
+    if not read then
+        return failure(why)
     end
-    now = now or store.now()
-    local stages = backend.stages
-    local found, owner, moved, undated, unsized, commented = {}, {}, {}, {}, {}, {}
-    local lead, planner, nobody = {}, {}, {}
-    local candidates = {}
+    local entered: { [string]: string } = read
+    local now: number = since or store.now()
+    local stages = assert(backend.stages)
+    local found: { Row } = {}
+    local owner: { Row } = {}
+    local moved: { Row } = {}
+    local undated: { string } = {}
+    local unsized: { core.Card } = {}
+    local commented: { Row } = {}
+    local lead: { Row } = {}
+    local planner: { Row } = {}
+    local nobody: { Row } = {}
+    local candidates: { core.Card } = {}
     for _, card in ipairs(cards) do
         if
             card.column == stages.blocked
@@ -365,7 +433,7 @@ function M.stale(backend, opts, now)
                 end
                 local days = math.floor((now - at) / box.SECONDS_PER_DAY)
                 if mine or days >= limit then
-                    local item = {
+                    local item: Row = {
                         id = card.id,
                         column = card.column,
                         size = card.size,
@@ -377,7 +445,7 @@ function M.stale(backend, opts, now)
                     if held then
                         local answered, why = wait.commented(backend, card)
                         if answered == nil then
-                            undated[#undated + 1] = warning(why)
+                            undated[#undated + 1] = warning(assert(why))
                         else
                             item.answered = answered
                         end
@@ -390,19 +458,13 @@ function M.stale(backend, opts, now)
             end
         end
     end
-    local function oldest(a, b)
-        if a.at ~= b.at then
-            return a.at < b.at
-        end
-        return a.id < b.id
-    end
-    table.sort(found, oldest)
-    table.sort(owner, oldest)
-    table.sort(moved, oldest)
-    table.sort(lead, oldest)
-    table.sort(planner, oldest)
-    table.sort(nobody, oldest)
-    local listed = {}
+    table.sort(found, older)
+    table.sort(owner, older)
+    table.sort(moved, older)
+    table.sort(lead, older)
+    table.sort(planner, older)
+    table.sort(nobody, older)
+    local listed: { [string]: boolean } = {}
     for _, list in ipairs({ found, moved, lead, planner }) do
         for _, item in ipairs(list) do
             listed[item.id] = true
@@ -413,7 +475,7 @@ function M.stale(backend, opts, now)
             local spoke, why = wait.commented(backend, card)
             if spoke == nil then
                 if card.column ~= stages.icebox then
-                    undated[#undated + 1] = warning(why)
+                    undated[#undated + 1] = warning(assert(why))
                 end
             elseif spoke then
                 local at = entered[card.id] and box.parse_time(entered[card.id]) or now
@@ -429,8 +491,8 @@ function M.stale(backend, opts, now)
         end
     end
     table.sort(undated)
-    table.sort(commented, oldest)
-    local lines = {}
+    table.sort(commented, older)
+    local lines: { string } = {}
     if #found == 0 then
         lines[1] = "No stale cards."
     else
@@ -467,7 +529,7 @@ function M.stale(backend, opts, now)
         append(lines, stale_rows(commented))
     end
     if #unsized > 0 then
-        local rows = {}
+        local rows: { { string } } = {}
         for _, card in ipairs(unsized) do
             rows[#rows + 1] = { card.id:sub(1, core.MIN_PREFIX), card.column, card.name }
         end
@@ -475,9 +537,10 @@ function M.stale(backend, opts, now)
         lines[#lines + 1] = "unsized outside " .. stages.icebox .. ":"
         append(lines, core.table_lines(rows))
     end
-    local todo = {}
+    local todo: { string } = {}
+    local root = backend.root
     for _, name in ipairs(TODO_FILES) do
-        if backend.root and fs.is_file(backend.root .. "/" .. name) then
+        if root and fs.is_file(root .. "/" .. name) then
             todo[#todo + 1] = name
         end
     end
@@ -491,7 +554,7 @@ function M.stale(backend, opts, now)
         append(lines, undated)
     end
     local flying = flight_rows(backend, cards, entered, flight_limit, now)
-    local quiet = {}
+    local quiet: { Row } = {}
     for _, item in ipairs(flying) do
         if not listed[item.id] then
             quiet[#quiet + 1] = item
@@ -503,7 +566,7 @@ function M.stale(backend, opts, now)
         append(lines, stale_rows(quiet))
     end
     local begun, begun_warnings = started_rows(backend, cards, entered, now)
-    table.sort(begun, oldest)
+    table.sort(begun, older)
     if #begun > 0 then
         lines[#lines + 1] = ""
         lines[#lines + 1] = "blocker started on another board:"
@@ -515,7 +578,7 @@ function M.stale(backend, opts, now)
     end
     local ticking, clock_warnings = clock.sweep(backend, cards, now)
     if #ticking > 0 then
-        local rows = {}
+        local rows: { { string } } = {}
         for _, item in ipairs(ticking) do
             rows[#rows + 1] =
                 { item.id:sub(1, core.MIN_PREFIX), item.role, item.minutes .. " min", item.name }
@@ -530,9 +593,11 @@ function M.stale(backend, opts, now)
             lines[#lines + 1] = warning(text)
         end
     end
-    local function umbrella_rows()
-        local running = { [stages.progress] = true, [stages.review] = true, [stages.verify] = true }
-        local backlog, why_started = {}, {}
+    local function umbrella_rows(): ({ Row }, { string })
+        local running: { [string]: boolean } =
+            { [stages.progress] = true, [stages.review] = true, [stages.verify] = true }
+        local backlog: { [string]: core.Card } = {}
+        local why_started: { [string]: string } = {}
         for _, card in ipairs(cards) do
             if card.column == stages.backlog and not card.done then
                 backlog[card.id] = card
@@ -544,7 +609,7 @@ function M.stale(backend, opts, now)
                 end
             end
         end
-        local warnings = {}
+        local warnings: { string } = {}
         for _, card in ipairs(cards) do
             if running[card.column] and not card.done then
                 local family, why = backend:family(card.id)
@@ -564,7 +629,7 @@ function M.stale(backend, opts, now)
                 end
             end
         end
-        local rows = {}
+        local rows: { Row } = {}
         for id, reason in pairs(why_started) do
             local card = backlog[id]
             local at = entered[id] and box.parse_time(entered[id]) or now
@@ -580,7 +645,7 @@ function M.stale(backend, opts, now)
         return rows, warnings
     end
     local umbrellas, umbrella_warnings = umbrella_rows()
-    table.sort(umbrellas, oldest)
+    table.sort(umbrellas, older)
     if #umbrellas > 0 then
         lines[#lines + 1] = ""
         lines[#lines + 1] = "umbrella waiting in Backlog for its children:"
@@ -590,7 +655,7 @@ function M.stale(backend, opts, now)
         lines[#lines + 1] = ""
         append(lines, umbrella_warnings)
     end
-    local closable = {}
+    local closable: { Row } = {}
     for _, card in ipairs(cards) do
         if not card.done and core.children_closed(card.epic) then
             local at = entered[card.id] and box.parse_time(entered[card.id]) or now
@@ -604,7 +669,7 @@ function M.stale(backend, opts, now)
             }
         end
     end
-    table.sort(closable, oldest)
+    table.sort(closable, older)
     if #closable > 0 then
         lines[#lines + 1] = ""
         lines[#lines + 1] = "epic with every child Done, ready to close:"

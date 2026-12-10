@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local check = require("@dev/board/check")
 local claims = require("@dev/board/claims")
@@ -21,12 +20,110 @@ local trunk = require("@dev/board/trunk")
 local turn = require("@dev/board/turn")
 local vcs = require("@dev/vcs")
 local command = require("@dev/command")
+local clock = require("@dev/board/clock")
+local shape = require("@dev/shape")
 
 ---The parsing, refusals and turn waits behind the `board` check and land commands.
 local M = {}
 
-local usage = guards.usage
-local failure = guards.failure
+local function usage(message: string): clock.Result
+    local result = guards.usage(message)
+    return { message = result.message, code = result.code }
+end
+
+local function failure(message: string?): clock.Result
+    if message == nil then
+        return { code = guards.FAILURE }
+    end
+    local result = guards.failure(message)
+    return { message = result.message, code = result.code }
+end
+
+local function root_of(backend: core.Backend): string
+    -- The runner sets the root before any command runs, which the optional field cannot show
+    return backend.root :: string
+end
+
+local function stages_of(backend: core.Backend): core.Stages
+    -- The runner sets the stages before any command runs, which the optional field cannot show
+    return backend.stages :: core.Stages
+end
+
+type Own = (name: string) -> boolean
+
+---Narrow the comments to the `body` field the land module's signatures name.
+local function bodies(comments: { core.Comment }): { { body: string } }
+    -- The land module types its comment lists by `body` alone, and a read-only list passes
+    -- as one though the analyzer treats the element type as invariant
+    return (comments :: unknown) :: { { body: string } }
+end
+
+-- check, land and turn are nonstrict, so the analyzer infers loose returns for these calls, and
+-- each is restated here from the doc comment of its callee
+type GuestRow = {
+    ---the row's command
+    run: string,
+    ---the row's words, nil when it has none
+    words: { string }?,
+}
+type GroupFn = (opts: check.RunGroupOpts) -> { check.Row }
+type StateFn = (root: string) -> (check.State?, string?)
+type JobRowFn = (argv: { string }, own: Own?) -> (string?, { string }?)
+type FoldedFn = (host: check.Row, guests: { GuestRow }, expect_fail: boolean?) -> { check.Row }
+type BaselineFn = (commands: { string }, argvs: { { string } }, own: Own?) -> check.Baseline
+type FoldFn = (
+    commands: { string },
+    argvs: { { string } },
+    apart: { [number]: boolean }?,
+    own: Own?
+) -> check.Fold?
+type PlanFn = (
+    commands: { string },
+    argvs: { { string } },
+    list_jobs: () -> { string }?,
+    own: Own?
+) -> check.Plan?
+type ResumeFn = (
+    comments: { core.Comment },
+    commit: string,
+    commands: { string },
+    shared: { number },
+    passed: ((run_id: string) -> boolean)?
+) -> { [number]: check.RecordRow }
+type EarlierFn = (
+    comments: { core.Comment },
+    commit: string,
+    commands: { string },
+    row: number
+) -> ({ [number]: check.Row }?, string?, boolean?)
+type TakeFn = (
+    backend: core.Backend,
+    name: string,
+    card: string,
+    opts: turn.TakeOpts?
+) -> (turn.Turn?, string?, string?)
+
+local check_state = (check.state :: unknown) :: StateFn
+local check_parse = (check.parse :: unknown) :: (body: string) -> check.Record?
+local check_start = (check.start :: unknown) :: (opts: check.StartOpts) -> (string?, check.Row?)
+local check_run = (check.run :: unknown) :: (opts: check.RunOpts) -> check.Row
+local check_run_group = (check.run_group :: unknown) :: GroupFn
+local check_not_run = (check.not_run :: unknown) :: (row: string) -> check.Row
+local check_job_row = (check.job_row :: unknown) :: JobRowFn
+local check_folded = (check.folded :: unknown) :: FoldedFn
+local check_baseline = (check.baseline :: unknown) :: BaselineFn
+local check_fold = (check.fold :: unknown) :: FoldFn
+local check_plan = (check.plan :: unknown) :: PlanFn
+local check_resume = (check.resume :: unknown) :: ResumeFn
+local check_earlier_rows = (check.earlier_rows :: unknown) :: EarlierFn
+local turn_take = (turn.take :: unknown) :: TakeFn
+local land_state_raw = (land.state :: unknown) :: StateFn
+
+local function land_state(root: string): (check.State?, string)
+    local state, message = land_state_raw(root)
+    return state, message or ""
+end
+
 local TIMEOUT_FLAG = "--timeout"
 local RUN_FLAG = "--run"
 local ROW_FLAG = "--row"
@@ -41,16 +138,19 @@ local RECORD_TRIES = 3
 local RECORD_PAUSE_SECONDS = 2
 
 ---Check the parsed flags and card of `board check`.
----@param root string the project root, whose config sets the default row wait
+---@param root the project root, whose config sets the default row wait
 ---@param given the flags the spec parsed
----@param card string? the card word, nil when none was given
----@return the checked flags, nil on a usage error
----@return dev.cmd.board.Result? err the usage error
-local function check_options(root, given, card)
-    local opts = {
+---@param card the card word, nil when none was given
+---@return flags the checked flags, nil on a usage error
+---@return err the usage error
+local function check_options(
+    root: string,
+    given: CheckGiven,
+    card: string?
+): (CheckFlags?, clock.Result?)
+    local opts: CheckParse = {
         expect_fail = given.expect_fail == true,
         hold = given.hold == true,
-        card = card,
     }
     if opts.hold and (opts.expect_fail or given.run ~= nil) then
         return nil, usage(HOLD_USAGE)
@@ -93,8 +193,9 @@ local function check_options(root, given, card)
         if opts.run or given.row ~= nil or opts.expect_fail then
             return nil, usage(ROWS_CONFLICT)
         end
-        opts.rows = {}
-        local seen = {}
+        local seen: { [number]: boolean } = {}
+        local rows: { number } = {}
+        opts.rows = rows
         for word in (given.rows .. ","):gmatch("([^,]*),") do
             local value = word:match("^%d+$")
             local place = value and tonumber(value)
@@ -106,22 +207,30 @@ local function check_options(root, given, card)
                 return nil, usage("The " .. ROWS_FLAG .. " flag names row " .. place .. " twice.")
             end
             seen[place] = true
-            opts.rows[#opts.rows + 1] = place
+            rows[#rows + 1] = place
         end
-        table.sort(opts.rows)
+        table.sort(rows)
     end
     if not card then
         return nil, usage("Needs a card.")
     end
-    opts.seconds = opts.seconds or check.row_seconds(root)
-    return opts
+    return {
+        expect_fail = opts.expect_fail,
+        hold = opts.hold,
+        seconds = opts.seconds or check.row_seconds(root),
+        run = opts.run,
+        row = opts.row,
+        rows = opts.rows,
+        card = card,
+    },
+        nil
 end
 
 ---Render the rows as lines with each failing row's tail under it.
----@param rows dev.board.check.Row[] the rows that ran
----@return string[] lines the lines
-local function check_lines(rows)
-    local lines = {}
+---@param rows the rows that ran
+---@return lines the lines
+local function check_lines(rows: { check.Row }): { string }
+    local lines: { string } = {}
     for i, row in ipairs(rows) do
         lines[#lines + 1] = check.line(i, row)
         if row.result ~= check.Result.PASS and row.tail ~= "" then
@@ -150,6 +259,21 @@ type CheckFlags = {
     card: string,
 }
 
+type CheckParse = {
+    ---whether every row should fail
+    expect_fail: boolean,
+    ---whether the card holds the next landing while the rows run
+    hold: boolean,
+    ---the longest each row may run, nil to take the default
+    seconds: number?,
+    ---the ci run to record the rows from instead of starting one
+    run: string?,
+    ---the place of the timed-out row that `run` replaces in the earlier record
+    row: number?,
+    ---the places of the only rows to run, in order
+    rows: { number }?,
+}
+
 type CheckGiven = {
     ---whether `--expect-fail` was given
     expect_fail: boolean?,
@@ -166,20 +290,26 @@ type CheckGiven = {
 }
 
 ---Renew the caller's claim on a card, and say so when it could not be.
----@param backend core.Backend the board backend
----@param card core.Card the card whose claim to renew
----@param name string? the caller's agent name
----@param seconds integer? the seconds the claim must outlast when that passes the size's cap
+---@param backend the board backend
+---@param card the card whose claim to renew
+---@param name the caller's agent name
+---@param seconds the seconds the claim must outlast when that passes the size's cap
 ---@param retake whether a lapsed claim is taken again and another holder is named
-local function renew_claim(backend, card, name, seconds, retake: boolean?)
+local function renew_claim(
+    backend: core.Backend,
+    card: core.Card,
+    name: string?,
+    seconds: number?,
+    retake: boolean?
+)
     local why = runner.renew_claim(backend, card, name, seconds, retake)
     if why then
         command.note("The claim was not renewed. " .. text.sentence(why))
     end
 end
 
----@param notes string[]? the sentences a rebase left about the workspaces it moved
-local function note_all(notes)
+---@param notes the sentences a rebase left about the workspaces it moved
+local function note_all(notes: { string }?)
     for _, line in ipairs(notes or {}) do
         command.note(line)
     end
@@ -192,8 +322,8 @@ type CheckRowsOpts = {
     backend: core.Backend,
     ---the card whose rows run
     card: core.Card,
-    ---the commit the rows run on, a `dev.board.check.State`
-    before: any,
+    ---the commit the rows run on
+    before: check.State,
     ---one command per row
     argvs: { { string } },
     ---the parsed flags
@@ -219,11 +349,15 @@ end
 ---The run takes the label a `dev --remote` row would give it. `ci` refuses a run that has no
 ---`DEV_AGENT` and no terminal.
 ---@param opts the card, its commit and the flags
----@param plan dev.board.check.Plan the rows that share the run
----@param env table<string, string> variables set for the run
----@return dev.board.check.Row[] rows the finished rows by their place in the card's checks
-local function run_shared(opts, plan, env)
-    local places = {}
+---@param plan the rows that share the run
+---@param env variables set for the run
+---@return rows the finished rows by their place in the card's checks
+local function run_shared(
+    opts: CheckRowsOpts,
+    plan: check.Plan,
+    env: { [string]: string }
+): { check.Row }
+    local places: { string } = {}
     for _, entry in ipairs(plan.rows) do
         places[#places + 1] = tostring(entry.index)
     end
@@ -239,18 +373,21 @@ local function run_shared(opts, plan, env)
                 )
             or string.format("running rows %s of %d as one ci run", places_text, #opts.argvs)
     )
-    local label = remote.run_label(opts.backend.root, {
+    local label = remote.run_label(root_of(opts.backend), {
         DEV_AGENT = os.getenv("DEV_AGENT"),
         DEV_CI_COMMAND = env[remote.COMMAND_ENV],
         DEV_CI_CARD = env[remote.CARD_ENV],
     }, { tty = false })
-    local run_env = { DEV_AGENT = label }
-    local target = remote.default_target(opts.backend.root)
+    local run_env: { [string]: string } = {}
+    if label then
+        run_env.DEV_AGENT = label
+    end
+    local target = remote.default_target(root_of(opts.backend))
     if target then
         run_env.CI_DEFAULT_TARGET = target
     end
-    local done = check.run_group({
-        root = opts.backend.root,
+    local done = check_run_group({
+        root = root_of(opts.backend),
         plan = plan,
         seconds = opts.options.seconds,
         env = run_env,
@@ -259,7 +396,7 @@ local function run_shared(opts, plan, env)
             command.note(string.format("rows %s run %s", places_text, run_id))
         end,
     })
-    local rows = {}
+    local rows: { check.Row } = {}
     for k, entry in ipairs(plan.rows) do
         rows[entry.index] = done[k]
     end
@@ -270,36 +407,44 @@ end
 ---
 ---A card the board holds in Release names the commit `land` put on trunk, and `land` passed its
 ---checks first, so trunk was green at that commit.
----@param backend core.Backend the board backend
----@return string? proof the card and the commit as `CARD@COMMIT`, nil when no card proves it
-local function trunk_proof(backend)
-    local base = land.base_commit(backend.root)
-    local cards = base and backend:cards()
+---@param backend the board backend
+---@return proof the card and the commit as `CARD@COMMIT`, nil when no card proves it
+local function trunk_proof(backend: core.Backend): string?
+    local base: string? = land.base_commit(root_of(backend))
+    if not base then
+        return nil
+    end
+    local cards = backend:cards()
     for _, card in ipairs(cards or {}) do
-        local comments = card.column == backend.stages.release and backend:comments(card.id)
-        local landed = comments and land.landed_commit(comments)
+        local comments = card.column == stages_of(backend).release and backend:comments(card.id)
+        local landed: string? = comments and land.landed_commit(comments) or nil
         if landed and (base:sub(1, #landed) == landed or landed:sub(1, #base) == base) then
             return card.id:sub(1, core.MIN_PREFIX) .. "@" .. land.short(base)
         end
     end
+    return nil
 end
 
 ---Read the test files the project lists as mac-only.
 ---
 ---A `mac_only` that is not a list of file paths ends the process with exit 1.
----@param root string the project root
----@return table<string, boolean> listed the listed files as a set, empty when none is set
-local function mac_only_files(root)
+---@param root the project root
+---@return listed the listed files as a set, empty when none is set
+local function mac_only_files(root: string): { [string]: boolean }
     local key = "board.check.mac_only"
     local value = config.get(root, key)
-    local listed = {}
+    local listed: { [string]: boolean } = {}
     if value == nil then
         return listed
     end
-    local bad = type(value) ~= "table" or (#value == 0 and next(value) ~= nil)
-    for _, path in ipairs(not bad and value or {}) do
-        bad = bad or type(path) ~= "string" or not path:find("%S")
-        listed[path] = true
+    local items = shape.items(value)
+    local bad = type(value) ~= "table" or (#items == 0 and next(value) ~= nil)
+    for _, path in ipairs(if bad then {} else items) do
+        if type(path) == "string" and path:find("%S") then
+            listed[path] = true
+        else
+            bad = true
+        end
     end
     if bad then
         command.die("The `" .. key .. "` setting must be a list of file paths.")
@@ -312,14 +457,14 @@ end
 ---@param id the card id
 ---@param body the record being written
 ---@return held true when the card holds it, nil when the notes could not be read
-local function holds_record(backend, id, body: string): boolean?
-    local wanted = check.parse(body)
+local function holds_record(backend: core.Backend, id: string, body: string): boolean?
+    local wanted = check_parse(body)
     local comments = backend:comments(id)
-    if not wanted or type(comments) ~= "table" then
+    if not wanted or not comments then
         return nil
     end
     for _, comment in ipairs(comments) do
-        local record = check.parse(comment.body)
+        local record = check_parse(comment.body)
         if
             record
             and record.commit == wanted.commit
@@ -344,12 +489,17 @@ end
 ---@param fence the claim's fence
 ---@return ok true when the card holds the record
 ---@return message why it could not be written
-local function write_record(backend, id, body: string, fence)
+local function write_record(
+    backend: core.Backend,
+    id: string,
+    body: string,
+    fence: number?
+): (boolean?, string?)
     local ok, message
     for _ = 1, RECORD_TRIES do
         ok, message = backend:note(id, body, fence, { kind = core.NoteKind.STATUS })
         if ok then
-            return true
+            return true, nil
         end
         local failure = backend.failure and backend:failure(message)
         if not pomb.unreachable(failure, true) then
@@ -358,7 +508,7 @@ local function write_record(backend, id, body: string, fence)
         os.nap(RECORD_PAUSE_SECONDS)
         local held = holds_record(backend, id, body)
         if held then
-            return true
+            return true, nil
         elseif held == nil then
             return nil, message
         end
@@ -372,8 +522,8 @@ end
 ---@param short the card's id prefix
 ---@param rows the card's rows by place
 ---@return lines one line for each row that passed on a ci run of this check
-local function adopt_lines(short: string, rows): { string }
-    local lines = {}
+local function adopt_lines(short: string, rows: { check.Row }): { string }
+    local lines: { string } = {}
     for place, row in ipairs(rows) do
         if row.result == check.Result.PASS and row.run_id ~= "-" and not row.skipped then
             lines[#lines + 1] =
@@ -389,12 +539,18 @@ end
 ---pass is a not-run row. A record that cannot be written costs only the saving, so it is told and
 ---the check goes on. A working copy that moved off the checked commit gets no record.
 ---@param opts the card, its commit and the flags
----@param rows dev.board.check.Row[] the finished rows by their place in the card's checks
----@param commands string[] the rows as the card holds them
----@param posted integer how many passed rows the newest record of this run holds
+---@param rows the finished rows by their place in the card's checks
+---@param commands the rows as the card holds them
+---@param posted how many passed rows the newest record of this run holds
 ---@param hold holds the finished rows to the checked tree, called with the rows
----@return integer posted how many passed rows the newest record holds now
-local function post_partial(opts, rows, commands, posted, hold)
+---@return posted how many passed rows the newest record holds now
+local function post_partial(
+    opts: CheckRowsOpts,
+    rows: { check.Row },
+    commands: { string },
+    posted: number,
+    hold: (rows: { check.Row }) -> ()
+): number
     -- Name the pieces of the card every later step reads
     local backend, card, before = opts.backend, opts.card, opts.before
 
@@ -410,18 +566,18 @@ local function post_partial(opts, rows, commands, posted, hold)
     end
 
     -- Leave the record alone when nothing new passed or the working copy moved
-    local now = check.state(backend.root)
+    local now = check_state(root_of(backend))
     if count <= posted or not now or now.commit ~= before.commit then
         return posted
     end
 
     -- Write the rows up to the last pass as a partial record
     local held = claims.read(card.id)
-    local leading = {}
+    local leading: { check.Row } = {}
     for place = 1, last do
         local row = rows[place]
         leading[place] = row and row.result == check.Result.PASS and row
-            or check.not_run(commands[place])
+            or check_not_run(commands[place])
     end
     local stamped = { commit = before.commit, change = before.change }
     local ok, message = backend:note(
@@ -431,7 +587,7 @@ local function post_partial(opts, rows, commands, posted, hold)
         { kind = core.NoteKind.STATUS }
     )
     if not ok then
-        command.note("The rows that passed were not saved. " .. text.sentence(message))
+        command.note("The rows that passed were not saved. " .. text.sentence(message or ""))
         return posted
     end
     return count
@@ -444,14 +600,13 @@ type StartRowsOpts = {
     commands: { string },
     ---the rows' words after narrowing
     argvs: { { string } },
-    ---the finished rows by their place, which a row ended at its start joins, as
-    ---`dev.board.check.Row`
-    rows: { any },
+    ---the finished rows by their place, which a row ended at its start joins
+    rows: { check.Row },
     ---the places that run another way, one set for each way
     skip: { { [number]: boolean } },
     ---variables set for each start
     env: { [string]: string },
-    ---the test for a command that starts its own ci run, from `dev.board.check.runs_own`
+    ---the test for a command that starts its own ci run, from `check.runs_own`
     own: (name: string) -> boolean,
 }
 
@@ -460,23 +615,23 @@ type StartRowsOpts = {
 ---A row that ends at its start, failed or passed, is left in `rows`, and a refused start ends the
 ---starting. A serial run starts none.
 ---@param opts the rows and where they start
----@return table<integer, string> pending the ci run id of each started row by its place
-local function start_rows(opts)
+---@return pending the ci run id of each started row by its place
+local function start_rows(opts: StartRowsOpts): { [number]: string }
     local commands, argvs, rows = opts.commands, opts.argvs, opts.rows
     local backend, flags = opts.check.backend, opts.check.options
-    local pending = {}
+    local pending: { [number]: string } = {}
     if flags.expect_fail or flags.run then
         return pending
     end
     for i, argv in ipairs(argvs) do
         local apart = false
         for _, set in ipairs(opts.skip) do
-            apart = apart or set[i]
+            apart = apart or set[i] == true
         end
         if not rows[i] and not apart and check.detachable(commands[i], argv, opts.own) then
             renew_check_claims(opts.check, flags.seconds)
-            local run_id, ended = check.start({
-                root = backend.root,
+            local run_id, ended = check_start({
+                root = root_of(backend),
                 run = commands[i],
                 argv = argv,
                 seconds = flags.seconds,
@@ -495,7 +650,7 @@ local function start_rows(opts)
                 )
             else
                 rows[i] = ended
-                if ended.refused then
+                if ended and ended.refused then
                     break
                 end
             end
@@ -512,29 +667,29 @@ end
 type SettleGuestsOpts = {
     ---the card, its commit and the flags
     check: CheckRowsOpts,
-    ---the host and its guests, a `dev.board.check.Fold`
-    fold: any,
+    ---the host and its guests
+    fold: check.Fold,
     ---the rows as the card holds them
     commands: { string },
     ---the rows' words after narrowing
     argvs: { { string } },
-    ---the finished rows by their place, which the guests join, as `dev.board.check.Row`
-    rows: { any },
-    ---rows an earlier run passed, by place, as `dev.board.check.RecordRow`
-    kept: { [number]: any },
+    ---the finished rows by their place, which the guests join
+    rows: { check.Row },
+    ---rows an earlier run passed, by place
+    kept: { [number]: check.RecordRow },
     ---variables set for each row
     env: { [string]: string },
 }
 
 ---@param settle the rows and where they ran
----@return integer? refused the place of a guest the ci hub refused, nil when none was
-local function settle_guests(settle)
+---@return refused the place of a guest the ci hub refused, nil when none was
+local function settle_guests(settle: SettleGuestsOpts): number?
     -- Collect the guests no run has covered yet, and stop when none are left
     local opts, fold, commands, argvs, rows =
         settle.check, settle.fold, settle.commands, settle.argvs, settle.rows
     local backend, flags = opts.backend, opts.options
     local host = rows[fold.host]
-    local open = {}
+    local open: { number } = {}
     for _, place in ipairs(fold.guests) do
         if not rows[place] then
             open[#open + 1] = place
@@ -545,11 +700,11 @@ local function settle_guests(settle)
     end
 
     -- Run a guest on its own and say whether the hub refused it
-    local function run_alone(place)
+    local function run_alone(place: number): boolean
         renew_check_claims(opts, flags.seconds)
         command.note(string.format("running %d of %d: %s", place, #argvs, commands[place]))
-        rows[place] = check.run({
-            root = backend.root,
+        rows[place] = check_run({
+            root = root_of(backend),
             run = commands[place],
             argv = argvs[place],
             seconds = flags.seconds,
@@ -566,7 +721,7 @@ local function settle_guests(settle)
     if host.run_id ~= "-" and not settle.kept[fold.host] then
         local asked = {}
         for k, place in ipairs(open) do
-            local _, words = check.job_row(argvs[place])
+            local _, words = check_job_row(argvs[place])
             asked[k] = { run = commands[place], words = words }
         end
         command.note(
@@ -576,8 +731,8 @@ local function settle_guests(settle)
                 host.run_id
             )
         )
-        local unread = {}
-        for k, row in ipairs(check.folded(host, asked, flags.expect_fail)) do
+        local unread: { number } = {}
+        for k, row in ipairs(check_folded(host, asked, flags.expect_fail)) do
             rows[open[k]] = row
             if row.unread then
                 unread[#unread + 1] = open[k]
@@ -597,15 +752,15 @@ end
 ---@param refusal one of `check.Refusal`
 ---@param row the place of the row
 ---@return sentence the reason
-local function row_refusal(refusal: string, row: number): string
-    local reasons = {
+local function row_refusal(refusal: string?, row: number): string
+    local reasons: { [string]: string } = {
         [check.Refusal.NO_ROW] = `The card has no row {row}.`,
         [check.Refusal.NEGATED] = `Row {row} is a negated row, which starts no ci job.`,
         [check.Refusal.NOT_JOB] = `Row {row} is not a plain \`dev --remote JOB\` row.`,
         [check.Refusal.OTHER_ROWS] = "The newest record at this commit holds other checks rows than the card has now.",
         [check.Refusal.NOT_TIMEOUT] = `Row {row} did not time out in the newest record at this commit.`,
     }
-    return reasons[refusal]
+    return reasons[refusal or ""] or ""
 end
 
 ---Run the card's rows and record the result.
@@ -616,22 +771,22 @@ end
 ---An `--expect-fail` run on a commit with a trunk proof runs the rows the card adds only. Without
 ---a proof it runs every row, which is then the only sign that trunk was green.
 ---@param opts the card, its commit and the commands
----@return dev.cmd.board.Result result the check's outcome
-local function check_rows(opts)
+---@return result the check's outcome
+local function check_rows(opts: CheckRowsOpts): clock.Result
     -- Resolve the card's short id and flags once for all rows
     local backend, card, before, argvs, flags =
         opts.backend, opts.card, opts.before, opts.argvs, opts.options
     local short = card.id:sub(1, core.MIN_PREFIX)
-    local own = check.runs_own(backend.root, function()
-        return remote.default_jobs(backend.root)
+    local own = check.runs_own(root_of(backend), function()
+        return remote.default_jobs(root_of(backend))
     end)
-    local message
-    local rows = {}
+    local message: string?
+    local rows: { check.Row } = {}
     local last, gaps = 0, false
     local commands, skipped = card.checks, 0
     local proof = flags.expect_fail and not flags.run and trunk_proof(backend) or nil
     if proof then
-        local baseline = check.baseline(card.checks, argvs, own)
+        local baseline = check_baseline(card.checks, argvs, own)
         commands, argvs, skipped = baseline.commands, baseline.argvs, baseline.skipped
     end
     local named: { [number]: boolean }? = nil
@@ -641,9 +796,9 @@ local function check_rows(opts)
             named[place] = true
         end
     end
-    local narrowed = {}
-    argvs = select.narrow_rows(backend.root, commands, argvs, function()
-        return land.card_touched(backend.root)
+    local narrowed: { [number]: number } = {}
+    argvs = select.narrow_rows(root_of(backend), commands, argvs, function()
+        return land.card_touched(root_of(backend))
     end, function(row, count)
         narrowed[row] = count
         if not named or named[row] then
@@ -655,12 +810,12 @@ local function check_rows(opts)
     for row, count in pairs(narrowed) do
         ran[row] = { table.unpack(argvs[row], #argvs[row] - count + 1) }
     end
-    local env = {
+    local env: { [string]: string } = {
         [remote.COMMAND_ENV] = remote.Command.CHECK,
         [remote.CARD_ENV] = short,
     }
-    local listed = mac_only_files(backend.root)
-    local mac = {}
+    local listed = mac_only_files(root_of(backend))
+    local mac: { [number]: boolean } = {}
     for i, argv in ipairs(argvs) do
         if not flags.run and check.mac_only(argv, listed, own) then
             mac[i] = true
@@ -669,45 +824,52 @@ local function check_rows(opts)
 
     -- Leave out the rows a --rows run does not name
     local chosen: { [number]: boolean }? = nil
-    local apart = mac
+    local apart: { [number]: boolean } = mac
     if flags.rows then
         chosen, apart = {}, {}
         for _, place in ipairs(flags.rows) do
             chosen[place] = true
         end
-        for i in ipairs(argvs) do
+        for i = 1, #argvs do
             apart[i] = mac[i] or not chosen[i]
         end
     end
 
     -- Take the named test rows out, to read their results from the plain test row's run
-    local fold = not flags.run and check.fold(commands, argvs, apart, own) or nil
-    local guest = {}
-    local planned, planned_argvs, origin = commands, argvs, nil
+    local fold = not flags.run and check_fold(commands, argvs, apart, own) or nil
+    local guest: { [number]: boolean } = {}
+    local planned: { string } = commands
+    local planned_argvs: { { string } } = argvs
+    local origin: { number }? = nil
     if fold or chosen then
-        argvs = { table.unpack(argvs) }
+        argvs = table.clone(argvs)
         if fold then
             argvs[fold.host] = fold.argv
             for _, place in ipairs(fold.guests) do
                 guest[place] = true
             end
         end
-        planned, planned_argvs, origin = {}, {}, {}
+        local kept_commands: { string } = {}
+        local kept_argvs: { { string } } = {}
+        local kept_places: { number } = {}
         for i, argv in ipairs(argvs) do
             if not guest[i] and (not chosen or chosen[i]) then
-                planned[#planned + 1] = commands[i]
-                planned_argvs[#planned_argvs + 1] = argv
-                origin[#origin + 1] = i
+                kept_commands[#kept_commands + 1] = commands[i]
+                kept_argvs[#kept_argvs + 1] = argv
+                kept_places[#kept_places + 1] = i
             end
         end
+        planned, planned_argvs, origin = kept_commands, kept_argvs, kept_places
     end
-    local plan
+    local plan: check.Plan?
     if not flags.expect_fail or flags.run then
-        plan = check.plan(planned, planned_argvs, function()
-            return remote.default_jobs(backend.root)
+        plan = check_plan(planned, planned_argvs, function()
+            return shape.words(remote.default_jobs(root_of(backend)))
         end, own)
-        for _, entry in ipairs(plan and origin and plan.rows or {}) do
-            entry.index = origin[entry.index]
+        if plan and origin then
+            for _, entry in ipairs(plan.rows) do
+                entry.index = origin[entry.index]
+            end
         end
     end
     for i in pairs(mac) do
@@ -721,7 +883,7 @@ local function check_rows(opts)
             plan = planned_row
             local earlier, partial
             if plan then
-                earlier, refusal, partial = check.earlier_rows(
+                earlier, refusal, partial = check_earlier_rows(
                     backend:comments(card.id) or {},
                     before.commit,
                     commands,
@@ -749,7 +911,7 @@ local function check_rows(opts)
             last = math.max(last, flags.row)
             for place = 1, #commands do
                 if place ~= flags.row and not rows[place] then
-                    rows[place] = check.not_run(commands[place])
+                    rows[place] = check_not_run(commands[place])
                     gaps = true
                 end
             end
@@ -767,9 +929,11 @@ local function check_rows(opts)
         local at = check.run_commit(flags.run)
         local full = before.commit
         local width = at and math.min(#at, #full) or 0
-        local built = width >= MIN_RUN_COMMIT and at:sub(1, width) == full:sub(1, width)
+        local built = at ~= nil
+            and width >= MIN_RUN_COMMIT
+            and at:sub(1, width) == full:sub(1, width)
         if not built and at and width >= MIN_RUN_COMMIT then
-            built = land.same_tree(backend.root, at)
+            built = land.same_tree(root_of(backend), at)
         end
         if not built then
             return failure(
@@ -783,17 +947,18 @@ local function check_rows(opts)
             )
         end
     end
-    local shared, places = {}, {}
+    local shared: { [number]: boolean } = {}
+    local places: { number } = {}
     for _, entry in ipairs(plan and plan.rows or {}) do
         shared[entry.index] = true
         places[#places + 1] = entry.index
     end
 
     -- Keep the rows that already passed at this commit
-    local kept = {}
+    local kept: { [number]: check.RecordRow } = {}
     if not flags.expect_fail and not flags.run then
         local past = backend:comments(card.id)
-        kept = check.resume(past or {}, before.commit, commands, places, check.run_passed)
+        kept = check_resume(past or {}, before.commit, commands, places, check.run_passed)
         for i = 1, #commands do
             local row = kept[i]
             if row then
@@ -801,6 +966,8 @@ local function check_rows(opts)
                     run = commands[i],
                     run_id = row.run_id,
                     result = row.result,
+                    code = 0,
+                    tail = "",
                     ran = row.ran,
                     tree = row.tree,
                     reused = row.reused,
@@ -819,23 +986,23 @@ local function check_rows(opts)
             end
         end
     end
-    for i in ipairs(commands) do
+    for i = 1, #commands do
         if chosen and not chosen[i] and not rows[i] then
-            rows[i] = check.not_run(commands[i])
+            rows[i] = check_not_run(commands[i])
             last, gaps = #commands, true
         end
     end
     local posted = 0
-    for i in ipairs(commands) do
+    for i = 1, #commands do
         if rows[i] then
             posted = posted + 1
         end
     end
 
     -- Hold each finished row to the tree of the checked commit, once
-    local expected = land.tree_id(backend.root, before.commit)
-    local tree_notes = {}
-    local function hold(finished)
+    local expected = land.tree_id(root_of(backend), before.commit)
+    local tree_notes: { string } = {}
+    local function hold(finished: { check.Row })
         for _, found in
             ipairs(check.hold_trees({
                 rows = finished,
@@ -864,7 +1031,7 @@ local function check_rows(opts)
             { kind = core.NoteKind.STATUS }
         )
         if not ok then
-            command.note("The start of the check was not noted. " .. text.sentence(why))
+            command.note("The start of the check was not noted. " .. text.sentence(why or ""))
         end
     end
     local pending = start_rows({
@@ -876,7 +1043,8 @@ local function check_rows(opts)
         env = env,
         own = own,
     })
-    for i, argv in ipairs(argvs) do
+    for i = 1, #argvs do
+        local argv = argvs[i]
         if mac[i] then
             if not chosen or chosen[i] then
                 command.note(
@@ -888,7 +1056,7 @@ local function check_rows(opts)
                     )
                 )
             end
-            rows[i] = check.not_run(commands[i])
+            rows[i] = check_not_run(commands[i])
         elseif guest[i] then
             if not rows[i] then
                 command.note(
@@ -896,7 +1064,7 @@ local function check_rows(opts)
                         "Row %d of %d waits for the test log of row %d.",
                         i,
                         #argvs,
-                        fold.host
+                        fold and fold.host or 0
                     )
                 )
             end
@@ -911,8 +1079,8 @@ local function check_rows(opts)
         elseif not rows[i] and not pending[i] then
             renew_check_claims(opts, flags.seconds)
             command.note(string.format("running %d of %d: %s", i, #argvs, commands[i]))
-            rows[i] = check.run({
-                root = backend.root,
+            rows[i] = check_run({
+                root = root_of(backend),
                 run = commands[i],
                 argv = argv,
                 seconds = flags.seconds,
@@ -930,7 +1098,7 @@ local function check_rows(opts)
                     i,
                     commands[i],
                     short,
-                    rows[i].refused
+                    rows[i].refused or ""
                 )
             )
         end
@@ -940,8 +1108,8 @@ local function check_rows(opts)
     end
 
     -- Wait for the started rows in card order
-    local waiting = {}
-    for i in ipairs(argvs) do
+    local waiting: { number } = {}
+    for i = 1, #argvs do
         if pending[i] then
             waiting[#waiting + 1] = i
         end
@@ -949,9 +1117,9 @@ local function check_rows(opts)
     for k, i in ipairs(waiting) do
         renew_check_claims(opts, flags.seconds)
         command.note(string.format("waiting on row %d of %d, ci run %s", i, #argvs, pending[i]))
-        local job = check.job_row(argvs[i], own)
-        rows[i] = check.run_group({
-            root = backend.root,
+        local job = check_job_row(argvs[i], own)
+        rows[i] = check_run_group({
+            root = root_of(backend),
             plan = { rows = { { index = i, job = job, run = commands[i] } }, args = {} },
             seconds = flags.seconds,
             attach = pending[i],
@@ -978,7 +1146,7 @@ local function check_rows(opts)
                     refused,
                     commands[refused],
                     short,
-                    rows[refused].refused
+                    rows[refused].refused or ""
                 )
             )
         end
@@ -988,7 +1156,7 @@ local function check_rows(opts)
     for _, found in ipairs(tree_notes) do
         lines[#lines + 1] = found
     end
-    local told = {}
+    local told: { [string]: boolean } = {}
     for i, row in ipairs(rows) do
         local asked = not flags.row or i == flags.row
         if
@@ -1008,7 +1176,7 @@ local function check_rows(opts)
             )
         end
     end
-    local after = check.state(backend.root)
+    local after = check_state(root_of(backend))
     if not after or after.commit ~= before.commit then
         return failure(
             string.format(
@@ -1020,10 +1188,12 @@ local function check_rows(opts)
             )
         )
     end
-    local mode = flags.expect_fail
+    local mode: boolean | check.Mode = flags.expect_fail
     if gaps then
         rows = { table.unpack(rows, 1, last) }
-        mode = check.Mode.PARTIAL
+
+        -- The Mode table's values infer as plain strings, which the Mode union names
+        mode = check.Mode.PARTIAL :: check.Mode
     end
     local stamped = { commit = before.commit, change = before.change, proof = proof }
     for i, row in ipairs(rows) do
@@ -1031,11 +1201,12 @@ local function check_rows(opts)
             row.ran = row.ran or ran[i]
         end
     end
-    local members = opts.members or { { card = card } }
-    local shorts = {}
-    local ok
+    local members: { { card: core.Card, places: { number }? } } = opts.members
+        or { { card = card } }
+    local shorts: { string } = {}
+    local ok: boolean?
     for n, member in ipairs(members) do
-        local own = rows
+        local own: { check.Row } = rows
         if member.places then
             own = {}
             for place_n, place in ipairs(member.places) do
@@ -1051,15 +1222,18 @@ local function check_rows(opts)
             held and held.fence
         )
         if not ok then
-            local shown = { table.unpack(lines) }
-            for _, adopt in ipairs(flags.expect_fail and {} or adopt_lines(member_short, own)) do
+            local shown: { string } = { table.unpack(lines) }
+            local adopts: { string } = if flags.expect_fail
+                then {}
+                else adopt_lines(member_short, own)
+            for _, adopt in ipairs(adopts) do
                 shown[#shown + 1] = adopt
             end
             return failure(
                 string.format(
                     "The result was NOT recorded on card %s. %s The board may or may not hold it. Read `dev board notes` before trusting or repeating it.%s\n%s",
                     member_short,
-                    text.sentence(message),
+                    text.sentence(message or ""),
                     n > 1
                             and string.format(
                                 " The cards named before it in the call were recorded: %s.",
@@ -1111,7 +1285,7 @@ type LandWho = {
     ---the caller's agent name
     name: string,
     ---the card's comments, oldest first
-    comments: { { body: string } },
+    comments: { core.Comment },
     ---true when no turn is held, so the turn's own trunk compare decides
     untaken: boolean?,
     ---the reason to land past a failed gerrit change run
@@ -1121,10 +1295,10 @@ type LandWho = {
 }
 
 ---Print the line that says what a change run lookup found instead, and pass its refusal on.
----@param problem string? the refusal
----@param seen string? the line that says what was found instead
----@return string? problem the refusal
-local function noted_run_problem(problem, seen)
+---@param problem the refusal
+---@param seen the line that says what was found instead
+---@return problem the refusal
+local function noted_run_problem(problem: string?, seen: string?): string?
     if seen then
         command.note(seen)
     end
@@ -1132,11 +1306,11 @@ local function noted_run_problem(problem, seen)
 end
 
 ---Name why a failed gerrit change run of the commit stops the landing.
----@param root string the project root
----@param commit string the commit whose run is read
----@param ignore string? the reason to land past the run
----@return string? problem the refusal, nil when the landing may go on
-local function failed_change_run(root, commit, ignore)
+---@param root the project root
+---@param commit the commit whose run is read
+---@param ignore the reason to land past the run
+---@return problem the refusal, nil when the landing may go on
+local function failed_change_run(root: string, commit: string, ignore: string?): string?
     if ignore then
         return nil
     end
@@ -1150,14 +1324,14 @@ end
 
 ---Name why the change run of a commit the rebase rewrote stops the landing, when the project
 ---requires one.
----@param root string the project root
----@param ignore string? the reason to land past the run
----@return string? problem the refusal, nil when the landing may go on
-local function rebased_change_run(root, ignore)
+---@param root the project root
+---@param ignore the reason to land past the run
+---@return problem the refusal, nil when the landing may go on
+local function rebased_change_run(root: string, ignore: string?): string?
     if ignore or config.get(root, REQUIRE_CHANGE_RUN) ~= true then
         return nil
     end
-    local state, bad = land.state(root)
+    local state, bad = land_state(root)
     if not state then
         return command.vcs_sentence(bad, root)
     end
@@ -1165,13 +1339,13 @@ local function rebased_change_run(root, ignore)
 end
 
 ---List what keeps the card from landing under the caller.
----@param backend core.Backend the board backend
----@param card core.Card the card
+---@param backend the board backend
+---@param card the card
 ---@param who the caller and the card's comments
----@return string[] problems the reasons, empty when none apply
-local function card_problems(backend, card, who)
-    local problems = {}
-    local stages = backend.stages
+---@return problems the reasons, empty when none apply
+local function card_problems(backend: core.Backend, card: core.Card, who: LandWho): { string }
+    local problems: { string } = {}
+    local stages = stages_of(backend)
     if card.column ~= stages.verify then
         problems[#problems + 1] = "It is in "
             .. card.column
@@ -1200,14 +1374,14 @@ end
 ---Name each review recorded on the credential that claimed the card.
 ---
 ---Nothing is checked unless `[board.pomb] reviewer_token` is set on this machine.
----@param comments {body: string, who: string?}[] the card's comments, oldest first
----@param state dev.board.check.State the commit that would land
----@return string[] problems one line per review
-local function credential_problems(comments, state)
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@return problems one line per review
+local function credential_problems(comments: { core.Comment }, state: check.State): { string }
     if config.user(REVIEWER_TOKEN_SETTING) == nil then
         return {}
     end
-    local problems = {}
+    local problems: { string } = {}
     for _, shared in ipairs(land.shared_credentials(comments, state)) do
         problems[#problems + 1] = string.format(
             "The %s review by %s was recorded on the credential of %s, which claimed the card. "
@@ -1227,12 +1401,17 @@ end
 ---List the card's seats that do not approve the commit to land.
 ---
 ---A backend with no `seats` method adds nothing.
----@param backend core.Backend the board backend
----@param card core.Card the card
----@param state dev.board.check.State the commit that would land
----@param opts dev.board.land.seats_problem.Opts the carried commit and the card's comments
----@return string[] problems one line per seat, or one naming a failed read
-local function seat_problems(backend, card, state, opts)
+---@param backend the board backend
+---@param card the card
+---@param state the commit that would land
+---@param opts the carried commit and the card's comments
+---@return problems one line per seat, or one naming a failed read
+local function seat_problems(
+    backend: core.Backend,
+    card: core.Card,
+    state: check.State,
+    opts: land.SeatsProblemOpts
+): { string }
     if type(backend.seats) ~= "function" then
         return {}
     end
@@ -1244,23 +1423,27 @@ local function seat_problems(backend, card, state, opts)
 end
 
 ---List what keeps the card from landing, from its column to the trunk and the reviews.
----@param backend core.Backend the board backend
----@param card core.Card the card
+---@param backend the board backend
+---@param card the card
 ---@param who the caller and the card's comments
----@return string[] problems the reasons, empty when none apply
----@return dev.board.check.State? state the commit to land, nil when it could not be read
----@return string? carried the commit whose check and reviews carry over, nil when none do
----@return boolean? check_only true when only the check carries and the reviews are judged apart
-local function land_problems(backend, card, who)
+---@return problems the reasons, empty when none apply
+---@return state the commit to land, nil when it could not be read
+---@return carried the commit whose check and reviews carry over, nil when none do
+---@return check_only true when only the check carries and the reviews are judged apart
+local function land_problems(
+    backend: core.Backend,
+    card: core.Card,
+    who: LandWho
+): ({ string }, check.State?, string?, boolean?)
     local problems = card_problems(backend, card, who)
-    local state, message = land.state(backend.root)
+    local state, message = land_state(root_of(backend))
     if not state then
-        problems[#problems + 1] = command.vcs_sentence(message, backend.root)
-        return problems
+        problems[#problems + 1] = command.vcs_sentence(message, root_of(backend))
+        return problems, nil, nil, nil
     end
-    state = land.resolved(who.comments, state, backend.root)
-    local added = land.added(backend.root, state.commit)
-    local tool = vcs.LABEL[vcs.backend(backend.root) or vcs.JJ]
+    state = land.resolved(bodies(who.comments), state, root_of(backend))
+    local added = land.added(root_of(backend), state.commit)
+    local tool = vcs.LABEL[vcs.backend(root_of(backend)) or vcs.JJ]
     local standalone_problem = tool .. " could not list the files the commit adds."
     if added then
         standalone_problem = standalone.land_problem(added, card.labels)
@@ -1268,30 +1451,34 @@ local function land_problems(backend, card, who)
     if standalone_problem then
         problems[#problems + 1] = standalone_problem
     end
-    local touched = land.touched(backend.root, state.commit)
+    local touched = land.touched(root_of(backend), state.commit)
     local template_problem = tool .. " could not list the files the commit touches."
     if touched then
-        template_problem = land.template_problem(backend.root, touched)
+        template_problem = land.template_problem(root_of(backend), touched)
     end
     if template_problem then
         problems[#problems + 1] = template_problem
     end
-    local trigger_problem = trunk.row_problem(backend.root, card)
+    local trigger_problem =
+        trunk.row_problem(root_of(backend), { checks = card.checks, labels = card.labels })
     if trigger_problem then
         problems[#problems + 1] = trigger_problem
     end
-    local repo = config.get(backend.root, "board.name") or fs.basename(backend.root)
-    local frozen = trunk.freeze_problem(backend.root, repo, backend, card.labels)
+    local repo = shape.text(config.get(root_of(backend), "board.name"))
+        or fs.basename(root_of(backend))
+    local frozen = trunk.freeze_problem(root_of(backend), repo, backend, card.labels)
     if frozen then
         problems[#problems + 1] = frozen
     end
-    local waiver = land.review_waiver(backend.root, card.checks)
-    local lacking = land.missing_reviews(who.comments, state, nil, waiver)
+    local waiver = land.review_waiver(root_of(backend), card.checks)
+    local lacking: { string } = shape.words(land.missing_reviews(who.comments, state, nil, waiver))
     local unproven = land.checks_problem(who.comments, state, card.checks)
-    local carried, carry_why, check_only
+    local carried: string?
+    local carry_why: string?
+    local check_only: boolean?
     if #lacking > 0 or unproven then
         carried, carry_why, check_only = land.carry({
-            root = backend.root,
+            root = root_of(backend),
             comments = who.comments,
             state = state,
             rows = card.checks,
@@ -1302,7 +1489,8 @@ local function land_problems(backend, card, who)
         end
         if carried and check_only then
             unproven = nil
-            lacking = land.missing_reviews(who.comments, state, backend.root, waiver)
+            lacking =
+                shape.words(land.missing_reviews(who.comments, state, root_of(backend), waiver))
             if #lacking > 0 then
                 problems[#problems + 1] = string.format(
                     "The check at commit %s carries over to this commit. Its reviews do not carry over.",
@@ -1312,31 +1500,32 @@ local function land_problems(backend, card, who)
         elseif carried then
             lacking, unproven = {}, nil
         elseif #lacking > 0 then
-            lacking = land.missing_reviews(who.comments, state, backend.root, waiver)
+            lacking =
+                shape.words(land.missing_reviews(who.comments, state, root_of(backend), waiver))
             if carry_why then
                 problems[#problems + 1] = carry_why
             end
         end
     end
-    local refused = land.refused_reviews(who.comments, state, backend.root)
+    local refused = shape.words(land.refused_reviews(who.comments, state, root_of(backend)))
     for _, missing in ipairs(lacking) do
-        if not (carry_why and carry_why:find(missing, 1, true)) then
+        if not (carry_why and string.find(carry_why, missing, 1, true)) then
             problems[#problems + 1] = missing
         end
     end
     for _, line in ipairs(refused) do
         problems[#problems + 1] = line
     end
-    local test_paths, test_paths_problem = land.test_paths(backend.root)
-    local rust_tests = touched and land.rust_tests(backend.root, state.commit, touched)
-    if not test_paths then
+    local test_paths, test_paths_problem = land.test_paths(root_of(backend))
+    local rust_tests = touched and land.rust_tests(root_of(backend), state.commit, touched)
+    if not test_paths and test_paths_problem then
         problems[#problems + 1] = test_paths_problem
     end
     if touched and not rust_tests then
         problems[#problems + 1] = `{tool} could not read the diff of the Rust files.`
     end
-    local test_missing = land.missing_test_review(who.comments, state, {
-        root = backend.root,
+    local test_missing = land.missing_test_review(bodies(who.comments), state, {
+        root = root_of(backend),
         touched = touched,
         test_paths = test_paths,
         rust_tests = rust_tests,
@@ -1359,15 +1548,17 @@ local function land_problems(backend, card, who)
         )
     local seat_lines = seat_problems(backend, card, state, {
         carried = not check_only and carried or nil,
-        comments = who.comments,
-        root = backend.root,
+        comments = bodies(who.comments),
+        root = root_of(backend),
         waived = waived,
     })
     for _, line in ipairs(seat_lines) do
         problems[#problems + 1] = line
     end
-    if not waived and config.get(backend.root, REQUIRE_RECHECK) == true then
-        for _, line in ipairs(land.required_rechecks(who.comments, state, backend.root, problems)) do
+    if not waived and config.get(root_of(backend), REQUIRE_RECHECK) == true then
+        for _, line in
+            ipairs(land.required_rechecks(bodies(who.comments), state, root_of(backend), problems))
+        do
             problems[#problems + 1] = line
         end
     end
@@ -1375,13 +1566,13 @@ local function land_problems(backend, card, who)
         problems[#problems + 1] = unproven
     end
     if #problems == 0 and not carried and not who.untaken then
-        local moved = land.trunk_problem(backend.root)
+        local moved = land.trunk_problem(root_of(backend))
         if moved then
             problems[#problems + 1] = moved
         end
     end
     local unfinished = not who.change_run_read
-        and failed_change_run(backend.root, state.commit, who.ignore_change_run)
+        and failed_change_run(root_of(backend), state.commit, who.ignore_change_run)
     if unfinished then
         problems[#problems + 1] = unfinished
     end
@@ -1405,9 +1596,9 @@ type AwaitTurnOpts = {
 
 ---Ask for the landing turn until it is free or the wait ends.
 ---@param opts the board, the asker and the wait
----@return turn.Turn? hold the turn, nil when it stayed taken
----@return string? message why it was not taken
-local function await_turn(opts)
+---@return hold the turn, nil when it stayed taken
+---@return message why it was not taken
+local function await_turn(opts: AwaitTurnOpts): (turn.Turn?, string?)
     local deadline = store.now() + opts.wait
     local asker = { name = opts.name, card = opts.short, seconds = opts.wait }
     if opts.wait > 0 then
@@ -1416,7 +1607,9 @@ local function await_turn(opts)
             return nil, why
         end
     end
-    local poll = turn.poller()
+
+    -- turn is nonstrict, so the analyzer cannot match the poller's metatable to its Poll type
+    local poll = turn.poller() :: turn.Poll
     while true do
         if opts.wait > 0 then
             local current = opts.backend:card(opts.id)
@@ -1425,13 +1618,13 @@ local function await_turn(opts)
                 return nil, "Card " .. opts.short .. " is done. There is nothing to wait for."
             end
         end
-        local taken_turn, message, place = turn.take(opts.backend, opts.name, opts.short, opts.take)
+        local taken_turn, message, place = turn_take(opts.backend, opts.name, opts.short, opts.take)
         if taken_turn or opts.wait == 0 then
             return taken_turn, message
         end
         local kept = not opts.take and turn.held(opts.backend, opts.name, opts.short)
         if kept then
-            return kept
+            return kept, nil
         end
         local left = deadline - store.now()
         if left <= 0 then
@@ -1443,8 +1636,8 @@ local function await_turn(opts)
 end
 
 type Prepared = {
-    ---the commit that was checked and rebased onto trunk, a `dev.board.check.State`
-    state: any,
+    ---the commit that was checked and rebased onto trunk
+    state: check.State,
     ---the commit whose check and reviews carry over
     carried: string?,
     ---true when only the check carries over
@@ -1475,10 +1668,10 @@ type LandPrepareOpts = {
 }
 
 ---End a landed card's claim, or say that it stays when no local claim holds a fence to send.
----@param backend core.Backend the board backend
----@param card core.Card the landed card, read after its move
----@param held dev.board.claims.State? the local claim file of the card
-local function release_landed(backend, card, held)
+---@param backend the board backend
+---@param card the landed card, read after its move
+---@param held the local claim file of the card
+local function release_landed(backend: core.Backend, card: core.Card, held: claims.State?)
     local sent, stuck, reason, detail = claims.finish(backend, card.id, held)
     if sent == nil then
         command.note(
@@ -1491,12 +1684,12 @@ local function release_landed(backend, card, held)
     elseif not sent then
         command.note(
             "Landed, but the claim was not released. "
-                .. core.release_refusal(reason, stuck, detail, held.fence)
+                .. core.release_refusal(reason, stuck, detail, held and held.fence)
         )
     end
 end
 
-type MoveFn = (b: core.Backend, args: { string }) -> any
+type MoveFn = (b: core.Backend, args: { string }) -> clock.Result
 
 type FinishCompanionOpts = {
     ---the board backend
@@ -1515,8 +1708,8 @@ type FinishCompanionOpts = {
 
 ---Write the done note on a card that landed with the first one, move it and end its claim.
 ---@param opts the two cards and the note
----@return string? problem what went wrong, nil when the card is done
-local function finish_companion(opts)
+---@return problem what went wrong, nil when the card is done
+local function finish_companion(opts: FinishCompanionOpts): string?
     local backend, other = opts.backend, opts.other
     local short = other.id:sub(1, core.MIN_PREFIX)
     local held = claims.read(other.id)
@@ -1530,7 +1723,7 @@ local function finish_companion(opts)
         return string.format(
             "The done note was NOT written on card %s, and the card was not moved. %s Write the note and move the card to %s by hand.",
             short,
-            text.sentence(message),
+            text.sentence(message or ""),
             opts.target
         )
     end
@@ -1540,22 +1733,27 @@ local function finish_companion(opts)
             "Card %s was noted, but the move to %s failed. %s",
             short,
             opts.target,
-            text.sentence(moved.message)
+            text.sentence(moved.message or "")
         )
     end
     local left = backend:card(other.id)
     if left and left.claimant then
         release_landed(backend, left, held)
     end
+    return nil
 end
 
 ---Renew the claim, check the card still lands and rebase the change onto trunk.
----@param backend core.Backend the board backend
----@param card core.Card the card that lands
----@param name string the caller's agent name
----@return dev.cmd.board.Result? refused the refusal, nil when the rebase ran
----@return boolean? rebased true when the rebase moved the change
-local function land_rebase(backend, card, name)
+---@param backend the board backend
+---@param card the card that lands
+---@param name the caller's agent name
+---@return refused the refusal, nil when the rebase ran
+---@return rebased true when the rebase moved the change
+local function land_rebase(
+    backend: core.Backend,
+    card: core.Card,
+    name: string
+): (clock.Result?, boolean?)
     local short = card.id:sub(1, core.MIN_PREFIX)
     renew_claim(backend, card, name)
     local current = card_problems(backend, card, { name = name, comments = {} })
@@ -1565,11 +1763,12 @@ local function land_rebase(backend, card, name)
                 .. short
                 .. " cannot land for these reasons.\n  - "
                 .. table.concat(current, "\n  - ")
-        )
+        ),
+            nil
     end
-    local rebased, why, notes = scm.workspace(backend.root):rebase()
+    local rebased, why, notes = scm.workspace(root_of(backend)):rebase()
     if rebased == nil then
-        return failure("Card " .. short .. " cannot land. " .. text.sentence(why))
+        return failure("Card " .. short .. " cannot land. " .. text.sentence(why or "")), nil
     end
     note_all(notes)
     return nil, rebased
@@ -1577,30 +1776,31 @@ end
 
 ---Rebase the change onto trunk, check what may land and rerun the recheck rows, with no turn taken.
 ---@param opts the card and the hold the caller already has
----@return dev.cmd.board.Result? result the refusal, nil when the change may go to the turn
----@return the commit the turn lands, nil on a refusal
-local function land_prepare(opts)
+---@return result the refusal, nil when the change may go to the turn
+---@return prepared the commit the turn lands, nil on a refusal
+local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
     local backend, card, name, held_turn = opts.backend, opts.card, opts.name, opts.hold
     local short = card.id:sub(1, core.MIN_PREFIX)
-    local message
-    local state_ok, bad = land.state(backend.root)
+    local message: string?
+    local state_ok, bad = land_state(root_of(backend))
     if not state_ok then
         return failure(
             "Card "
                 .. short
                 .. " cannot land for these reasons.\n  - "
-                .. command.vcs_sentence(bad, backend.root)
-        )
+                .. command.vcs_sentence(bad, root_of(backend))
+        ),
+            nil
     end
-    local uploaded = failed_change_run(backend.root, state_ok.commit, opts.ignore_change_run)
+    local uploaded = failed_change_run(root_of(backend), state_ok.commit, opts.ignore_change_run)
     if uploaded then
-        return failure("Card " .. short .. " cannot land for these reasons.\n  - " .. uploaded)
+        return failure("Card " .. short .. " cannot land for these reasons.\n  - " .. uploaded), nil
     end
     local refused, rebased = land_rebase(backend, card, name)
     if refused then
-        return refused
+        return refused, nil
     end
-    local problem = rebased and rebased_change_run(backend.root, opts.ignore_change_run)
+    local problem = rebased and rebased_change_run(root_of(backend), opts.ignore_change_run)
     if problem then
         return failure(
             "Card "
@@ -1608,12 +1808,13 @@ local function land_prepare(opts)
                 .. " cannot land for these reasons.\n  - "
                 .. problem
                 .. "\nThe change was rebased onto trunk."
-        )
+        ),
+            nil
     end
-    local fresh
+    local fresh: { core.Comment }?
     fresh, message = backend:comments(card.id)
     if not fresh then
-        return failure(message)
+        return failure(message), nil
     end
     local rebase_note = rebased and "\nThe change was rebased onto trunk." or ""
     local problems, state, carried, check_only = land_problems(backend, card, {
@@ -1630,23 +1831,29 @@ local function land_prepare(opts)
                 .. " cannot land for these reasons.\n  - "
                 .. table.concat(problems, "\n  - ")
                 .. rebase_note
-        )
+        ),
+            nil
     end
-    local others = {}
+    if not state then
+        return failure("Card " .. short .. " cannot land. The commit to land could not be read."),
+            nil
+    end
+    local others: { core.Card } = {}
     for _, listed in ipairs(opts.companions) do
         local other = backend:card(listed.id)
         local other_short = listed.id:sub(1, core.MIN_PREFIX)
         if not other then
             return failure(
                 "Card " .. other_short .. " cannot land with " .. short .. ". It is gone."
-            )
+            ),
+                nil
         end
         renew_claim(backend, other, name)
         local other_comments, other_message = backend:comments(other.id)
         if not other_comments then
-            return failure(other_message)
+            return failure(other_message), nil
         end
-        local who = {
+        local who: LandWho = {
             name = name,
             comments = other_comments,
             untaken = not held_turn,
@@ -1654,9 +1861,10 @@ local function land_prepare(opts)
             change_run_read = true,
         }
         local other_problems = card_problems(backend, other, who)
-        local other_carried, other_check_only
+        local other_carried: string?
+        local other_check_only: boolean?
         if #other_problems == 0 then
-            local other_state
+            local other_state: check.State?
             other_problems, other_state, other_carried, other_check_only =
                 land_problems(backend, other, who)
             if not other_state and #other_problems == 0 then
@@ -1672,64 +1880,72 @@ local function land_prepare(opts)
                     .. " for these reasons.\n  - "
                     .. table.concat(other_problems, "\n  - ")
                     .. rebase_note
-            )
+            ),
+                nil
         end
         local full = (carried and not check_only) or (other_carried and not other_check_only)
         carried = carried or other_carried
         check_only = carried ~= nil and not full
         others[#others + 1] = other
     end
-    if (carried or config.get(backend.root, "board.land.always") ~= nil) and held_turn then
+    if (carried or config.get(root_of(backend), "board.land.always") ~= nil) and held_turn then
         local stretched = turn.stretch(backend, held_turn, turn.RECHECK_LEASE_SECONDS)
         if not stretched.ok then
             local lost = failure("Card " .. short .. " cannot land. " .. stretched.message)
             lost.lost = true
-            return lost
+            return lost, nil
         end
     end
-    local trunk_text
+    local trunk_text = ""
     if carried then
-        local read_why
-        trunk_text, read_why = land.trunk_config(backend.root)
-        if not trunk_text then
-            return failure("Card " .. short .. " cannot land. " .. text.sentence(read_why))
+        local read, read_why = land.trunk_config(root_of(backend))
+        if not read then
+            return failure("Card " .. short .. " cannot land. " .. text.sentence(read_why or "")),
+                nil
         end
+        trunk_text = read
     end
-    local unchecked, compiled, always
-    local ran = {}
+    local unchecked: string?
+    local compiled: { string }?
+    local always: { string }?
+    local ran: { string } = {}
     if carried then
         local rechecked
-        local recheck_rows = config.get_text(backend.root, "board.land.recheck", trunk_text)
+
+        -- A malformed setting must reach the land module's row check, which refuses it
+        local recheck_rows = (
+            config.get_text(root_of(backend), "board.land.recheck", trunk_text) :: unknown
+        ) :: { string }
         unchecked, rechecked = land.recheck_problem({
-            root = backend.root,
+            root = root_of(backend),
             commit = carried,
             card = short,
             rows = recheck_rows,
             note = command.note,
         })
         if rechecked then
-            ran = recheck_rows
+            ran = shape.words(recheck_rows)
         end
         if not unchecked and not rechecked then
             unchecked, compiled = land.compile_problem({
-                root = backend.root,
+                root = root_of(backend),
                 commit = carried,
                 card = short,
-                rows = config.get_text(backend.root, "board.land.compile", trunk_text),
+                rows = config.get_text(root_of(backend), "board.land.compile", trunk_text),
                 note = command.note,
             })
             ran = compiled or ran
         end
     end
     if not unchecked then
-        local always_rows
+        local always_rows: unknown
         if carried then
-            always_rows = config.get_text(backend.root, "board.land.always", trunk_text)
+            always_rows = config.get_text(root_of(backend), "board.land.always", trunk_text)
         else
-            always_rows = config.get(backend.root, "board.land.always")
+            always_rows = config.get(root_of(backend), "board.land.always")
         end
         unchecked, always = land.always_problem({
-            root = backend.root,
+            root = root_of(backend),
             commit = state.commit,
             card = short,
             rows = always_rows,
@@ -1744,7 +1960,8 @@ local function land_prepare(opts)
         end
         return failure(
             "Card " .. short .. " cannot land for these reasons.\n  - " .. unchecked .. rebase_note
-        )
+        ),
+            nil
     end
     return nil,
         {
@@ -1777,30 +1994,30 @@ type LandHeldOpts = {
 
 ---Land the checked commit while the turn is held, or say that trunk moved and nothing was pushed.
 ---@param opts the card and the turn in hand
----@return dev.cmd.board.Result result the landing's outcome, with `moved` set when trunk moved
-local function land_held(opts)
+---@return result the landing's outcome, with `moved` set when trunk moved
+local function land_held(opts: LandHeldOpts): clock.Result
     local backend, card, name, held_turn = opts.backend, opts.card, opts.name, opts.hold
     local short = card.id:sub(1, core.MIN_PREFIX)
-    local message
+    local message: string?
     local stopped, rebased = land_rebase(backend, card, name)
     if stopped then
         return stopped
     end
     local state, carried = opts.prepared.state, opts.prepared.carried
     local check_only = opts.prepared.check_only
-    local now, bad = land.state(backend.root)
+    local now, bad = land_state(root_of(backend))
     if not now then
         return failure(
             "Card "
                 .. short
                 .. " cannot land for these reasons.\n  - "
-                .. command.vcs_sentence(bad, backend.root)
+                .. command.vcs_sentence(bad, root_of(backend))
         )
     end
     if rebased or now.commit ~= state.commit then
         return { moved = true }
     end
-    local companions = {}
+    local companions: { core.Card } = {}
     for _, listed in ipairs(opts.prepared.companions) do
         local other = backend:card(listed.id)
         local other_short = listed.id:sub(1, core.MIN_PREFIX)
@@ -1829,11 +2046,11 @@ local function land_held(opts)
         lost.lost = true
         return lost
     end
-    local in_git = vcs.backend(backend.root) == vcs.GIT
-    local landed, output, dropped = scm.workspace(backend.root):merge_into_trunk()
+    local in_git = vcs.backend(root_of(backend)) == vcs.GIT
+    local landed, output, dropped = scm.workspace(root_of(backend)):merge_into_trunk()
     if not landed then
         local push_output = output:gsub("\n$", "")
-        local touched = land.touched(backend.root, state.commit)
+        local touched = land.touched(root_of(backend), state.commit)
         local drift = touched and land.template_drift(push_output, touched)
         return failure(
             "Card "
@@ -1848,14 +2065,16 @@ local function land_held(opts)
         )
     end
     local dropped_text = if #dropped > 0 then "\n" .. table.concat(dropped, "\n") else ""
-    local on_trunk = land.trunk_commit(backend.root, state.change)
+    local on_trunk = land.trunk_commit(root_of(backend), state.change)
     local commit = land.short(on_trunk or state.commit)
     local held = claims.read(card.id)
     local freed, unfreed = hold.release(backend, card)
     if not freed then
-        command.note(`The landing hold on card {short} was not released. {text.sentence(unfreed)}`)
+        command.note(
+            `The landing hold on card {short} was not released. {text.sentence(unfreed or "")}`
+        )
     end
-    local done_note
+    local done_note: string
     if in_git then
         done_note = string.format("Landed commit %s on trunk, run by %s.", commit, name)
         if not on_trunk then
@@ -1890,7 +2109,7 @@ local function land_held(opts)
         )
     end
     local function quoted(listed: { string }): string
-        local rows = {}
+        local rows: { string } = {}
         for i, row in ipairs(listed) do
             rows[i] = `\`{row}\``
         end
@@ -1915,25 +2134,26 @@ local function land_held(opts)
         done_note ..= " " .. reran
     end
     done_note = land.ignored_run_note(done_note, opts.prepared.ignore_change_run)
-    local deploys = config.get(backend.root, "board.land.deploys") == true
-    local deployed = config.get(backend.root, "board.land.deployed")
-    if deploys and type(deployed) == "table" and #deployed > 0 then
-        deploys = land.deploys(land.touched(backend.root, state.commit), deployed)
+    local deploys = config.get(root_of(backend), "board.land.deploys") == true
+    local deployed = config.get(root_of(backend), "board.land.deployed")
+    if deploys and type(deployed) == "table" and #shape.items(deployed) > 0 then
+        deploys = land.deploys(land.touched(root_of(backend), state.commit), shape.words(deployed))
     end
-    local target = deploys and backend.stages.release or backend.stages:done_column()
+    local stages = stages_of(backend)
+    local target = deploys and stages.release or stages:done_column()
     if deploys then
         done_note = done_note .. " It waits in " .. target .. " for the deploy."
     end
-    local noted
+    local noted: boolean?
     noted, message =
         backend:note(card.id, done_note, held and held.fence, { kind = core.NoteKind.DONE })
-    local first_problem
+    local first_problem: string?
     if not noted then
         first_problem = string.format(
             "Landed commit %s. The done note was NOT written on card %s, and the card was not moved. %s Rerun `dev board land %s` from this workspace to write the note and move the card to %s.",
             commit,
             short,
-            text.sentence(message),
+            text.sentence(message or ""),
             short,
             target
         )
@@ -1945,7 +2165,7 @@ local function land_held(opts)
                 commit,
                 short,
                 target,
-                text.sentence(moved.message)
+                text.sentence(moved.message or "")
             )
         end
     end
@@ -1954,7 +2174,7 @@ local function land_held(opts)
         release_landed(backend, left, held)
     end
     local together = ""
-    local unfinished = {}
+    local unfinished: { string } = {}
     for _, other in ipairs(companions) do
         local refused = finish_companion({
             backend = backend,
@@ -1971,11 +2191,11 @@ local function land_held(opts)
         end
     end
     if first_problem or #unfinished > 0 then
-        local lines = { first_problem or ("Landed commit " .. commit .. ".") }
+        local lines: { string } = { first_problem or ("Landed commit " .. commit .. ".") }
         for _, line in ipairs(unfinished) do
             lines[#lines + 1] = line
         end
-        local tail = first_problem and "" or opts.clean_up(backend.root, short)
+        local tail = first_problem and "" or opts.clean_up(root_of(backend), short)
         local refused = failure(table.concat(lines, " ") .. dropped_text .. tail)
         refused.landed = true
         return refused
@@ -1993,7 +2213,7 @@ local function land_held(opts)
         )
             .. (reran == "" and "" or ". " .. reran)
             .. dropped_text
-            .. opts.clean_up(backend.root, short),
+            .. opts.clean_up(root_of(backend), short),
     }
 end
 
@@ -2003,7 +2223,7 @@ type SettleOpts = {
     ---the card in Verify
     card: core.Card,
     ---the card's comments, oldest first
-    comments: { { body: string } },
+    comments: { core.Comment },
     ---the caller's agent name
     name: string,
     ---why the working copy holds nothing to land
@@ -2024,13 +2244,13 @@ type SettleOpts = {
 ---stopped following its push. The reviews, the check and the checks rows must back the newest
 ---checked commit, and trunk must hold that change. No land runs.
 ---@param opts the card and its comments
----@return dev.cmd.board.Result? result nil when no checked change of the card is on trunk
-local function settle(opts)
+---@return result nil when no checked change of the card is on trunk
+local function settle(opts: SettleOpts): clock.Result?
     local backend, card = opts.backend, opts.card
     local short = card.id:sub(1, core.MIN_PREFIX)
-    local record
+    local record: check.Record?
     for _, comment in ipairs(opts.comments) do
-        local parsed = check.parse(comment.body)
+        local parsed = check_parse(comment.body)
         if parsed and parsed.mode == check.Mode.RUN then
             record = parsed
         end
@@ -2040,26 +2260,26 @@ local function settle(opts)
             "Card "
                 .. short
                 .. " cannot land. "
-                .. command.vcs_sentence(opts.empty, backend.root)
+                .. command.vcs_sentence(opts.empty, root_of(backend))
                 .. " No run of `dev board check` is recorded on the card, so a change already on trunk cannot be matched to it."
         )
     end
     local pushed = opts.pushed
-    local on_trunk
+    local on_trunk: string?
     if record and pushed then
         if record.change == pushed.change then
             on_trunk = pushed.commit
         end
     else
-        on_trunk = record and land.settled_commit(backend.root, record)
+        on_trunk = record and land.settled_commit(root_of(backend), record)
     end
-    if not on_trunk then
+    if not on_trunk or not record then
         if record and opts.empty then
             return failure(
                 "Card "
                     .. short
                     .. " cannot land. "
-                    .. command.vcs_sentence(opts.empty, backend.root)
+                    .. command.vcs_sentence(opts.empty, root_of(backend))
                     .. " Trunk does not hold the change checked at commit "
                     .. land.short(record.commit)
                     .. "."
@@ -2068,7 +2288,7 @@ local function settle(opts)
         return nil
     end
     local state = { commit = record.commit, change = record.change }
-    local waiver = land.review_waiver(backend.root, card.checks)
+    local waiver = land.review_waiver(root_of(backend), card.checks)
     local problems = land.missing_reviews(opts.comments, state, nil, waiver)
     for _, line in ipairs(land.refused_reviews(opts.comments, state)) do
         problems[#problems + 1] = line
@@ -2099,12 +2319,13 @@ local function settle(opts)
     end
     local stopped = if pushed then " stopped following its push" else "'s board call failed"
     done_note = done_note .. ` A rerun of land finished the card after the first land{stopped}.`
-    local deploys = config.get(backend.root, "board.land.deploys") == true
-    local deployed = config.get(backend.root, "board.land.deployed")
-    if deploys and type(deployed) == "table" and #deployed > 0 then
-        deploys = land.deploys(land.touched(backend.root, on_trunk), deployed)
+    local deploys = config.get(root_of(backend), "board.land.deploys") == true
+    local deployed = config.get(root_of(backend), "board.land.deployed")
+    if deploys and type(deployed) == "table" and #shape.items(deployed) > 0 then
+        deploys = land.deploys(land.touched(root_of(backend), on_trunk), shape.words(deployed))
     end
-    local target = deploys and backend.stages.release or backend.stages:done_column()
+    local stages = stages_of(backend)
+    local target = deploys and stages.release or stages:done_column()
     if deploys then
         done_note = done_note .. " It waits in " .. target .. " for the deploy."
     end
@@ -2117,7 +2338,7 @@ local function settle(opts)
                 "Landed commit %s. The done note was NOT written on card %s, and the card was not moved. %s Rerun `dev board land %s` from this workspace to write the note and move the card to %s.",
                 commit,
                 short,
-                text.sentence(message),
+                text.sentence(message or ""),
                 short,
                 target
             )
@@ -2131,7 +2352,7 @@ local function settle(opts)
                 commit,
                 short,
                 target,
-                text.sentence(moved.message)
+                text.sentence(moved.message or "")
             )
         )
     end
@@ -2140,19 +2361,19 @@ local function settle(opts)
         release_landed(backend, left, held)
     end
     local dropped = if pushed
-        then "\n" .. land.drop_pushed(backend.root, pushed.local_commit, pushed.commit)
+        then "\n" .. land.drop_pushed(root_of(backend), pushed.local_commit, pushed.commit)
         else ""
     return {
         output = string.format("settled %s at commit %s and moved it to %s", short, commit, target)
             .. dropped
-            .. opts.clean_up(backend.root, short),
+            .. opts.clean_up(root_of(backend), short),
     }
 end
 
 ---Tell the caller its landing turn is still held after a refusal.
----@param short string the card's short id
----@return string note the text to append to the refusal
-local function kept_note(short)
+---@param short the card's short id
+---@return note the text to append to the refusal
+local function kept_note(short: string): string
     return "\nThe landing turn you hold for "
         .. short
         .. " stays held while its lease lasts. Fix this and land again, or give it back with `dev board turn "

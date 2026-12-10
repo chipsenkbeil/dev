@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local box = require("@dev/cmd/box")
 local os = require("@dev/os")
@@ -9,11 +8,24 @@ local pomb = require("@dev/board/pomb")
 local store = require("@dev/board/store")
 local turn = require("@dev/board/turn")
 local command = require("@dev/command")
+local clock = require("@dev/board/clock")
+local shape = require("@dev/shape")
 
-local usage = guards.usage
-local failure = guards.failure
 local index_of = require("@dev/text").index_of
 local HUMAN_ACTOR = "human"
+
+local function usage(message: string): clock.Result
+    local result = guards.usage(message)
+    return { message = result.message, code = result.code }
+end
+
+local function failure(message: string?): clock.Result
+    if message == nil then
+        return { code = guards.FAILURE }
+    end
+    local result = guards.failure(message)
+    return { message = result.message, code = result.code }
+end
 
 ---The wait command and the owner reads the other board commands share.
 local M = { SETTLE_SECONDS = 60 }
@@ -27,7 +39,7 @@ local WaitFor = {
     VERIFY = "verify",
     RELEASE = "release",
 }
-WaitFor.STAGES = {
+local WAIT_STAGES: { [string]: boolean } = {
     [WaitFor.READY] = true,
     [WaitFor.REVIEW] = true,
     [WaitFor.VERIFY] = true,
@@ -40,15 +52,16 @@ local EventKind = {
     COMMENTED = "comment_added",
 }
 ---Event kinds a wait watches when it names no stage
-local WAIT_KINDS = { EventKind.ADDED, EventKind.MOVED, EventKind.UPDATED, EventKind.COMMENTED }
+local WAIT_KINDS: { string } =
+    { EventKind.ADDED, EventKind.MOVED, EventKind.UPDATED, EventKind.COMMENTED }
 ---Event kinds each wait stage watches
-local WAIT_FOR_KINDS = {
+local WAIT_FOR_KINDS: { [string]: { string } } = {
     [WaitFor.READY] = { EventKind.ADDED, EventKind.MOVED },
     [WaitFor.HUMAN] = { EventKind.MOVED, EventKind.COMMENTED },
     [WaitFor.LEAD] = { EventKind.ADDED, EventKind.MOVED, EventKind.UPDATED },
 }
 WAIT_FOR_KINDS[WaitFor.PLANNER] = WAIT_FOR_KINDS[WaitFor.LEAD]
-for stage in pairs(WaitFor.STAGES) do
+for stage in pairs(WAIT_STAGES) do
     WAIT_FOR_KINDS[stage] = WAIT_FOR_KINDS[WaitFor.READY]
 end
 local WAIT_RETRY_SECONDS = 30
@@ -63,64 +76,72 @@ local WAIT_LIMITED_NOTICE = "Pomb holds too many open waits for this token. Wait
 ---
 ---A card in Done never counts, and neither does a card whose comments answer 404. Without
 ---`since`, a comment of any age counts.
----@param backend core.Backend the board
----@param card core.Card the card
----@param since integer? the time in seconds since the epoch, only a comment newer than it counts
----@return boolean? answered whether the newest comment is the owner's, nil when they could not be read
----@return string? why the reason the comments could not be read
-function M.commented(backend, card, since)
+---@param backend the board
+---@param card the card
+---@param since the time in seconds since the epoch, only a comment newer than it counts
+---@return answered whether the newest comment is the owner's, nil when they could not be read
+---@return why the reason the comments could not be read
+function M.commented(backend: core.Backend, card: core.Card, since: number?): (boolean?, string?)
     if card.done then
-        return false
+        return false, nil
     end
     local list, message = backend:comments(card.id)
     if not list then
         if message and message:lower():find(GONE_CARD, 1, true) then
-            return false
+            return false, nil
         end
         return nil, "Could not read the comments of " .. card.id .. " " .. card.name .. "."
     end
     local newest = list[#list]
     if newest == nil or newest.actor ~= HUMAN_ACTOR then
-        return false
+        return false, nil
     end
     if since == nil then
-        return true
+        return true, nil
     end
     local at = box.parse_time(newest.at)
-    return at ~= nil and at > since
+    return at ~= nil and at > since, nil
 end
 
 ---Check whether `next` would skip an unclaimed card: a run card, an epic with an open child, or a
 ---card an open card blocks.
----@param backend core.Backend the board
----@param card core.Card the card
----@return boolean? skipped, string? why nil with the reason when the board could not be read
-function M.skipped_by_next(backend, card)
+---@param backend the board
+---@param card the card
+---@return skipped whether the card is skipped, nil when the board could not be read
+---@return why the reason the board could not be read
+function M.skipped_by_next(backend: core.Backend, card: core.Card): (boolean?, string?)
     if core.labelled(card, core.RUN) or core.open_children(card.epic) > 0 then
-        return true
+        return true, nil
     end
     return backend:blocked(card.id)
 end
 
 ---Name the file that holds a board's wait cursor.
----@param name string the board's name
----@return string path the cursor file's path stem
-function M.cursor_path(name)
+---@param name the board's name
+---@return the cursor file's path stem
+function M.cursor_path(name: string): string
     return store.dir() .. "/" .. name:gsub("[^%w._-]", "_")
 end
 
-local function read_cursor(path)
-    local text = fs.exists(path) and fs.read(path)
-    text = text and text:gsub("%s+", "")
-    return text ~= "" and text or nil
+local function read_cursor(path: string): string?
+    local text: string? = if fs.exists(path) then fs.read(path) else nil
+    if text then
+        text = text:gsub("%s+", "")
+    end
+    return if text ~= nil and text ~= "" then text else nil
 end
 
-local function lead_cards(backend, stages, label)
+local function lead_cards(
+    backend: core.Backend,
+    stages: core.Stages,
+    label: string
+): ({ [string]: boolean }?, { [string]: boolean }?, string?)
     local cards, message = backend:cards({ summary = true })
     if not cards then
-        return nil, message
+        return nil, nil, message
     end
-    local waiting, held = {}, {}
+    local waiting: { [string]: boolean } = {}
+    local held: { [string]: boolean } = {}
     for _, card in ipairs(cards) do
         if
             card.column == stages.blocked
@@ -130,7 +151,7 @@ local function lead_cards(backend, stages, label)
         then
             local skipped, why = M.skipped_by_next(backend, card)
             if skipped == nil then
-                return nil, why
+                return nil, nil, why
             end
             if skipped then
                 held[card.id] = true
@@ -139,14 +160,14 @@ local function lead_cards(backend, stages, label)
             end
         end
     end
-    return waiting, held
+    return waiting, held, nil
 end
 
 ---Check whether one reply moved a card into the done column.
----@param events core.Event[] the events of one reply
----@param stages core.Stages the column names
----@return boolean reached true when a card moved to the done column
-local function reached_done(events, stages)
+---@param events the events of one reply
+---@param stages the column names
+---@return reached true when a card moved to the done column
+local function reached_done(events: { core.Event }, stages: core.Stages): boolean
     for _, event in ipairs(events) do
         if event.kind == EventKind.MOVED and event.column == stages:done_column() then
             return true
@@ -171,12 +192,12 @@ type ReleasedLinesOpts = {
 ---Name the held cards that a done move has freed, once each.
 ---
 ---A freed card is named once and then forgotten.
----@param held table<string, boolean> the ids skipped so far, changed in place
+---@param held the ids skipped so far, changed in place
 ---@param opts what the latest reply showed
----@return string[] lines one line per freed card
-local function released_lines(held, opts)
+---@return one line per freed card
+local function released_lines(held: { [string]: boolean }, opts: ReleasedLinesOpts): { string }
     local leads, skipped, done = opts.leads, opts.skipped, opts.done
-    local ids = {}
+    local ids: { string } = {}
     for id in pairs(skipped) do
         held[id] = true
     end
@@ -189,7 +210,7 @@ local function released_lines(held, opts)
         end
     end
     table.sort(ids)
-    local lines = {}
+    local lines: { string } = {}
     for _, id in ipairs(ids) do
         lines[#lines + 1] = id:sub(1, core.MIN_PREFIX)
             .. " is labelled "
@@ -201,15 +222,20 @@ local function released_lines(held, opts)
 end
 
 ---Find the cards the owner commented on since the wait began.
----@param backend core.Backend the board
----@param events core.Event[] the events of one reply
----@param since integer the time in seconds since the epoch a comment must be newer than
----@param skip table<string, boolean> the ids of the cards already reported, which are not read again
----@return table<string, boolean>? spoke the ids of the cards, nil when the board could not be read
----@return string? why the reason the board could not be read
-local function comments(backend, events, since, skip)
-    local spoke = {}
-    local cards
+---@param backend the board
+---@param events the events of one reply
+---@param since the time in seconds since the epoch a comment must be newer than
+---@param skip the ids of the cards already reported, which are not read again
+---@return spoke the ids of the cards, nil when the board could not be read
+---@return why the reason the board could not be read
+local function comments(
+    backend: core.Backend,
+    events: { core.Event },
+    since: number,
+    skip: { [string]: boolean }
+): ({ [string]: boolean }?, string?)
+    local spoke: { [string]: boolean } = {}
+    local cards: { [string]: core.Card }?
     for _, event in ipairs(events) do
         if
             event.kind == EventKind.COMMENTED
@@ -221,12 +247,13 @@ local function comments(backend, events, since, skip)
                 if not list then
                     return nil, message
                 end
-                cards = {}
+                local by_id: { [string]: core.Card } = {}
                 for _, card in ipairs(list) do
-                    cards[card.id] = card
+                    by_id[card.id] = card
                 end
+                cards = by_id
             end
-            local card = cards[event.task_id]
+            local card = assert(cards)[event.task_id]
             if card then
                 local found, why = M.commented(backend, card, since)
                 if found == nil then
@@ -236,26 +263,26 @@ local function comments(backend, events, since, skip)
             end
         end
     end
-    return spoke
+    return spoke, nil
 end
 
 ---Collect the cards that sat in Blocked or Icebox and have left them or the board.
 ---
 ---Remove each departed card from `sat`, so it is reported once.
----@param backend core.Backend the board
----@param sat table<string, string> the column of each card that sat in Blocked or Icebox
----@return string[]? lines one line per card that left, nil when the board could not be read
----@return string? why the reason the board could not be read
-local function departed(backend, sat)
+---@param backend the board
+---@param sat the column of each card that sat in Blocked or Icebox
+---@return lines one line per card that left, nil when the board could not be read
+---@return why the reason the board could not be read
+local function departed(backend: core.Backend, sat: { [string]: string }): ({ string }?, string?)
     local cards, message = backend:cards({ summary = true })
     if not cards then
         return nil, message
     end
-    local now = {}
+    local now: { [string]: string } = {}
     for _, card in ipairs(cards) do
         now[card.id] = card.column
     end
-    local lines = {}
+    local lines: { string } = {}
     for id, from in pairs(sat) do
         if now[id] ~= from then
             sat[id] = nil
@@ -263,57 +290,80 @@ local function departed(backend, sat)
         end
     end
     table.sort(lines)
-    return lines
+    return lines, nil
 end
 
 ---Collect the cards that sit in Blocked or Icebox.
----@param backend core.Backend the board
----@param stages core.Stages the column names
----@return table<string, string>? sat the column of each card in Blocked or Icebox
----@return string? why the reason the board could not be read
-local function sitting(backend, stages)
+---@param backend the board
+---@param stages the column names
+---@return sat the column of each card in Blocked or Icebox
+---@return why the reason the board could not be read
+local function sitting(backend: core.Backend, stages: core.Stages): ({ [string]: string }?, string?)
     local cards, message = backend:cards({ summary = true })
     if not cards then
         return nil, message
     end
-    local sat = {}
+    local sat: { [string]: string } = {}
     for _, card in ipairs(cards) do
         local held = card.column == stages.blocked or card.column == stages.icebox
         if held and not core.is_turn_card(card) then
             sat[card.id] = card.column
         end
     end
-    return sat
+    return sat, nil
 end
 
 ---Collect the unclaimed cards of a column.
----@param backend core.Backend the board
----@param column string the column's name
----@return table<string, boolean>? waiting the ids of the unclaimed cards, nil when the board could not be read
----@return string? why the reason the board could not be read
-local function stage_cards(backend, column)
+---@param backend the board
+---@param column the column's name
+---@return waiting the ids of the unclaimed cards, nil when the board could not be read
+---@return why the reason the board could not be read
+local function stage_cards(backend: core.Backend, column: string): ({ [string]: boolean }?, string?)
     local cards, message = backend:cards({ summary = true })
     if not cards then
         return nil, message
     end
-    local waiting = {}
+    local waiting: { [string]: boolean } = {}
     for _, card in ipairs(cards) do
         if card.column == column and not card.claimant then
             waiting[card.id] = true
         end
     end
-    return waiting
+    return waiting, nil
 end
 
-local function wait_line(event, opts)
+local function stage_column(stages: core.Stages, only: string): string
+    return assert(stages:column(only), "a wait stage names no column")
+end
+
+type LineOpts = {
+    ---the `--for` word, nil when the wait names none
+    only: string?,
+    ---the column names
+    stages: core.Stages,
+    ---the label a lead or planner wait matches, set in those waits
+    needs_label: string?,
+    ---the ids waiting for a lead or a planner, set in those waits
+    leads: { [string]: boolean }?,
+    ---the ids of the cards the owner commented on, set in the human wait
+    spoke: { [string]: boolean }?,
+    ---the ids of the unclaimed cards of the stage, set in a stage wait
+    stage: { [string]: boolean }?,
+    ---when the wait began, in seconds since the epoch
+    started: number,
+}
+
+local function wait_line(event: core.Event, opts: LineOpts): string?
     local only, stages, leads = opts.only, opts.stages, opts.leads
     local spoke = opts.spoke
     local id = event.task_id:sub(1, core.MIN_PREFIX)
     local added = event.kind == EventKind.ADDED
     if only == WaitFor.LEAD or only == WaitFor.PLANNER then
-        if leads[event.task_id] then
-            leads[event.task_id] = nil
-            return id .. " is labelled " .. core.BLOCKED_LABELS[only] .. " in " .. stages.blocked
+        local waiting = assert(leads, "a lead wait holds its cards")
+        if waiting[event.task_id] then
+            waiting[event.task_id] = nil
+            local label = assert(opts.needs_label, "a lead wait names its label")
+            return id .. " is labelled " .. label .. " in " .. stages.blocked
         end
     elseif only == WaitFor.HUMAN then
         if
@@ -325,17 +375,19 @@ local function wait_line(event, opts)
         then
             return "moved " .. id .. " out of " .. stages.blocked
         end
-        if event.kind == EventKind.COMMENTED and spoke[event.task_id] then
-            spoke[event.task_id] = nil
+        local heard = assert(spoke, "a human wait holds its commenters")
+        if event.kind == EventKind.COMMENTED and heard[event.task_id] then
+            heard[event.task_id] = nil
             return "the owner commented on " .. id
         end
-    elseif WaitFor.STAGES[only] then
+    elseif only and WAIT_STAGES[only] then
+        local column = stage_column(stages, only)
         if
-            event.column == stages[only]
+            event.column == column
             and (added or event.kind == EventKind.MOVED)
-            and opts.stage[event.task_id]
+            and assert(opts.stage, "a stage wait holds its cards")[event.task_id]
         then
-            return (added and "added " or "moved ") .. id .. " to " .. stages[only]
+            return (if added then "added " else "moved ") .. id .. " to " .. column
         end
     elseif added then
         return "added " .. id .. " to " .. tostring(event.column)
@@ -346,20 +398,21 @@ local function wait_line(event, opts)
     elseif event.kind == EventKind.COMMENTED then
         return "commented on " .. id
     end
+    return nil
 end
 
 type Random = () -> number
 
 ---Work out the pause before a retry, doubled per step up to the cap and cut by a random fraction.
----@param step integer how many retries came before this one
+---@param step how many retries came before this one
 ---@param random a number in [0, 1) that spreads the pause
----@return number seconds
-local function backoff_pause(step, random)
+---@return the seconds to pause
+local function backoff_pause(step: number, random: Random): number
     local pause = math.min(WAIT_RETRY_SECONDS * 2 ^ step, WAIT_LIMITED_MAX_SECONDS)
     return pause * (1 - WAIT_JITTER * random())
 end
 
-type WaitOpts = {
+export type WaitOpts = {
     ---the path the cursor files start with, one per `--for` mode
     stem: string,
     ---sleeps between retries, `dev.os.nap` when nil
@@ -372,13 +425,6 @@ type WaitOpts = {
     now: (() -> number)?,
 }
 
-type Flags = {
-    ---the `--for` value
-    ["for"]: string?,
-    ---the `--card` value
-    card: string?,
-}
-
 type CardState = {
     ---the card's column
     column: string,
@@ -389,16 +435,16 @@ type CardState = {
 }
 
 ---Read the state of one card that `wait_card` compares between polls.
----@param backend core.Backend the board
----@param id string the card's full id
----@return nil when the board could not be read
----@return string? why the reason the board could not be read
-local function card_state(backend, id)
+---@param backend the board
+---@param id the card's full id
+---@return the card's state, nil when the board could not be read
+---@return why the reason the board could not be read
+local function card_state(backend: core.Backend, id: string): (CardState?, string?)
     local card, message = backend:card(id)
     if not card then
         return nil, message
     end
-    local list
+    local list: { core.Comment }?
     list, message = backend:comments(id)
     if not list then
         return nil, message
@@ -414,23 +460,23 @@ local function card_state(backend, id)
             ticked = ticked + 1
         end
     end
-    return { column = tostring(card.column), reviews = reviews, ticked = ticked }
+    return { column = tostring(card.column), reviews = reviews, ticked = ticked }, nil
 end
 
 ---Name the readings of one card state as one line, the same line when nothing changed.
 ---@param state the state to name
----@return string line the column, the review count and the ticked count
-local function card_line(state)
+---@return the column, the review count and the ticked count
+local function card_line(state: CardState): string
     return string.format("%s|%d|%d", state.column, state.reviews, state.ticked)
 end
 
 ---Describe what changed between two states of a card.
----@param id string the card's full id
+---@param id the card's full id
 ---@param was the first reading
 ---@param now the latest reading
----@return string line one line naming each change
-local function card_change(id, was, now)
-    local parts = {}
+---@return one line naming each change
+local function card_change(id: string, was: CardState, now: CardState): string
+    local parts: { string } = {}
     if now.column ~= was.column then
         parts[#parts + 1] = "moved to " .. now.column
     end
@@ -447,20 +493,24 @@ end
 ---
 ---The card is polled, paced by the turn poller so the sleep grows while nothing changes. A Pomb
 ---that cannot be read is retried like `wait` and fails once ten tries in a row run out.
----@param backend core.Backend the Pomb board
----@param word string the card's id or a prefix of it
+---@param backend the Pomb board
+---@param word the card's id or a prefix of it
 ---@param opts the sleep and the jitter
----@return dev.cmd.board.Result result the line naming the change, or a message and the exit code
-function M.wait_card(backend, word, opts)
+---@return the line naming the change, or a message and the exit code
+function M.wait_card(backend: core.Backend, word: string, opts: WaitOpts): clock.Result
     local nap = opts.nap or os.nap
     local random = opts.random or turn.entropy
-    local poll = turn.poller({ random = random })
-    local id, first
+
+    -- turn is nonstrict, so the analyzer cannot match the poller's metatable to its Poll type
+    local poll = turn.poller({ random = random }) :: turn.Poll
+    local id: string?
+    local first: CardState?
     local failures = 0
     while true do
-        local state, message
+        local state: CardState?
+        local message: string?
         if not id then
-            local cards
+            local cards: { core.Card }?
             cards, message = backend:cards({ summary = true })
             if cards then
                 local found, why = core.resolve(cards, word)
@@ -478,7 +528,7 @@ function M.wait_card(backend, word, opts)
             first = first or state
             local line = card_line(state)
             if line ~= card_line(first) then
-                return { output = card_change(id, first, state) }
+                return { output = card_change(assert(id), first, state) }
             end
             nap(poll:pace(line))
         elseif pomb.unreachable(backend:failure(message), true) then
@@ -503,18 +553,19 @@ end
 ---5 minutes, spread by a random fraction so sessions do not retry together.
 ---A cursor Pomb no longer holds is replaced and reported as a notice, not an
 ---error. With `--card CARD` it waits on that one card and keeps no cursor.
----@param backend core.Backend the Pomb board
+---@param backend the Pomb board
 ---@param flags the flags the spec parsed
 ---@param opts where the cursor lives and how to sleep
----@return dev.cmd.board.Result result the lines for the matching events, or a message and the exit code
-function M.wait(backend, flags, opts)
-    if flags.card then
-        if flags["for"] then
+---@return the lines for the matching events, or a message and the exit code
+function M.wait(backend: core.Backend, flags: command.Opts, opts: WaitOpts): clock.Result
+    local card = shape.text(flags.card)
+    local only = shape.text(flags["for"])
+    if card then
+        if only then
             return usage("Takes --card or --for, not both.")
         end
-        return M.wait_card(backend, flags.card, opts)
+        return M.wait_card(backend, card, opts)
     end
-    local only = flags["for"]
     if only and not WAIT_FOR_KINDS[only] then
         return usage(
             "Unknown --for "
@@ -523,7 +574,7 @@ function M.wait(backend, flags, opts)
         )
     end
     local stages = backend.stages or core.stages()
-    local legacy = guards.stage_refusal(backend)
+    local legacy: clock.Result? = guards.stage_refusal(backend)
     if legacy then
         return legacy
     end
@@ -532,13 +583,16 @@ function M.wait(backend, flags, opts)
     local notice = opts.notice or command.note
     local limited = 0
     local told = false
-    local clock = opts.now or store.now
-    local started = clock()
-    local held, touched, last = {}, {}, nil
-    local watched = {}
-    local sat
+    local time = opts.now or store.now
+    local started = time()
+    local needs_label: string? = if only then core.BLOCKED_LABELS[only] else nil
+    local held: { string } = {}
+    local touched: { [string]: boolean } = {}
+    local last: number?
+    local watched: { [string]: boolean } = {}
+    local sat: { [string]: string }?
     if only == WaitFor.HUMAN then
-        local why
+        local why: string?
         sat, why = sitting(backend, stages)
         if not sat then
             return failure(why)
@@ -546,12 +600,13 @@ function M.wait(backend, flags, opts)
     end
     local path = opts.stem .. "." .. (only or "all") .. ".cursor"
     local cursor = read_cursor(path)
-    local function flush(result)
+    local function flush(result: clock.Result): clock.Result
         if #held == 0 then
             return result
         end
         if only == WaitFor.HUMAN then
-            local saved, why, reason, detail = store.write(path, cursor .. "\n", { private = true })
+            local saved, why, reason, detail =
+                store.write(path, assert(cursor) .. "\n", { private = true })
             if not saved and not result.message then
                 result = failure(core.file_refusal(reason, why, detail))
             end
@@ -569,25 +624,26 @@ function M.wait(backend, flags, opts)
     while true do
         local reply, message, oldest, refused = backend:wait(
             cursor,
-            WAIT_FOR_KINDS[only] or WAIT_KINDS,
-            last and math.max(1, M.SETTLE_SECONDS - (clock() - last))
+            (only and WAIT_FOR_KINDS[only]) or WAIT_KINDS,
+            last and math.max(1, M.SETTLE_SECONDS - (time() - last))
         )
-        local leads, skipped
-        if reply and core.BLOCKED_LABELS[only] and #reply.events > 0 then
-            local found, second = lead_cards(backend, stages, core.BLOCKED_LABELS[only])
+        local leads: { [string]: boolean }?
+        local skipped: { [string]: boolean }?
+        if reply and needs_label and #reply.events > 0 then
+            local found, second, why = lead_cards(backend, stages, needs_label)
             if found then
                 leads, skipped = found, second
             else
-                if not pomb.unreachable(backend:failure(second), true) then
-                    return failure(second)
+                if not pomb.unreachable(backend:failure(why), true) then
+                    return failure(why)
                 end
-                reply, message = nil, second
+                reply, message = nil, why
             end
         end
-        local spoke
+        local spoke: { [string]: boolean }?
         local unread = false
         if reply and only == WaitFor.HUMAN then
-            local why
+            local why: string?
             spoke, why = comments(backend, reply.events, started, touched)
             if not spoke then
                 reply, message, unread = nil, why, true
@@ -599,10 +655,10 @@ function M.wait(backend, flags, opts)
             if type(reply.cursor) ~= "string" then
                 return flush(failure("Pomb answered without a cursor."))
             end
-            local stage
-            if WaitFor.STAGES[only] and #reply.events > 0 then
-                local why
-                stage, why = stage_cards(backend, stages[only])
+            local stage: { [string]: boolean }?
+            if only and WAIT_STAGES[only] and #reply.events > 0 then
+                local why: string?
+                stage, why = stage_cards(backend, stage_column(stages, only))
                 if not stage then
                     return failure(why)
                 end
@@ -615,18 +671,20 @@ function M.wait(backend, flags, opts)
                 end
             end
             cursor = reply.cursor
-            local lines = {}
+            local lines: { string } = {}
             local matched = false
             for _, event in ipairs(reply.events) do
-                local line = type(event.task_id) == "string"
-                    and wait_line(event, {
+                local line = if type(event.task_id) == "string"
+                    then wait_line(event, {
                         only = only,
                         stages = stages,
+                        needs_label = needs_label,
                         leads = leads,
                         spoke = spoke,
                         stage = stage,
                         started = started,
                     })
+                    else nil
                 if line then
                     matched = true
                     if only ~= WaitFor.HUMAN then
@@ -637,13 +695,13 @@ function M.wait(backend, flags, opts)
                     end
                 end
             end
-            if leads then
+            if leads and skipped and needs_label then
                 local freed = released_lines(watched, {
                     leads = leads,
                     skipped = skipped,
                     done = reached_done(reply.events, stages),
                     stages = stages,
-                    label = core.BLOCKED_LABELS[only],
+                    label = needs_label,
                 })
                 for _, line in ipairs(freed) do
                     lines[#lines + 1] = line
@@ -653,10 +711,10 @@ function M.wait(backend, flags, opts)
                 return { output = table.concat(lines, "\n") }
             end
             if matched then
-                last = clock()
+                last = time()
             end
             if #held > 0 and not matched then
-                if #reply.events == 0 or clock() - last >= M.SETTLE_SECONDS then
+                if #reply.events == 0 or time() - assert(last) >= M.SETTLE_SECONDS then
                     return flush({})
                 end
             end
@@ -668,12 +726,12 @@ function M.wait(backend, flags, opts)
                     return flush(failure(core.file_refusal(reason, why, detail)))
                 end
             end
-            if WaitFor.STAGES[only] then
+            if only and WAIT_STAGES[only] then
                 cursor = oldest
             elseif only ~= WaitFor.HUMAN then
                 return flush({ output = WAIT_TRIMMED })
             else
-                local gone, reason = departed(backend, sat)
+                local gone, reason = departed(backend, assert(sat))
                 if not gone then
                     return flush(failure(reason))
                 end

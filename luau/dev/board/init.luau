@@ -130,11 +130,11 @@ end
 ---rebases.
 ---@param ignore_change_run the reason to land past a failed gerrit change run
 ---@return every reason in one text, nil when the card may land
-function CardHandle:land_problem(ignore_change_run: string?): string?
+function CardHandle.land_problem(self: CardHandle, ignore_change_run: string?): string?
     local backend = self.board.backend
     local comments, message = backend:comments(self.card.id)
     if not comments then
-        return text.sentence(message)
+        return text.sentence(message or "")
     end
     local problems = wiring.land_problems(backend, self.card, {
         name = os.getenv("DEV_AGENT") or "",

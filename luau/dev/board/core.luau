@@ -426,6 +426,9 @@ export type Backend = {
     ---the links the card holds plus a `blocks`, `related` or `child` entry for each link another
     ---card holds on it, in the order the backend gives them
     links: (self: Backend, id: string) -> ({ Link }?, string?),
+    ---whether a card outside Done blocks the card, with the open blocker's id when it does, or nil
+    ---and a message when the links could not be read; a blocker named by `except` is left out
+    blocked: (self: Backend, id: string, except: string?) -> (boolean?, string?),
     ---the link of that kind from the card to the card with that full id removed, or nil and a
     ---message when the card holds no such link or the backend refuses the change
     unlink: (self: Backend, id: string, kind: string, other: string) -> (boolean?, string?),
@@ -1314,7 +1317,8 @@ M.NEEDS_PLANNER = "needs:planner"
 M.DECIDED_BY_AGENT = "decided-by-agent"
 
 ---The Blocked escalation label that each `--for` word of `next` and `wait` matches.
-M.BLOCKED_LABELS = { planner = M.NEEDS_PLANNER, lead = M.NEEDS_LEAD }
+local BLOCKED_LABELS: { [string]: string } = { planner = M.NEEDS_PLANNER, lead = M.NEEDS_LEAD }
+M.BLOCKED_LABELS = BLOCKED_LABELS
 
 ---The label `discard` puts on a card it drops, which a Done card may carry unticked.
 M.DISCARDED = "discarded"
