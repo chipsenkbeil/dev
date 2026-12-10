@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local config = require("@dev/config")
 local command = require("@dev/command")
 local os = require("@dev/os")
@@ -13,8 +12,40 @@ local MAX_PORT = 65535
 local MAX_PORT_DIGITS = 5
 
 ---How an answer for a key becomes a value
-type Kind = "string" | "integer" | "list" | "pass"
-local Kind = { STRING = "string", INTEGER = "integer", LIST = "list", PASS = "pass" }
+export type Kind = "string" | "integer" | "list" | "pass"
+
+type KindSet = {
+    ---the answer is kept as typed
+    STRING: Kind,
+    ---the answer is a whole port number
+    INTEGER: Kind,
+    ---the answer is a comma separated list
+    LIST: Kind,
+    ---the answer is a `pass:<entry>` reference
+    PASS: Kind,
+}
+local Kind: KindSet = { STRING = "string", INTEGER = "integer", LIST = "list", PASS = "pass" }
+
+---What an answer becomes once converted
+export type Value = string | number | { string }
+
+export type Key = {
+    ---the dotted key
+    name: string,
+    ---how an answer for the key becomes a value
+    kind: Kind,
+    ---whether a blank answer is refused
+    required: boolean,
+    ---the prompt shown for the key
+    ask: string,
+}
+
+type Answer = {
+    ---the dotted key
+    key: string,
+    ---the converted answer
+    value: Value,
+}
 
 local M = {}
 
@@ -43,7 +74,7 @@ M.KEYS = {
 }
 
 ---The sentence that says why `toml.set` wrote nothing, before the parser's line when it has one
-local SET_REFUSALS = {
+local SET_REFUSALS: { [string]: string } = {
     [toml.SetRefusal.BAD_KEY] = "The key is not a plain dotted key",
     [toml.SetRefusal.BAD_VALUE] = "The value cannot be written",
     [toml.SetRefusal.ALREADY_SET] = "The key is already set",
@@ -51,49 +82,49 @@ local SET_REFUSALS = {
     [toml.SetRefusal.RESULT_INVALID] = "The file would not parse after the key was added, line",
 }
 
-local function user_path()
+local function user_path(): string
     local home = os.getenv("HOME")
     if not home or home == "" then
-        command.die("HOME is not set.")
+        return command.die("HOME is not set.")
     end
     return home .. "/.config/dev/config.toml"
 end
 
-local function split_list(answer)
-    local items = {}
+local function split_list(answer: string): { string }
+    local items: { string } = {}
     for item in answer:gmatch("[^,]+") do
-        item = item:match("^%s*(.-)%s*$")
-        if item ~= "" then
-            items[#items + 1] = item
+        local trimmed = item:match("^%s*(.-)%s*$") or ""
+        if trimmed ~= "" then
+            items[#items + 1] = trimmed
         end
     end
     return items
 end
 
-local function convert(key, answer)
+local function convert(key: Key, answer: string): (Value?, string?)
     if key.kind == Kind.PASS then
         local entry = answer:match("^pass:(.+)$")
         if entry and entry:find(PASS_ENTRY) and not entry:find("..", 1, true) then
-            return answer
+            return answer, nil
         end
         return nil, "The token key takes only a pass:<entry> reference. Nothing was kept for it."
     elseif key.kind == Kind.INTEGER then
         local number = answer:match("^%d+$") and #answer <= MAX_PORT_DIGITS and tonumber(answer)
         if number and number >= 1 and number <= MAX_PORT then
-            return number
+            return number, nil
         end
         return nil, `The key {key.name} takes a whole number from 1 to {MAX_PORT}.`
     elseif key.kind == Kind.LIST then
         local items = split_list(answer)
         if #items > 0 then
-            return items
+            return items, nil
         end
         return nil, `The key {key.name} takes a comma separated list.`
     end
-    return answer
+    return answer, nil
 end
 
-local function read_answer(key)
+local function read_answer(key: Key): string?
     if key.kind ~= Kind.PASS then
         return os.stdin:read("*l")
     end
@@ -107,7 +138,7 @@ local function read_answer(key)
     return line
 end
 
-local function ask(key)
+local function ask(key: Key): Value?
     while true do
         -- Leave the cursor on the prompt line
         os.stdout:write(key.ask, key.required and ": " or " (blank to skip): ")
@@ -117,7 +148,7 @@ local function ask(key)
             command.say("")
             return nil
         end
-        local answer = line:match("^%s*(.-)%s*$")
+        local answer = line:match("^%s*(.-)%s*$") or ""
         if answer == "" and not key.required then
             return nil
         elseif answer ~= "" then
@@ -125,25 +156,26 @@ local function ask(key)
             if value ~= nil then
                 return value
             end
-            command.say(refusal)
+            command.say(refusal or "")
         end
     end
 end
 
-local function refusal_sentence(path, key, reason, detail)
-    local sentence = SET_REFUSALS[reason] .. (detail and " " .. detail or "")
+local function refusal_sentence(path: string, key: string, reason: string?, detail: string?): string
+    local sentence = (SET_REFUSALS[reason or ""] or "") .. (detail and " " .. detail or "")
     return text.sentence(path .. ": " .. key .. ": " .. sentence)
 end
 
-local function write_answers(answers)
+local function write_answers(answers: { Answer })
     local path = user_path()
     local body = fs.exists(path) and fs.read(path) or ""
     for _, answer in ipairs(answers) do
         local updated, reason, detail = toml.set(body, answer.key, answer.value)
-        if not updated then
+        if updated then
+            body = updated
+        else
             command.die(refusal_sentence(path, answer.key, reason, detail))
         end
-        body = updated
     end
     local made, made_err = fs.mkdir(fs.dirname(path), { parents = true })
     if not made then
@@ -158,7 +190,7 @@ local function write_answers(answers)
     end
 end
 
-local function any_required(keys)
+local function any_required(keys: { Key }): boolean
     for _, key in ipairs(keys) do
         if key.required then
             return true
@@ -167,8 +199,8 @@ local function any_required(keys)
     return false
 end
 
-local function unset_keys()
-    local unset, is_unset = {}, {}
+local function unset_keys(): ({ Key }, { [string]: boolean })
+    local unset: { Key }, is_unset: { [string]: boolean } = {}, {}
     for _, key in ipairs(M.KEYS) do
         if config.user(key.name) == nil then
             unset[#unset + 1] = key
@@ -178,7 +210,7 @@ local function unset_keys()
     return unset, is_unset
 end
 
-local function report(is_unset, interactive)
+local function report(is_unset: { [string]: boolean }, interactive: boolean)
     for _, key in ipairs(M.KEYS) do
         if not interactive or not is_unset[key.name] then
             local state = "set"
@@ -190,8 +222,8 @@ local function report(is_unset, interactive)
     end
 end
 
-local function ask_all(unset)
-    local answers, left = {}, {}
+local function ask_all(unset: { Key }): ({ Answer }, { Key })
+    local answers: { Answer }, left: { Key } = {}, {}
     for _, key in ipairs(unset) do
         local value = ask(key)
         if value == nil then
@@ -206,8 +238,8 @@ end
 ---Report whether a command may ask for a key.
 ---
 ---It may at a terminal when `DEV_AGENT` is unset.
----@return boolean askable true when standard input is a terminal and `DEV_AGENT` is unset
-function M.askable()
+---@return askable true when standard input is a terminal and `DEV_AGENT` is unset
+function M.askable(): boolean
     local agent = os.getenv("DEV_AGENT")
     return (agent == nil or agent == "") and os.isatty(0)
 end
@@ -218,7 +250,7 @@ end
 ---An answer is never echoed back.
 ---@param name the dotted key, one of `KEYS`
 ---@return the value written, nil when the key was not asked for or no answer came
-function M.prompt(name: string): any
+function M.prompt(name: string): Value?
     if not M.askable() or config.user(name) ~= nil then
         return nil
     end
@@ -241,8 +273,8 @@ end
 ---on standard input and appends the answers to the user config, keeping what is
 ---there. An answer for `board.pomb.token` that is not `pass:<entry>` is
 ---refused and never printed or written, and the terminal does not echo it.
----@return integer code 0, or 1 when a required key is still unset
-function M.run()
+---@return code 0, or 1 when a required key is still unset
+function M.run(): number
     local unset, is_unset = unset_keys()
     local interactive = os.isatty(0)
     report(is_unset, interactive)

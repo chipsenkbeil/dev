@@ -1,10 +1,10 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local forge = require("@dev/forge")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
 local command = require("@dev/command")
+local shape = require("@dev/shape")
 
 local REMOTE_NAMES = { "origin", "gerrit" }
 
@@ -19,20 +19,47 @@ export type Store = {
 
 export type Reason = "no_trunk" | "detached" | "no_remote"
 
+type ReasonSet = {
+    ---the project has no master or main bookmark
+    NO_TRUNK: Reason,
+    ---HEAD is detached
+    DETACHED: Reason,
+    ---the project has no origin or gerrit remote
+    NO_REMOTE: Reason,
+}
+
 ---The reasons a push finds nothing to send
-local Reason = { NO_TRUNK = "no_trunk", DETACHED = "detached", NO_REMOTE = "no_remote" }
+local Reason: ReasonSet = { NO_TRUNK = "no_trunk", DETACHED = "detached", NO_REMOTE = "no_remote" }
+
+type Plan = {
+    ---the version control tool of the project
+    backend: vcs.Backend,
+    ---the trunk bookmark, or the current branch on a git project
+    ref: string?,
+    ---the commit HEAD names on a git project
+    sha: string?,
+    ---the forge of the project
+    forge: forge.Forge,
+    ---the remotes of the project that a push may name
+    named: { string },
+    ---the remotes a push goes to when none is named
+    remotes: { string },
+}
 
 local M = { Reason = Reason }
 
-local function resolve(root, tags_only)
+local words_of = shape.words
+
+local function resolve(root: string, tags_only: boolean?): (Plan?, string?)
     local backend, err = vcs.require(root)
     if not backend then
         return nil, err
     end
-    local plan = { backend = backend }
+    local ref: string?
+    local sha: string?
     if backend == vcs.JJ then
-        plan.ref = vcs.trunk(vcs.branches(root, backend))
-        if not plan.ref and not tags_only then
+        ref = vcs.trunk(vcs.branches(root, backend))
+        if not ref and not tags_only then
             return nil, Reason.NO_TRUNK
         end
     else
@@ -41,32 +68,38 @@ local function resolve(root, tags_only)
         if code ~= 0 and not tags_only then
             return nil, Reason.DETACHED
         end
-        plan.ref = text.trim(branch)
-        plan.sha = text.trim(os.capture({ "git", "-C", root, "rev-parse", "HEAD" }))
+        ref = text.trim(branch)
+        sha = text.trim(os.capture({ "git", "-C", root, "rev-parse", "HEAD" }))
     end
-    local remotes
-    plan.forge, err, remotes = forge.resolve(root)
-    remotes = plan.forge and plan.forge.remotes or remotes
-    plan.named = {}
+    local found, forge_err, read = forge.resolve(root)
+    local remotes = if found then found.remotes else (read or {})
+    local named: { string } = {}
     for _, name in ipairs(REMOTE_NAMES) do
         if text.contains(remotes, name) then
-            plan.named[#plan.named + 1] = name
+            named[#named + 1] = name
         end
     end
-    if #plan.named == 0 then
+    if #named == 0 then
         return nil, Reason.NO_REMOTE
     end
-    if not plan.forge then
-        return nil, err
+    if not found then
+        return nil, forge_err
     end
-    plan.remotes = { plan.forge.remote }
-    if not text.contains(plan.named, plan.forge.remote) then
-        plan.named[#plan.named + 1] = plan.forge.remote
+    if not text.contains(named, found.remote) then
+        named[#named + 1] = found.remote
     end
-    return plan
+    return {
+        backend = backend,
+        ref = ref,
+        sha = sha,
+        forge = found,
+        named = named,
+        remotes = { found.remote },
+    },
+        nil
 end
 
-local function refusal(root, err)
+local function refusal(root: string, err: string?): string
     if err == Reason.NO_TRUNK then
         return `No master or main bookmark in {root}.`
     elseif err == Reason.DETACHED then
@@ -74,10 +107,10 @@ local function refusal(root, err)
     elseif err == Reason.NO_REMOTE then
         return "No origin or gerrit remote."
     end
-    return command.vcs_sentence(err, root)
+    return command.vcs_sentence(err or "", root)
 end
 
-local function argv_for(root, plan, remote)
+local function argv_for(root: string, plan: Plan, remote: string): { string }
     if plan.backend == vcs.JJ then
         return vcs.with(
             vcs.base(root, plan.backend, { quiet = true }),
@@ -86,13 +119,13 @@ local function argv_for(root, plan, remote)
             "--remote",
             remote,
             "-b",
-            plan.ref
+            plan.ref or ""
         )
     end
     return vcs.git_push(remote, { `{plan.sha}:refs/heads/{plan.ref}` })
 end
 
-local function store_dir(root, plan)
+local function store_dir(root: string, plan: Plan): string?
     if plan.backend ~= vcs.JJ then
         return nil
     end
@@ -103,9 +136,9 @@ end
 ---Find the commit a tag points at in the output of `git ls-remote REF REF^{}`.
 ---@param out the `git ls-remote` output
 ---@param ref the full tag ref, such as `refs/tags/v1`
----@return nil when the remote lacks the ref, else the peeled commit or the ref's own object
+---@return the peeled commit or the ref's own object, nil when the remote lacks the ref
 function M.peeled(out: string, ref: string): string?
-    local found
+    local found: string?
     for line in out:gmatch("[^\n]+") do
         local sha, name = line:match("^(%x+)%s+(%S+)$")
         if name == ref then
@@ -117,8 +150,12 @@ function M.peeled(out: string, ref: string): string?
     return found
 end
 
-local function check_tags(git, tags, remotes)
-    local shas = {}
+local function check_tags(
+    git: { string },
+    tags: { string },
+    remotes: { string }
+): { [string]: { string } }
+    local shas: { [string]: string } = {}
     for _, tag in ipairs(tags) do
         local sha, code = os.capture(
             vcs.with(git, "rev-parse", "-q", "--verify", "refs/tags/" .. tag .. "^{commit}"),
@@ -129,7 +166,7 @@ local function check_tags(git, tags, remotes)
         end
         shas[tag] = text.trim(sha)
     end
-    local todo = {}
+    local todo: { [string]: { string } } = {}
     for _, remote in ipairs(remotes) do
         todo[remote] = {}
         for _, tag in ipairs(tags) do
@@ -149,7 +186,7 @@ local function check_tags(git, tags, remotes)
                         .. " at "
                         .. held
                         .. ", not "
-                        .. shas[tag]
+                        .. tostring(shas[tag])
                         .. ". Dev refuses to overwrite it and no tag was pushed."
                 )
             end
@@ -161,7 +198,12 @@ local function check_tags(git, tags, remotes)
     return todo
 end
 
-local function push_tags(ctx, plan, tags, remotes)
+local function push_tags(
+    ctx: command.Ctx,
+    plan: Plan,
+    tags: { string },
+    remotes: { string }
+): number
     local dir = store_dir(ctx.root, plan)
     local git = dir and { "git", "--git-dir=" .. dir } or { "git", "-C", ctx.root }
     local todo = check_tags(git, tags, remotes)
@@ -198,7 +240,7 @@ end
 
 ---Find the git command and the remotes a tag command works on.
 ---@param root absolute path of the project root
----@return nil when there is no store
+---@return the store, nil when there is none
 ---@return why there is no store, nil when there is one
 function M.store(root: string): (Store?, string?)
     local plan, err = resolve(root, true)
@@ -207,13 +249,13 @@ function M.store(root: string): (Store?, string?)
     end
     local dir = store_dir(root, plan)
     local git = dir and { "git", `--git-dir={dir}` } or { "git", "-C", root }
-    return { git = git, dir = dir, remotes = plan.named }
+    return { git = git, dir = dir, remotes = plan.named }, nil
 end
 
 ---The command lines `dev help push` shows.
----@param root string absolute path of the project root
----@return string[] lines one command per line, or a single message line
-function M.commands(root)
+---@param root absolute path of the project root
+---@return lines one command per line, or a single message line
+function M.commands(root: string): { string }
     local plan, err = resolve(root)
     if not plan then
         return { refusal(root, err) }
@@ -232,21 +274,20 @@ end
 ---It prints the forge, the remote and why, then one line per remote with the
 ---command's output indented under it.
 ---@param opts the flags
----@param args string[] the remote names to push to, empty for the remote of record
+---@param args the remote names to push to, a list of names, empty for the remote of record
 ---@param ctx the command's context
----@return integer code 0, or 1 when a push fails
-function M.run(opts, args, ctx)
-    local tags, names = {}, args
-    for _, tag in ipairs(opts.tag or {}) do
+---@return code 0, or 1 when a push fails
+function M.run(opts: { [string]: unknown }, args: unknown, ctx: command.Ctx): number
+    local tags: { string } = {}
+    local names = words_of(args)
+    for _, tag in ipairs(words_of(opts.tag)) do
         if not text.contains(tags, tag) then
             tags[#tags + 1] = tag
         end
     end
-    local plan, err = resolve(ctx.root, #tags > 0)
-    if not plan then
-        command.die(refusal(ctx.root, err))
-    end
-    local remotes = plan.remotes
+    local resolved, err = resolve(ctx.root, #tags > 0)
+    local plan = if resolved then resolved else command.die(refusal(ctx.root, err))
+    local remotes: { string } = plan.remotes
     if #names > 0 then
         remotes = {}
         for _, name in ipairs(names) do
@@ -281,9 +322,9 @@ function M.run(opts, args, ctx)
         command.show(ctx, argv)
         local out, code = os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
         if code == 0 then
-            command.say("Pushed " .. plan.ref .. " to " .. remote .. ".")
+            command.say("Pushed " .. tostring(plan.ref) .. " to " .. remote .. ".")
         else
-            command.say("The push of " .. plan.ref .. " to " .. remote .. " failed.")
+            command.say("The push of " .. tostring(plan.ref) .. " to " .. remote .. " failed.")
             status = 1
         end
         out = out:gsub("\n+$", "")

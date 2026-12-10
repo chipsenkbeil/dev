@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
@@ -10,6 +9,7 @@ local picker = require("@dev/ui/picker")
 local command = require("@dev/command")
 
 local present = json.present
+local field = require("@dev/shape").field
 local stderr = dev_os.stderr
 local MAX_NAME = 40
 local SECONDS_PER_MINUTE = 60
@@ -26,16 +26,11 @@ local M = {
 
 local State, Exit = M.State, M.Exit
 
-type Project = {
+export type Project = {
     ---the project's name, or `json.null`
-    name: any,
+    name: unknown,
     ---where the project is on the box, or `json.null`
-    path: any,
-}
-
-type Archive = {
-    ---where ci wrote the archive
-    path: string,
+    path: unknown,
 }
 
 export type Box = {
@@ -54,30 +49,30 @@ export type Box = {
     ---the projects on the box
     projects: { Project },
     ---the host name on the tailnet, or `json.null`
-    tailnet_name: any,
+    tailnet_name: unknown,
     ---the user to log in as, shown for a single box, or `json.null`
-    ssh_user: any,
+    ssh_user: unknown,
     ---the machine the box runs on, or `json.null`
-    machine: any,
+    machine: unknown,
     ---who made the box
     created_by: string,
     ---the lifetime in hours, `json.null` when kept
-    ttl_hours: any,
+    ttl_hours: unknown,
     ---RFC 3339 time a running box ends, or `json.null`
-    expires_at: any,
+    expires_at: unknown,
     ---RFC 3339 time the box was stopped, or `json.null`
-    stopped_at: any,
+    stopped_at: unknown,
     ---RFC 3339 time a stopped box is deleted, or `json.null`
-    delete_after: any,
+    delete_after: unknown,
     ---the sessions, `json.null` when unknown
-    tmux_sessions: any,
+    tmux_sessions: unknown,
     ---the archive of a deleted box, or `json.null`
-    archive: any,
+    archive: unknown,
     ---what went wrong with the box, or `json.null`
-    error: any,
+    error: unknown,
 }
 
-type Cap = {
+export type Cap = {
     ---boxes running
     running: number,
     ---most boxes that may run
@@ -88,7 +83,7 @@ type Cap = {
     memory_max_gib: number,
 }
 
-type Machine = {
+export type Machine = {
     ---the machine's name
     name: string,
     ---boxes running on it
@@ -98,19 +93,19 @@ type Machine = {
     ---memory a new box could still get, negative when overcommitted
     new_box_room_gib: number,
     ---memory the machine has, `json.null` where it reads no meminfo
-    host_total_gib: any,
+    host_total_gib: unknown,
     ---whether ci could ask the machine
     reachable: boolean,
 }
 
-type Installed = {
+export type Installed = {
     ---the project's name
     project: string,
     ---whether it has a `.dev/tools.tsv`
     manifest: boolean,
 }
 
-type Doc = {
+export type Doc = {
     ---true for a document ci succeeded with
     ok: boolean,
     ---the box a one-box subcommand answers about
@@ -163,7 +158,7 @@ export type Words = {
     projects: { string }?,
 }
 
-type Args = {
+export type Args = {
     ---the `--target` value
     target: string?,
     ---the `--shape` value
@@ -194,7 +189,7 @@ type Args = {
     pos: { string },
 }
 
-type CreateOpts = {
+export type CreateOpts = {
     ---the target to create on, ci's default when nil
     target: string?,
     ---the shape to create, ci's default when nil
@@ -217,32 +212,72 @@ type CreateOpts = {
 
 ---Render a decoded value for a message, null as `null`.
 ---@param value a decoded value
----@return string shown the value as text
-local function interp(value)
-    value = present(value)
-    if value == nil then
+---@return the value as text
+local function interp(value: unknown): string
+    local shown: unknown = present(value)
+    if shown == nil then
         return "null"
     end
-    return tostring(value)
+    return tostring(shown)
 end
 
 ---Render a decoded value for a table cell, null as nothing.
 ---@param value a decoded value
----@return string shown the value as text, or an empty string
-local function cell(value)
-    value = present(value)
-    if value == nil then
+---@return the value as text, or an empty string
+local function cell(value: unknown): string
+    local shown: unknown = present(value)
+    if shown == nil then
         return ""
     end
-    return tostring(value)
+    return tostring(shown)
+end
+
+---Read a decoded value that must be a string.
+---@param value a decoded value
+---@return the value, or nil when it is no string
+local function text_of(value: unknown): string?
+    if type(value) == "string" then
+        return value
+    end
+    return nil
+end
+
+---Read a decoded value that must be a number.
+---@param value a decoded value
+---@return the value, or nil when it is no number
+local function number_of(value: unknown): number?
+    if type(value) == "number" then
+        return value
+    end
+    return nil
+end
+
+---Read the sessions of a box.
+---@param value the box's `tmux_sessions`
+---@return the sessions, nil when unknown
+local function sessions_of(value: unknown): { unknown }?
+    local shown: unknown = present(value)
+    if type(shown) ~= "table" then
+        return nil
+    end
+
+    -- type() proved a table, and sessions are listed as an array
+    return shown :: { unknown }
+end
+
+---Read a decoded number made of digits.
+---@param digits the digits as matched
+---@return the number
+local function whole(digits: string): number
+    return tonumber(digits) or 0
 end
 
 ---Count the seconds from the epoch to midnight UTC of a date.
----@param year integer the year
----@param month integer the month, 1 to 12
----@param day integer the day of the month
----@return integer seconds seconds since the epoch
-local function midnight(year, month, day)
+---@param year the year
+---@param month the month, 1 to 12
+---@param day the day of the month
+---@return seconds since the epoch
+local function midnight(year: number, month: number, day: number): number
     if month <= 2 then
         year = year - 1
     end
@@ -258,38 +293,38 @@ local function midnight(year, month, day)
 end
 
 ---Read an RFC 3339 time, with optional fractional seconds and `Z` or an offset.
----@param stamp string? the time as ci writes it
----@return integer? seconds seconds since the epoch, nil when it does not parse
-function M.parse_time(stamp)
+---@param stamp the time as ci writes it, which is nil or `json.null` when ci gives none
+---@return seconds since the epoch, nil when it does not parse
+function M.parse_time(stamp: unknown): number?
     if type(stamp) ~= "string" then
         return nil
     end
     local y, mo, d, h, mi, s, rest =
         stamp:match("^(%d%d%d%d)-(%d%d)-(%d%d)T(%d%d):(%d%d):(%d%d)(.*)$")
-    if not y then
+    if not (y and mo and d and h and mi and s and rest) then
         return nil
     end
     rest = rest:gsub("^%.%d+", "")
     local offset = 0
     if rest ~= "Z" then
         local sign, oh, om = rest:match("^([+-])(%d%d):(%d%d)$")
-        if not sign then
+        if not (sign and oh and om) then
             return nil
         end
-        offset = (tonumber(oh) * SECONDS_PER_HOUR + tonumber(om) * SECONDS_PER_MINUTE)
+        offset = (whole(oh) * SECONDS_PER_HOUR + whole(om) * SECONDS_PER_MINUTE)
             * (sign == "+" and 1 or -1)
     end
-    return midnight(tonumber(y), tonumber(mo), tonumber(d))
-        + tonumber(h) * SECONDS_PER_HOUR
-        + tonumber(mi) * SECONDS_PER_MINUTE
-        + tonumber(s)
+    return midnight(whole(y), whole(mo), whole(d))
+        + whole(h) * SECONDS_PER_HOUR
+        + whole(mi) * SECONDS_PER_MINUTE
+        + whole(s)
         - offset
 end
 
 ---Name a span in its largest whole unit.
----@param seconds number the span
----@return string span days, hours or minutes, such as `6d`
-local function span(seconds)
+---@param seconds the span
+---@return days, hours or minutes, such as `6d`
+local function span(seconds: number): string
     if seconds >= SECONDS_PER_DAY then
         return math.floor(seconds / SECONDS_PER_DAY) .. "d"
     elseif seconds >= SECONDS_PER_HOUR then
@@ -300,12 +335,12 @@ end
 
 ---Say how long a box has left.
 ---@param box the box as ci gives it
----@param now integer the current time in seconds since the epoch
----@return string left `3h12m left`, `kept`, `deleted in 6d`, `expired`, `deleted soon`, or an empty string
-function M.left(box, now)
-    local state = present(box.state)
-    local expires = present(box.expires_at)
-    local delete_after = present(box.delete_after)
+---@param now the current time in seconds since the epoch
+---@return `3h12m left`, `kept`, `deleted in 6d`, `expired`, `deleted soon`, or an empty string
+function M.left(box: Box, now: number): string
+    local state: unknown = present(box.state)
+    local expires: unknown = present(box.expires_at)
+    local delete_after: unknown = present(box.delete_after)
     if state == State.RUNNING then
         if expires == nil then
             return "kept"
@@ -341,9 +376,9 @@ end
 
 ---Name a box's projects.
 ---@param box the box as ci gives it
----@return string names the names joined by commas, or `-` for none
-local function project_list(box)
-    local names = {}
+---@return the names joined by commas, or `-` for none
+local function project_list(box: Box): string
+    local names: { string } = {}
     for _, project in ipairs(box.projects or {}) do
         names[#names + 1] = interp(project.name)
     end
@@ -355,9 +390,9 @@ end
 
 ---The cells of a box's row in `ls` and in the picker.
 ---@param box the box as ci gives it
----@param now integer the current time in seconds since the epoch
----@return string[] cells name, state, target, projects and time left
-function M.row(box, now)
+---@param now the current time in seconds since the epoch
+---@return name, state, target, projects and time left
+function M.row(box: Box, now: number): { string }
     return {
         cell(box.name),
         cell(box.state),
@@ -368,10 +403,10 @@ function M.row(box, now)
 end
 
 ---Say a box in one line.
----@param label string the leading word, such as `created`
+---@param label the leading word, such as `created`
 ---@param box the box as ci gives it
----@return string line the summary line
-function M.summary(label, box)
+---@return the summary line
+function M.summary(label: string, box: Box): string
     local left = M.left(box, os.time())
     return string.format(
         "%s %s (%s, %s, %s), %s, host %s",
@@ -397,8 +432,8 @@ end
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@return the flags and the positional arguments
-function M.gather(ctx, opts, args)
-    local parsed = {
+function M.gather(ctx: command.Ctx, opts: Flags, args: Words): Args
+    local parsed: Args = {
         keep = opts.keep == true,
         priority = opts.priority == true,
         yes = opts.yes == true,
@@ -413,11 +448,12 @@ function M.gather(ctx, opts, args)
         wait = opts.wait,
         pos = {},
     }
-    if opts.ttl ~= nil then
-        if not opts.ttl:find("^[1-9]%d*$") then
-            command.usage_error(ctx, "--ttl is a whole number of hours, not " .. opts.ttl)
+    local ttl = opts.ttl
+    if ttl ~= nil then
+        if not ttl:find("^[1-9]%d*$") then
+            command.usage_error(ctx, "--ttl is a whole number of hours, not " .. ttl)
         end
-        parsed.ttl = opts.ttl
+        parsed.ttl = ttl
     end
     if args.box ~= nil then
         parsed.pos[1] = args.box
@@ -432,16 +468,16 @@ function M.gather(ctx, opts, args)
 end
 
 ---Check a box name.
----@param name string the name as typed
----@return boolean ok whether it is 1 to 40 of a-z, 0-9 and -
-local function valid_name(name)
+---@param name the name as typed
+---@return whether it is 1 to 40 of a-z, 0-9 and -
+local function valid_name(name: string): boolean
     return #name <= MAX_NAME and name:find("^[a-z0-9%-]+$") ~= nil
 end
 
 ---Refuse a box name that breaks the rule.
 ---@param ctx the subcommand's context
----@param name string the name as typed
-local function check_name(ctx, name)
+---@param name the name as typed
+local function check_name(ctx: command.Ctx, name: string)
     if not valid_name(name) then
         command.usage_error(
             ctx,
@@ -453,8 +489,8 @@ end
 ---Take the one positional argument as a checked box name.
 ---@param ctx the subcommand's context
 ---@param parsed the parsed arguments
----@return string name the box name
-function M.one_name(ctx, parsed)
+---@return the box name
+function M.one_name(ctx: command.Ctx, parsed: Args): string
     if #parsed.pos == 0 then
         command.usage_error(ctx, "needs a box name")
     end
@@ -465,32 +501,38 @@ function M.one_name(ctx, parsed)
     return parsed.pos[1]
 end
 
-type CallOpts = {
+export type CallOpts = {
     ---what a spinner says on a terminal while ci runs, none by default
     label: string?,
 }
 
 ---Read the box that a `ci box` document reports as retagged.
 ---@param doc the decoded document, which may be no table
----@return table<string, any>? entry the first `retagged` entry, or nil when the list is missing or its first entry is no table
-local function first_retagged(doc)
-    local retagged = type(doc) == "table" and doc.retagged or nil
-    local first = type(retagged) == "table" and retagged[1] or nil
+---@return the first `retagged` entry, or nil when the list or its first entry is missing
+local function first_retagged(doc: unknown): { [string]: unknown }?
+    local retagged = field(doc, "retagged")
+    if type(retagged) ~= "table" then
+        return nil
+    end
+
+    -- type() proved a table, and an index into any table is safe
+    local first = (retagged :: { unknown })[1]
     if type(first) == "table" then
-        return first
+        -- type() proved a table, and a lookup in any table is safe
+        return first :: { [string]: unknown }
     end
     return nil
 end
 
 ---Print a failed ci document's message, or its raw text, to standard error.
----@param sub string the subcommand's name, for the messages
+---@param sub the subcommand's name, for the messages
 ---@param doc the decoded document, which may be no table
----@param out string the text the document was decoded from
-local function report_failure(sub, doc, out)
-    local message = type(doc) == "table"
-        and doc.ok == false
-        and type(doc.error) == "table"
-        and doc.error.message
+---@param out the text the document was decoded from
+local function report_failure(sub: string, doc: unknown, out: string)
+    local message: unknown = nil
+    if field(doc, "ok") == false then
+        message = field(field(doc, "error"), "message")
+    end
     local first = first_retagged(doc)
     if type(message) ~= "string" and first ~= nil then
         message = first.error
@@ -506,45 +548,121 @@ end
 ---
 ---A failure ends the run with ci's code, after its error message goes to
 ---standard error, or its output when it is no error document.
----@param sub string the subcommand's name, for the messages
----@param args string[] the arguments after `ci box`
----@param opts `label`
+---@param sub the subcommand's name, for the messages
+---@param args the arguments after `ci box`
+---@param opts the label a spinner says while ci runs
 ---@return the decoded `ok` document
----@return string raw ci's output exactly as it printed it
-function M.call(sub, args, opts)
+---@return ci's output exactly as it printed it
+function M.call(sub: string, args: { string }, opts: CallOpts?): (Doc, string)
     local argv = { "ci", "box" }
     for _, word in ipairs(args) do
         argv[#argv + 1] = word
     end
-    local raw, code
+    local raw: string, code: number
     if opts and opts.label then
-        code, raw = ui.spin(ui.context(), opts.label, argv, { capture = true })
+        local spun, captured = ui.spin(ui.context(), opts.label, argv, { capture = true })
+        code, raw = spun, captured or ""
     else
         raw, code = dev_os.capture(argv)
     end
     local out = raw:gsub("\n+$", "")
-    local doc = json.decode(out)
+    local doc: unknown = json.decode(out)
     if code ~= 0 then
         report_failure(sub, doc, out)
         dev_os.exit(code or Exit.FAILED)
     end
-    if type(doc) ~= "table" or doc.ok ~= true then
+    if field(doc, "ok") ~= true then
         command.die("The command `ci box " .. args[1] .. "` printed no ok document.")
     end
-    return doc, raw
+
+    -- ci answered ok, which only a table can say, and its document keeps this shape
+    return doc :: Doc, raw
 end
+
+export type Target = {
+    ---the target's name
+    target: string,
+    ---`linux`, `windows` or `macos`, or `json.null`
+    os: unknown,
+    ---the machines that host it
+    machines: { string },
+    ---the image its boxes start from, or `json.null`
+    image: unknown,
+    ---the smallest shape it takes, `json.null` for no minimum
+    min_shape: unknown,
+    ---whether a box could start now
+    can_take_box_now: boolean,
+    ---why not, when it could not, or `json.null`
+    reason: unknown,
+}
+
+export type MachineFit = {
+    ---the machine
+    machine: string,
+    ---`start`, `wait` or `never`, null when ci could not ask the machine
+    fits: string,
+    ---why it waits or never fits, or `json.null`
+    reason: unknown,
+    ---what to watch for, or `json.null`
+    warning: unknown,
+}
+
+export type ShapeTarget = {
+    ---the target's name
+    target: string,
+    ---whether the shape is under the target's minimum
+    below_min: boolean,
+    ---how the shape fits each machine
+    machines: { MachineFit },
+}
+
+export type Shape = {
+    ---the shape's name
+    name: string,
+    ---processor count
+    cpu: number,
+    ---memory in GiB
+    memory_gib: number,
+    ---whether ci picks it when none is named
+    default: boolean,
+    ---how it fits each target
+    targets: { ShapeTarget },
+}
+
+export type TargetsDoc = {
+    ---true for a document ci succeeded with
+    ok: boolean,
+    ---the targets a box can run on
+    targets: { Target }?,
+}
+
+export type ShapesDoc = {
+    ---true for a document ci succeeded with
+    ok: boolean,
+    ---the shapes a box can have
+    shapes: { Shape }?,
+    ---the machines ci reports
+    machines: { Machine }?,
+    ---the cap ci reports
+    cap: Cap?,
+}
+
+export type FleetOpts = {
+    ---the target the shapes document is limited to
+    target: string?,
+}
 
 ---Run `ci fleet targets --box --json`, which prints the targets document
 ---and then the shapes document, one per line.
 ---
 ---A failure ends the run with ci's code, after each failing request's error
 ---message goes to standard error.
----@param sub string the subcommand's name, for the messages
+---@param sub the subcommand's name, for the messages
 ---@param opts the target the shapes document is limited to
 ---@return the decoded targets document
 ---@return the decoded shapes document
----@return string raw ci's output exactly as it printed it
-function M.fleet(sub, opts)
+---@return ci's output exactly as it printed it
+function M.fleet(sub: string, opts: FleetOpts?): (TargetsDoc, ShapesDoc, string)
     local FLEET_DOCS = 2
     local argv = { "ci", "fleet", "targets", "--box" }
     local target = opts and opts.target
@@ -554,7 +672,7 @@ function M.fleet(sub, opts)
     end
     argv[#argv + 1] = "--json"
     local raw, code = dev_os.capture(argv)
-    local docs, texts = {}, {}
+    local docs: { unknown }, texts: { string } = {}, {}
     for line in raw:gmatch("[^\n]+") do
         texts[#texts + 1] = line
         docs[#texts] = json.decode(line)
@@ -564,37 +682,39 @@ function M.fleet(sub, opts)
             report_failure(sub, nil, "")
         end
         for i, line in ipairs(texts) do
-            if type(docs[i]) ~= "table" or docs[i].ok ~= true then
+            if field(docs[i], "ok") ~= true then
                 report_failure(sub, docs[i], line)
             end
         end
         dev_os.exit(code or Exit.FAILED)
     end
     for i = 1, FLEET_DOCS do
-        if type(docs[i]) ~= "table" or docs[i].ok ~= true then
+        if field(docs[i], "ok") ~= true then
             command.die("The command `ci fleet targets --box` printed no ok document.")
         end
     end
-    return docs[1], docs[2], raw
+
+    -- ci answered ok for both lines, which only a table can say, and each keeps its shape
+    return docs[1] :: TargetsDoc, docs[2] :: ShapesDoc, raw
 end
 
 ---Run `ci box` for a subcommand that answers with one box.
----@param sub string the subcommand's name, for the messages
----@param args string[] the arguments after `ci box`
----@param opts `label`
+---@param sub the subcommand's name, for the messages
+---@param args the arguments after `ci box`
+---@param opts the label a spinner says while ci runs
 ---@return the box in ci's document
-function M.one(sub, args, opts)
+function M.one(sub: string, args: { string }, opts: CallOpts?): Box
     local found = M.call(sub, args, opts).box
-    if type(found) ~= "table" then
-        command.die("The command `ci box " .. args[1] .. "` printed no box.")
+    if found == nil or type(found) ~= "table" then
+        return command.die("The command `ci box " .. args[1] .. "` printed no box.")
     end
     return found
 end
 
 ---The default project: the project root's directory name.
----@param root string absolute path of the project root
----@return string? name the name, or nil outside a project or for a name that starts with `-`
-function M.default_project(root)
+---@param root absolute path of the project root
+---@return the name, or nil outside a project or for a name that starts with `-`
+function M.default_project(root: string): string?
     if
         not (fs.is_dir(root .. "/.jj") or fs.exists(root .. "/.git") or fs.is_dir(root .. "/.dev"))
     then
@@ -614,10 +734,10 @@ function M.default_project(root)
 end
 
 ---Add a flag to an argument list, with its value when it has one.
----@param args string[] the list to extend
----@param flag string the flag, such as `--ttl`
----@param value string|boolean|nil the flag's value, `true` for a bare flag, nil or false to add nothing
-local function append_flag(args, flag, value)
+---@param args the list to extend
+---@param flag the flag, such as `--ttl`
+---@param value the flag's value, `true` for a bare flag, nil or false to add nothing
+local function append_flag(args: { string }, flag: string, value: (string | boolean)?)
     if not value then
         return
     end
@@ -628,9 +748,9 @@ local function append_flag(args, flag, value)
 end
 
 ---Work out who asks for a box.
----@param by string? the `--by` label, if given
----@return string by the label, else `DEV_AGENT`, else `human:` and the user at a terminal
-local function requester(by)
+---@param by the `--by` label, if given
+---@return the label, else `DEV_AGENT`, else `human:` and the user at a terminal
+local function requester(by: string?): string
     if by then
         return by
     end
@@ -652,9 +772,9 @@ end
 
 ---Say a created box in one line.
 ---@param box the box as ci gives it
----@return string line `Created <name> · <target> @ <machine> · <shape> · <time left> · dev connect <name>`
-function M.created_line(box)
-    local machine = present(box.machine)
+---@return `Created <name> · <target> @ <machine> · <shape> · <time left> · dev connect <name>`
+function M.created_line(box: Box): string
+    local machine: unknown = present(box.machine)
     local left = M.left(box, os.time())
     return string.format(
         "Created %s · %s%s · %s · %s · dev connect %s",
@@ -670,7 +790,7 @@ end
 ---Create a box and print its summary.
 ---@param opts what to create
 ---@return the created box
-function M.create(opts)
+function M.create(opts: CreateOpts): Box
     local args = { "create" }
     append_flag(args, "--target", opts.target)
     append_flag(args, "--shape", opts.shape)
@@ -693,11 +813,11 @@ function M.create(opts)
 end
 
 ---Build the arguments of a one-box subcommand.
----@param sub string the ci subcommand
----@param name string the box name
+---@param sub the ci subcommand
+---@param name the box name
 ---@param parsed the parsed arguments, for the lifetime flags
----@return string[] args the arguments after `ci box`
-local function box_args(sub, name, parsed)
+---@return the arguments after `ci box`
+local function box_args(sub: string, name: string, parsed: Args?): { string }
     local args = { sub, name }
     if parsed then
         append_flag(args, "--ttl", parsed.ttl)
@@ -708,8 +828,8 @@ local function box_args(sub, name, parsed)
 end
 
 ---Name the user who runs dev.
----@return string? user `USER`, else `LOGNAME`, nil when neither is set
-local function current_user()
+---@return `USER`, else `LOGNAME`, nil when neither is set
+local function current_user(): string?
     for _, name in ipairs({ "USER", "LOGNAME" }) do
         local value = dev_os.getenv(name)
         if value and value ~= "" then
@@ -721,35 +841,38 @@ end
 
 ---Say what is happening in a box's tmux sessions.
 ---@param box the box as ci gives it
----@return string activity `attached`, `idle 40m`, `?` when unread, `-` when none or not running
-function M.activity(box)
+---@return `attached`, `idle 40m`, `?` when unread, `-` when none or not running
+function M.activity(box: Box): string
     if present(box.state) ~= State.RUNNING then
         return "-"
     end
-    local sessions = present(box.tmux_sessions)
+    local sessions = sessions_of(box.tmux_sessions)
     if sessions == nil then
         return "?"
     elseif #sessions == 0 then
         return "-"
     end
-    local shortest
+    local shortest: number? = nil
     for _, session in ipairs(sessions) do
-        if session.attached == true then
+        if field(session, "attached") == true then
             return "attached"
         end
-        local idle = present(session.idle_seconds)
+        local idle = number_of(field(session, "idle_seconds"))
         if idle ~= nil and (shortest == nil or idle < shortest) then
             shortest = idle
         end
     end
-    return shortest == nil and "idle" or "idle " .. span(shortest)
+    if shortest == nil then
+        return "idle"
+    end
+    return "idle " .. span(shortest)
 end
 
 ---Say who made a box.
 ---@param box the box as ci gives it
----@param user string? the user who runs dev
----@return string who `you`, `agent`, another human's name, or ci's label as it is
-function M.who(box, user)
+---@param user the user who runs dev
+---@return `you`, `agent`, another human's name, or ci's label as it is
+function M.who(box: Box, user: string?): string
     local made = cell(box.created_by)
     local human = made:match("^human:(.+)$")
     if human then
@@ -774,8 +897,8 @@ type BarLine = {
 ---Draw a bar and the words beside it, or the words alone off a terminal.
 ---@param screen drawing settings
 ---@param opts the fill and the words
----@return string drawn the bar, a space and the words
-local function bar_line(screen, opts)
+---@return the bar, a space and the words
+local function bar_line(screen: ui.Context, opts: BarLine): string
     local bar = ui.bar(screen, { used = opts.used, total = opts.total, width = BAR_WIDTH })
     return bar == "" and opts.words or bar .. " " .. opts.words
 end
@@ -783,9 +906,9 @@ end
 ---Draw the room lines: the hub's Boxes line, then each machine's.
 ---@param screen drawing settings
 ---@param doc ci's document
----@return string[] lines the room lines
-local function room_lines(screen, doc)
-    local machines = {}
+---@return the room lines
+local function room_lines(screen: ui.Context, doc: Doc): { string }
+    local machines: { Machine } = {}
     if doc.machines then
         machines = doc.machines
     end
@@ -793,7 +916,7 @@ local function room_lines(screen, doc)
     for _, machine in ipairs(machines) do
         width = math.max(width, text.width(cell(machine.name)))
     end
-    local lines = {}
+    local lines: { string } = {}
     local cap = doc.cap
     if cap and present(cap.running) ~= nil and present(cap.running_max) ~= nil then
         local more = math.max(cap.running_max - cap.running, 0)
@@ -823,7 +946,8 @@ local function room_lines(screen, doc)
             lines[#lines + 1] = head .. string.format("Boxes   %d running", machine.running)
             local used = machine.memory_limits_gib
             local free = machine.new_box_room_gib
-            local total = present(machine.host_total_gib) or used + math.max(free, 0)
+            local host_total = number_of(present(machine.host_total_gib))
+            local total = host_total or used + math.max(free, 0)
             local room = if free < 0
                 then string.format("overcommitted by %g GiB", -free)
                 else string.format("%g GiB free", free)
@@ -854,8 +978,8 @@ type LsRowOpts = {
 ---The cells of a box's row in `ls`.
 ---@param box the box as ci gives it
 ---@param opts how to draw the row
----@return string[] cells name, target, state, activity, who, shape, projects and time left
-local function ls_row(box, opts)
+---@return name, target, state, activity, who, shape, projects and time left
+local function ls_row(box: Box, opts: LsRowOpts): { TableCell }
     local screen, now, user = opts.screen, opts.now, opts.user
     local mark = " "
     if present(box.state) == State.RUNNING then
@@ -863,7 +987,7 @@ local function ls_row(box, opts)
     elseif present(box.state) == State.STOPPED then
         mark = ui.mark(screen, ui.Mark.STOPPED)
     end
-    local machine = present(box.machine)
+    local machine: unknown = present(box.machine)
     local left = M.left(box, now)
     return {
         mark .. " " .. ui.paint(screen, cell(box.name), ui.Style.BOLD),
@@ -881,8 +1005,8 @@ end
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@param ctx the command's context
----@return integer code the exit code
-function M.ls(opts, args, ctx)
+---@return the exit code
+function M.ls(opts: Flags, args: Words, ctx: command.Ctx): number
     local parsed = M.gather(ctx, opts, args)
     if #parsed.pos > 0 then
         command.usage_error(ctx, "unexpected argument " .. parsed.pos[1])
@@ -907,7 +1031,8 @@ function M.ls(opts, args, ctx)
         print("no boxes")
         return 0
     end
-    local now, user, rows = os.time(), current_user(), {}
+    local now, user = os.time(), current_user()
+    local rows: { { TableCell } } = {}
     for i, listed in ipairs(boxes) do
         rows[i] = ls_row(listed, { screen = screen, now = now, user = user })
     end
@@ -925,79 +1050,36 @@ type NothingFitsOpts = {
     machines: { string },
 }
 
+type TableCell = string | {
+    ---text shown in the cell
+    text: string,
+    ---style names from `Style` to paint the text with
+    style: { string }?,
+}
+
 local Fit = { START = "start", WAIT = "wait", NEVER = "never" }
 local WAITS_FOR_ROOM = "waits for room"
-local OS_NAMES = { linux = "Linux", windows = "Windows", macos = "macOS" }
-
-type Target = {
-    ---the target's name
-    target: string,
-    ---`linux`, `windows` or `macos`, or `json.null`
-    os: any,
-    ---the machines that host it
-    machines: { string },
-    ---the image its boxes start from, or `json.null`
-    image: any,
-    ---the smallest shape it takes, `json.null` for any
-    min_shape: any,
-    ---whether a box could start now
-    can_take_box_now: boolean,
-    ---why not, when it could not, or `json.null`
-    reason: any,
-}
-
-type Fit = {
-    ---the machine
-    machine: string,
-    ---`start`, `wait` or `never`, null when ci could not ask the machine
-    fits: string,
-    ---why it waits or never fits, or `json.null`
-    reason: any,
-    ---what to watch for, or `json.null`
-    warning: any,
-}
-
-type ShapeTarget = {
-    ---the target's name
-    target: string,
-    ---whether the shape is under the target's minimum
-    below_min: boolean,
-    ---how the shape fits each machine
-    machines: { Fit },
-}
-
-type Shape = {
-    ---the shape's name
-    name: string,
-    ---processor count
-    cpu: number,
-    ---memory in GiB
-    memory_gib: number,
-    ---whether ci picks it when none is named
-    default: boolean,
-    ---how it fits each target
-    targets: { ShapeTarget },
-}
+local OS_NAMES: { [string]: string } = { linux = "Linux", windows = "Windows", macos = "macOS" }
 
 ---Tell whether the user can answer a picker.
----@return boolean ok whether standard input and output are a terminal
-function M.interactive()
+---@return whether standard input and output are a terminal
+function M.interactive(): boolean
     return ui.context().interactive
 end
 
 ---Name an operating system for a table.
 ---@param target the target as ci gives it
----@return string name `Linux`, `Windows`, `macOS`, or ci's word
-local function os_name(target)
+---@return `Linux`, `Windows`, `macOS`, or ci's word
+local function os_name(target: Target): string
     local name = cell(target.os)
     return OS_NAMES[name] or name
 end
 
 ---Find the smallest shape.
 ---@param shapes the shapes ci lists
----@return string name the name of the shape with the least memory, then the fewest CPUs, `-` for none
-local function smallest_shape(shapes)
-    local best
+---@return the name of the shape with the least memory, then the fewest CPUs, `-` for none
+local function smallest_shape(shapes: { Shape }): string
+    local best: Shape? = nil
     for _, shape in ipairs(shapes) do
         if
             best == nil
@@ -1013,27 +1095,27 @@ end
 ---Name the least shape a target takes.
 ---@param target the target as ci gives it
 ---@param shapes the shapes ci lists
----@return string name `min_shape`, else the smallest shape
-local function min_shape(target, shapes)
-    return present(target.min_shape) or smallest_shape(shapes)
+---@return `min_shape`, else the smallest shape
+local function min_shape(target: Target, shapes: { Shape }): string
+    return text_of(present(target.min_shape)) or smallest_shape(shapes)
 end
 
 ---Say why a target cannot take a box now.
 ---@param target the target as ci gives it
----@return string reason ci's reason, else a plain one
-local function why_not(target)
+---@return ci's reason, else a plain one
+local function why_not(target: Target): string
     local reason = cell(target.reason)
     return reason == "" and "cannot take a box now" or reason
 end
 
 ---Say how much room a machine has.
 ---@param machine the machine as ci gives it
----@return string room `53 GiB free`, or `unreachable`
-local function room_words(machine)
+---@return `53 GiB free`, or `unreachable`
+local function room_words(machine: Machine): string
     if machine.reachable == false then
         return "unreachable"
     end
-    local room = present(machine.new_box_room_gib)
+    local room = number_of(present(machine.new_box_room_gib))
     if room == nil then
         return "room unknown"
     end
@@ -1042,8 +1124,8 @@ end
 
 ---Name a count of boxes that can still start.
 ---@param cap the cap ci reports
----@return string words `1 more box`, `2 more boxes`, or an empty string without a cap
-local function more_boxes(cap)
+---@return `1 more box`, `2 more boxes`, or an empty string without a cap
+local function more_boxes(cap: Cap?): string
     if not cap or present(cap.running) == nil or present(cap.running_max) == nil then
         return ""
     end
@@ -1053,9 +1135,10 @@ end
 
 ---List the machines the targets run on, in the order they first appear.
 ---@param targets the targets ci lists
----@return string[] names the machine names
-local function machines_of(targets)
-    local seen, names = {}, {}
+---@return the machine names
+local function machines_of(targets: { Target }): { string }
+    local seen: { [string]: boolean } = {}
+    local names: { string } = {}
     for _, target in ipairs(targets) do
         for _, name in ipairs(target.machines or {}) do
             if not seen[name] then
@@ -1068,10 +1151,10 @@ local function machines_of(targets)
 end
 
 ---Tell whether a list holds a name.
----@param list string[] the names
----@param name string the name to look for
----@return boolean found whether the list has it
-local function has(list, name)
+---@param list the names
+---@param name the name to look for
+---@return whether the list has it
+local function has(list: { string }, name: string): boolean
     for _, item in ipairs(list) do
         if item == name then
             return true
@@ -1082,9 +1165,9 @@ end
 
 ---Find a machine by name.
 ---@param machines the machines ci reports
----@param name string the machine's name
+---@param name the machine's name
 ---@return the machine, nil when ci did not report it
-local function find_machine(machines, name)
+local function find_machine(machines: { Machine }?, name: string): Machine?
     for _, machine in ipairs(machines or {}) do
         if machine.name == name then
             return machine
@@ -1093,12 +1176,22 @@ local function find_machine(machines, name)
     return nil
 end
 
+---Say whether a target can take a box now.
+---@param target the target as ci gives it
+---@return a green `✓ fits`, or a dim reason
+local function now_cell(target: Target): TableCell
+    if target.can_take_box_now ~= true then
+        return { text = why_not(target), style = { ui.Style.DIM } }
+    end
+    return { text = "✓ fits", style = { ui.Style.GREEN } }
+end
+
 ---Show the targets a box can run, grouped by machine.
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@param ctx the command's context
----@return integer code the exit code
-function M.targets(opts, args, ctx)
+---@return the exit code
+function M.targets(opts: Flags, args: Words, ctx: command.Ctx): number
     local parsed = M.gather(ctx, opts, args)
     if #parsed.pos > 0 then
         command.usage_error(ctx, "unexpected argument " .. parsed.pos[1])
@@ -1106,7 +1199,7 @@ function M.targets(opts, args, ctx)
     M.need_ci()
     local doc, shapes, raw = M.fleet("targets")
     if parsed.json then
-        dev_os.stdout:write(raw:match("^[^\n]*\n?"))
+        dev_os.stdout:write(raw:match("^[^\n]*\n?") or "")
         return 0
     end
     local targets = doc.targets or {}
@@ -1131,19 +1224,15 @@ function M.targets(opts, args, ctx)
             head = head .. text.GAP .. room_words(machine) .. (more == "" and "" or " · " .. more)
         end
         print(head)
-        local rows = {}
+        local rows: { { TableCell } } = {}
         for _, target in ipairs(targets) do
             if has(target.machines or {}, name) then
-                local now = { text = "✓ fits", style = { ui.Style.GREEN } }
-                if target.can_take_box_now ~= true then
-                    now = { text = why_not(target), style = { ui.Style.DIM } }
-                end
                 rows[#rows + 1] = {
                     cell(target.target),
                     os_name(target),
                     cell(target.image),
                     min_shape(target, shapes.shapes or {}),
-                    now,
+                    now_cell(target),
                 }
             end
         end
@@ -1157,10 +1246,10 @@ end
 
 ---Stop with a message that names the boxes whose machines are full.
 ---@param opts what found no room, and the machines to look at
-local function nothing_fits(opts)
-    local running = {}
+local function nothing_fits(opts: NothingFitsOpts): never
+    local running: { string } = {}
     for _, listed in ipairs(M.call("create", { "ls", "--json" }).boxes or {}) do
-        local on = present(listed.machine)
+        local on: unknown = present(listed.machine)
         if present(listed.state) == State.RUNNING and on then
             for _, name in ipairs(opts.machines) do
                 if on == name then
@@ -1179,31 +1268,31 @@ local function nothing_fits(opts)
                 or "no box is running on its machines"
             )
     )
-    dev_os.exit(Exit.FAILED)
+    return dev_os.exit(Exit.FAILED)
 end
 
 ---Run a picker, ending the run when the user backs out.
 ---@param items the rows
 ---@param opts how to show them
----@return string value the picked row's value
-local function choose(items, opts)
+---@return the picked row's value
+local function choose(items: { picker.Item }, opts: picker.Opts): string
     local ok, picked = pcall(picker.run, ui.context(), items, opts)
     if not ok then
         command.note("dev box create: " .. tostring(picked))
         dev_os.exit(Exit.FAILED)
     end
-    if not picked or picked == "" then
-        dev_os.exit(Exit.FAILED)
+    if type(picked) == "string" and picked ~= "" then
+        return picked
     end
-    return picked
+    return dev_os.exit(Exit.FAILED)
 end
 
 ---Collect each machine's room into a picker note.
 ---@param machines the machines ci reports
----@param names string[] the machines to name
----@return string note such as `example-box 53 GiB free`
-local function room_note(machines, names)
-    local parts = {}
+---@param names the machines to name
+---@return such as `example-box 53 GiB free`
+local function room_note(machines: { Machine }?, names: { string }): string
+    local parts: { string } = {}
     for _, name in ipairs(names) do
         local machine = find_machine(machines, name)
         if machine then
@@ -1215,45 +1304,47 @@ end
 
 ---Sum up how a shape fits the machines that could host a target.
 ---@param entry the shape's entry for the target
----@return string fits `start`, `wait` or `never`, null when ci could not ask the machine
----@return string? note the reason it never fits, or what to watch for
-local function fit_of(entry)
+---@return `start`, `wait` or `never`, null when ci could not ask the machine
+---@return the reason it never fits, or what to watch for
+local function fit_of(entry: ShapeTarget?): (string, string?)
     if not entry or entry.below_min == true then
         return Fit.NEVER, nil
     end
-    local waits, never_reason
+    local waits: MachineFit? = nil
+    local never_reason: string? = nil
     for _, fit in ipairs(entry.machines or {}) do
         if fit.fits == Fit.WAIT then
             waits = waits or fit
         elseif fit.fits == Fit.START then
-            return Fit.START, present(fit.warning)
+            return Fit.START, text_of(present(fit.warning))
         else
-            never_reason = never_reason or present(fit.reason)
+            never_reason = never_reason or text_of(present(fit.reason))
         end
     end
     if waits then
-        return Fit.WAIT, present(waits.warning)
+        return Fit.WAIT, text_of(present(waits.warning))
     end
     return Fit.NEVER, never_reason
 end
 
 ---Find how a shape fits a target.
 ---@param shape the shape
----@param name string the target's name
+---@param name the target's name
 ---@return the shape's entry for the target, nil when no entry names the target
-local function shape_entry(shape, name)
+local function shape_entry(shape: Shape, name: string): ShapeTarget?
     for _, candidate in ipairs(shape.targets or {}) do
         if candidate.target == name then
             return candidate
         end
     end
+    return nil
 end
 
 ---Sum up whether a target can take a box now, later or never.
 ---@param target the target as ci gives it
 ---@param shapes the shapes ci lists
----@return string fits `start`, `wait` or `never`
-local function target_fit(target, shapes)
+---@return `start`, `wait` or `never`
+local function target_fit(target: Target, shapes: { Shape }): string
     if target.can_take_box_now == true then
         return Fit.START
     end
@@ -1267,24 +1358,25 @@ local function target_fit(target, shapes)
 end
 
 ---Ask which target the box should run.
----@param project string? the project the box is for
----@return string target the picked target's name
-local function pick_target(project)
+---@param project the project the box is for
+---@return the picked target's name
+local function pick_target(project: string?): string
     local doc, shapes = M.fleet("create")
     local targets = doc.targets or {}
-    local items, enabled = {}, 0
+    local items: { picker.Item } = {}
+    local enabled = 0
     for i, target in ipairs(targets) do
         local fits = target_fit(target, shapes.shapes or {})
-        items[i] = {
-            value = cell(target.target),
-            cells = {
-                cell(target.target),
-                os_name(target) .. " · " .. cell(target.image),
-                "from " .. min_shape(target, shapes.shapes or {}),
-                "@ " .. table.concat(target.machines or {}, ","),
-                fits == Fit.WAIT and WAITS_FOR_ROOM .. " · " .. why_not(target) or nil,
-            },
+        local cells = {
+            cell(target.target),
+            os_name(target) .. " · " .. cell(target.image),
+            "from " .. min_shape(target, shapes.shapes or {}),
+            "@ " .. table.concat(target.machines or {}, ","),
         }
+        if fits == Fit.WAIT then
+            cells[#cells + 1] = WAITS_FOR_ROOM .. " · " .. why_not(target)
+        end
+        items[i] = { value = cell(target.target), cells = cells }
         if fits == Fit.NEVER then
             items[i].disabled = why_not(target)
         else
@@ -1306,19 +1398,21 @@ local function pick_target(project)
 end
 
 ---Ask which shape the box should have.
----@param target string the target the box runs
----@return string shape the picked shape's name
-local function pick_shape(target)
+---@param target the target the box runs
+---@return the picked shape's name
+local function pick_shape(target: string): string
     local _, doc = M.fleet("create", { target = target })
-    local items, enabled, initial = {}, 0, nil
-    local names = {}
+    local items: { picker.Item } = {}
+    local enabled = 0
+    local initial: string? = nil
+    local names: { [string]: boolean } = {}
     for i, shape in ipairs(doc.shapes or {}) do
         local entry = shape_entry(shape, target)
         for _, fit in ipairs(entry and entry.machines or {}) do
             names[fit.machine] = true
         end
         local fits, note = fit_of(entry)
-        local notes = {}
+        local notes: { string } = {}
         if fits == Fit.WAIT then
             notes[1] = WAITS_FOR_ROOM
         end
@@ -1347,7 +1441,7 @@ local function pick_shape(target)
             initial = cell(shape.name)
         end
     end
-    local machines = {}
+    local machines: { string } = {}
     for _, machine in ipairs(doc.machines or {}) do
         if names[machine.name] then
             machines[#machines + 1] = machine.name
@@ -1364,10 +1458,10 @@ local function pick_shape(target)
 end
 
 ---Ask which target to run and then which shape, as `box create` does on a terminal.
----@param project string? the project the box is for
----@return string target the picked target
----@return string shape the picked shape
-function M.pick_create(project)
+---@param project the project the box is for
+---@return the picked target
+---@return the picked shape
+function M.pick_create(project: string?): (string, string)
     local target = pick_target(project)
     return target, pick_shape(target)
 end
@@ -1376,8 +1470,8 @@ end
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@param ctx the command's context
----@return integer code the exit code
-function M.create_from_flags(opts, args, ctx)
+---@return the exit code
+function M.create_from_flags(opts: Flags, args: Words, ctx: command.Ctx): number
     local parsed = M.gather(ctx, opts, args)
     M.need_ci()
     local projects = parsed.pos
@@ -1410,19 +1504,19 @@ end
 
 ---Render a box's tmux sessions.
 ---@param found the box as ci gives it
----@return string sessions `unknown`, `none` or the sessions with their state
-local function tmux_text(found)
-    local sessions = present(found.tmux_sessions)
+---@return `unknown`, `none` or the sessions with their state
+local function tmux_text(found: Box): string
+    local sessions = sessions_of(found.tmux_sessions)
     if sessions == nil then
         return "unknown"
     elseif #sessions == 0 then
         return "none"
     end
-    local items = {}
+    local items: { string } = {}
     for i, session in ipairs(sessions) do
-        local state = session.attached == true and "attached"
-            or "idle " .. span(present(session.idle_seconds) or 0)
-        items[i] = interp(session.name) .. " (" .. state .. ")"
+        local idle = number_of(field(session, "idle_seconds")) or 0
+        local state = field(session, "attached") == true and "attached" or "idle " .. span(idle)
+        items[i] = interp(field(session, "name")) .. " (" .. state .. ")"
     end
     return table.concat(items, ", ")
 end
@@ -1448,15 +1542,15 @@ type PickNameOpts = {
 ---@param ctx the subcommand's context
 ---@param parsed the parsed arguments
 ---@param opts how to pick
----@return string name the box name
+---@return the box name
 ---@return the list ci gave when dev asked for it
-local function pick_name(ctx, parsed, opts)
+local function pick_name(ctx: command.Ctx, parsed: Args, opts: PickNameOpts): (string, { Box }?)
     if #parsed.pos > 0 then
         if not opts.rest and #parsed.pos > 1 then
             command.usage_error(ctx, "unexpected argument " .. parsed.pos[2])
         end
         check_name(ctx, parsed.pos[1])
-        return parsed.pos[1]
+        return parsed.pos[1], nil
     end
     if not M.interactive() then
         command.usage_error(
@@ -1471,7 +1565,7 @@ local function pick_name(ctx, parsed, opts)
     M.need_ci()
     local boxes = M.call(opts.sub, { "ls", "--json" }).boxes or {}
     local now = os.time()
-    local items = {}
+    local items: { picker.Item } = {}
     for _, candidate in ipairs(boxes) do
         if opts.keep(candidate) then
             items[#items + 1] = { value = candidate.name, cells = M.row(candidate, now) }
@@ -1481,30 +1575,31 @@ local function pick_name(ctx, parsed, opts)
         command.note(opts.none)
         dev_os.exit(Exit.FAILED)
     end
-    local ok, picked =
-        pcall(picker.run, ui.context(), items, { title = opts.title, auto = opts.auto })
+    local pick_opts: picker.Opts = { title = opts.title, auto = opts.auto }
+    local ok, picked = pcall(picker.run, ui.context(), items, pick_opts)
     if not ok then
         command.note(tostring(picked))
         dev_os.exit(Exit.FAILED)
     end
-    if not picked or picked == "" then
+    local value = if type(picked) == "string" then picked else ""
+    if value == "" then
         dev_os.exit(Exit.FAILED)
     end
-    return picked, boxes
+    return value, boxes
 end
 
 ---Make a filter for boxes in one state.
----@param state string the state a box must be in
+---@param state the state a box must be in
 ---@return the filter, which says whether a box is in that state
-local function in_state(state)
-    return function(candidate)
+local function in_state(state: string): (Box) -> boolean
+    return function(candidate: Box): boolean
         return present(candidate.state) == state
     end
 end
 
 ---Keep every box.
----@return boolean keep always true
-local function any_box()
+---@return always true
+local function any_box(): boolean
     return true
 end
 
@@ -1512,8 +1607,8 @@ end
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@param ctx the command's context
----@return integer code the exit code
-function M.show(opts, args, ctx)
+---@return the exit code
+function M.show(opts: Flags, args: Words, ctx: command.Ctx): number
     local parsed = M.gather(ctx, opts, args)
     local name = pick_name(ctx, parsed, {
         sub = "show",
@@ -1529,8 +1624,8 @@ function M.show(opts, args, ctx)
         return 0
     end
     local found = doc.box
-    if type(found) ~= "table" then
-        command.die("The command `ci box show` printed no box.")
+    if found == nil or type(found) ~= "table" then
+        return command.die("The command `ci box show` printed no box.")
     end
     local lines = {
         "name: " .. interp(found.name),
@@ -1544,17 +1639,22 @@ function M.show(opts, args, ctx)
         "created_by: " .. interp(found.created_by),
         "ttl_hours: " .. interp(present(found.ttl_hours) or "kept"),
     }
+    local stamps: { [string]: unknown } = {
+        expires_at = found.expires_at,
+        stopped_at = found.stopped_at,
+        delete_after = found.delete_after,
+    }
     for _, key in ipairs({ "expires_at", "stopped_at", "delete_after" }) do
-        if present(found[key]) ~= nil then
-            lines[#lines + 1] = key .. ": " .. interp(found[key])
+        if present(stamps[key]) ~= nil then
+            lines[#lines + 1] = key .. ": " .. interp(stamps[key])
         end
     end
     if found.state == State.RUNNING then
         lines[#lines + 1] = "tmux_sessions: " .. tmux_text(found)
     end
-    local archive = present(found.archive)
+    local archive: unknown = present(found.archive)
     if archive ~= nil then
-        lines[#lines + 1] = "archive: " .. interp(archive.path)
+        lines[#lines + 1] = "archive: " .. interp(field(archive, "path"))
     end
     if present(found.error) ~= nil then
         lines[#lines + 1] = "error: " .. interp(found.error)
@@ -1567,8 +1667,8 @@ end
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@param ctx the command's context
----@return integer code the exit code
-function M.stop(opts, args, ctx)
+---@return the exit code
+function M.stop(opts: Flags, args: Words, ctx: command.Ctx): number
     local name = pick_name(ctx, M.gather(ctx, opts, args), {
         sub = "stop",
         title = "Stop which box?",
@@ -1592,8 +1692,8 @@ end
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@param ctx the command's context
----@return integer code the exit code
-function M.resume(opts, args, ctx)
+---@return the exit code
+function M.resume(opts: Flags, args: Words, ctx: command.Ctx): number
     local parsed = M.gather(ctx, opts, args)
     local name = pick_name(ctx, parsed, {
         sub = "resume",
@@ -1611,8 +1711,8 @@ end
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@param ctx the command's context
----@return integer code the exit code
-function M.extend(opts, args, ctx)
+---@return the exit code
+function M.extend(opts: Flags, args: Words, ctx: command.Ctx): number
     local parsed = M.gather(ctx, opts, args)
     if not parsed.ttl and not parsed.keep then
         command.usage_error(ctx, "needs --ttl HOURS or --keep")
@@ -1634,12 +1734,12 @@ end
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@param ctx the command's context
----@return integer code the exit code
-function M.retag(opts, args, ctx)
+---@return the exit code
+function M.retag(opts: Flags, args: Words, ctx: command.Ctx): number
     local parsed = M.gather(ctx, opts, args)
     local name = M.one_name(ctx, parsed)
     if not parsed.target then
-        command.usage_error(ctx, "needs --target TARGET")
+        return command.usage_error(ctx, "needs --target TARGET")
     end
     M.need_ci()
     local doc = M.call("retag", { "retag", name, "--target", parsed.target, "--json" })
@@ -1655,8 +1755,8 @@ end
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@param ctx the command's context
----@return integer code the exit code
-function M.tools_install(opts, args, ctx)
+---@return the exit code
+function M.tools_install(opts: Flags, args: Words, ctx: command.Ctx): number
     local parsed = M.gather(ctx, opts, args)
     local name = pick_name(ctx, parsed, {
         sub = "tools install",
@@ -1689,8 +1789,8 @@ function M.tools_install(opts, args, ctx)
 end
 
 ---Tell whether a question can be asked on the controlling terminal.
----@return boolean ok whether `/dev/tty` opens
-local function can_ask()
+---@return whether `/dev/tty` opens
+local function can_ask(): boolean
     local fd = term.open_tty()
     if not fd then
         return false
@@ -1701,13 +1801,13 @@ end
 
 ---Tell whether a tmux session is attached to a box.
 ---@param boxes the boxes ci lists
----@param name string the box's name
----@return boolean attached whether any session of that box has a client
-local function is_attached(boxes, name)
+---@param name the box's name
+---@return whether any session of that box has a client
+local function is_attached(boxes: { Box }, name: string): boolean
     for _, candidate in ipairs(boxes) do
         if candidate.name == name then
-            for _, session in ipairs(present(candidate.tmux_sessions) or {}) do
-                if session.attached == true then
+            for _, session in ipairs(sessions_of(candidate.tmux_sessions) or {}) do
+                if field(session, "attached") == true then
                     return true
                 end
             end
@@ -1717,12 +1817,12 @@ local function is_attached(boxes, name)
 end
 
 ---Word the question that guards a delete.
----@param name string the box's name
----@param no_archive boolean whether the projects are not archived
----@param attached boolean whether a session is attached
----@return string question what is asked
----@return string consequence what would be lost
-function M.delete_prompt(name, no_archive, attached)
+---@param name the box's name
+---@param no_archive whether the projects are not archived
+---@param attached whether a session is attached
+---@return what is asked
+---@return what would be lost
+function M.delete_prompt(name: string, no_archive: boolean, attached: boolean): (string, string)
     local question, consequence = "Delete " .. name .. "?", "Its projects are archived first."
     if no_archive then
         question, consequence =
@@ -1738,8 +1838,8 @@ end
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
 ---@param ctx the command's context
----@return integer code the exit code
-function M.delete(opts, args, ctx)
+---@return the exit code
+function M.delete(opts: Flags, args: Words, ctx: command.Ctx): number
     local parsed = M.gather(ctx, opts, args)
     local name, boxes = pick_name(ctx, parsed, {
         sub = "delete",
@@ -1757,13 +1857,19 @@ function M.delete(opts, args, ctx)
             command.usage_error(ctx, "no terminal to ask on, pass -y to delete " .. name)
         end
         M.need_ci()
-        if not boxes then
+        local known: { Box }
+        if boxes then
+            known = boxes
+        else
             local raw, code = dev_os.capture({ "ci", "box", "ls", "--json" })
-            local doc = code == 0 and json.decode(raw) or nil
-            boxes = type(doc) == "table" and doc.boxes or {}
+            local doc: unknown = if code == 0 then json.decode(raw) else nil
+            local listed = field(doc, "boxes")
+
+            -- type() proved a table, and ci lists its boxes as an array of this shape
+            known = if type(listed) == "table" then listed :: { Box } else {}
         end
         local question, consequence =
-            M.delete_prompt(name, parsed.no_archive, is_attached(boxes, name))
+            M.delete_prompt(name, parsed.no_archive, is_attached(known, name))
         local screen = ui.context({ interactive = true, color = false })
         if not ui.confirm(screen, question, consequence) then
             command.note("not deleted")
@@ -1772,12 +1878,12 @@ function M.delete(opts, args, ctx)
     end
     M.need_ci()
     local deleted = M.one("delete", ci_args, { label = "Deleting " .. name })
-    local archive = present(deleted.archive)
+    local archive: unknown = present(deleted.archive)
     print(
         "Deleted "
             .. interp(deleted.name)
             .. " · "
-            .. (archive == nil and "no archive" or "archive " .. interp(archive.path))
+            .. (archive == nil and "no archive" or "archive " .. interp(field(archive, "path")))
     )
     return 0
 end

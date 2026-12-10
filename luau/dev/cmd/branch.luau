@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local command = require("@dev/command")
 local dev_os = require("@dev/os")
 local forge = require("@dev/forge")
@@ -7,7 +6,7 @@ local text = require("@dev/text")
 local vcs = require("@dev/vcs")
 
 ---Branch names that count as the trunk, in the order dev prefers them
-local TRUNK_NAMES = { "master", "main" }
+local TRUNK_NAMES: { string } = { "master", "main" }
 local ARCHIVE = "refs/archive/"
 local ANONYMOUS_HEADS = "heads(mutable() ~ empty()) ~ bookmarks() ~ remote_bookmarks()"
 local HEAD_TEMPLATE =
@@ -30,8 +29,24 @@ type Repo = {
     record: string?,
     ---whether a tip is landed, by commit
     verdicts: { [string]: boolean },
-    ---the patch-ids of the trunk, by merge base
-    trunk_ids: { [string]: { [string]: boolean } },
+    ---the patch-ids of the trunk, by merge base, false when they could not be read
+    trunk_ids: { [string]: { [string]: boolean } | false },
+}
+
+type Ref = {
+    ---the name of the ref
+    name: string,
+    ---the commit the ref points at
+    sha: string,
+}
+
+type Tip = {
+    ---how the branch tip reads in a message
+    label: string,
+    ---the commit the tip points at
+    sha: string,
+    ---the remote the tip lives on, nil for the local branch
+    remote: string?,
 }
 
 type Trunk = {
@@ -45,27 +60,28 @@ type Trunk = {
 
 local M = {}
 
-local function lines_of(out)
-    local lines = {}
+local function lines_of(out: string): { string }
+    local lines: { string } = {}
     for line in out:gmatch("[^\n]+") do
         lines[#lines + 1] = line
     end
     return lines
 end
 
-local function git(repo, ...)
+local function git(repo: Repo, ...: string): (string, number)
     return dev_os.capture(vcs.with(repo.git, ...), { stderr = "null" })
 end
 
-local function open(ctx)
+local function open(ctx: command.Ctx): Repo
     local backend, err = vcs.require(ctx.root)
     if not backend then
-        command.die(command.vcs_sentence(err, ctx.root))
+        return command.die(command.vcs_sentence(err or "", ctx.root))
     end
-    local repo = {
+    local repo: Repo = {
         root = ctx.root,
         backend = backend,
         git = { "git", "-C", ctx.root },
+        remotes = {},
         verdicts = {},
         trunk_ids = {},
     }
@@ -89,7 +105,7 @@ local function open(ctx)
     return repo
 end
 
-local function commit_of(repo, ref)
+local function commit_of(repo: Repo, ref: string): string?
     local out, code = git(repo, "rev-parse", "-q", "--verify", ref .. "^{commit}")
     if code ~= 0 then
         return nil
@@ -98,19 +114,19 @@ local function commit_of(repo, ref)
 end
 
 ---List the refs under a prefix with the commit each points at.
-local function refs_under(repo, prefix)
+local function refs_under(repo: Repo, prefix: string): { Ref }
     local out, code = git(repo, "for-each-ref", "--format=%(refname)\t%(objectname)", prefix)
-    local found = {}
+    local found: { Ref } = {}
     for _, line in ipairs(code == 0 and lines_of(out) or {}) do
         local name, sha = line:match("^" .. prefix:gsub("%p", "%%%0") .. "/(%S+)\t(%x+)$")
-        if name and name ~= "HEAD" then
+        if name and sha and name ~= "HEAD" then
             found[#found + 1] = { name = name, sha = sha }
         end
     end
     return found
 end
 
-local function find_ref(list, name)
+local function find_ref(list: { Ref }, name: string): Ref?
     for _, ref in ipairs(list) do
         if ref.name == name then
             return ref
@@ -122,13 +138,15 @@ end
 ---Find the trunk the branches are compared with, the remote of record's before the local one.
 ---@param repo the project
 ---@return exits the command when the project has none
-local function trunk_of(repo)
+local function trunk_of(repo: Repo): Trunk
     local remote = repo.record
-    for _, want in ipairs(remote and TRUNK_NAMES or {}) do
-        local ref = "refs/remotes/" .. remote .. "/" .. want
-        local sha = commit_of(repo, ref)
-        if sha then
-            return { ref = ref, sha = sha, name = want }
+    if remote then
+        for _, want in ipairs(TRUNK_NAMES) do
+            local ref = "refs/remotes/" .. remote .. "/" .. want
+            local sha = commit_of(repo, ref)
+            if sha then
+                return { ref = ref, sha = sha, name = want }
+            end
         end
     end
     for _, want in ipairs(TRUNK_NAMES) do
@@ -137,10 +155,10 @@ local function trunk_of(repo)
             return { ref = "refs/heads/" .. want, sha = sha, name = want }
         end
     end
-    command.die("The project has no master or main branch to compare with.")
+    return command.die("The project has no master or main branch to compare with.")
 end
 
-local function patch_ids(repo, range)
+local function patch_ids(repo: Repo, range: string): { string }?
     local log, log_code =
         git(repo, "log", "--no-merges", "--no-ext-diff", "--no-color", "-p", range, "--")
     if log_code ~= 0 then
@@ -151,9 +169,12 @@ local function patch_ids(repo, range)
     if code ~= 0 then
         return nil
     end
-    local ids = {}
+    local ids: { string } = {}
     for _, line in ipairs(lines_of(out)) do
-        ids[#ids + 1] = line:match("^(%x+)")
+        local id = line:match("^(%x+)")
+        if id then
+            ids[#ids + 1] = id
+        end
     end
     return ids
 end
@@ -164,9 +185,9 @@ end
 ---comparison needs no shared history beyond the merge base.
 ---@param repo the project
 ---@param trunk the trunk from `trunk_of`
----@param tip string the commit a branch points at
----@return boolean landed whether nothing on the branch is missing from the trunk
-local function landed(repo, trunk, tip)
+---@param tip the commit a branch points at
+---@return landed whether nothing on the branch is missing from the trunk
+local function landed(repo: Repo, trunk: Trunk, tip: string): boolean
     if repo.verdicts[tip] ~= nil then
         return repo.verdicts[tip]
     end
@@ -179,48 +200,52 @@ local function landed(repo, trunk, tip)
         base = text.trim(base)
         if not repo.trunk_ids[base] then
             local ids = patch_ids(repo, base .. ".." .. trunk.sha)
-            local set = ids and {}
-            for _, id in ipairs(ids or {}) do
-                set[id] = true
+            local set: { [string]: boolean }? = nil
+            if ids then
+                set = {}
+                for _, id in ipairs(ids) do
+                    set[id] = true
+                end
             end
             repo.trunk_ids[base] = set or false
         end
         local set = repo.trunk_ids[base]
         verdict = set ~= false
         for _, id in ipairs(mine) do
-            verdict = verdict and set[id] == true
+            verdict = verdict and set ~= nil and set ~= false and set[id] == true
         end
     end
     repo.verdicts[tip] = verdict
     return verdict
 end
 
-local function state_of(repo, trunk, sha)
+local function state_of(repo: Repo, trunk: Trunk, sha: string): string
     return landed(repo, trunk, sha) and "landed" or "unlanded"
 end
 
-local function indent(out)
+local function indent(out: string)
     out = out:gsub("\n+$", "")
     if out ~= "" then
         command.say("    " .. (out:gsub("\n", "\n    ")))
     end
 end
 
-local function remote_refs(repo, remote, pattern)
+local function remote_refs(repo: Repo, remote: string, pattern: string): ({ Ref }, boolean)
     local out, code = git(repo, "ls-remote", remote, pattern)
-    local found = {}
+    local found: { Ref } = {}
     for _, line in ipairs(code == 0 and lines_of(out) or {}) do
         local sha, ref = line:match("^(%x+)%s+(%S+)$")
-        if sha then
+        if sha and ref then
             found[#found + 1] = { name = ref, sha = sha }
         end
     end
     return found, code == 0
 end
 
-local function archives_of(repo, remote, name)
-    local found = {}
-    for _, ref in ipairs(remote_refs(repo, remote, ARCHIVE .. "*/" .. name)) do
+local function archives_of(repo: Repo, remote: string, name: string): { Ref }
+    local found: { Ref } = {}
+    local listed = remote_refs(repo, remote, ARCHIVE .. "*/" .. name)
+    for _, ref in ipairs(listed) do
         if ref.name:match("^refs/archive/[^/]+/(.+)$") == name then
             found[#found + 1] = ref
         end
@@ -228,7 +253,7 @@ local function archives_of(repo, remote, name)
     return found
 end
 
-local function archived(repo, name, sha)
+local function archived(repo: Repo, name: string, sha: string): boolean
     if #repo.remotes == 0 then
         return false
     end
@@ -247,17 +272,17 @@ end
 
 ---List local branches, remote branches and anonymous jj heads, each marked landed or unlanded.
 ---@param ctx the command's context, with no arguments
----@return integer code 0
-function M.ls(ctx)
+---@return code, always 0
+function M.ls(ctx: command.Ctx): number
     local repo = open(ctx)
     local trunk = trunk_of(repo)
     command.say("trunk " .. trunk.ref:gsub("^refs/%a+/", ""))
-    local function section(title, rows)
+    local function section(title: string, rows: { string })
         if #rows > 0 then
             command.say(title .. "\n" .. table.concat(rows, "\n"))
         end
     end
-    local rows = {}
+    local rows: { string } = {}
     for _, ref in ipairs(refs_under(repo, "refs/heads")) do
         rows[#rows + 1] = string.format("  %-30s %s", ref.name, state_of(repo, trunk, ref.sha))
     end
@@ -278,7 +303,7 @@ function M.ls(ctx)
         )
         for _, line in ipairs(code == 0 and lines_of(out) or {}) do
             local sha, change, subject = line:match("^(%x+)\t(%w+)\t(.*)$")
-            if sha then
+            if sha and change and subject then
                 rows[#rows + 1] =
                     string.format("  %-30s %-9s %s", change, state_of(repo, trunk, sha), subject)
             end
@@ -288,12 +313,12 @@ function M.ls(ctx)
     return 0
 end
 
-local function resolve(repo, rev)
+local function resolve(repo: Repo, rev: string): (string, string)
     local named = text.contains(vcs.branches(repo.root, repo.backend), rev)
     if repo.backend == vcs.GIT then
         local sha = commit_of(repo, rev)
         if not sha then
-            command.die("There is no revision " .. rev .. ".")
+            return command.die("There is no revision " .. rev .. "."), ""
         end
         return sha, named and rev or sha:sub(1, SHORT_SHA)
     end
@@ -308,16 +333,19 @@ local function resolve(repo, rev)
         command.die(rev .. " names " .. #rows .. " commits, and archive takes one.")
     end
     local sha, change = rows[1]:match("^(%x+)\t(%w+)$")
+    if not sha or not change then
+        return command.die("The revision " .. rev .. " could not be read."), ""
+    end
     return sha, named and rev or change
 end
 
 ---Push a revision to `refs/archive/DATE/NAME` on every remote, or on the one `--to` names,
 ---and confirm each remote it pushed to holds it.
----@param rev string the revision to archive
----@param only string? the one remote `--to` names, nil for every remote
+---@param rev the revision to archive
+---@param only the one remote `--to` names, nil for every remote
 ---@param ctx the command's context
----@return integer code 0, or 1 when a push failed or a remote lacks the ref afterwards
-function M.archive(rev, only, ctx)
+---@return code 0, or 1 when a push failed or a remote lacks the ref afterwards
+function M.archive(rev: string, only: string?, ctx: command.Ctx): number
     local repo = open(ctx)
     if #repo.remotes == 0 then
         command.die("The project has no remote to archive to.")
@@ -356,16 +384,16 @@ function M.archive(rev, only, ctx)
 end
 
 ---Delete a branch locally and on every remote when it is landed by content or archived.
----@param name string the branch to delete
+---@param name the branch to delete
 ---@param ctx the command's context
----@return integer code 0, or 1 when a delete failed
-function M.prune(name, ctx)
+---@return code 0, or 1 when a delete failed
+function M.prune(name: string, ctx: command.Ctx): number
     local repo = open(ctx)
     local trunk = trunk_of(repo)
     if name == trunk.name then
         command.die("Dev refuses to prune the trunk " .. name .. ".")
     end
-    local tips = {}
+    local tips: { Tip } = {}
     local mine = find_ref(refs_under(repo, "refs/heads"), name)
     if mine then
         tips[#tips + 1] = { label = "local " .. name, sha = mine.sha }
@@ -379,9 +407,9 @@ function M.prune(name, ctx)
     if #tips == 0 then
         command.die("There is no branch " .. name .. ", locally or on a remote.")
     end
-    local unsafe = {}
+    local unsafe: { string } = {}
     for _, tip in ipairs(tips) do
-        local rows, read = {}, true
+        local rows: { Ref }, read: boolean = {}, true
         if tip.remote then
             rows, read = remote_refs(repo, tip.remote, "refs/heads/" .. name)
         end

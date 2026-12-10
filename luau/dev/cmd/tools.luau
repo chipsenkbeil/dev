@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
@@ -15,34 +14,48 @@ local REMOVE_COPY =
     "copy=$1; shift; trap 'rm -rf -- \"${copy%/*}\"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; \"$@\""
 
 local Scope = require("@dev/pkg/kinds").Scope
+local shape = require("@dev/shape")
+
+export type InstallOpts = {
+    ---whether to print the commands without running them
+    dry_run: boolean?,
+    ---whether to reinstall what is already present
+    force: boolean?,
+    ---keep only the rows listing this group
+    group: string?,
+    ---whether to install the system packages, as root
+    system: boolean?,
+    ---whether to install into the user's home
+    user: boolean?,
+}
 
 local M = {}
 
-local function fail(message)
+local function fail(message: string): number
     command.note(message)
     return 1
 end
 
-local function exec(argv, opts)
+local function exec(argv: { string }, opts: os.RunOpts): number
     local _, message = os.exec(argv, opts)
     command.note("Cannot run " .. argv[1] .. ". " .. message)
     return os.EXEC_FAILED
 end
 
-local function root_env(ctx)
-    local env = table.move(ROOT_ENV, 1, #ROOT_ENV, 1, {})
+local function root_env(ctx: command.Ctx): { string }
+    local env: { string } = table.move(ROOT_ENV, 1, #ROOT_ENV, 1, {})
     if ctx.verbose >= 1 then
-        env[#env + 1] = "VERBOSE=" .. ctx.verbose
+        env[#env + 1] = "VERBOSE=" .. tostring(ctx.verbose)
     end
     return env
 end
 
 ---Write why a manifest was refused as root.
 ---@param reason the reason `root.manifest_copy` named
----@param manifest string absolute path of the manifest
----@param detail string? the path that fails the ownership check, or the copy
----@return string message the sentence
-local function manifest_refusal(reason, manifest, detail)
+---@param manifest absolute path of the manifest
+---@param detail the path that fails the ownership check, or the copy
+---@return message the sentence
+local function manifest_refusal(reason: root.Reason?, manifest: string, detail: string?): string
     local Reason = root.Reason
     local refusing = "Refusing " .. manifest .. " as root. "
     if reason == Reason.OPEN then
@@ -55,9 +68,9 @@ local function manifest_refusal(reason, manifest, detail)
             .. tostring(detail)
             .. " must be owned by root and not writable by others."
     elseif reason == Reason.TOO_LARGE then
-        return refusing .. "It is larger than " .. root.MAX_BYTES / 1024 .. " KiB."
+        return refusing .. "It is larger than " .. tostring(root.MAX_BYTES / 1024) .. " KiB."
     elseif reason == Reason.LONG_LINE then
-        return refusing .. "A line is longer than " .. root.MAX_LINE_BYTES .. " bytes."
+        return refusing .. "A line is longer than " .. tostring(root.MAX_LINE_BYTES) .. " bytes."
     elseif reason == Reason.TEMP then
         return "Cannot make a temp file."
     elseif reason == Reason.WRITE then
@@ -71,9 +84,9 @@ local WRITABLE_BY_GROUP_OR_OTHERS = 18
 ---Name the first of a binary and its folder that root must not run, nil when both are safe.
 ---
 ---A safe path is owned by root and writable by neither its group nor others.
----@param exe string absolute path of the binary
----@return string? path the path that fails the check
-function M.unsafe_binary(exe)
+---@param exe absolute path of the binary
+---@return path the path that fails the check
+function M.unsafe_binary(exe: string): string?
     for _, path in ipairs({ exe, fs.dirname(exe) }) do
         local stat = fs.stat(path)
         if
@@ -84,9 +97,10 @@ function M.unsafe_binary(exe)
             return path
         end
     end
+    return nil
 end
 
-local function run_driver(ctx, sub, manifest, args)
+local function run_driver(ctx: command.Ctx, sub: string, manifest: string, args: { string }): number
     local is_root = os.getuid() == 0
     local exe = runtime.exe
     if not is_root then
@@ -111,7 +125,7 @@ local function run_driver(ctx, sub, manifest, args)
     if not copy then
         return fail(manifest_refusal(reason, manifest, detail))
     end
-    local driver = { "env", "-i" }
+    local driver: { string } = { "env", "-i" }
     for _, word in ipairs(root_env(ctx)) do
         driver[#driver + 1] = word
     end
@@ -131,33 +145,33 @@ local function run_driver(ctx, sub, manifest, args)
     return code or os.EXEC_FAILED
 end
 
-local function manifest_path(ctx)
+local function manifest_path(ctx: command.Ctx): string?
     local manifest = ctx.root .. "/.dev/tools.tsv"
     if fs.is_file(manifest) then
         return manifest
     end
     print("no .dev/tools.tsv")
+    return nil
 end
 
-type InstallOpts = {
-    ---whether to print the commands without running them
-    dry_run: boolean?,
-    ---whether to reinstall what is already present
-    force: boolean?,
-    ---keep only the rows listing this group
-    group: string?,
-    ---whether to install the system packages, as root
-    system: boolean?,
-    ---whether to install into the user's home
-    user: boolean?,
-}
+local function install_opts(flags: { [string]: unknown }): InstallOpts
+    local group = flags.group
+    return {
+        dry_run = flags.dry_run == true,
+        force = flags.force == true,
+        group = if type(group) == "string" then group else nil,
+        system = flags.system == true,
+        user = flags.user == true,
+    }
+end
 
 ---Install the manifest's tools, through the package driver.
----@param opts the flags
----@param tools string[] the tools to install, empty for every tool of the manifest
+---@param flags the flags
+---@param tools the tools to install, a list of names, empty for every tool of the manifest
 ---@param ctx the command's context
----@return integer code the driver's exit code, or 0 with no manifest
-function M.install(opts, tools, ctx)
+---@return code the driver's exit code, or 0 with no manifest
+function M.install(flags: { [string]: unknown }, tools: unknown, ctx: command.Ctx): number
+    local opts = install_opts(flags)
     if opts.system and opts.user then
         command.usage_error(ctx, "--system and --user cannot be combined")
     end
@@ -176,7 +190,7 @@ function M.install(opts, tools, ctx)
     if scope == Scope.USER and is_root then
         return fail("tools install --user installs into the user's home and refuses to run as root")
     end
-    local args = {}
+    local args: { string } = {}
     if opts.dry_run then
         args[#args + 1] = "--dry-run"
     end
@@ -191,18 +205,21 @@ function M.install(opts, tools, ctx)
         args[#args + 1] = "--scope"
         args[#args + 1] = scope
     end
-    for _, name in ipairs(tools) do
-        args[#args + 1] = name
+    for _, name in ipairs(shape.items(tools)) do
+        if type(name) == "string" then
+            args[#args + 1] = name
+        end
     end
     return run_driver(ctx, "install", manifest, args)
 end
 
 ---Report which of the manifest's tools are on PATH.
----@param opts the flags
+---@param flags the flags
 ---@param ctx the command's context
----@return integer code the driver's exit code, or 0 with no manifest
-function M.check(opts, ctx)
-    local args = {}
+---@return code the driver's exit code, or 0 with no manifest
+function M.check(flags: { [string]: unknown }, ctx: command.Ctx): number
+    local opts = install_opts(flags)
+    local args: { string } = {}
     if opts.group then
         args[#args + 1] = "--group"
         args[#args + 1] = opts.group

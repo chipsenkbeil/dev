@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local command = require("@dev/command")
 local os = require("@dev/os")
 local text = require("@dev/text")
@@ -8,6 +7,7 @@ local http = require("@dev/http")
 local json = require("@dev/json")
 local releasefile = require("@dev/releasefile")
 local runtime = require("@dev/runtime")
+local shape = require("@dev/shape")
 local version = require("@dev/version")
 
 local LATEST_SECONDS = 30
@@ -16,10 +16,10 @@ local M = {}
 
 ---Tell whether `path` is a binary that cargo built, which lives under a `target` folder beside a
 ---`Cargo.toml`.
----@param path string the path of the binary, with `/` or `\` between names
+---@param path the path of the binary, with `/` or `\` between names
 ---@param exists how to tell a file exists, `fs.exists` by default
----@return boolean built whether the binary is a cargo build
-function M.cargo_build(path, exists)
+---@return built whether the binary is a cargo build
+function M.cargo_build(path: string, exists: ((string) -> boolean)?): boolean
     exists = exists or fs.exists
     local dir = fs.dirname((path:gsub("\\", "/")))
     while dir ~= fs.dirname(dir) do
@@ -33,11 +33,11 @@ function M.cargo_build(path, exists)
 end
 
 ---Tell whether the installed dev is at the latest release or newer.
----@param printed string what `dev --version` prints, such as `dev v0.2.0-pre.1`
----@param latest string the latest release version without a leading `v`
----@return boolean? current whether nothing newer exists, nil when a version is malformed
----@return string? reason why `current` is nil
-function M.is_current(printed, latest)
+---@param printed what `dev --version` prints, such as `dev v0.2.0-pre.1`
+---@param latest the latest release version without a leading `v`
+---@return current whether nothing newer exists, nil when a version is malformed
+---@return reason why `current` is nil
+function M.is_current(printed: string, latest: string): (boolean?, string?)
     local installed = printed:gsub("^dev%s+", ""):gsub("^v", "")
     local core = installed:gsub("[%-+].*$", "")
     local order, _, detail = version.compare(core, latest)
@@ -45,25 +45,27 @@ function M.is_current(printed, latest)
         return nil, `Could not compare the version {detail} with {latest}.`
     end
     if order == 0 and installed:gsub("%+.*$", "") ~= core then
-        return false
+        return false, nil
     end
-    return order >= 0
+    return order >= 0, nil
 end
 
 ---Read the tag of the latest release that is not a pre-release.
----@return string tag the release tag
----@return string bare the tag without a leading `v`
-local function latest()
+---@return tag the release tag
+---@return bare the tag without a leading `v`
+local function latest(): (string, string)
     local url = releasefile.api_url()
-    local reply = http.request({ method = "GET", url = url, timeout = LATEST_SECONDS })
-    if reply == nil or reply.status < 200 or reply.status >= 300 then
-        command.die(`Could not read the latest release from {url}.`)
-    end
-    local doc = json.decode(reply.body)
-    local tag = type(doc) == "table" and doc.tag_name
-    if type(tag) ~= "string" then
-        command.die(`The reply from {url} names no release tag.`)
-    end
+    local sent = http.request({ method = "GET", url = url, timeout = LATEST_SECONDS })
+    local reply = if sent == nil
+            or sent.status < 200
+            or sent.status >= 300
+        then command.die(`Could not read the latest release from {url}.`)
+        else sent
+    local doc: unknown = json.decode(reply.body)
+    local named = shape.field(doc, "tag_name")
+    local tag = if type(named) == "string"
+        then named
+        else command.die(`The reply from {url} names no release tag.`)
     local bare = tag:gsub("^v", "")
     if not version.compare(bare, bare) then
         command.die(`The latest release tag {tag} is not a MAJOR.MINOR.PATCH version.`)
@@ -75,11 +77,11 @@ end
 ---@param binary the checked new binary
 ---@param exe canonical path of the running binary
 ---@param move how to move a file, `fs.move` by default
----@return problem why the swap failed, nil when it worked
+---@return why the swap failed, nil when it worked
 function M.swap(
     binary: string,
     exe: string,
-    move: ((from: string, to: string) -> (boolean?, string?))?
+    move: ((from: string, to: string) -> (boolean?, string?, ...unknown))?
 ): string?
     move = move or fs.move
     local staged, old = exe .. ".new", exe .. ".old"
@@ -112,8 +114,8 @@ function M.swap(
 end
 
 ---Replace the running binary with the latest release.
----@return integer code the exit code
-function M.run()
+---@return code the exit code
+function M.run(): number
     -- Refuse to replace a binary that is not an installed release
     local exe = runtime.exe
     if exe == "" then
@@ -128,7 +130,7 @@ function M.run()
     local printed = os.capture({ exe, "--version" }, { stderr = "null" }):gsub("%s+$", "")
     local current, reason = M.is_current(printed, bare)
     if current == nil then
-        command.die(reason)
+        command.die(tostring(reason))
     end
     if current then
         command.say(`{printed} is current, the latest release is {tag}.`)

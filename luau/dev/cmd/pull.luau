@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
@@ -7,7 +6,7 @@ local command = require("@dev/command")
 
 local M = {}
 
-local function resolve(root)
+local function resolve(root: string): ({ { string } }?, string?)
     local backend, err = vcs.require(root)
     if not backend then
         return nil, err
@@ -19,12 +18,13 @@ local function resolve(root)
             { stdout = "null", stderr = "null" }
         ) == 0
         if has_sync then
-            return { vcs.with(base, "sync") }
+            return { vcs.with(base, "sync") }, nil
         end
-        return {
+        local steps = {
             vcs.with(base, "git", "fetch", "--all-remotes"),
             vcs.with(base, "rebase", "-o", "trunk()", "--skip-emptied"),
         }
+        return steps, nil
     end
     local branch, code = os.capture(vcs.with(base, "symbolic-ref", "--short", "-q", "HEAD"))
     if code ~= 0 then
@@ -34,18 +34,18 @@ local function resolve(root)
     if dirty ~= "" then
         return nil, root .. " has uncommitted changes, commit or stash them before pulling"
     end
-    return { vcs.with(base, "pull", "--rebase", "origin", text.trim(branch)) }
+    return { vcs.with(base, "pull", "--rebase", "origin", text.trim(branch)) }, nil
 end
 
 ---The command lines `dev help pull` shows.
----@param root string absolute path of the project root
----@return string[] lines one command per line, or a single message line
-function M.commands(root)
+---@param root absolute path of the project root
+---@return one command per line, or a single message line
+function M.commands(root: string): { string }
     local steps, err = resolve(root)
     if not steps then
-        return { command.vcs_sentence(err, root) }
+        return { command.vcs_sentence(err or "", root) }
     end
-    local lines = {}
+    local lines: { string } = {}
     for _, argv in ipairs(steps) do
         lines[#lines + 1] = table.concat(argv, " ")
     end
@@ -57,11 +57,11 @@ end
 ---The first command that fails ends the run with its exit code. An argument
 ---is refused before this runs.
 ---@param ctx the command's context
----@return integer code the exit code
-function M.run(ctx)
+---@return the exit code
+function M.run(ctx: command.Ctx): number
     local steps, err = resolve(ctx.root)
     if not steps then
-        command.die(command.vcs_sentence(err, ctx.root))
+        return command.die(command.vcs_sentence(err or "", ctx.root))
     end
     for _, argv in ipairs(steps) do
         command.show(ctx, argv)

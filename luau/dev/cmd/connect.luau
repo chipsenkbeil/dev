@@ -1,10 +1,10 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local box = require("@dev/cmd/box")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local picker = require("@dev/ui/picker")
+local shape = require("@dev/shape")
 local ui = require("@dev/ui")
 local command = require("@dev/command")
 local xdg = require("@dev/xdg")
@@ -29,28 +29,28 @@ type AttachOpts = {
 }
 
 ---Say why connecting stops.
----@param message string what is wrong, as a sentence
-local function say(message)
+---@param message what is wrong, as a sentence
+local function say(message: string)
     command.note(message)
 end
 
 ---Say why a box cannot be connected to yet and exit.
----@param message string what is missing
-local function not_ready(message)
+---@param message what is missing
+local function not_ready(message: string): never
     say(message)
-    dev_os.exit(Exit.NOT_READY)
+    return dev_os.exit(Exit.NOT_READY)
 end
 
 ---Find the file where ci keeps the host keys of the boxes it shows.
----@return string path the known_hosts file
-local function known_hosts()
+---@return path the known_hosts file
+local function known_hosts(): string
     return xdg.state_home() .. "/ci/known_hosts"
 end
 
 ---Check a project directory against the names ci can make.
----@param dir string the directory on the box
----@return boolean ok whether it is `/srv/projects` or one name below it
-local function safe_dir(dir)
+---@param dir the directory on the box
+---@return ok whether it is `/srv/projects` or one name below it
+local function safe_dir(dir: string): boolean
     if dir == PROJECTS_DIR then
         return true
     end
@@ -59,43 +59,43 @@ local function safe_dir(dir)
 end
 
 ---Check a login name before it can reach an ssh command line.
----@param user string the name ci gave
----@return boolean ok whether it is a plain account name
-local function safe_user(user)
+---@param user the name ci gave
+---@return ok whether it is a plain account name
+local function safe_user(user: string): boolean
     return #user <= MAX_USER and user:find("^[a-z_][a-z0-9_%-]*$") ~= nil
 end
 
 ---Check a host name before it can reach an ssh command line.
----@param host string the name ci gave
----@return boolean ok whether it is a plain host name
-local function safe_host(host)
+---@param host the name ci gave
+---@return ok whether it is a plain host name
+local function safe_host(host: string): boolean
     return #host <= MAX_HOST and host:find("^[A-Za-z0-9][A-Za-z0-9.%-]*$") ~= nil
 end
 
 ---Write a value with every unusual character as a hex escape.
----@param value string the text
----@return string shown the text that is safe to print
-local function printable(value)
+---@param value the text
+---@return shown the text that is safe to print
+local function printable(value: string): string
     return (
-        value:gsub("[^%w/._%-]", function(char)
+        value:gsub("[^%w/._%-]", function(char: string): string
             return string.format("\\x%02x", char:byte())
         end)
     )
 end
 
 ---Replace this process with a command, or say it cannot run.
----@param argv string[] the command and its arguments
----@return integer code the exit code of a command that could not start
-local function exec(argv)
+---@param argv the command and its arguments
+---@return code the exit code of a command that could not start
+local function exec(argv: { string }): number
     local _, message = dev_os.exec(argv)
     command.note("Cannot run " .. argv[1] .. ". " .. message)
     return dev_os.EXEC_FAILED
 end
 
 ---Name the ssh host that ci's config reaches a connectable by.
----@param name string the connectable's name
----@return string alias the name itself when it starts with `ci-`, else `ci-<name>`
-local function alias(name)
+---@param name the connectable's name
+---@return alias the name itself when it starts with `ci-`, else `ci-<name>`
+local function alias(name: string): string
     if name:sub(1, 3) == "ci-" then
         return name
     end
@@ -103,30 +103,35 @@ local function alias(name)
 end
 
 ---Refuse a field of the box that is missing or not a plain value.
----@param name string the box's name
----@param field string the field, `tailnet_name` or `ssh_user`
----@param value any what ci sent, a string or `json.null`
+---@param name the box's name
+---@param field the field, `tailnet_name` or `ssh_user`
+---@param value what ci sent, a string or `json.null`
 ---@param valid the rule the value must meet
----@return string value the valid value
-local function checked(name, field, value, valid)
-    value = present(value)
-    if type(value) ~= "string" or value == "" then
-        not_ready("The box " .. name .. " has no " .. field .. " yet.")
+---@return value the valid value
+local function checked(
+    name: string,
+    field: string,
+    value: unknown,
+    valid: (string) -> boolean
+): string
+    local plain_value: unknown = present(value)
+    if type(plain_value) ~= "string" or plain_value == "" then
+        return not_ready("The box " .. name .. " has no " .. field .. " yet.")
     end
-    if not valid(value) then
-        not_ready("The box " .. name .. " has an invalid " .. field .. ".")
+    if not valid(plain_value) then
+        return not_ready("The box " .. name .. " has an invalid " .. field .. ".")
     end
-    return value
+    return plain_value
 end
 
 ---Attach to a running box, over `et` or over `ci ssh`.
 ---@param found the box to attach to
 ---@param opts how to attach
----@return integer code the exit code of a hand-off that could not start
-local function attach(found, opts)
+---@return code the exit code of a hand-off that could not start
+local function attach(found: box.Box, opts: AttachOpts): number
     local name = found.name
     local state = tostring(present(found.state))
-    local host = present(found.tailnet_name)
+    local host: unknown = present(found.tailnet_name)
     if type(host) ~= "string" or host == "" then
         not_ready("The box " .. name .. " has no tailnet name yet (state " .. state .. ").")
     end
@@ -136,7 +141,7 @@ local function attach(found, opts)
     if first and present(first.path) == nil then
         not_ready("The box " .. name .. " has no project path yet (state " .. state .. ").")
     end
-    local dir = first and present(first.path) or PROJECTS_DIR
+    local dir = tostring(first and present(first.path) or PROJECTS_DIR)
     if not safe_dir(dir) then
         say("Refusing the project path '" .. printable(dir) .. "' of " .. name .. ".")
         dev_os.exit(Exit.FAILED)
@@ -166,8 +171,8 @@ local function attach(found, opts)
         })
     end
     local shown = box.one("connect", { "show", name, "--json" })
-    local shown_host = present(shown.tailnet_name)
-    local shown_user = present(shown.ssh_user)
+    local shown_host: unknown = present(shown.tailnet_name)
+    local shown_user: unknown = present(shown.ssh_user)
     if
         type(shown_host) ~= "string"
         or shown_host == ""
@@ -182,8 +187,8 @@ local function attach(found, opts)
                 .. ")."
         )
     end
-    shown_host = checked(name, "tailnet_name", shown_host, safe_host)
-    shown_user = checked(name, "ssh_user", shown_user, safe_user)
+    local checked_host = checked(name, "tailnet_name", shown_host, safe_host)
+    local checked_user = checked(name, "ssh_user", shown_user, safe_user)
     return exec({
         "et",
         "--ssh-option",
@@ -192,7 +197,7 @@ local function attach(found, opts)
         "StrictHostKeyChecking=yes",
         "-c",
         "tmux new -A -s " .. session .. " -c " .. dir,
-        shown_user .. "@" .. shown_host,
+        checked_user .. "@" .. checked_host,
     })
 end
 
@@ -215,15 +220,13 @@ type ConnectablesOpts = {
 }
 
 ---Print what ci said when `ci ssh config` or `ci ssh ls` failed, as one line.
----@param raw string ci's output
-local function connect_failed(raw)
+---@param raw ci's output
+local function connect_failed(raw: string)
     local out = raw:gsub("\n+$", "")
-    local doc = json.decode(out)
-    local message = type(doc) == "table" and type(doc.error) == "table" and doc.error.message
-    if type(message) ~= "string" then
-        message = out
-    end
-    local shown = message:match("^[^\n]*")
+    local doc: unknown = json.decode(out)
+    local reported = shape.field(shape.field(doc, "error"), "message")
+    local message: string = if type(reported) == "string" then reported else out
+    local shown = message:match("^[^\n]*") or ""
     for line in message:gmatch("[^\n]+") do
         if line:find("^error:") then
             shown = line
@@ -237,16 +240,28 @@ local function connect_failed(raw)
 end
 
 ---Tell whether a name from ci can reach an ssh command line as `ci-<name>`.
----@param name any the value ci gave
----@return boolean ok whether it is 1 to 40 of a-z, 0-9 and -
-local function safe_name(name)
-    return type(name) == "string" and #name <= MAX_NAME and name:find("^[a-z0-9%-]+$") ~= nil
+---@param name the value ci gave, nil when it was not text
+---@return ok whether it is 1 to 40 of a-z, 0-9 and -
+local function safe_name(name: string?): boolean
+    return name ~= nil and #name <= MAX_NAME and name:find("^[a-z0-9%-]+$") ~= nil
+end
+
+---Read a key of a decoded document as text.
+---@param entry the decoded document
+---@param key the key to read
+---@return text the value, nil when it is not text
+local function text_of(entry: unknown, key: string): string?
+    local value = shape.field(entry, key)
+    if type(value) == "string" then
+        return value
+    end
+    return nil
 end
 
 ---Keep the printable ASCII of a note from ci.
----@param text string the note
----@return string shown the note with unprintable bytes replaced
-local function plain(text)
+---@param text the note
+---@return shown the note with unprintable bytes replaced
+local function plain(text: string): string
     return (text:gsub("[^\32-\126]", " "))
 end
 
@@ -255,10 +270,10 @@ end
 ---On success the standard error goes through to the terminal unchanged. On
 ---failure it is returned as the text to report. Without a temporary file ci
 ---writes to the terminal directly.
----@param argv string[] the ci command
----@return string output what ci wrote to standard output, or its standard error when it failed
----@return integer? code exit status of the command
-local function capture_ci(argv)
+---@param argv the ci command
+---@return output what ci wrote to standard output, or its standard error when it failed
+---@return code exit status of the command
+local function capture_ci(argv: { string }): (string, number)
     local errfile = fs.mktemp({ prefix = "dev-connect" })
     if not errfile then
         command.note(
@@ -266,7 +281,8 @@ local function capture_ci(argv)
         )
         return dev_os.capture(argv)
     end
-    local ok, out, code = pcall(dev_os.capture, argv, { stderr = errfile })
+    local run_opts: dev_os.RunOpts = { stderr = errfile }
+    local ok, out, code = pcall(dev_os.capture, argv, run_opts)
     local detail = fs.read(errfile) or ""
     fs.remove(errfile)
     if not ok then
@@ -288,7 +304,7 @@ end
 ---ci's code when `strict` is set and lists boxes only otherwise.
 ---@param opts how to treat a failure
 ---@return the connectables, in ci's order
-local function connectables(opts)
+local function connectables(opts: ConnectablesOpts): { Connectable }
     local raw, code = capture_ci({ "ci", "ssh", "config" })
     local old_ci = code == 1 and raw:find(OLD_CI_MESSAGE, 1, true) ~= nil
     if code == 0 then
@@ -305,30 +321,37 @@ local function connectables(opts)
         end
         return {}
     end
-    local doc = json.decode((raw:gsub("\n+$", "")))
+    local doc: unknown = json.decode((raw:gsub("\n+$", "")))
     if type(doc) ~= "table" then
         command.die("The `ci ssh ls` command printed no document.")
     end
-    for _, note in ipairs(type(doc.notes) == "table" and doc.notes or {}) do
+    for _, note in ipairs(shape.items(shape.field(doc, "notes"))) do
         if type(note) == "string" then
             command.note("Ci said: " .. plain(note))
         end
     end
-    local found = {}
-    for _, entry in ipairs(type(doc.things) == "table" and doc.things or {}) do
-        if type(entry) == "table" and entry.kind == "host" then
-            if safe_name(entry.name) then
-                found[#found + 1] = entry
+    local found: { Connectable } = {}
+    for _, entry in ipairs(shape.items(shape.field(doc, "things"))) do
+        if shape.field(entry, "kind") == "host" then
+            local name = text_of(entry, "name")
+            if name ~= nil and safe_name(name) then
+                found[#found + 1] = {
+                    name = name,
+                    machine = text_of(entry, "machine"),
+                    kind = text_of(entry, "kind"),
+                    user = text_of(entry, "user"),
+                    state = text_of(entry, "state"),
+                }
             else
                 command.note("Skipping a connectable with an invalid name.")
             end
         end
     end
-    local listed = {}
+    local listed: { [string]: boolean } = {}
     for _, entry in ipairs(found) do
         listed[entry.name] = true
     end
-    local kept = {}
+    local kept: { Connectable } = {}
     for _, entry in ipairs(found) do
         local reached = alias(entry.name)
         if reached ~= entry.name and listed[reached] then
@@ -348,11 +371,10 @@ end
 
 ---The cells of a connectable's row in the picker.
 ---@param entry the connectable
----@return string[] cells name, state, kind, machine and user
-local function connectable_row(entry)
-    local function cell(value)
-        value = present(value)
-        if type(value) ~= "string" or value == "" then
+---@return cells name, state, kind, machine and user
+local function connectable_row(entry: Connectable): { string }
+    local function cell(value: string?): string
+        if value == nil or value == "" then
             return "-"
         end
         return plain(value)
@@ -368,9 +390,9 @@ end
 
 ---Tell whether a box carries a project.
 ---@param candidate the box
----@param project string the project's name
----@return boolean found whether one of its projects has that name
-local function in_project(candidate, project)
+---@param project the project's name
+---@return found whether one of its projects has that name
+local function in_project(candidate: box.Box, project: string): boolean
     for _, entry in ipairs(candidate.projects or {}) do
         if entry.name == project then
             return true
@@ -382,11 +404,15 @@ end
 ---Make the picker's rows: the project's boxes, the others, the connectables, then a new-box row.
 ---@param boxes the boxes ci lists
 ---@param others the connectables ci lists
----@param project string the current project, empty outside one
+---@param project the current project, empty outside one
 ---@return the rows
-local function items_for(boxes, others, project)
+local function items_for(
+    boxes: { box.Box },
+    others: { Connectable },
+    project: string
+): { picker.Item }
     local now = os.time()
-    local ordered = {}
+    local ordered: { box.Box } = {}
     for _, wanted in ipairs({ true, false }) do
         for _, candidate in ipairs(boxes) do
             if in_project(candidate, project) == wanted then
@@ -394,7 +420,7 @@ local function items_for(boxes, others, project)
             end
         end
     end
-    local items = {}
+    local items: { picker.Item } = {}
     for i, candidate in ipairs(ordered) do
         items[i] = { value = candidate.name, cells = box.row(candidate, now) }
     end
@@ -410,21 +436,29 @@ end
 ---Ask which box or connectable to connect to.
 ---@param boxes the boxes ci lists
 ---@param others the connectables ci lists
----@param project string the current project, empty outside one
----@return string value the picked name, or `__new__`
-local function choose(boxes, others, project)
+---@param project the current project, empty outside one
+---@param ctx the context of `connect` or `box connect`, whose usage line a refusal leaves out
+---@return value the picked name, or `__new__`
+local function choose(
+    boxes: { box.Box },
+    others: { Connectable },
+    project: string,
+    ctx: command.Ctx
+): string
     local items = items_for(boxes, others, project)
     if #items == 0 then
         command.note("There are no boxes. Create one with dev box create.")
         dev_os.exit(Exit.FAILED)
     end
     if not box.interactive() then
+        local bare = table.clone(ctx)
+        bare.usage = nil
         command.usage_error(
-            { name = "box connect" },
+            bare,
             "No box given and no terminal to pick one. Pass a name, like dev box connect ci-example."
         )
     end
-    local opts = {
+    local opts: picker.Opts = {
         title = "Connect to a box",
         auto = not (#items == 1 and project ~= ""),
     }
@@ -433,17 +467,17 @@ local function choose(boxes, others, project)
         say(tostring(picked))
         dev_os.exit(Exit.FAILED)
     end
-    if not picked or picked == "" then
-        dev_os.exit(Exit.FAILED)
+    if type(picked) ~= "string" or picked == "" then
+        return dev_os.exit(Exit.FAILED)
     end
     return picked
 end
 
 ---Tell whether ci lists a box with a name.
 ---@param boxes the boxes ci lists
----@param name string the name
----@return boolean found whether one of the boxes has it
-local function has_box(boxes, name)
+---@param name the name
+---@return found whether one of the boxes has it
+local function has_box(boxes: { box.Box }, name: string): boolean
     for _, candidate in ipairs(boxes) do
         if candidate.name == name then
             return true
@@ -456,41 +490,42 @@ end
 ---@param opts the parsed flags
 ---@param args the parsed arguments
 ---@param ctx the context of `connect` or `box connect`
----@return integer code the exit code of a hand-off that could not start
-local function run(opts, args, ctx)
+---@return code the exit code of a hand-off that could not start
+local function run(opts: box.Flags, args: box.Words, ctx: command.Ctx): number
     ctx.name = "box connect"
     local parsed = box.gather(ctx, opts, args)
     if #parsed.pos > 1 then
         command.usage_error(ctx, "unexpected argument " .. parsed.pos[2])
     end
-    local given
+    local given: string?
     if #parsed.pos == 1 then
         given = box.one_name(ctx, parsed)
     end
     box.need_ci()
     local project = box.default_project(ctx.root) or ""
-    local boxes = box.call("connect", { "ls", "--json" }).boxes or {}
-    local others = {}
+    local boxes: { box.Box } = box.call("connect", { "ls", "--json" }).boxes or {}
+    local others: { Connectable } = {}
     if not given or not has_box(boxes, given) then
         others = connectables({ strict = given ~= nil })
     end
-    local choice = given or choose(boxes, others, project)
-    local found
+    local choice = given or choose(boxes, others, project, ctx)
+    local found: box.Box?
     for _, entry in ipairs(others) do
         if entry.name == choice and not has_box(boxes, choice) then
             return exec({ "ssh", alias(entry.name) })
         end
     end
     if choice == NEW_VALUE then
-        local target, shape
+        local target: string?, size: string?
         if box.interactive() then
-            target, shape = box.pick_create(project ~= "" and project or nil)
+            target, size = box.pick_create(project ~= "" and project or nil)
         end
         found = box.create({
             target = target,
-            shape = shape,
+            shape = size,
             keep = false,
-            projects = project ~= "" and { project } or {},
+            priority = false,
+            projects = if project ~= "" then { project } else {},
         })
     else
         for _, candidate in ipairs(boxes) do
@@ -500,9 +535,9 @@ local function run(opts, args, ctx)
         end
         if not found then
             say("No box is named " .. choice .. ".")
-            dev_os.exit(Exit.NOT_FOUND)
+            return dev_os.exit(Exit.NOT_FOUND)
         end
-        local state = present(found.state)
+        local state: unknown = present(found.state)
         if state == State.STOPPED then
             found = box.one("connect", { "resume", choice, "--json" })
             print(box.summary("resumed", found))
@@ -516,7 +551,7 @@ local function run(opts, args, ctx)
             )
         end
     end
-    return attach(found, { ssh = parsed.ssh })
+    return attach(assert(found), { ssh = parsed.ssh })
 end
 
 M.run = run

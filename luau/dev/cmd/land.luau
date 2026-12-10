@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local config = require("@dev/config")
@@ -9,9 +8,49 @@ local scm = require("@dev/scm")
 local text = require("@dev/text")
 local command = require("@dev/command")
 
+---The flags of `dev land`.
+export type Flags = {
+    ---the card to land, the workspace's own when nil
+    card: string?,
+    ---seconds to wait for the landing turn
+    wait: number?,
+    ---the reason to land past a failed change run
+    ignore_change_run: string?,
+}
+
+---The workspace a land works on, as `scm.workspace` opens it.
+type Landing = {
+    ---the checkout's absolute path
+    root: string,
+    ---the checkout's directory name, which names the card
+    name: (self: Landing) -> string,
+    ---rebase the change onto trunk, with the problem when it could not
+    rebase: (self: Landing) -> (boolean?, string?, { string }?),
+    ---land the change, with the output and one line for each change dropped
+    merge_into_trunk: (self: Landing) -> (boolean, string, { string }),
+}
+
+---The board's card lookup, which the analyzer cannot read from `board.find`.
+type Finder = {
+    ---find the card an id or a unique prefix of one names, with why none matched
+    find_card: (self: Finder, word: string) -> (board.CardHandle?, string?),
+}
+
+---How `guards.agent_name` reads, which the analyzer cannot read from its returns.
+type AgentName = (flag: string?) -> (string?, cmd_board.Result?)
+
 local M = {}
 
-local function land_plain(ctx, workspace, flags)
+local function read_flags(opts: { [string]: unknown }): Flags
+    local card, wait, reason = opts.card, opts.wait, opts.ignore_change_run
+    return {
+        card = if type(card) == "string" then card else nil,
+        wait = if type(wait) == "number" then wait else nil,
+        ignore_change_run = if type(reason) == "string" then reason else nil,
+    }
+end
+
+local function land_plain(ctx: command.Ctx, workspace: Landing, flags: Flags): number
     if flags.card or flags.wait or flags.ignore_change_run then
         command.usage_error(
             ctx,
@@ -43,27 +82,39 @@ end
 ---unproven card, and the `board land` command lands the rest with its turn, note and move. A
 ---project with no board gets a rebase onto trunk and a land of the change. A `.dev/land.lua`
 ---replaces all of it.
----@param flags the flags
+---@param opts the flags
 ---@param ctx the command's context
----@return integer code the exit code
-function M.run(flags, ctx)
-    local workspace = scm.workspace(ctx.root)
+---@return the exit code
+function M.run(opts: { [string]: unknown }, ctx: command.Ctx): number
+    -- Read the flags
+    local flags = read_flags(opts)
+
+    -- the generated declaration for the nonstrict scm module does not type its workspace
+    local workspace = scm.workspace(ctx.root) :: Landing
     if config.get(ctx.root, "board.backend") == nil then
         return land_plain(ctx, workspace, flags)
     end
-    local found, message = board.find(workspace)
+    local found: board.Board?, message: string? = board.find(workspace)
     if not found then
-        command.note(text.sentence(message))
+        command.note(text.sentence(message or ""))
         return 1
     end
-    local card, why = found:find_card(flags.card or land.workspace_card(workspace:name()))
+
+    -- the generated declaration for the nonstrict board module does not type its finder
+    local finder = found :: unknown
+    local card, why = (finder :: Finder):find_card(
+        flags.card or land.workspace_card(workspace:name())
+    )
     if not card then
         local named = flags.card and ""
             or "Cannot land the workspace " .. workspace:name() .. " as a card. "
-        command.note(named .. text.sentence(why))
+        command.note(named .. text.sentence(why or ""))
         return 1
     end
-    local agent, bad = guards.agent_name()
+
+    -- the generated declaration for the nonstrict guards module does not type its agent_name
+    local agent_name = guards.agent_name :: unknown
+    local agent, bad = (agent_name :: AgentName)()
     if bad or not agent then
         command.note(bad and bad.message or "Needs DEV_AGENT, the name that lands the card.")
         return 1
@@ -75,10 +126,7 @@ function M.run(flags, ctx)
         )
         return 1
     end
-    local landing = {}
-    for key, value in pairs(ctx) do
-        landing[key] = value
-    end
+    local landing = table.clone(ctx)
     landing.name = "board land"
     landing.argv = { card.card.id }
     if flags.wait then

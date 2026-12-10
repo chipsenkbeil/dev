@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local pomb = require("@dev/board/pomb")
 local config = require("@dev/config")
 local os = require("@dev/os")
@@ -37,21 +36,24 @@ type Run = {
     human: { string },
 }
 
-local function created(run, item)
+---What `write_luaurc` did to the file.
+export type Outcome = "created" | "skipped" | "left"
+
+local function created(run: Run, item: string)
     run.created[#run.created + 1] = item
     command.say((run.dry and "would create: " or "created: ") .. item)
 end
 
-local function skipped(run, item)
+local function skipped(run: Run, item: string)
     run.skipped[#run.skipped + 1] = item
     command.say("skipped: " .. item)
 end
 
-local function leave(run, item)
+local function leave(run: Run, item: string)
     run.human[#run.human + 1] = item
 end
 
-local function run_or_exit(run, argv, opts)
+local function run_or_exit(run: Run, argv: { string }, opts: os.RunOpts?)
     command.show(run.ctx, argv)
     local code = os.run(argv, opts)
     if code ~= 0 then
@@ -59,7 +61,7 @@ local function run_or_exit(run, argv, opts)
     end
 end
 
-local function has(list, want)
+local function has(list: { string }, want: string): boolean
     for _, item in ipairs(list) do
         if item == want then
             return true
@@ -68,7 +70,7 @@ local function has(list, want)
     return false
 end
 
-local function init_vcs(run)
+local function init_vcs(run: Run)
     local root = run.root
     if vcs.backend(root) == vcs.JJ then
         run.hint = "jj git remote add"
@@ -107,32 +109,45 @@ end
 ---
 ---An existing file is read as plain JSON and written back as compact JSON. A file that holds
 ---comments is left as it is, and so is an alias the file already sets.
----@param root string the project root
----@param dry boolean whether nothing may be written
+---@param root the project root
+---@param dry whether nothing may be written
 ---@return one of `created`, `skipped` or `left`
 ---@return the reason a file was left, or the failure of the write, nil when it was not left
-function M.write_luaurc(root, dry)
+function M.write_luaurc(root: string, dry: boolean): (Outcome, string?)
     local path = root .. "/.luaurc"
-    local doc = {}
+    local doc: { [string]: unknown } = {}
+    local aliases: { [string]: unknown } = {}
     if fs.exists(path) then
-        local decoded = json.decode(fs.read(path) or "")
-        if type(decoded) ~= "table" or type(decoded.aliases or {}) ~= "table" then
-            return "left", ".luaurc is not plain JSON with an aliases object"
+        local decoded: unknown = json.decode(fs.read(path) or "")
+        local left = ".luaurc is not plain JSON with an aliases object"
+        if type(decoded) ~= "table" then
+            return "left", left
         end
-        doc = decoded
+
+        -- type() proved a table, and a lookup in any table is safe
+        local fields = decoded :: { [string]: unknown }
+        local existing = fields.aliases or {}
+        if type(existing) ~= "table" then
+            return "left", left
+        end
+        doc = fields
+
+        -- type() proved a table, and a lookup in any table is safe
+        aliases = existing :: { [string]: unknown }
     end
-    doc.aliases = doc.aliases or {}
+    doc.aliases = aliases
 
     -- Add each alias the file does not set
     local added = false
-    for alias, folder in pairs({ lib = LIB_FOLDER, dev = luautypes.ALIAS }) do
-        if doc.aliases[alias] == nil then
-            doc.aliases[alias] = folder
+    local wanted: { [string]: string } = { lib = LIB_FOLDER, dev = luautypes.ALIAS }
+    for alias, folder in pairs(wanted) do
+        if aliases[alias] == nil then
+            aliases[alias] = folder
             added = true
         end
     end
     if not added then
-        return "skipped"
+        return "skipped", nil
     end
     if not dry then
         local ok, message = fs.write(path, assert(json.encode(doc)) .. "\n")
@@ -140,10 +155,10 @@ function M.write_luaurc(root, dry)
             return "left", tostring(message)
         end
     end
-    return "created"
+    return "created", nil
 end
 
-local function init_luaurc(run)
+local function init_luaurc(run: Run)
     local outcome, message = M.write_luaurc(run.root, run.dry)
     if outcome == "created" then
         created(
@@ -165,7 +180,7 @@ local function init_luaurc(run)
     end
 end
 
-local function init_board_section(run)
+local function init_board_section(run: Run)
     if setup.has_section(run.root) then
         skipped(run, ".dev/config.toml [board] exists")
         return
@@ -190,7 +205,7 @@ local function init_board_section(run)
     created(run, ".dev/config.toml [board]")
 end
 
-local function remote_names(run)
+local function remote_names(run: Run): { string }
     local backend = vcs.backend(run.root)
     if not backend then
         return {}
@@ -201,14 +216,15 @@ local function remote_names(run)
     return vcs.remotes(run.root, backend)
 end
 
-local function init_remotes(run)
+local function init_remotes(run: Run)
     local remotes = remote_names(run)
     if has(remotes, "origin") then
         skipped(run, "remote origin exists")
     else
-        local owner = config.user("github.owner")
-        if type(owner) ~= "string" or owner == "" then
-            owner = "OWNER"
+        local configured = config.user("github.owner")
+        local owner = "OWNER"
+        if type(configured) == "string" and configured ~= "" then
+            owner = configured
         end
         local remote = "git@github.com:" .. owner .. "/" .. run.name .. ".git"
         command.say(
@@ -221,9 +237,9 @@ local function init_remotes(run)
     end
 end
 
-local function init_board_hint(run)
-    local url = os.getenv("POMB_URL")
-    if not url or url == "" then
+local function init_board_hint(run: Run)
+    local url: unknown = os.getenv("POMB_URL")
+    if url == nil or url == "" then
         url = config.user("board.pomb.url")
     end
     local ref = config.user("board.pomb.token")
@@ -233,7 +249,7 @@ local function init_board_hint(run)
     if not os.which("pass") then
         return
     end
-    local token = pomb.token(ref)
+    local token: string? = pomb.token(ref)
     if not token then
         return
     end
@@ -255,12 +271,15 @@ local function init_board_hint(run)
     if not reply or reply.status < 200 or reply.status >= 300 then
         return
     end
-    local boards = json.decode(reply.body)
+    local boards: unknown = json.decode(reply.body)
     if type(boards) ~= "table" then
         return
     end
-    for _, board in ipairs(boards) do
-        if type(board) == "table" and board.name == run.name then
+
+    -- type() proved a table, and ipairs reads only its array part
+    for _, board in ipairs(boards :: { unknown }) do
+        -- type() proved a table, and a lookup in any table is safe
+        if type(board) == "table" and (board :: { [string]: unknown }).name == run.name then
             return
         end
     end
@@ -270,15 +289,18 @@ local function init_board_hint(run)
     )
 end
 
-local function summarize(run)
+local function summarize(run: Run)
     command.say("\nSummary" .. (run.dry and " (dry run, nothing written)" or ""))
-    local sections = { { "Created:", run.created }, { "Skipped:", run.skipped } }
+    local sections: { { label: string, items: { string } } } = {
+        { label = "Created:", items = run.created },
+        { label = "Skipped:", items = run.skipped },
+    }
     if #run.human > 0 then
-        sections[#sections + 1] = { "Left for you:", run.human }
+        sections[#sections + 1] = { label = "Left for you:", items = run.human }
     end
     for _, section in ipairs(sections) do
-        command.say(section[1])
-        for _, item in ipairs(section[2]) do
+        command.say(section.label)
+        for _, item in ipairs(section.items) do
             command.say("  " .. item)
         end
     end
@@ -290,14 +312,15 @@ end
 ---skipped, and a dry run prints `would create:` lines and writes nothing.
 ---@param opts the flags
 ---@param ctx the command's context
----@return integer code 0
-function M.run(opts, ctx)
+---@return 0
+function M.run(opts: { [string]: unknown }, ctx: command.Ctx): number
     local root = ctx.root
-    local run = {
+    local name = opts.name
+    local run: Run = {
         ctx = ctx,
         root = root,
         dry = opts.dry_run == true,
-        name = (opts.name ~= nil and opts.name ~= "") and opts.name or fs.basename(root),
+        name = if type(name) == "string" and name ~= "" then name else fs.basename(root),
         hint = "git remote add",
         created = {},
         skipped = {},

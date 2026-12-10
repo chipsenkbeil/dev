@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local open = require("@dev/board/open")
 local dev_os = require("@dev/os")
 local forge = require("@dev/forge")
@@ -10,6 +9,10 @@ local vcs = require("@dev/vcs")
 local command = require("@dev/command")
 
 local M = {}
+
+type Parsed = { [string]: unknown }
+
+type Show = (argv: { string }) -> ()
 
 type RmOpts = {
     ---whether a folder jj no longer lists may go to the trash
@@ -41,17 +44,35 @@ local IDLE_TEMPLATE =
     'if(current_working_copy, if(empty && description == "", "", "changes"), "changes")'
 
 type Step = "gone" | "done" | "idle" | "keep"
-local Step = { GONE = "gone", DONE = "done", IDLE = "idle", KEEP = "keep" }
+type StepSet = {
+    ---the workspace's folder is gone
+    GONE: Step,
+    ---a done card names the workspace
+    DONE: Step,
+    ---no card names the workspace and it holds no change
+    IDLE: Step,
+    ---the workspace is the one dev runs in
+    KEEP: Step,
+}
+local Step: StepSet = { GONE = "gone", DONE = "done", IDLE = "idle", KEEP = "keep" }
 
 type Leave = "elsewhere"
-local Leave = { ELSEWHERE = "elsewhere" }
+local Leave: { ELSEWHERE: Leave } = { ELSEWHERE = "elsewhere" }
 
-local function sentence(phrase)
+local function sentence(phrase: string): string
     phrase = phrase:gsub("^%l", string.upper)
     if not phrase:find("%.$") then
         phrase = phrase .. "."
     end
     return phrase
+end
+
+local function stamp_of(time: number?): string
+    local stamp = os.date(STAMP_FORMAT, time)
+    if type(stamp) ~= "string" then
+        error("os.date did not return a string for " .. STAMP_FORMAT)
+    end
+    return stamp
 end
 
 export type Refusal =
@@ -75,7 +96,48 @@ export type Refusal =
     | "adopted"
     | "exists"
 
-local Refusal = {
+type RefusalSet = {
+    ---the folder is in no jj or git project
+    NO_VCS: Refusal,
+    ---the workspace folder still exists
+    STILL_THERE: Refusal,
+    ---the workspace is not one jj can forget
+    NOT_FORGETTABLE: Refusal,
+    ---a jj or git command failed
+    COMMAND_FAILED: Refusal,
+    ---the folder is outside the workspaces root
+    OUTSIDE: Refusal,
+    ---the folder is no workspace
+    NOT_WORKSPACE: Refusal,
+    ---the folder is a link
+    LINK: Refusal,
+    ---the workspace is the one dev runs in
+    RUNNING_HERE: Refusal,
+    ---jj no longer lists the workspace
+    UNTRACKED: Refusal,
+    ---jj still lists the workspace
+    NOT_FORGOTTEN: Refusal,
+    ---the workspace holds changes not in a commit
+    DIRTY: Refusal,
+    ---the state of the workspace could not be read
+    UNREADABLE: Refusal,
+    ---the git worktree is locked
+    LOCKED: Refusal,
+    ---a prune would drop work
+    PRUNE_DROPS: Refusal,
+    ---the worktree list command failed
+    LIST_FAILED: Refusal,
+    ---a filesystem operation failed
+    FILESYSTEM: Refusal,
+    ---the workspace was kept
+    KEPT: Refusal,
+    ---the workspace is already under the workspaces root
+    ADOPTED: Refusal,
+    ---the target folder already exists
+    EXISTS: Refusal,
+}
+
+local Refusal: RefusalSet = {
     NO_VCS = "no_vcs",
     STILL_THERE = "still_there",
     NOT_FORGETTABLE = "not_forgettable",
@@ -98,9 +160,9 @@ local Refusal = {
 }
 M.Refusal = Refusal
 
-type Reason = {
-    ---why the workspace stayed
-    reason: Refusal,
+export type Reason = {
+    ---why the workspace stayed, nil when it did not
+    reason: Refusal?,
     ---the folder the reason is about
     path: string?,
     ---the workspace's name
@@ -119,95 +181,112 @@ type Reason = {
     stayed: string?,
 }
 
+export type RemoveResult = Reason & {
+    ---whether the workspace is gone
+    ok: boolean,
+    ---the move, set when the workspace is gone
+    message: string?,
+    ---one sentence for each trash entry purged
+    purged: { string },
+}
+
 ---The sentence writer of each refusal.
-local DESCRIPTIONS = {
-    [Refusal.NO_VCS] = function(why)
-        return why.path .. " is neither a jj nor a git project"
+local DESCRIPTIONS: { [Refusal]: (why: Reason) -> string } = {
+    [Refusal.NO_VCS] = function(why: Reason): string
+        return assert(why.path) .. " is neither a jj nor a git project"
     end,
-    [Refusal.STILL_THERE] = function(why)
-        return why.path .. " still exists"
+    [Refusal.STILL_THERE] = function(why: Reason): string
+        return assert(why.path) .. " still exists"
     end,
-    [Refusal.NOT_FORGETTABLE] = function(why)
-        return why.name .. " is not a jj workspace that can be forgotten"
+    [Refusal.NOT_FORGETTABLE] = function(why: Reason): string
+        return assert(why.name) .. " is not a jj workspace that can be forgotten"
     end,
-    [Refusal.COMMAND_FAILED] = function(why)
-        local exit_line = "the " .. why.command .. " command exited " .. why.code
+    [Refusal.COMMAND_FAILED] = function(why: Reason): string
+        local exit_line = "the "
+            .. assert(why.command)
+            .. " command exited "
+            .. tostring(assert(why.code))
         if why.output then
             exit_line = exit_line .. ": " .. why.output
         end
         if why.stayed then
-            exit_line = exit_line .. ". The folder stayed at " .. why.stayed .. ": " .. why.detail
+            exit_line = exit_line
+                .. ". The folder stayed at "
+                .. why.stayed
+                .. ": "
+                .. assert(why.detail)
         end
         return exit_line
     end,
-    [Refusal.OUTSIDE] = function(why)
-        return why.path .. " is outside " .. why.base
+    [Refusal.OUTSIDE] = function(why: Reason): string
+        return assert(why.path) .. " is outside " .. assert(why.base)
     end,
-    [Refusal.NOT_WORKSPACE] = function(why)
-        return why.path .. " is not a workspace folder"
+    [Refusal.NOT_WORKSPACE] = function(why: Reason): string
+        return assert(why.path) .. " is not a workspace folder"
     end,
-    [Refusal.LINK] = function(why)
-        return why.path .. " is a link, not removed"
+    [Refusal.LINK] = function(why: Reason): string
+        return assert(why.path) .. " is a link, not removed"
     end,
-    [Refusal.RUNNING_HERE] = function(why)
-        return why.path .. " is the workspace dev runs in"
+    [Refusal.RUNNING_HERE] = function(why: Reason): string
+        return assert(why.path) .. " is the workspace dev runs in"
     end,
-    [Refusal.UNTRACKED] = function(why)
-        return why.path
+    [Refusal.UNTRACKED] = function(why: Reason): string
+        return assert(why.path)
             .. " is a jj folder that jj no longer tracks. Run `dev ws rm "
-            .. why.name
+            .. assert(why.name)
             .. " --forgotten` to discard it."
     end,
-    [Refusal.NOT_FORGOTTEN] = function(why)
-        return why.path .. " is not a jj folder jj no longer lists. --forgotten does not apply."
+    [Refusal.NOT_FORGOTTEN] = function(why: Reason): string
+        return assert(why.path)
+            .. " is not a jj folder jj no longer lists. --forgotten does not apply."
     end,
-    [Refusal.DIRTY] = function(why)
-        return why.path .. " holds changes not in a commit"
+    [Refusal.DIRTY] = function(why: Reason): string
+        return assert(why.path) .. " holds changes not in a commit"
     end,
-    [Refusal.UNREADABLE] = function(why)
-        local unreadable_line = "cannot read the state of " .. why.path
+    [Refusal.UNREADABLE] = function(why: Reason): string
+        local unreadable_line = "cannot read the state of " .. assert(why.path)
         if why.detail then
             unreadable_line = unreadable_line .. ": " .. why.detail
         end
         return unreadable_line
     end,
-    [Refusal.LOCKED] = function(why)
-        return why.path .. " is a locked git worktree. Run git worktree unlock first."
+    [Refusal.LOCKED] = function(why: Reason): string
+        return assert(why.path) .. " is a locked git worktree. Run git worktree unlock first."
     end,
-    [Refusal.PRUNE_DROPS] = function(why)
+    [Refusal.PRUNE_DROPS] = function(why: Reason): string
         return "git worktree prune would also drop the record of "
-            .. why.path
+            .. assert(why.path)
             .. ", which git marks prunable. Run git worktree prune first."
     end,
-    [Refusal.LIST_FAILED] = function(why)
-        return "the git worktree list command exited " .. why.detail
+    [Refusal.LIST_FAILED] = function(why: Reason): string
+        return "the git worktree list command exited " .. assert(why.detail)
     end,
-    [Refusal.FILESYSTEM] = function(why)
-        return why.detail
+    [Refusal.FILESYSTEM] = function(why: Reason): string
+        return assert(why.detail)
     end,
-    [Refusal.KEPT] = function(why)
-        return why.detail
+    [Refusal.KEPT] = function(why: Reason): string
+        return assert(why.detail)
     end,
-    [Refusal.ADOPTED] = function(why)
-        return why.path .. " is already under " .. why.base
+    [Refusal.ADOPTED] = function(why: Reason): string
+        return assert(why.path) .. " is already under " .. assert(why.base)
     end,
-    [Refusal.EXISTS] = function(why)
-        return why.path .. " already exists"
+    [Refusal.EXISTS] = function(why: Reason): string
+        return assert(why.path) .. " already exists"
     end,
 }
 
 ---Write what stopped a workspace removal as sentences.
 ---@param why the refusal, a `RemoveResult` included
----@return string text the full sentences a person reads
-function M.describe(why)
-    return sentence(DESCRIPTIONS[why.reason](why))
+---@return the full sentences a person reads
+function M.describe(why: Reason): string
+    return sentence(DESCRIPTIONS[assert(why.reason)](why))
 end
 
-local function refused_snapshot(err)
+local function refused_snapshot(err: string): boolean
     return err:find("Refused to snapshot", 1, true) ~= nil
 end
 
-local function workspace_root()
+local function workspace_root(): string
     local env = dev_os.getenv("DEV_WS_ROOT")
     if env and env ~= "" then
         return env
@@ -215,45 +294,56 @@ local function workspace_root()
     return (dev_os.getenv("HOME") or "") .. "/.local/share/workspaces"
 end
 
-local function repo_name(base, root)
+local function repo_name(base: string, root: string): string
     local inside = root:match("^" .. base:gsub("%p", "%%%0") .. "/([^/]+)")
-    return inside or fs.basename(vcs.main_root(root, vcs.backend(root)))
+    if inside then
+        return inside
+    end
+    local backend = vcs.backend(root)
+    return fs.basename(backend and vcs.main_root(root, backend) or root)
 end
 
-local function folder_name(ctx, name)
-    if name == "" or name:find("/", 1, true) or name == "." or name == ".." then
-        command.usage_error(ctx, "NAME is one folder name, got " .. name)
+local function folder_name(ctx: command.Ctx, name: unknown): string
+    if
+        type(name) == "string"
+        and name ~= ""
+        and not name:find("/", 1, true)
+        and name ~= "."
+        and name ~= ".."
+    then
+        return name
     end
-    return name
+    return command.usage_error(ctx, "NAME is one folder name, got " .. tostring(name))
 end
 
 ---Drop one trailing period from a reason so a sentence can quote it.
----@param reason string the reason a step failed
----@return string reason the reason with no trailing period
-local function quoted_reason(reason)
+---@param reason the reason a step failed
+---@return reason the reason with no trailing period
+local function quoted_reason(reason: string): string
     return (reason:gsub("%.$", ""))
 end
 
-local function remote_trunk(root, remote)
+local function remote_trunk(root: string, remote: string): (string?, string?)
     local ref, err = vcs.remote_trunk(root, remote)
     if ref == nil then
         return nil,
-            string.format('Could not name the trunk of the remote: "%s".', quoted_reason(err))
+            string.format('Could not name the trunk of the remote: "%s".', quoted_reason(err or ""))
     end
-    return ref
+    return ref, nil
 end
 
-local function fetch_trunk(root, show)
+local function fetch_trunk(root: string, show: Show): (string?, string?)
     local backend = vcs.backend(root)
     if backend ~= vcs.JJ and backend ~= vcs.GIT then
-        return nil
+        return nil, nil
     end
     local found, why = forge.resolve(root)
     if not found then
         return string.format(
             'The trunk cannot be compared: "%s".',
-            quoted_reason(command.vcs_sentence(why, root))
-        )
+            quoted_reason(command.vcs_sentence(why or "", root))
+        ),
+            nil
     end
     local argv = vcs.base(root, backend, { quiet = true })
     if backend == vcs.JJ then
@@ -266,16 +356,17 @@ local function fetch_trunk(root, show)
     if code ~= 0 then
         return sentence(
             string.format("the fetch from %s failed: %s", found.remote, (out:gsub("\n$", "")))
-        )
+        ),
+            nil
     end
     if backend == vcs.GIT then
         local start, err = remote_trunk(root, found.remote)
         if start == nil then
-            return err
+            return err, nil
         end
         return nil, start
     end
-    return nil
+    return nil, nil
 end
 
 type Record = {
@@ -288,10 +379,10 @@ type Record = {
 }
 
 ---Read the records of `git worktree list --porcelain` output.
----@param out string the porcelain output
+---@param out the porcelain output
 ---@return one per worktree block that names a folder
-local function worktree_records(out)
-    local records = {}
+local function worktree_records(out: string): { Record }
+    local records: { Record } = {}
     for block in (out .. "\n"):gmatch("(.-)\n\n") do
         local path = block:match("^worktree ([^\n]+)")
         if path then
@@ -306,9 +397,9 @@ local function worktree_records(out)
 end
 
 ---Find the git folder a jj project is colocated with.
----@param root string the folder jj runs in
----@return string? dir nil when the project is not colocated with git
-local function colocated_git_dir(root)
+---@param root the folder jj runs in
+---@return dir nil when the project is not colocated with git
+local function colocated_git_dir(root: string): string?
     local ask = vcs.with(vcs.base(root, vcs.JJ), "git", "root")
     local dir, code = dev_os.capture(ask, { stderr = "null" })
     dir = dir:gsub("%s+$", "")
@@ -321,11 +412,11 @@ end
 ---Prune the stale git worktree record of a workspace path about to be made again.
 ---
 ---The prune drops every prunable record, so another gone record refuses it.
----@param root string the folder jj runs in
----@param path string the workspace folder about to be made
+---@param root the folder jj runs in
+---@param path the workspace folder about to be made
 ---@param show the callback called with the command before it runs, nil when unset
----@return string? failure nil when nothing stopped it, else a sentence
-local function drop_own_record(root, path, show)
+---@return failure nil when nothing stopped it, else a sentence
+local function drop_own_record(root: string, path: string, show: Show?): string?
     local dir = colocated_git_dir(root)
     if dir == nil then
         return nil
@@ -335,7 +426,7 @@ local function drop_own_record(root, path, show)
     if code ~= 0 then
         return nil
     end
-    local mine, other = false, nil
+    local mine: boolean, other: string? = false, nil
     for _, record in ipairs(worktree_records(out)) do
         if record.prunable and not record.locked then
             if record.path == path then
@@ -361,7 +452,16 @@ local function drop_own_record(root, path, show)
     return nil
 end
 
-local function plan(root, name, path, opts)
+type PlanOpts = {
+    ---the revision a jj workspace starts on, trunk when unset
+    rev: string?,
+    ---the commit or branch a git worktree starts on
+    start: string?,
+    ---whether a git worktree is detached
+    detach: boolean?,
+}
+
+local function plan(root: string, name: string, path: string, opts: PlanOpts): { string }?
     local backend = vcs.backend(root)
     if backend == vcs.JJ then
         return vcs.with(
@@ -376,18 +476,12 @@ local function plan(root, name, path, opts)
         )
     end
     if backend == vcs.GIT then
-        if opts.start == nil then
+        local start = opts.start
+        if start == nil then
             error("a git worktree needs a start point")
         end
         if opts.detach then
-            return vcs.with(
-                vcs.base(root, backend),
-                "worktree",
-                "add",
-                "--detach",
-                path,
-                opts.start
-            )
+            return vcs.with(vcs.base(root, backend), "worktree", "add", "--detach", path, start)
         end
         return vcs.with(
             vcs.base(root, backend),
@@ -397,17 +491,17 @@ local function plan(root, name, path, opts)
             "-b",
             name,
             path,
-            opts.start
+            start
         )
     end
     return nil
 end
 
 ---Build the sentence that says a folder could not be made.
----@param folder string the folder that failed
----@param reason string what mkdir said
----@return string sentence the message
-local function mkdir_failure(folder, reason)
+---@param folder the folder that failed
+---@param reason what mkdir said
+---@return sentence the message
+local function mkdir_failure(folder: string, reason: string): string
     return string.format(
         'Could not make the folder %s. The mkdir command said: "%s".',
         folder,
@@ -425,10 +519,10 @@ end
 ---@param opts the parsed flags
 ---@param args the parsed arguments
 ---@param ctx the command's context
----@return integer code the exit code
-function M.new(opts, args, ctx)
+---@return code the exit code
+function M.new(opts: Parsed, args: Parsed, ctx: command.Ctx): number
     local name = folder_name(ctx, args.name)
-    local path, message, code = M.make(ctx.root, name, function(argv)
+    local path, message, code = M.make(ctx.root, name, function(argv: { string })
         command.show(ctx, argv)
     end)
     if message then
@@ -441,7 +535,7 @@ function M.new(opts, args, ctx)
     return 0
 end
 
-local function first_line(chunk)
+local function first_line(chunk: string): string?
     for line in chunk:gmatch("[^\n]+") do
         if line:find("%S") then
             return line
@@ -450,7 +544,7 @@ local function first_line(chunk)
     return nil
 end
 
-type MakeOpts = {
+export type MakeOpts = {
     ---nil when unset, the name of the workspace whose change the new one starts on
     on: string?,
     ---nil when unset, the commit the workspace is pinned at, which a git worktree holds detached
@@ -462,20 +556,27 @@ type MakeOpts = {
 ---With `opts.on` the workspace starts on the change of that workspace instead of trunk: a jj
 ---workspace on a new change above its working copy, a git worktree on a new branch off its
 ---branch. The workspace records what it sits on, so `stack.refresh` can keep it current.
----@param root string absolute path of the project root
----@param name string the workspace folder's name
+---@param root absolute path of the project root
+---@param name the workspace folder's name
 ---@param show called with each command before it runs
 ---@param opts where the workspace starts
----@return string? path the workspace folder, nil when it was not made
----@return string? message the sentence that says why it was not made
----@return integer? code the exit code of the jj or git command that failed, with no message
-function M.make(root, name, show, opts)
+---@return path the workspace folder, nil when it was not made
+---@return message the sentence that says why it was not made
+---@return code the exit code of the jj or git command that failed, with no message
+function M.make(
+    root: string,
+    name: string,
+    show: Show,
+    opts: MakeOpts?
+): (string?, string?, number?)
     local on = opts and opts.on
-    local under_tip
+    local under_tip: string?
     if on then
         local under_path = M.path(root, on)
         if not under_path then
-            return nil, "Workspace " .. on .. " does not exist, so there is no change to start on."
+            return nil,
+                "Workspace " .. on .. " does not exist, so there is no change to start on.",
+                nil
         end
         if vcs.backend(root) == vcs.JJ then
             dev_os.capture(
@@ -503,7 +604,8 @@ function M.make(root, name, show, opts)
             under_tip = stack.tip(root, on)
             if not under_tip then
                 return nil,
-                    "The branch " .. on .. " does not exist, so there is nothing to start on."
+                    "The branch " .. on .. " does not exist, so there is nothing to start on.",
+                    nil
             end
         end
     end
@@ -512,20 +614,20 @@ function M.make(root, name, show, opts)
         marked = marked or fs.exists(root .. "/" .. marker)
     end
     if not marked then
-        return nil, root .. " is not inside a project."
+        return nil, root .. " is not inside a project.", nil
     end
     local base = workspace_root()
     local path = fs.join(base, repo_name(base, root), name)
     if fs.exists(path) then
-        return nil, path .. " already exists."
+        return nil, path .. " already exists.", nil
     end
     local failure, start = fetch_trunk(root, show)
     if failure then
-        return nil, failure
+        return nil, failure, nil
     end
     local made, why = fs.mkdir(fs.dirname(path), { parents = true })
     if not made then
-        return nil, mkdir_failure(fs.dirname(path), why)
+        return nil, mkdir_failure(fs.dirname(path), why or ""), nil
     end
     if vcs.backend(root) == vcs.JJ then
         local refresh = vcs.with(vcs.base(root, vcs.JJ), "workspace", "update-stale")
@@ -536,10 +638,10 @@ function M.make(root, name, show, opts)
         end
         local stuck = drop_own_record(root, path, show)
         if stuck then
-            return nil, stuck
+            return nil, stuck, nil
         end
     end
-    local rev
+    local rev: string?
     if on then
         rev = string.format('"%s"@', (on:gsub('[\\"]', "\\%0")))
         start = on
@@ -554,7 +656,7 @@ function M.make(root, name, show, opts)
     if argv == nil then
         made, why = fs.mkdir(path)
         if not made then
-            return nil, mkdir_failure(path, why)
+            return nil, mkdir_failure(path, why or ""), nil
         end
     else
         show(argv)
@@ -566,10 +668,10 @@ function M.make(root, name, show, opts)
     if on then
         stack.write(path, { on = on, tip = under_tip })
     end
-    return path
+    return path, nil, nil
 end
 
-type CleanOpts = {
+export type CleanOpts = {
     ---false when unset, true to update a stale jj workspace before the check
     refresh: boolean?,
     ---false when unset, true to read a stale jj workspace without updating it
@@ -584,15 +686,16 @@ type CleanOpts = {
 ---With `described_ok`, a working-copy commit that carries a description counts as committed too.
 ---@private
 ---@param backend the backend of the workspace folder
----@param path string the workspace folder
+---@param path the workspace folder
 ---@param opts whether to refresh a stale workspace first or read it as it is
 ---@return whether the folder holds nothing outside a commit
 ---@return what was found or why it could not be read, nil when the folder is clean
-function M.__clean(backend, path, opts)
+function M.__clean(backend: vcs.Backend?, path: string, opts: CleanOpts?): (boolean, Reason?)
     if backend == nil then
-        return true
+        return true, nil
     end
-    local argv, retry
+    local argv: { string }
+    local retry: { string }?
     if backend == vcs.JJ then
         local base = vcs.base(path, backend, { quiet = true })
         if opts and opts.refresh then
@@ -629,7 +732,7 @@ function M.__clean(backend, path, opts)
     if out ~= "" or refused_snapshot(err) then
         return false, { reason = Refusal.DIRTY, path = path }
     end
-    return true
+    return true, nil
 end
 
 ---List the current project's workspaces under the central root.
@@ -639,8 +742,8 @@ end
 ---@param opts the parsed flags
 ---@param args the parsed arguments
 ---@param ctx the command's context
----@return integer code the exit code
-function M.ls(opts, args, ctx)
+---@return code the exit code
+function M.ls(opts: Parsed, args: Parsed, ctx: command.Ctx): number
     local base = workspace_root()
     local dir = fs.join(base, repo_name(base, ctx.root))
     for _, name in ipairs(fs.list(dir) or {}) do
@@ -652,11 +755,11 @@ function M.ls(opts, args, ctx)
     return 0
 end
 
-local function under(path, base)
+local function under(path: string, base: string): boolean
     return path:sub(1, #base + 1) == base .. "/"
 end
 
-local function forgotten(root, name)
+local function forgotten(root: string, name: string): boolean
     local argv = vcs.with(
         vcs.base(root, vcs.JJ, { quiet = true }),
         "workspace",
@@ -676,7 +779,7 @@ local function forgotten(root, name)
     return true
 end
 
-type Process = {
+export type Process = {
     ---the process id
     pid: string,
     ---the process's command name
@@ -685,9 +788,9 @@ type Process = {
 
 ---Find the processes on Linux whose working directory is `dir` or under it.
 ---@private
----@param dir string the real path of the folder
+---@param dir the real path of the folder
 ---@return the processes, in the order `find` lists them
-function M.__processes_proc(dir)
+function M.__processes_proc(dir: string): { Process }
     local argv = {
         "find",
         "/proc",
@@ -701,9 +804,9 @@ function M.__processes_proc(dir)
         "%h\\t%l\\n",
     }
     local out = dev_os.capture(argv, { stderr = "null" })
-    local found = {}
+    local found: { Process } = {}
     for pid, cwd in out:gmatch("/proc/(%d+)\t([^\n]*)\n") do
-        if cwd == dir or under(cwd, dir) then
+        if cwd ~= nil and (cwd == dir or under(cwd, dir)) then
             local comm = fs.read("/proc/" .. pid .. "/comm") or ""
             found[#found + 1] = { pid = pid, command = (comm:gsub("\n$", "")) }
         end
@@ -713,41 +816,39 @@ end
 
 ---Find the processes on macOS whose working directory is `dir` or under it.
 ---@private
----@param dir string the real path of the folder
+---@param dir the real path of the folder
 ---@return the processes, in the order `lsof` lists them
-function M.__processes_lsof(dir)
+function M.__processes_lsof(dir: string): { Process }
     local out = dev_os.capture({ "lsof", "-a", "-d", "cwd", "-F", "pcn" }, { stderr = "null" })
-    local found = {}
-    local pid, proc_comm
+    local found: { Process } = {}
+    local pid: string?
+    local proc_comm: string?
     for kind, value in out:gmatch("(%a)([^\n]*)\n") do
         if kind == "p" then
             pid = value
         elseif kind == "c" then
             proc_comm = value
-        elseif kind == "n" and (value == dir or under(value, dir)) then
-            found[#found + 1] = { pid = pid, command = proc_comm }
+        elseif kind == "n" and value ~= nil and (value == dir or under(value, dir)) then
+            found[#found + 1] = { pid = pid or "", command = proc_comm or "" }
         end
     end
     return found
 end
 
-local function processes_inside(dir)
-    local found
-    if fs.is_dir("/proc/self") then
-        found = M.__processes_proc(dir)
-    else
-        found = M.__processes_lsof(dir)
-    end
-    local kept = {}
-    for _, process in ipairs(found) do
-        if process.command ~= "ssh" then
-            kept[#kept + 1] = process
+local function processes_inside(dir: string): { Process }
+    local found = if fs.is_dir("/proc/self")
+        then M.__processes_proc(dir)
+        else M.__processes_lsof(dir)
+    local kept: { Process } = {}
+    for _, entry in found do
+        if entry.command ~= "ssh" then
+            kept[#kept + 1] = entry
         end
     end
     return kept
 end
 
-type RemoveOpts = {
+export type RemoveOpts = {
     ---false when unset, skips only the refusal of the workspace dev runs in and moves a jj
     ---workspace's `@` off a change already on trunk
     inside: boolean?,
@@ -779,9 +880,9 @@ type DetachOpts = {
 ---The record stays once the folder has moved, and `jj workspace add` with the same
 ---name then fails. The prune is best effort, as the workspace is already forgotten. It
 ---also drops any other record whose folder is gone.
----@param root string the folder jj runs in
+---@param root the folder jj runs in
 ---@param show the callback called with the command before it runs, nil when unset
-local function drop_git_record(root, show)
+local function drop_git_record(root: string, show: Show?): ()
     local dir = colocated_git_dir(root)
     if dir == nil then
         return
@@ -794,13 +895,13 @@ local function drop_git_record(root, show)
 end
 
 ---Forget the workspace or prune the worktree record.
----@param root string the folder the vcs runs in
----@param name string the workspace's name
+---@param root the folder the vcs runs in
+---@param name the workspace's name
 ---@param opts what to detach and show
 ---@return whether the record is gone
 ---@return what stopped it, nil when it is gone
-local function detach(root, name, opts)
-    local argv
+local function detach(root: string, name: string, opts: DetachOpts): (boolean, Reason?)
+    local argv: { string }?
     if opts.backend == vcs.JJ then
         argv =
             vcs.with(vcs.base(root, vcs.JJ), "--ignore-working-copy", "workspace", "forget", name)
@@ -828,28 +929,21 @@ local function detach(root, name, opts)
     if opts.backend == vcs.JJ then
         drop_git_record(root, opts.show)
     end
-    return true
+    return true, nil
 end
-
-type RemoveResult = Reason & {
-    ---whether the workspace is gone
-    ok: boolean,
-    ---the move, set when the workspace is gone
-    message: string?,
-    ---one sentence for each trash entry purged
-    purged: { string },
-}
 
 ---Build the result of a removal that stopped.
 ---@param why the refusal
 ---@return the removal result
-local function refused(why)
-    why.ok = false
-    why.purged = {}
-    return why
+local function refused(why: Reason): RemoveResult
+    -- a Reason is a RemoveResult once ok and purged are set
+    local result = table.clone(why) :: RemoveResult
+    result.ok = false
+    result.purged = {}
+    return result
 end
 
-local function listed_folder(root, name, real_base)
+local function listed_folder(root: string, name: string, real_base: string?): string?
     if vcs.backend(root) ~= vcs.JJ or real_base == nil then
         return nil
     end
@@ -874,10 +968,10 @@ local function listed_folder(root, name, real_base)
 end
 
 ---Find the folder of the workspace NAME of the project at `root`.
----@param root string absolute path of the project root
----@param name string the workspace folder's name
----@return string? path the folder, nil when the project has no such workspace
-function M.path(root, name)
+---@param root absolute path of the project root
+---@param name the workspace folder's name
+---@return path the folder, nil when the project has no such workspace
+function M.path(root: string, name: string): string?
     local base = workspace_root()
     local path = fs.join(base, repo_name(base, root), name)
     if fs.is_dir(path) then
@@ -891,12 +985,12 @@ end
 ---A jj workspace holds its non-empty commits above trunk, its working copy included. A git
 ---worktree holds the commits of its branch that no other branch or remote branch reaches, and a
 ---line for the files its status lists. An empty list means the workspace holds no work.
----@param path string the workspace folder
----@return string[]? work one line per commit or change, nil when the workspace cannot be read
----@return string? why what stopped the read
-function M.work(path)
+---@param path the workspace folder
+---@return work one line per commit or change, nil when the workspace cannot be read
+---@return why what stopped the read
+function M.work(path: string): ({ string }?, string?)
     local backend = vcs.backend(path)
-    local work = {}
+    local work: { string } = {}
     if backend == vcs.JJ then
         local base = vcs.base(path, backend, { quiet = true })
         local read_out, status, err = vcs.read(vcs.with(base, "workspace", "update-stale"))
@@ -919,10 +1013,10 @@ function M.work(path)
         for line in out:gmatch("[^\n]+") do
             work[#work + 1] = line
         end
-        return work
+        return work, nil
     end
     if backend ~= vcs.GIT then
-        return work
+        return work, nil
     end
     local base = vcs.base(path, backend)
     local status_out, status_code, status_err = vcs.read(vcs.with(base, "status", "--porcelain"))
@@ -932,7 +1026,11 @@ function M.work(path)
     local log = vcs.with(base, "log", "--format=%h %s", "HEAD", "--not")
     local found = forge.resolve(path)
     local remote_ref = vcs.remote_trunk(path, found and found.remote or "origin")
-    for _, ref in ipairs({ "refs/heads/master", "refs/heads/main", remote_ref }) do
+    local refs = { "refs/heads/master", "refs/heads/main" }
+    if remote_ref then
+        refs[#refs + 1] = remote_ref
+    end
+    for _, ref in ipairs(refs) do
         local _, known = dev_os.capture(
             vcs.with(base, "rev-parse", "--verify", "--quiet", ref .. "^{commit}"),
             { stderr = "null" }
@@ -951,10 +1049,10 @@ function M.work(path)
     if status_out ~= "" then
         work[#work + 1] = "uncommitted changes"
     end
-    return work
+    return work, nil
 end
 
-local function leave_landed(path)
+local function leave_landed(path: string): ()
     local base = vcs.base(path, vcs.JJ, { quiet = true })
     local landed =
         vcs.with(base, "log", "-r", "(@ & ::trunk()) ~ empty()", "--no-graph", "-T", '"landed"')
@@ -965,12 +1063,12 @@ local function leave_landed(path)
 end
 
 ---Read the working copy of a jj workspace whose folder is gone.
----@param root string the folder jj runs in
----@param name string the workspace's name
----@param path string the missing folder
+---@param root the folder jj runs in
+---@param name the workspace's name
+---@param path the missing folder
 ---@return whether the working copy holds changes, or could not be read
 ---@return the refusal, set when held
-local function unsaved_missing(root, name, path)
+local function unsaved_missing(root: string, name: string, path: string): (boolean, Reason?)
     local escaped = name:gsub('[\\"]', "\\%0")
     local argv = vcs.with(
         vcs.base(root, vcs.JJ, { quiet = true }),
@@ -989,43 +1087,53 @@ local function unsaved_missing(root, name, path)
     if out ~= "" then
         return true, { reason = Refusal.DIRTY, path = path }
     end
-    return false
+    return false, nil
 end
 
-local function remove_missing(root, name, opts)
+local function remove_missing(
+    root: string,
+    name: string,
+    opts: RemoveOpts,
+    missing: string
+): RemoveResult
     local backend = vcs.backend(root)
     if backend ~= vcs.JJ and backend ~= vcs.GIT then
         return refused({ reason = Refusal.NO_VCS, path = root })
     end
-    if fs.exists(opts.missing) then
-        return refused({ reason = Refusal.STILL_THERE, path = opts.missing })
+    if fs.exists(missing) then
+        return refused({ reason = Refusal.STILL_THERE, path = missing })
     end
     if backend == vcs.JJ and (name == "default" or forgotten(root, name)) then
         return refused({ reason = Refusal.NOT_FORGETTABLE, name = name })
     end
     if backend == vcs.JJ then
-        local held, why = unsaved_missing(root, name, opts.missing)
+        local held, why = unsaved_missing(root, name, missing)
         if held then
-            return refused(why)
+            return refused(assert(why))
         end
     end
-    local ok, why = detach(root, name, { backend = backend, path = opts.missing, show = opts.show })
+    local ok, why = detach(root, name, { backend = backend, path = missing, show = opts.show })
     if not ok then
-        return refused(why)
+        return refused(assert(why))
     end
     return { ok = true, message = "forgot " .. name, purged = {} }
 end
 
-local function purge(dir, opts)
+type DryOpts = {
+    ---whether to print the plan and remove nothing
+    dry: boolean?,
+}
+
+local function purge(dir: string, opts: DryOpts?): { string }
     local dry = opts and opts.dry
     local TRASH_SECS = 24 * 60 * 60
-    local cutoff = os.date(STAMP_FORMAT, os.time() - TRASH_SECS)
-    local purged = {}
+    local cutoff = stamp_of(os.time() - TRASH_SECS)
+    local purged: { string } = {}
     for _, entry in ipairs(fs.list(dir) or {}) do
         local stamp = entry:match("^.+%-(%d%d%d%d%d%d%d%dT%d%d%d%d%d%dZ)$")
         if stamp and stamp < cutoff then
             local path = fs.join(dir, entry)
-            local removed, err = true, nil
+            local removed: boolean?, err: string? = true, nil
             if not dry then
                 removed, err = fs.remove(path, { recursive = true })
             end
@@ -1037,7 +1145,7 @@ local function purge(dir, opts)
                 purged[#purged + 1] = string.format(
                     'Could not purge %s. The rm command said: "%s".',
                     path,
-                    quoted_reason(err)
+                    quoted_reason(err or "")
                 )
             end
         end
@@ -1051,11 +1159,11 @@ type PruneBlockerOpts = {
 }
 
 ---Name what would stop `git worktree prune` from dropping only the given worktrees.
----@param anchor string the project's main folder, where git runs
----@param paths string[] the worktree paths the prune is meant to drop
+---@param anchor the project's main folder, where git runs
+---@param paths the worktree paths the prune is meant to drop
 ---@param opts the records that may drop with them
 ---@return the reason, nil when nothing blocks
-local function prune_blocker(anchor, paths, opts)
+local function prune_blocker(anchor: string, paths: { string? }, opts: PruneBlockerOpts): Reason?
     local argv = vcs.with(vcs.base(anchor, vcs.GIT), "worktree", "list", "--porcelain")
     local out, code = dev_os.capture(argv, { stderr = "null" })
     if code ~= 0 then
@@ -1071,6 +1179,7 @@ local function prune_blocker(anchor, paths, opts)
             return { reason = Refusal.PRUNE_DROPS, path = path }
         end
     end
+    return nil
 end
 
 type MoveToTrashOpts = {
@@ -1085,12 +1194,12 @@ type MoveToTrashOpts = {
 }
 
 ---Move a workspace folder to the trash and detach its record.
----@param anchor string
----@param name string
+---@param anchor the folder the vcs runs in
+---@param name the workspace's name
 ---@param opts the trash options
 ---@return the removal result
-local function move_to_trash(anchor, name, opts)
-    local target = fs.join(opts.trash, name .. "-" .. os.date(STAMP_FORMAT))
+local function move_to_trash(anchor: string, name: string, opts: MoveToTrashOpts): RemoveResult
+    local target = fs.join(opts.trash, name .. "-" .. stamp_of(nil))
     local made, why = fs.mkdir(opts.trash, { parents = true })
     if not made then
         return refused({ reason = Refusal.FILESYSTEM, detail = why })
@@ -1109,15 +1218,16 @@ local function move_to_trash(anchor, name, opts)
         moved = true,
     })
     if not ok then
+        local failure = assert(stopped)
         local back, back_err, why_back = fs.move(target, opts.path)
         if not back then
             if why_back == fs.Reason.EXISTS then
                 back_err = opts.path .. " already exists again."
             end
-            stopped.stayed = target
-            stopped.detail = back_err
+            failure.stayed = target
+            failure.detail = back_err
         end
-        return refused(stopped)
+        return refused(failure)
     end
     return {
         ok = true,
@@ -1138,14 +1248,14 @@ end
 ---names what stopped the removal, and `code` is set when jj or git itself failed.
 ---With `opts.missing` the folder is already gone, so the jj workspace is
 ---forgotten or the git worktree record is removed and nothing is moved.
----@param root string absolute path of the project root dev runs in
----@param name string the workspace folder's name
+---@param root absolute path of the project root dev runs in
+---@param name the workspace folder's name
 ---@param opts what to skip and show
 ---@return the removal result
-function M.remove(root, name, opts)
-    opts = opts or {}
-    if opts.missing then
-        return remove_missing(root, name, opts)
+function M.remove(root: string, name: string, opts: RemoveOpts?): RemoveResult
+    local options: RemoveOpts = opts or {}
+    if options.missing then
+        return remove_missing(root, name, options, options.missing)
     end
     local base = workspace_root()
     local real_base = fs.realpath(base)
@@ -1155,9 +1265,9 @@ function M.remove(root, name, opts)
     end
     local real = fs.realpath(path)
     local real_root = fs.realpath(root)
-    local stray = opts.stray and fs.is_file(path)
+    local stray = options.stray and fs.is_file(path)
     if not fs.is_dir(path) and not stray then
-        if opts.inside and real_base and real_root and not under(real_root, real_base) then
+        if options.inside and real_base and real_root and not under(real_root, real_base) then
             return refused({ reason = Refusal.OUTSIDE, path = root, base = base })
         end
         return refused({ reason = Refusal.NOT_WORKSPACE, path = path })
@@ -1168,44 +1278,44 @@ function M.remove(root, name, opts)
     if not under(real, real_base) then
         return refused({ reason = Refusal.OUTSIDE, path = path, base = base })
     end
-    if real == real_root and not opts.inside then
+    if real == real_root and not options.inside then
         return refused({ reason = Refusal.RUNNING_HERE, path = path })
     end
     local backend = not stray and vcs.backend(path) or nil
     local gone = backend == vcs.JJ and forgotten(root, name)
-    if gone and not opts.forgotten then
+    if gone and not options.forgotten then
         return refused({ reason = Refusal.UNTRACKED, path = path, name = name })
     end
-    if opts.forgotten and not gone then
+    if options.forgotten and not gone then
         return refused({ reason = Refusal.NOT_FORGOTTEN, path = path })
     end
-    if opts.inside and backend == vcs.JJ and not gone and real == real_root then
+    if options.inside and backend == vcs.JJ and not gone and real == real_root then
         leave_landed(path)
     end
     if not gone then
         local clean, why = M.__clean(backend, path, { refresh = true, described_ok = true })
         if not clean then
-            return refused(why)
+            return refused(assert(why))
         end
     end
-    local anchor = real == real_root and vcs.main_root(root, backend) or root
+    local anchor = real == real_root and backend and vcs.main_root(root, backend) or root
     if backend == vcs.GIT then
         local blocked = prune_blocker(anchor, { path, real }, {})
         if blocked then
             return refused(blocked)
         end
     end
-    if opts.warn then
+    if options.warn then
         for _, found in ipairs(processes_inside(real)) do
             local line = "Process %s (%s) is still inside %s."
-            opts.warn(line:format(found.pid, found.command, path))
+            options.warn(line:format(found.pid, found.command, path))
         end
     end
     return move_to_trash(anchor, name, {
         trash = fs.join(base, TRASH_DIR, fs.basename(fs.dirname(path))),
         backend = not gone and backend or nil,
         path = path,
-        show = opts.show,
+        show = options.show,
     })
 end
 
@@ -1221,13 +1331,13 @@ end
 ---@param opts the parsed flags
 ---@param args the parsed arguments
 ---@param ctx the command's context
----@return integer code the exit code
-function M.rm(opts, args, ctx)
+---@return code the exit code
+function M.rm(opts: Parsed, args: Parsed, ctx: command.Ctx): number
     local name = folder_name(ctx, args.name)
     local result = M.remove(ctx.root, name, {
         forgotten = opts.forgotten == true,
         stray = true,
-        show = function(argv)
+        show = function(argv: { string })
             command.show(ctx, argv)
         end,
         warn = command.note,
@@ -1246,21 +1356,28 @@ function M.rm(opts, args, ctx)
     return 0
 end
 
-local function jj_lines(root, ...)
+local function jj_lines(root: string, ...: string): { string }
     local argv = vcs.with(vcs.base(root, vcs.JJ, { quiet = true }), ...)
     local out, code = dev_os.capture(argv, { stderr = "null" })
     if code ~= 0 then
         command.die(sentence("The jj command failed in " .. root))
     end
-    local lines = {}
+    local lines: { string } = {}
     for line in out:gmatch("[^\n]+") do
         lines[#lines + 1] = line
     end
     return lines
 end
 
-local function jj_workspaces(root)
-    local found = {}
+type Workspace = {
+    ---the workspace's name
+    name: string,
+    ---the workspace's folder
+    path: string,
+}
+
+local function jj_workspaces(root: string): { Workspace }
+    local found: { Workspace } = {}
     for _, name in ipairs(jj_lines(root, "workspace", "list", "-T", 'name ++ "\\n"')) do
         if name ~= "default" then
             local argv = vcs.with(
@@ -1279,13 +1396,13 @@ local function jj_workspaces(root)
     return found
 end
 
-local function git_worktrees(root)
+local function git_worktrees(root: string): { Workspace }
     local argv = vcs.with(vcs.base(root, vcs.GIT), "worktree", "list", "--porcelain")
     local out, code = dev_os.capture(argv, { stderr = "null" })
     if code ~= 0 then
         command.die(sentence("git worktree list failed in " .. root))
     end
-    local found = {}
+    local found: { Workspace } = {}
     local seen = 0
     for line in out:gmatch("[^\n]+") do
         local path = line:match("^worktree (.+)$")
@@ -1299,7 +1416,7 @@ local function git_worktrees(root)
     return found
 end
 
-local function git_trunk_refs(root, trunk)
+local function git_trunk_refs(root: string, trunk: string): { string }
     local base = vcs.base(root, vcs.GIT, { quiet = true })
     local refs = { `refs/heads/{trunk}` }
     local out = dev_os.capture(
@@ -1314,7 +1431,7 @@ local function git_trunk_refs(root, trunk)
     return refs
 end
 
-local function on_trunk(base, rev, refs)
+local function on_trunk(base: { string }, rev: string, refs: { string }): boolean
     for _, ref in ipairs(refs) do
         local argv = vcs.with(base, "merge-base", "--is-ancestor", rev, ref)
         if dev_os.run(argv, { stdout = "null", stderr = "null" }) == 0 then
@@ -1324,7 +1441,12 @@ local function on_trunk(base, rev, refs)
     return false
 end
 
-local function workspace_idle(root, path, opts)
+type IdleOpts = {
+    ---whether to read the working copy without snapshotting it
+    snapshot_free: boolean?,
+}
+
+local function workspace_idle(root: string, path: string, opts: IdleOpts): boolean
     local backend = vcs.backend(path)
     if backend == vcs.JJ then
         local base = vcs.base(path, backend, { quiet = true })
@@ -1351,13 +1473,33 @@ local function workspace_idle(root, path, opts)
     return false
 end
 
-local function plan_workspaces(root, found, finished, idle)
-    local steps = {}
-    local ordered = {}
-    local leftover = {}
+type PlanStep = {
+    ---the workspace's name
+    name: string,
+    ---the workspace's folder
+    path: string,
+    ---what the prune does with the workspace, nil when it leaves it alone
+    kind: Step?,
+    ---why the prune leaves the workspace alone
+    why: Leave?,
+    ---what a kept workspace is kept for
+    note: string?,
+    ---whether `--idle` would remove the workspace
+    would: boolean?,
+}
+
+local function plan_workspaces(
+    root: string,
+    found: { Workspace },
+    finished: { [string]: boolean }?,
+    idle: boolean
+): ({ PlanStep }, { PlanStep })
+    local steps: { PlanStep } = {}
+    local ordered: { PlanStep } = {}
+    local leftover: { PlanStep } = {}
     local here = fs.realpath(root)
     for _, space in ipairs(found) do
-        local step = { name = space.name, path = space.path }
+        local step: PlanStep = { name = space.name, path = space.path }
         local card = finished and finished[space.name]
         if not fs.exists(space.path) then
             step.kind = Step.GONE
@@ -1389,7 +1531,7 @@ local function plan_workspaces(root, found, finished, idle)
     return ordered, leftover
 end
 
-local function leave_workspaces(label, leftover)
+local function leave_workspaces(label: string, leftover: { PlanStep }): number
     for _, step in ipairs(leftover) do
         command.say(
             sentence(
@@ -1408,7 +1550,7 @@ local function leave_workspaces(label, leftover)
     return #leftover
 end
 
-local function workspace_line(label, step, opts)
+local function workspace_line(label: string, step: PlanStep, opts: { verb: string }): string
     if step.kind == Step.GONE then
         return string.format(
             "%s %s %s. Its folder %s is gone.",
@@ -1424,29 +1566,45 @@ local function workspace_line(label, step, opts)
     return string.format("%s %s %s. Its card is done.", opts.verb, label, step.name)
 end
 
-local function prune_workspaces(ctx, steps, opts)
+type PruneRun = {
+    ---the backend of the project
+    backend: vcs.Backend,
+    ---whether to print the plan and remove nothing
+    dry: boolean,
+}
+
+local function prune_workspaces(
+    ctx: command.Ctx,
+    steps: { PlanStep },
+    opts: PruneRun
+): (number, number, number?, { string })
     local label = opts.backend == vcs.JJ and "workspace" or "worktree"
     local past = opts.backend == vcs.JJ and "Forgot" or "Removed"
     local future = opts.backend == vcs.JJ and "Would forget" or "Would remove"
-    local pruned, kept, failure = 0, 0, nil
-    local freed = {}
-    local gone = {}
+    local pruned: number, kept: number, failure: number? = 0, 0, nil
+    local freed: { string } = {}
+    local gone: { [string]: boolean } = {}
     for _, step in ipairs(steps) do
         if step.kind == Step.GONE then
             gone[step.path] = true
         end
     end
     for _, step in ipairs(steps) do
-        local ok, message, purged, why
+        local ok: boolean
+        local message: string?
+        local purged: { string }?
+        local why: Reason?
         local removes = step.kind == Step.DONE or step.kind == Step.IDLE
         if step.kind == Step.KEEP then
-            ok, why = false, { reason = Refusal.KEPT, detail = step.note }
+            local kept_why: Reason = { reason = Refusal.KEPT, detail = step.note }
+            ok, why = false, kept_why
         elseif opts.dry then
             ok = true
             if removes and fs.is_link(step.path) then
-                ok, why = false, { reason = Refusal.LINK, path = step.path }
+                local link_why: Reason = { reason = Refusal.LINK, path = step.path }
+                ok, why = false, link_why
             elseif step.kind == Step.GONE and opts.backend == vcs.JJ then
-                local held
+                local held: boolean
                 held, why = unsaved_missing(ctx.root, step.name, step.path)
                 ok = not held
             elseif removes then
@@ -1455,7 +1613,7 @@ local function prune_workspaces(ctx, steps, opts)
                 if ok and opts.backend == vcs.GIT then
                     why = prune_blocker(
                         ctx.root,
-                        { step.path, fs.realpath(step.path) },
+                        { step.path, (fs.realpath(step.path)) },
                         { gone = gone }
                     )
                     ok = why == nil
@@ -1464,7 +1622,7 @@ local function prune_workspaces(ctx, steps, opts)
         else
             local result = M.remove(ctx.root, step.name, {
                 missing = step.kind == Step.GONE and step.path or nil,
-                show = function(argv)
+                show = function(argv: { string })
                     command.show(ctx, argv)
                 end,
             })
@@ -1478,7 +1636,7 @@ local function prune_workspaces(ctx, steps, opts)
             end
             local line = workspace_line(label, step, { verb = opts.dry and future or past })
             if removes and not opts.dry then
-                line = line .. " " .. message
+                line = line .. " " .. assert(message)
             end
             command.say(line)
             for _, purge_line in ipairs(purged or {}) do
@@ -1486,13 +1644,13 @@ local function prune_workspaces(ctx, steps, opts)
             end
         else
             kept = kept + 1
-            command.say(string.format("Kept %s %s. %s", label, step.name, M.describe(why)))
+            command.say(string.format("Kept %s %s. %s", label, step.name, M.describe(assert(why))))
         end
     end
     return pruned, kept, failure, freed
 end
 
-local function unheld_heads(heads, freed)
+local function unheld_heads(heads: string, freed: { string }): string
     local held = "working_copies()"
     for _, name in ipairs(freed) do
         held = held .. ' ~ "' .. name:gsub('[\\"]', "\\%0") .. '"@'
@@ -1500,18 +1658,25 @@ local function unheld_heads(heads, freed)
     return heads .. " ~ (" .. held .. ")" .. HELD_BY_REF
 end
 
-local function jj_heads(root, revset)
-    local found = {}
+type Head = {
+    ---the commit id
+    id: string,
+    ---the first line of the commit's description
+    description: string,
+}
+
+local function jj_heads(root: string, revset: string): { Head }
+    local found: { Head } = {}
     for _, line in ipairs(jj_lines(root, "log", "-r", revset, "--no-graph", "-T", HEAD_TEMPLATE)) do
         local id, description = line:match("^(%x+)\t?(.*)$")
-        if id then
+        if id and description then
             found[#found + 1] = { id = id, description = description }
         end
     end
     return found
 end
 
-local function head_text(head)
+local function head_text(head: Head): string
     local head_label = head.id:sub(1, SHORT_ID)
     if head.description ~= "" then
         head_label = head_label .. " (" .. head.description .. ")"
@@ -1519,11 +1684,22 @@ local function head_text(head)
     return head_label
 end
 
-local function abandon_heads(ctx, heads, opts)
+type AbandonOpts = {
+    ---whether to print the plan and abandon nothing
+    dry: boolean?,
+    ---what the heads are called in the sentences, empty when unset
+    kind: string?,
+}
+
+local function abandon_heads(
+    ctx: command.Ctx,
+    heads: { Head },
+    opts: AbandonOpts
+): (number, number?)
     local dry = opts.dry
     local kind = opts.kind or "empty"
     if #heads == 0 then
-        return 0
+        return 0, nil
     end
     if not dry then
         local argv = vcs.with(vcs.base(ctx.root, vcs.JJ), "abandon")
@@ -1544,10 +1720,10 @@ local function abandon_heads(ctx, heads, opts)
             sentence(`{dry and "Would abandon" or "Abandoned"} {kind} head {head_text(head)}`)
         )
     end
-    return #heads
+    return #heads, nil
 end
 
-local function jj_capture(root, ...)
+local function jj_capture(root: string, ...: string): string?
     local argv = vcs.with(vcs.base(root, vcs.JJ, { quiet = true }), ...)
     local out, code = dev_os.capture(argv, { stderr = "null" })
     if code ~= 0 then
@@ -1556,12 +1732,12 @@ local function jj_capture(root, ...)
     return out
 end
 
-local function quoted(unescaped)
+local function quoted(unescaped: string): string
     local escaped = unescaped:gsub('[\\"]', "\\%0")
     return `"{escaped}"`
 end
 
-local function same_diff_as_any(root, head, ids)
+local function same_diff_as_any(root: string, head: Head, ids: { string }): boolean
     for tried, id in ipairs(ids) do
         if tried > MAX_TITLE_MATCHES then
             break
@@ -1574,7 +1750,7 @@ local function same_diff_as_any(root, head, ids)
     return false
 end
 
-local function same_title_on_trunk(root, head)
+local function same_title_on_trunk(root: string, head: Head): boolean
     local found = jj_capture(
         root,
         "log",
@@ -1584,7 +1760,7 @@ local function same_title_on_trunk(root, head)
         "-T",
         HEAD_TEMPLATE
     )
-    local ids = {}
+    local ids: { string } = {}
     for line in (found or ""):gmatch("[^\n]+") do
         local id, title = line:match("^(%x+)\t(.*)$")
         if id and title == head.description then
@@ -1594,7 +1770,7 @@ local function same_title_on_trunk(root, head)
     return same_diff_as_any(root, head, ids)
 end
 
-local function head_landed(root, head)
+local function head_landed(root: string, head: Head): boolean
     local out = jj_capture(
         root,
         "log",
@@ -1605,7 +1781,7 @@ local function head_landed(root, head)
         'change_id ++ "\\n" ++ description'
     )
     local change = out and out:match("^(%S+)\n")
-    if change then
+    if out and change then
         local trailer = out:match("\nChange%-Id: (I%x+)")
         local revset = change
         if trailer then
@@ -1620,7 +1796,7 @@ local function head_landed(root, head)
             "-T",
             'commit_id ++ "\\n"'
         )
-        local ids = {}
+        local ids: { string } = {}
         for id in (on_trunk or ""):gmatch("%x+") do
             ids[#ids + 1] = id
         end
@@ -1631,8 +1807,8 @@ local function head_landed(root, head)
     return head.description ~= "" and same_title_on_trunk(root, head)
 end
 
-local function landed_heads(root, freed)
-    local landed = {}
+local function landed_heads(root: string, freed: { string }): { Head }
+    local landed: { Head } = {}
     for _, head in ipairs(jj_heads(root, unheld_heads(STRAY_HEADS, freed))) do
         if head_landed(root, head) then
             landed[#landed + 1] = head
@@ -1641,14 +1817,18 @@ local function landed_heads(root, freed)
     return landed
 end
 
-local function abandon_landed_heads(ctx, freed, opts)
-    local total, code, planned = 0, nil, {}
+local function abandon_landed_heads(
+    ctx: command.Ctx,
+    freed: { string },
+    opts: DryOpts
+): (number, number?, { [string]: boolean })
+    local total: number, code: number?, planned: { [string]: boolean } = 0, nil, {}
     for _ = 1, opts.dry and 1 or MAX_LANDED_ROUNDS do
         local landed = landed_heads(ctx.root, freed)
         if #landed == 0 then
             break
         end
-        local count
+        local count: number
         count, code = abandon_heads(ctx, landed, { dry = opts.dry, kind = "landed" })
         total += count
         for _, head in ipairs(landed) do
@@ -1661,7 +1841,7 @@ local function abandon_landed_heads(ctx, freed, opts)
     return total, code, planned
 end
 
-local function list_strays(root, freed, planned)
+local function list_strays(root: string, freed: { string }, planned: { [string]: boolean }): number
     local left = 0
     for _, head in ipairs(jj_heads(root, unheld_heads(STRAY_HEADS, freed))) do
         if not planned[head.id] then
@@ -1680,18 +1860,18 @@ local function list_strays(root, freed, planned)
     return left
 end
 
-local function checked_out_branches(root)
+local function checked_out_branches(root: string): { [string]: boolean }
     local base = vcs.base(root, vcs.GIT, { quiet = true })
     local out =
         dev_os.capture(vcs.with(base, "worktree", "list", "--porcelain"), { stderr = "null" })
-    local held = {}
+    local held: { [string]: boolean } = {}
     for branch in ("\n" .. (out or "")):gmatch("\nbranch refs/heads/([^\n]+)") do
         held[branch] = true
     end
     return held
 end
 
-local function delete_merged_branches(ctx, opts)
+local function delete_merged_branches(ctx: command.Ctx, opts: DryOpts): (number, number, number?)
     local trunk = vcs.trunk(vcs.branches(ctx.root, vcs.GIT))
     if not trunk then
         return 0, 0, nil
@@ -1699,7 +1879,7 @@ local function delete_merged_branches(ctx, opts)
     local refs = git_trunk_refs(ctx.root, trunk)
     local base = vcs.base(ctx.root, vcs.GIT, { quiet = true })
     local held = checked_out_branches(ctx.root)
-    local deleted, unmerged, failure = 0, 0, nil
+    local deleted: number, unmerged: number, failure: number? = 0, 0, nil
     for _, branch in ipairs(vcs.branches(ctx.root, vcs.GIT)) do
         if branch == trunk then
             continue
@@ -1714,7 +1894,7 @@ local function delete_merged_branches(ctx, opts)
             unmerged += 1
             continue
         end
-        local ok, why = true, nil
+        local ok: boolean?, why: string? = true, nil
         if not opts.dry then
             ok, why = vcs.delete_branch(ctx.root, vcs.GIT, branch)
         end
@@ -1732,10 +1912,10 @@ local function delete_merged_branches(ctx, opts)
     return deleted, unmerged, failure
 end
 
-local function finished_cards(root)
+local function finished_cards(root: string): { [string]: boolean }?
     local finished, why = open.finished(root)
     if not finished then
-        command.say(string.format("Skipped the card test. %s", sentence(why)))
+        command.say(string.format("Skipped the card test. %s", sentence(why or "")))
     end
     return finished
 end
@@ -1764,15 +1944,15 @@ end
 ---@param opts the parsed flags
 ---@param args the parsed arguments
 ---@param ctx the command's context
----@return integer code the exit code
-function M.prune(opts, args, ctx)
+---@return code the exit code
+function M.prune(opts: Parsed, args: Parsed, ctx: command.Ctx): number
     -- Read the flag once so every step agrees on it
     local dry = opts.dry_run == true
 
     -- Refuse a project that has no workspaces to prune
     local backend = vcs.backend(ctx.root)
     if backend ~= vcs.JJ and backend ~= vcs.GIT then
-        command.die(ctx.root .. " is not a jj or git project.")
+        return command.die(ctx.root .. " is not a jj or git project.")
     end
 
     -- Plan which workspaces go, then prune them
@@ -1793,7 +1973,9 @@ function M.prune(opts, args, ctx)
     -- Clear the heads the pruned workspaces left behind
     local abandoned = 0
     if backend == vcs.JJ then
-        local code, landed, planned
+        local code: number?
+        local landed: number
+        local planned: { [string]: boolean }
         local empty = jj_heads(ctx.root, unheld_heads(EMPTY_HEADS, freed))
         abandoned, code = abandon_heads(ctx, empty, { dry = dry })
         failure = failure or code
@@ -1822,19 +2004,19 @@ function M.prune(opts, args, ctx)
     return failure or 0
 end
 
-type AdoptOpts = {
+export type AdoptOpts = {
     ---nil when unset, called with the command before it runs
     show: ((argv: { string }) -> ())?,
 }
 
-local function run_shown(argv, opts)
+local function run_shown(argv: { string }, opts: AdoptOpts): number
     if opts.show then
         opts.show(argv)
     end
     return dev_os.run(argv) or 1
 end
 
-local function adopt_parents(path)
+local function adopt_parents(path: string): ({ string }?, Reason?)
     local argv = vcs.with(
         vcs.base(path, vcs.JJ, { quiet = true }),
         "log",
@@ -1848,23 +2030,28 @@ local function adopt_parents(path)
     if code ~= 0 or out == "" then
         return nil, { reason = Refusal.UNREADABLE, path = path, detail = vcs.first_line(err, out) }
     end
-    local ids = {}
+    local ids: { string } = {}
     for id in out:gmatch("%x+") do
         ids[#ids + 1] = id
     end
-    return ids
+    return ids, nil
 end
 
 M.__adopt_parents = adopt_parents
 
-local function adopt_jj(root, space, target, opts)
+local function adopt_jj(
+    root: string,
+    space: Workspace,
+    target: string,
+    opts: AdoptOpts
+): RemoveResult?
     local clean, why = M.__clean(vcs.JJ, space.path, { refresh = true })
     if not clean then
-        return refused(why)
+        return refused(assert(why))
     end
     local parents, unread = adopt_parents(space.path)
     if parents == nil then
-        return refused(unread)
+        return refused(assert(unread))
     end
     local forget = vcs.with(vcs.base(root, vcs.JJ), "workspace", "forget", space.name)
     local code = run_shown(forget, opts)
@@ -1896,12 +2083,12 @@ end
 ---`git worktree move`. Nothing moves when the folder is not one of the
 ---project's workspaces, is already under the central root, is the folder dev
 ---runs in, would land on a path that exists, or holds a jj change outside a commit.
----@param root string absolute path of the project root dev runs in
----@param path string the workspace folder to adopt
+---@param root absolute path of the project root dev runs in
+---@param path the workspace folder to adopt
 ---@param opts what to show
 ---@return the removal result
-function M.adopt(root, path, opts)
-    opts = opts or {}
+function M.adopt(root: string, path: string, opts: AdoptOpts?): RemoveResult
+    local options: AdoptOpts = opts or {}
     local backend = vcs.backend(root)
     if backend ~= vcs.JJ and backend ~= vcs.GIT then
         return refused({ reason = Refusal.NO_VCS, path = root })
@@ -1918,7 +2105,7 @@ function M.adopt(root, path, opts)
     if real == fs.realpath(root) then
         return refused({ reason = Refusal.RUNNING_HERE, path = path })
     end
-    local space
+    local space: Workspace?
     for _, found in ipairs(backend == vcs.JJ and jj_workspaces(root) or git_worktrees(root)) do
         if fs.realpath(found.path) == real then
             space = { name = found.name, path = real }
@@ -1938,13 +2125,13 @@ function M.adopt(root, path, opts)
     end
     if backend == vcs.GIT then
         local move = vcs.with(vcs.base(root, vcs.GIT), "worktree", "move", real, target)
-        local code = run_shown(move, opts)
+        local code = run_shown(move, options)
         if code ~= 0 then
             return refused({ reason = Refusal.COMMAND_FAILED, command = move[1], code = code })
         end
         return { ok = true, message = "Moved " .. path .. " to " .. target .. ".", purged = {} }
     end
-    local failed = adopt_jj(root, space, target, opts)
+    local failed = adopt_jj(root, space, target, options)
     if failed then
         return failed
     end
@@ -1953,14 +2140,19 @@ function M.adopt(root, path, opts)
         path = real,
     })
     if trashed.ok then
-        trashed.message = "Adopted " .. space.name .. " at " .. target .. ". " .. trashed.message
+        trashed.message = "Adopted "
+            .. space.name
+            .. " at "
+            .. target
+            .. ". "
+            .. assert(trashed.message)
     else
         trashed.detail = string.format(
             "workspace %s is now at %s and its old folder stays at %s: %s",
             space.name,
             target,
             real,
-            trashed.detail
+            tostring(trashed.detail)
         )
     end
     return trashed
@@ -1976,10 +2168,14 @@ end
 ---@param opts the parsed flags
 ---@param args the parsed arguments
 ---@param ctx the command's context
----@return integer code the exit code
-function M.adopt_path(opts, args, ctx)
-    local result = M.adopt(ctx.root, args.path, {
-        show = function(argv)
+---@return code the exit code
+function M.adopt_path(opts: Parsed, args: Parsed, ctx: command.Ctx): number
+    local path = args.path
+    if type(path) ~= "string" then
+        return command.usage_error(ctx, "PATH is one workspace folder, got " .. tostring(path))
+    end
+    local result = M.adopt(ctx.root, path, {
+        show = function(argv: { string })
             command.show(ctx, argv)
         end,
     })
@@ -1989,7 +2185,7 @@ function M.adopt_path(opts, args, ctx)
         end
         command.die(M.describe(result))
     end
-    command.say(result.message)
+    command.say(assert(result.message))
     for _, line in ipairs(result.purged) do
         command.say(line)
     end

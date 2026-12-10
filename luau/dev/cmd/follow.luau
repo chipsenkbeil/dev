@@ -1,7 +1,7 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local shape = require("@dev/shape")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
 local command = require("@dev/command")
@@ -15,7 +15,16 @@ local RETRY_PAUSE_SECS = 1
 
 ---The reasons the main checkout lookup finds none
 export type Reason = "no_workspace" | "no_main"
-local Reason = { NO_WORKSPACE = "no_workspace", NO_MAIN = "no_main" }
+
+type ReasonSet = {
+    ---the jj repository has no workspace named `default`
+    NO_WORKSPACE: Reason,
+    ---the git repository has no main checkout
+    NO_MAIN: Reason,
+}
+local Reason: ReasonSet = { NO_WORKSPACE = "no_workspace", NO_MAIN = "no_main" }
+
+type Runner = (...string) -> (string, number)
 
 export type FollowOpts = {
     ---sleeps before the retry, `dev.os.nap` when nil
@@ -24,16 +33,16 @@ export type FollowOpts = {
 
 local M = { Reason = Reason }
 
-local function chomp(out)
+local function chomp(out: string): string
     return (out:gsub("\n$", ""))
 end
 
-local function failed(main, tool_name, out)
+local function failed(main: string, tool_name: string, out: string?): (string, number)
     local why = out and out ~= "" and ": " .. out or ""
     return text.sentence("the " .. tool_name .. " command failed in " .. main .. why), 1
 end
 
-local function main_of_jj(root)
+local function main_of_jj(root: string): (string?, string?)
     local argv = vcs.with(
         vcs.base(root, vcs.JJ, { quiet = true }),
         "workspace",
@@ -45,28 +54,28 @@ local function main_of_jj(root)
     if code ~= 0 or out == "" then
         return nil, Reason.NO_WORKSPACE
     end
-    return chomp(out)
+    return chomp(out), nil
 end
 
-local function main_of_git(root)
+local function main_of_git(root: string): (string?, string?)
     local argv =
         vcs.with(vcs.base(root, vcs.GIT), "rev-parse", "--path-format=absolute", "--git-common-dir")
     local out, code = os.capture(argv, { stderr = "null" })
-    local main = code == 0 and chomp(out):match("^(.*)/%.git$")
+    local main = if code == 0 then chomp(out):match("^(.*)/%.git$") else nil
     if not main then
         return nil, Reason.NO_MAIN
     end
-    return main
+    return main, nil
 end
 
 ---Find the main checkout of the repository a folder belongs to.
 ---
 ---A folder with `.jj` answers to jj, whose main checkout is the workspace named `default`.
 ---Any other folder with `.git` answers to git, whose main checkout holds the common git folder.
----@param root string absolute path of a checkout, a jj workspace or a git worktree
----@return string? main the main checkout's absolute path
----@return string? err a `Reason`, or the error `vcs.backend` gave
-function M.main(root)
+---@param root absolute path of a checkout, a jj workspace or a git worktree
+---@return main the main checkout's absolute path
+---@return err a `Reason`, or the error `vcs.backend` gave
+function M.main(root: string): (string?, string?)
     local backend, err = vcs.backend(root)
     if backend == vcs.JJ then
         return main_of_jj(root)
@@ -77,7 +86,7 @@ function M.main(root)
     return nil, err
 end
 
-local function main_refusal(root, err)
+local function main_refusal(root: string, err: string?): string
     if err == Reason.NO_WORKSPACE then
         return "The jj repository at "
             .. root
@@ -87,33 +96,33 @@ local function main_refusal(root, err)
     elseif err == Reason.NO_MAIN then
         return "The git repository at " .. root .. " has no main checkout."
     end
-    return command.vcs_sentence(err, root)
+    return command.vcs_sentence(err or "", root)
 end
 
-local function short(commit)
+local function short(commit: string): string
     return commit:sub(1, SHORT_CHARS)
 end
 
-local function runner(base)
-    local function run(stderr, ...)
+local function runner(base: { string }): (Runner, Runner)
+    local function run(stderr: string, ...: string): (string, number)
         local out, code = os.capture(vcs.with(base, ...), { stderr = stderr })
         return chomp(out), code
     end
-    return function(...)
+    return function(...: string): (string, number)
         return run("stdout", ...)
-    end, function(...)
+    end, function(...: string): (string, number)
         return run("null", ...)
     end
 end
 
-local function jj_follow(main, rev, nap)
+local function jj_follow(main: string, rev: string?, nap: (number) -> ()): (string, number)
     local base = vcs.base(main, vcs.JJ, { quiet = true })
     local jj, read = runner(base)
     local out, code = jj("workspace", "update-stale")
     if code ~= 0 then
         return failed(main, "jj workspace update-stale", out)
     end
-    local empty
+    local empty: string
     empty, code = read("log", "-r", "@", "--no-graph", "-T", "empty")
     if code ~= 0 then
         return failed(main, "jj log")
@@ -131,18 +140,18 @@ local function jj_follow(main, rev, nap)
             return failed(main, "jj git fetch", out)
         end
     end
-    local trunk
+    local trunk: string
     trunk, code = read("log", "-r", "trunk()", "--no-graph", "-T", 'if(root, "root", commit_id)')
     if code ~= 0 or trunk == ROOT_MARK or trunk == "" then
         return "There is no trunk in " .. main .. ".", 1
     end
-    local landed
+    local landed: string
     landed, code = read("log", "-r", "@- & ::trunk()", "--no-graph", "-T", "commit_id")
     if code == 0 and landed == "" then
         return main .. " was left alone: it sits on changes that are not on trunk.", 0
     end
     local target = rev or trunk
-    local parent
+    local parent: string
     parent, code = read("log", "-r", "@-", "--no-graph", "-T", "commit_id")
     if rev and code == 0 then
         local older, found =
@@ -163,7 +172,7 @@ local function jj_follow(main, rev, nap)
     return main .. " is on trunk " .. short(trunk) .. ".", 0
 end
 
-local function holds(list, word)
+local function holds(list: { string }, word: string): boolean
     for _, item in ipairs(list) do
         if item == word then
             return true
@@ -172,7 +181,7 @@ local function holds(list, word)
     return false
 end
 
-local function git_follow(main, rev)
+local function git_follow(main: string, rev: string?): (string, number)
     local base = vcs.base(main, vcs.GIT)
     local git, read = runner(base)
     local dirty, code = read("status", "--porcelain", "--untracked-files=no")
@@ -191,7 +200,7 @@ local function git_follow(main, rev)
     if attached ~= 0 and held == "" then
         return main .. " was left alone: its detached HEAD holds commits no branch has.", 0
     end
-    local out
+    local out: string
     local remotes = vcs.remotes(main, vcs.GIT)
     if #remotes > 0 then
         out, code = git("fetch", "--all", "--quiet")
@@ -200,7 +209,7 @@ local function git_follow(main, rev)
         end
     end
     if rev then
-        local head
+        local head: string
         head, code = read("rev-parse", "HEAD")
         if code ~= 0 then
             return failed(main, "git rev-parse")
@@ -231,7 +240,7 @@ local function git_follow(main, rev)
             return failed(main, "git merge", out)
         end
     end
-    local head
+    local head: string
     head, code = read("rev-parse", "HEAD")
     if code ~= 0 then
         return failed(main, "git rev-parse")
@@ -244,15 +253,15 @@ end
 ---A checkout with uncommitted edits is left as it is. jj is used when the checkout has `.jj` and
 ---git otherwise.
 ---With a commit the checkout moves onto it in place of trunk.
----@param main string absolute path of the main checkout
----@param rev string? full commit id to move onto
+---@param main absolute path of the main checkout
+---@param rev full commit id to move onto
 ---@param opts how to sleep
----@return string line the one line saying what happened
----@return integer code 0 when the checkout moved, was current or was left alone, 1 on a failure
-function M.follow(main, rev, opts: FollowOpts?)
+---@return line the one line saying what happened
+---@return code 0 when the checkout moved, was current or was left alone, 1 on a failure
+function M.follow(main: string, rev: string?, opts: FollowOpts?): (string, number)
     local backend, err = vcs.require(main)
     if not backend then
-        return "Cannot follow " .. main .. ". " .. command.vcs_sentence(err, main), 1
+        return "Cannot follow " .. main .. ". " .. command.vcs_sentence(err or "", main), 1
     end
     if backend == vcs.JJ then
         return jj_follow(main, rev, opts and opts.nap or os.nap)
@@ -261,9 +270,9 @@ function M.follow(main, rev, opts: FollowOpts?)
 end
 
 ---List the command lines `dev help follow` shows.
----@param root string absolute path of the project root
----@return string[] lines one command per line, or a single message line
-function M.commands(root)
+---@param root absolute path of the project root
+---@return lines one command per line, or a single message line
+function M.commands(root: string): { string }
     local main, err = M.main(root)
     if not main then
         return { main_refusal(root, err) }
@@ -281,8 +290,8 @@ end
 ---
 ---The folder the command runs in may be the main checkout, a jj workspace or a git worktree.
 ---@param ctx the command's context
----@return integer code the exit code
-function M.run(ctx)
+---@return code the exit code
+function M.run(ctx: command.Ctx): number
     local main, err = M.main(ctx.root)
     if not main then
         command.note(main_refusal(ctx.root, err))
@@ -320,7 +329,7 @@ end
 ---@return line what it printed, or why it did not run
 function M.launch(main: string, rev: string?, landed: string?): string
     local role = command.agent_role()
-    if role and command.WORKSPACE_ROLES[role] then
+    if role and shape.field(command.WORKSPACE_ROLES, role) == true then
         return M.left_line(main, rev or landed)
     end
     local launcher = os.getenv("DEV_SELF") or ""

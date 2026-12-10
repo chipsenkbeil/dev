@@ -32,4 +32,17 @@ function M.items(value: unknown): { unknown }
     return out
 end
 
+---List the string entries of the array part of a value that arrived untyped.
+---@param value the value, which may be any Lua value
+---@return words the entries that are strings, empty when the value is not a table
+function M.words(value: unknown): { string }
+    local out: { string } = {}
+    for _, word in ipairs(M.items(value)) do
+        if type(word) == "string" then
+            out[#out + 1] = word
+        end
+    end
+    return out
+end
+
 return M
