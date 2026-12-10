@@ -714,7 +714,7 @@ if os.which("jj") then
     local SHIP_ROOTS = table.concat({
         "",
         "[board.ship]",
-        'source_roots = ["lua/"]',
+        'source_roots = ["luau/"]',
         "",
     }, "\n")
 
@@ -772,26 +772,51 @@ if os.which("jj") then
     end)
 
     test("ship names the card that touched code a failing test loads", function()
-        local module = "lua/dev/zmod.lua"
-        local out = red_ship("tests/lua/z_test.lua", {
-            { path = "tests/lua/z_test.lua", text = 'require("dev.zmod")\n' },
+        local module = "luau/dev/zmod.luau"
+        local out = red_ship("tests/lua/z_test.luau", {
+            { path = "tests/lua/z_test.luau", text = 'require("@dev/zmod")\n' },
             { name = "Loaded", path = module },
             { name = "Bystander", path = "docs/other.md" },
         })
-        ok(out:find("tests/lua/z_test.lua:\n", 1, true), out)
+        ok(out:find("tests/lua/z_test.luau:\n", 1, true), out)
         ok(out:find("Loaded", 1, true), out)
         eq(out:find("Bystander", 1, true), nil)
     end)
 
     test("ship names the card that touched code a failing test loads through a chain", function()
-        local lua = "lua/dev/"
-        local out = red_ship("tests/lua/c_test.lua", {
-            { path = "tests/lua/c_test.lua", text = 'require("dev.mid")\n' },
-            { path = lua .. "mid.lua", text = 'require("dev.leaf")\n' },
-            { name = "Leafy", path = lua .. "leaf/init.lua" },
+        local luau = "luau/dev/"
+        local out = red_ship("tests/lua/c_test.luau", {
+            { path = "tests/lua/c_test.luau", text = 'require("@dev/mid")\n' },
+            { path = luau .. "mid.luau", text = 'require("@dev/leaf")\n' },
+            { name = "Leafy", path = luau .. "leaf/init.luau" },
             { name = "Bystander", path = "docs/other.md" },
         })
-        ok(out:find("tests/lua/c_test.lua:\n", 1, true), out)
+        ok(out:find("tests/lua/c_test.luau:\n", 1, true), out)
+        ok(out:find("Leafy", 1, true), out)
+        eq(out:find("Bystander", 1, true), nil)
+    end)
+
+    test("ship names the card that touched code a module loads by a relative path", function()
+        local luau = "luau/dev/"
+        local out = red_ship("tests/lua/e_test.luau", {
+            { path = "tests/lua/e_test.luau", text = 'require("@dev/mid")\n' },
+            { path = luau .. "mid.luau", text = 'require("./leaf")\n' },
+            { name = "Leafy", path = luau .. "leaf/init.luau" },
+            { name = "Bystander", path = "docs/other.md" },
+        })
+        ok(out:find("tests/lua/e_test.luau:\n", 1, true), out)
+        ok(out:find("Leafy", 1, true), out)
+        eq(out:find("Bystander", 1, true), nil)
+    end)
+
+    test("ship follows the dotted requires of a Lua project", function()
+        local out = red_ship("tests/lua/d_test.lua", {
+            { path = "tests/lua/d_test.lua", text = 'require("dev.mid")\n' },
+            { path = "lua/dev/mid.lua", text = 'require("dev.leaf")\n' },
+            { name = "Leafy", path = "lua/dev/leaf/init.lua" },
+            { name = "Bystander", path = "docs/other.md" },
+        }, table.concat({ "", "[board.ship]", 'source_roots = ["lua/"]', "" }, "\n"))
+        ok(out:find("tests/lua/d_test.lua:\n", 1, true), out)
         ok(out:find("Leafy", 1, true), out)
         eq(out:find("Bystander", 1, true), nil)
     end)
@@ -815,17 +840,17 @@ if os.which("jj") then
     end)
 
     test("ship still follows requires of a lua file the failing test quotes", function()
-        local lua = "lua/dev/"
-        local out = red_ship("tests/lua/r_test.lua", {
+        local luau = "luau/dev/"
+        local out = red_ship("tests/lua/r_test.luau", {
             {
-                path = "tests/lua/r_test.lua",
+                path = "tests/lua/r_test.luau",
                 text = table.concat(
-                    { 'local a = "' .. lua .. 'mid.lua"', 'require("dev.mid")', "" },
+                    { 'local a = "' .. luau .. 'mid.luau"', 'require("@dev/mid")', "" },
                     "\n"
                 ),
             },
-            { path = lua .. "mid.lua", text = 'require("dev.leaf")\n' },
-            { name = "Leafy", path = lua .. "leaf.lua" },
+            { path = luau .. "mid.luau", text = 'require("@dev/leaf")\n' },
+            { name = "Leafy", path = luau .. "leaf.luau" },
             { name = "Bystander", path = "docs/other.md" },
         })
         ok(out:find("Leafy", 1, true), out)
@@ -833,13 +858,13 @@ if os.which("jj") then
     end)
 
     test("ship suspects follow no require without source_roots", function()
-        local lua = "lua/dev/"
-        local out = red_ship("tests/lua/n_test.lua", {
-            { path = "tests/lua/n_test.lua", text = 'require("dev.zmod")\n' },
-            { name = "Loaded", path = lua .. "zmod.lua" },
+        local luau = "luau/dev/"
+        local out = red_ship("tests/lua/n_test.luau", {
+            { path = "tests/lua/n_test.luau", text = 'require("@dev/zmod")\n' },
+            { name = "Loaded", path = luau .. "zmod.luau" },
             { name = "Bystander", path = "docs/other.md" },
         }, "")
-        ok(out:find("tests/lua/n_test.lua: no landed card in this batch", 1, true), out)
+        ok(out:find("tests/lua/n_test.luau: no landed card in this batch", 1, true), out)
         eq(out:find("Loaded", 1, true), nil)
     end)
 

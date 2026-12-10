@@ -1766,10 +1766,13 @@ the working-copy change. This is the selection rule:
 - A touched suite is picked itself.
 - A touched Lua module picks every Lua suite that requires it, directly,
   through the modules that require it, or through a concatenated require such
-  as `require("dev.pkg." .. name)`, and no other suite. A bats or shell suite,
-  a suite that requires `support` or `dev.testenv`, and a suite that names a
-  fixture or reads the source are not picked, and `dev board ship` runs the
-  whole suite as the backstop.
+  as `require("@dev/pkg/" .. name)`, and no other suite. A Luau module is a
+  file under a `luau/` folder, which `@dev/x/y` reaches as `x/y.luau` or
+  `x/y/init.luau`, and a relative `./helper` require resolves against the
+  requiring file. A Lua module under a `lua/` folder is required by its dotted
+  name, such as `dev.fs`. A bats or shell suite, a suite that requires
+  `dev.testenv`, and a suite that names a fixture or reads the source are not
+  picked, and `dev board ship` runs the whole suite as the backstop.
 - A touched file that is not a Lua module or a suite, a touched test helper,
   or a touched module that no Lua suite reaches leaves the whole suite running.
 - A touched module that a command file loads, directly or through other
@@ -4699,10 +4702,12 @@ A failed command:
   itself, with no further traversal, and a path that does not exist is
   ignored. Only cards that would have shipped are listed.
 - `require` is followed under the folder prefixes of the
-  `board.ship.source_roots` key, a list such as `["lua/", "tests/lua/"]` in
-  the project or user config. The key has no default, so with no key no
-  `require` is followed and only the test file itself and its quoted names
-  count.
+  `board.ship.source_roots` key, a list such as `["luau/", "lua/"]` in the
+  project or user config. A dotted `dev.x.y` name resolves to `dev/x/y.lua`
+  or `dev/x/y/init.lua`, and an `@dev/x/y` name to `dev/x/y.luau` or
+  `dev/x/y/init.luau`, under each prefix. The key has no default, so with no
+  key no `require` is followed and only the test file itself and its quoted
+  names count.
 - When no card in the batch touched a failing file, the list says so. When the
   row printed no `FAIL` line, it says that instead.
 - A refused tag push has no failing test to name, so a `dev release` row,

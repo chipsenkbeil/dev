@@ -5,41 +5,79 @@ local test, eq, ok = testing.test, testing.eq, testing.ok
 local select = require("@dev/board/select")
 local support = require("./support")
 
-local LIB = "lua/dev/"
+local LIB = "luau/dev/"
 
 local function sources()
     return {
-        [LIB .. "fs.lua"] = "return {}",
-        [LIB .. "text.lua"] = "return {}",
-        [LIB .. "board.lua"] = 'local fs = require("dev.fs")',
-        [LIB .. "cmd/board.lua"] = 'local board = require("dev.board")',
-        [LIB .. "driver.lua"] = 'return require("dev.drv." .. name)',
-        [LIB .. "drv/apt.lua"] = "return {}",
-        [LIB .. "orphan.lua"] = "return {}",
-        ["tests/lua/support.lua"] = 'local fs = require("dev.fs")',
-        ["tests/lua/text_test.lua"] = 'local text = require("dev.text")',
-        ["tests/lua/board_test.lua"] = 'local board = require("dev.board")',
-        ["tests/lua/cmd_test.lua"] = 'local cmd = require("dev.cmd.board")',
-        ["tests/lua/driver_test.lua"] = 'local driver = require("dev.driver")',
-        ["tests/lua/ui_test.lua"] = 'local support = require("support")',
+        [LIB .. "fs.luau"] = "return {}",
+        [LIB .. "text.luau"] = "return {}",
+        [LIB .. "board/init.luau"] = 'local fs = require("@dev/fs")',
+        [LIB .. "cmd/board.luau"] = 'local board = require("@dev/board")',
+        [LIB .. "driver.luau"] = 'return require("@dev/drv/" .. name)',
+        [LIB .. "drv/apt.luau"] = "return {}",
+        [LIB .. "orphan.luau"] = "return {}",
+        ["tests/lua/support.luau"] = 'local fs = require("@dev/fs")',
+        ["tests/lua/text_test.luau"] = 'local text = require("@dev/text")',
+        ["tests/lua/board_test.luau"] = 'local board = require("@dev/board")',
+        ["tests/lua/cmd_test.luau"] = 'local cmd = require("@dev/cmd/board")',
+        ["tests/lua/driver_test.luau"] = 'local driver = require("@dev/driver")',
+        ["tests/lua/ui_test.luau"] = 'local support = require("./support")',
         ["tests/dev/help.bats"] = "run dev help",
         ["tests/dev/other.bats"] = "run dev other",
     }
 end
 
-test("a changed module picks the Lua suites that require it", function()
-    local got = select.pick(sources(), { LIB .. "text.lua" })
-    eq(got, { "tests/lua/text_test.lua" })
+test("a changed module picks the Luau suites that require it", function()
+    local got = select.pick(sources(), { LIB .. "text.luau" })
+    eq(got, { "tests/lua/text_test.luau" })
 end)
 
 test("a changed module picks the suites that require it through another module", function()
-    local got = select.pick(sources(), { LIB .. "fs.lua" })
-    eq(got, { "tests/lua/board_test.lua", "tests/lua/cmd_test.lua", "tests/lua/ui_test.lua" })
+    local got = select.pick(sources(), { LIB .. "fs.luau" })
+    eq(got, { "tests/lua/board_test.luau", "tests/lua/cmd_test.luau", "tests/lua/ui_test.luau" })
+end)
+
+test("a changed init module picks the suites that require its folder", function()
+    local got = select.pick(sources(), { LIB .. "board/init.luau" })
+    eq(got, { "tests/lua/board_test.luau", "tests/lua/cmd_test.luau" })
+end)
+
+test("a changed module picks a suite that loads it through a relative helper", function()
+    local all = sources()
+    all["tests/lua/only_test.luau"] = 'local helper = require("./helper/init")'
+    all["tests/lua/helper/init.luau"] = 'local text = require("@dev/text")'
+    local got = select.pick(all, { LIB .. "text.luau" })
+    eq(got, { "tests/lua/only_test.luau", "tests/lua/text_test.luau" })
+end)
+
+test("a changed module picks a suite that loads it through a parent folder helper", function()
+    local all = sources()
+    all["tests/lua/deep/deep_test.luau"] = 'local shared = require("../shared")'
+    all["tests/lua/shared.luau"] = 'local text = require("@dev/text")'
+    local got = select.pick(all, { LIB .. "text.luau" })
+    eq(got, { "tests/lua/deep/deep_test.luau", "tests/lua/text_test.luau" })
+end)
+
+test("a changed module picks the suites of a module that requires it by a relative path", function()
+    local all = sources()
+    all[LIB .. "wrap.luau"] = 'local text = require("./text")'
+    all["tests/lua/wrap_test.luau"] = 'local wrap = require("@dev/wrap")'
+    local got = select.pick(all, { LIB .. "text.luau" })
+    eq(got, { "tests/lua/text_test.luau", "tests/lua/wrap_test.luau" })
 end)
 
 test("a changed module picks the suites that load it through a concatenated require", function()
-    local got = select.pick(sources(), { LIB .. "drv/apt.lua" })
-    eq(got, { "tests/lua/driver_test.lua" })
+    local got = select.pick(sources(), { LIB .. "drv/apt.luau" })
+    eq(got, { "tests/lua/driver_test.luau" })
+end)
+
+test("a changed Lua module picks the suites that require its dotted name", function()
+    local all = {
+        ["lua/dev/fs.lua"] = "return {}",
+        ["lua/dev/board/init.lua"] = 'local fs = require("dev.fs")',
+        ["tests/lua/board_test.lua"] = 'local board = require("dev.board")',
+    }
+    eq(select.pick(all, { "lua/dev/fs.lua" }), { "tests/lua/board_test.lua" })
 end)
 
 test("a changed module picks only the suites that load it", function()
@@ -47,48 +85,48 @@ test("a changed module picks only the suites that load it", function()
     local all = sources()
     for i = 1, 50 do
         all["tests/dev/cli" .. i .. ".bats"] = "run dev help"
-        all["tests/lua/cli" .. i .. "_test.lua"] = 'local support = require("support")'
+        all["tests/lua/cli" .. i .. "_test.luau"] = 'local support = require("./other")'
     end
 
     -- Pick the suites for the module
-    local got = select.pick(all, { LIB .. "text.lua" })
+    local got = select.pick(all, { LIB .. "text.luau" })
 
     -- Leave the added suites out
     ok(#got < 40)
-    eq(got, { "tests/lua/text_test.lua" })
+    eq(got, { "tests/lua/text_test.luau" })
 end)
 
 test("a changed suite alone picks only itself", function()
-    local got = select.pick(sources(), { "tests/lua/text_test.lua" })
-    eq(got, { "tests/lua/text_test.lua" })
+    local got = select.pick(sources(), { "tests/lua/text_test.luau" })
+    eq(got, { "tests/lua/text_test.luau" })
 end)
 
 test("a module and a suite pick both", function()
-    local got = select.pick(sources(), { LIB .. "text.lua", "tests/lua/board_test.lua" })
-    eq(got, { "tests/lua/board_test.lua", "tests/lua/text_test.lua" })
+    local got = select.pick(sources(), { LIB .. "text.luau", "tests/lua/board_test.luau" })
+    eq(got, { "tests/lua/board_test.luau", "tests/lua/text_test.luau" })
 end)
 
 test("a changed module leaves out a suite that only runs dev or reads its source", function()
     -- Add a suite that runs dev and one that reads a source
     local all = sources()
-    all["tests/lua/env_test.lua"] = 'local env = require("dev.testenv")'
-    all["tests/lua/reads_test.lua"] = 'local text = fs.read(dir .. "/text.lua")'
+    all["tests/lua/env_test.luau"] = 'local env = require("@dev/testenv")'
+    all["tests/lua/reads_test.luau"] = 'local text = fs.read(dir .. "/text.luau")'
 
     -- Pick the suites for the module
-    local got = select.pick(all, { LIB .. "text.lua" })
+    local got = select.pick(all, { LIB .. "text.luau" })
 
     -- Leave both added suites out
-    eq(got, { "tests/lua/text_test.lua" })
+    eq(got, { "tests/lua/text_test.luau" })
 end)
 
-test("a file that is not a Lua module leaves the map unsure", function()
-    eq(select.pick(sources(), { LIB .. "text.lua", "docs/dev/modules.md" }), nil)
+test("a file that is not a Luau module leaves the map unsure", function()
+    eq(select.pick(sources(), { LIB .. "text.luau", "docs/dev/modules.md" }), nil)
 end)
 
-test("a change that touches a non-Lua file runs the whole suite", function()
-    local paths = { "src/main.rs", "Cargo.toml", ".dev/command.lua", ".dev/__helper.sh" }
+test("a change that touches a non-Luau file runs the whole suite", function()
+    local paths = { "src/main.rs", "Cargo.toml", ".dev/command.luau", ".dev/__helper.sh" }
     for _, path in ipairs(paths) do
-        eq(select.pick(sources(), { LIB .. "text.lua", path }), nil)
+        eq(select.pick(sources(), { LIB .. "text.luau", path }), nil)
         eq(select.pick(sources(), { path }), nil)
     end
 end)
@@ -96,31 +134,31 @@ end)
 test("a module a command loads leaves the map unsure, directly or through another", function()
     -- Doubt the map when a command loads the module directly
     local all = sources()
-    all[".dev/bump.lua"] = 'local fs = require("dev.fs")'
-    eq(select.pick(all, { LIB .. "fs.lua" }), nil)
+    all[".dev/bump.luau"] = 'local fs = require("@dev/fs")'
+    eq(select.pick(all, { LIB .. "fs.luau" }), nil)
 
     -- Doubt it when a command loads the module through another
-    all[".dev/bump.lua"] = 'local board = require("dev.board")'
-    eq(select.pick(all, { LIB .. "fs.lua" }), nil)
-    eq(select.pick(all, { LIB .. "board.lua" }), nil)
+    all[".dev/bump.luau"] = 'local board = require("@dev/board")'
+    eq(select.pick(all, { LIB .. "fs.luau" }), nil)
+    eq(select.pick(all, { LIB .. "board/init.luau" }), nil)
 end)
 
 test("a module a command does not reach still picks its suites", function()
     local all = sources()
-    all[".dev/bump.lua"] = 'local fs = require("dev.fs")'
-    eq(select.pick(all, { LIB .. "text.lua" }), { "tests/lua/text_test.lua" })
+    all[".dev/bump.luau"] = 'local fs = require("@dev/fs")'
+    eq(select.pick(all, { LIB .. "text.luau" }), { "tests/lua/text_test.luau" })
 end)
 
 test("a test helper leaves the map unsure", function()
-    eq(select.pick(sources(), { "tests/lua/support.lua" }), nil)
+    eq(select.pick(sources(), { "tests/lua/support.luau" }), nil)
 end)
 
-test("a module no Lua suite reaches leaves the map unsure", function()
-    eq(select.pick(sources(), { LIB .. "orphan.lua" }), nil)
+test("a module no Luau suite reaches leaves the map unsure", function()
+    eq(select.pick(sources(), { LIB .. "orphan.luau" }), nil)
 end)
 
 test("one module no suite reaches leaves the map unsure beside a covered one", function()
-    eq(select.pick(sources(), { LIB .. "text.lua", LIB .. "orphan.lua" }), nil)
+    eq(select.pick(sources(), { LIB .. "text.luau", LIB .. "orphan.luau" }), nil)
 end)
 
 test("an empty change leaves the map unsure", function()
@@ -137,12 +175,12 @@ test("a plain remote test row is narrowed to the picked suites", function()
 
     -- Narrow the plain row
     local argv, count = select.narrow("/x", { "dev", "--remote", "test" }, function()
-        return { "tests/lua/text_test.lua" }
+        return { "tests/lua/text_test.luau" }
     end)
     select.sources = original
 
     -- Name the picked suite on the row
-    eq(argv, { "dev", "--remote", "test", "--", "tests/lua/text_test.lua" })
+    eq(argv, { "dev", "--remote", "test", "--", "tests/lua/text_test.luau" })
     eq(count, 1)
 end)
 
@@ -151,12 +189,12 @@ test("a row that names suites or runs another command is left whole", function()
     local called = false
     local function touched()
         called = true
-        return { "tests/lua/text_test.lua" }
+        return { "tests/lua/text_test.luau" }
     end
 
     -- Narrow each row and keep it whole
     for _, row in ipairs({
-        { "dev", "--remote", "test", "--", "tests/lua/a_test.lua" },
+        { "dev", "--remote", "test", "--", "tests/lua/a_test.luau" },
         { "dev", "--remote", "lint" },
         { "dev", "test" },
     }) do
@@ -189,7 +227,7 @@ test("a plain row stays whole when the project turns narrowing off", function()
     local row = { "dev", "--remote", "test" }
     local argv, count = select.narrow(root, row, function()
         called = true
-        return { "tests/lua/text_test.lua" }
+        return { "tests/lua/text_test.luau" }
     end)
     eq(argv, row)
     eq(count, 0)
@@ -219,7 +257,7 @@ test("narrow_rows narrows each plain test row and reports it", function()
         { "dev --remote lint", "dev --remote test", "! dev --remote test" },
         { lint, plain, negated },
         function()
-            return { "tests/lua/text_test.lua" }
+            return { "tests/lua/text_test.luau" }
         end,
         function(row, count)
             told[#told + 1] = { row, count }
@@ -229,15 +267,16 @@ test("narrow_rows narrows each plain test row and reports it", function()
 
     -- Narrow only the plain test row and report it
     eq(got[1], lint)
-    eq(got[2], { "dev", "--remote", "test", "--", "tests/lua/text_test.lua" })
+    eq(got[2], { "dev", "--remote", "test", "--", "tests/lua/text_test.luau" })
     eq(got[3], negated)
     eq(told, { { 2, 1 } })
 end)
 
-test("sources reads the Lua files and suites under a root", function()
-    -- Lay out a Lua file, two suites and a stray script
+test("sources reads the Lua and Luau files and suites under a root", function()
+    -- Lay out a Lua file, a Luau file, two suites and a stray script
     local root = support.sandbox({
         ["a/lua/m.lua"] = "return 1",
+        ["a/luau/dev/n.luau"] = "return 2",
         ["tests/x_test.sh"] = "echo",
         ["tests/y.bats"] = "echo",
         ["other/z.sh"] = "echo",
@@ -246,8 +285,9 @@ test("sources reads the Lua files and suites under a root", function()
     -- Read the sources under the root
     local got = select.sources(root)
 
-    -- Keep the Lua file and the suites and drop the script
+    -- Keep the Lua files and the suites and drop the script
     eq(got["a/lua/m.lua"], "return 1")
+    eq(got["a/luau/dev/n.luau"], "return 2")
     ok(got["tests/x_test.sh"])
     ok(got["tests/y.bats"])
     eq(got["other/z.sh"], nil)

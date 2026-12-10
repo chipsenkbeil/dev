@@ -3,12 +3,16 @@ local core = require("@dev/board/core")
 local config = require("@dev/config")
 local fs = require("@dev/fs")
 local land = require("@dev/board/land")
+local select = require("@dev/board/select")
 
 ---The landed cards of a red ship batch that touched a failing test's files.
 local M = {}
 
----The suffixes a module path may carry
-local MODULE_SUFFIXES = { ".lua", "/init.lua" }
+---The suffixes a dotted Lua module path may carry
+local LUA_SUFFIXES = { ".lua", "/init.lua" }
+
+---The suffixes an `@alias/x/y` Luau module path may carry
+local LUAU_SUFFIXES = { ".luau", "/init.luau" }
 
 export type Entry = {
     ---the card as the ship prints it
@@ -37,10 +41,23 @@ local function source_roots(root: string): { string }
     return found
 end
 
-local function module_file(root: string, roots: { string }, name: string): string?
+local function module_file(root: string, roots: { string }, from: string, name: string): string?
+    if name:sub(1, 1) == "." then
+        for _, path in ipairs(select.relative(from, name)) do
+            if fs.read(root .. "/" .. path) then
+                return path
+            end
+        end
+        return nil
+    end
     local relative = (name:gsub("%.", "/"))
+    local suffixes = LUA_SUFFIXES
+    if name:sub(1, 1) == "@" then
+        relative = name:sub(2)
+        suffixes = LUAU_SUFFIXES
+    end
     for _, base in ipairs(roots) do
-        for _, suffix in ipairs(MODULE_SUFFIXES) do
+        for _, suffix in ipairs(suffixes) do
             local path = base .. relative .. suffix
             if fs.read(root .. "/" .. path) then
                 return path
@@ -79,10 +96,11 @@ function M.loaded(root: string, path: string): { [string]: boolean }
     add_quoted(root, fs.read(root .. "/" .. path) or "", quoted)
     local at = 1
     while queue[at] do
-        local text = fs.read(root .. "/" .. queue[at]) or ""
+        local from = queue[at]
+        local text = fs.read(root .. "/" .. from) or ""
         at = at + 1
-        for name in text:gmatch('require%("([%w_.%-]+)"%)') do
-            local file = module_file(root, roots, name)
+        for name in text:gmatch('require%("([%w_.%-@/]+)"%)') do
+            local file = module_file(root, roots, from, name)
             if file and not seen[file] then
                 seen[file] = true
                 queue[#queue + 1] = file

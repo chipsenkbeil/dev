@@ -17,8 +17,8 @@ local ROW = { "dev", "--remote", "test" }
 local TESTS_PREFIX = "tests/"
 ---The paths a project holds its tests under when it names none.
 M.DEFAULT_TEST_PATHS = { TESTS_PREFIX }
-local REQUIRE = "require%s*%(?%s*[\"']([%w_%.%-]+)[\"']"
-local PREFIX_REQUIRE = "require%s*%(?%s*[\"']([%w_%.%-]+%.)[\"']%s*%.%."
+local REQUIRE = "require%s*%(?%s*[\"']([%w_%.%-@/]+)[\"']"
+local PREFIX_REQUIRE = "require%s*%(?%s*[\"']([%w_%.%-@/]+[%./])[\"']%s*%.%."
 
 local function is_suite(path: string): boolean
     if path:sub(1, #TESTS_PREFIX) ~= TESTS_PREFIX then
@@ -28,7 +28,7 @@ local function is_suite(path: string): boolean
     if not base then
         return false
     end
-    return base:match("_test%.lua$") ~= nil
+    return base:match("_test%.luau?$") ~= nil
         or base:match("%.bats$") ~= nil
         or base:match("_test%.sh$") ~= nil
         or base:match("^test%-.*%.sh$") ~= nil
@@ -47,7 +47,15 @@ function M.is_test_path(path: string, prefixes: { string }?): boolean
     return false
 end
 
+---Name a module as its requirers write it.
+---
+---A Luau module under `luau/` is `@alias/x/y` for `x/y.luau` or `x/y/init.luau`, and a Lua module
+---under `lua/` is the dotted `x.y`.
 local function module_name(path: string): string?
+    local luau = ("/" .. path):match("/luau/(.+)%.luau$")
+    if luau then
+        return "@" .. (luau:gsub("/init$", ""))
+    end
     local tail = ("/" .. path):match("/lua/(.+)%.lua$")
     if not tail then
         return nil
@@ -56,13 +64,51 @@ local function module_name(path: string): string?
 end
 
 local function is_command(path: string): boolean
-    return path:match("%.lua$") ~= nil
+    return path:match("%.luau?$") ~= nil
         and path:sub(1, #TESTS_PREFIX) ~= TESTS_PREFIX
         and module_name(path) == nil
 end
 
 local function requires(text: string): () -> ...string
     return text:gmatch(REQUIRE)
+end
+
+---Resolve a relative `./x` or `../x` require against the requiring file.
+---
+---The file may be `x.luau` or `x/init.luau`.
+---@param from the requiring file's path
+---@param dep the required string
+---@return the two paths the require may name
+function M.relative(from: string, dep: string): { string }
+    local parts: { string } = {}
+    local dir = from:match("^(.*)/[^/]*$") or ""
+    for part in (dir .. "/" .. dep):gmatch("[^/]+") do
+        if part == ".." then
+            table.remove(parts)
+        elseif part ~= "." then
+            parts[#parts + 1] = part
+        end
+    end
+    local base = table.concat(parts, "/")
+    return { base .. ".luau", base .. "/init.luau" }
+end
+
+---Name what a require string loads, as the keys the closure walk uses.
+---
+---A relative require resolves against the requiring file.
+---@param from the requiring file's path
+---@param dep the required string
+---@param names the module name of each path
+---@return the keys, which are the string itself unless it is relative
+local function targets(from: string, dep: string, names: Names): { string }
+    if dep:sub(1, 1) ~= "." then
+        return { dep }
+    end
+    local out: { string } = {}
+    for _, path in ipairs(M.relative(from, dep)) do
+        out[#out + 1] = names[path] or path
+    end
+    return out
 end
 
 ---Find the modules that load a module, by name and by the prefix of a concatenated require.
@@ -76,8 +122,10 @@ local function loaders(sources: Sources, names: Names): (Users, Users)
     for path, text in pairs(sources) do
         local name = names[path] or path
         for dep in requires(text) do
-            users[dep] = users[dep] or {}
-            users[dep][name] = true
+            for _, key in ipairs(targets(path, dep, names)) do
+                users[key] = users[key] or {}
+                users[key][name] = true
+            end
         end
         for prefix in text:gmatch(PREFIX_REQUIRE) do
             prefix_users[prefix] = prefix_users[prefix] or {}
@@ -155,11 +203,13 @@ function M.pick(sources: Sources, touched: { string }): { string }?
         end
         local reached = false
         for suite, text in pairs(sources) do
-            if is_suite(suite) and suite:match("%.lua$") then
+            if is_suite(suite) and suite:match("%.luau?$") then
                 for dep in requires(text) do
-                    if closure[dep] then
-                        selected[suite] = true
-                        reached = true
+                    for _, key in ipairs(targets(suite, dep, names)) do
+                        if closure[key] then
+                            selected[suite] = true
+                            reached = true
+                        end
                     end
                 end
             end
@@ -202,6 +252,9 @@ function M.sources(root: string): Sources?
         "*.lua",
         "-o",
         "-name",
+        "*.luau",
+        "-o",
+        "-name",
         "*.bats",
         "-o",
         "-name",
@@ -216,7 +269,7 @@ function M.sources(root: string): Sources?
     local prefix = root:gsub("/+$", "") .. "/"
     for full in out:gmatch("([^%z]+)%z") do
         local path = full:sub(#prefix + 1)
-        if path:match("%.lua$") or is_suite(path) then
+        if path:match("%.luau?$") or is_suite(path) then
             local text = fs.read(full)
             if text then
                 sources[path] = text
