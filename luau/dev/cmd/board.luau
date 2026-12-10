@@ -6614,15 +6614,18 @@ local function run_seat_reset(ctx, _, args)
         command.say(string.format("Added seat %s to card %s, open.", seat, short))
         return 0
     end
+    local holder = previous.holder or "no one"
+    local verdict = previous.verdict or "no verdict"
     command.say(
-        string.format(
-            "Reset seat %s on card %s. It was held by %s with verdict %s, and is open again.",
-            seat,
-            short,
-            previous.holder or "no one",
-            previous.verdict or "no verdict"
-        )
+        `Reset seat {seat} on card {short}. It was held by {holder} with verdict {verdict}, and is open again.`
     )
+    local text = `The lead reset seat {seat}. It was held by {holder} with verdict {verdict}.`
+    local noted, note_why = backend:note(card.id, text, nil, { kind = core.NoteKind.DECISION })
+    if not noted then
+        command.die(
+            `Seat {seat} on card {short} was reset, but its decision note failed ({note_why}). It was held by {holder} with verdict {verdict}.`
+        )
+    end
     return 0
 end
 

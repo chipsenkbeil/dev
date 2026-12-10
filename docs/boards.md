@@ -3968,7 +3968,10 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   so the next review takes it. A review refused with `seat_held` names this
   command. The reset reads the seat, drops it with `DELETE` on
   `/api/tasks/ID/seats?name=SEAT`, adds it back open with `POST`, and prints
-  the old holder and verdict. Pomb needs `seats.manage` for it, which only the
+  the old holder and verdict, then writes them as a decision note on the card.
+  A seat the card lacked has no old holder, so it gets no note. When the reset
+  works but the note fails, the command exits 1 and the error names the seat,
+  holder and verdict. Pomb needs `seats.manage` for it, which only the
   lead token holds, so the command opens the board with `lead_token` in
   `[board.pomb]`, as `delete` does, and never with the work token. A
   `DEV_AGENT` that is not a lead is refused as exit 1 before a request goes

@@ -1661,6 +1661,67 @@ test("seat reset names a member who held the seat", function()
     )
 end)
 
+test("seat reset writes a decision note with the old holder and verdict", function()
+    -- Give the card a held seat for the reset to drop
+    local root = seats_root()
+    assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
+    local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
+
+    -- Expect one comment posted with the seat, holder and verdict
+    eq(code, 0, out)
+    local posted = {}
+    for _, entry in ipairs(support.pomb_requests(SERVERS[root])) do
+        if entry.method == "POST" and entry.target:find("/comments", 1, true) then
+            posted[#posted + 1] = entry.text
+        end
+    end
+    eq(#posted, 1)
+    ok(
+        posted[1]:find(
+            "The lead reset seat code. It was held by r with verdict changes_needed.",
+            1,
+            true
+        ),
+        posted[1]
+    )
+    ok(posted[1]:find("decision", 1, true), posted[1])
+end)
+
+test("seat reset names the seat, holder and verdict when the note fails", function()
+    -- Have Pomb lock the card so the note is refused after the reset
+    local root = seats_root()
+    assert(fs.write(root .. "/task.seats.json", HELD_CODE_SEAT))
+    assert(fs.write(root .. "/locked", ""))
+    local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
+
+    -- Expect a failure that keeps all three facts
+    eq(code, 1, out)
+    ok(out:find("Seat code on card 11111111 was reset, but its decision note failed", 1, true), out)
+    ok(out:find("It was held by r with verdict changes_needed.", 1, true), out)
+
+    -- Expect the seat dropped and added back before the note was tried
+    local methods = {}
+    for _, entry in ipairs(support.pomb_requests(SERVERS[root])) do
+        if entry.target:find("/seats", 1, true) then
+            methods[#methods + 1] = entry.method
+        end
+    end
+    ok(table.find(methods, "DELETE") ~= nil, table.concat(methods, " "))
+    ok(table.find(methods, "POST") ~= nil, table.concat(methods, " "))
+end)
+
+test("seat reset writes no note for a seat the card lacked", function()
+    local root = seats_root()
+    local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
+
+    -- Expect no comment posted
+    eq(code, 0, out)
+    for _, entry in ipairs(support.pomb_requests(SERVERS[root])) do
+        local is_note = entry.method == "POST" and entry.target:find("/comments", 1, true) ~= nil
+        eq(is_note, false)
+    end
+end)
+
 test("seat reset adds a seat the card lacks", function()
     local root = seats_root()
     local out, code = seat_reset_cli(root, { "board", "seat", "reset", "11111111", "code" })
