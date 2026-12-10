@@ -66,7 +66,7 @@ local function standing_key(token_key: string, agent: string): string?
 end
 
 local function new_local(opts: { name: string, path: string, private: boolean? }): core.Backend
-    -- localboard.new has no declared return type, so the analyzer cannot see its Backend
+    -- The local Backend takes its own class as self, which the analyzer cannot match to core's
     return localboard.new(opts) :: core.Backend
 end
 
@@ -112,9 +112,11 @@ local function open_backend(
         setting = if standing then key else token_key,
     })
     if not backend then
-        return nil, M.POMB_REFUSALS[reason]
+        return nil, M.POMB_REFUSALS[reason or pomb.Reason.BAD_URL]
     end
-    return backend, nil
+
+    -- The pomb Backend takes its own class as self, which the analyzer cannot match to core.Backend
+    return backend :: core.Backend, nil
 end
 
 ---Build the backend a project's board uses.

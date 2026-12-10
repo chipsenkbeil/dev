@@ -123,6 +123,24 @@ export type ColumnRow = {
     outcomes_locked: boolean?,
 }
 
+export type BoardColumn = {
+    ---the column's id
+    id: string,
+    ---the column's name
+    name: string,
+    ---whether a card in it counts as finished, nil in a file written by hand
+    is_done: boolean?,
+}
+
+export type BoardLane = {
+    ---the swimlane's id
+    id: string,
+    ---the swimlane's name
+    name: string,
+    ---whether the board archived the lane
+    archived: boolean?,
+}
+
 export type OutcomeFields = {
     ---the new wording of the outcome
     name: string?,

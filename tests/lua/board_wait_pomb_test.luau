@@ -58,6 +58,7 @@ end
 
 local function wait_route(root, reply)
     WAIT[root] = reply
+    override(root, { { path = "*/events/wait*", body = reply, status = 200 } })
 end
 
 test("a pomb wait drops the cached export so the next read fetches it again", function()
@@ -138,6 +139,28 @@ test("wait with no cursor sends none", function()
     -- Expect no cursor on the request
     local calls = requests(root)
     ok(calls:find("/events/wait?timeout=0 body=", 1, true), calls)
+end)
+
+test("wait refuses a reply with no cursor as unreadable", function()
+    -- Serve a wait reply that carries events but no cursor
+    local root, home = sandbox()
+    wait_route(root, '{"events":[]}')
+
+    -- Expect no result and the unreadable refusal
+    local result = waiting(root, home, "'7'")
+    eq(result.got, nil)
+    ok(result.message:find("Pomb sent an answer dev cannot read.", 1, true), result.message)
+end)
+
+test("wait refuses a reply that is no object as unreadable", function()
+    -- Serve a wait reply that is a bare string
+    local root, home = sandbox()
+    wait_route(root, '"x"')
+
+    -- Expect no result and the unreadable refusal
+    local result = waiting(root, home, "'7'")
+    eq(result.got, nil)
+    ok(result.message:find("Pomb sent an answer dev cannot read.", 1, true), result.message)
 end)
 
 test("wait returns the oldest cursor of a 410", function()

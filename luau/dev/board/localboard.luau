@@ -1,27 +1,31 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local claims = require("@dev/board/claims")
 local json = require("@dev/json")
 local store = require("@dev/board/store")
 
-local present = json.present
 local SECONDS_PER_MINUTE = 60
 local COMMENT_ACTOR = core.ACTOR.AGENT
 local COMMENT_KIND = core.ACTOR.AGENT
 local NOT_YOURS = "That comment is not yours to change."
 local NO_ATTACHMENTS = "A local board holds no attachments."
 local NO_QUESTIONS = "A local board holds no addressed questions."
-local INVERSE = {
+local INVERSE: { [string]: string } = {
     [core.LinkKind.BLOCKED_BY] = core.LinkKind.BLOCKS,
     [core.LinkKind.PARENT] = core.LinkKind.CHILD,
 }
-local SWATCH_VALUES = { "yellow", "green", "blue", "red", "white" }
+local SWATCH_VALUES: { string } = { "yellow", "green", "blue", "red", "white" }
 
 ---A board kept in one JSON file: the columns, the size palette and the cards
 ---with their comments and claims. Every change takes a lock beside the file,
 ---reads the file again, and renames a finished copy over it.
 local M = {}
+
+type Fields = { [string]: unknown }
+
+type Column = core.BoardColumn
+
+type Lane = core.BoardLane
 
 type Color = {
     ---the colour's id
@@ -29,26 +33,115 @@ type Color = {
     ---the colour's palette value
     value: string,
     ---the colour's label
-    label: string,
+    label: string?,
     ---the colour's description
-    description: string,
+    description: string?,
     ---whether new cards take this colour
-    is_default: boolean,
+    is_default: boolean?,
     ---whether the colour is in use
     enabled: boolean?,
+}
+
+type Claim = {
+    ---who holds the card
+    claimant: string,
+    ---the fence of the claim
+    fence: number,
+    ---when the claim ends, as an RFC 3339 stamp
+    expires_at: string,
+}
+
+type LinkRow = {
+    ---the link's id
+    id: string?,
+    ---`blocked_by`, `blocks`, `related` or `parent`, as the holder sees it
+    kind: string,
+    ---the full id of the other card
+    target_id: string,
+    ---when the link was made, as an RFC 3339 stamp
+    created_at: string?,
+}
+
+type CommentRow = {
+    ---the comment's id
+    id: string,
+    ---the kind of actor that wrote it
+    who: string,
+    ---when it was written, as an RFC 3339 stamp
+    at: string,
+    ---its text
+    body: string,
+    ---its kind tag, when it has one
+    kind: string?,
+    ---the role label it was written under, when it has one
+    author: string?,
+}
+
+type CardRow = {
+    ---the card's full id
+    id: string,
+    ---the card's title
+    name: string,
+    ---the card's description
+    description: string?,
+    ---the id of the column it sits in
+    column_id: string?,
+    ---the id of the swimlane it sits in
+    swimlane_id: string?,
+    ---the id of its palette colour
+    color_id: string?,
+    ---`epic` for an epic, `task` otherwise
+    kind: string?,
+    ---the card's labels
+    labels: { string }?,
+    ---the run commands of its checks
+    checks: { string }?,
+    ---the guard rails its allow field lifts
+    allow: string | { string } | nil,
+    ---the tests its tests field names
+    tests: string | { string } | nil,
+    ---the files its files field names
+    files: string | { string } | nil,
+    ---its Done when outcomes
+    outcomes: { core.Outcome }?,
+    ---its comments, oldest first
+    comments: { CommentRow }?,
+    ---the links it holds
+    links: { LinkRow }?,
+    ---when it was made, as an RFC 3339 stamp
+    created_at: string?,
+    ---when it entered its column, as an RFC 3339 stamp
+    entered_at: string?,
+    ---the session that is responsible
+    responsible: string?,
+    ---its due date as `YYYY-MM-DD`
+    due: string?,
+    ---the claim on it, nil when none was ever taken or it was released
+    claim: Claim?,
+    ---the newest fence handed out for it
+    last_fence: number?,
 }
 
 type Doc = {
     ---the board's name
     name: string,
     ---the columns in board order
-    columns: { { id: string, name: string, is_done: boolean } },
+    columns: { Column },
     ---the palette
     colors: { Color },
     ---the swimlanes in board order, empty on a board that never had one
-    swimlanes: { { id: string, name: string } },
-    ---the cards, each a table of the fields the file holds
-    cards: { [number]: { [string]: any } },
+    swimlanes: { Lane },
+    ---the cards in board order
+    cards: { CardRow },
+}
+
+type Owned = {
+    ---the comments of the card that holds it
+    comments: { CommentRow },
+    ---the comment itself
+    comment: CommentRow,
+    ---its place in the comments
+    index: number,
 }
 
 export type Opts = {
@@ -63,11 +156,14 @@ export type Opts = {
 type BackendFields = {
     ---the board's name and file
     __opts: Opts,
+    ---the column set of this run, which the runner sets before a command
+    stages: core.Stages?,
 }
 
 local Backend = {}
 Backend.__index = Backend
 
+-- The instance table starts empty and takes the declared fields, which the analyzer cannot follow
 export type Backend = typeof(setmetatable({} :: BackendFields, Backend))
 
 ---A local board holds no time entries, so no role clock follows its cards.
@@ -75,139 +171,305 @@ Backend.timed = false
 
 ---Build a local backend.
 ---@param opts the board's name and file
----@return core.Backend backend the backend
-function M.new(opts)
+---@return the backend
+function M.new(opts: Opts): Backend
     return setmetatable({ __opts = opts }, Backend)
 end
 
-local function missing(path)
+local function missing(path: string): string
     return "No local board at " .. path .. ". Run `dev board init`."
 end
 
-function Backend:describe()
+function Backend.describe(self: Backend): string
     return "local " .. self.__opts.name
 end
 
-local function encode(doc)
-    local pieces = {}
-    local function put(key, value)
+local function encode(doc: Doc): string
+    local pieces: { string } = {}
+    local function put(key: string, value: string)
         pieces[#pieces + 1] = "  " .. assert(json.encode(key)) .. ": " .. value
     end
-    local cards = {}
+    local cards: { string } = {}
     for _, card in ipairs(doc.cards) do
         cards[#cards + 1] = "    " .. assert(json.encode(card))
     end
     put("cards", #cards == 0 and "[]" or "[\n" .. table.concat(cards, ",\n") .. "\n  ]")
-    local keys = {}
-    for key in pairs(doc) do
+
+    -- The file holds keys beyond the declared ones, which are written back as they came
+    local all = doc :: Fields
+    local keys: { string } = {}
+    for key in pairs(all) do
         if key ~= "cards" then
             keys[#keys + 1] = key
         end
     end
     table.sort(keys)
     for _, key in ipairs(keys) do
-        put(key, assert(json.encode(doc[key])))
+        put(key, assert(json.encode(all[key])))
     end
     return "{\n" .. table.concat(pieces, ",\n") .. "\n}\n"
+end
+
+local function fields_of(value: unknown): Fields?
+    if type(value) ~= "table" then
+        return nil
+    end
+
+    -- A table was proved by type(), and a lookup in any table is safe
+    local row = value :: Fields
+    for key, held in pairs(row) do
+        if held == json.null then
+            row[key] = nil
+        end
+    end
+    return row
+end
+
+local function typed(value: unknown, kind: string): boolean
+    return value == nil or type(value) == kind
+end
+
+local function are_strings(value: unknown): boolean
+    if value == nil then
+        return true
+    end
+    if type(value) ~= "table" then
+        return false
+    end
+
+    -- A table was proved by type(), and every item is checked next
+    for _, item in ipairs(value :: { unknown }) do
+        if type(item) ~= "string" then
+            return false
+        end
+    end
+    return true
+end
+
+local function are_words(value: unknown): boolean
+    return type(value) == "string" or are_strings(value)
+end
+
+local function are_rows(value: unknown, check: (row: Fields) -> boolean): boolean
+    if value == nil then
+        return true
+    end
+    if type(value) ~= "table" then
+        return false
+    end
+
+    -- A table was proved by type(), and every item is checked next
+    for _, item in ipairs(value :: { unknown }) do
+        local row = fields_of(item)
+        if not row or not check(row) then
+            return false
+        end
+    end
+    return true
+end
+
+local function is_column(row: Fields): boolean
+    return type(row.id) == "string" and type(row.name) == "string" and typed(row.is_done, "boolean")
+end
+
+local function is_lane(row: Fields): boolean
+    return type(row.id) == "string" and type(row.name) == "string"
+end
+
+local function is_color(row: Fields): boolean
+    return type(row.id) == "string"
+        and type(row.value) == "string"
+        and typed(row.label, "string")
+        and typed(row.description, "string")
+        and typed(row.is_default, "boolean")
+        and typed(row.enabled, "boolean")
+end
+
+local function is_outcome(row: Fields): boolean
+    return type(row.id) == "string" and type(row.name) == "string" and type(row.done) == "boolean"
+end
+
+local function is_comment(row: Fields): boolean
+    return type(row.id) == "string"
+        and type(row.who) == "string"
+        and type(row.at) == "string"
+        and type(row.body) == "string"
+        and typed(row.kind, "string")
+        and typed(row.author, "string")
+end
+
+local function is_link(row: Fields): boolean
+    return type(row.kind) == "string"
+        and type(row.target_id) == "string"
+        and typed(row.id, "string")
+        and typed(row.created_at, "string")
+end
+
+local function is_claim(value: unknown): boolean
+    if value == nil then
+        return true
+    end
+    local row = fields_of(value)
+    return row ~= nil
+        and type(row.claimant) == "string"
+        and type(row.fence) == "number"
+        and type(row.expires_at) == "string"
+end
+
+local function is_card(row: Fields): boolean
+    return type(row.id) == "string"
+        and type(row.name) == "string"
+        and typed(row.description, "string")
+        and typed(row.column_id, "string")
+        and typed(row.swimlane_id, "string")
+        and typed(row.color_id, "string")
+        and typed(row.kind, "string")
+        and typed(row.created_at, "string")
+        and typed(row.entered_at, "string")
+        and typed(row.responsible, "string")
+        and typed(row.due, "string")
+        and typed(row.last_fence, "number")
+        and are_strings(row.labels)
+        and are_strings(row.checks)
+        and are_words(row.allow)
+        and are_words(row.tests)
+        and are_words(row.files)
+        and are_rows(row.outcomes, is_outcome)
+        and are_rows(row.comments, is_comment)
+        and are_rows(row.links, is_link)
+        and is_claim(row.claim)
+end
+
+local function is_doc(row: Fields): boolean
+    return type(row.name) == "string"
+        and are_rows(row.columns, is_column)
+        and are_rows(row.colors, is_color)
+        and are_rows(row.swimlanes, is_lane)
+        and are_rows(row.cards, is_card)
 end
 
 ---@private
 ---Read the board file and check its shape.
 ---@return the board file's document, nil when there is no readable board file
----@return string? message why there is none
-function Backend:__read()
-    local doc, message, reason, detail = store.read(self.__opts.path)
+---@return why there is none
+function Backend.__read(self: Backend): (Doc?, string?)
+    local path = self.__opts.path
+    local doc, message, reason, detail = store.read(path)
     if not doc then
         if reason then
             return nil, core.file_refusal(reason, message, detail)
         end
-        return nil, missing(self.__opts.path)
+        return nil, missing(path)
     end
-    if type(doc) ~= "table" or type(doc.cards) ~= "table" or type(doc.columns) ~= "table" then
-        return nil, self.__opts.path .. " is not a board file."
+    local refusal = path .. " is not a board file."
+    local row = fields_of(doc)
+    if not row or type(row.cards) ~= "table" or type(row.columns) ~= "table" then
+        return nil, refusal
     end
-    doc.colors = doc.colors or {}
-    doc.swimlanes = doc.swimlanes or {}
-    doc.name = doc.name or self.__opts.name
-    return doc
+    row.colors = row.colors or {}
+    row.swimlanes = row.swimlanes or {}
+    row.name = row.name or self.__opts.name
+    if not is_doc(row) then
+        return nil, refusal
+    end
+
+    -- The is_doc check covered every field a Doc declares
+    return row :: Doc, nil
 end
 
 ---@private
 ---Run a change under the lock and write the board back when it succeeds.
----@param fn fun(doc: Doc): any?, string? the change, which returns its result or nil and a message
----@param opts {create: boolean?}? whether a missing file is made from an empty board
----@return any? result what the change returned
----@return string? message why it failed
-function Backend:__update(fn, opts)
+---@param fn the change, which returns its result or nil and a message
+---@param opts whether a missing file is made from an empty board
+---@return what the change returned
+---@return why it failed
+function Backend.__update<A>(
+    self: Backend,
+    fn: (doc: Doc) -> (A?, string?),
+    opts: { create: boolean? }?
+): (A?, string?)
     local path = self.__opts.path
-    local result, message, reason, detail = store.locked(path, self.__opts, function()
-        local doc, why = self:__read()
-        if not doc then
-            if why ~= missing(path) or not (opts and opts.create) then
+    local result, message, reason, detail = store.locked(
+        path,
+        self.__opts,
+        function(): (A?, string?)
+            local doc: Doc
+            local read, why = self:__read()
+            if read then
+                doc = read
+            elseif why == missing(path) and opts and opts.create then
+                doc = {
+                    name = self.__opts.name,
+                    columns = {},
+                    colors = {},
+                    swimlanes = {},
+                    cards = {},
+                }
+            else
                 return nil, why
             end
-            doc = { name = self.__opts.name, columns = {}, colors = {}, cards = {} }
+            local value, problem = fn(doc)
+            if value == nil then
+                return nil, problem
+            end
+            local ok, err, why_reason, why_detail = store.write(path, encode(doc), self.__opts)
+            if not ok then
+                return nil, core.file_refusal(why_reason, err, why_detail)
+            end
+            return value, nil
         end
-        local value, problem = fn(doc)
-        if value == nil then
-            return nil, problem
-        end
-        local ok, err, why_reason, why_detail = store.write(path, encode(doc), self.__opts)
-        if not ok then
-            return nil, core.file_refusal(why_reason, err, why_detail)
-        end
-        return value
-    end)
+    )
     if result == nil and reason then
         message = core.file_refusal(reason, message, detail)
     end
     return result, message
 end
 
-local function find_by_id(list, id)
+local function find_by_id<T>(list: { T & { id: string } }, id: string?): (T?, number?)
     for index, item in ipairs(list) do
         if item.id == id then
             return item, index
         end
     end
+    return nil, nil
 end
 
-local function column_named(doc, name)
+local function column_named(doc: Doc, name: string): Column?
     for _, column in ipairs(doc.columns) do
         if column.name:lower() == name:lower() then
             return column
         end
     end
+    return nil
 end
 
-local function color_valued(doc, value)
+local function color_valued(doc: Doc, value: string): Color?
     for _, color in ipairs(doc.colors) do
         if color.value == value then
             return color
         end
     end
+    return nil
 end
 
-local function live(claim)
-    if type(claim) ~= "table" or type(claim.claimant) ~= "string" then
-        return nil
-    end
-    if claim.expires_at <= store.stamp() then
+local function live(claim: Claim?): Claim?
+    if claim == nil or claim.expires_at <= store.stamp() then
         return nil
     end
     return claim
 end
 
-local function epic_of(card)
+local function epic_of(card: CardRow): string?
     for _, held in ipairs(card.links or {}) do
         if held.kind == core.LinkKind.PARENT then
             return held.target_id
         end
     end
+    return nil
 end
 
-local function child_index(doc)
-    local index = {}
+local function child_index(doc: Doc): { [string]: { CardRow } }
+    local index: { [string]: { CardRow } } = {}
     for _, other in ipairs(doc.cards) do
         local epic = epic_of(other)
         if epic then
@@ -218,7 +480,11 @@ local function child_index(doc)
     return index
 end
 
-local function child_counts(doc, card, index)
+local function child_counts(
+    doc: Doc,
+    card: CardRow,
+    index: { [string]: { CardRow } }?
+): core.Children?
     local children = (index or child_index(doc))[card.id] or {}
     if #children == 0 and card.kind ~= core.Kind.EPIC then
         return nil
@@ -233,12 +499,12 @@ local function child_counts(doc, card, index)
     return { done = done, total = #children }
 end
 
-local function lane_rank(doc, card)
+local function lane_rank(doc: Doc, card: CardRow): number
     local _, index = find_by_id(doc.swimlanes, card.swimlane_id)
     return index or #doc.swimlanes + 1
 end
 
-local function lane_name(doc, card)
+local function lane_name(doc: Doc, card: CardRow): string?
     if #doc.swimlanes < 2 then
         return nil
     end
@@ -246,15 +512,16 @@ local function lane_name(doc, card)
     return lane and lane.name
 end
 
-local function lane_named(doc, name)
+local function lane_named(doc: Doc, name: string): Lane?
     for _, lane in ipairs(doc.swimlanes) do
         if lane.name:lower() == name:lower() then
             return lane
         end
     end
+    return nil
 end
 
-local function card_view(doc, card, index)
+local function card_view(doc: Doc, card: CardRow, index: { [string]: { CardRow } }?): core.Card
     local color = card.color_id and find_by_id(doc.colors, card.color_id)
     local column = find_by_id(doc.columns, card.column_id)
     local claim = live(card.claim)
@@ -282,8 +549,8 @@ local function card_view(doc, card, index)
     }
 end
 
-local function ordered(doc)
-    local sorted = {}
+local function ordered(doc: Doc): { CardRow }
+    local sorted: { CardRow } = {}
     for _, column in ipairs(doc.columns) do
         for rank = 1, #doc.swimlanes + 1 do
             for _, card in ipairs(doc.cards) do
@@ -301,7 +568,7 @@ local function ordered(doc)
     return sorted
 end
 
-local function fenced(card, fence)
+local function fenced(card: CardRow, fence: number?): (boolean?, string?)
     local claim = live(card.claim)
     if fence and claim and claim.fence ~= fence then
         return nil,
@@ -313,10 +580,10 @@ local function fenced(card, fence)
                 .. string.format("%d", claim.fence)
                 .. "."
     end
-    return true
+    return true, nil
 end
 
-local function card_of(doc, id, fence)
+local function card_of(doc: Doc, id: string, fence: number?): (CardRow?, string?)
     local card = find_by_id(doc.cards, id)
     if not card then
         return nil, "The board has no card " .. id .. "."
@@ -325,23 +592,23 @@ local function card_of(doc, id, fence)
     if not ok then
         return nil, message
     end
-    return card
+    return card, nil
 end
 
-function Backend:cards()
+function Backend.cards(self: Backend, _opts: core.CardsOpts?): ({ core.Card }?, string?)
     local doc, message = self:__read()
     if not doc then
         return nil, message
     end
-    local cards = {}
+    local cards: { core.Card } = {}
     local index = child_index(doc)
     for _, card in ipairs(ordered(doc)) do
         cards[#cards + 1] = card_view(doc, card, index)
     end
-    return cards
+    return cards, nil
 end
 
-function Backend:card(id)
+function Backend.card(self: Backend, id: string, _opts: core.CardOpts?): (core.Card?, string?)
     local doc, message = self:__read()
     if not doc then
         return nil, message
@@ -350,23 +617,23 @@ function Backend:card(id)
     if not card then
         return nil, "The board has no card " .. id .. "."
     end
-    return card_view(doc, card)
+    return card_view(doc, card), nil
 end
 
-function Backend:entered()
+function Backend.entered(self: Backend): ({ [string]: string }?, string?)
     local doc, message = self:__read()
     if not doc then
         return nil, message
     end
-    local times = {}
+    local times: { [string]: string } = {}
     for _, card in ipairs(doc.cards) do
-        times[card.id] = present(card.entered_at)
+        times[card.id] = card.entered_at
     end
-    return times
+    return times, nil
 end
 
-local function blockers(card)
-    local found = {}
+local function blockers(card: CardRow): { string }
+    local found: { string } = {}
     for _, held in ipairs(card.links or {}) do
         if held.kind == core.LinkKind.BLOCKED_BY then
             found[#found + 1] = held.target_id
@@ -375,7 +642,12 @@ local function blockers(card)
     return found
 end
 
-local function depends_on(doc, from, goal, seen)
+local function depends_on(
+    doc: Doc,
+    from: string,
+    goal: string,
+    seen: { [string]: boolean }
+): boolean
     if from == goal then
         return true
     end
@@ -392,7 +664,12 @@ local function depends_on(doc, from, goal, seen)
     return false
 end
 
-local function is_blocked(doc, card, release_column, except)
+local function is_blocked(
+    doc: Doc,
+    card: CardRow,
+    release_column: string,
+    except: string?
+): (boolean, string?)
     for _, blocker in ipairs(blockers(card)) do
         local held = find_by_id(doc.cards, blocker)
         local column = held and find_by_id(doc.columns, held.column_id)
@@ -404,15 +681,16 @@ local function is_blocked(doc, card, release_column, except)
             return true, blocker
         end
     end
-    return false
+    return false, nil
 end
 
 ---Report whether a card outside Done blocks a card.
 ---A blocker the board no longer holds does not.
----@param id string the card id
----@param except string? nil when unset, the id of a blocker to leave out
----@return boolean? blocked, string? blocker the open blocker's id, or the message when nil
-function Backend:blocked(id, except)
+---@param id the card id
+---@param except the id of a blocker to leave out, none when unset
+---@return whether an open card blocks it, nil when it failed
+---@return the open blocker's id, or the message when it failed
+function Backend.blocked(self: Backend, id: string, except: string?): (boolean?, string?)
     local doc, message = self:__read()
     if not doc then
         return nil, message
@@ -425,8 +703,8 @@ function Backend:blocked(id, except)
     return is_blocked(doc, card, (self.stages or core.stages()).release, except)
 end
 
-function Backend:link(id, kind, other)
-    return self:__update(function(doc)
+function Backend.link(self: Backend, id: string, kind: string, other: string): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id)
         if not card then
             return nil, message
@@ -442,7 +720,7 @@ function Backend:link(id, kind, other)
         if kind == core.LinkKind.PARENT then
             local current = epic_of(card)
             if current == target.id then
-                return true
+                return true, nil
             end
             if target.kind ~= core.Kind.EPIC then
                 return nil,
@@ -455,7 +733,8 @@ function Backend:link(id, kind, other)
             if current then
                 return nil, "The card already has an epic."
             end
-            local step, seen = target, {}
+            local step: CardRow? = target
+            local seen: { [string]: boolean } = {}
             while step and not seen[step.id] do
                 if step == card then
                     return nil,
@@ -479,54 +758,61 @@ function Backend:link(id, kind, other)
         then
             return nil, "The link would make the cards wait on each other."
         end
-        holder.links = holder.links or {}
-        for _, existing in ipairs(holder.links) do
+        local links = holder.links or {}
+        holder.links = links
+        for _, existing in ipairs(links) do
             if existing.kind == held_kind and existing.target_id == held_target.id then
-                return true
+                return true, nil
             end
         end
-        holder.links[#holder.links + 1] = {
+        links[#links + 1] = {
             id = store.id(),
             kind = held_kind,
             target_id = held_target.id,
             created_at = store.stamp(),
         }
-        return true
+        return true, nil
     end)
 end
 
-local function remove_link(holder, kind, target_id)
-    for index, held in ipairs(holder.links or {}) do
+local function remove_link(holder: CardRow, kind: string, target_id: string): boolean
+    local links = holder.links or {}
+    for index, held in ipairs(links) do
         if held.kind == kind and held.target_id == target_id then
-            table.remove(holder.links, index)
+            table.remove(links, index)
             return true
         end
     end
     return false
 end
 
-function Backend:download()
+function Backend.download(
+    self: Backend,
+    _id: string,
+    _attachment: string,
+    _path: string
+): (boolean?, string?)
     return nil, NO_ATTACHMENTS
 end
 
-function Backend:attachments()
+function Backend.attachments(self: Backend, _id: string): ({ core.Attachment }?, string?)
     return nil, NO_ATTACHMENTS
 end
 
-function Backend:questions()
+function Backend.questions(self: Backend): ({ core.OpenQuestion }?, string?)
     return nil, NO_QUESTIONS
 end
 
-function Backend:attach()
+function Backend.attach(self: Backend, _id: string, _path: string): (core.Attachment?, string?)
     return nil, NO_ATTACHMENTS
 end
 
-function Backend:detach()
+function Backend.detach(self: Backend, _id: string, _attachment: string): (boolean?, string?)
     return nil, NO_ATTACHMENTS
 end
 
-function Backend:unlink(id, kind, other)
-    return self:__update(function(doc)
+function Backend.unlink(self: Backend, id: string, kind: string, other: string): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id)
         if not card then
             return nil, message
@@ -547,11 +833,11 @@ function Backend:unlink(id, kind, other)
         if not removed then
             return nil, "The card holds no " .. kind .. " link to " .. other .. "."
         end
-        return true
+        return true, nil
     end)
 end
 
-function Backend:links(id)
+function Backend.links(self: Backend, id: string): ({ core.Link }?, string?)
     local doc, message = self:__read()
     if not doc then
         return nil, message
@@ -560,8 +846,8 @@ function Backend:links(id)
     if not card then
         return nil, "The board has no card " .. id .. "."
     end
-    local found = {}
-    local seen = {}
+    local found: { core.Link } = {}
+    local seen: { [string]: boolean } = {}
     for _, held in ipairs(card.links or {}) do
         found[#found + 1] = { kind = held.kind, id = held.target_id }
         seen[held.kind .. held.target_id] = true
@@ -577,10 +863,10 @@ function Backend:links(id)
             end
         end
     end
-    return found
+    return found, nil
 end
 
-function Backend:family(id)
+function Backend.family(self: Backend, id: string): (core.Family?, string?)
     local doc, message = self:__read()
     if not doc then
         return nil, message
@@ -589,44 +875,49 @@ function Backend:family(id)
     if not card then
         return nil, "The board has no card " .. id .. "."
     end
-    local family = {}
     local epic_id = epic_of(card)
     local epic = epic_id and find_by_id(doc.cards, epic_id)
-    if epic then
-        family.parent = { id = epic.id, name = epic.name }
-    end
     local counts = child_counts(doc, card)
-    family.children = counts and counts.total > 0 and counts or nil
-    family.epic = counts ~= nil
-    return family
+    return {
+        parent = if epic then { id = epic.id, name = epic.name } else nil,
+        children = if counts and counts.total > 0 then counts else nil,
+        epic = counts ~= nil,
+    },
+        nil
 end
 
-function Backend:needs_human()
+function Backend.needs_human(self: Backend): ({ core.HumanCard }?, ({ string } | string)?)
     return {}, {}
 end
 
-function Backend:wait()
-    return nil, "A local board has nothing to wait on."
+function Backend.wait(
+    self: Backend,
+    _after: string?,
+    _kinds: { string }?,
+    _timeout: number?
+): (core.Events?, string?, string?, boolean?)
+    return nil, "A local board has nothing to wait on.", nil, nil
 end
 
 ---Say why a call failed, which a local board never does.
----@return nil failure always nil
-function Backend:failure()
+---@param _message the message of the failed call
+---@return always nil
+function Backend.failure(self: Backend, _message: string?): core.TransportFailure?
     return nil
 end
 
-function Backend:boards()
-    return { self.__opts.name }
+function Backend.boards(self: Backend): ({ string }?, string?)
+    return { self.__opts.name }, nil
 end
 
-function Backend:limits(name)
+function Backend.limits(self: Backend, name: string?): (core.Limits?, string?)
     if name and name ~= self.__opts.name then
         return nil, "A local board knows only its own limits, so " .. name .. " is not reachable."
     end
-    return { columns = {}, units = {}, groups = {} }
+    return { columns = {}, units = {}, groups = {} }, nil
 end
 
-function Backend:columns(name)
+function Backend.columns(self: Backend, name: string?): ({ core.ColumnRow }?, string?)
     if name and name ~= self.__opts.name then
         return nil, "A local board knows only its own columns, so " .. name .. " is not reachable."
     end
@@ -634,106 +925,134 @@ function Backend:columns(name)
     if not doc then
         return nil, message
     end
-    local rows = {}
+    local rows: { core.ColumnRow } = {}
     for _, column in ipairs(doc.columns) do
         rows[#rows + 1] = { name = column.name, is_done = column.is_done }
     end
-    return rows
+    return rows, nil
 end
 
-function Backend:other_board(name)
+function Backend.other_board(self: Backend, name: string): (core.Backend?, string?)
     return nil, "A local board links only its own cards, so " .. name .. " is not reachable."
 end
 
-function Backend:move_to_board(_, name)
+function Backend.move_to_board(
+    self: Backend,
+    _id: string,
+    name: string,
+    _column: string,
+    _opts: core.MoveOpts?
+): (boolean?, string?, core.CrossMoveReason?, string?)
     return nil,
-        "A local board cannot move a card to " .. name .. ". Moving between boards needs Pomb."
+        "A local board cannot move a card to " .. name .. ". Moving between boards needs Pomb.",
+        nil,
+        nil
 end
 
-function Backend:limit_groups()
-    return false
+function Backend.limit_groups(self: Backend): ({ core.LimitGroupRow } | false | nil, string?)
+    return false, nil
 end
 
-function Backend:limit_mode()
-    return core.LimitMode.REFUSE
+function Backend.limit_mode(self: Backend): (string?, string?)
+    return core.LimitMode.REFUSE, nil
 end
 
-function Backend:set_limit_mode()
+function Backend.set_limit_mode(self: Backend, _mode: string): (boolean?, string?)
     return nil, "A local board has no limit mode to set."
 end
 
-function Backend:set_limit_group()
+function Backend.set_limit_group(
+    self: Backend,
+    _names: { string },
+    _limit: number
+): (boolean?, string?)
     return nil, "A local board has no limit group to set."
 end
 
-function Backend:narrow_limit_group()
-    return true
+function Backend.narrow_limit_group(
+    self: Backend,
+    _id: string,
+    _names: { string },
+    _limit: number
+): (boolean?, string?)
+    return true, nil
 end
 
-function Backend:set_column()
+function Backend.set_column(
+    self: Backend,
+    _name: string,
+    _fields: { [string]: boolean }
+): (boolean?, string?)
     return nil, "A local board has no column flags to set."
 end
 
-function Backend:add_checks_field()
-    return true
+function Backend.add_checks_field(self: Backend): (boolean?, string?)
+    return true, nil
 end
 
-function Backend:add_card_field()
-    return true
+function Backend.add_card_field(self: Backend, _name: string): (boolean?, string?)
+    return true, nil
 end
 
-function Backend:add_highlights()
-    return false
+function Backend.add_highlights(
+    self: Backend,
+    _wanted: { core.Highlight }
+): ({ string } | false | nil, string?)
+    return false, nil
 end
 
-function Backend:add_roles()
-    return false
+function Backend.add_roles(self: Backend): (({ string } | false)?, string?, string?)
+    return false, nil, nil
 end
 
-function Backend:add_seats()
-    return {}
+function Backend.add_seats(
+    self: Backend,
+    _names: { string }
+): ({ string } | false | nil, string?, string?)
+    return {}, nil, nil
 end
 
-function Backend:board_seats()
-    return {}
+function Backend.board_seats(self: Backend): ({ { name: string, role: string } }?, string?, number?)
+    return {}, nil, nil
 end
 
-function Backend:has_field()
-    return true
+function Backend.has_field(self: Backend, _key: string): (boolean?, string?)
+    return true, nil
 end
 
-function Backend:done_columns()
+function Backend.done_columns(self: Backend): ({ string }?, string?)
     local doc, message = self:__read()
     if not doc then
         return nil, message
     end
-    local names = {}
+    local names: { string } = {}
     for _, column in ipairs(doc.columns) do
         if column.is_done == true then
             names[#names + 1] = column.name
         end
     end
-    return names
+    return names, nil
 end
 
-function Backend:lanes()
+function Backend.lanes(self: Backend): ({ string }?, string?)
     local doc, message = self:__read()
     if not doc then
         return nil, message
     end
-    local names = {}
+    local names: { string } = {}
     if #doc.swimlanes > 1 then
         for _, lane in ipairs(doc.swimlanes) do
             names[#names + 1] = lane.name
         end
     end
-    return names
+    return names, nil
 end
 
----@param column string the column's name
----@param opts core.NextOpts? the options `next` was given
-function Backend:next(column, opts)
+---@param column the column's name
+---@param opts the options `next` was given
+function Backend.next(self: Backend, column: string, opts: core.NextOpts?): (core.Card?, string?)
     local label = opts and opts.label
+    local lane = opts and opts.lane
     local doc, message = self:__read()
     if not doc then
         return nil, message
@@ -747,66 +1066,76 @@ function Backend:next(column, opts)
             card.column_id == target.id
             and not live(card.claim)
             and not is_blocked(doc, card, (self.stages or core.stages()).release)
-            and not core.labelled(card, core.NEEDS_HUMAN)
-            and not core.labelled(card, core.RUN)
-            and not core.is_turn_card(card)
-            and (not label or core.labelled(card, label))
-            and (not (opts and opts.lane) or lane_name(doc, card) == opts.lane)
         then
             local view = card_view(doc, card)
-            if core.open_children(view.epic) == 0 and core.fits(view, opts and opts.max_size) then
+            if
+                not core.labelled(view, core.NEEDS_HUMAN)
+                and not core.labelled(view, core.RUN)
+                and not core.is_turn_card(view)
+                and (not label or core.labelled(view, label))
+                and (not lane or lane_name(doc, card) == lane)
+                and core.open_children(view.epic) == 0
+                and core.fits(view, opts and opts.max_size)
+            then
                 if column ~= (self.stages or core.stages()).ready then
-                    return view
+                    return view, nil
                 end
                 local comments, why = self:comments(card.id)
                 if not comments then
                     return nil, why
                 end
                 if not core.open_question(comments) then
-                    return view
+                    return view, nil
                 end
             end
         end
     end
+    return nil, nil
 end
 
-local function outcome_rows(names)
-    local rows = {}
+local function outcome_rows(names: { string }?): { core.Outcome }
+    local rows: { core.Outcome } = {}
     for index, name in ipairs(names or {}) do
         rows[index] = { id = store.id(), name = name, done = false }
     end
     return rows
 end
 
-local function open_named(doc, name)
+local function open_named(doc: Doc, name: string): CardRow?
     for _, open in ipairs(doc.cards) do
         local held = find_by_id(doc.columns, open.column_id)
         if open.name == name and not (held and held.is_done) then
             return open
         end
     end
+    return nil
 end
 
-function Backend:add(name, column, opts)
+function Backend.add(
+    self: Backend,
+    name: string,
+    column: string,
+    opts: (core.AddOpts & { labels: { string }? })?
+): (core.Card?, string?, boolean?)
     local existed = false
-    local added, message = self:__update(function(doc)
+    local added, message = self:__update(function(doc: Doc): (core.Card?, string?)
         local found = opts and opts.once and open_named(doc, name)
         if found then
             existed = true
-            return card_view(doc, found)
+            return card_view(doc, found), nil
         end
         local target = column_named(doc, column)
         if not target then
             return nil, "The board has no " .. column .. " column. Run `dev board init`."
         end
-        local lane
+        local lane: Lane?
         if opts and opts.lane then
             lane = lane_named(doc, opts.lane)
             if not lane then
                 return nil, "The board has no " .. opts.lane .. " lane."
             end
         end
-        local color_id
+        local color_id: string?
         if opts and opts.color then
             local color = color_valued(doc, opts.color)
             if not color then
@@ -823,14 +1152,14 @@ function Backend:add(name, column, opts)
         if
             opts
             and opts.labels
-            and core.labelled({ labels = opts.labels }, core.RUN)
+            and table.find(opts.labels, core.RUN) ~= nil
             and name:sub(1, #core.RUN_NAME) == core.RUN_NAME
         then
             for _, open in ipairs(doc.cards) do
                 local held = find_by_id(doc.columns, open.column_id)
                 if
                     open.name == name
-                    and core.labelled(open, core.RUN)
+                    and core.labelled(card_view(doc, open), core.RUN)
                     and not (held and held.is_done)
                 then
                     return nil,
@@ -844,7 +1173,7 @@ function Backend:add(name, column, opts)
             end
         end
         local now = store.stamp()
-        local card = {
+        local card: CardRow = {
             id = store.id(),
             name = name,
             description = opts and opts.description or nil,
@@ -860,18 +1189,26 @@ function Backend:add(name, column, opts)
             entered_at = now,
         }
         doc.cards[#doc.cards + 1] = card
-        return card_view(doc, card)
+        return card_view(doc, card), nil
     end)
     return added, message, existed or nil
 end
 
-function Backend:note(id, body, fence, opts)
-    return self:__update(function(doc)
+function Backend.note(
+    self: Backend,
+    id: string,
+    body: string,
+    fence: number?,
+    opts: core.NoteOpts?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
         end
-        card.comments[#card.comments + 1] = {
+        local comments = card.comments or {}
+        card.comments = comments
+        comments[#comments + 1] = {
             id = store.id(),
             who = COMMENT_ACTOR,
             at = store.stamp(),
@@ -879,61 +1216,92 @@ function Backend:note(id, body, fence, opts)
             kind = opts and opts.kind or COMMENT_KIND,
             author = opts and opts.author,
         }
-        return true
+        return true, nil
     end)
 end
 
-function Backend:escalate(id, tier, reason, fence)
-    return self:__update(function(doc)
+function Backend.escalate(
+    self: Backend,
+    id: string,
+    tier: string,
+    reason: string,
+    fence: number?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
         end
-        local target = core.BLOCKED_LABELS[tier]
+
+        -- The labels are keyed by tier name, and any string may name a tier they lack
+        local target = (core.BLOCKED_LABELS :: { [string]: string })[tier]
         if not target then
             return nil, "No escalation tier " .. tostring(tier) .. "."
         end
-        local labels = {}
-        for _, label in ipairs(card.labels) do
+        local labels: { string } = {}
+        for _, label in ipairs(card.labels or {}) do
             if label ~= core.NEEDS_PLANNER and label ~= target then
                 labels[#labels + 1] = label
             end
         end
         labels[#labels + 1] = target
         card.labels = labels
-        card.comments[#card.comments + 1] = {
+        local comments = card.comments or {}
+        card.comments = comments
+        comments[#comments + 1] = {
             id = store.id(),
             who = COMMENT_ACTOR,
             at = store.stamp(),
             body = reason,
             kind = core.NoteKind.BLOCKED,
         }
-        return true
+        return true, nil
     end)
 end
 
-function Backend:ask()
+function Backend.ask(
+    self: Backend,
+    _id: string,
+    _question: core.Ask,
+    _fence: number?
+): (boolean?, string?)
     return nil, "A local board holds no structured questions. Use `dev board note` instead."
 end
 
-function Backend:log_time()
+function Backend.log_time(
+    self: Backend,
+    _id: string,
+    _minutes: number,
+    _role: string,
+    _note: string?
+): (boolean?, string?)
     return nil, "A local board holds no time entries. Log time on a Pomb board."
 end
 
-function Backend:time_entries()
+function Backend.time_entries(
+    self: Backend,
+    _day: string
+): ({ { minutes: number, role: string? } }?, string?)
     return nil, "A local board holds no time entries. Read them on a Pomb board."
 end
 
-function Backend:answer(id, answer, quote, fence, question)
+function Backend.answer(
+    self: Backend,
+    id: string,
+    answer: { choice: number?, other: string? },
+    quote: string?,
+    fence: number?,
+    question: string?
+): (boolean?, string?)
     if question then
         return nil, "A local board holds no structured questions to pick from."
     end
-    return self:__update(function(doc)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
         end
-        local labels = {}
+        local labels: { string } = {}
         for _, label in ipairs(card.labels or {}) do
             if label ~= core.NEEDS_HUMAN then
                 labels[#labels + 1] = label
@@ -941,26 +1309,28 @@ function Backend:answer(id, answer, quote, fence, question)
         end
         card.labels = labels
         local how = if answer.choice then `choice {answer.choice}` else `other: {answer.other}`
-        card.comments[#card.comments + 1] = {
+        local comments = card.comments or {}
+        card.comments = comments
+        comments[#comments + 1] = {
             id = store.id(),
             who = COMMENT_ACTOR,
             at = store.stamp(),
             body = `Owner's answer, typed in this session: {how}, quote: {quote}`,
             kind = core.NoteKind.DECISION,
         }
-        return true
+        return true, nil
     end)
 end
 
-function Backend:history()
+function Backend.history(self: Backend, _id: string): ({ core.HistoryEvent }?, string?)
     return nil, "A local board keeps no history."
 end
 
-function Backend:dwell()
+function Backend.dwell(self: Backend): ({ core.Dwell }?, string?)
     return nil, "A local board keeps no history."
 end
 
-function Backend:comments(id)
+function Backend.comments(self: Backend, id: string): ({ core.Comment }?, string?)
     local doc, message = self:__read()
     if not doc then
         return nil, message
@@ -969,7 +1339,7 @@ function Backend:comments(id)
     if not card then
         return nil, "The board has no card " .. id .. "."
     end
-    local found = {}
+    local found: { core.Comment } = {}
     for _, comment in ipairs(card.comments or {}) do
         found[#found + 1] = {
             id = comment.id,
@@ -981,66 +1351,77 @@ function Backend:comments(id)
             author = comment.author,
         }
     end
-    return found
+    return found, nil
 end
 
-local function own_comment(doc, id, comment)
+local function own_comment(doc: Doc, id: string, comment: string): (Owned?, string?)
     local card = find_by_id(doc.cards, id)
     if not card then
-        return nil, nil, "The board has no card " .. id .. "."
+        return nil, "The board has no card " .. id .. "."
     end
-    local found, index = find_by_id(card.comments or {}, comment)
-    if not found then
-        return nil, nil, "The card has no comment " .. comment .. "."
+    local comments = card.comments or {}
+    local found, index = find_by_id(comments, comment)
+    if not found or not index then
+        return nil, "The card has no comment " .. comment .. "."
     end
     if found.who ~= COMMENT_ACTOR then
-        return nil, nil, NOT_YOURS
+        return nil, NOT_YOURS
     end
-    return card, index
+    return { comments = comments, comment = found, index = index }, nil
 end
 
-function Backend:edit_note(id, comment, body)
-    return self:__update(function(doc)
-        local card, index, message = own_comment(doc, id, comment)
-        if not card then
+function Backend.edit_note(
+    self: Backend,
+    id: string,
+    comment: string,
+    body: string
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
+        local owned, message = own_comment(doc, id, comment)
+        if not owned then
             return nil, message
         end
-        card.comments[index].body = body
-        return true
+        owned.comment.body = body
+        return true, nil
     end)
 end
 
-function Backend:delete_note(id, comment)
-    return self:__update(function(doc)
-        local card, index, message = own_comment(doc, id, comment)
-        if not card then
+function Backend.delete_note(self: Backend, id: string, comment: string): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
+        local owned, message = own_comment(doc, id, comment)
+        if not owned then
             return nil, message
         end
-        table.remove(card.comments, index)
-        return true
+        table.remove(owned.comments, owned.index)
+        return true, nil
     end)
 end
 
-function Backend:move(id, column, opts)
-    opts = opts or {}
-    local position = opts.position or 0
-    local reason
-    local done, why = self:__update(function(doc)
-        local card, message = card_of(doc, id, opts.fence)
+function Backend.move(
+    self: Backend,
+    id: string,
+    column: string,
+    opts: core.MoveOpts?
+): (boolean?, string?, core.MoveReason?)
+    local options: core.MoveOpts = opts or {}
+    local position = options.position or 0
+    local reason: core.MoveReason?
+    local done, why = self:__update(function(doc: Doc): (boolean?, string?)
+        local card, message = card_of(doc, id, options.fence)
         if not card then
             return nil, message
         end
         local target = column_named(doc, column)
         if not target then
             reason = core.MoveReason.NO_COLUMN
-            return nil
+            return nil, nil
         end
-        local lane
-        if opts.lane then
-            lane = lane_named(doc, opts.lane)
+        local lane: Lane?
+        if options.lane then
+            lane = lane_named(doc, options.lane)
             if not lane then
                 reason = core.MoveReason.NO_LANE
-                return nil
+                return nil, nil
             end
         end
         local _, index = find_by_id(doc.cards, id)
@@ -1064,13 +1445,18 @@ function Backend:move(id, column, opts)
             card.column_id = target.id
             card.entered_at = store.stamp()
         end
-        return true
+        return true, nil
     end)
     return done, why, reason
 end
 
-function Backend:set_size(id, color, fence)
-    return self:__update(function(doc)
+function Backend.set_size(
+    self: Backend,
+    id: string,
+    color: string,
+    fence: number?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
@@ -1080,34 +1466,44 @@ function Backend:set_size(id, color, fence)
             return nil, "The board has no " .. color .. " colour. Run `dev board init`."
         end
         card.color_id = found.id
-        return true
+        return true, nil
     end)
 end
 
-function Backend:set_due(id, date, fence)
-    return self:__update(function(doc)
+function Backend.set_due(
+    self: Backend,
+    id: string,
+    date: string?,
+    fence: number?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
         end
         card.due = date
-        return true
+        return true, nil
     end)
 end
 
-function Backend:set_responsible(id, name, fence)
-    return self:__update(function(doc)
+function Backend.set_responsible(
+    self: Backend,
+    id: string,
+    name: string?,
+    fence: number?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
         end
         card.responsible = name
-        return true
+        return true, nil
     end)
 end
 
-function Backend:make_epic(id, fence)
-    return self:__update(function(doc)
+function Backend.make_epic(self: Backend, id: string, fence: number?): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
@@ -1116,72 +1512,113 @@ function Backend:make_epic(id, fence)
             return nil, "The card is already an epic."
         end
         card.kind = core.Kind.EPIC
-        return true
+        return true, nil
     end)
 end
 
-function Backend:set_description(id, text, fence)
-    return self:__update(function(doc)
+function Backend.set_description(
+    self: Backend,
+    id: string,
+    text: string,
+    fence: number?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
         end
         card.description = text
-        return true
+        return true, nil
     end)
 end
 
-function Backend:set_name(id, name, fence)
-    return self:__update(function(doc)
+function Backend.set_name(
+    self: Backend,
+    id: string,
+    name: string,
+    fence: number?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
         end
         card.name = name
-        return true
+        return true, nil
     end)
 end
 
-function Backend:set_checks(id, runs, fence)
+function Backend.set_checks(
+    self: Backend,
+    id: string,
+    runs: { string },
+    fence: number?
+): (boolean?, string?)
     return self:set_field(id, core.CHECKS_FIELD, runs, fence)
 end
 
-function Backend:set_field(id, key, value, fence)
-    return self:__update(function(doc)
+function Backend.set_field(
+    self: Backend,
+    id: string,
+    key: string,
+    value: core.FieldValue,
+    fence: number?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
         end
-        card[key] = value ~= json.null and value or nil
-        return true
+
+        -- A card holds custom fields beyond the declared keys, which the key names
+        local written = card :: Fields
+        written[key] = if value ~= json.null then value else nil
+        return true, nil
     end)
 end
 
-function Backend:set_labels(id, labels, fence)
-    return self:__update(function(doc)
+function Backend.set_labels(
+    self: Backend,
+    id: string,
+    labels: { string },
+    fence: number?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
         end
         card.labels = labels
-        return true
+        return true, nil
     end)
 end
 
-function Backend:add_outcome(id, text, fence)
-    return self:__update(function(doc)
+function Backend.add_outcome(
+    self: Backend,
+    id: string,
+    text: string,
+    fence: number?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
         end
-        card.outcomes = card.outcomes or {}
-        card.outcomes[#card.outcomes + 1] = { id = store.id(), name = text, done = false }
-        return true
+        local outcomes = card.outcomes or {}
+        card.outcomes = outcomes
+        outcomes[#outcomes + 1] = { id = store.id(), name = text, done = false }
+        return true, nil
     end)
 end
 
-function Backend:set_outcome(id, outcome, fields, fence)
-    return self:__update(function(doc)
+function Backend.set_outcome(
+    self: Backend,
+    id: string,
+    outcome: string,
+    fields: core.OutcomeFields,
+    fence: number?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
@@ -1196,28 +1633,39 @@ function Backend:set_outcome(id, outcome, fields, fence)
         if fields.done ~= nil then
             row.done = fields.done
         end
-        return true
+        return true, nil
     end)
 end
 
-function Backend:delete_outcome(id, outcome, fence)
-    return self:__update(function(doc)
+function Backend.delete_outcome(
+    self: Backend,
+    id: string,
+    outcome: string,
+    fence: number?
+): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
         end
-        for i, row in ipairs(card.outcomes or {}) do
+        local outcomes = card.outcomes or {}
+        for i, row in ipairs(outcomes) do
             if row.id == outcome then
-                table.remove(card.outcomes, i)
-                return true
+                table.remove(outcomes, i)
+                return true, nil
             end
         end
         return nil, "The card has no outcome " .. outcome .. "."
     end)
 end
 
-function Backend:claim(id, claimant, opts)
-    return self:__update(function(doc)
+function Backend.claim(
+    self: Backend,
+    id: string,
+    claimant: string,
+    opts: core.ClaimOpts
+): (number?, string?)
+    return self:__update(function(doc: Doc): (number?, string?)
         local card = find_by_id(doc.cards, id)
         if not card then
             return nil, "The board has no card " .. id .. "."
@@ -1236,55 +1684,69 @@ function Backend:claim(id, claimant, opts)
             fence = taken,
             expires_at = store.stamp(store.now() + seconds),
         }
-        return taken
+        return taken, nil
     end)
 end
 
-function Backend:release(id, fence, expected)
-    local reason, changed
-    local done, why = self:__update(function(doc)
+function Backend.release(
+    self: Backend,
+    id: string,
+    fence: number,
+    expected: string?
+): (boolean?, string?, core.ReleaseReason?, string?)
+    local reason: core.ReleaseReason?
+    local changed: string?
+    local done, why = self:__update(function(doc: Doc): (boolean?, string?)
         local card = find_by_id(doc.cards, id)
         if not card then
             reason = core.ReleaseReason.NO_CARD
-            return nil
+            return nil, nil
         end
-        if not card.claim or (fence and card.claim.fence ~= fence) then
+        local held = card.claim
+        if not held or (fence and held.fence ~= fence) then
             reason = core.ReleaseReason.NOT_HELD
-            return nil
+            return nil, nil
         end
-        if expected and card.claim.claimant ~= expected then
+        if expected and held.claimant ~= expected then
             changed = "Card "
                 .. id
                 .. " is held by "
-                .. card.claim.claimant
+                .. held.claimant
                 .. " now, not by "
                 .. expected
                 .. ". Nothing was released."
-            return nil
+            return nil, nil
         end
         card.claim = nil
-        return true
+        return true, nil
     end)
     return done, why or changed, reason, reason and id
 end
 
-function Backend:keepalive()
-    return 0
+function Backend.keepalive(
+    self: Backend,
+    _id: string,
+    _fence: number,
+    _ticks: number,
+    _state: string,
+    _name: string
+): (number?, string?)
+    return 0, nil
 end
 
-function Backend:find()
+function Backend.find(self: Backend): (boolean?, string?)
     local doc, message = self:__read()
     if doc then
-        return true
+        return true, nil
     end
     if message == missing(self.__opts.path) then
-        return false
+        return false, nil
     end
     return nil, message
 end
 
-function Backend:create()
-    local made, message = self:__update(function(doc)
+function Backend.create(self: Backend): (boolean?, string?)
+    local made, message = self:__update(function(doc: Doc): (boolean?, string?)
         for _, value in ipairs(SWATCH_VALUES) do
             if not color_valued(doc, value) then
                 doc.colors[#doc.colors + 1] = {
@@ -1296,17 +1758,19 @@ function Backend:create()
                 }
             end
         end
-        return true
+        return true, nil
     end, { create = true })
     return made, message
 end
 
-function Backend:read()
+function Backend.read(self: Backend): (core.LayoutState?, string?)
     local doc, message = self:__read()
     if not doc then
         return nil, message
     end
-    local columns, colors, cards = {}, {}, {}
+    local columns: { core.LayoutColumn } = {}
+    local colors: { core.LayoutColor } = {}
+    local cards: { { id: string, name: string, color_id: string? } } = {}
     for _, column in ipairs(doc.columns) do
         columns[#columns + 1] = {
             id = column.id,
@@ -1319,20 +1783,20 @@ function Backend:read()
         colors[#colors + 1] = {
             id = color.id,
             value = color.value,
-            label = color.label,
+            label = color.label or "",
             description = color.description or "",
             is_default = color.is_default == true,
             enabled = color.enabled ~= false,
         }
     end
     for _, card in ipairs(doc.cards) do
-        cards[#cards + 1] = { id = card.id, name = card.name, color_id = present(card.color_id) }
+        cards[#cards + 1] = { id = card.id, name = card.name, color_id = card.color_id }
     end
-    local lanes = {}
+    local lanes: { string } = {}
     for _, lane in ipairs(doc.swimlanes) do
         lanes[#lanes + 1] = lane.name
     end
-    local card_fields = {}
+    local card_fields: { [string]: boolean } = {}
     for _, name in ipairs(core.CARD_FIELDS) do
         card_fields[name] = true
     end
@@ -1343,48 +1807,49 @@ function Backend:read()
         has_checks = true,
         card_fields = card_fields,
         lanes = lanes,
-    }
+    },
+        nil
 end
 
-function Backend:add_lane(name)
-    return self:__update(function(doc)
+function Backend.add_lane(self: Backend, name: string): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         doc.swimlanes[#doc.swimlanes + 1] = { id = store.id(), name = name }
-        return true
+        return true, nil
     end)
 end
 
-function Backend:add_column(name, is_done)
-    return self:__update(function(doc)
+function Backend.add_column(self: Backend, name: string, is_done: boolean): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         doc.columns[#doc.columns + 1] = { id = store.id(), name = name, is_done = is_done }
-        return true
+        return true, nil
     end)
 end
 
-function Backend:rename_column(id, name)
-    return self:__update(function(doc)
+function Backend.rename_column(self: Backend, id: string, name: string): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local column = find_by_id(doc.columns, id)
         if not column then
             return nil, "The board has no column " .. id .. "."
         end
         column.name = name
-        return true
+        return true, nil
     end)
 end
 
-function Backend:move_column(id, position)
-    return self:__update(function(doc)
+function Backend.move_column(self: Backend, id: string, position: number): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local column, index = find_by_id(doc.columns, id)
         if not column then
             return nil, "The board has no column " .. id .. "."
         end
         table.remove(doc.columns, index)
         table.insert(doc.columns, math.min(position + 1, #doc.columns + 1), column)
-        return true
+        return true, nil
     end)
 end
 
-function Backend:mark_done(id)
-    return self:__update(function(doc)
+function Backend.mark_done(self: Backend, id: string): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local column = find_by_id(doc.columns, id)
         if not column then
             return nil, "The board has no column " .. id .. "."
@@ -1392,24 +1857,28 @@ function Backend:mark_done(id)
         for _, other in ipairs(doc.columns) do
             other.is_done = other.id == id
         end
-        return true
+        return true, nil
     end)
 end
 
-function Backend:mark_blocked()
+function Backend.mark_blocked(self: Backend, _id: string): (boolean?, string?, boolean?)
     return true, nil, false
 end
 
-function Backend:set_stage()
+function Backend.set_stage(
+    self: Backend,
+    _id: string,
+    _stage: string
+): (boolean?, string?, boolean?)
     return true, nil, false
 end
 
-function Backend:lock_outcomes()
+function Backend.lock_outcomes(self: Backend, _id: string): (boolean?, string?, boolean?)
     return true, nil, false
 end
 
-function Backend:set_color(id, fields)
-    return self:__update(function(doc)
+function Backend.set_color(self: Backend, id: string, fields: core.ColorFields): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local color = find_by_id(doc.colors, id)
         if not color then
             return nil, "The board has no colour " .. id .. "."
@@ -1419,23 +1888,35 @@ function Backend:set_color(id, fields)
                 other.is_default = false
             end
         end
-        for key, value in pairs(fields) do
-            color[key] = value
+
+        -- The given fields are written under their own names, which pairs needs as a map
+        local changes = fields :: Fields
+
+        -- A colour holds the field each key names
+        local written = color :: Fields
+        for key, value in pairs(changes) do
+            written[key] = value
         end
-        return true
+        return true, nil
     end)
 end
 
-function Backend:set_card(id, fields)
-    return self:__update(function(doc)
+function Backend.set_card(self: Backend, id: string, fields: core.CardFields): (boolean?, string?)
+    return self:__update(function(doc: Doc): (boolean?, string?)
         local card = find_by_id(doc.cards, id)
         if not card then
             return nil, "The board has no card " .. id .. "."
         end
-        for key, value in pairs(fields) do
-            card[key] = value
+
+        -- The given fields are written under their own names, which pairs needs as a map
+        local changes = fields :: Fields
+
+        -- A card holds the field each key names
+        local written = card :: Fields
+        for key, value in pairs(changes) do
+            written[key] = value
         end
-        return true
+        return true, nil
     end)
 end
 
