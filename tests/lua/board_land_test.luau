@@ -2648,6 +2648,95 @@ if has_jj then
         end
     end)
 
+    local function union_pair(project, row)
+        -- Add two cards, the second with a row of its own
+        local first = new_card(project)
+        local second = second_card(project)
+        must(dev(project, { "board", "checks", second, row }))
+
+        -- Bring both to Verify with their reviews and a claim by the builder
+        for _, id in ipairs({ first, second }) do
+            to_verify(project, id)
+            approve_reviews(project, id)
+            must(dev(project, { "board", "take", id, "--as", "dotfiles/builder" }))
+        end
+
+        -- Check both in one call as their claimant, then tick every outcome
+        local out, code = dev(
+            project,
+            { "board", "check", first, second },
+            { DEV_AGENT = "dotfiles/builder" }
+        )
+        for _, id in ipairs({ first, second }) do
+            tick_all(project, id)
+        end
+        return first, second, out, code
+    end
+
+    ---Environment of a builder who lands
+    local BUILDER_LANDS = { DEV_AGENT = "dotfiles/builder", LAND_TRUNK = LAND_TRUNK_KEEP }
+
+    test("land accepts the first card of a pair checked together", function()
+        -- Check two cards together and find the union check passed
+        local project = jj_project()
+        local first, second, out, code = union_pair(project, "echo two")
+        eq(code, 0, out)
+        local commit = head(project.root)
+
+        -- Land the first card
+        out, code = dev(project, { "board", "land", first }, BUILDER_LANDS)
+        eq(code, 0, out)
+
+        -- Find it done with a landing note and the second card still in Verify
+        local list = comments(project.home, first)
+        eq(list[#list].kind, KIND_DONE)
+        ok(list[#list].body:find(`Landed commit {commit:sub(1, 12)}`, 1, true), list[#list].body)
+        eq(column_of(project.home, first), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home, second), board.DEFAULT_NAMES.verify)
+    end)
+
+    test("land accepts the second card of a pair checked together", function()
+        -- Check two cards together and find the union check passed
+        local project = jj_project()
+        local first, second, out, code = union_pair(project, "echo two")
+        eq(code, 0, out)
+        local commit = head(project.root)
+
+        -- Land the second card from the workspace named for it
+        jj(project.root, "workspace", "rename", second)
+        out, code = dev(project, { "board", "land", second }, BUILDER_LANDS)
+        eq(code, 0, out)
+
+        -- Find it done with a landing note and the first card still in Verify
+        local list = comments(project.home, second)
+        eq(list[#list].kind, KIND_DONE)
+        ok(list[#list].body:find(`Landed commit {commit:sub(1, 12)}`, 1, true), list[#list].body)
+        eq(column_of(project.home, second), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home, first), board.DEFAULT_NAMES.verify)
+    end)
+
+    test("land refuses a union-checked card whose own row failed and lands the other", function()
+        -- Check two cards together with a failing row on the second
+        local project = jj_project()
+        local first, second, out, code = union_pair(project, "false")
+        eq(code, 1, out)
+
+        -- Refuse the second card and name its failed row
+        jj(project.root, "workspace", "rename", second)
+        refused(project, second, {
+            `Card {second} cannot land for these reasons.`,
+            "did not pass every row. Row 1, `false`, ended with fail.",
+        }, BUILDER_LANDS)
+        eq(column_of(project.home, second), board.DEFAULT_NAMES.verify)
+
+        -- Land the first card, whose own row passed
+        jj(project.root, "workspace", "rename", first)
+        out, code = dev(project, { "board", "land", first }, BUILDER_LANDS)
+        eq(code, 0, out)
+        eq(column_of(project.home, first), support.COLUMN_NAME.DONE)
+        eq(column_of(project.home, second), board.DEFAULT_NAMES.verify)
+    end)
+
     test("land with a second card that fails its rules lands nothing", function()
         -- Verify one card
         local project = jj_project()
