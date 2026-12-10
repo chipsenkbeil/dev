@@ -1,13 +1,12 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local lib = require("@dev/pkg/lib")
 
 local M = {}
 
 ---Print whether a tool installed outside dev tools is on PATH, as a line starting `[x]` or `[ ]`.
 ---@param row the tool
----@return integer code 0 when present
-function M.check(row)
+---@return code 0 when present
+function M.check(row: lib.Row): number
     return lib.report(row, {
         registered = function()
             return false
@@ -17,8 +16,9 @@ end
 
 ---Install nothing: something outside dev tools installs the tool.
 ---@param row the tool
----@return integer code 0
-function M.install(row)
+---@param _opts the flags, which this driver never reads
+---@return code 0
+function M.install(row: lib.Row, _opts: lib.InstallOpts): number
     return lib.skip(row, "installed outside dev tools")
 end
 

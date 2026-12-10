@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local command = require("@dev/command")
 local fs = require("@dev/fs")
 local os = require("@dev/os")
@@ -41,6 +40,15 @@ type Table = {
     rows: { { string } },
 }
 
+type Match = {
+    ---where the match starts
+    from: number,
+    ---where the match ends
+    to: number,
+    ---the subcommand word it captured
+    word: string,
+}
+
 type RenderOpts = {
     ---the column limit, 0 for none
     cols: number,
@@ -79,11 +87,12 @@ local function extract(text: string): { Table }
             current = nil
         elseif line:match("^|.*|$") then
             if not line:match("^|[ :|%-]+|$") then
+                local open: Table = current or { heading = heading, rows = {} }
                 if not current then
-                    current = { heading = heading, rows = {} }
-                    tables[#tables + 1] = current
+                    tables[#tables + 1] = open
                 end
-                current.rows[#current.rows + 1] = split_row(line)
+                current = open
+                open.rows[#open.rows + 1] = split_row(line)
             end
         else
             current = nil
@@ -186,20 +195,20 @@ end
 
 local function add_subcommands(found: { [string]: boolean }, text: string)
     while true do
-        local first: number?, last: number?, token: string? = nil, nil, nil
+        local first: Match? = nil
         for _, lead in ipairs({ "jj", "git", "sl" }) do
             local from, to, word = text:find("%f[%l]" .. lead .. " +(%l[%l%-]+)")
-            if from and (not first or from < first) then
-                first, last, token = from, to, word
+            if from and to and word and (not first or from < first.from) then
+                first = { from = from, to = to, word = word }
             end
         end
         if not first then
             return
         end
-        if keep_word(token) then
-            found[token] = true
+        if keep_word(first.word) then
+            found[first.word] = true
         end
-        text = text:sub(last + 1)
+        text = text:sub(first.to + 1)
     end
 end
 

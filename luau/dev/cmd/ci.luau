@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local box = require("@dev/cmd/box")
 local command = require("@dev/command")
 local os = require("@dev/os")
@@ -7,11 +6,11 @@ local os = require("@dev/os")
 local M = {}
 
 ---Print a ci run's log through `ci logs` in the project root.
----@param run string the ci run id
----@param job string? the job whose log to print, nil for the run's own
+---@param run the ci run id
+---@param job the job whose log to print, nil for the run's own
 ---@param ctx the command's context
----@return integer code the exit code of `ci logs`, 1 when it did not run
-function M.logs(run, job, ctx: command.Ctx)
+---@return code the exit code of `ci logs`, 1 when it did not run
+function M.logs(run: string, job: string?, ctx: command.Ctx): number
     box.need_ci()
     local argv = { "ci", "-C", ctx.root, "logs", run }
     if job then

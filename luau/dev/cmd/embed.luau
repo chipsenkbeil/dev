@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local command = require("@dev/command")
 local os = require("@dev/os")
 local text = require("@dev/text")
@@ -43,17 +42,20 @@ function M.run(dir: string, tag_flag: string?): number
     end
 
     -- Pick the release to pin
-    local tag = tag_flag
-    if tag == nil then
+    local tag: string
+    if tag_flag == nil then
         local printed = os.capture({ runtime.exe, "--version" }, { stderr = "null" })
-        tag = M.release_tag(printed)
-        if tag == nil then
-            command.die(
+        local released = M.release_tag(printed)
+        if released == nil then
+            return command.die(
                 "This dev has no release tag, so name the release to pin with --tag, as in --tag v0.1.0."
             )
         end
-    elseif not M.valid_tag(tag) then
-        command.die(`{tag} is not a release tag such as v0.1.0.`)
+        tag = released
+    elseif M.valid_tag(tag_flag) then
+        tag = tag_flag
+    else
+        return command.die(`{tag_flag} is not a release tag such as v0.1.0.`)
     end
 
     -- Write both files by rename, so a link left in place is replaced and never followed

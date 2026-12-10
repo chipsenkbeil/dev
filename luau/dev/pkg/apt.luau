@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local kinds = require("@dev/pkg/kinds")
 local lib = require("@dev/pkg/lib")
@@ -14,7 +13,7 @@ local refreshed = false
 
 local M = {}
 
-local function installed(package)
+local function installed(package: string): boolean
     local out = os.capture(
         { "dpkg-query", "-W", "-f=${Status}", "--", package },
         { stdin = "null", stderr = "null" }
@@ -24,8 +23,8 @@ end
 
 ---Print whether a tool is present, as a line starting `[x]`, `[~]` or `[ ]`.
 ---@param row the tool
----@return integer code 0 when present
-function M.check(row)
+---@return code 0 when present
+function M.check(row: lib.Row): number
     return lib.report(row, {
         registered = function()
             return installed(row.package)
@@ -33,7 +32,7 @@ function M.check(row)
     })
 end
 
-local function apt_get(...)
+local function apt_get(...: string): { string }
     local argv = { "env", "DEBIAN_FRONTEND=noninteractive", "apt-get" }
     for _, word in ipairs({ ... }) do
         argv[#argv + 1] = word
@@ -41,8 +40,8 @@ local function apt_get(...)
     return argv
 end
 
-local function plan(row, verb)
-    local cmds = {}
+local function plan(row: lib.Row, verb: kinds.Verb): { { string } }
+    local cmds: { { string } } = {}
     if not refreshed then
         cmds[1] = apt_get("update")
     end
@@ -59,8 +58,8 @@ end
 ---Install a tool with apt-get, refreshing the package lists once before the first install of a run.
 ---@param row the tool
 ---@param opts the flags
----@return integer code 0 on success
-function M.install(row, opts)
+---@return code 0 on success
+function M.install(row: lib.Row, opts: lib.InstallOpts): number
     local verb = kinds.Verb.INSTALL
     if opts.force then
         verb = installed(row.package) and kinds.Verb.REINSTALL or verb

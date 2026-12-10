@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local lib = require("@dev/pkg/lib")
 
@@ -7,7 +6,7 @@ local stdout = os.stdout
 
 local M = {}
 
-local function installed_rock(package)
+local function installed_rock(package: string): boolean
     local out, code = os.capture({ "luarocks", "list", package }, { stderr = "null" })
     if code ~= 0 then
         return false
@@ -23,9 +22,9 @@ end
 ---Install a rock with luarocks.
 ---@param row the tool
 ---@param opts the flags
----@return integer code 0 on success
-function M.install(row, opts)
-    local force = {}
+---@return code 0 on success
+function M.install(row: lib.Row, opts: lib.InstallOpts): number
+    local force: { string } = {}
     if opts.force then
         force = { "--force" }
     elseif lib.skip_on_path(row) then

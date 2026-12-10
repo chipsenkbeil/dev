@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local command = require("@dev/command")
 local push = require("@dev/cmd/push")
@@ -11,7 +10,14 @@ local RELEASE_PREFIXES = { "v", "batch-" }
 
 local M = {}
 
-local function release_prefix(name)
+type Holder = {
+    ---the remote that holds the tag
+    remote: string,
+    ---the commit the tag points at
+    sha: string,
+}
+
+local function release_prefix(name: string): string?
     for _, prefix in ipairs(RELEASE_PREFIXES) do
         if name:sub(1, #prefix) == prefix then
             return prefix
@@ -20,9 +26,9 @@ local function release_prefix(name)
     return nil
 end
 
-local function holders(store, name)
+local function holders(store: push.Store, name: string): ({ Holder }, { string })
     local ref = `refs/tags/{name}`
-    local held, lacking = {}, {}
+    local held: { Holder }, lacking: { string } = {}, {}
     for _, remote in ipairs(store.remotes) do
         local out, code, err = vcs.read(vcs.with(store.git, "ls-remote", remote, ref, ref .. "^{}"))
         if code ~= 0 then
@@ -55,7 +61,7 @@ function M.rm(name: string, ctx: command.Ctx): number
     end
     local store, why = push.store(ctx.root)
     if not store then
-        command.die(why)
+        return command.die(why or "")
     end
     local held, lacking = holders(store, name)
     if #held == 0 then
