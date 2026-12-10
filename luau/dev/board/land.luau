@@ -617,11 +617,17 @@ export type Seat = {
     holder: string?,
 }
 
----List the kinds whose newest recheck at a commit, or an identical earlier one, is clean.
+---List the kinds whose newest recheck at a commit, an identical earlier one or the carried one is
+---clean.
 ---@param comments the card's comments, oldest first
 ---@param same whether a commit holds the same patch as the one that would land
+---@param carried the commit whose reviews carry over, nil for none
 ---@return the kinds a recheck at the commit covers
-local function rechecked_kinds(comments: { { body: string } }, same: (commit: string) -> boolean)
+local function rechecked_kinds(
+    comments: { { body: string } },
+    same: (commit: string) -> boolean,
+    carried: string?
+)
     local newest = {}
     for _, comment in ipairs(comments) do
         local record = review.parse(comment.body)
@@ -630,7 +636,7 @@ local function rechecked_kinds(comments: { { body: string } }, same: (commit: st
             and record.kind == review.Kind.RECHECK
             and record.of
             and record.commit
-            and same(record.commit)
+            and (same(record.commit) or record.commit == carried)
         then
             newest[record.of] = record
         end
@@ -705,10 +711,10 @@ end
 ---A seat that answered an earlier commit whose interdiff against the commit is empty (read only
 ---when `root` is given) is as current as one that answered the commit. A seat of the code or
 ---style kind that approved or asked for changes at any other earlier commit counts as met when
----a clean recheck of its kind is recorded at the commit or at an earlier commit with the
----same patch. A seat that asks for changes at an earlier commit, the carried one and one with the
----same patch included, is met in the same way. A seat that asks for changes at the commit itself
----still refuses.
+---a clean recheck of its kind is recorded at the commit, at the carried commit or at an earlier
+---commit with the same patch. A seat that asks for changes at an earlier commit, the carried one
+---and one with the same patch included, is met in the same way. A seat that asks for changes at
+---the commit itself still refuses.
 ---A recheck seat of a kind, named `recheck-` and the kind, is met by a recheck of that kind in the
 ---same way. A seat named `recheck`, which a board made before the per-kind seats still copies onto
 ---each card, is met when the newest recheck of every kind is clean.
@@ -721,7 +727,7 @@ end
 ---@return string[] problems one reason per seat, empty when every seat approved
 function M.seats_problem(seats, commit, opts)
     local same = same_patch(opts.root, { commit = commit, change = "-" })
-    local rechecked = rechecked_kinds(opts.comments, same)
+    local rechecked = rechecked_kinds(opts.comments, same, opts.carried)
     local problems = {}
     for _, seat in ipairs(seats) do
         if opts.waived and waivable_seat(seat.name) then

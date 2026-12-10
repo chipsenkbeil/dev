@@ -5912,6 +5912,60 @@ if has_jj then
         })
     end)
 
+    test("a clean recheck at the carried commit covers a stale seat", function()
+        -- Approve one commit, recheck a changed one, then land a third carried from the second
+        local project = jj_project()
+        local reviewed = head(project.root)
+        assert(fs.write(project.root .. "/more.txt", "more\n"), "write failed")
+        local rechecked = head(project.root)
+        assert(fs.write(project.root .. "/again.txt", "again\n"), "write failed")
+        local landing = head(project.root)
+        local seats = {
+            seat(review.Kind.CODE, review.SeatVerdict.APPROVED, reviewed),
+            seat(review.Kind.STYLE, review.SeatVerdict.APPROVED, reviewed),
+        }
+        local comments = recheck_both(rechecked, review.Verdict.CLEAN)
+
+        -- Accept the seats once the carried commit is named
+        local carried = { comments = comments, root = project.root, carried = rechecked }
+        eq(land.seats_problem(seats, landing, carried), {})
+
+        -- Refuse them while the recheck sits at a commit that is not carried
+        local opts = { comments = comments, root = project.root }
+        eq(land.seats_problem(seats, landing, opts), {
+            stale_line(review.Kind.CODE, reviewed, landing),
+            stale_line(review.Kind.STYLE, reviewed, landing),
+        })
+    end)
+
+    test("a needs-work recheck at the carried commit still refuses", function()
+        -- Recheck clean at the carried commit, then a newer recheck of the code kind needs work
+        local project = jj_project()
+        local reviewed = head(project.root)
+        assert(fs.write(project.root .. "/more.txt", "more\n"), "write failed")
+        local rechecked = head(project.root)
+        assert(fs.write(project.root .. "/again.txt", "again\n"), "write failed")
+        local landing = head(project.root)
+        local seats = {
+            seat(review.Kind.CODE, review.SeatVerdict.APPROVED, reviewed),
+            seat(review.Kind.STYLE, review.SeatVerdict.APPROVED, reviewed),
+        }
+        local comments = recheck_both(rechecked, review.Verdict.CLEAN)
+        comments[#comments + 1] =
+            rechecked_as(review.Kind.CODE, rechecked, review.Verdict.NEEDS_WORK)
+        local opts = { comments = comments, root = project.root, carried = rechecked }
+
+        -- Refuse the code seat and keep the style seat met
+        eq(land.seats_problem(seats, landing, opts), {
+            stale_line(review.Kind.CODE, reviewed, landing),
+        })
+
+        -- Refuse both seats when each kind needs work at the carried commit
+        local both = recheck_both(rechecked, review.Verdict.NEEDS_WORK)
+        local refused = { comments = both, root = project.root, carried = rechecked }
+        eq(#land.seats_problem(seats, landing, refused), 2)
+    end)
+
     test("a minor seat cleared by a recheck stays cleared across a carried rebase", function()
         -- Ask for changes at one commit, recheck it clean, then reword it as a rebase does
         local project = jj_project()
