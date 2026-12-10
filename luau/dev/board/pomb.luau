@@ -1803,6 +1803,59 @@ local function listed_questions(open)
     return table.concat(texts, ", ")
 end
 
+---Record an owner answer on a needs:human card that holds no question record.
+---@param id the card id
+---@param comments the card's comments
+---@param answer the choice or other text
+---@param quote the owner's words
+---@param fence the claim's fence
+---@return done true once the label is gone and the note posted
+---@return message why it failed
+function Backend:__answer_unasked(
+    id: string,
+    comments: { core.Comment },
+    answer: { choice: number?, other: string? },
+    quote: string?,
+    fence: number?
+): (boolean?, string?)
+    -- Refuse a card that was ever asked a question or lacks needs:human
+    local asked = false
+    for _, comment in ipairs(comments) do
+        asked = asked or comment.question ~= nil
+    end
+    local card, message = self:card(id)
+    if not card then
+        return nil, message
+    end
+    if asked or not core.labelled(card, core.NEEDS_HUMAN) then
+        return nil, "The card holds no open question to answer."
+    end
+
+    -- Drop needs:human first, since Pomb refuses a comment on a labelled card
+    local labels = {}
+    for _, label in ipairs(card.labels) do
+        if label ~= core.NEEDS_HUMAN then
+            labels[#labels + 1] = label
+        end
+    end
+    local done
+    done, message = self:set_labels(id, labels, fence)
+    if not done then
+        return nil, message
+    end
+
+    -- Post the quote as the decision record
+    local how = if answer.choice then `choice {answer.choice}` else `other: {answer.other}`
+    local text = `Owner's answer, typed in this session: {how}, quote: {quote}`
+    done, message = self:note(id, text, fence, { kind = core.NoteKind.DECISION })
+    if not done then
+        local prefix = id:sub(1, core.MIN_PREFIX)
+        local post = `Post the answer with: dev board note {prefix} --kind decision TEXT`
+        return nil, `{message} The label is gone. {post}`
+    end
+    return true
+end
+
 function Backend:answer(id, answer, quote, fence, question)
     local comments, message = self:comments(id)
     if not comments then
@@ -1815,7 +1868,7 @@ function Backend:answer(id, answer, quote, fence, question)
         end
     end
     if #open == 0 then
-        return nil, "The card holds no open question to answer."
+        return self:__answer_unasked(id, comments, answer, quote, fence)
     end
     if question then
         local wanted = question:lower()

@@ -558,6 +558,84 @@ test("answer refuses a card whose question is answered already before calling Po
     ok(not requests(root):find("/answer", 1, true), requests(root))
 end)
 
+test("answer on a needs:human card with no question drops the label and posts the quote", function()
+    -- Seed a needs:human card with no question comment
+    local root, home = owner_card_sandbox()
+
+    -- Answer it with a quote
+    local out, code =
+        dev(root, home, { "board", "answer", "11111111-a", "--choice", "1", "--quote", "go ahead" })
+
+    -- Check the output names the column the card stays in and the move command
+    eq(code, 0, out)
+    eq(
+        out,
+        "answered 11111111 with choice 1. The card stays in "
+            .. support.COLUMN_NAME.READY
+            .. ". Move it with: dev board move 11111111 COLUMN\n"
+    )
+
+    -- Check the label was removed first and the other labels kept, then the quote posted
+    local calls = requests(root)
+    local patched = calls:find("PATCH /api/tasks/" .. ID_A, 1, true)
+    local posted = calls:find("POST /api/tasks/" .. ID_A .. "/comments", 1, true)
+    ok(patched and posted and patched < posted, calls)
+    ok(calls:find('"labels":["docs"]', patched, true), calls)
+    ok(not calls:find(board.NEEDS_HUMAN, patched, true), calls)
+    local note = "Owner's answer, typed in this session: choice 1, quote: go ahead"
+    ok(calls:find(note, 1, true), calls)
+    ok(calls:find('"kind":"' .. board.NoteKind.DECISION .. '"', 1, true), calls)
+    ok(not calls:find("/answer", 1, true), calls)
+    ok(not calls:find("/move", 1, true), calls)
+end)
+
+test("answer --other on a needs:human card with no question posts the other text", function()
+    -- Seed a needs:human card with no question comment
+    local root, home = owner_card_sandbox()
+
+    -- Answer it with other text and a quote
+    local out, code = dev(
+        root,
+        home,
+        { "board", "answer", "11111111-a", "--other", "see b1f24406", "--quote", "go ahead" }
+    )
+
+    -- Check the note holds the other text and the quote
+    eq(code, 0, out)
+    local note = "typed in this session: other: see b1f24406, quote: go ahead"
+    ok(requests(root):find(note, 1, true), requests(root))
+end)
+
+test("answer names the lost label and the note command when Pomb refuses the note", function()
+    -- Make Pomb refuse the note after the label goes
+    local root, home = owner_card_sandbox()
+    assert(fs.write(root .. "/ask_refusal", '{"message":"refused"}'))
+
+    -- Answer it with a quote
+    local out, code =
+        dev(root, home, { "board", "answer", "11111111-a", "--choice", "1", "--quote", "go ahead" })
+
+    -- Check the exit and that the output names the lost label and the note command
+    eq(code, 1, out)
+    ok(out:find("refused", 1, true), out)
+    ok(out:find("The label is gone. Post the answer with: dev board note 11111111", 1, true), out)
+end)
+
+test("answer refuses a card with no question and no needs:human before writing", function()
+    -- Seed a planned card that holds no question and no needs:human label
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+
+    -- Answer it with a quote
+    local out, code =
+        dev(root, home, { "board", "answer", "11111111-a", "--choice", "1", "--quote", "go ahead" })
+
+    -- Check the refusal and that Pomb saw no write
+    eq(code, 1, out)
+    ok(out:find("no open question", 1, true), out)
+    ok(not requests(root):find("POST /", 1, true), requests(root))
+    ok(not requests(root):find("PATCH /", 1, true), requests(root))
+end)
+
 test("answer refuses an empty quote before calling Pomb", function()
     -- Seed an open question
     local root, home = owner_card_sandbox()

@@ -3263,6 +3263,11 @@ function commands.answer(backend, opts, args)
         return failure(message)
     end
     local how = if choice then `choice {choice}` else "other text"
+    if #answer_rows == 0 then
+        local stays = `The card stays in {card.column}.`
+        local move = `Move it with: dev board move {prefix} COLUMN`
+        return { output = `answered {prefix} with {how}. {stays} {move}` }
+    end
     return { output = `answered {prefix} with {how}` }
 end
 

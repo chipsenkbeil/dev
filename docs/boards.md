@@ -934,7 +934,11 @@ the claim and the labels.
 `dev board answer CARD --choice N [--quote TEXT]` records an answer through
 Pomb's answer API. It needs an open question on the card and does not look at
 `needs:human`, so a card whose label was removed after a relayed answer still
-takes it. A card with no open question is refused (exit 1).
+takes it. A card with no open question is refused (exit 1), unless it carries
+`needs:human` and holds no question record at all. A label set before `ask`
+existed leaves such a card. `answer` then needs `--quote`, removes the label,
+posts the quote as one decision note and leaves the card in its column. It
+prints the column and the `dev board move` command that moves the card on.
 
 `--other TEXT` answers in words outside the choices, in place of `--choice`.
 dev posts `other` and the quote with no `choice`, which Pomb accepts for a
@@ -2713,7 +2717,8 @@ typed in this session, on a `needs:human` card.
 - It then posts one decision note, `Owner's answer, typed in this session:
   choice N, quote: TEXT`. Both writes carry the claim's fence when this machine
   holds one.
-- It prints `answered <id prefix> with choice N`.
+- It prints `answered <id prefix> with choice N. The card stays in <column>.
+  Move it with: dev board move <id prefix> COLUMN`.
 - The words after `--quote` are the quote.
 - A card without `needs:human` is refused (exit 1). A missing flag, a
   `--choice` that is not a whole number from 1 and an empty quote are refused

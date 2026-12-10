@@ -566,7 +566,16 @@ test("answer posts the quote and frees a local needs:human card", function()
     local out, code =
         dev(root, home, { "board", "answer", a, "--choice", "2", "--quote", "go ahead" })
     eq(code, 0, out)
-    eq(out, "answered " .. a .. " with choice 2\n")
+    eq(
+        out,
+        "answered "
+            .. a
+            .. " with choice 2. The card stays in "
+            .. support.COLUMN_NAME.ICEBOX
+            .. ". Move it with: dev board move "
+            .. a
+            .. " COLUMN\n"
+    )
 
     -- Expect the answer recorded and the hold freed
     out = dev(root, home, { "board", "show", a })
@@ -592,7 +601,16 @@ test("answer --other records the other text in a local decision note", function(
     local out, code =
         dev(root, home, { "board", "answer", a, "--other", "see b1f24406", "--quote", "go ahead" })
     eq(code, 0, out)
-    eq(out, "answered " .. a .. " with other text\n")
+    eq(
+        out,
+        "answered "
+            .. a
+            .. " with other text. The card stays in "
+            .. support.COLUMN_NAME.ICEBOX
+            .. ". Move it with: dev board move "
+            .. a
+            .. " COLUMN\n"
+    )
 
     -- Expect the other text and quote in the note
     out = dev(root, home, { "board", "notes", a })

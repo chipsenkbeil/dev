@@ -300,7 +300,12 @@ test("answer sends the choice and the quote to the backend and touches nothing e
     )
 
     -- Expect one comments read, one answer call and nothing else
-    eq(result.output, "answered 11111111 with choice 2")
+    eq(
+        result.output,
+        "answered 11111111 with choice 2. The card stays in "
+            .. support.COLUMN_NAME.BLOCKED
+            .. ". Move it with: dev board move 11111111 COLUMN"
+    )
     eq(
         backend.calls,
         { { "comments", ID_A }, { "answer", ID_A, { choice = 2 }, "go with two", nil } }
