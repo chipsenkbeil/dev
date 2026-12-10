@@ -8,6 +8,8 @@ use std::{env, fs};
     reason = "the library renders the native modules, which the build does not"
 )]
 mod luals;
+#[path = "src/roots.rs"]
+mod roots;
 #[path = "src/version.rs"]
 mod version;
 
@@ -16,9 +18,6 @@ const MODULES_DIR: &str = "luau/dev";
 
 /// Folders under `MODULES_DIR` that hold commands and no module.
 const SKIPPED_TOP: [&str; 1] = ["commands"];
-
-/// Folders the binary embeds, so a change inside one rebuilds it.
-const EMBEDDED: [&str; 3] = ["luau", "docs", "init"];
 
 /// Variable a release build sets to the tag it was made from.
 const TAG_VAR: &str = "DEV_RELEASE_TAG";
@@ -177,7 +176,7 @@ fn write_luals() {
 
 fn main() {
     write_luals();
-    for dir in EMBEDDED {
+    for dir in roots::ROOTS.iter().filter(|dir| Path::new(dir).is_dir()) {
         println!("cargo:rerun-if-changed={dir}");
     }
     println!("cargo:rerun-if-changed={SYNCED_DOCS_DIR}");

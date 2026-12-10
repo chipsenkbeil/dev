@@ -96,7 +96,8 @@ native_fn! {
     ///
     /// Raises when `indexes` is not a list of numbers.
     pub fn retake(_lua: &Lua, indexes: Vec<usize>) -> mlua::Result<(u8, bool)> {
-        Ok(log::retake(&indexes))
+        let verbosity = log::retake(&indexes);
+        Ok((verbosity.level, verbosity.quiet))
     }
 }
 

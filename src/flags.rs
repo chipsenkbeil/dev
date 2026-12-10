@@ -276,7 +276,9 @@ pub fn parse(argv: Vec<String>, env: &FlagsEnv) -> Result<Flags, FlagsError> {
     flags.conflict = remote_flag && flags.local_flag;
     let stripped = flags.stripped.iter().map(|entry| entry.word.as_str());
     let all = flags.leading.iter().map(String::as_str).chain(stripped);
-    (flags.level, flags.quiet) = log::verbosity_of(all, env.verbose.as_deref());
+    let verbosity = log::verbosity_of(all, env.verbose.as_deref());
+    flags.level = verbosity.level;
+    flags.quiet = verbosity.quiet;
     Ok(flags)
 }
 

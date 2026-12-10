@@ -1,5 +1,7 @@
 use include_dir::{Dir, include_dir};
 
+use crate::roots::ROOTS;
+
 /// dev's Luau modules, as `luau/dev/**` reads them.
 static LUAU: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/luau");
 
@@ -26,13 +28,9 @@ fn is_synced_doc(top: &str, name: &str) -> bool {
 /// Returns the embedded folder a top-level name such as `luau` stands for.
 #[must_use]
 fn root(name: &str) -> Option<&'static Dir<'static>> {
-    match name {
-        "luau" => Some(&LUAU),
-        "docs" => Some(&DOCS),
-        "init" => Some(&INIT),
-        "luals" => Some(&LUALS),
-        _ => None,
-    }
+    let dirs = [&LUAU, &DOCS, &INIT, &LUALS];
+    let index = ROOTS.iter().position(|root| *root == name)?;
+    dirs.get(index).copied()
 }
 
 /// Returns the bytes of the embedded file at `path`, such as `docs/flags.md`.
@@ -74,6 +72,22 @@ mod tests {
     fn file_should_read_an_embedded_doc() {
         let text = file("docs/flags.md").unwrap();
         assert!(!text.is_empty());
+    }
+
+    #[test]
+    fn root_should_find_each_name_the_build_lists() {
+        let named = [
+            ("luau", &LUAU),
+            ("docs", &DOCS),
+            ("init", &INIT),
+            ("luals", &LUALS),
+        ];
+        assert_eq!(named.len(), ROOTS.len());
+        for (name, dir) in named {
+            assert!(ROOTS.contains(&name), "{name}");
+            assert!(std::ptr::eq(root(name).unwrap(), dir), "{name}");
+        }
+        assert!(root("src").is_none());
     }
 
     #[test]
