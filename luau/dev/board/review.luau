@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local os = require("@dev/os")
 local vcs = require("@dev/vcs")
@@ -79,20 +78,20 @@ export type Rev = {
     change: string,
 }
 
-local function jj_rev(root, rev)
+local function jj_rev(root: string, rev: string): (Rev?, string?)
     local base = vcs.base(root, vcs.JJ, { quiet = true })
     local out, code = os.capture(
         vcs.with(base, "log", "-r", rev, "--no-graph", "-T", JJ_TEMPLATE),
         { stderr = "null" }
     )
     local commit, change = out:match("^(%x+) (%a+)\n$")
-    if code ~= 0 or not commit then
+    if code ~= 0 or not commit or not change then
         return nil, string.format("%q does not name exactly one commit in %s", rev, root)
     end
-    return { commit = commit, change = change }
+    return { commit = commit, change = change }, nil
 end
 
-local function git_rev(root, rev)
+local function git_rev(root: string, rev: string): (Rev?, string?)
     local base = vcs.base(root, vcs.GIT)
     local out, code = os.capture(
         vcs.with(base, "rev-parse", "--verify", "--quiet", rev .. "^{commit}"),
@@ -102,15 +101,15 @@ local function git_rev(root, rev)
     if code ~= 0 or not commit then
         return nil, string.format("%q does not name a commit in %s", rev, root)
     end
-    return { commit = commit, change = M.NO_CHANGE }
+    return { commit = commit, change = M.NO_CHANGE }, nil
 end
 
 ---Resolve a revision to the one commit it names.
----@param root string the project root
+---@param root the project root
 ---@param rev a jj revset or a git revision
 ---@return the commit and change ids, nil when the revision is not one commit
----@return string? message a `vcs.Reason`, or why the revision is not one commit
-function M.resolve(root, rev: string)
+---@return a `vcs.Reason`, or why the revision is not one commit
+function M.resolve(root: string, rev: string): (Rev?, string?)
     if rev == "" or rev:find("^%-") or rev:find("%c") then
         return nil, string.format("%q is not a revision", rev)
     end
@@ -125,13 +124,13 @@ function M.resolve(root, rev: string)
 end
 
 ---Write the comment that records a review.
----@param kind string one of `KINDS`
----@param by string the reviewer's name
+---@param kind one of `KINDS`
+---@param by the reviewer's name
 ---@param rev the commit reviewed
----@param verdict string one of `VERDICTS`
----@param of string? the kind a recheck rechecks, one of `OF_KINDS`
----@return string text the comment body, which is one line that begins with the reserved prefix
-function M.record(kind, by, rev, verdict, of)
+---@param verdict one of `VERDICTS`
+---@param of the kind a recheck rechecks, one of `OF_KINDS`
+---@return the comment body, which is one line that begins with the reserved prefix
+function M.record(kind: string, by: string, rev: Rev, verdict: string, of: string?): string
     return string.format(
         "%s kind=%s by=%s commit=%s change=%s%s verdict=%s",
         core.REVIEW_PREFIX,
@@ -160,11 +159,11 @@ export type Record = {
 }
 
 ---Read a comment that `record` wrote.
----@param body string the comment body
----@return nil when the body is not a record
-function M.parse(body)
-    local of
-    body = body:gsub(" of=(%S+)", function(value)
+---@param body the comment body
+---@return the record, nil when the body is not a record
+function M.parse(body: string): Record?
+    local of: string? = nil
+    body = body:gsub(" of=(%S+)", function(value: string): string
         of = value
         return ""
     end, 1)
@@ -175,6 +174,18 @@ function M.parse(body)
             body:match("^(%S+) kind=(%S+) by=(%S+) commit=(%x+) change=(%S+)$")
     end
     if prefix ~= core.REVIEW_PREFIX then
+        return nil
+    end
+    if not kind then
+        return nil
+    end
+    if not by then
+        return nil
+    end
+    if not commit then
+        return nil
+    end
+    if not change then
         return nil
     end
     return { kind = kind, by = by, commit = commit, change = change, verdict = verdict, of = of }

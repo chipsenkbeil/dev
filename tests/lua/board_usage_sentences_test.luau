@@ -74,6 +74,12 @@ test("no board usage refusal opens with a flag, a variable or a lowercase word",
                 break
             end
             from = stop + 1
+            local before = text:sub(1, stop)
+            if
+                before:find("\nlocal function usage%($") or before:find("\nfunction M%.usage%($")
+            then
+                continue
+            end
             local rest = text:sub(stop + 1):match("^%s*(.*)$"):gsub("^string%.format%(%s*", "")
             local line = select(2, text:sub(1, stop):gsub("\n", "")) + 1
             local where = path .. ":" .. line .. ": " .. rest:sub(1, 60)

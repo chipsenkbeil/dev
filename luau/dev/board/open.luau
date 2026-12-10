@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local setup = require("@dev/board/setup")
 local config = require("@dev/config")
@@ -50,10 +49,10 @@ export type OpenOpts = {
 }
 
 ---The standing `[board.pomb]` token key a name sends in place of its own token.
----@param token_key string the token key the caller asked for
----@param agent string the agent name
----@return string? key the standing key, nil when the name sends none
-local function standing_key(token_key, agent)
+---@param token_key the token key the caller asked for
+---@param agent the agent name
+---@return the standing key, nil when the name sends none
+local function standing_key(token_key: string, agent: string): string?
     if token_key == M.LEAD_TOKEN_KEY then
         return nil
     end
@@ -66,20 +65,30 @@ local function standing_key(token_key, agent)
     return nil
 end
 
-local function open_backend(settings, token_key, named)
+local function new_local(opts: { name: string, path: string, private: boolean? }): core.Backend
+    -- localboard.new has no declared return type, so the analyzer cannot see its Backend
+    return localboard.new(opts) :: core.Backend
+end
+
+local function open_backend(
+    settings: Settings,
+    token_key: string,
+    named: boolean?
+): (core.Backend?, string?)
     if settings.backend == core.Backend.LOCAL then
         if settings.path then
-            return localboard.new({ name = settings.name, path = settings.path })
+            return new_local({ name = settings.name, path = settings.path }), nil
         end
         if not settings.name:find(LOCAL_NAME_PATTERN) or #settings.name > setup.NAME_CHARS then
             return nil,
                 "A local board's name must be letters, digits, dots, dashes and underscores to name its file. Otherwise set the `path` setting of `[board]`."
         end
-        return localboard.new({
+        return new_local({
             name = settings.name,
             path = store.dir() .. "/" .. settings.name .. ".json",
             private = true,
-        })
+        }),
+            nil
     end
     local key = standing_key(token_key, os.getenv("DEV_AGENT") or "")
     if named and token_key ~= M.LEAD_TOKEN_KEY then
@@ -90,9 +99,13 @@ local function open_backend(settings, token_key, named)
     if url == nil then
         url = cmd_config.prompt("board.pomb.url")
     end
+    if type(url) ~= "string" then
+        return nil, M.POMB_REFUSALS[pomb.Reason.BAD_URL]
+    end
+    local token = config.user("board.pomb." .. (if standing and key then key else token_key))
     local backend, reason = pomb.new({
         url = url,
-        token = config.user("board.pomb." .. (standing and key or token_key)),
+        token = if type(token) == "string" then token else nil,
         name = settings.name,
         lead = token_key == M.LEAD_TOKEN_KEY,
         standing = standing,
@@ -101,15 +114,15 @@ local function open_backend(settings, token_key, named)
     if not backend then
         return nil, M.POMB_REFUSALS[reason]
     end
-    return backend
+    return backend, nil
 end
 
 ---Build the backend a project's board uses.
 ---@param settings the board's backend and name
 ---@param opts the token key to read, token when nil
----@return core.Backend? backend the backend
----@return string? message why there is none
-function M.open(settings, opts)
+---@return the backend
+---@return why there is none
+function M.open(settings: Settings, opts: OpenOpts?): (core.Backend?, string?)
     local TOKEN_KEY = "token"
     local token_key = opts and opts.token_key or TOKEN_KEY
     local backend, message = open_backend(settings, token_key, opts and opts.named)
@@ -121,26 +134,35 @@ end
 
 ---Read the column names a project's `[board.columns]` sets.
 ---@param root the project root
----@return columns the configured name of each stage
-function M.column_map(root)
-    local columns = {}
+---@return the configured name of each stage
+function M.column_map(root: string): { [string]: string }
+    local columns: { [string]: string } = {}
     for _, stage in ipairs(core.STAGES) do
-        columns[stage] = config.get(root, "board.columns." .. stage)
+        local name = config.get(root, "board.columns." .. stage)
+        if type(name) == "string" then
+            columns[stage] = name
+        end
     end
-    columns.done = config.get(root, "board.columns.done")
+    local done = config.get(root, "board.columns.done")
+    if type(done) == "string" then
+        columns.done = done
+    end
     return columns
 end
 
 ---Read the board a project configures, and stop the command when the setting is wrong.
 ---@param ctx the command's context
----@return settings the board's backend and name
-function M.settings(ctx)
+---@return the board's backend and name
+function M.settings(ctx: { root: string }): Settings
     local backend = config.get(ctx.root, "board.backend")
     if backend == nil then
-        command.die(NO_BOARD)
+        return command.die(NO_BOARD)
     end
-    if backend ~= core.Backend.POMB and backend ~= core.Backend.LOCAL then
-        command.die(
+    if
+        type(backend) ~= "string"
+        or (backend ~= core.Backend.POMB and backend ~= core.Backend.LOCAL)
+    then
+        return command.die(
             'The `backend` setting of `[board]` must be "pomb" or "local" in `.dev/config.toml`.'
         )
     end
@@ -149,31 +171,34 @@ function M.settings(ctx)
         name = fs.basename(ctx.root)
     end
     if type(name) ~= "string" or name == "" then
-        command.die(
+        return command.die(
             "The `name` setting of `[board]` must be a non-empty string in `.dev/config.toml`."
         )
     end
-    local path = config.get(ctx.root, "board.path")
-    if path ~= nil then
+    local setting = config.get(ctx.root, "board.path")
+    local path: string? = nil
+    if setting ~= nil then
         if backend ~= core.Backend.LOCAL then
-            command.die('The `path` setting of `[board]` only applies to `backend = "local"`.')
+            return command.die(
+                'The `path` setting of `[board]` only applies to `backend = "local"`.'
+            )
         end
         if
-            type(path) ~= "string"
-            or not path:find(PATH_PATTERN)
-            or path:find("..", 1, true)
-            or path:find("//", 1, true)
+            type(setting) ~= "string"
+            or not setting:find(PATH_PATTERN)
+            or setting:find("..", 1, true)
+            or setting:find("//", 1, true)
         then
-            command.die(
+            return command.die(
                 "The `path` setting of `[board]` must be a relative path inside the project, such as `.dev/board.json`."
             )
         end
-        path = ctx.root .. "/" .. path
+        path = ctx.root .. "/" .. setting
     end
     local columns = M.column_map(ctx.root)
     local collision = core.column_collision(columns)
     if collision then
-        command.die(collision)
+        return command.die(collision)
     end
     return {
         backend = backend,
@@ -185,10 +210,10 @@ function M.settings(ctx)
 end
 
 ---Build the backend of the board a project root configures.
----@param root string the project root
----@return core.Backend? backend the board's backend
----@return string? message why there is none
-function M.backend_at(root)
+---@param root the project root
+---@return the board's backend
+---@return why there is none
+function M.backend_at(root: string): (core.Backend?, string?)
     if config.get(root, "board.backend") == nil then
         return nil, "The project at " .. root .. " has no `[board]` section."
     end
@@ -196,10 +221,10 @@ function M.backend_at(root)
 end
 
 ---List the cards of a project's board that sit in a done column.
----@param root string absolute path of the project root
----@return table<string, boolean>? finished the short ids of the done cards, nil when unread
----@return string? why why the board was not read
-function M.finished(root)
+---@param root absolute path of the project root
+---@return the short ids of the done cards, nil when unread
+---@return why the board was not read
+function M.finished(root: string): ({ [string]: boolean }?, string?)
     if config.get(root, "board.backend") == nil then
         return nil, NO_BOARD
     end
@@ -211,13 +236,13 @@ function M.finished(root)
     if not cards then
         return nil, why
     end
-    local finished = {}
+    local finished: { [string]: boolean } = {}
     for _, card in ipairs(cards) do
         if card.done then
             finished[card.id:sub(1, core.MIN_PREFIX)] = true
         end
     end
-    return finished
+    return finished, nil
 end
 
 return M

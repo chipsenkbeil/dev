@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local claims = require("@dev/board/claims")
 local command = require("@dev/command")
@@ -42,6 +41,10 @@ export type Result = {
     output: string?,
 }
 
+local function refuse(made: { read code: number?, read message: string? }): Result
+    return { code = made.code, message = made.message }
+end
+
 local function record(holder: string, card: string, commit: string): string
     local start = store.now()
     local at, expires = store.stamp(start), store.stamp(start + M.SECONDS)
@@ -63,7 +66,7 @@ end
 ---Find the hold a card carries, which is its newest hold note unless a release came after.
 ---@param comments the card's comments, oldest first
 ---@return hold the live hold, nil when none or it lapsed
-local function active(comments: { { body: string } }): Hold?
+local function active(comments: { core.Comment }): Hold?
     local newest: Hold?
     for _, comment in ipairs(comments) do
         local hold, ended = parse(comment.body)
@@ -83,7 +86,7 @@ local function older(first: Hold, second: Hold): boolean
     if first.at ~= second.at then
         return first.at < second.at
     end
-    return first.id < second.id
+    return (first.id or "") < (second.id or "")
 end
 
 ---Find the hold that keeps a land off.
@@ -99,9 +102,9 @@ function M.blocking(backend: core.Backend, landing: { string }): (Hold?, string?
     if not cards then
         return nil, message
     end
-    local stages = backend.stages
     local winner: Hold?
     for _, card in ipairs(cards) do
+        local stages = assert(backend.stages)
         local staged = card.column == stages.review or card.column == stages.verify
         if staged then
             local comments, why = backend:comments(card.id)
@@ -117,10 +120,10 @@ function M.blocking(backend: core.Backend, landing: { string }): (Hold?, string?
             end
         end
     end
-    if winner and table.find(landing, winner.id) then
-        return nil
+    if winner and winner.id and table.find(landing, winner.id) then
+        return nil, nil
     end
-    return winner
+    return winner, nil
 end
 
 ---Say why a hold refuses a land.
@@ -153,7 +156,7 @@ function M.release(backend: core.Backend, card: core.Card): (boolean?, string?)
     end
     local hold = active(comments)
     if not hold then
-        return true
+        return true, nil
     end
     return write(backend, card, released(hold.holder, card.id:sub(1, core.MIN_PREFIX)))
 end
@@ -166,7 +169,7 @@ function M.give_back(backend: core.Backend, card: core.Card)
     if not freed then
         local short = card.id:sub(1, core.MIN_PREFIX)
         command.note(
-            `The landing hold on card {short} was not released. {text.sentence(reason)} It lapses by itself.`
+            `The landing hold on card {short} was not released. {text.sentence(reason or "")} It lapses by itself.`
         )
     end
 end
@@ -186,16 +189,20 @@ function M.during(
     run: () -> Result
 ): Result
     local short = card.id:sub(1, core.MIN_PREFIX)
-    local stages = backend.stages
+    local stages = assert(backend.stages)
     if card.column ~= stages.review and card.column ~= stages.verify then
-        return guards.failure(
-            `Card {short} is in {card.column}. A hold counts only in {stages.review} or {stages.verify}.`
+        return refuse(
+            guards.failure(
+                `Card {short} is in {card.column}. A hold counts only in {stages.review} or {stages.verify}.`
+            )
         )
     end
     local posted, why = write(backend, card, record(who, short, commit))
     if not posted then
-        return guards.failure(
-            `The landing hold was NOT posted on card {short}. {text.sentence(why)} Nothing ran.`
+        return refuse(
+            guards.failure(
+                `The landing hold was NOT posted on card {short}. {text.sentence(why or "")} Nothing ran.`
+            )
         )
     end
     command.note(

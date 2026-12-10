@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 
 local TIMEOUT_SECONDS = 3
@@ -16,7 +15,7 @@ local CHILD_UNSET = { "BASH_ENV", "ENV", "PS4", "VERBOSE" }
 ---A token reaches the Keychain on standard input, never in an argument list.
 local M = {}
 
-local function account()
+local function account(): string
     local user = os.getenv("USER")
     if user and user ~= "" then
         return user
@@ -25,7 +24,7 @@ local function account()
     return (out:gsub("\n$", ""))
 end
 
-local function security(args, input)
+local function security(args: { string }, input: string?): (string, number)
     local argv = { "security" }
     for _, word in ipairs(args) do
         argv[#argv + 1] = word
@@ -37,17 +36,17 @@ local function security(args, input)
     )
 end
 
-local function usable(entry)
+local function usable(entry: unknown): boolean
     return os.which("security") ~= nil
         and type(entry) == "string"
         and entry:find(ENTRY_PATTERN) ~= nil
 end
 
 ---Read the cached token of an entry.
----@param entry string the `pass` entry
----@return string out what `security` wrote, the token and a newline when found
----@return integer code 0 when found, 1 when `security` is missing or the entry is not usable, else the code of `security`
-function M.get(entry)
+---@param entry the `pass` entry
+---@return what `security` wrote, the token and a newline when found
+---@return code 0 when found, 1 when `security` is missing or the entry is not usable, else the code of `security`
+function M.get(entry: string): (string, number)
     if not usable(entry) then
         return "", FAILED
     end
@@ -62,10 +61,10 @@ function M.get(entry)
 end
 
 ---Cache the token of an entry, replacing any cached one.
----@param entry string the `pass` entry
----@param token string the token
----@return integer code 0 when stored, 1 when `security` is missing or the entry or token is not usable, else the code of `security`
-function M.put(entry, token)
+---@param entry the `pass` entry
+---@param token the token
+---@return code 0 when stored, 1 when `security` is missing or the entry or token is not usable, else the code of `security`
+function M.put(entry: string, token: string): number
     if not usable(entry) or not token:find(TOKEN_PATTERN) then
         return FAILED
     end
@@ -80,9 +79,9 @@ function M.put(entry, token)
 end
 
 ---Delete the cached token of an entry.
----@param entry string the `pass` entry
----@return integer code 0 when it is gone or was never there, else 1
-function M.drop(entry)
+---@param entry the `pass` entry
+---@return code 0 when it is gone or was never there, else 1
+function M.drop(entry: string): number
     if not usable(entry) then
         return FAILED
     end
@@ -101,11 +100,11 @@ end
 
 ---Run `dev __board keychain SUBCOMMAND ENTRY`: get prints the token, put reads
 ---it from standard input, drop deletes it.
----@param subcommand string? `get`, `put` or `drop`
----@param entry string? the `pass` entry
----@return integer code the exit code, 2 for an unknown subcommand
-function M.main(subcommand, entry)
-    if not usable(entry) then
+---@param subcommand `get`, `put` or `drop`
+---@param entry the `pass` entry
+---@return the exit code, 2 for an unknown subcommand
+function M.main(subcommand: string?, entry: string?): number
+    if entry == nil or not usable(entry) then
         return FAILED
     end
     if subcommand == "get" then

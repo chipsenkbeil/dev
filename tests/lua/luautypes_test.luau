@@ -165,7 +165,7 @@ test("a typed function keeps its source and body", function()
     for path, asset in
         {
             ["text.luau"] = "luau/dev/text.luau",
-            ["board/init.luau"] = "luau/dev/board.luau",
+            ["board/init.luau"] = "luau/dev/board/init.luau",
             ["ui/picker.luau"] = "luau/dev/ui/picker.luau",
         }
     do
@@ -288,7 +288,6 @@ test("the declarations hold one LuaLS file for each dev module", function()
     local paths = {
         "luals/command.lua",
         "luals/ui/picker.lua",
-        "luals/board.lua",
         "luals/board/core.lua",
         "luals/board/init.lua",
         "luals/handles.lua",

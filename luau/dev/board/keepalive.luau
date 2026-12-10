@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local http = require("@dev/http")
@@ -42,7 +41,7 @@ export type Args = {
     tokenfile: string?,
 }
 
-local function holds(state, fence)
+local function holds(state: string, fence: string): boolean
     local text = fs.read(state)
     if not text then
         return false
@@ -50,7 +49,7 @@ local function holds(state, fence)
     return ("\n" .. text .. "\n"):find("\nfence=" .. fence .. "\n", 1, true) ~= nil
 end
 
-local function nap(seconds)
+local function nap(seconds: number)
     local sleeper = dev_os.spawn({ "sleep", tostring(seconds) })
     if not sleeper then
         dev_os.nap(seconds)
@@ -59,31 +58,32 @@ local function nap(seconds)
     end
 end
 
-local function filed(path)
+local function filed(path: string): string?
     local text = fs.read(path) or ""
     local token, expires = text:match("^([^\n]*)\n?([^\n]*)")
-    if not expires:find("^%d+$") then
+    if not token or not expires or not expires:find("^%d+$") then
         return nil
     end
-    if expires ~= "0" and tonumber(expires) <= os.time() then
+    local deadline = tonumber(expires)
+    if expires ~= "0" and deadline and deadline <= os.time() then
         return nil
     end
     return token
 end
 
-local function read_token(args)
+local function read_token(args: Args): (string?, string?)
     local issued = dev_os.getenv("DEV_BOARD_TOKEN")
     if issued and issued ~= "" then
         return issued:match("^([^\n]*)\n?(.*)")
     end
     if args.tokenfile and args.tokenfile ~= "" and fs.is_file(args.tokenfile) then
-        return filed(args.tokenfile)
+        return filed(args.tokenfile), nil
     end
     local token, _, source = passlock.read(args.entry)
     return token, source
 end
 
-local function renew(args, token)
+local function renew(args: Args, token: string): number?
     local answer = http.request({
         method = "POST",
         url = args.url .. "/api/tasks/" .. args.card .. "/owner/renew",
@@ -99,8 +99,8 @@ local function renew(args, token)
     return answer and answer.status
 end
 
-local function renew_retrying(args, token)
-    local status
+local function renew_retrying(args: Args, token: string): number?
+    local status: number?
     for attempt = 1, gateway.ATTEMPTS do
         status = renew(args, token)
         if status and status >= SUCCESS_LOW and status <= SUCCESS_HIGH then
@@ -120,8 +120,8 @@ end
 ---Renew a claim until its state file loses the fence, Pomb refuses a renewal
 ---or the ticks run out, then delete the state file if it still holds the fence.
 ---@param args what the loop renews and how often
----@return integer code 0, while TERM, INT or HUP raise the interrupt out of it
-function M.run(args)
+---@return code 0, while TERM, INT or HUP raise the interrupt out of it
+function M.run(args: Args): number
     local healed = false
     local n = 0
     while n < args.ticks do

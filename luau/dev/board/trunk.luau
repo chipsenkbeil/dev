@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local config = require("@dev/config")
 local core = require("@dev/board/core")
 local land = require("@dev/board/land")
@@ -16,7 +15,8 @@ local SHORT_COMMIT_CHARS = 8
 local DONE_SLACK_SECONDS = 3600
 local CARD_SIZE = "2"
 type RangeState = "known" | "no_green" | "unread"
-local RANGE = { KNOWN = "known", NO_GREEN = "no_green", UNREAD = "unread" }
+local RANGE: { KNOWN: "known", NO_GREEN: "no_green", UNREAD: "unread" } =
+    { KNOWN = "known", NO_GREEN = "no_green", UNREAD = "unread" }
 M.FAILED = "failed"
 M.PASSED = "passed"
 local UNKNOWN_LINE = "trunk: verdict unknown, ci could not be read"
@@ -27,17 +27,94 @@ local CULPRIT_MARK = "The ci bisect"
 local LATE_PREFIX = "Late answer from ci."
 
 ---One pipeline as `ci run --list --all --json` prints it, with `name`, `pipeline` and `on`.
-type Pipeline = { [string]: any }
+type Pipeline = {
+    ---the pipeline's declared name
+    name: string,
+    ---the path of the pipeline file, nil when ci does not say
+    pipeline: string?,
+    ---the triggers, keyed by name, nil when ci prints none
+    on: { [string]: unknown }?,
+}
+
+---One run of a pipeline as `ci ps --json` prints it.
+export type Run = {
+    ---the run's id
+    run: string,
+    ---the commit the run tested
+    commit: string,
+    ---`failed`, `passed` or another status ci reports, nil when ci does not say
+    status: string?,
+    ---when the run began, in seconds since the epoch, nil when ci does not say
+    created_at: number?,
+}
 
 ---One trigger pipeline with its newest run and the newest green run before it.
 export type Reading = {
     ---the pipeline's declared name
     pipeline: string,
-    ---the newest run, with its `run` id, `commit`, `status` and `created_at`
-    run: { [string]: any },
+    ---the newest run
+    run: Run,
     ---the newest passed run older than `run`, nil when none is among the runs read
-    green: { [string]: any }?,
+    green: Run?,
 }
+
+---The result of filing a card the way `board add` does.
+export type Added = {
+    ---why no card was filed, nil when one was
+    message: string?,
+    ---the new card's id
+    output: string?,
+}
+
+---The call that files a card the way `board add` does.
+export type Add = (backend: core.Backend, argv: { string }) -> Added
+
+---The test of whether a revision holds a commit.
+export type Holds = (root: string, commit: string, rev: string) -> boolean
+
+---A card landed in a red run's range.
+type Found = {
+    ---the card's full id
+    id: string,
+    ---the card's title
+    name: string,
+}
+
+local function fields(value: unknown): { [string]: unknown }?
+    if type(value) ~= "table" then
+        return nil
+    end
+
+    -- Decoded JSON holds anything, and each field is checked where it is read
+    return value :: { [string]: unknown }
+end
+
+local function items(value: unknown): { unknown }?
+    if type(value) ~= "table" then
+        return nil
+    end
+
+    -- Decoded JSON holds anything, and each item is checked where it is read
+    return value :: { unknown }
+end
+
+local function run_of(value: unknown): Run?
+    local record = fields(value)
+    if record == nil then
+        return nil
+    end
+    local id, commit, status, created_at =
+        record.run, record.commit, record.status, record.created_at
+    if type(id) ~= "string" or type(commit) ~= "string" then
+        return nil
+    end
+    return {
+        run = id,
+        commit = commit,
+        status = if type(status) == "string" then status else nil,
+        created_at = if type(created_at) == "number" then created_at else nil,
+    }
+end
 
 ---Build the title of the card a failed trigger run gets.
 ---@param pipeline the pipeline's declared name
@@ -60,13 +137,22 @@ local function listed(root: string): ({ Pipeline }, boolean)
     if code ~= 0 then
         return {}, false
     end
-    local docs = {}
+    local docs: { Pipeline } = {}
     for line in out:gmatch("[^\n]+") do
-        local doc = json.decode(line)
-        if type(doc) ~= "table" or type(doc.name) ~= "string" then
+        local doc: unknown = json.decode(line)
+        local record = fields(doc)
+        if record == nil then
             return {}, false
         end
-        docs[#docs + 1] = doc
+        local name, path = record.name, record.pipeline
+        if type(name) ~= "string" then
+            return {}, false
+        end
+        docs[#docs + 1] = {
+            name = name,
+            pipeline = if type(path) == "string" then path else nil,
+            on = fields(record.on),
+        }
     end
     return docs, true
 end
@@ -77,7 +163,7 @@ end
 ---@return set true when the key is true
 local function triggers(doc: Pipeline, key: string): boolean
     local on = doc.on
-    return type(on) == "table" and on[key] == true
+    return on ~= nil and on[key] == true
 end
 
 ---List the pipelines ci starts on a trunk move or nightly.
@@ -91,7 +177,7 @@ function M.pipelines(root: string): ({ string }, boolean)
     end
 
     -- Keep each pipeline whose `on` table names a trunk or nightly trigger
-    local names = {}
+    local names: { string } = {}
     for _, doc in ipairs(docs) do
         if triggers(doc, "trunk") or triggers(doc, "nightly") then
             names[#names + 1] = doc.name
@@ -108,7 +194,7 @@ end
 local function runs_pipeline(row: string, doc: Pipeline): boolean
     -- Read every word after `run` up to the `--` that ends the options, so a flag's value cannot
     -- hide the pipeline
-    local words = {}
+    local words: { string } = {}
     for word in row:gmatch("%S+") do
         words[#words + 1] = word
     end
@@ -119,7 +205,7 @@ local function runs_pipeline(row: string, doc: Pipeline): boolean
     if not at then
         return false
     end
-    local listed_path = if type(doc.pipeline) == "string" then doc.pipeline else ""
+    local listed_path = doc.pipeline or ""
     for i = at + 1, #words do
         local word = words[i]
         if word == "--" then
@@ -176,10 +262,11 @@ end
 ---never the pipeline's newest verdict or its last green run.
 ---@param runs the runs ci listed, newest first
 ---@return kept the runs whose `follow` is null or missing, in the same order
-local function verdict_runs(runs: { any }): { any }
-    local kept = {}
+local function verdict_runs(runs: { unknown }): { unknown }
+    local kept: { unknown } = {}
     for _, run in ipairs(runs) do
-        if type(run) ~= "table" or json.present(run.follow) == nil then
+        local record = fields(run)
+        if record == nil or json.present(record.follow) == nil then
             kept[#kept + 1] = run
         end
     end
@@ -192,7 +279,7 @@ end
 ---@param pipeline the pipeline's declared name
 ---@return runs the runs that count toward the verdict, empty when ci lists none
 ---@return readable false when ci could not be reached or the newest run lacks a field
-local function runs_of(root: string, repo: string, pipeline: string): ({ any }, boolean)
+local function runs_of(root: string, repo: string, pipeline: string): ({ Run }, boolean)
     -- Read the newest runs of the pipeline from the runner
     local out, code = os.capture_timed({
         CI_COMMAND,
@@ -210,23 +297,28 @@ local function runs_of(root: string, repo: string, pipeline: string): ({ any }, 
     }, READ_SECONDS)
 
     -- Decode the list of runs
-    local doc = code == 0 and json.decode(out) or nil
-    if type(doc) ~= "table" or type(doc.runs) ~= "table" then
+    local doc: unknown = if code == 0 then json.decode(out) else nil
+    local record = fields(doc)
+    local listed_runs = if record then items(record.runs) else nil
+    if listed_runs == nil then
         return {}, false
     end
 
     -- Check the newest run holds the fields the verdict needs
-    local runs = verdict_runs(doc.runs)
-    local newest = runs[1]
+    local kept = verdict_runs(listed_runs)
+    local newest = kept[1]
     if newest == nil then
         return {}, true
     end
-    if
-        type(newest) ~= "table"
-        or type(newest.run) ~= "string"
-        or type(newest.commit) ~= "string"
-    then
+    if run_of(newest) == nil then
         return {}, false
+    end
+    local runs: { Run } = {}
+    for _, item in ipairs(kept) do
+        local run = run_of(item)
+        if run then
+            runs[#runs + 1] = run
+        end
     end
     return runs, true
 end
@@ -238,15 +330,16 @@ end
 local function culprit(root: string, run: string): string?
     local out, code =
         os.capture_timed({ CI_COMMAND, "-C", root, "ps", run, "--json" }, READ_SECONDS)
-    local doc = code == 0 and json.decode(out) or nil
-    if type(doc) ~= "table" then
+    local doc: unknown = if code == 0 then json.decode(out) else nil
+    local record = fields(doc)
+    if record == nil then
         return nil
     end
-    local first_bad = json.present(doc.first_bad)
+    local first_bad = json.present(record.first_bad)
     if type(first_bad) == "string" then
         return `The ci bisect names {first_bad} as the first bad commit.`
     end
-    local reason = json.present(doc.no_first_bad)
+    local reason = json.present(record.no_first_bad)
     if type(reason) == "string" then
         return `The ci bisect found no first bad commit ({reason}).`
     end
@@ -271,7 +364,7 @@ function M.read(root: string, repo: string): ({ Reading }, boolean)
     if not readable then
         return {}, false
     end
-    local readings = {}
+    local readings: { Reading } = {}
     for _, pipeline in ipairs(names) do
         local runs, read = runs_of(root, repo, pipeline)
         if not read then
@@ -279,14 +372,10 @@ function M.read(root: string, repo: string): ({ Reading }, boolean)
         end
         local run = runs[1]
         if run then
-            local green
+            local green: Run? = nil
             for i = 2, #runs do
                 local older = runs[i]
-                if
-                    type(older) == "table"
-                    and older.status == M.PASSED
-                    and type(older.commit) == "string"
-                then
+                if older.status == M.PASSED then
                     green = older
                     break
                 end
@@ -317,18 +406,14 @@ function M.newest_at(root: string, repo: string, commit: string): ({ Reading }, 
     if not readable then
         return {}, false
     end
-    local readings = {}
+    local readings: { Reading } = {}
     for _, pipeline in ipairs(names) do
         local runs, read = runs_of(root, repo, pipeline)
         if not read then
             return {}, false
         end
         for _, run in ipairs(runs) do
-            if
-                type(run) == "table"
-                and type(run.commit) == "string"
-                and land.holds(root, run.commit, commit)
-            then
+            if land.holds(root, run.commit, commit) then
                 readings[#readings + 1] = { pipeline = pipeline, run = run }
                 break
             end
@@ -341,7 +426,7 @@ end
 ---@param cards the board's cards
 ---@param reading the failed run's reading
 ---@return id the card id, nil when none carries the run's title
-function M.card_for(cards: { any }, reading: Reading): string?
+function M.card_for(cards: { core.Card }, reading: Reading): string?
     local title = M.title(reading.pipeline, reading.run.run, reading.run.commit)
     for _, card in ipairs(cards) do
         if card.name == title then
@@ -362,7 +447,12 @@ end
 ---@param backend the board, to find the card filed for the red run
 ---@param labels the labels of the card that lands
 ---@return problem the refusal, nil when the landing may go on
-function M.freeze_problem(root: string, repo: string, backend: any, labels: { string }?): string?
+function M.freeze_problem(
+    root: string,
+    repo: string,
+    backend: core.Backend,
+    labels: { string }?
+): string?
     if table.find(labels or {}, core.TRUNK_BLOCKER) then
         return nil
     end
@@ -373,8 +463,8 @@ function M.freeze_problem(root: string, repo: string, backend: any, labels: { st
 
     -- Read each trigger pipeline's newest run at or before trunk, and stop at the first red one
     local tip = land.fetched_commit(root, land.TRUNK_REVSET)
-    local readings = tip and M.newest_at(root, repo, tip) or {}
-    local red
+    local readings: { Reading } = if tip then (M.newest_at(root, repo, tip)) else {}
+    local red: Reading? = nil
     for _, reading in ipairs(readings) do
         if reading.run.status == M.FAILED then
             red = reading
@@ -395,17 +485,17 @@ end
 ---What filing and linking the cards of a verdict needs.
 type Filing = {
     ---the board
-    backend: any,
+    backend: core.Backend,
     ---the board's cards
-    cards: { any },
+    cards: { core.Card },
     ---the board's column names
-    stages: any,
+    stages: core.Stages,
     ---the project root
     root: string,
     ---files a card the way `board add` does
-    add: (backend: any, argv: { string }) -> any,
+    add: Add,
     ---says whether a revision holds a commit
-    holds: (root: string, commit: string, rev: string) -> boolean,
+    holds: Holds,
 }
 
 ---List the landed cards whose commit the failed run holds and the last green run lacks.
@@ -414,7 +504,7 @@ type Filing = {
 ---@return found each card in the range, `id` and `name`, in board order
 ---@return state `known`, `no_green` when the reading holds no green run to start the range, or
 ---`unread` when the failed commit is not in the local repo
-local function range_cards(filing: Filing, reading: Reading): ({ any }, RangeState)
+local function range_cards(filing: Filing, reading: Reading): ({ Found }, RangeState)
     -- Name no range unless a green run starts it and the failed commit is here
     local backend, stages = filing.backend, filing.stages
     local green = reading.green
@@ -426,18 +516,18 @@ local function range_cards(filing: Filing, reading: Reading): ({ any }, RangeSta
     end
 
     -- Skip each Done card that finished before the green run began
-    local since
-    if type(green.created_at) == "number" then
+    local since: number? = nil
+    if green.created_at then
         since = green.created_at - DONE_SLACK_SECONDS
     end
-    local finished = {}
+    local finished: { [string]: number } = {}
     local dwell = backend.dwell and backend:dwell()
     for _, entry in ipairs(dwell or {}) do
         finished[entry.id] = entry.done
     end
 
     -- Keep each landed card whose commit sits in the range
-    local found = {}
+    local found: { Found } = {}
     local root, holds = filing.root, filing.holds
     for _, card in ipairs(filing.cards) do
         local waiting = card.column == stages.release
@@ -467,7 +557,7 @@ end
 ---@return text the sentences, one paragraph
 local function problem_text(
     reading: Reading,
-    found: { any },
+    found: { Found },
     state: RangeState,
     named: string?
 ): string
@@ -479,7 +569,7 @@ local function problem_text(
     }
 
     -- Name the range since the last green run
-    if state == RANGE.NO_GREEN then
+    if state == RANGE.NO_GREEN or green == nil then
         parts[#parts + 1] =
             `No green run is among the newest {RUN_LIMIT} of the pipeline, so the range is unknown.`
     else
@@ -518,7 +608,7 @@ end
 local function card_argv(
     reading: Reading,
     ready: string,
-    found: { any },
+    found: { Found },
     state: RangeState,
     named: string?
 ): { string }
@@ -561,9 +651,9 @@ end
 ---@param id the red card's id
 ---@param found the cards landed in the range
 ---@return problem why the first link failed, nil when every card is linked
-local function link_range(backend: any, id: string, found: { any }): string?
+local function link_range(backend: core.Backend, id: string, found: { Found }): string?
     -- List the cards the red card already blocks
-    local linked = {}
+    local linked: { [string]: boolean } = {}
     for _, link in ipairs(backend:links(id) or {}) do
         if link.kind == core.LinkKind.BLOCKS then
             linked[link.id] = true
@@ -571,7 +661,7 @@ local function link_range(backend: any, id: string, found: { any }): string?
     end
 
     -- Link the others
-    local problem
+    local problem: string? = nil
     for _, card in ipairs(found) do
         if not linked[card.id] then
             local ok, why = backend:link(card.id, core.LinkKind.BLOCKED_BY, id)
@@ -637,21 +727,24 @@ local function report_red(filing: Filing, reading: Reading): string
     -- Find the card the run already has
     local backend = filing.backend
     local head = head_line(reading)
-    local id = M.card_for(filing.cards, reading)
-    if id then
-        add_late_culprit(filing, id, reading)
+    local existing = M.card_for(filing.cards, reading)
+    if existing then
+        add_late_culprit(filing, existing, reading)
     end
 
     -- Find the cards landed in the range, then file the card unless one exists
     local found, state = range_cards(filing, reading)
-    if not id then
+    local id: string
+    if existing then
+        id = existing
+    else
         local named = culprit(filing.root, reading.run.run)
         local argv = card_argv(reading, filing.stages.ready, found, state, named)
         local result = filing.add(backend, argv)
         if result.message then
             return `{head}, no card filed: {result.message}`
         end
-        id = result.output
+        id = assert(result.output)
     end
 
     -- Link each card in the range to it
@@ -673,16 +766,16 @@ end
 function M.report(
     root: string,
     repo: string,
-    open: () -> (any, string?),
-    add: (backend: any, argv: { string }) -> any,
-    holds: ((root: string, commit: string, rev: string) -> boolean)?
+    open: () -> (core.Backend?, string?),
+    add: Add,
+    holds: Holds?
 ): string?
     -- Say nothing unless some pipeline's newest run failed
     local readings, readable = M.read(root, repo)
     if not readable then
         return UNKNOWN_LINE
     end
-    local red = {}
+    local red: { Reading } = {}
     for _, reading in ipairs(readings) do
         if reading.run.status == M.FAILED then
             red[#red + 1] = reading
@@ -694,12 +787,12 @@ function M.report(
 
     -- List the board's cards
     local backend, why = open()
-    local cards
+    local cards: { core.Card }?
     if backend then
         cards, why = backend:cards({ summary = true })
     end
-    local lines = {}
-    if not cards then
+    local lines: { string } = {}
+    if cards == nil or backend == nil then
         for _, reading in ipairs(red) do
             lines[#lines + 1] = `{head_line(reading)}, no card filed: {why or UNREADABLE_BOARD}`
         end
@@ -708,7 +801,7 @@ function M.report(
 
     -- File and link each red run's card
     local stages = backend.stages or core.stages(backend.column_map, backend:done_columns() or {})
-    local filing = {
+    local filing: Filing = {
         backend = backend,
         cards = cards,
         stages = stages,

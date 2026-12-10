@@ -1,30 +1,33 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local store = require("@dev/board/store")
 
-local PRIVATE = { private = true }
+local PRIVATE: store.Opts = { private = true }
 local FILE_NAME_UNSAFE = "[^%w._-]"
-
----The changes made while Pomb could not be reached, kept in order in one file
----beside the local boards. The file holds the commands as typed and never a
----token, and only its owner can read it.
-local M = { Replay = { DONE = "done", STOP = "stop" } }
 
 export type Reason = "read" | "malformed"
 
 ---Why the queue file could not be used.
-M.Reason = { READ = "read", MALFORMED = "malformed" }
+local Reason: { READ: "read", MALFORMED: "malformed" } = { READ = "read", MALFORMED = "malformed" }
+
+export type Replay = "done" | "stop"
+
+local Replay: { DONE: "done", STOP: "stop" } = { DONE = "done", STOP = "stop" }
+
+---The changes made while Pomb could not be reached, kept in order in one file
+---beside the local boards. The file holds the commands as typed and never a
+---token, and only its owner can read it.
+local M = { Replay = Replay, Reason = Reason }
 
 export type Entry = {
     ---the subcommand, such as `move`
     sub: string,
     ---its arguments as typed
     args: { string },
-    ---when it was queued, as an RFC 3339 stamp
-    at: string,
+    ---when it was queued, as an RFC 3339 stamp, nil in a file written by hand
+    at: string?,
 }
 
 type QueueFields = {
@@ -38,50 +41,79 @@ Queue.__index = Queue
 export type Queue = typeof(setmetatable({} :: QueueFields, Queue))
 
 ---Open the queue of a board.
----@param name string the board's name
+---@param name the board's name
 ---@return the queue, which may be empty
-function M.new(name)
+function M.new(name: string): Queue
     local safe = name:gsub(FILE_NAME_UNSAFE, "_")
     return setmetatable({ path = store.dir() .. "/" .. safe .. ".queue" }, Queue)
 end
 
-local function line_of(text, offset)
+local function line_of(text: string, offset: number): number
     local _, breaks = text:sub(1, offset - 1):gsub("\n", "")
     return breaks + 1
 end
 
-local function load(path)
+local function entry_of(value: unknown): Entry?
+    -- Refuse a value that is no table
+    if type(value) ~= "table" then
+        return nil
+    end
+
+    -- Read the three fields, each checked before the entry is built
+    local fields = value :: { [string]: unknown }
+    local sub, args, at = fields.sub, fields.args, fields.at
+    if type(sub) ~= "string" or type(args) ~= "table" or (at ~= nil and type(at) ~= "string") then
+        return nil
+    end
+
+    -- Read each argument, which must be a string
+    local words: { string } = {}
+    for _, word in ipairs(args :: { unknown }) do
+        if type(word) ~= "string" then
+            return nil
+        end
+        words[#words + 1] = word
+    end
+    return { sub = sub, args = words, at = at }
+end
+
+local function load(path: string): ({ Entry }?, string?, Reason?)
     if not fs.exists(path) then
-        return {}
+        return {}, nil, nil
     end
     local text, err = fs.read(path)
     if not text then
-        return nil, tostring(err), M.Reason.READ
+        return nil, tostring(err), Reason.READ
     end
-    local doc, message = json.decode(text)
+    local doc: unknown, message: string? = json.decode(text)
     if doc == nil then
         local offset = tonumber(tostring(message):match("offset (%d+)")) or 1
         return nil,
             path .. ":" .. line_of(text, offset) .. ": " .. tostring(message),
-            M.Reason.MALFORMED
+            Reason.MALFORMED
     end
-    if type(doc) ~= "table" or doc == json.null or (next(doc) ~= nil and doc[1] == nil) then
-        return nil, path .. ":1: not a list of queued commands", M.Reason.MALFORMED
+    if type(doc) ~= "table" then
+        return nil, path .. ":1: not a list of queued commands", Reason.MALFORMED
     end
-    for index, entry in ipairs(doc) do
-        if type(entry) ~= "table" or type(entry.sub) ~= "string" or type(entry.args) ~= "table" then
-            return nil,
-                path .. ": entry " .. index .. " is not a queued command",
-                M.Reason.MALFORMED
+    local list = doc :: { unknown } -- Decoded JSON holds anything, and each item is checked next
+    if doc == json.null or (next(list) ~= nil and list[1] == nil) then
+        return nil, path .. ":1: not a list of queued commands", Reason.MALFORMED
+    end
+    local entries: { Entry } = {}
+    for index, item in ipairs(list) do
+        local entry = entry_of(item)
+        if not entry then
+            return nil, path .. ": entry " .. index .. " is not a queued command", Reason.MALFORMED
         end
+        entries[#entries + 1] = entry
     end
-    return doc
+    return entries, nil, nil
 end
 
-local function save(path, entries)
+local function save(path: string, entries: { Entry }): (true?, string?)
     if #entries == 0 then
         fs.remove(path)
-        return true
+        return true, nil
     end
     local text, err = json.encode(entries)
     if not text then
@@ -91,10 +123,10 @@ local function save(path, entries)
     if not ok then
         return nil, core.file_refusal(reason, message, detail)
     end
-    return true
+    return true, nil
 end
 
-local function locked(path, fn)
+local function locked<T>(path: string, fn: () -> (T?, string?)): (T?, string?)
     local first, message, reason, detail = store.locked(path, PRIVATE, fn)
     if first == nil and reason then
         message = core.file_refusal(reason, message, detail)
@@ -104,32 +136,32 @@ end
 
 ---List the queued changes.
 ---@return the changes in the order they were made, nil when the file could not be read
----@return string? message why the file could not be read
-function Queue:list()
+---@return why the file could not be read
+function Queue.list(self: Queue): ({ Entry }?, string?, Reason?)
     return load(self.path)
 end
 
 ---Count the queued changes.
----@return integer? count how many are waiting, 0 when there is no file, nil when it is malformed
----@return string? message why the file could not be used
+---@return how many are waiting, 0 when there is no file, nil when it is malformed
+---@return why the file could not be used
 ---@return the kind of failure, nil when the file loads
-function Queue:count()
+function Queue.count(self: Queue): (number?, string?, Reason?)
     local entries, message, reason = load(self.path)
     if not entries then
         return nil, message, reason
     end
-    return #entries
+    return #entries, nil, nil
 end
 
 ---Add a change at the end.
----@param sub string the subcommand
----@param args string[] its arguments as typed
----@return true? ok true on success
----@return string? message why it could not be kept
+---@param sub the subcommand
+---@param args its arguments as typed
+---@return ok true on success
+---@return why it could not be kept
 ---@return the kind of failure when the file could not be loaded
-function Queue:push(sub, args)
-    local load_reason
-    local ok, failure = locked(self.path, function()
+function Queue.push(self: Queue, sub: string, args: { string }): (true?, string?, Reason?)
+    local load_reason: Reason? = nil
+    local ok, failure = locked(self.path, function(): (true?, string?)
         local entries, message, reason = load(self.path)
         if not entries then
             load_reason = reason
@@ -147,13 +179,13 @@ end
 ---that dies while `replay` runs leaves that change queued, so delivery is at
 ---least once. The first change that `replay` answers `M.Replay.STOP` for stays,
 ---with every change behind it.
----@param replay fun(entry: Entry): "done"|"stop" deals with one change
----@return integer? handled how many left the queue, nil when the file could not be used
----@return string? message why it could not be used
+---@param replay deals with one change
+---@return how many left the queue, nil when the file could not be used
+---@return why it could not be used
 ---@return the kind of failure when the file could not be loaded
-function Queue:drain(replay)
-    local load_reason
-    local drained, failure = locked(self.path, function()
+function Queue.drain(self: Queue, replay: (entry: Entry) -> Replay): (number?, string?, Reason?)
+    local load_reason: Reason? = nil
+    local drained, failure = locked(self.path, function(): (number?, string?)
         local entries, message, reason = load(self.path)
         if not entries then
             load_reason = reason
@@ -161,7 +193,7 @@ function Queue:drain(replay)
         end
         local handled = 0
         while #entries > 0 do
-            if replay(entries[1]) == M.Replay.STOP then
+            if replay(entries[1]) == Replay.STOP then
                 break
             end
             table.remove(entries, 1)
@@ -171,7 +203,7 @@ function Queue:drain(replay)
                 return nil, err
             end
         end
-        return handled
+        return handled, nil
     end)
     return drained, failure, load_reason
 end

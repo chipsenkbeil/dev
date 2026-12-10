@@ -1,33 +1,90 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local os = require("@dev/os")
 local guards = require("@dev/board/guards")
 local runner = require("@dev/board/runner")
 
-local usage = guards.usage
-local failure = guards.failure
-local agent_name = guards.agent_name
+export type Result = runner.Result
+
+-- guards.agent_name has no declared type, so the analyzer cannot read its signature
+local agent_name = guards.agent_name :: () -> (string?, Result?)
 local claimant = runner.claimant
 local claim_card = runner.claim_card
 
 ---The run command, which keeps a session's orders and resume steps on one run card.
 local M = { END_FLAG = "--end", ORDERS_FLAG = "--orders" }
 
-type Deps = {
+---Build a usage error result.
+---@param message what the caller got wrong
+---@return the error with the usage code
+local function usage(message: string): Result
+    local result = guards.usage(message)
+    return { message = result.message, code = result.code }
+end
+
+---Build a failure result, making a single-line message a full sentence.
+---@param message what went wrong
+---@return the error with the failure code
+local function failure(message: string?): Result
+    if message == nil then
+        return { code = guards.FAILURE }
+    end
+    local result = guards.failure(message)
+    return { message = result.message, code = result.code }
+end
+
+export type Deps = {
     ---runs a board subcommand
-    dispatch: (sub: string, args: { string }, backend: core.Backend) -> any,
+    dispatch: (sub: string, args: { string }, backend: core.Backend) -> Result,
     ---adds a card
-    add: (backend: core.Backend, args: { string }) -> any,
+    add: (backend: core.Backend, args: { string }) -> Result,
     ---finds a card
-    find_card: (backend: core.Backend, word: string) -> (core.Card?, any?),
+    find_card: (backend: core.Backend, word: string?) -> (core.Card?, Result?),
     ---names a card on one line
     card_line: (card: core.Card) -> string,
     ---the longest card name
     name_chars: number,
 }
 
-local function run_card_for(cards, name)
+export type Plan = {
+    ---whether the run ends
+    ending: boolean,
+    ---the quoted lines of the orders, nil unless the run starts
+    quoted: { string }?,
+    ---the session's claimant name
+    name: string,
+}
+
+export type Opts = {
+    ---the `--orders` value
+    orders: string?,
+    ---whether `--end` was given
+    ["end"]: boolean?,
+}
+
+type Held = {
+    ---the board's cards
+    cards: { core.Card },
+    ---the session's run card
+    run: core.Card,
+    ---the session's claimant name
+    name: string,
+}
+
+---Read the stages the runner set on the board before the command.
+---@param backend the board
+---@return the board's column set
+local function stages_of(backend: core.Backend): core.Stages
+    local stages = backend.stages
+    assert(stages, "The board's stages are not set.")
+    return stages
+end
+
+---Find the open run card of a session.
+---@param cards the board's cards
+---@param name the session's claimant name
+---@return the run card, nil when the session has none
+local function run_card_for(cards: { core.Card }, name: string): core.Card?
     for _, card in ipairs(cards) do
         if
             core.labelled(card, core.RUN)
@@ -37,18 +94,20 @@ local function run_card_for(cards, name)
             return card
         end
     end
+    return nil
 end
 
 ---Quote each line of the orders and refuse orders that are empty or over the word limit.
----@param orders string the orders text
----@return string[]? quoted the quoted lines, nil when refused
----@return dev.cmd.board.Result? refused the usage error, set when quoted is nil
-local function quote_orders(orders)
+---@param orders the orders text
+---@return the quoted lines, nil when refused
+---@return the usage error, set when quoted is nil
+local function quote_orders(orders: string): ({ string }?, Result?)
     local RUN_ORDERS_WORDS = 250
-    local quoted, words = {}, 0
+    local quoted: { string } = {}
+    local words = 0
     for line in orders:gmatch("[^\r\n]+") do
         if line:find("%S") then
-            quoted[#quoted + 1] = "> " .. line:match("^%s*(.-)%s*$")
+            quoted[#quoted + 1] = "> " .. (line:match("^%s*(.-)%s*$") or "")
         end
     end
     for _ in table.concat(quoted, " "):gmatch("%S+") do
@@ -68,16 +127,27 @@ local function quote_orders(orders)
                 )
             )
     end
-    return quoted
+    return quoted, nil
 end
 
-local function start_run(backend, name, quoted, deps)
+---Add the run card of a session, claim it and show it.
+---@param backend the board
+---@param name the session's claimant name
+---@param quoted the quoted lines of the orders
+---@param deps the board commands and helpers the run calls
+---@return the run's outcome, nil when the card was added and not found again
+local function start_run(
+    backend: core.Backend,
+    name: string,
+    quoted: { string },
+    deps: Deps
+): Result?
     local RUN_SIZE = "3"
     local RUN_CHECK = "dev board lint"
     local args = {
         core.RUN_NAME .. name,
         "--column",
-        backend.stages.progress,
+        stages_of(backend).progress,
         "--size",
         RUN_SIZE,
         "--label",
@@ -103,13 +173,13 @@ local function start_run(backend, name, quoted, deps)
     if added.message then
         return added
     end
-    local card, err = deps.find_card(backend, added.output:match("^added (%S+)"))
+    local card, err = deps.find_card(backend, (added.output or ""):match("^added (%S+)"))
     if not card then
         return err
     end
     local taken, fence = claim_card(backend, card, name)
     if not fence then
-        taken.message = taken.message .. " `dev board run` claims the new run card again."
+        taken.message = (taken.message or "") .. " `dev board run` claims the new run card again."
         return taken
     end
     local shown = deps.dispatch("show", { card.id }, backend)
@@ -117,17 +187,22 @@ local function start_run(backend, name, quoted, deps)
         return shown
     end
     return {
-        output = "started " .. card.id:sub(1, core.MIN_PREFIX) .. "\n" .. shown.output,
+        output = "started " .. card.id:sub(1, core.MIN_PREFIX) .. "\n" .. (shown.output or ""),
         warnings = added.warnings,
     }
 end
 
-local function resume_run(backend, opts, deps)
+---Show the session's run card with the cards it holds and the next ready card.
+---@param backend the board
+---@param opts the cards, the run card and the session's name
+---@param deps the board commands and helpers the run calls
+---@return the run card, the held cards and the next ready card
+local function resume_run(backend: core.Backend, opts: Held, deps: Deps): Result
     local cards, run, name = opts.cards, opts.run, opts.name
-    local warnings = {}
+    local warnings: { string } = {}
     if not run.claimant then
         local taken, fence = claim_card(backend, run, name)
-        if not fence then
+        if not fence and taken.message then
             warnings[1] = taken.message
         end
     end
@@ -135,20 +210,20 @@ local function resume_run(backend, opts, deps)
     if shown.message then
         return shown
     end
-    local held = {}
+    local held: { string } = {}
     for _, card in ipairs(cards) do
         if card.claimant == name and card.id ~= run.id and not card.done then
             held[#held + 1] = deps.card_line(card)
         end
     end
     local limit = runner.limit()
-    local upcoming, message = backend:next(backend.stages.ready, { max_size = limit })
+    local upcoming, message = backend:next(stages_of(backend).ready, { max_size = limit })
     if not upcoming and message then
         return failure(message)
     end
     return {
         output = table.concat({
-            shown.output,
+            shown.output or "",
             "held by " .. name .. ":",
             #held > 0 and table.concat(held, "\n") or "nothing",
             "next:",
@@ -158,66 +233,50 @@ local function resume_run(backend, opts, deps)
     }
 end
 
-type Plan = {
-    ---whether the run ends
-    ending: boolean,
-    ---the quoted lines of the orders, nil unless the run starts
-    quoted: { string }?,
-    ---the session's claimant name
-    name: string,
-}
-
-type Opts = {
-    ---the `--orders` value
-    orders: string?,
-    ---whether `--end` was given
-    ["end"]: boolean?,
-}
-
 ---Check what a run needs before it reads or makes anything on a board.
 ---
 ---It refuses a flag mix, orders that are empty or over the word limit, a missing or too long
 ---session name.
 ---@param opts the flags the spec parsed
----@param name_chars integer the longest card name
+---@param name_chars the longest card name
 ---@return the parsed run, nil when refused
----@return dev.cmd.board.Result? refused the usage error, set when plan is nil
-function M.precheck(opts, name_chars)
+---@return the usage error, set when plan is nil
+function M.precheck(opts: Opts, name_chars: number): (Plan?, Result?)
     local ending, orders = opts["end"] == true, opts.orders
     if ending and orders then
         return nil,
             usage("The " .. M.END_FLAG .. " and " .. M.ORDERS_FLAG .. " flags do not go together.")
     end
-    local name, why = agent_name()
+    local given, why = agent_name()
     if why then
         return nil, why
     end
     local session = os.getenv("CLAUDE_SESSION_ID")
-    if not name and (not session or session == "") then
+    if not given and (not session or session == "") then
         return nil,
             usage("Run needs DEV_AGENT or CLAUDE_SESSION_ID, so the session keeps one name.")
     end
-    name = claimant(name)
+    local name = claimant(given)
     if #core.RUN_NAME + #name > name_chars then
         return nil, usage("The session name is too long for a card name.")
     end
-    local quoted
+    local quoted: { string }?
     if orders then
-        local refused
+        local refused: Result?
         quoted, refused = quote_orders(orders)
         if not quoted then
             return nil, refused
         end
     end
-    return { ending = ending, quoted = quoted, name = name }
+    return { ending = ending, quoted = quoted, name = name }, nil
 end
 
 ---Start, resume or end the session's run card.
----@param backend core.Backend the board
+---@param backend the board
 ---@param opts the flags the spec parsed
 ---@param deps the board commands and helpers the run calls
----@return dev.cmd.board.Result result the run's outcome
-function M.run(backend, opts, deps)
+---@return the run's outcome, nil when a started run card was not found again
+function M.run(backend: core.Backend, opts: Opts, deps: Deps): Result?
     local RUN_USAGE = "Start one with `dev board run --orders TEXT`."
     local plan, refused = M.precheck(opts, deps.name_chars)
     if not plan then

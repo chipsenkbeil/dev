@@ -12,7 +12,12 @@ local function modules(dir: string, prefix: string, found: { [string]: string })
         local path = `{dir}/{name}`
         local text = runtime.asset(path)
         if text and name:find("%.luau$") then
-            found[`@dev/{prefix}{name:gsub("%.luau$", "")}`] = text
+            local stem = name:gsub("%.luau$", "")
+            if stem == "init" and prefix ~= "" then
+                found[`@dev/{prefix:sub(1, -2)}`] = text
+            else
+                found[`@dev/{prefix}{stem}`] = text
+            end
         elseif not text then
             modules(path, `{prefix}{name}/`, found)
         end

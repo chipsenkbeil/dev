@@ -13,7 +13,7 @@ local follow = require("@dev/cmd/follow")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
 local hold = require("@dev/board/hold")
-local init = require("@dev/board/init")
+local initboard = require("@dev/board/initboard")
 local json = require("@dev/json")
 local land = require("@dev/board/land")
 local lint = require("@dev/board/lint")
@@ -6225,10 +6225,10 @@ local settings = open.settings
 
 ---Write why the layout change stopped.
 ---@param message string the backend's message
----@param reason what `init.run` named
+---@param reason what `initboard.run` named
 ---@return string message the sentence
 local function init_refusal(message, reason)
-    if reason == init.Reason.NEEDS_ADMIN then
+    if reason == initboard.Reason.NEEDS_ADMIN then
         return (text.sentence(message):gsub("%.$", ""))
             .. ". This token may not change this board, so run `dev board init --admin`."
     end
@@ -6238,9 +6238,9 @@ end
 ---Print one warning from the layout change, with the hint when the token may not change the board.
 ---@param line string a `Warning`, or a finished sentence
 ---@param detail string? the backend's message for a `Warning`
----@param reason what `init.run` named
+---@param reason what `initboard.run` named
 local function init_warning(line, detail, reason)
-    if line == init.Warning.ROLES_UNREADABLE then
+    if line == initboard.Warning.ROLES_UNREADABLE then
         line = "Agent roles were not checked. The roles list could not be read. " .. detail
     end
     command.note(reason and init_refusal(line, reason) or line)
@@ -6262,7 +6262,7 @@ local function init_local(ctx, flags, admin)
         command.die(message)
     end
     local changes, reason
-    changes, message, reason = init.run(backend, found.name, command.say, {
+    changes, message, reason = initboard.run(backend, found.name, command.say, {
         stages = backend.stages,
         limit_stages = setup.config_limit_stages(ctx),
         lanes = setup.config_lanes(ctx),
@@ -6368,7 +6368,7 @@ local function run_init(ctx, init_opts)
         end
     end
     local changes, init_reason
-    changes, message, init_reason = init.run(backend, name, command.say, {
+    changes, message, init_reason = initboard.run(backend, name, command.say, {
         stages = backend.stages,
         limit_stages = limit_stages,
         lanes = setup.config_lanes(ctx),

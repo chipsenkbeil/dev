@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local claims = require("@dev/board/claims")
 local fs = require("@dev/fs")
@@ -11,8 +10,24 @@ local STOPPING_SUFFIX = ".stopping"
 local SECONDS_PER_MINUTE = 60
 local START = "start"
 local STOP = "stop"
+
+export type Reason = "dropped" | "not_started"
+
+---Why a clock could not follow a card.
+local Reason: { DROPPED: "dropped", NOT_STARTED: "not_started" } = {
+    DROPPED = "dropped",
+    NOT_STARTED = "not_started",
+}
+
+type ColumnRole = {
+    ---the stage the column holds
+    stage: "icebox" | "backlog" | "progress" | "review" | "blocked",
+    ---the role of its holder
+    role: string,
+}
+
 ---The role of a column's holder, by stage name, in board order.
-local COLUMN_ROLES = {
+local COLUMN_ROLES: { ColumnRole } = {
     { stage = "icebox", role = "scoper" },
     { stage = "backlog", role = "planner" },
     { stage = "progress", role = "implementer" },
@@ -22,11 +37,7 @@ local COLUMN_ROLES = {
 
 ---The role clock `dev board time start` runs: one state file per card beside
 ---the claim state, holding the role and the start time on this machine.
-local M = {}
-
----Why a clock could not follow a card.
-export type Reason = "dropped" | "not_started"
-M.Reason = { DROPPED = "dropped", NOT_STARTED = "not_started" }
+local M = { Reason = Reason }
 
 ---The most minutes one entry logs.
 M.MAX_MINUTES = 1440
@@ -36,8 +47,8 @@ M.WORDS = { [START] = true, [STOP] = true }
 
 ---Trim a role flag and refuse a blank one or one with control characters.
 ---@param flag the `--as` value
----@return string? role the role, nil when the flag is missing or unusable
-function M.role(flag: string?)
+---@return role the role, nil when the flag is missing or unusable
+function M.role(flag: string?): string?
     local role = flag and flag:match("^%s*(.-)%s*$")
     if not role or role == "" or role:find("%c") then
         return nil
@@ -65,30 +76,63 @@ export type Running = {
     name: string,
 }
 
+---What a board command returns: the line to print on success, a code and a message on failure.
+export type Result = {
+    ---what to print on success
+    output: string?,
+    ---what went wrong
+    message: string?,
+    ---2 for a usage error, 1 for a failure or a lint finding, nil on success
+    code: number?,
+    ---lines for standard error when the change still went through
+    warnings: { string }?,
+    ---whether the output goes through the pager when it is taller than the screen
+    page: boolean?,
+    ---true when the refusal must not be queued for a later sync, as a move to Done is not
+    unqueued: boolean?,
+    ---true when the landing turn was lost before the landing
+    lost: boolean?,
+    ---true when trunk moved under the turn and nothing was pushed
+    moved: boolean?,
+    ---true when the change is on trunk although the result is a failure
+    landed: boolean?,
+    ---true when a card word named no one card, as opposed to a board that failed to answer
+    unresolved: boolean?,
+    ---true when the board refused the time entry of a clock stop
+    refused: boolean?,
+}
+
+local function refuse(
+    made: { read code: number?, read message: string? },
+    refused: boolean?
+): Result
+    return { code = made.code, message = made.message, refused = refused }
+end
+
 ---Read the seconds since the epoch. Tests replace it.
----@return integer seconds the current time
-function M.now()
+---@return seconds the current time
+function M.now(): number
     return os.time()
 end
 
 ---Name the state file of a card's clock.
----@param card string the card's full id
----@return string path the file
-function M.path(card)
+---@param card the card's full id
+---@return path the file
+function M.path(card: string): string
     return claims.path(card) .. SUFFIX
 end
 
 ---Name the file a stop moves the clock to while it logs the stretch.
----@param card string the card's full id
----@return string path the file
-function M.stopping_path(card)
+---@param card the card's full id
+---@return path the file
+function M.stopping_path(card: string): string
     return M.path(card) .. STOPPING_SUFFIX
 end
 
 ---Read a card's running clock.
----@param card string the card's full id
+---@param card the card's full id
 ---@return the clock, nil when none runs
-function M.read(card)
+function M.read(card: string): State?
     local text = fs.read(M.path(card))
     local start = text and tonumber(text:match("start=(%d+)"))
     local role = text and text:match("role=([^\n]+)")
@@ -100,8 +144,8 @@ end
 
 ---Count the minutes a stretch logs, rounded and held within 1 to 1440, or 0 under a minute.
 ---@param seconds the elapsed seconds
----@return integer minutes the minutes
-function M.minutes(seconds: number)
+---@return minutes the minutes
+function M.minutes(seconds: number): number
     if seconds < SECONDS_PER_MINUTE then
         return 0
     end
@@ -110,22 +154,26 @@ function M.minutes(seconds: number)
 end
 
 ---Start a card's clock.
----@param card core.Card the card
----@param role string the role the stretch counts for
----@return dev.cmd.board.Result result the refusal, or the start line
-function M.start(card, role)
+---@param card the card
+---@param role the role the stretch counts for
+---@return result the refusal, or the start line
+function M.start(card: core.Card, role: string): Result
     local prefix = card.id:sub(1, core.MIN_PREFIX)
     for _, label in ipairs(card.labels or {}) do
         if label == core.NEEDS_HUMAN then
-            return guards.failure(
-                "Card " .. prefix .. " is " .. core.NEEDS_HUMAN .. ". Nobody works it."
+            return refuse(
+                guards.failure(
+                    "Card " .. prefix .. " is " .. core.NEEDS_HUMAN .. ". Nobody works it."
+                )
             )
         end
     end
     local running = M.read(card.id)
     if running then
-        return guards.failure(
-            "Card " .. prefix .. " already has a running " .. running.role .. " clock."
+        return refuse(
+            guards.failure(
+                "Card " .. prefix .. " already has a running " .. running.role .. " clock."
+            )
         )
     end
     fs.remove(M.stopping_path(card.id))
@@ -137,15 +185,15 @@ function M.start(card, role)
         )
     end
     if not ok then
-        return guards.failure(message)
+        return refuse(guards.failure(message or ""))
     end
     return { output = "started the " .. role .. " clock on " .. prefix }
 end
 
 ---Name the file where the keep-alive loop leaves the time of its last renewal.
----@param card string the card's full id
----@return string path the file
-function M.beat_path(card)
+---@param card the card's full id
+---@return path the file
+function M.beat_path(card: string): string
     return claims.path(card) .. BEAT_SUFFIX
 end
 
@@ -154,11 +202,11 @@ end
 ---A live claim keeps the clock counting up to now. A claim that went quiet for longer than its
 ---lease stops it at the last renewal, or at its start when none came. A clock with no claim
 ---stops at twice the card's size.
----@param card core.Card the card, whose size sets the cap
+---@param card the card, whose size sets the cap
 ---@param running the clock
 ---@param now the epoch seconds the caller counts to
----@return integer ended the epoch seconds the clock stopped counting
-function M.ended(card, running, now: number)
+---@return ended the epoch seconds the clock stopped counting
+function M.ended(card: core.Card, running: State, now: number): number
     local text = fs.read(M.beat_path(card.id))
     local beat = text and tonumber(text:match("^%d+"))
     if beat and beat < running.start then
@@ -176,22 +224,24 @@ function M.ended(card, running, now: number)
 end
 
 ---Stop a card's clock and log its stretch on the card.
----@param backend core.Backend the board
----@param card core.Card the card
----@param note string? the note stored with the entry
+---@param backend the board
+---@param card the card
+---@param note the note stored with the entry
 ---@param at the epoch seconds to count to, now when nil
----@return dev.cmd.board.Result result the refusal, or the line naming the logged minutes
-function M.stop(backend, card, note, at: number?)
+---@return result the refusal, or the line naming the logged minutes
+function M.stop(backend: core.Backend, card: core.Card, note: string?, at: number?): Result
     local prefix = card.id:sub(1, core.MIN_PREFIX)
     local running = M.read(card.id)
     if not running then
-        return guards.failure("Card " .. prefix .. " has no running clock.")
+        return refuse(guards.failure("Card " .. prefix .. " has no running clock."))
     end
     local minutes = M.minutes((at or M.now()) - running.start)
     local claimed = M.stopping_path(card.id)
     local ok, message = fs.move(M.path(card.id), claimed)
     if not ok then
-        return guards.failure("Card " .. prefix .. " has a clock another stop already claimed.")
+        return refuse(
+            guards.failure("Card " .. prefix .. " has a clock another stop already claimed.")
+        )
     end
     if minutes == 0 then
         ok = true
@@ -199,16 +249,15 @@ function M.stop(backend, card, note, at: number?)
         ok, message = backend:log_time(card.id, minutes, running.role, note)
     end
     if not ok then
+        local refusal: string = message or ""
         local restored, why, reason = fs.move(claimed, M.path(card.id))
         if not restored then
-            if reason == fs.Reason.EXISTS then
-                why = "Another clock was started for the card meanwhile."
-            end
-            return guards.failure(message .. " The clock could not be put back: " .. why)
+            local cause = if reason == fs.Reason.EXISTS
+                then "Another clock was started for the card meanwhile."
+                else why or ""
+            return refuse(guards.failure(refusal .. " The clock could not be put back: " .. cause))
         end
-        local failure = guards.failure(message)
-        failure.refused = minutes > 0
-        return failure
+        return refuse(guards.failure(refusal), minutes > 0)
     end
     fs.remove(claimed)
     fs.remove(M.beat_path(card.id))
@@ -219,25 +268,30 @@ function M.stop(backend, card, note, at: number?)
 end
 
 ---Stop every clock whose claim lapsed or whose cap passed, and name the ones still running.
----@param backend core.Backend the board
----@param cards core.Card[] the board's cards
+---@param backend the board
+---@param cards the board's cards
 ---@param now the epoch seconds to count to
 ---@return the clocks still counting
----@return string[] warnings why a clock could not be stopped
-function M.sweep(backend, cards, now: number)
-    local running, warnings = {}, {}
+---@return warnings why a clock could not be stopped
+function M.sweep(
+    backend: core.Backend,
+    cards: { core.Card },
+    now: number
+): ({ Running }, { string })
+    local running: { Running } = {}
+    local warnings: { string } = {}
     if backend.timed == false then
         return running, warnings
     end
-    local by_id = {}
+    local by_id: { [string]: core.Card } = {}
     for _, card in ipairs(cards) do
         by_id[card.id] = card
     end
     for _, entry in ipairs(fs.list(claims.dir()) or {}) do
         local id = entry:match("^(.+)" .. SUFFIX:gsub("%.", "%%.") .. "$")
-        local card = id and by_id[id]
-        local clock = card and M.read(id)
-        if clock then
+        local card = if id then by_id[id] else nil
+        local clock = if id and card then M.read(id) else nil
+        if id and card and clock then
             local ended = M.ended(card, clock, now)
             if ended < now then
                 local stopped = M.stop(backend, card, nil, ended)
@@ -245,7 +299,7 @@ function M.sweep(backend, cards, now: number)
                     warnings[#warnings + 1] = "Could not stop the clock on "
                         .. id:sub(1, core.MIN_PREFIX)
                         .. ". "
-                        .. stopped.message
+                        .. (stopped.message or "")
                 end
             else
                 running[#running + 1] = {
@@ -265,13 +319,20 @@ end
 ---Icebox is the scoper's, Backlog the planner's, In Progress the implementer's, Review the
 ---reviewer's and Blocked the lead's. Ready and Verify take the role from the claimant's name,
 ---`repo/role/card`, and any other column counts no time.
----@param stages core.Stages the board's stages
----@param column string the column the card sits in
----@param claimant string the name the claim is held under
----@return string? role the role, nil when the column counts no time
-function M.column_role(stages, column, claimant)
+---@param stages the board's stages
+---@param column the column the card sits in
+---@param claimant the name the claim is held under
+---@return role the role, nil when the column counts no time
+function M.column_role(stages: core.Stages, column: string, claimant: string): string?
+    local columns = {
+        icebox = stages.icebox,
+        backlog = stages.backlog,
+        progress = stages.progress,
+        review = stages.review,
+        blocked = stages.blocked,
+    }
     for _, pair in ipairs(COLUMN_ROLES) do
-        if stages[pair.stage] == column then
+        if columns[pair.stage] == column then
             return pair.role
         end
     end
@@ -285,22 +346,28 @@ end
 ---
 ---A stop the board refuses drops the clock with a warning and a status note on the card naming
 ---the lost minutes, so a card never keeps a stale clock.
----@param backend core.Backend the board
----@param card core.Card the card
----@param column string? the column the card is in now, nil to only stop
----@param claimant string the name the claim is held under
+---@param backend the board
+---@param card the card
+---@param column the column the card is in now, nil to only stop
+---@param claimant the name the claim is held under
 ---@return why the clock could not follow, nil when it did
----@return string? detail the clock's own message for the reason
-function M.follow(backend, card, column, claimant)
+---@return detail the clock's own message for the reason
+function M.follow(
+    backend: core.Backend,
+    card: core.Card,
+    column: string?,
+    claimant: string
+): (Reason?, string?)
     if backend.timed == false then
-        return nil
+        return nil, nil
     end
-    local role = column and M.column_role(backend.stages, column, claimant)
+    local role = column and M.column_role(assert(backend.stages), column, claimant)
     local running = M.read(card.id)
     if running and running.role == role then
-        return nil
+        return nil, nil
     end
-    local reason, detail
+    local reason: Reason?
+    local detail: string?
     if running then
         local stopped = M.stop(backend, card)
         if stopped.code then
@@ -308,7 +375,7 @@ function M.follow(backend, card, column, claimant)
             fs.remove(M.path(card.id))
             reason, detail = M.Reason.DROPPED, stopped.message
             if stopped.refused and lost > 0 then
-                local refusal = stopped.message:gsub("%.$", "")
+                local refusal = (stopped.message or ""):gsub("%.$", "")
                 backend:note(
                     card.id,
                     `The {running.role} clock dropped {lost} minutes. The board refused the log: {refusal}.`,
@@ -328,31 +395,38 @@ function M.follow(backend, card, column, claimant)
 end
 
 ---Run `time start` or `time stop` from its parsed words and flags.
----@param backend core.Backend the board
----@param positional string[] the words, the clock word then the card
----@param as_flag string? the `--as` value
----@param note string? the `--note` value
----@param find fun(word: string): core.Card?, dev.cmd.board.Result? the card lookup
----@return dev.cmd.board.Result result the outcome of the command
-function M.run(backend, positional, as_flag, note, find)
+---@param backend the board
+---@param positional the words, the clock word then the card
+---@param as_flag the `--as` value
+---@param note the `--note` value
+---@param find the card lookup
+---@return result the outcome of the command
+function M.run(
+    backend: core.Backend,
+    positional: { string },
+    as_flag: string?,
+    note: string?,
+    find: (word: string) -> (core.Card?, Result?)
+): Result
     local word = positional[1]
+    local role = M.role(as_flag)
     if #positional ~= 2 then
-        return guards.usage("Needs a card after " .. word .. ".")
-    elseif word == START and not M.role(as_flag) then
-        return guards.usage(
-            "The " .. guards.AS_FLAG .. " flag needs the role the clock counts for."
+        return refuse(guards.usage("Needs a card after " .. word .. "."))
+    elseif word == START and not role then
+        return refuse(
+            guards.usage("The " .. guards.AS_FLAG .. " flag needs the role the clock counts for.")
         )
     elseif word == STOP and as_flag then
-        return guards.usage(
-            "A stop takes no " .. guards.AS_FLAG .. " flag. The clock keeps its role."
+        return refuse(
+            guards.usage("A stop takes no " .. guards.AS_FLAG .. " flag. The clock keeps its role.")
         )
     end
     local card, missing = find(positional[2])
     if not card then
-        return missing
+        return assert(missing)
     end
-    if word == START then
-        return M.start(card, M.role(as_flag))
+    if word == START and role then
+        return M.start(card, role)
     end
     return M.stop(backend, card, note)
 end

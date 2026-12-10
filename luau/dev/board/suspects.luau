@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local config = require("@dev/config")
 local fs = require("@dev/fs")
@@ -22,14 +21,23 @@ export type Entry = {
 
 ---Read the folder prefixes a required module is searched under.
 ---They come from `board.ship.source_roots`.
----@param root string the project root
----@return string[] roots the prefixes, empty when the key is unset
-local function source_roots(root)
+---@param root the project root
+---@return the prefixes, empty when the key is unset
+local function source_roots(root: string): { string }
     local roots = config.get(root, "board.ship.source_roots")
-    return type(roots) == "table" and roots or {}
+    local found: { string } = {}
+    if type(roots) == "table" then
+        -- A decoded config list holds anything, and each item is checked as it is read
+        for _, base in ipairs(roots :: { unknown }) do
+            if type(base) == "string" then
+                found[#found + 1] = base
+            end
+        end
+    end
+    return found
 end
 
-local function module_file(root, roots, name)
+local function module_file(root: string, roots: { string }, name: string): string?
     local relative = (name:gsub("%.", "/"))
     for _, base in ipairs(roots) do
         for _, suffix in ipairs(MODULE_SUFFIXES) do
@@ -39,13 +47,14 @@ local function module_file(root, roots, name)
             end
         end
     end
+    return nil
 end
 
 ---Add each existing repo file that the text names in a quoted string.
----@param root string the project root
----@param text string the text to scan
----@param found table<string, boolean> the paths found so far, updated in place
-local function add_quoted(root, text, found)
+---@param root the project root
+---@param text the text to scan
+---@param found the paths found so far, updated in place
+local function add_quoted(root: string, text: string, found: { [string]: boolean })
     for _, pattern in ipairs({ '"([^"\n]+)"', "'([^'\n]+)'" }) do
         for name in text:gmatch(pattern) do
             if fs.read(root .. "/" .. name) then
@@ -59,12 +68,13 @@ end
 ---files it names in a quoted string.
 ---A quoted file counts as itself. Only the first file is scanned for quoted names, and a quoted
 ---file is not traversed.
----@param root string the project root
----@param path string the file, relative to the root
----@return table<string, boolean> loaded the paths, the file itself included
-function M.loaded(root, path)
-    local seen, queue = { [path] = true }, { path }
-    local quoted = {}
+---@param root the project root
+---@param path the file, relative to the root
+---@return the paths, the file itself included
+function M.loaded(root: string, path: string): { [string]: boolean }
+    local seen: { [string]: boolean } = { [path] = true }
+    local queue: { string } = { path }
+    local quoted: { [string]: boolean } = {}
     local roots = source_roots(root)
     add_quoted(root, fs.read(root .. "/" .. path) or "", quoted)
     local at = 1
@@ -86,19 +96,21 @@ function M.loaded(root, path)
 end
 
 ---Name, for each failing test file, the cards whose landed commit touched what it loads.
----@param root string the project root
----@param failed string[] the failing test files
+---@param root the project root
+---@param failed the failing test files
 ---@param entries the cards that would ship
----@return string[] lines the suspect list
+---@return the suspect list
 ---@return each card the list names, once
-function M.lines(root, failed, entries)
+function M.lines(root: string, failed: { string }, entries: { Entry }): ({ string }, { Entry })
     if #failed == 0 then
         return { "The failing row printed no FAIL line, so no suspect is named." }, {}
     end
-    local named, listed = {}, {}
-    local touched, unread = {}, {}
+    local named: { Entry } = {}
+    local listed: { [number]: boolean } = {}
+    local touched: { { [string]: boolean } } = {}
+    local unread: { string } = {}
     for i, entry in ipairs(entries) do
-        local set = {}
+        local set: { [string]: boolean } = {}
         local files = land.touched(root, entry.landed)
         if not files then
             unread[#unread + 1] = "  The files of " .. entry.label .. " could not be read."
@@ -114,7 +126,7 @@ function M.lines(root, failed, entries)
     end
     for _, path in ipairs(failed) do
         local loaded = M.loaded(root, path)
-        local hits = {}
+        local hits: { string } = {}
         for i, entry in ipairs(entries) do
             for file in pairs(loaded) do
                 if touched[i][file] then

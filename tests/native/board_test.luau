@@ -22,7 +22,7 @@ local function same(actual, expected)
 end
 
 case("every board module and helper command compiles as Luau", function()
-    local files = { "luau/dev/board.luau" }
+    local files = {}
     for _, dir in ipairs({ "luau/dev/board", "luau/dev/commands/__board" }) do
         for _, name in ipairs(runtime.assets(dir)) do
             if name:match("%.luau$") then

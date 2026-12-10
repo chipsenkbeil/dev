@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local lock = require("@dev/lock")
 local dev_os = require("@dev/os")
@@ -17,22 +16,22 @@ local ID_BYTES = 16
 ---finished file into place.
 local M = {}
 
-type Opts = {
+export type Opts = {
     ---whether the files are state no one else may read
     private: boolean?,
 }
 
 ---Find the directory that holds the boards and the queues.
----@return string dir the `dev/boards` directory under the state home
-function M.dir()
+---@return dir the `dev/boards` directory under the state home
+function M.dir(): string
     return xdg.state_home() .. "/" .. STATE_NAME
 end
 
 ---Make a random id, the shape of a version 4 UUID.
----@return string id the id, in lower case hex
-function M.id()
+---@return id the id, in lower case hex
+function M.id(): string
     local bytes = assert(dev_os.random_bytes(ID_BYTES))
-    local hex = bytes:gsub(".", function(char)
+    local hex = bytes:gsub(".", function(char: string): string
         return string.format("%02x", char:byte())
     end)
     return string.format(
@@ -40,7 +39,7 @@ function M.id()
         hex:sub(1, 8),
         hex:sub(9, 12),
         hex:sub(14, 16),
-        8 + tonumber(hex:sub(17, 17), 16) % 4,
+        8 + assert(tonumber(hex:sub(17, 17), 16)) % 4,
         hex:sub(18, 20),
         hex:sub(21, 32)
     )
@@ -49,28 +48,28 @@ end
 M.now = os.time
 
 ---Tell the time as an RFC 3339 stamp in UTC.
----@param at integer? seconds since the epoch, `now()` when nil
----@return string stamp the stamp, such as `2026-10-27T22:28:05Z`
-function M.stamp(at)
+---@param at seconds since the epoch, `now()` when nil
+---@return stamp the stamp, such as `2026-10-27T22:28:05Z`
+function M.stamp(at: number?): string
     return os.date("!%Y-%m-%dT%H:%M:%SZ", at or M.now())
 end
 
 ---Make a directory, at mode 700 when it holds private state.
----@param dir string the directory
----@param private boolean? whether the directory holds state no one else may read
----@return true? ok true on success
----@return string? message the lower layer's message, nil when the reason names the refusal
----@return core.FileReason? reason the fixed reason it failed
----@return string? detail the directory the reason names
-local function prepare(dir, private)
+---@param dir the directory
+---@param private whether the directory holds state no one else may read
+---@return ok true on success
+---@return message the lower layer's message, nil when the reason names the refusal
+---@return reason the fixed reason it failed
+---@return detail the directory the reason names
+local function prepare(dir: string, private: boolean?): (true?, string?, core.FileReason?, string?)
     local ok, message = fs.mkdir(dir, { parents = true })
     if not ok then
-        return nil, message
+        return nil, message, nil, nil
     end
     if private and dev_os.run({ "chmod", "700", dir }) ~= 0 then
         return nil, nil, core.FileReason.PROTECT, dir
     end
-    return true
+    return true, nil, nil, nil
 end
 
 ---Run a function while holding the exclusive lock beside a file.
@@ -79,15 +78,18 @@ end
 ---state directory, named for the file's path, so the project tree gets no lock
 ---file. The system drops it when the process ends, so a crash never leaves one
 ---behind.
----@generic A, B
----@param path string the file the lock guards
+---@param path the file the lock guards
 ---@param opts whether the files are private
----@param fn fun(): A?, B? what to run
----@return A? first what `fn` returned, nil when the lock could not be taken
----@return B|string? second the second value of `fn`, or the lower layer's message when the lock could not be taken
----@return core.FileReason? reason the fixed reason the lock could not be taken
----@return string? detail the path or directory the reason names
-function M.locked(path, opts, fn)
+---@param fn what to run
+---@return first what `fn` returned, nil when the lock could not be taken
+---@return second the second value of `fn`, or the lower layer's message when the lock could not be taken
+---@return reason the fixed reason the lock could not be taken
+---@return detail the path or directory the reason names
+function M.locked<A, B>(
+    path: string,
+    opts: Opts?,
+    fn: () -> (A?, B?)
+): (A?, (B | string)?, core.FileReason?, string?)
     local private = opts and opts.private
     local lock_path = path .. ".lock"
     if not private then
@@ -110,18 +112,18 @@ function M.locked(path, opts, fn)
     if not ran then
         error(first, 0)
     end
-    return first, second
+    return first, second, nil, nil
 end
 
 ---Read a JSON file.
----@param path string the file
----@return any? doc the decoded document, nil when the file is missing or unreadable
----@return string? message the lower layer's message, nil when the file is missing or the reason names the refusal
----@return core.FileReason? reason the fixed reason it could not be used
----@return string? detail the path the reason names
-function M.read(path)
+---@param path the file
+---@return doc the decoded document, nil when the file is missing or unreadable
+---@return message the lower layer's message, nil when the file is missing or the reason names the refusal
+---@return reason the fixed reason it could not be used
+---@return detail the path the reason names
+function M.read(path: string): (unknown, string?, core.FileReason?, string?)
     if not fs.exists(path) then
-        return nil
+        return nil, nil, nil, nil
     end
     local text, err = fs.read(path)
     if not text then
@@ -131,18 +133,22 @@ function M.read(path)
     if doc == nil then
         return nil, nil, core.FileReason.NOT_JSON, path
     end
-    return doc
+    return doc, nil, nil, nil
 end
 
 ---Write a file by making a temporary one beside it and renaming it over.
----@param path string the file
----@param text string what it holds
+---@param path the file
+---@param text what it holds
 ---@param opts whether to make it readable by its owner alone
----@return true? ok true on success
----@return string? message the lower layer's message, nil when the reason names the refusal
----@return core.FileReason? reason the fixed reason it failed
----@return string? detail the path or directory the reason names
-function M.write(path, text, opts)
+---@return ok true on success
+---@return message the lower layer's message, nil when the reason names the refusal
+---@return reason the fixed reason it failed
+---@return detail the path or directory the reason names
+function M.write(
+    path: string,
+    text: string,
+    opts: Opts?
+): (true?, string?, core.FileReason?, string?)
     local private = opts and opts.private
     local ok, message, reason, detail = prepare(fs.dirname(path), private)
     if not ok then
@@ -153,7 +159,7 @@ function M.write(path, text, opts)
     if not ok then
         return nil, tostring(message), core.FileReason.WRITE, path
     end
-    return true
+    return true, nil, nil, nil
 end
 
 return M

@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local review = require("@dev/board/review")
 
@@ -34,9 +33,10 @@ M.RULE = {
 }
 
 ---List every rule name, sorted.
-function M.names()
-    local names = {}
-    for _, name in pairs(M.RULE) do
+function M.names(): { string }
+    local names: { string } = {}
+    local rules: { [string]: string } = M.RULE
+    for _, name in pairs(rules) do
         names[#names + 1] = name
     end
     table.sort(names)
@@ -62,7 +62,23 @@ export type Facts = {
     ---the card's links, read only when a rule needs them
     links: () -> ({ core.Link }?, string?),
     ---the card's children, total 0 when it has none, and whether it is an epic
-    children: () -> ({ done: number, total: number, epic: boolean? }?, string?),
+    children: () -> (Kids?, string?),
+}
+
+export type Kids = {
+    ---how many children are done
+    done: number,
+    ---how many children there are
+    total: number,
+    ---whether the card is an epic
+    epic: boolean?,
+}
+
+export type Finding = {
+    ---the stable name of the rule
+    rule: string,
+    ---what the card breaks
+    text: string,
 }
 
 local RULE = M.RULE
@@ -71,13 +87,12 @@ local RULE = M.RULE
 local AGENT = core.ACTOR.AGENT
 
 ---Tell whether an outcome's text says the change is on main or lands first.
----@param name string the outcome text
----@return boolean
-local function waits_for_land(name)
+---@param name the outcome text
+local function waits_for_land(name: string): boolean
     return name:find("on main", 1, true) ~= nil or name:find("after land", 1, true) ~= nil
 end
 
-local function word_count(description)
+local function word_count(description: string?): number
     local count = 0
     if not description then
         return 0
@@ -88,7 +103,7 @@ local function word_count(description)
     return count
 end
 
-local function asks(comments)
+local function asks(comments: { core.Comment }): boolean
     for _, comment in ipairs(comments) do
         if comment.kind == core.NoteKind.QUESTION or comment.kind == core.NoteKind.BLOCKED then
             return true
@@ -98,9 +113,8 @@ local function asks(comments)
 end
 
 ---Tell whether an agent left a question that nobody has answered.
----@param comments core.Comment[] the card's comments
----@return boolean asked
-local function agent_asked(comments)
+---@param comments the card's comments
+local function agent_asked(comments: { core.Comment }): boolean
     for _, comment in ipairs(comments) do
         local question = comment.question
         if comment.actor == AGENT and question and not question.answer then
@@ -110,31 +124,31 @@ local function agent_asked(comments)
     return false
 end
 
-local function blocked_rule(facts)
+local function blocked_rule(facts: Facts): (string?, string?)
     local comments, why = facts.comments()
     if not comments then
         return nil, why
     end
     if asks(comments) then
-        return nil
+        return nil, nil
     end
-    local links
+    local links: { core.Link }?
     links, why = facts.links()
     if not links then
         return nil, why
     end
     for _, link in ipairs(links) do
         if link.kind == core.LinkKind.BLOCKED_BY then
-            return nil
+            return nil, nil
         end
     end
-    return "blocked with no question or blocked note and no blocker"
+    return "blocked with no question or blocked note and no blocker", nil
 end
 
 ---Describe the outcomes of a card that are still open.
----@param card core.Card the card
----@return string? rule how many outcomes are open, nil when all are ticked
-local function unticked(card)
+---@param card the card
+---@return how many outcomes are open, nil when all are ticked
+local function unticked(card: core.Card): string?
     local open = 0
     for _, outcome in ipairs(card.outcomes) do
         if not outcome.done then
@@ -144,14 +158,16 @@ local function unticked(card)
     if open > 0 then
         return open .. " of " .. #card.outcomes .. " outcomes unticked"
     end
+    return nil
 end
 
 ---Name who both claimed a card and recorded a review on it.
----@param comments core.Comment[] the card's comments
----@return string? rule the overlapping names, nil when no name played both roles
-local function overlap(comments)
+---@param comments the card's comments
+---@return the overlapping names, nil when no name played both roles
+local function overlap(comments: { core.Comment }): string?
     local builders = core.claimants(comments)
-    local seen, names = {}, {}
+    local seen: { [string]: boolean } = {}
+    local names: { string } = {}
     for _, comment in ipairs(comments) do
         local record = review.parse(comment.body)
         if record and builders[record.by] and not seen[record.by] then
@@ -163,14 +179,15 @@ local function overlap(comments)
     if #names > 0 then
         return "built and reviewed by the same name: " .. table.concat(names, ", ")
     end
+    return nil
 end
 
 ---Name who both claimed a card and ticked an outcome on it.
----@param comments core.Comment[] the card's comments
----@return string? rule the overlapping names, nil when no name played both roles
-local function verified_overlap(comments)
+---@param comments the card's comments
+---@return the overlapping names, nil when no name played both roles
+local function verified_overlap(comments: { core.Comment }): string?
     local builders = core.claimants(comments)
-    local names = {}
+    local names: { string } = {}
     for name in pairs(core.tickers(comments)) do
         if builders[name] then
             names[#names + 1] = name
@@ -180,23 +197,24 @@ local function verified_overlap(comments)
     if #names > 0 then
         return "built and verified by the same name: " .. table.concat(names, ", ")
     end
+    return nil
 end
 
 ---List the rules a card breaks.
----@param card core.Card the card
+---@param card the card
 ---@param opts the board's columns, the lazy reads and whether Done cards are held to the v4 sections too
 ---@return the rule name and text of each finding, empty when the card follows every rule
 ---@return why a read failed
 ---@return the indexes of the findings only the owner can fix
-function M.card(card, opts)
+function M.card(card: core.Card, opts: Opts): ({ Finding }?, string?, { [number]: boolean }?)
     if core.is_turn_card(card) then
         return {}, nil, {}
     end
     local stages, facts = opts.stages, opts.facts
-    local rules = {}
-    local owned = {}
+    local rules: { Finding } = {}
+    local owned: { [number]: boolean } = {}
     local human = core.labelled(card, core.NEEDS_HUMAN)
-    local function add(rule, text, agent)
+    local function add(rule: string, text: string, agent: boolean?)
         rules[#rules + 1] = { rule = rule, text = text }
         if human and not agent then
             owned[#rules] = true
@@ -210,8 +228,9 @@ function M.card(card, opts)
     local need_outcomes = not dropped
         and not card.outcomes_unreadable
         and (not card.done or opts.strict == true)
-    local kids, kids_why
-    local function children()
+    local kids: Kids?
+    local kids_why: string?
+    local function children(): (Kids?, string?)
         if not kids then
             kids, kids_why = facts.children()
         end
@@ -222,7 +241,7 @@ function M.card(card, opts)
         if need_outcomes then
             local found, why = children()
             if not found then
-                return nil, why
+                return nil, why, nil
             end
             child_total, child_epic = found.total, found.epic == true
             child_closing = card.done and core.children_closed(found)
@@ -271,18 +290,20 @@ function M.card(card, opts)
         if lacks_checks or names_checks or lacks_required or lacks_bare then
             local found, why = children()
             if not found then
-                return nil, why
+                return nil, why, nil
             end
             if found.total == 0 and lacks_checks then
                 add(RULE.CHECKS_ROW, "no checks row")
             end
-            if found.total == 0 and lacks_required then
-                for _, row in ipairs(core.missing_rows(card.checks, opts.required)) do
+            local required = opts.required
+            local bare = opts.bare
+            if found.total == 0 and lacks_required and required then
+                for _, row in ipairs(core.missing_rows(card.checks, required)) do
                     add(RULE.REQUIRED_ROWS, "checks lack the required row: " .. row)
                 end
             end
-            if found.total == 0 and lacks_bare then
-                for _, row in ipairs(core.missing_bare_rows(card.checks, opts.bare)) do
+            if found.total == 0 and lacks_bare and bare then
+                for _, row in ipairs(core.missing_bare_rows(card.checks, bare)) do
                     add(RULE.BARE_ROWS, "checks lack the bare row: " .. row)
                 end
             end
@@ -316,7 +337,7 @@ function M.card(card, opts)
     if human then
         local list, why = facts.comments()
         if not list then
-            return nil, why
+            return nil, why, nil
         end
         if agent_asked(list) then
             if unsized then
@@ -337,7 +358,7 @@ function M.card(card, opts)
     if column == stages.blocked then
         local rule, why = blocked_rule(facts)
         if why then
-            return nil, why
+            return nil, why, nil
         end
         if rule then
             add(RULE.BLOCKED_NO_REASON, rule)
@@ -349,7 +370,7 @@ function M.card(card, opts)
     if landed then
         local found, why = children()
         if not found then
-            return nil, why
+            return nil, why, nil
         end
         local unfinished = core.open_children(found)
         if unfinished > 0 then
@@ -365,7 +386,7 @@ function M.card(card, opts)
     if landed then
         local comments, why = facts.comments()
         if not comments then
-            return nil, why
+            return nil, why, nil
         end
         local shared = overlap(comments)
         if shared then

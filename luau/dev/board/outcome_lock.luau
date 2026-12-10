@@ -1,14 +1,15 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
+local core = require("@dev/board/core")
+
 ---The columns where the board locks a card's outcomes, read from the board's own column setting.
 local M = {}
 
 ---Name the refusal of an outcome change on a card in a column the board locks.
----@param rows board.ColumnRow[] the board's columns
----@param column string the column the card sits in
----@param what string the change, as the refusal names it
----@return string? message the refusal, nil when the card's outcomes may change
-function M.refusal(rows, column, what)
+---@param rows the board's columns
+---@param column the column the card sits in
+---@param what the change, as the refusal names it
+---@return the refusal, nil when the card's outcomes may change
+function M.refusal(rows: { core.ColumnRow }, column: string, what: string): string?
     local lowered = column:lower()
     for _, row in ipairs(rows) do
         if row.outcomes_locked == true and row.name:lower() == lowered then

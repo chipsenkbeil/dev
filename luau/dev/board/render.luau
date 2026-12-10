@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local text = require("@dev/text")
 local ui = require("@dev/ui")
@@ -38,7 +37,7 @@ local SIZE_STYLES = {
 ---The table headers, before a column is left out.
 local HEADERS = { "ID", "COLUMN", "LANE", "SIZE", "LABELS", "DONE", "HELD BY", "NAME" }
 
-local function column_style(stages, column)
+local function column_style(stages: core.Stages, column: string): string
     if column == stages.progress then
         return ui.Style.GREEN
     elseif column == stages.blocked then
@@ -47,7 +46,7 @@ local function column_style(stages, column)
     return ui.Style.DIM
 end
 
-local function size_cell(screen, card)
+local function size_cell(screen: ui.Context, card: core.Card): string
     local color = card.color or core.SIZES.unsized
     local dots = SIZE_DOTS[color]
     if not dots then
@@ -56,14 +55,14 @@ local function size_cell(screen, card)
     return ui.paint(screen, DOT:rep(dots), SIZE_STYLES[color])
 end
 
-local function paint_run(screen, glyph, count, style)
+local function paint_run(screen: ui.Context, glyph: string, count: number, style: string): string
     if count == 0 then
         return ""
     end
     return ui.paint(screen, glyph:rep(count), style)
 end
 
-local function meter_cell(screen, card)
+local function meter_cell(screen: ui.Context, card: core.Card): string
     local total = #card.outcomes
     if total == 0 then
         return ui.paint(screen, "-", ui.Style.DIM)
@@ -94,9 +93,9 @@ type View = {
     stages: core.Stages,
 }
 
-local function terminal_cells(screen, card, view)
-    local labels = #card.labels > 0 and table.concat(card.labels, ",") or "-"
-    local cells = { card.id:sub(1, core.MIN_PREFIX) }
+local function terminal_cells(screen: ui.Context, card: core.Card, view: View): { ui.Cell }
+    local labels = if #card.labels > 0 then table.concat(card.labels, ",") else "-"
+    local cells: { ui.Cell } = { card.id:sub(1, core.MIN_PREFIX) }
     if view.with_column then
         local style = column_style(view.stages, card.column)
         cells[#cells + 1] = ui.paint(screen, card.column, style)
@@ -115,8 +114,8 @@ local function terminal_cells(screen, card, view)
     return cells
 end
 
-local function terminal_table(screen, cards, view)
-    local headers = {}
+local function terminal_table(screen: ui.Context, cards: { core.Card }, view: View): { string }
+    local headers: { string } = {}
     for _, header in ipairs(HEADERS) do
         local shown = (header ~= "COLUMN" or view.with_column)
             and (header ~= "LANE" or view.lanes)
@@ -125,27 +124,31 @@ local function terminal_table(screen, cards, view)
             headers[#headers + 1] = header
         end
     end
-    local rows = {}
+    local rows: { { ui.Cell } } = {}
     for _, card in ipairs(cards) do
         rows[#rows + 1] = terminal_cells(screen, card, view)
     end
     return ui.table(screen, headers, rows)
 end
 
-local function summary_lines(screen, cards, stages)
-    local counts = {}
+local function summary_lines(
+    screen: ui.Context,
+    cards: { core.Card },
+    stages: core.Stages
+): { string }
+    local counts: { [string]: number } = {}
     for _, card in ipairs(cards) do
         counts[card.column] = (counts[card.column] or 0) + 1
     end
     local parts = { ui.paint(screen, text.count(#cards, "card"), ui.Style.BOLD) }
-    local shown = {}
+    local shown: { string } = {}
     for _, column in ipairs(stages.list) do
         shown[#shown + 1] = column
     end
     for _, column in ipairs(stages.finished) do
         shown[#shown + 1] = column
     end
-    local seen = {}
+    local seen: { [string]: boolean } = {}
     for _, column in ipairs(shown) do
         if counts[column] and not seen[column] then
             seen[column] = true
@@ -163,7 +166,27 @@ local function summary_lines(screen, cards, stages)
     return { table.concat(parts, " · "), table.concat(legend, "  ") }
 end
 
-local function terminal_flat(screen, cards, opts)
+type FlatOpts = {
+    ---whether a claimant column is drawn
+    holders: boolean,
+    ---whether a lane column is drawn
+    lanes: boolean,
+    ---the board's stages
+    stages: core.Stages,
+}
+
+type GroupedOpts = {
+    ---whether a claimant column is drawn
+    holders: boolean,
+    ---whether a lane column is drawn
+    lanes: boolean,
+    ---whether the finished column is listed
+    shows_done: boolean,
+    ---the board's stages
+    stages: core.Stages,
+}
+
+local function terminal_flat(screen: ui.Context, cards: { core.Card }, opts: FlatOpts): { string }
     return terminal_table(
         screen,
         cards,
@@ -171,15 +194,21 @@ local function terminal_flat(screen, cards, opts)
     )
 end
 
-local function terminal_grouped(screen, cards, opts)
-    local inner = screen:with_height(screen.height)
+local function terminal_grouped(
+    screen: ui.Context,
+    cards: { core.Card },
+    opts: GroupedOpts
+): { string }
+    local inner = screen:with_height(screen.height or 0)
+    inner.height = screen.height
     inner.width = screen.width - #GROUP_INDENT
     local lines = terminal_table(
         inner,
         cards,
         { holders = opts.holders, with_column = false, lanes = opts.lanes, stages = opts.stages }
     )
-    local groups, order = {}, {}
+    local groups: { [string]: { string } } = {}
+    local order: { string } = {}
     for at, card in ipairs(cards) do
         if not groups[card.column] then
             groups[card.column] = {}
@@ -187,7 +216,7 @@ local function terminal_grouped(screen, cards, opts)
         end
         table.insert(groups[card.column], lines[at + 1])
     end
-    local out = {}
+    local out: { string } = {}
     for _, column in ipairs(order) do
         if #out > 0 then
             out[#out + 1] = ""
@@ -212,7 +241,7 @@ local function terminal_grouped(screen, cards, opts)
     return out
 end
 
-type Opts = {
+export type Opts = {
     ---whether a claimant column is drawn
     holders: boolean,
     ---whether a lane column is drawn
@@ -226,32 +255,29 @@ type Opts = {
 }
 
 ---Draw the summary lines and the card table for a color terminal.
----@param screen dev.ui.Context the terminal to draw for
----@param cards core.Card[] the cards to show
+---@param screen the terminal to draw for
+---@param cards the cards to show
 ---@param opts how to draw them
----@return string[] lines the lines to print
-function M.ls(screen, cards, opts)
+---@return the lines to print
+function M.ls(screen: ui.Context, cards: { core.Card }, opts: Opts): { string }
     local lines = summary_lines(screen, cards, opts.stages)
-    local finished = {}
+    local finished: { [string]: boolean } = {}
     for _, name in ipairs(opts.stages.finished) do
         finished[name] = true
     end
     lines[#lines + 1] = ""
-    local body
-    if opts.grouped then
-        body = terminal_grouped(screen, cards, {
+    local body: { string } = if opts.grouped
+        then terminal_grouped(screen, cards, {
             holders = opts.holders,
             lanes = opts.lanes,
             shows_done = opts.want ~= nil and finished[opts.want],
             stages = opts.stages,
         })
-    else
-        body = terminal_flat(
+        else terminal_flat(
             screen,
             cards,
             { holders = opts.holders, lanes = opts.lanes, stages = opts.stages }
         )
-    end
     for _, line in ipairs(body) do
         lines[#lines + 1] = line
     end
@@ -259,13 +285,13 @@ function M.ls(screen, cards, opts)
 end
 
 ---Format a card's history as aligned rows, one per event.
----@param events core.HistoryEvent[] the events, newest first
----@return string text the rows, or `no history` when there are none
-function M.history(events)
+---@param events the events, newest first
+---@return the rows, or `no history` when there are none
+function M.history(events: { core.HistoryEvent }): string
     if #events == 0 then
         return "no history"
     end
-    local rows = {}
+    local rows: { { string } } = {}
     for index, event in ipairs(events) do
         local change = "-"
         if event.from or event.to then

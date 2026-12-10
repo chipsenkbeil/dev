@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local os = require("@dev/os")
 local vcs = require("@dev/vcs")
 
@@ -20,13 +19,18 @@ local CASE_SEPARATOR = CASE_DELIMITER .. CASE_SPACE
 local RED_PATTERN = "^Ship went red .*%(epoch (%d+)%)%.$"
 local LANDED_PATTERNS = { "^Landed commit ", "^landed %x+ on ", "^Landed change " }
 
+export type Landed = {
+    ---the landed commit, a full id or a prefix
+    landed: string,
+}
+
 ---Write the note a red ship leaves on a suspect card.
----@param commit string the short commit the ship tested
----@param now integer the epoch seconds
----@param cases string[]? the failing cases the ship printed
----@return string text the note
-function M.red_text(commit, now, cases)
-    local escaped = {}
+---@param commit the short commit the ship tested
+---@param now the epoch seconds
+---@param cases the failing cases the ship printed
+---@return the note
+function M.red_text(commit: string, now: number, cases: { string }?): string
+    local escaped: { string } = {}
     for _, case in ipairs(cases or {}) do
         escaped[#escaped + 1] = case:gsub("[\\;]", "\\%0")
     end
@@ -40,14 +44,16 @@ function M.red_text(commit, now, cases)
 end
 
 ---Read the failing cases a red note lists.
----@param body string the note's text
----@return string[]? cases the cases, nil when the note lists none
-function M.red_cases(body)
+---@param body the note's text
+---@return the cases, nil when the note lists none
+function M.red_cases(body: string): { string }?
     local list = body:match("^Ship went red at commit %S+ on (.-) with this card a suspect")
     if not list then
         return nil
     end
-    local cases, current, pos = {}, {}, 1
+    local cases: { string } = {}
+    local current: { string } = {}
+    local pos = 1
     while pos <= #list do
         local char = list:sub(pos, pos)
         if char == "\\" and pos < #list then
@@ -68,7 +74,7 @@ function M.red_cases(body)
     return cases
 end
 
-local function landed(body)
+local function landed(body: string): boolean
     for _, pattern in ipairs(LANDED_PATTERNS) do
         if body:match(pattern) then
             return true
@@ -77,7 +83,7 @@ local function landed(body)
     return false
 end
 
-local function shares(listed, cases)
+local function shares(listed: { string }?, cases: { string }): boolean
     if not listed then
         return true
     end
@@ -92,11 +98,11 @@ local function shares(listed, cases)
 end
 
 ---Read when a card first went red on one of the current cases since its newest land note.
----@param comments {body: string}[] the card's comments, oldest first
----@param cases string[] the failing cases of this ship
----@return integer? since the epoch seconds of the first such red note, nil when it has none
-function M.red_since(comments, cases)
-    local since
+---@param comments the card's comments, oldest first
+---@param cases the failing cases of this ship
+---@return the epoch seconds of the first such red note, nil when it has none
+function M.red_since(comments: { { body: string } }, cases: { string }): number?
+    local since: number? = nil
     for _, comment in ipairs(comments) do
         local epoch = comment.body:match(RED_PATTERN)
         if landed(comment.body) then
@@ -109,10 +115,10 @@ function M.red_since(comments, cases)
 end
 
 ---Read the landed commit of the newest revert note that no later land note follows.
----@param comments {body: string}[] the card's comments, oldest first
----@return string? commit the short landed commit that was reverted, nil when none is pending
-function M.reverted(comments)
-    local commit
+---@param comments the card's comments, oldest first
+---@return the short landed commit that was reverted, nil when none is pending
+function M.reverted(comments: { { body: string } }): string?
+    local commit: string? = nil
     for _, comment in ipairs(comments) do
         if landed(comment.body) then
             commit = nil
@@ -123,7 +129,7 @@ function M.reverted(comments)
     return commit
 end
 
-local function last_line(text)
+local function last_line(text: string): string
     local last = ""
     for line in text:gmatch("[^\n]+") do
         last = line
@@ -132,12 +138,12 @@ local function last_line(text)
 end
 
 ---Put the reverse of a landed commit under the working copy, or on the checked-out branch in git.
----@param root string the project root
----@param commit string the landed commit
----@return boolean ok whether the revert applied cleanly
----@return string? reason one of `Reason` when it did not
----@return string? detail the last line the tool printed
-function M.apply(root, commit)
+---@param root the project root
+---@param commit the landed commit
+---@return whether the revert applied cleanly
+---@return one of `Reason` when it did not
+---@return the last line the tool printed
+function M.apply(root: string, commit: string): (boolean, string?, string?)
     if vcs.backend(root) == vcs.GIT then
         local base = vcs.base(root, vcs.GIT)
         local out, code =
@@ -149,11 +155,11 @@ function M.apply(root, commit)
             )
             os.capture(vcs.with(base, "revert", "--abort"), { stderr = "null" })
             if pending == 0 then
-                return false, M.Reason.CONFLICT
+                return false, M.Reason.CONFLICT, nil
             end
             return false, M.Reason.FAILED, last_line(out)
         end
-        return true
+        return true, nil, nil
     end
     local base = vcs.base(root, vcs.JJ, { quiet = true })
     local out, code = os.capture(
@@ -169,26 +175,27 @@ function M.apply(root, commit)
     )
     if state ~= "clean" then
         os.capture(vcs.with(base, "abandon", "@-"), { stderr = "null" })
-        return false, M.Reason.CONFLICT
+        return false, M.Reason.CONFLICT, nil
     end
-    return true
+    return true, nil, nil
 end
 
 ---Order entries newest landed commit first, so a revert meets the later changes it undoes first.
----@param root string the project root
----@param entries {landed: string}[] the entries, each with its landed commit, a full id or a prefix
----@return {landed: string}[] ordered the same entries, or as given when the order cannot be read
-function M.newest_first(root, entries)
+---@param root the project root
+---@param entries the entries, each with its landed commit, a full id or a prefix
+---@return the same entries, or as given when the order cannot be read
+function M.newest_first<T>(root: string, entries: { T & Landed }): { T & Landed }
     if #entries < 2 then
         return entries
     end
-    local out, code
+    local out: string
+    local code: number
     if vcs.backend(root) == vcs.GIT then
         local base = vcs.base(root, vcs.GIT)
         out, code =
             os.capture(vcs.with(base, "rev-list", "--topo-order", "HEAD"), { stderr = "null" })
     else
-        local commits = {}
+        local commits: { string } = {}
         for _, entry in ipairs(entries) do
             commits[#commits + 1] = entry.landed
         end
@@ -209,11 +216,11 @@ function M.newest_first(root, entries)
     if code ~= 0 then
         return entries
     end
-    local walk = {}
+    local walk: { string } = {}
     for commit in out:gmatch("%x+") do
         walk[#walk + 1] = commit
     end
-    local function rank(entry)
+    local function rank(entry: Landed): number
         for at, commit in ipairs(walk) do
             if commit:sub(1, #entry.landed) == entry.landed then
                 return at
@@ -221,13 +228,15 @@ function M.newest_first(root, entries)
         end
         return math.huge
     end
-    local given, ranked, ordered = {}, {}, {}
+    local given: { [T & Landed]: number } = {}
+    local ranked: { [T & Landed]: number } = {}
+    local ordered: { T & Landed } = {}
     for i, entry in ipairs(entries) do
         given[entry] = i
         ranked[entry] = rank(entry)
         ordered[i] = entry
     end
-    table.sort(ordered, function(a, b)
+    table.sort(ordered, function(a: T & Landed, b: T & Landed): boolean
         if ranked[a] ~= ranked[b] then
             return ranked[a] < ranked[b]
         end

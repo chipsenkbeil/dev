@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
@@ -23,8 +22,8 @@ export type Token = {
 }
 
 ---Find the directory that holds the token files.
----@return string dir `dev/tokens` under `XDG_RUNTIME_DIR` when that is an absolute path, else under the state home
-function M.dir()
+---@return `dev/tokens` under `XDG_RUNTIME_DIR` when that is an absolute path, else under the state home
+function M.dir(): string
     local runtime = os.getenv("XDG_RUNTIME_DIR")
     if runtime and runtime:sub(1, 1) == "/" then
         return runtime .. "/" .. TOKENS_DIR
@@ -33,28 +32,33 @@ function M.dir()
 end
 
 ---Name the file of an agent.
----@param name string the agent's name, the `DEV_AGENT` value
----@return string path the file, under the token directory
-function M.path(name)
+---@param name the agent's name, the `DEV_AGENT` value
+---@return the file, under the token directory
+function M.path(name: string): string
     return M.dir() .. "/" .. hash.sha256(name)
 end
 
-local function parse(text)
+local function parse(text: string): Token?
     local token, expires = text:match("^([^\n]+)\n(%d+)\n?$")
-    if token then
-        return { token = token, expires = tonumber(expires) }
+    if token and expires then
+        return { token = token, expires = tonumber(expires) or 0 }
     end
+    return nil
 end
 
 ---Write an agent's token file, mode 600 in a directory of mode 700.
----@param name string the agent's name
----@param token string the raw token
----@param expires integer the expiry in Unix seconds, 0 for none
----@return true? ok true on success
----@return string? message the lower layer's message, nil when the reason names the refusal
----@return core.FileReason? reason the fixed reason it failed
----@return string? detail the path or directory the reason names
-function M.write(name, token, expires)
+---@param name the agent's name
+---@param token the raw token
+---@param expires the expiry in Unix seconds, 0 for none
+---@return ok true on success
+---@return the lower layer's message, nil when the reason names the refusal
+---@return the fixed reason it failed
+---@return the path or directory the reason names
+function M.write(
+    name: string,
+    token: string,
+    expires: number
+): (true?, string?, core.FileReason?, string?)
     local path = M.path(name)
     local dir = M.dir()
     if
@@ -70,61 +74,61 @@ function M.write(name, token, expires)
     local ok, message = fs.write(pending, string.format("%s\n%d\n", token, expires))
     if not ok then
         fs.remove(pending)
-        return nil, message
+        return nil, message, nil, nil
     end
     if os.run({ "mv", "-f", pending, path }) ~= 0 then
         fs.remove(pending)
         return nil, nil, core.FileReason.WRITE, path
     end
-    return true
+    return true, nil, nil, nil
 end
 
 ---Read an agent's token file.
----@param name string the agent's name
+---@param name the agent's name
 ---@return the token, nil when there is no file or it cannot be read
----@return string? message the lower layer's message, nil when the reason names the refusal
----@return core.FileReason? reason why a file that exists cannot be used
----@return string? detail the path of that file
-function M.read(name)
+---@return the lower layer's message, nil when the reason names the refusal
+---@return why a file that exists cannot be used
+---@return the path of that file
+function M.read(name: string): (Token?, string?, core.FileReason?, string?)
     local path = M.path(name)
     if not fs.exists(path) then
-        return nil
+        return nil, nil, nil, nil
     end
     local text = fs.read(path)
-    local found = text and parse(text)
+    local found = if text then parse(text) else nil
     if not found then
         return nil, nil, core.FileReason.NOT_TOKEN_FILE, path
     end
-    return found
+    return found, nil, nil, nil
 end
 
 ---Delete an agent's token file.
----@param name string the agent's name
----@return true? ok true when the file is gone, or there was none
----@return string? message the lower layer's message, nil when the reason names the refusal
----@return core.FileReason? reason the fixed reason it could not be deleted
----@return string? detail the path the reason names
-function M.remove(name)
+---@param name the agent's name
+---@return ok true when the file is gone, or there was none
+---@return the lower layer's message, nil when the reason names the refusal
+---@return the fixed reason it could not be deleted
+---@return the path the reason names
+function M.remove(name: string): (true?, string?, core.FileReason?, string?)
     local path = M.path(name)
     if not fs.exists(path) then
-        return true
+        return true, nil, nil, nil
     end
     if not fs.remove(path) then
         return nil, nil, core.FileReason.DELETE, path
     end
-    return true
+    return true, nil, nil, nil
 end
 
 ---Delete every token file whose expiry has passed.
----@param now integer the time in Unix seconds
----@return integer removed how many files went
-function M.sweep(now)
+---@param now the time in Unix seconds
+---@return how many files went
+function M.sweep(now: number): number
     local dir = M.dir()
     local names = fs.list(dir)
     local removed = 0
     for _, entry in ipairs(names or {}) do
         local text = fs.read(dir .. "/" .. entry)
-        local found = text and parse(text)
+        local found = if text then parse(text) else nil
         if found and found.expires > 0 and found.expires <= now then
             fs.remove(dir .. "/" .. entry)
             removed = removed + 1
@@ -134,15 +138,15 @@ function M.sweep(now)
 end
 
 ---Count the token files that expire within an hour and those already expired.
----@param now integer the time in Unix seconds
----@return integer soon files that expire within the next hour
----@return integer expired files whose expiry has passed
-function M.expiring(now)
+---@param now the time in Unix seconds
+---@return files that expire within the next hour
+---@return files whose expiry has passed
+function M.expiring(now: number): (number, number)
     local dir = M.dir()
     local soon, expired = 0, 0
     for _, entry in ipairs(fs.list(dir) or {}) do
         local text = fs.read(dir .. "/" .. entry)
-        local found = text and parse(text)
+        local found = if text then parse(text) else nil
         if found and found.expires > 0 then
             if found.expires <= now then
                 expired = expired + 1

@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local core = require("@dev/board/core")
 
 ---The in-flight limits Pomb holds, and the refusal an agent gets at one.
@@ -32,27 +31,27 @@ export type Limits = {
     mode: string?,
 }
 
-local function short(cards)
-    local ids = {}
+local function short(cards: { core.Card }): string
+    local ids: { string } = {}
     for _, card in ipairs(cards) do
         ids[#ids + 1] = card.id:sub(1, core.MIN_PREFIX)
     end
     return table.concat(ids, ", ")
 end
 
-local function spoken(names)
+local function spoken(names: { string }): string
     if #names == 1 then
         return names[1]
     end
     return table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
 end
 
-local function holding(cards, card, columns)
-    local inside = {}
+local function holding(cards: { core.Card }, card: core.Card, columns: { string }): { core.Card }
+    local inside: { [string]: boolean } = {}
     for _, name in ipairs(columns) do
         inside[name] = true
     end
-    local held = {}
+    local held: { core.Card } = {}
     for _, other in ipairs(cards) do
         if
             other.id ~= card.id
@@ -66,8 +65,8 @@ local function holding(cards, card, columns)
     return held
 end
 
-local function another_blocker(cards, card, limits)
-    local columns = {}
+local function another_blocker(cards: { core.Card }, card: core.Card, limits: Limits): boolean
+    local columns: { string } = {}
     for _, group in ipairs(limits.groups) do
         for _, name in ipairs(group.columns) do
             columns[#columns + 1] = name
@@ -84,22 +83,22 @@ end
 ---Say why `card` may not enter `target`, when a Pomb limit forbids it. A card that carries the
 ---trunk-blocker label skips every limit while no other card in a limit group carries it.
 ---
----@param backend core.Backend the board
----@param card core.Card the card the caller is about to move
----@param target string the column it moves to
----@return string? message the refusal naming the cards, or the read failure, nil when the move fits
-function M.refusal(backend, card, target)
+---@param backend the board
+---@param card the card the caller is about to move
+---@param target the column it moves to
+---@return the refusal naming the cards, or the read failure, nil when the move fits
+function M.refusal(backend: core.Backend, card: core.Card, target: string): string?
     -- Note whether the card is a trunk-blocker, which skips the limits
     local blocker = core.labelled(card, core.TRUNK_BLOCKER)
 
     -- A limit that cannot be read must stop the move, since a guess could overfill a column, but
     -- never a trunk-blocker card
-    local limits, message = backend:limits()
-    local cards
+    local limits: Limits?, message: string? = backend:limits()
+    local cards: { core.Card }?
     if limits then
         cards, message = backend:cards()
     end
-    if not cards then
+    if not cards or not limits then
         if blocker then
             return nil
         end
@@ -120,7 +119,7 @@ function M.refusal(backend, card, target)
                 "%s holds %d %s (%s), at its limit of %d. Land one first.",
                 target,
                 #held,
-                #held == 1 and "card" or "cards",
+                if #held == 1 then "card" else "cards",
                 short(held),
                 own
             )
@@ -148,6 +147,7 @@ function M.refusal(backend, card, target)
             end
         end
     end
+    return nil
 end
 
 return M

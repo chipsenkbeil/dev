@@ -1,5 +1,4 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local command = require("@dev/command")
 local lock = require("@dev/lock")
 local os = require("@dev/os")
@@ -25,22 +24,24 @@ export type Source = "keychain" | "pass"
 ---Where the token came from.
 M.Source = { KEYCHAIN = "keychain", PASS = "pass" }
 
-local function setting(name)
+local function setting(name: string): string?
     local value = os.getenv(name)
     if value and value ~= "" then
         return value
     end
+    return nil
 end
 
-local function cached(entry)
+local function cached(entry: string): string?
     local out = keychain.get(entry)
-    local first = out:match("^[^\n]*")
+    local first = out:match("^[^\n]*") or ""
     if first:find(TOKEN_PATTERN) then
         return first
     end
+    return nil
 end
 
-local function read_locked(entry)
+local function read_locked(entry: string): (string?, number, string?)
     local token = cached(entry)
     if token then
         return token, 0, M.Source.KEYCHAIN
@@ -51,14 +52,14 @@ local function read_locked(entry)
         { env = { PASSWORD_STORE_GPG_OPTS = GPG_OPTS }, unset = CHILD_UNSET, stderr = "null" }
     )
     if code ~= 0 then
-        return nil, code
+        return nil, code, nil
     end
-    token = out:match("^[^\n]*")
+    token = out:match("^[^\n]*") or ""
     keychain.put(entry, token)
     return token, 0, M.Source.PASS
 end
 
-local function lock_path()
+local function lock_path(): string
     return setting("DEV_PASS_LOCK") or ("/tmp/dev-pass-" .. os.getuid() .. ".lock")
 end
 
@@ -66,11 +67,11 @@ end
 ---
 ---The lock is `DEV_PASS_LOCK`, else `/tmp/dev-pass-UID.lock`, and the wait for it is
 ---`DEV_PASS_LOCK_SECS` seconds, else 120.
----@param entry string the `pass` entry
----@return string? token the first line `pass` printed or the cached token, nil on failure
----@return integer code 0 on success, 124 when the lock wait or `pass` ran out of time, 1 when the lock could not be taken, else the code of `pass`
+---@param entry the `pass` entry
+---@return the first line `pass` printed or the cached token, nil on failure
+---@return code 0 on success, 124 when the lock wait or `pass` ran out of time, 1 when the lock could not be taken, else the code of `pass`
 ---@return where the token came from, or the lower layer's message when the lock could not be taken, nil when the lock timed out or `pass` failed
-function M.read(entry)
+function M.read(entry: string): (string?, number, string?)
     local token = cached(entry)
     if token then
         return token, 0, M.Source.KEYCHAIN
@@ -80,7 +81,7 @@ function M.read(entry)
     local handle, message = lock.lock(lock_path(), { timeout = wait })
     if not handle then
         if os.monotonic() - started >= wait then
-            return nil, TIMED_OUT
+            return nil, TIMED_OUT, nil
         end
         return nil, FAILED, tostring(message)
     end
@@ -94,9 +95,9 @@ end
 
 ---Run `dev __board passlock ENTRY`: print the token, then `keychain` on a second
 ---line when the Keychain held it.
----@param entry string the `pass` entry
----@return integer code the exit code of `read`
-function M.main(entry)
+---@param entry the `pass` entry
+---@return the exit code of `read`
+function M.main(entry: string): number
     local token, code, source = M.read(entry)
     if not token then
         if source then

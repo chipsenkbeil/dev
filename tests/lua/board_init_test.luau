@@ -5,7 +5,7 @@ local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
-local init = require("@dev/board/init")
+local initboard = require("@dev/board/initboard")
 local pomb = require("@dev/board/pomb")
 local support = require("./support")
 
@@ -109,7 +109,7 @@ local function fake_layout(opts)
         groups = opts.groups or {},
         mode = opts.mode or "refuse",
         seats = opts.seats or {},
-        highlights = copy(opts.highlights or init.HIGHLIGHTS),
+        highlights = copy(opts.highlights or initboard.HIGHLIGHTS),
         writes = {},
     }
     local layout = { state = state }
@@ -335,7 +335,7 @@ end
 
 local function run(layout, limit_stages)
     local lines, warnings, warned = {}, {}, {}
-    local changes, message, reason = init.run(layout, "demo", function(line)
+    local changes, message, reason = initboard.run(layout, "demo", function(line)
         if line ~= UNCHANGED_LINE then
             lines[#lines + 1] = line
         end
@@ -523,7 +523,7 @@ test("a new board leaves the three standard labels highlighted in their colours"
     eq(lines[#lines - 2], "highlighted needs:human")
     eq(lines[#lines - 1], "highlighted needs:lead")
     eq(lines[#lines], "highlighted needs:planner")
-    eq(layout.state.highlights, init.HIGHLIGHTS)
+    eq(layout.state.highlights, initboard.HIGHLIGHTS)
 end)
 
 test("a board with no highlights gains the three standard ones", function()
@@ -541,7 +541,7 @@ test("a board with no highlights gains the three standard ones", function()
         "highlighted needs:lead",
         "highlighted needs:planner",
     })
-    eq(layout.state.highlights, init.HIGHLIGHTS)
+    eq(layout.state.highlights, initboard.HIGHLIGHTS)
 end)
 
 test("a board with custom highlights keeps them and gains only the missing ones", function()
@@ -564,8 +564,8 @@ test("a board with custom highlights keeps them and gains only the missing ones"
     eq(layout.state.highlights, {
         { label = "idea", color = "#112233" },
         { label = board.NEEDS_LEAD, color = "#abcdef" },
-        init.HIGHLIGHTS[1],
-        init.HIGHLIGHTS[3],
+        initboard.HIGHLIGHTS[1],
+        initboard.HIGHLIGHTS[3],
     })
 end)
 
@@ -603,7 +603,7 @@ test("a token that may not change the highlights leaves them and carries on", fu
     eq(warnings, {
         "Left the highlighted labels as they are, since this token may not change them.",
     })
-    eq(warned, { init.Reason.NEEDS_ADMIN })
+    eq(warned, { initboard.Reason.NEEDS_ADMIN })
 end)
 
 test("a failed highlight write that is not a refusal ends the run", function()
@@ -765,15 +765,15 @@ test("size words come off names and set the colour of a card still at the defaul
 end)
 
 test("split_size takes the five trailing size words and nothing else", function()
-    eq({ init.split_size("A (yellow)") }, { "A", "yellow" })
-    eq({ init.split_size("A (green)") }, { "A", "green" })
-    eq({ init.split_size("A b (blue)") }, { "A b", "blue" })
-    eq({ init.split_size("A (red)") }, { "A", "red" })
-    eq({ init.split_size("A (red, split)") }, { "A", "red" })
-    eq({ init.split_size("A (red) (blue)") }, { "A", "blue" })
-    eq(init.split_size("A (blue) later"), nil)
-    eq(init.split_size("A (purple)"), nil)
-    eq(init.split_size("A blue"), nil)
+    eq({ initboard.split_size("A (yellow)") }, { "A", "yellow" })
+    eq({ initboard.split_size("A (green)") }, { "A", "green" })
+    eq({ initboard.split_size("A b (blue)") }, { "A b", "blue" })
+    eq({ initboard.split_size("A (red)") }, { "A", "red" })
+    eq({ initboard.split_size("A (red, split)") }, { "A", "red" })
+    eq({ initboard.split_size("A (red) (blue)") }, { "A", "blue" })
+    eq(initboard.split_size("A (blue) later"), nil)
+    eq(initboard.split_size("A (purple)"), nil)
+    eq(initboard.split_size("A blue"), nil)
 end)
 
 test("run returns the needs-admin reason on a 403", function()
@@ -785,7 +785,7 @@ test("run returns the needs-admin reason on a 403", function()
 
     -- Run init and collect what it reports
     local lines = {}
-    local changes, message, reason = init.run(layout, "demo", function(line)
+    local changes, message, reason = initboard.run(layout, "demo", function(line)
         if line ~= UNCHANGED_LINE then
             lines[#lines + 1] = line
         end
@@ -794,7 +794,7 @@ test("run returns the needs-admin reason on a 403", function()
     -- Check the run finishes with the needs-admin reason and the changes that ran
     eq(message, nil)
     ok(changes > 0)
-    eq(reason, init.Reason.NEEDS_ADMIN)
+    eq(reason, initboard.Reason.NEEDS_ADMIN)
     eq(lines[2], "added column Icebox")
 end)
 
@@ -806,7 +806,7 @@ test("run names no reason for a failure that is not a refusal", function()
     end
 
     -- Run init and let the warnings go unheard
-    local changes, message, reason = init.run(layout, "demo", function() end, {
+    local changes, message, reason = initboard.run(layout, "demo", function() end, {
         warn = function() end,
     })
 
@@ -867,7 +867,7 @@ local function colors_json()
         white = "Unsized",
     }
     local descriptions = {}
-    for _, swatch in ipairs(init.PALETTE) do
+    for _, swatch in ipairs(initboard.PALETTE) do
         descriptions[swatch.value] = swatch.description
     end
     local parts = {}
@@ -2000,7 +2000,7 @@ test("an unreadable roles list warns with the warning and the read failure", fun
 
     -- Run init and record each warning
     local calls = {}
-    local changes = init.run(layout, "demo", function() end, {
+    local changes = initboard.run(layout, "demo", function() end, {
         warn = function(...)
             calls[#calls + 1] = { ... }
         end,
@@ -2008,7 +2008,7 @@ test("an unreadable roles list warns with the warning and the read failure", fun
 
     -- Check the run carries on with the one warning and the failure
     ok(changes ~= nil)
-    eq(calls, { { init.Warning.ROLES_UNREADABLE, "Pomb answered 500" } })
+    eq(calls, { { initboard.Warning.ROLES_UNREADABLE, "Pomb answered 500" } })
 end)
 
 test("a token that may not enable colours leaves them and carries on", function()
@@ -2029,7 +2029,7 @@ test("a token that may not enable colours leaves them and carries on", function(
     eq(warnings, {
         "Left the colours enabled as they are, since this token may not change them.",
     })
-    eq(warned, { init.Reason.NEEDS_ADMIN })
+    eq(warned, { initboard.Reason.NEEDS_ADMIN })
     for _, line in ipairs(lines) do
         eq(line:find("dev board init --admin", 1, true), nil, line)
     end
@@ -2069,7 +2069,7 @@ test("default-seats: the step names the seats it created and says nothing on a r
     -- Run init on a board without the default seats
     local layout = fake_layout({ columns = template_columns() })
     local lines = {}
-    init.run(layout, "demo", function(line)
+    initboard.run(layout, "demo", function(line)
         lines[#lines + 1] = line
     end)
 
@@ -2077,13 +2077,13 @@ test("default-seats: the step names the seats it created and says nothing on a r
     ok(
         table
             .concat(lines, "\n")
-            :find("created default seats " .. table.concat(init.SEATS, ", "), 1, true)
+            :find("created default seats " .. table.concat(initboard.SEATS, ", "), 1, true)
     )
 
     -- Run again and check it changes and says nothing
     lines = {}
     eq(
-        init.run(layout, "demo", function(line)
+        initboard.run(layout, "demo", function(line)
             lines[#lines + 1] = line
         end),
         0
@@ -2102,7 +2102,7 @@ test("default-seats: a first init through Pomb PUTs the seats and counts one cha
         out,
         table.concat({
             UNCHANGED_LINE,
-            "created default seats " .. table.concat(init.SEATS, ", "),
+            "created default seats " .. table.concat(initboard.SEATS, ", "),
             "board demo: 1 change",
             "",
         }, "\n")
@@ -2188,7 +2188,7 @@ test("agent-roles-create: the step runs once through a layout", function()
     -- Run init on a board without the roles
     local layout = fake_layout({ columns = template_columns() })
     local lines = {}
-    local changes = init.run(layout, "demo", function(line)
+    local changes = initboard.run(layout, "demo", function(line)
         lines[#lines + 1] = line
     end)
 
@@ -2203,7 +2203,7 @@ test("agent-roles-create: the step runs once through a layout", function()
     -- Run again and check it changes nothing
     lines = {}
     eq(
-        init.run(layout, "demo", function(line)
+        initboard.run(layout, "demo", function(line)
             lines[#lines + 1] = line
         end),
         0
@@ -2214,7 +2214,7 @@ end)
 test("a board with no roles says nothing about them", function()
     local layout = fake_layout({ columns = template_columns(), roles = false })
     local lines = {}
-    init.run(layout, "demo", function(line)
+    initboard.run(layout, "demo", function(line)
         lines[#lines + 1] = line
     end)
     for _, line in ipairs(lines) do
@@ -2368,7 +2368,7 @@ test("init on a permission_denied with no board suggests --admin, with a board d
 
     -- Check the run suggests the admin sign-in
     local _, _, _, _, reason = run(layout)
-    eq(reason, init.Reason.NEEDS_ADMIN)
+    eq(reason, initboard.Reason.NEEDS_ADMIN)
 
     -- Refuse the write on a permission with a board and check it suggests nothing
     function layout:set_color()
@@ -2391,7 +2391,7 @@ test("needs_admin reads the recorded status and ignores the wording", function()
     function layout:failure()
         return { reason = board.TransportReason.REFUSED, detail = { status = 403 } }
     end
-    local changes, message, reason = init.run(
+    local changes, message, reason = initboard.run(
         layout,
         "demo",
         function() end,
@@ -2399,7 +2399,7 @@ test("needs_admin reads the recorded status and ignores the wording", function()
     )
     ok(changes ~= nil)
     eq(message, nil)
-    eq(reason, init.Reason.NEEDS_ADMIN)
+    eq(reason, initboard.Reason.NEEDS_ADMIN)
 
     -- Record a 409 behind wording that names a 403 and check no reason follows
     function layout:set_color()
@@ -2408,14 +2408,14 @@ test("needs_admin reads the recorded status and ignores the wording", function()
     function layout:failure()
         return { reason = board.TransportReason.REFUSED, detail = { status = 409 } }
     end
-    _, _, reason = init.run(layout, "demo", function() end, { warn = function() end })
+    _, _, reason = initboard.run(layout, "demo", function() end, { warn = function() end })
     eq(reason, nil)
 
     -- Record no failure at all and check no reason follows
     function layout:failure()
         return nil
     end
-    _, _, reason = init.run(layout, "demo", function() end, { warn = function() end })
+    _, _, reason = initboard.run(layout, "demo", function() end, { warn = function() end })
     eq(reason, nil)
 end)
 
@@ -2797,7 +2797,7 @@ test("init prints a notice and keeps its exit code when the mode put is refused"
     ok(changes > 0)
     local text = table.concat(warnings, "\n")
     ok(text:find("Left the limit mode as it is", 1, true), text)
-    eq(warned, { init.Reason.NEEDS_ADMIN })
+    eq(warned, { initboard.Reason.NEEDS_ADMIN })
 end)
 
 test("init sets the limit mode of a layout after it made the group", function()
@@ -2923,7 +2923,7 @@ test("init runs past a refused field create and names the skipped step", functio
     -- Run init and check it ends with the needs-admin reason and the changes that ran
     local changes, message, lines, warnings, reason = run(layout)
     eq(message, nil)
-    eq(reason, init.Reason.NEEDS_ADMIN)
+    eq(reason, initboard.Reason.NEEDS_ADMIN)
     eq(#warnings, 1)
     eq(warnings[1]:find("The card fields step is left for `dev board init --admin`. ", 1, true), 1)
 
@@ -2968,7 +2968,7 @@ test("init leaves the group narrowing for --admin when Pomb refuses it", functio
     local changes, message, _, warnings, reason = run(layout)
     ok(changes ~= nil)
     eq(message, nil)
-    eq(reason, init.Reason.NEEDS_ADMIN)
+    eq(reason, initboard.Reason.NEEDS_ADMIN)
     eq(warnings, {
         "The limit groups step is left for `dev board init --admin`."
             .. " Board refused: Pomb answered 403: insufficient_scope.",
@@ -3033,7 +3033,7 @@ test("init leaves the limit group for --admin when Pomb refuses it", function()
     local changes, message, _, _, reason = run(layout)
     ok(changes ~= nil)
     eq(message, nil)
-    eq(reason, init.Reason.NEEDS_ADMIN)
+    eq(reason, initboard.Reason.NEEDS_ADMIN)
 end)
 
 test("a layout with no limits gets no limit group", function()
@@ -3362,7 +3362,7 @@ test("init warns when the first lane is not in the lanes list", function()
     -- Expect no warning from a local board, even with an unlisted first lane
     local lines, warnings = {}, {}
     local layout = fake_layout({ columns = template_columns(), lanes = { "Default", "Parity" } })
-    init.run(layout, "demo", function(line)
+    initboard.run(layout, "demo", function(line)
         lines[#lines + 1] = line
     end, {
         lanes = { "Parity" },

@@ -1,9 +1,16 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
 local config = require("@dev/config")
+local json = require("@dev/json")
 local text = require("@dev/text")
 
 local DEFAULT_FIELD_PREFIX = "dev"
+
+local function required<T>(value: T?): T
+    if value == nil then
+        error("a refusal detail it names is missing", 2)
+    end
+    return value
+end
 
 ---The board seam: the column names, the card helpers and the one interface a backend implements,
 ---which every board module requires.
@@ -123,8 +130,98 @@ export type OutcomeFields = {
     done: boolean?,
 }
 
----A string, a list of strings, a list of tables or `json.null`, which clears the field.
-export type FieldValue = any
+---The value a custom field takes, where `json.null` clears the field.
+export type FieldValue = string | { string } | { { [string]: string } } | typeof(json.null)
+
+export type LimitGroupRow = {
+    ---the group's id
+    id: string,
+    ---the ids of the columns the group spans
+    column_ids: { string }?,
+    ---how many cards the columns hold together at most
+    limit: number,
+}
+
+export type LimitGroup = {
+    ---the column names the group spans, in board order
+    columns: { string },
+    ---how many cards the columns hold together at most
+    limit: number,
+    ---how many cards the columns hold now, nil when Pomb does not say
+    count: number?,
+}
+
+export type Limits = {
+    ---column name -> its own limit
+    columns: { [string]: number },
+    ---column name -> what its limit counts, `count` or `hours`
+    units: { [string]: string },
+    ---the limit groups
+    groups: { LimitGroup },
+    ---the board's limit mode, `refuse` or `warn`, nil on a local board
+    mode: string?,
+}
+
+export type ColorFields = {
+    ---the colour's new label
+    label: string?,
+    ---the colour's new description
+    description: string?,
+    ---whether new cards take this colour
+    is_default: boolean?,
+    ---whether the colour is in use
+    enabled: boolean?,
+}
+
+export type CardFields = {
+    ---the card's new title
+    name: string?,
+    ---the id of the card's new colour
+    color_id: string?,
+}
+
+export type CellsOpts = {
+    ---add the claim holder before the name
+    holders: boolean?,
+    ---add the ticked outcomes before the holder
+    progress: boolean?,
+    ---add the lane after the column
+    lanes: boolean?,
+}
+
+export type TransportDetail = {
+    ---the address that could not be reached
+    url: string?,
+    ---the curl exit code of the failed request
+    code: number?,
+    ---the HTTP status Pomb answered
+    status: number?,
+    ---the message Pomb sent
+    message: string?,
+    ---the permission the token lacks
+    permission: string?,
+    ---the board's id
+    board_id: string?,
+    ---the token's role
+    role: string?,
+    ---what the role cannot do
+    action: string?,
+    ---the Pass entry
+    entry: string?,
+    ---the name of the column, lane, colour or board
+    name: string?,
+    ---the boards the token is assigned to
+    names: { string }?,
+    ---the board's id on Pomb
+    id: string?,
+}
+
+export type TransportFailure = {
+    ---why the request failed
+    reason: TransportReason,
+    ---what the reason names
+    detail: TransportDetail?,
+}
 
 export type CardOpts = {
     ---whether the card was resolved from a card word, so a closed epic carries no child counts
@@ -145,6 +242,8 @@ export type Backend = {
     done_columns: (self: Backend) -> ({ string }?, string?),
     ---the `[board.columns]` map the runner resolves into `stages`
     column_map: { [string]: string }?,
+    ---the project root the board's config lives under
+    root: string?,
     ---the column set of this run, which the runner sets before a command
     stages: Stages?,
     ---whether the board keeps time entries, false on a local board
@@ -371,7 +470,7 @@ export type Backend = {
     ) -> (boolean?, string?, CrossMoveReason?, string?),
     ---the column and group limits the board holds, or those of the Pomb board named `name`, empty
     ---on a board with none, or nil and a message
-    limits: (self: Backend, name: string?) -> (any, string?),
+    limits: (self: Backend, name: string?) -> (Limits?, string?),
     ---the fence of the owner grab, renewed when the caller's live fence is given
     claim: (self: Backend, id: string, claimant: string, opts: ClaimOpts) -> (number?, string?),
     ---the owner lease ended, or nil, a message, or for a fixed refusal nil, no message, its reason
@@ -392,6 +491,8 @@ export type Backend = {
         state: string,
         name: string
     ) -> (number?, string?),
+    ---why the call that wrote the message failed, nil when the backend recorded no reason
+    failure: (self: Backend, message: string?) -> TransportFailure?,
 }
 
 export type Link = {
@@ -543,7 +644,7 @@ export type Question = {
     ---the question
     text: string,
     ---how the question was answered, nil while it is open
-    answer: { [string]: any }?,
+    answer: { choice: number?, other: string?, quote: string? }?,
 }
 
 export type Seat = {
@@ -614,7 +715,7 @@ export type Layout = {
     ---whether the board exists, or nil and a message
     find: (self: Layout) -> (boolean?, string?),
     ---why the call that wrote the message failed, nil when the backend recorded no reason
-    failure: (self: Layout, message: string?) -> any,
+    failure: (self: Layout, message: string?) -> TransportFailure?,
     ---the board made, with the name of the template it came from
     create: (self: Layout) -> (boolean?, string?),
     ---the board's columns, colours and cards
@@ -634,12 +735,12 @@ export type Layout = {
     ---a column that refuses outcome changes, third value true when it wrote the lock
     lock_outcomes: (self: Layout, id: string) -> (boolean?, string?, boolean?),
     ---a colour's label, description, default flag or enabled flag
-    set_color: (self: Layout, id: string, fields: { [string]: any }) -> (boolean?, string?),
+    set_color: (self: Layout, id: string, fields: ColorFields) -> (boolean?, string?),
     ---the labels highlighted by this call, empty when all were, false when the board has no label
     ---settings, or nil and a message
     add_highlights: (self: Layout, wanted: { Highlight }) -> ({ string } | false | nil, string?),
     ---a card's name or colour
-    set_card: (self: Layout, id: string, fields: { [string]: any }) -> (boolean?, string?),
+    set_card: (self: Layout, id: string, fields: CardFields) -> (boolean?, string?),
     ---the checks field defined on the board
     add_checks_field: (self: Layout) -> (boolean?, string?),
     ---the allow, tests or files field defined on the board
@@ -657,7 +758,7 @@ export type Layout = {
     board_seats: (self: Layout) -> ({ { name: string, role: string } }?, string?, number?),
     ---the limit groups the board holds, false when the board has no limits to set, or nil and a
     ---message
-    limit_groups: (self: Layout) -> ({ { [string]: any } } | false | nil, string?),
+    limit_groups: (self: Layout) -> ({ LimitGroupRow } | false | nil, string?),
     ---the columns named made one limit group of cards
     add_limit_group: (self: Layout, names: { string }, limit: number) -> (boolean?, string?),
     ---the limit group `id` set to the columns named, keeping its limit
@@ -740,13 +841,13 @@ M.CARD_FIELDS = { M.ALLOW_FIELD, M.TESTS_FIELD, M.FILES_FIELD }
 ---
 ---The key is the `[board.pomb] field_prefix` of the user config, `dev` when the key is unset or
 ---empty, a dot and the name.
----@param name string one of the four field names
----@return string key the key on the wire
-function M.field_key(name)
-    local prefix = config.user("board.pomb.field_prefix")
-    if type(prefix) ~= "string" or prefix == "" then
-        prefix = DEFAULT_FIELD_PREFIX
-    end
+---@param name one of the four field names
+---@return the key on the wire
+function M.field_key(name: string): string
+    local setting = config.user("board.pomb.field_prefix")
+    local prefix = if type(setting) == "string" and setting ~= ""
+        then setting
+        else DEFAULT_FIELD_PREFIX
     return prefix .. "." .. name
 end
 
@@ -768,25 +869,38 @@ M.LimitMode = { REFUSE = "refuse", WARN = "warn" }
 export type MoveReason = "full" | "no_column" | "no_lane"
 
 ---The reasons a move names beside its message when the refusal is a fixed one.
-M.MoveReason = { FULL = "full", NO_COLUMN = "no_column", NO_LANE = "no_lane" }
+local MoveReasons: { FULL: "full", NO_COLUMN: "no_column", NO_LANE: "no_lane" } =
+    { FULL = "full", NO_COLUMN = "no_column", NO_LANE = "no_lane" }
+M.MoveReason = MoveReasons
 
 export type CrossMoveReason = "palette" | "fields" | "no_column" | "done"
 
 ---The reasons a move to another board names beside its detail when the refusal is a fixed one.
-M.CrossMoveReason =
+local CrossMoveReasons: {
+    PALETTE: "palette",
+    FIELDS: "fields",
+    NO_COLUMN: "no_column",
+    DONE: "done",
+} =
     { PALETTE = "palette", FIELDS = "fields", NO_COLUMN = "no_column", DONE = "done" }
+M.CrossMoveReason = CrossMoveReasons
 
 ---Write why a move to another board was refused, from the reason the backend named.
 ---@param reason the reason the backend named
----@param detail string? what differs, the palette colours or the field keys
----@param name string the target board's name
----@param column string the column of the move
----@return string message the text
-function M.cross_move_refusal(reason, detail, name, column)
+---@param detail what differs, the palette colours or the field keys
+---@param name the target board's name
+---@param column the column of the move
+---@return the text
+function M.cross_move_refusal(
+    reason: CrossMoveReason?,
+    detail: string?,
+    name: string,
+    column: string
+): string
     if reason == M.CrossMoveReason.PALETTE then
-        return "Board " .. name .. " has a different palette (" .. detail .. ")."
+        return "Board " .. name .. " has a different palette (" .. required(detail) .. ")."
     elseif reason == M.CrossMoveReason.FIELDS then
-        return "Board " .. name .. " lacks the field keys " .. detail .. "."
+        return "Board " .. name .. " lacks the field keys " .. required(detail) .. "."
     elseif reason == M.CrossMoveReason.DONE then
         return "Column "
             .. column
@@ -801,35 +915,42 @@ end
 export type SeatReason = "no_seat" | "held"
 
 ---The reason a seat verdict names beside its message when the card lacks the seat.
-M.SeatReason = { NO_SEAT = "no_seat", HELD = "held" }
+local SeatReasons: { NO_SEAT: "no_seat", HELD: "held" } = { NO_SEAT = "no_seat", HELD = "held" }
+M.SeatReason = SeatReasons
 
 export type ReleaseReason = "held_by_member" | "no_card" | "not_held"
 
 ---The reasons a claim release names beside its message when the refusal is a fixed one.
-M.ReleaseReason = { HELD_BY_MEMBER = "held_by_member", NO_CARD = "no_card", NOT_HELD = "not_held" }
+local ReleaseReasons: {
+    HELD_BY_MEMBER: "held_by_member",
+    NO_CARD: "no_card",
+    NOT_HELD: "not_held",
+} =
+    { HELD_BY_MEMBER = "held_by_member", NO_CARD = "no_card", NOT_HELD = "not_held" }
+M.ReleaseReason = ReleaseReasons
 
 ---Write why a move was refused, from the reason the backend named.
 ---@param reason the reason the backend named
----@param why string? the backend's message, which a reason code leaves out
----@param column string the column of the move
----@param lane string? the lane of the move
----@return string message the text
-function M.move_refusal(reason, why, column, lane)
+---@param why the backend's message, which a reason code leaves out
+---@param column the column of the move
+---@param lane the lane of the move
+---@return the text
+function M.move_refusal(reason: MoveReason?, why: string?, column: string, lane: string?): string
     if reason == M.MoveReason.NO_COLUMN then
         return "The board has no " .. column .. " column. Run `dev board init`."
     elseif reason == M.MoveReason.NO_LANE then
-        return "The board has no " .. lane .. " lane."
+        return "The board has no " .. required(lane) .. " lane."
     end
-    return text.sentence(why)
+    return text.sentence(required(why))
 end
 
 ---Write why Pomb refused the seat verdict.
 ---@param reason the reason the backend named
----@param why string the backend's message
----@param seat string the seat of the verdict
----@param card string the card's short id, which the reset command names
----@return string message the text
-function M.seat_refusal(reason, why, seat, card)
+---@param why the backend's message
+---@param seat the seat of the verdict
+---@param card the card's short id, which the reset command names
+---@return the text
+function M.seat_refusal(reason: SeatReason?, why: string, seat: string, card: string): string
     if reason == M.SeatReason.NO_SEAT then
         return string.format(
             "The card has no %s seat and this token cannot add one (%s). The claim adds the seats, so take the card with dev board take first.",
@@ -860,18 +981,29 @@ export type FileReason =
     | "not_json"
 
 ---The fixed reasons a state file could not be used, named beside no message.
-M.FileReason = {
-    MAKE_DIR = "make_dir",
-    WRITE = "write",
-    NOT_TOKEN_FILE = "not_token_file",
-    DELETE = "delete",
-    PROTECT = "protect",
-    LOCK = "lock",
-    READ = "read",
-    NOT_JSON = "not_json",
-}
+local FileReasons: {
+    MAKE_DIR: "make_dir",
+    WRITE: "write",
+    NOT_TOKEN_FILE: "not_token_file",
+    DELETE: "delete",
+    PROTECT: "protect",
+    LOCK: "lock",
+    READ: "read",
+    NOT_JSON: "not_json",
+} =
+    {
+        MAKE_DIR = "make_dir",
+        WRITE = "write",
+        NOT_TOKEN_FILE = "not_token_file",
+        DELETE = "delete",
+        PROTECT = "protect",
+        LOCK = "lock",
+        READ = "read",
+        NOT_JSON = "not_json",
+    }
+M.FileReason = FileReasons
 
-local function with_cause(base, why)
+local function with_cause(base: string, why: string?): string
     if why then
         return base .. ": " .. (text.trim(why):gsub("%.$", "")) .. "."
     end
@@ -880,29 +1012,29 @@ end
 
 ---Write why a state file could not be used, from the reason.
 ---@param reason the fixed reason
----@param why string? the lower layer's message, which a reason code leaves out
----@param detail string? the path or directory the reason names
----@return string message the text
-function M.file_refusal(reason, why, detail)
+---@param why the lower layer's message, which a reason code leaves out
+---@param detail the path or directory the reason names
+---@return the text
+function M.file_refusal(reason: FileReason?, why: string?, detail: string?): string
     local Reason = M.FileReason
     if reason == Reason.MAKE_DIR then
-        return "Cannot make " .. detail .. "."
+        return "Cannot make " .. required(detail) .. "."
     elseif reason == Reason.WRITE then
-        return with_cause("Cannot write " .. detail, why)
+        return with_cause("Cannot write " .. required(detail), why)
     elseif reason == Reason.LOCK then
-        return with_cause("Cannot lock " .. detail, why)
+        return with_cause("Cannot lock " .. required(detail), why)
     elseif reason == Reason.READ then
-        return with_cause("Cannot read " .. detail, why)
+        return with_cause("Cannot read " .. required(detail), why)
     elseif reason == Reason.NOT_JSON then
-        return detail .. " is not valid JSON."
+        return required(detail) .. " is not valid JSON."
     elseif reason == Reason.NOT_TOKEN_FILE then
-        return "The token file " .. detail .. " is not a token file."
+        return "The token file " .. required(detail) .. " is not a token file."
     elseif reason == Reason.DELETE then
-        return "Cannot delete " .. detail .. "."
+        return "Cannot delete " .. required(detail) .. "."
     elseif reason == Reason.PROTECT then
-        return "Cannot protect " .. detail .. "."
+        return "Cannot protect " .. required(detail) .. "."
     end
-    return text.sentence(why)
+    return text.sentence(required(why))
 end
 
 export type TransportReason =
@@ -931,31 +1063,57 @@ export type TransportReason =
     | "needs_lead"
 
 ---The fixed reasons a Pomb request or its token could not be used.
-M.TransportReason = {
-    UNREACHABLE = "unreachable",
-    UNREADABLE = "unreadable",
-    REFUSED = "refused",
-    EXPIRED = "expired",
-    DENIED = "denied",
-    UNASSIGNED = "unassigned",
-    EXCEEDS = "exceeds",
-    LOCKED = "locked",
-    PASS_TIMEOUT = "pass_timeout",
-    PASS_ENTRY = "pass_entry",
-    PASS_EMPTY = "pass_empty",
-    NO_COLUMN = "no_column",
-    NO_LANE = "no_lane",
-    NO_COLOUR = "no_colour",
-    NO_BOARD = "no_board",
-    UNLISTED_BOARD = "unlisted_board",
-    NO_FENCE = "no_fence",
-    NO_TOKEN = "no_token",
-    ROLES_NOT_HELD = "roles_not_held",
-    ROLES_NO_BOARD = "roles_no_board",
-    ROLES_QUOTA = "roles_quota",
-    NOT_YOURS = "not_yours",
-    NEEDS_LEAD = "needs_lead",
-}
+local TransportReasons: {
+    UNREACHABLE: "unreachable",
+    UNREADABLE: "unreadable",
+    REFUSED: "refused",
+    EXPIRED: "expired",
+    DENIED: "denied",
+    UNASSIGNED: "unassigned",
+    EXCEEDS: "exceeds",
+    LOCKED: "locked",
+    PASS_TIMEOUT: "pass_timeout",
+    PASS_ENTRY: "pass_entry",
+    PASS_EMPTY: "pass_empty",
+    NO_COLUMN: "no_column",
+    NO_LANE: "no_lane",
+    NO_COLOUR: "no_colour",
+    NO_BOARD: "no_board",
+    UNLISTED_BOARD: "unlisted_board",
+    NO_FENCE: "no_fence",
+    NO_TOKEN: "no_token",
+    ROLES_NOT_HELD: "roles_not_held",
+    ROLES_NO_BOARD: "roles_no_board",
+    ROLES_QUOTA: "roles_quota",
+    NOT_YOURS: "not_yours",
+    NEEDS_LEAD: "needs_lead",
+} =
+    {
+        UNREACHABLE = "unreachable",
+        UNREADABLE = "unreadable",
+        REFUSED = "refused",
+        EXPIRED = "expired",
+        DENIED = "denied",
+        UNASSIGNED = "unassigned",
+        EXCEEDS = "exceeds",
+        LOCKED = "locked",
+        PASS_TIMEOUT = "pass_timeout",
+        PASS_ENTRY = "pass_entry",
+        PASS_EMPTY = "pass_empty",
+        NO_COLUMN = "no_column",
+        NO_LANE = "no_lane",
+        NO_COLOUR = "no_colour",
+        NO_BOARD = "no_board",
+        UNLISTED_BOARD = "unlisted_board",
+        NO_FENCE = "no_fence",
+        NO_TOKEN = "no_token",
+        ROLES_NOT_HELD = "roles_not_held",
+        ROLES_NO_BOARD = "roles_no_board",
+        ROLES_QUOTA = "roles_quota",
+        NOT_YOURS = "not_yours",
+        NEEDS_LEAD = "needs_lead",
+    }
+M.TransportReason = TransportReasons
 
 local UNAVAILABLE = "Board unavailable: "
 local BOARD_REFUSED = "Board refused: "
@@ -963,80 +1121,86 @@ local SERVER_ERROR = 500
 local LOCKED_DEFAULT = "comments, moves, edits, reorders and resizes are refused"
     .. " until the owner answers and the label that locks it is removed"
 
-local CURL_EXITS = { resolve = 6, connect = 7, timeout = 28, tls = 35 }
+local CURL_EXITS: { [string]: number } = { resolve = 6, connect = 7, timeout = 28, tls = 35 }
 local CURL_OTHER = 1
 
-local function token_name(detail)
+local function token_name(detail: TransportDetail): string
     return detail.role and ("This token (role " .. detail.role .. ")") or "This token"
 end
 
 ---Name the curl exit code a failed `dev.http` request stands for, which the
 ---unreachable message names.
----@param kind string? the failure kind `dev.http` returned
----@return integer code 6 for resolve, 7 for connect, 28 for timeout, 35 for tls, else 1
-function M.curl_exit(kind)
-    return CURL_EXITS[kind] or CURL_OTHER
+---@param kind the failure kind `dev.http` returned
+---@return the code, 6 for resolve, 7 for connect, 28 for timeout, 35 for tls, else 1
+function M.curl_exit(kind: string?): number
+    return kind and CURL_EXITS[kind] or CURL_OTHER
 end
 
 ---Write why Pomb or its token could not be used, from the reason.
 ---@param reason the fixed reason
----@param detail table<string, any>? what the reason names: url and code, status and message, permission, board_id, role, action, entry, name, names, id or message
----@return string message the text
-function M.transport_refusal(reason, detail)
+---@param detail what the reason names
+---@return the text
+function M.transport_refusal(reason: TransportReason, detail: TransportDetail?): string
     local Reason = M.TransportReason
-    detail = detail or {}
+    local named: TransportDetail = detail or {}
     if reason == Reason.UNREACHABLE then
-        return UNAVAILABLE .. "Cannot reach " .. detail.url .. " (curl exit " .. detail.code .. ")."
+        return UNAVAILABLE
+            .. "Cannot reach "
+            .. required(named.url)
+            .. " (curl exit "
+            .. required(named.code)
+            .. ")."
     elseif reason == Reason.UNREADABLE then
         return UNAVAILABLE .. "Pomb sent an answer dev cannot read."
     elseif reason == Reason.REFUSED then
-        local prefix = detail.status < SERVER_ERROR and BOARD_REFUSED or UNAVAILABLE
-        return prefix .. with_cause("Pomb answered " .. detail.status, detail.message)
+        local prefix = required(named.status) < SERVER_ERROR and BOARD_REFUSED or UNAVAILABLE
+        return prefix .. with_cause("Pomb answered " .. required(named.status), named.message)
     elseif reason == Reason.EXPIRED then
         return UNAVAILABLE .. "The role token expired. Mint it again from its issuer."
     elseif reason == Reason.DENIED then
         return BOARD_REFUSED
             .. "Pomb answered 403. "
-            .. token_name(detail)
+            .. token_name(named)
             .. " lacks the "
-            .. detail.permission
+            .. required(named.permission)
             .. " permission on every board. Use a token that has it."
     elseif reason == Reason.UNASSIGNED then
         return BOARD_REFUSED
-            .. token_name(detail)
+            .. token_name(named)
             .. " has the "
-            .. detail.permission
+            .. required(named.permission)
             .. " permission but is not assigned to board "
-            .. detail.board_id
+            .. required(named.board_id)
             .. ". Add the board to the token."
     elseif reason == Reason.EXCEEDS then
         return BOARD_REFUSED
             .. with_cause(
                 "Pomb answered 403",
-                "the " .. detail.role .. " role cannot " .. detail.action
+                "the " .. required(named.role) .. " role cannot " .. required(named.action)
             )
     elseif reason == Reason.LOCKED then
-        return with_cause("Pomb locked this card", detail.message or LOCKED_DEFAULT)
+        return with_cause("Pomb locked this card", named.message or LOCKED_DEFAULT)
     elseif reason == Reason.PASS_TIMEOUT then
         return UNAVAILABLE .. "Pass timed out."
     elseif reason == Reason.PASS_ENTRY then
-        return UNAVAILABLE .. "Pass is locked or has no entry " .. detail.entry .. "."
+        return UNAVAILABLE .. "Pass is locked or has no entry " .. required(named.entry) .. "."
     elseif reason == Reason.PASS_EMPTY then
         return UNAVAILABLE .. "Pass gave a token that is empty or not plain text."
     elseif reason == Reason.NO_COLUMN then
-        return UNAVAILABLE .. "The board has no " .. detail.name .. " column."
+        return UNAVAILABLE .. "The board has no " .. required(named.name) .. " column."
     elseif reason == Reason.NO_LANE then
-        return UNAVAILABLE .. "The board has no " .. detail.name .. " lane."
+        return UNAVAILABLE .. "The board has no " .. required(named.name) .. " lane."
     elseif reason == Reason.NO_COLOUR then
-        return UNAVAILABLE .. "The board has no " .. detail.name .. " colour."
+        return UNAVAILABLE .. "The board has no " .. required(named.name) .. " colour."
     elseif reason == Reason.NO_BOARD then
-        return UNAVAILABLE .. "Pomb has no board named " .. detail.name .. "."
+        return UNAVAILABLE .. "Pomb has no board named " .. required(named.name) .. "."
     elseif reason == Reason.UNLISTED_BOARD then
+        local boards = required(named.names)
         return UNAVAILABLE
             .. "Pomb lists no board named "
-            .. detail.name
+            .. required(named.name)
             .. " for this token, which is assigned only to "
-            .. (#detail.names > 0 and table.concat(detail.names, ", ") or "no boards")
+            .. (#boards > 0 and table.concat(boards, ", ") or "no boards")
             .. ". If the board exists, add it to the token."
     elseif reason == Reason.NO_FENCE then
         return UNAVAILABLE .. "Pomb sent an owner with no fence."
@@ -1045,25 +1209,25 @@ function M.transport_refusal(reason, detail)
     elseif reason == Reason.ROLES_NOT_HELD then
         return BOARD_REFUSED
             .. "The token"
-            .. (detail.role and (" (role " .. detail.role .. ")") or "")
+            .. (named.role and (" (role " .. named.role .. ")") or "")
             .. " does not hold board "
-            .. detail.name
+            .. required(named.name)
             .. " ("
-            .. detail.id
+            .. required(named.id)
             .. "), so it cannot be granted the standard roles. Add the board to the token."
     elseif reason == Reason.ROLES_NO_BOARD then
         return BOARD_REFUSED
             .. text.sentence(
                 "Board "
-                    .. detail.name
+                    .. required(named.name)
                     .. " does not exist on Pomb. It cannot be granted the standard roles. "
-                    .. detail.message
+                    .. required(named.message)
             )
     elseif reason == Reason.ROLES_QUOTA then
         return BOARD_REFUSED
             .. text.sentence(
                 "The account is over its quota. The standard roles cannot be created. "
-                    .. detail.message
+                    .. required(named.message)
             )
     elseif reason == Reason.NOT_YOURS then
         return "That comment is not yours to change."
@@ -1077,34 +1241,46 @@ end
 ---Tell whether Pomb answered 403 because the token may not change the board, by the status the
 ---backend recorded for the failure. A card lock and a token not assigned to the board are 403s
 ---that a lead token does not mend.
----@param failure dev.board.pomb.Failure? the failure `Backend:failure` returned, with its reason and detail
----@return boolean forbidden true when a token with more permissions would be let through
-function M.forbidden(failure)
+---@param failure the failure `Backend:failure` returned, with its reason and detail
+---@return whether a token with more permissions would be let through
+function M.forbidden(failure: TransportFailure?): boolean
     if type(failure) ~= "table" then
         return false
     end
     local Reason = M.TransportReason
-    local reason, detail = failure.reason, failure.detail or {}
+    local reason = failure.reason
+    local detail: TransportDetail = failure.detail or {}
     local mendable = reason == Reason.REFUSED or reason == Reason.DENIED or reason == Reason.EXCEEDS
     return mendable and detail.status == 403
 end
 
 ---Write why a claim was not released, from the reason the backend named.
 ---@param reason the reason the backend named
----@param why string? the backend's message, which a reason code leaves out
----@param detail string? the holder or the card id the backend named
----@param fence integer? the fence of the release
----@return string message the text
-function M.release_refusal(reason, why, detail, fence)
+---@param why the backend's message, which a reason code leaves out
+---@param detail the holder or the card id the backend named
+---@param fence the fence of the release
+---@return the text
+function M.release_refusal(
+    reason: ReleaseReason?,
+    why: string?,
+    detail: string?,
+    fence: number?
+): string
     local Reason = M.ReleaseReason
     if reason == Reason.HELD_BY_MEMBER then
-        return "The card is held by " .. detail .. ". Only that member can release it in Pomb."
+        return "The card is held by "
+            .. required(detail)
+            .. ". Only that member can release it in Pomb."
     elseif reason == Reason.NO_CARD then
-        return "The board has no card " .. detail .. "."
+        return "The board has no card " .. required(detail) .. "."
     elseif reason == Reason.NOT_HELD then
-        return "The claim on " .. detail .. " is not held with fence " .. tostring(fence) .. "."
+        return "The claim on "
+            .. required(detail)
+            .. " is not held with fence "
+            .. tostring(fence)
+            .. "."
     end
-    return text.sentence(why)
+    return text.sentence(required(why))
 end
 
 ---The label of a card that waits on the owner, which `stale` lists apart at any age.
@@ -1138,10 +1314,10 @@ M.TRUNK_BLOCKER = "trunk-blocker"
 M.NO_CHANGE = "no-change"
 
 ---The names in a multiline text field, one per line.
----@param value string|string[]|nil the field's value
----@return string[] names the non-blank lines, empty for any other value
-function M.names(value)
-    local names = {}
+---@param value the field's value
+---@return the non-blank lines, empty for any other value
+function M.names(value: string | { string } | nil): { string }
+    local names: { string } = {}
     if type(value) == "string" then
         for line in value:gmatch("[^\r\n]+") do
             if line:find("%S") then
@@ -1176,7 +1352,7 @@ end
 ---@param mine the paths of the chosen card
 ---@param theirs the paths of another card
 function M.file_overlaps(mine: { string }, theirs: { string }): { FileOverlap }
-    local found = {}
+    local found: { FileOverlap } = {}
     for _, left in ipairs(mine) do
         for _, right in ipairs(theirs) do
             if paths_overlap(left, right) then
@@ -1190,7 +1366,7 @@ end
 ---Find the newest question comment that nothing answers yet.
 ---@param comments the card's comments, oldest first
 ---@return the newest question, nil when none is open
-function M.open_question(comments)
+function M.open_question(comments: { Comment }): Comment?
     for index = #comments, 1, -1 do
         local comment = comments[index]
         if comment.kind == M.NoteKind.QUESTION or comment.question then
@@ -1203,13 +1379,13 @@ function M.open_question(comments)
             return nil
         end
     end
+    return nil
 end
 
 ---Whether a card carries a label.
 ---@param card the card
----@param label string the label to look for
----@return boolean
-function M.labelled(card, label)
+---@param label the label to look for
+function M.labelled(card: Card, label: string): boolean
     for _, word in ipairs(card.labels or {}) do
         if word == label then
             return true
@@ -1223,15 +1399,13 @@ M.TURN_NAME = "landing turn"
 
 ---Check whether a card is the landing turn card, which no agent takes.
 ---@param card the card
----@return boolean
-function M.is_turn_card(card)
+function M.is_turn_card(card: Card): boolean
     return card.name == M.TURN_NAME
 end
 
 ---Check that a name has the shape <repo>/<role>[/<card>].
----@param name string the agent name
----@return boolean
-function M.agent_shape(name)
+---@param name the agent name
+function M.agent_shape(name: string): boolean
     local parts = 0
     for part in (name .. "/"):gmatch("([^/]*)/") do
         if not part:find("^[%w._-]+$") then
@@ -1243,9 +1417,9 @@ function M.agent_shape(name)
 end
 
 ---The role part of a name shaped <repo>/<role>[/<card>].
----@param name string? the agent name
----@return string? role the role, nil when the name has no role part
-function M.agent_role(name)
+---@param name the agent name
+---@return the role, nil when the name has no role part
+function M.agent_role(name: string?): string?
     if type(name) ~= "string" or not M.agent_shape(name) then
         return nil
     end
@@ -1274,9 +1448,9 @@ M.LINK_KINDS = { M.LinkKind.BLOCKED_BY, M.LinkKind.BLOCKS, M.LinkKind.RELATED, M
 M.MIN_PREFIX = 8
 
 ---Test whether `word` is long enough, and made of hex digits and hyphens, to name a card.
----@param word string the word to test
----@return boolean named true when the word can be a card id or a prefix of one
-function M.is_card_prefix(word)
+---@param word the word to test
+---@return whether the word can be a card id or a prefix of one
+function M.is_card_prefix(word: string): boolean
     return #word >= M.MIN_PREFIX and word:find("^[%x-]+$") ~= nil
 end
 
@@ -1333,18 +1507,18 @@ local RESERVED_PREFIXES = {
 }
 
 ---The body of the comment that keeps who ticked an outcome.
----@param name string the ticker's name
----@param number integer the outcome's number as `dev board show` lists it
----@return string body the comment body
-function M.tick_record(name, number)
+---@param name the ticker's name
+---@param number the outcome's number as `dev board show` lists it
+---@return the comment body
+function M.tick_record(name: string, number: number): string
     return M.TICK_PREFIX .. " by=" .. name .. " outcome=" .. number
 end
 
 ---The names that ticked an outcome, read from the card's tick comments.
----@param comments {body: string}[] the card's comments
----@return table<string, boolean> names every name with a tick comment
-function M.tickers(comments)
-    local names = {}
+---@param comments the card's comments
+---@return every name with a tick comment
+function M.tickers(comments: { Comment }): { [string]: boolean }
+    local names: { [string]: boolean } = {}
     for _, comment in ipairs(comments) do
         if comment.body:sub(1, #M.TICK_PREFIX) == M.TICK_PREFIX then
             local name = comment.body:sub(#M.TICK_PREFIX + 1):match("^ by=(%S+) outcome=%d+$")
@@ -1357,17 +1531,17 @@ function M.tickers(comments)
 end
 
 ---The body of the comment that keeps who took a card after the claim lapses.
----@param name string the claimant's name
----@return string body the comment body
-function M.claim_record(name)
+---@param name the claimant's name
+---@return the comment body
+function M.claim_record(name: string): string
     return M.CLAIM_PREFIX .. " by=" .. name
 end
 
 ---The names that took a card, read from its claim comments.
----@param comments {body: string}[] the card's comments
----@return table<string, boolean> names every name with a claim comment
-function M.claimants(comments)
-    local names = {}
+---@param comments the card's comments
+---@return every name with a claim comment
+function M.claimants(comments: { Comment }): { [string]: boolean }
+    local names: { [string]: boolean } = {}
     for _, comment in ipairs(comments) do
         if comment.body:sub(1, #M.CLAIM_PREFIX) == M.CLAIM_PREFIX then
             local name = comment.body:sub(#M.CLAIM_PREFIX + 1):match("^ by=(%S+)$")
@@ -1380,10 +1554,10 @@ function M.claimants(comments)
 end
 
 ---Return the name in the newest claim comment.
----@param comments {body: string}[] the card's comments, oldest first
----@return string? name the latest claimant, nil when no claim comment exists
-function M.last_claimant(comments)
-    local last
+---@param comments the card's comments, oldest first
+---@return the latest claimant, nil when no claim comment exists
+function M.last_claimant(comments: { Comment }): string?
+    local last: string?
     for _, comment in ipairs(comments) do
         if comment.body:sub(1, #M.CLAIM_PREFIX) == M.CLAIM_PREFIX then
             last = comment.body:sub(#M.CLAIM_PREFIX + 1):match("^ by=(%S+)$") or last
@@ -1393,10 +1567,10 @@ function M.last_claimant(comments)
 end
 
 ---Say whether a comment body begins with a prefix only a dev command writes.
----@param body string the comment body
----@return boolean reserved true when a note may not hold it
-function M.reserved(body)
-    local head = body:match("^%s*(.-)$"):lower()
+---@param body the comment body
+---@return whether a note may not hold it
+function M.reserved(body: string): boolean
+    local head = required(body:match("^%s*(.-)$")):lower()
     for _, prefix in ipairs(RESERVED_PREFIXES) do
         if head:sub(1, #prefix) == prefix then
             return true
@@ -1411,11 +1585,11 @@ type NotedAfterOpts = {
 }
 
 ---Say whether a work note by the claim record's poster follows the comment at an index.
----@param comments {who: string, body: string, kind: string?}[] the card's comments, oldest first
----@param at integer the index of the claim record
+---@param comments the card's comments, oldest first
+---@param at the index of the claim record
 ---@param opts the noted-after options
----@return boolean noted true when a later non-decision, non-reserved note has the same poster
-local function noted_after(comments, at, opts)
+---@return whether a later non-decision, non-reserved note has the same poster
+local function noted_after(comments: { Comment }, at: number, opts: NotedAfterOpts): boolean
     local who = comments[at].who
     for i = at + 1, #comments do
         local comment = comments[i]
@@ -1431,12 +1605,12 @@ local function noted_after(comments, at, opts)
 end
 
 ---Say whether a note followed the claimant's claim record, posted by the token that wrote it.
----@param comments {who: string, body: string, kind: string?}[] the card's comments, oldest first
----@param claimant string the name the claim record holds
----@return boolean? noted nil when no claim record names the claimant
-function M.noted_since_claim(comments, claimant)
+---@param comments the card's comments, oldest first
+---@param claimant the name the claim record holds
+---@return whether a note followed the record, nil when no claim record names the claimant
+function M.noted_since_claim(comments: { Comment }, claimant: string): boolean?
     local record = M.claim_record(claimant)
-    local claim_at
+    local claim_at: number?
     for i, comment in ipairs(comments) do
         if comment.body == record then
             claim_at = i
@@ -1449,10 +1623,10 @@ function M.noted_since_claim(comments, claimant)
 end
 
 ---Say whether a name posted a note after one of its claim records, so it did work on the card.
----@param comments {who: string, body: string, kind: string?}[] the card's comments, oldest first
----@param name string the name to look for
----@return boolean worked true when a note by the claim's poster follows a claim record of the name
-function M.worked(comments, name)
+---@param comments the card's comments, oldest first
+---@param name the name to look for
+---@return whether a note by the claim's poster follows a claim record of the name
+function M.worked(comments: { Comment }, name: string): boolean
     local record = M.claim_record(name)
     for at, comment in ipairs(comments) do
         if comment.body == record and noted_after(comments, at, { stop_at_claim = true }) then
@@ -1465,29 +1639,33 @@ end
 local UNSIZED = "unsized"
 
 ---The size words a user may type, with the palette colour each names.
-M.SIZES = { ["1"] = "yellow", ["2"] = "green", ["3"] = "blue", ["3+"] = "red", [UNSIZED] = "white" }
+local SIZES: { [string]: string } =
+    { ["1"] = "yellow", ["2"] = "green", ["3"] = "blue", ["3+"] = "red", [UNSIZED] = "white" }
+M.SIZES = SIZES
 
 local SIZE_WORDS = { "1", "2", "3", "3+", UNSIZED }
 
-local SIZE_RANKS =
-    { [M.SIZES["1"]] = 1, [M.SIZES["2"]] = 2, [M.SIZES["3"]] = 3, [M.SIZES["3+"]] = 4 }
+local SIZE_RANKS: { [string]: number } =
+    { [SIZES["1"]] = 1, [SIZES["2"]] = 2, [SIZES["3"]] = 3, [SIZES["3+"]] = 4 }
 
 ---The size limits a runner may set, as the word it types and the most Pomodori it covers.
-M.SIZE_LIMITS = { ["1"] = 1, ["2"] = 2, ["3"] = 3 }
+local SIZE_LIMITS: { [string]: number } = { ["1"] = 1, ["2"] = 2, ["3"] = 3 }
+M.SIZE_LIMITS = SIZE_LIMITS
 
 ---Report whether a card is no bigger than a runner's size limit.
 ---@param card the card
----@param limit integer? the most Pomodori the runner takes, nil for no limit
----@return boolean fits true when there is no limit or the card is within it
-function M.fits(card, limit)
-    return limit == nil or (SIZE_RANKS[card.color] or 0) <= limit
+---@param limit the most Pomodori the runner takes, nil for no limit
+---@return whether there is no limit or the card is within it
+function M.fits(card: Card, limit: number?): boolean
+    local color = card.color
+    return limit == nil or ((color and SIZE_RANKS[color]) or 0) <= limit
 end
 
 ---The stages a column map names, in board order.
 M.STAGES = { "icebox", "backlog", "ready", "progress", "review", "verify", "release", "blocked" }
 
 ---The name each stage has when the config map does not rename it.
-M.DEFAULT_NAMES = {
+local DEFAULT_NAMES: { [string]: string } = {
     icebox = "Icebox",
     backlog = "Backlog",
     ready = "Ready",
@@ -1498,6 +1676,7 @@ M.DEFAULT_NAMES = {
     blocked = "Blocked",
     done = "Done",
 }
+M.DEFAULT_NAMES = DEFAULT_NAMES
 
 type StagesFields = {
     ---the column of free-form cards, which are never scaffolded or checked
@@ -1532,43 +1711,55 @@ Stages.__index = Stages
 export type Stages = typeof(setmetatable({} :: StagesFields, Stages))
 
 ---Resolve the column set of one command run.
----@param map table<string, any>? the `[board.columns]` table, keyed by stage
----@param finished string[]? the names of the columns the backend marks finished
+---@param map the `[board.columns]` table, keyed by stage
+---@param finished the names of the columns the backend marks finished
 ---@return the resolved column set
-function M.stages(map, finished)
-    map = map or {}
-    local stages = setmetatable({ finished = finished or {} }, Stages)
-    local list = {}
+function M.stages(map: { read [string]: unknown }?, finished: { string }?): Stages
+    local mapped = map or {}
+    local names: { [string]: string } = {}
+    local list: { string } = {}
     for _, stage in ipairs(M.STAGES) do
-        local name = map[stage]
-        stages[stage] = type(name) == "string" and name ~= "" and name or M.DEFAULT_NAMES[stage]
-        list[#list + 1] = stages[stage]
+        local name = mapped[stage]
+        names[stage] = if type(name) == "string" and name ~= "" then name else DEFAULT_NAMES[stage]
+        list[#list + 1] = names[stage]
     end
-    local done = map.done
-    if type(done) == "string" and done ~= "" then
-        stages.done = done
-    end
-    list[#list + 1] = stages.done or stages.finished[1] or M.DEFAULT_NAMES.done
-    stages.list = list
-    stages.stale = {
-        [stages.backlog] = true,
-        [stages.ready] = true,
-        [stages.progress] = true,
-        [stages.review] = true,
-        [stages.verify] = true,
+    local fields: StagesFields = {
+        icebox = names.icebox,
+        backlog = names.backlog,
+        ready = names.ready,
+        progress = names.progress,
+        review = names.review,
+        verify = names.verify,
+        release = names.release,
+        blocked = names.blocked,
+        finished = finished or {},
+        list = list,
+        stale = {},
     }
-    return stages
+    local done = mapped.done
+    if type(done) == "string" and done ~= "" then
+        fields.done = done
+    end
+    list[#list + 1] = fields.done or fields.finished[1] or DEFAULT_NAMES.done
+    fields.stale = {
+        [fields.backlog] = true,
+        [fields.ready] = true,
+        [fields.progress] = true,
+        [fields.review] = true,
+        [fields.verify] = true,
+    }
+    return setmetatable(fields, Stages)
 end
 
 ---Name the first two stages a column map sends to one column, compared without case.
----@param map table<string, any>? the `[board.columns]` table, keyed by stage
----@return string? message the sentence naming both stages and the column, nil when none collide
-function M.column_collision(map)
-    map = map or {}
-    local owner = {}
+---@param map the `[board.columns]` table, keyed by stage
+---@return the sentence naming both stages and the column, nil when none collide
+function M.column_collision(map: { read [string]: unknown }?): string?
+    local mapped = map or {}
+    local owner: { [string]: string } = {}
     for _, stage in ipairs(M.STAGES) do
-        local name = map[stage]
-        name = type(name) == "string" and name ~= "" and name or M.DEFAULT_NAMES[stage]
+        local given = mapped[stage]
+        local name = if type(given) == "string" and given ~= "" then given else DEFAULT_NAMES[stage]
         local key = name:lower()
         if owner[key] then
             return "The stages `"
@@ -1586,29 +1777,43 @@ end
 
 ---Point `backend` at a `columns` map, a `root` and its stages.
 ---@param backend the backend to retarget
----@param columns table<string, string>? the `[board.columns]` map the runner resolves into
----@param root string? the project root the board's config lives under
----@param finished string[]? the names of the columns the backend marks finished
-function M.retarget(backend, columns, root, finished)
+---@param columns the `[board.columns]` map the runner resolves into
+---@param root the project root the board's config lives under
+---@param finished the names of the columns the backend marks finished
+function M.retarget(
+    backend: Backend,
+    columns: { [string]: string }?,
+    root: string?,
+    finished: { string }?
+)
     backend.column_map = columns
     backend.stages = M.stages(columns, finished)
     backend.root = root
 end
 
 ---The column `discard` moves a card to: the mapped done column, else the first finished one.
----@return string
-function Stages:done_column()
-    return self.done or self.finished[1] or M.DEFAULT_NAMES.done
+function Stages.done_column(self: Stages): string
+    return self.done or self.finished[1] or DEFAULT_NAMES.done
 end
 
 ---Name a column from its full name or a stage name, in any case.
----@param word string `ready`, `progress`, `Review`, a finished column's name and so on
----@return string? column the column's name, or nil when it is not one of the board's
-function Stages:column(word)
+---@param word `ready`, `progress`, `Review`, a finished column's name and so on
+---@return the column's name, or nil when it is not one of the board's
+function Stages.column(self: Stages, word: string): string?
     local lowered = word:lower():gsub("%s+", " ")
+    local named: { [string]: string } = {
+        icebox = self.icebox,
+        backlog = self.backlog,
+        ready = self.ready,
+        progress = self.progress,
+        review = self.review,
+        verify = self.verify,
+        release = self.release,
+        blocked = self.blocked,
+    }
     for _, stage in ipairs(M.STAGES) do
         if stage == lowered then
-            return self[stage]
+            return named[stage]
         end
     end
     if lowered == "done" then
@@ -1624,12 +1829,14 @@ function Stages:column(word)
             return name
         end
     end
+    return nil
 end
 
 ---List the column names a user may type.
----@return string names the column names and the stage words
-function Stages:help()
-    local names, seen = {}, {}
+---@return the column names and the stage words
+function Stages.help(self: Stages): string
+    local names: { string } = {}
+    local seen: { [string]: boolean } = {}
     for _, name in ipairs(self.list) do
         names[#names + 1] = name
         seen[name] = true
@@ -1643,57 +1850,59 @@ function Stages:help()
 end
 
 ---Name a palette colour from a size word.
----@param word string `1`, `2`, `3`, `3+` or `unsized`
----@return string? color the colour's standard value, nil when the word is not a size
-function M.size_color(word)
-    return M.SIZES[word:lower()]
+---@param word `1`, `2`, `3`, `3+` or `unsized`
+---@return the colour's standard value, nil when the word is not a size
+function M.size_color(word: string): string?
+    return SIZES[word:lower()]
 end
 
 ---List the size words a user may type.
----@return string words the five size words
-function M.size_help()
+---@return the five size words
+function M.size_help(): string
     return table.concat(SIZE_WORDS, ", ")
 end
 
 ---Tell whether a card has the colour a size word names, where no colour counts as white.
 ---@param card the card
----@param color string the colour's standard value
----@return boolean
-function M.has_color(card, color)
-    return (card.color or M.SIZES[UNSIZED]) == color
+---@param color the colour's standard value
+function M.has_color(card: Card, color: string): boolean
+    return (card.color or SIZES[UNSIZED]) == color
 end
 
 ---Find the card, or other item with an id, that an id or a unique prefix of it names.
----@generic T: {id: string}
----@param items T[] the board's cards, or a card's comments
----@param word string the id or a prefix of at least 8 characters
----@param noun string? what the items are called in a message, `card` by default
----@return T? item the item
----@return string? message why no item matched
-function M.resolve(items, word, noun)
-    noun = noun or "card"
+---@param items the board's cards, or a card's comments
+---@param word the id or a prefix of at least 8 characters
+---@param noun what the items are called in a message, `card` by default
+---@return the item
+---@return why no item matched
+function M.resolve<T>(items: { T & { id: string } }, word: string, noun: string?): (T?, string?)
+    local label = noun or "card"
     local prefix = word:lower()
     if not M.is_card_prefix(prefix) then
         return nil,
-            ("A %s id needs at least %d hex characters: %s."):format(noun, M.MIN_PREFIX, word)
+            ("A %s id needs at least %d hex characters: %s."):format(label, M.MIN_PREFIX, word)
     end
-    local found
+    local found: T?
     for _, item in ipairs(items) do
         if item.id:lower():sub(1, #prefix) == prefix then
             if item.id:lower() == prefix then
-                return item
+                return item, nil
             end
             if found then
                 return nil,
-                    "More than one " .. noun .. " starts with " .. word .. ". Give more characters."
+                    "More than one "
+                        .. label
+                        .. " starts with "
+                        .. word
+                        .. ". Give more characters."
             end
             found = item
         end
     end
     if not found then
-        return nil, "No " .. noun .. " starts with " .. word .. "."
+        return nil, "No " .. label .. " starts with " .. word .. "."
     end
-    return found
+    return found, nil
 end
 
 ---The required headings of card format v4, in order.
@@ -1722,20 +1931,20 @@ M.MISPLACED = "a " .. PROBLEM .. " free of " .. CHANGE .. ": and " .. OUT_OF_SCO
 ---The line patterns that mark a Change or Out of scope line misplaced in a Problem.
 local MISPLACED_LINES = { "^%s*" .. CHANGE .. ":", "^%s*" .. OUT_OF_SCOPE .. ":" }
 
-local function lines_of(description)
+local function lines_of(description: string?): () -> string?
     return ((description or "") .. "\n"):gmatch("(.-)\n")
 end
 
-local function heading_of(line)
+local function heading_of(line: string): string?
     return line:match("^##%s+(.-)%s*$")
 end
 
 ---Give a description the three v4 headings, filling Problem from the text given. A text that
 ---already holds a v4 heading or the v1 Done when heading is kept as it is.
----@param description string? the text the caller gave, if any
----@return string description the text with the headings
-function M.scaffold(description)
-    local given = (description or ""):match("^%s*(.-)%s*$")
+---@param description the text the caller gave, if any
+---@return the text with the headings
+function M.scaffold(description: string?): string
+    local given = required((description or ""):match("^%s*(.-)%s*$"))
     for line in lines_of(given) do
         local name = heading_of(line)
         if name == DONE_WHEN then
@@ -1747,7 +1956,7 @@ function M.scaffold(description)
             end
         end
     end
-    local parts = {}
+    local parts: { string } = {}
     for i, heading in ipairs(M.HEADINGS) do
         parts[i] = "## " .. heading .. "\n" .. (i == 1 and given ~= "" and given .. "\n" or "")
     end
@@ -1756,11 +1965,11 @@ end
 
 local HEX_MIN = 7
 
-local function is_url(word)
+local function is_url(word: string): boolean
     return word:find("^%a[%w+.-]*://") ~= nil
 end
 
-local function is_path(word)
+local function is_path(word: string): boolean
     if not word:find("/", 1, true) then
         return false
     end
@@ -1773,7 +1982,7 @@ local function is_path(word)
     return word:find("%.%a[%w]*$") ~= nil
 end
 
-local function is_hex_id(run)
+local function is_hex_id(run: string): boolean
     return #run >= HEX_MIN
         and run:find("^%x+$") ~= nil
         and run:find("%d") ~= nil
@@ -1787,9 +1996,9 @@ local MOSTLY_IDS_MIN_WORDS = 4
 
 ---Say whether a comment is mostly ids: at least 4 words, more than half of them a hex id of 7 or
 ---more digits, a uuid, or a word holding a slash or a file extension.
----@param comment string the comment
----@return boolean mostly true when the comment should be refused
-function M.mostly_ids(comment)
+---@param comment the comment
+---@return whether the comment should be refused
+function M.mostly_ids(comment: string): boolean
     local words, ids = 0, 0
     for raw in comment:gmatch("%S+") do
         words = words + 1
@@ -1806,18 +2015,20 @@ function M.mostly_ids(comment)
     return words >= MOSTLY_IDS_MIN_WORDS and ids * 2 > words
 end
 
-local function is_land_line(line)
+local function is_land_line(line: string): boolean
     return line:find("^Landed commit %x+ ") ~= nil
         or line:find("^landed %x+ on [^%s/]+/main") ~= nil
 end
 
 ---Warn about the hex ids, hashes and paths in prose. Text under a `## Change` or `## Source`
 ---heading is left out, and so is a URL and a line that starts the way a land note does.
----@param prose string? the description or note
----@return string[] warnings one line per offending word, in order, without repeats
-function M.prose_warnings(prose)
-    local warnings, seen, in_change = {}, {}, false
-    local function warn(kind, word)
+---@param prose the description or note
+---@return one line per offending word, in order, without repeats
+function M.prose_warnings(prose: string?): { string }
+    local warnings: { string } = {}
+    local seen: { [string]: boolean } = {}
+    local in_change = false
+    local function warn(kind: string, word: string)
         local line = "Card prose holds " .. kind .. ": " .. word .. "."
         if not seen[line] then
             seen[line] = true
@@ -1851,9 +2062,9 @@ end
 local AFTER_LAND_PHRASES = { "after landing", "after the land", "once landed", "once the lead" }
 
 ---Warn about an outcome that names a step after the land, which no verifier can tick before it.
----@param outcome string? the outcome text
----@return string? warning one line, nil when the text names no such step
-function M.outcome_warning(outcome)
+---@param outcome the outcome text
+---@return one line, nil when the text names no such step
+function M.outcome_warning(outcome: string?): string?
     local lower = (outcome or ""):lower()
     for _, phrase in ipairs(AFTER_LAND_PHRASES) do
         if lower:find(phrase, 1, true) then
@@ -1867,9 +2078,9 @@ end
 
 ---Collect every warning that applies to one outcome text: the prose warnings, then the
 ---after-the-land one.
----@param outcome string? the outcome text
----@return string[] warnings one line each, empty when the text is clean
-function M.text_warnings(outcome)
+---@param outcome the outcome text
+---@return one line each, empty when the text is clean
+function M.text_warnings(outcome: string?): { string }
     local warnings = M.prose_warnings(outcome)
     local after_land = M.outcome_warning(outcome)
     if after_land then
@@ -1880,21 +2091,24 @@ end
 
 ---Split a v1 `## Done when` checklist off a description: the `- [ ]` and `- [x]` items under that
 ---heading, and the description without the heading and those items.
----@param description string? the card's description
----@return {name: string, done: boolean}[]? items the checklist items in order, nil when there are none
----@return string? rest the description without the heading and the items
-function M.split_checklist(description)
-    local items, kept, current, cut = {}, {}, nil, false
+---@param description the card's description
+---@return the checklist items in order, nil when there are none
+---@return the description without the heading and the items
+function M.split_checklist(description: string?): ({ { name: string, done: boolean } }?, string?)
+    local items: { { name: string, done: boolean } } = {}
+    local kept: { string } = {}
+    local current: string? = nil
+    local cut = false
     for line in lines_of(description) do
         local name = heading_of(line)
         if name then
             current = name
         end
-        local mark, label
+        local mark: string?, label: string?
         if current == DONE_WHEN and not name then
             mark, label = line:match("^%s*[-*]%s%[([ xX])%]%s+(%S.-)%s*$")
         end
-        if mark then
+        if mark and label then
             items[#items + 1] = { name = label, done = mark ~= " " }
             cut = true
         elseif name == DONE_WHEN then
@@ -1908,14 +2122,16 @@ function M.split_checklist(description)
         end
     end
     if #items == 0 then
-        return nil
+        return nil, nil
     end
     local rest = table.concat(kept, "\n"):gsub("^%s+", ""):gsub("%s+$", "")
     return items, rest
 end
 
-local function sections(description)
-    local seen, filled, current = {}, {}, nil
+local function sections(description: string?): ({ [string]: boolean }, { [string]: boolean })
+    local seen: { [string]: boolean } = {}
+    local filled: { [string]: boolean } = {}
+    local current: string? = nil
     for line in lines_of(description) do
         local name = heading_of(line)
         if name then
@@ -1929,19 +2145,24 @@ local function sections(description)
 end
 
 ---Build a card format v4 description from the text of each section.
----@param problem string? the Problem text
----@param change string? the Change text
----@param out_of_scope string? the Out of scope text
----@param source string? the Source text, left out of the description when blank
----@return string description the three headings with their text, then Source when it has text
-function M.compose(problem, change, out_of_scope, source)
+---@param problem the Problem text
+---@param change the Change text
+---@param out_of_scope the Out of scope text
+---@param source the Source text, left out of the description when blank
+---@return the three headings with their text, then Source when it has text
+function M.compose(
+    problem: string?,
+    change: string?,
+    out_of_scope: string?,
+    source: string?
+): string
     local texts = { problem, change, out_of_scope }
-    local parts = {}
+    local parts: { string } = {}
     for i, heading in ipairs(M.HEADINGS) do
-        local body = (texts[i] or ""):match("^%s*(.-)%s*$")
+        local body = required((texts[i] or ""):match("^%s*(.-)%s*$"))
         parts[i] = "## " .. heading .. "\n" .. (body ~= "" and body .. "\n" or "")
     end
-    local quote = (source or ""):match("^%s*(.-)%s*$")
+    local quote = required((source or ""):match("^%s*(.-)%s*$"))
     if quote ~= "" then
         parts[#parts + 1] = "## " .. M.SOURCE .. "\n" .. quote .. "\n"
     end
@@ -1952,15 +2173,15 @@ end
 M.BLOCK_FIELDS = { "checks", "allow", "tests", "files" }
 
 ---The outcomes block name and the block names of the list fields, which a description never holds.
-local RENDERED_BLOCKS = { ["done when:"] = true }
+local RENDERED_BLOCKS: { [string]: boolean } = { ["done when:"] = true }
 for _, field in ipairs(M.BLOCK_FIELDS) do
     RENDERED_BLOCKS[field .. ":"] = true
 end
 
 ---Find the first line of a description that is exactly a rendered block name.
----@param description string? the card's description
----@return string? line the block line, nil when the text holds none
-function M.rendered_blocks(description)
+---@param description the card's description
+---@return the block line, nil when the text holds none
+function M.rendered_blocks(description: string?): string?
     for line in (description or ""):gmatch("[^\n]+") do
         if RENDERED_BLOCKS[line] then
             return line
@@ -1970,11 +2191,11 @@ function M.rendered_blocks(description)
 end
 
 ---List what a card lacks of card format v4 outside Icebox: each missing heading, and Problem text.
----@param description string? the card's description
----@return string[] missing the problems, empty when the card follows the format outside Icebox
-function M.backlog_missing(description)
+---@param description the card's description
+---@return the problems, empty when the card follows the format outside Icebox
+function M.backlog_missing(description: string?): { string }
     local seen, filled = sections(description)
-    local missing = {}
+    local missing: { string } = {}
     for _, heading in ipairs(M.HEADINGS) do
         if not seen[heading] then
             missing[#missing + 1] = "## " .. heading
@@ -1989,17 +2210,18 @@ end
 
 ---List the shapes card format v4 refuses outside Icebox: a Change or Out of scope section with no
 ---text under it, and a Problem text with a line that starts `Change:` or `Out of scope:`.
----@param description string? the card's description
----@return string[] shapes the problems, empty when the sections have the right shape
-function M.shapes(description)
+---@param description the card's description
+---@return the problems, empty when the sections have the right shape
+function M.shapes(description: string?): { string }
     local seen, filled = sections(description)
-    local shapes = {}
+    local shapes: { string } = {}
     for _, heading in ipairs({ CHANGE, OUT_OF_SCOPE, M.SOURCE }) do
         if seen[heading] and not filled[heading] then
             shapes[#shapes + 1] = M.TEXT_UNDER .. heading
         end
     end
-    local current, misplaced = nil, false
+    local current: string? = nil
+    local misplaced = false
     for line in lines_of(description) do
         local name = heading_of(line)
         if name then
@@ -2038,9 +2260,9 @@ export type Unplanned = {
 }
 
 ---The refusal for an epic whose outcome count is out of range.
----@param outcomes integer? how many outcomes the epic has, left off the text when nil
----@return string problem the epic rule, with the count when given
-local function epic_outcomes_text(outcomes)
+---@param outcomes how many outcomes the epic has, left off the text when nil
+---@return the epic rule, with the count when given
+local function epic_outcomes_text(outcomes: number?): string
     local rule = M.MIN_EPIC_OUTCOMES
         .. " to "
         .. M.MAX_EPIC_OUTCOMES
@@ -2056,14 +2278,14 @@ end
 ---asked, at least one Done when outcome. An epic, a card with children, needs 1 to 3 outcomes as
 ---its final check. A closing epic, one with every child Done, lacks nothing.
 ---@param card the card's size, description and outcome facts
----@return string[] missing the problems, empty when the card may sit outside Icebox
-function M.unplanned(card)
+---@return the problems, empty when the card may sit outside Icebox
+function M.unplanned(card: Unplanned): { string }
     local color, description = card.color, card.description
-    local missing = {}
+    local missing: { string } = {}
     if card.closing then
         return missing
     end
-    if color == nil or color == M.SIZES[UNSIZED] then
+    if color == nil or color == SIZES[UNSIZED] then
         missing[1] = "a size"
     end
     if card.sections ~= false then
@@ -2089,9 +2311,9 @@ function M.unplanned(card)
 end
 
 ---Count the children of a card that are not Done.
----@param children {done: integer, total: integer}? the card's children, nil when it has none
----@return integer open how many children are open
-function M.open_children(children)
+---@param children the card's children, nil when it has none
+---@return how many children are open
+function M.open_children(children: { done: number, total: number }?): number
     if not children then
         return 0
     end
@@ -2099,16 +2321,16 @@ function M.open_children(children)
 end
 
 ---Check whether an epic has children and every one of them is Done.
----@param children {done: integer, total: integer}? the epic's children, nil when it has none
----@return boolean closed true when it has children and none is open
-function M.children_closed(children)
+---@param children the epic's children, nil when it has none
+---@return whether it has children and none is open
+function M.children_closed(children: { done: number, total: number }?): boolean
     return children ~= nil and children.total > 0 and M.open_children(children) == 0
 end
 
 ---The mark an epic carries before its name in a listing.
 ---@param card the card
----@return string mark `[epic]` with the open-children count when there are children, else empty
-function M.epic_mark(card)
+---@return `[epic]` with the open-children count when there are children, else empty
+function M.epic_mark(card: Card): string
     local epic = card.epic
     if not epic then
         return ""
@@ -2122,12 +2344,12 @@ end
 ---List the required rows a card's checks lack.
 ---
 ---A checks row satisfies a required row when it equals it or starts with it and a space.
----@param checks string[] the card's checks rows
----@param required string[] the rows the project requires
----@return string[] missing the required rows no checks row satisfies
-function M.missing_rows(checks, required)
-    local missing = {}
-    for _, row in ipairs(required) do
+---@param checks the card's checks rows
+---@param rows the rows the project requires
+---@return the required rows no checks row satisfies
+function M.missing_rows(checks: { string }, rows: { string }): { string }
+    local missing: { string } = {}
+    for _, row in ipairs(rows) do
         local held = false
         for _, check in ipairs(checks) do
             if check == row or check:sub(1, #row + 1) == row .. " " then
@@ -2145,11 +2367,11 @@ end
 ---
 ---A checks row satisfies a bare row only when it equals it, so a row with arguments after it does
 ---not count.
----@param checks string[] the card's checks rows
----@param bare string[] the rows the project lists
----@return string[] missing the listed rows no checks row equals
-function M.missing_bare_rows(checks, bare)
-    local missing = {}
+---@param checks the card's checks rows
+---@param bare the rows the project lists
+---@return the listed rows no checks row equals
+function M.missing_bare_rows(checks: { string }, bare: { string }): { string }
+    local missing: { string } = {}
     for _, row in ipairs(bare) do
         local held = false
         for _, check in ipairs(checks) do
@@ -2169,10 +2391,10 @@ end
 ---An outcome names one by ending with `CHECK_OPEN`, a ROW and a closing parenthesis, where ROW is
 ---a non-blank substring of one of the checks rows, or with `JUDGEMENT`.
 ---@param outcomes the card's outcomes
----@param checks string[] the card's checks rows
----@return string[] unnamed the names of the outcomes with neither ending, or a ROW no row holds
-function M.unnamed_checks(outcomes, checks)
-    local unnamed = {}
+---@param checks the card's checks rows
+---@return the names of the outcomes with neither ending, or a ROW no row holds
+function M.unnamed_checks(outcomes: { Outcome }, checks: { string }): { string }
+    local unnamed: { string } = {}
     local pattern = M.CHECK_OPEN:gsub("%p", "%%%0") .. "(.+)%)$"
     for _, outcome in ipairs(outcomes) do
         local name = outcome.name:gsub("%s+$", "")
@@ -2193,14 +2415,19 @@ end
 
 ---List what a card lacks of card format v4 to enter Ready: each missing or empty section, and
 ---Done when outcomes. The outcomes are 3 to 7 subtasks, or 1 to 3 for an epic.
----@param description string? the card's description
----@param outcomes integer how many outcomes the card has
----@param children integer how many children the card has
----@param epic boolean? whether the card is an epic even with no children
----@return string[] missing the problems, empty when the card follows the format
-function M.missing(description, outcomes, children, epic)
+---@param description the card's description
+---@param outcomes how many outcomes the card has
+---@param children how many children the card has
+---@param epic whether the card is an epic even with no children
+---@return the problems, empty when the card follows the format
+function M.missing(
+    description: string?,
+    outcomes: number,
+    children: number,
+    epic: boolean?
+): { string }
     local seen, filled = sections(description)
-    local missing = {}
+    local missing: { string } = {}
     for _, heading in ipairs(M.HEADINGS) do
         if not seen[heading] then
             missing[#missing + 1] = "## " .. heading
@@ -2232,9 +2459,9 @@ function M.missing(description, outcomes, children, epic)
 end
 
 ---Show the label for a card's colour.
----@param label string? the palette label, nil when the card has no colour
----@return string size the label or `unsized`
-function M.size(label)
+---@param label the palette label, nil when the card has no colour
+---@return the label or `unsized`
+function M.size(label: string?): string
     if label == nil or label == "" then
         return UNSIZED
     end
@@ -2243,8 +2470,8 @@ end
 
 ---Count the ticked outcomes of a card as `done/total`.
 ---@param card the card
----@return string ticks `1/3`, or `-` when the card has no outcomes
-function M.ticks(card)
+---@return `1/3`, or `-` when the card has no outcomes
+function M.ticks(card: Card): string
     local total, ticked = #card.outcomes, 0
     for _, outcome in ipairs(card.outcomes) do
         if outcome.done then
@@ -2256,21 +2483,21 @@ end
 
 ---Say a card in one line.
 ---@param card the card
----@param opts {holders: boolean?, progress: boolean?, lanes: boolean?}? `holders` adds the claim holder before the name, `progress` the ticked outcomes before the holder, `lanes` the lane after the column
----@return string[] cells id prefix, column, the lane when asked for, size, labels, the ticks and the holder when asked for, and name
-function M.cells(card, opts)
-    opts = opts or {}
+---@param opts which cells to add
+---@return id prefix, column, the lane when asked for, size, labels, the ticks and the holder when asked for, and name
+function M.cells(card: Card, opts: CellsOpts?): { string }
+    local shown: CellsOpts = opts or {}
     local labels = #card.labels > 0 and table.concat(card.labels, ",") or "-"
     local cells = { card.id:sub(1, M.MIN_PREFIX), card.column }
-    if opts.lanes then
+    if shown.lanes then
         cells[#cells + 1] = card.lane or "-"
     end
     cells[#cells + 1] = card.size
     cells[#cells + 1] = labels
-    if opts.progress then
+    if shown.progress then
         cells[#cells + 1] = M.ticks(card)
     end
-    if opts.holders then
+    if shown.holders then
         cells[#cells + 1] = card.claimant or "-"
     end
     cells[#cells + 1] = M.epic_mark(card) .. card.name
@@ -2278,18 +2505,18 @@ function M.cells(card, opts)
 end
 
 ---Pad rows into aligned columns, with no trailing spaces.
----@param rows string[][] the cells of each row
----@return string[] lines one line per row
-function M.table_lines(rows)
-    local widths = {}
+---@param rows the cells of each row
+---@return one line per row
+function M.table_lines(rows: { { string } }): { string }
+    local widths: { number } = {}
     for _, row in ipairs(rows) do
         for c, value in ipairs(row) do
             widths[c] = math.max(widths[c] or 0, text.width(value))
         end
     end
-    local lines = {}
+    local lines: { string } = {}
     for r, row in ipairs(rows) do
-        local parts = {}
+        local parts: { string } = {}
         for c, value in ipairs(row) do
             parts[c] = c < #row and value .. string.rep(" ", widths[c] - text.width(value)) or value
         end

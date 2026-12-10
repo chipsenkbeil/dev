@@ -1,771 +1,333 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
+--!strict
+local open = require("@dev/board/open")
+local check = require("@dev/board/check")
+local claims = require("@dev/board/claims")
+local board = require("@dev/cmd/board")
 local core = require("@dev/board/core")
 local command = require("@dev/command")
-local text = require("@dev/text")
+local os = require("@dev/os")
+local land = require("@dev/board/land")
 local review = require("@dev/board/review")
+local text = require("@dev/text")
+local wiring = require("@dev/board/wiring")
 
----The standard board: the nine columns, the size palette and names without
----size words, laid out one step at a time. Each step adds or fixes what is
----missing, renames only In Review and never deletes. The default colour changes before the
----limit group, so a run that stops early can be repeated and still tell the old default.
-local M = {}
+---The board a project configures and the card handles on it, over the shared definitions of the
+---core module.
+local M = setmetatable({}, { __index = core })
 
-export type Swatch = {
-    ---the colour's standard value
-    value: string,
-    ---the name a card's size goes by
-    label: string,
-    ---the legend text
-    description: string,
+export type ClaimOpts = core.ClaimOpts
+export type Card = core.Card
+export type Outcome = core.Outcome
+export type Event = core.Event
+export type Events = core.Events
+export type ColumnRow = core.ColumnRow
+export type OutcomeFields = core.OutcomeFields
+export type FieldValue = core.FieldValue
+export type CardOpts = core.CardOpts
+export type CardsOpts = core.CardsOpts
+export type Backend = core.Backend
+export type Link = core.Link
+export type Attachment = core.Attachment
+export type OpenQuestion = core.OpenQuestion
+export type Family = core.Family
+export type Children = core.Children
+export type Child = core.Child
+export type HumanCard = core.HumanCard
+export type NoteOpts = core.NoteOpts
+export type MoveOpts = core.MoveOpts
+export type Dwell = core.Dwell
+export type HistoryEvent = core.HistoryEvent
+export type Comment = core.Comment
+export type Question = core.Question
+export type Seat = core.Seat
+export type Ask = core.Ask
+export type NextOpts = core.NextOpts
+export type AddOpts = core.AddOpts
+export type Highlight = core.Highlight
+export type Layout = core.Layout
+export type LayoutColumn = core.LayoutColumn
+export type LayoutColor = core.LayoutColor
+export type LayoutState = core.LayoutState
+export type MoveReason = core.MoveReason
+export type CrossMoveReason = core.CrossMoveReason
+export type SeatReason = core.SeatReason
+export type ReleaseReason = core.ReleaseReason
+export type FileReason = core.FileReason
+export type TransportReason = core.TransportReason
+export type Stages = core.Stages
+export type Unplanned = core.Unplanned
+
+type BoardFields = {
+    ---the backend behind it
+    backend: core.Backend,
 }
 
----The five colours that carry a size, in size order, then White for no size.
-local PALETTE: { Swatch } = {
-    { value = "yellow", label = "1 Pomodoro", description = "One pomodoro or less" },
-    { value = "green", label = "2 Pomodori", description = "Two pomodori" },
-    { value = "blue", label = "3 Pomodori", description = "Three pomodori" },
-    { value = "red", label = ">3 Pomodori", description = "More than three, split it first" },
-    { value = "white", label = "Unsized", description = "Never sized" },
-}
-M.PALETTE = PALETTE
+---A project's board, which a command finds from a workspace.
+local Board = {}
+Board.__index = Board
 
----The reviewer seats a board holds by default, which a new card copies.
-local SEATS: { string } = review.SEATS
-M.SEATS = SEATS
+export type Board = typeof(setmetatable({} :: BoardFields, Board))
 
----The labels a board highlights, with their colours.
-local HIGHLIGHTS: { { label: string, color: string } } = {
-    { label = core.NEEDS_HUMAN, color = "#b8461f" },
-    { label = core.NEEDS_LEAD, color = "#2f6fab" },
-    { label = core.NEEDS_PLANNER, color = "#7a5ab0" },
-}
-M.HIGHLIGHTS = HIGHLIGHTS
-
----Why `run` stopped, when the message alone does not say.
-export type Reason = "needs_admin"
-M.Reason = { NEEDS_ADMIN = "needs_admin" }
-
----What a warning is about, when its first argument is not already a sentence.
-export type Warning = "roles_unreadable"
-M.Warning = { ROLES_UNREADABLE = "roles_unreadable" }
-
-local DEFAULT_VALUE = "white"
-local LIMIT_GROUP_CARDS = 4
-
-local SIZE_WORDS = {
-    { text = "red, split", value = "red" },
-    { text = "yellow", value = "yellow" },
-    { text = "green", value = "green" },
-    { text = "blue", value = "blue" },
-    { text = "red", value = "red" },
+type CardHandleFields = {
+    ---the board it is on
+    board: Board,
+    ---the card
+    card: core.Card,
 }
 
-local function quoted(unquoted)
-    return '"' .. unquoted .. '"'
-end
+---One card on a board.
+local CardHandle = {}
+CardHandle.__index = CardHandle
 
----Split a trailing size word off a card's name.
----@param name string the card's name
----@return string? stripped the name without `(yellow)`, `(green)`, `(blue)`, `(red)` or `(red, split)`
----@return string? value the standard colour value the word names
-function M.split_size(name)
-    local found, value
-    local again = true
-    while again do
-        again = false
-        for _, word in ipairs(SIZE_WORDS) do
-            local stripped = name:match("^(.-)%s*%(" .. word.text .. "%)$")
-            if stripped then
-                name, found, again = stripped, stripped, true
-                value = value or word.value
-                break
-            end
-        end
-    end
-    return found, value
-end
+export type CardHandle = typeof(setmetatable({} :: CardHandleFields, CardHandle))
 
-local function needs_admin(layout, message)
-    return core.forbidden(layout:failure(message))
-end
-
-local function stop(layout, message)
-    if needs_admin(layout, message) then
-        return nil, message, M.Reason.NEEDS_ADMIN
-    end
-    return nil, message
-end
-
-local function by_name(columns)
-    local found = {}
-    for _, column in ipairs(columns) do
-        local key = column.name:lower()
-        found[key] = found[key] or column
-    end
-    return found
-end
-
-local function columns_step(layout, state, say)
-    local RENAMED_FROM = "In Review"
-    local present = by_name(state.columns)
-    local added = false
-    local standard = state.stages.list
-    local review = state.stages.review
-    local from, to = RENAMED_FROM:lower(), review:lower()
-    local old = present[from]
-    if old and not present[to] and to ~= from then
-        local ok, message = layout:rename_column(old.id, review)
-        if not ok then
-            return nil, message
-        end
-        say("renamed column " .. old.name .. " to " .. review)
-        state.changes = state.changes + 1
-        present[from] = nil
-        old.name = review
-        present[to] = old
-    end
-    local done_name = standard[#standard]
-    for _, name in ipairs(standard) do
-        if not present[name:lower()] then
-            local ok, message = layout:add_column(name, name == done_name)
-            if not ok then
-                return nil, message
-            end
-            say("added column " .. name)
-            state.changes = state.changes + 1
-            added = true
-        end
-    end
-    if added then
-        local fresh, message = layout:read()
-        if not fresh then
-            return nil, message
-        end
-        state.columns = fresh.columns
-        present = by_name(state.columns)
-    end
-    for _, name in ipairs(standard) do
-        if not present[name:lower()] then
-            return nil, "The board still has no " .. name .. " column after adding it."
-        end
-    end
-    local done = present[done_name:lower()]
-    if not done.is_done then
-        local ok, message = layout:mark_done(done.id)
-        if not ok then
-            return nil, message
-        end
-        say("marked " .. done.name .. " as the column of finished cards")
-        state.changes = state.changes + 1
-    end
-    local blocked = present[state.stages.blocked:lower()]
-    if blocked.is_blocked == nil then
-        return nil,
-            "This Pomb cannot mark a Blocked column yet, and `dev board ask` needs it. "
-                .. "Update Pomb and run `dev board init` again."
-    end
-    if not blocked.is_blocked then
-        local ok, message, changed = layout:mark_blocked(blocked.id)
-        if not ok then
-            return nil, message
-        end
-        if changed then
-            say("marked " .. blocked.name .. " as the column of cards waiting on an answer")
-            state.changes = state.changes + 1
-        end
-    end
-    local stages = state.stages
-    for _, stage in ipairs({
-        { column = stages.ready, name = "ready" },
-        { column = stages.progress, name = "in_progress" },
-        { column = stages.review, name = "review" },
-        { column = stages.verify, name = "verify" },
-        { column = stages.release, name = "release" },
-    }) do
-        local column = present[stage.column:lower()]
-        if column.outcomes_locked == false then
-            local ok, message, changed = layout:lock_outcomes(column.id)
-            if not ok then
-                return nil, message
-            end
-            if changed then
-                say("locked the outcomes of " .. column.name)
-                state.changes = state.changes + 1
-            end
-        end
-        if not column.stage then
-            local ok, message, changed = layout:set_stage(column.id, stage.name)
-            if not ok then
-                return nil, message
-            end
-            if changed then
-                say("set the " .. stage.name .. " stage on " .. column.name)
-                state.changes = state.changes + 1
-            end
-        end
-    end
-    local want, used = {}, {}
-    for _, name in ipairs(standard) do
-        local column = present[name:lower()]
-        want[#want + 1] = column
-        used[column.id] = true
-    end
-    for _, column in ipairs(state.columns) do
-        if not used[column.id] then
-            want[#want + 1] = column
-            state.warn(
-                "Kept column "
-                    .. quoted(column.name)
-                    .. ", which is not part of the standard board."
-            )
-        end
-    end
-    local order = {}
-    for index, column in ipairs(state.columns) do
-        order[index] = column.id
-    end
-    for index, column in ipairs(want) do
-        if order[index] ~= column.id then
-            local ok, message = layout:move_column(column.id, index - 1)
-            if not ok then
-                return nil, message
-            end
-            for at, id in ipairs(order) do
-                if id == column.id then
-                    table.remove(order, at)
-                    break
-                end
-            end
-            table.insert(order, index, column.id)
-            say("moved column " .. column.name .. " to position " .. (index - 1))
-            state.changes = state.changes + 1
-        end
-    end
-    return true
-end
-
-local function roles_step(layout, state, say)
-    local ROLES_UNCHANGED = "agent roles unchanged"
-    local created, message, missing = layout:add_roles()
-    if created == nil then
-        if missing == "roles.unreadable" then
-            state.warn(M.Warning.ROLES_UNREADABLE, message)
-            return true
-        end
-        if missing == "roles.grant" then
-            state.warn("The agent roles are left for `dev board init --admin`.")
-            return true
-        end
+---Find the board a workspace's project configures.
+---@param workspace the checkout a command works in
+---@return the board, nil when the project has none
+---@return message why the project has none
+function M.find(workspace: { root: string }): (Board?, string?)
+    local backend, message = open.backend_at(workspace.root)
+    if not backend then
         return nil, message
     end
-    if created == false then
-        return true
-    end
-    if #created == 0 then
-        say(ROLES_UNCHANGED)
-        return true
-    end
-    say("created agent roles " .. table.concat(created, ", "))
-    state.changes = state.changes + 1
-    return true
+    core.retarget(backend, backend.column_map, backend.root, backend:done_columns() or {})
+    return setmetatable({ backend = backend }, Board), nil
 end
 
-local function seats_step(layout, state, say)
-    local added, message, missing = layout:add_seats(M.SEATS)
-    if added == nil then
-        if missing == "seats.manage" then
-            state.warn("The default seats are left for `dev board init --admin`.")
-            return true
-        end
+---Find the card an id or a unique prefix of one names.
+---@param word the id or a prefix of at least 8 characters
+---@return the card, nil when no card matched
+---@return message why no card matched
+function Board.find_card(self: Board, word: string): (CardHandle?, string?)
+    local cards, message = self.backend:cards()
+    if not cards then
         return nil, message
     end
-    if not added or #added == 0 then
-        return true
-    end
-    say("created default seats " .. table.concat(added, ", "))
-    state.changes = state.changes + 1
-    return true
-end
-
-local function checks_step(layout, state, say)
-    if state.has_checks then
-        return true
-    end
-    local ok, message = layout:add_checks_field()
-    if not ok then
-        return nil, message
-    end
-    say("added the checks field " .. core.field_key(core.CHECKS_FIELD))
-    state.changes = state.changes + 1
-    return true
-end
-
-local function card_fields_step(layout, state, say)
-    for _, name in ipairs(core.CARD_FIELDS) do
-        if not state.card_fields[name] then
-            local ok, message = layout:add_card_field(name)
-            if not ok then
-                return nil, message
-            end
-            say("added the field " .. core.field_key(name))
-            state.changes = state.changes + 1
-        end
-    end
-    return true
-end
-
-local function palette_step(layout, state, say)
-    local by_value = {}
-    state.by_value = by_value
-    for _, color in ipairs(state.colors) do
-        by_value[color.value] = color
-        if color.is_default then
-            state.old_default = color.id
-        end
-    end
-    for _, swatch in ipairs(M.PALETTE) do
-        local color = by_value[swatch.value]
-        if not color then
-            return nil,
-                "The board has no " .. swatch.value .. " colour, which only an admin can add."
-        end
-        local fields = {}
-        if color.label ~= swatch.label then
-            fields.label = swatch.label
-        end
-        if color.description ~= swatch.description then
-            fields.description = swatch.description
-        end
-        if next(fields) then
-            local ok, message = layout:set_color(color.id, fields)
-            if not ok then
-                return nil, message
-            end
-            say("named " .. swatch.value .. " " .. quoted(swatch.label))
-            state.changes = state.changes + 1
-        end
-    end
-    return true
-end
-
-local function default_step(layout, state, say)
-    local default = state.by_value[DEFAULT_VALUE]
-    if not default.is_default then
-        local ok, message = layout:set_color(default.id, { is_default = true })
-        if not ok then
-            return nil, message
-        end
-        say("made " .. default.value .. " the default colour")
-        state.changes = state.changes + 1
-    end
-    return true
-end
-
-local LIMIT_MODE = core.LimitMode.REFUSE
-local LEFT_LIMIT_MODE =
-    "Left the limit mode as it is. This token may not set it. A lead sets it with `dev board limits --mode refuse`."
-
-local DEFAULT_LIMIT_STAGES = { "progress", "review" }
-
-local function limit_names(state)
-    local wanted = {}
-    for _, stage in ipairs(state.limit_stages) do
-        wanted[stage] = true
-    end
-    local names = {}
-    for _, stage in ipairs(core.STAGES) do
-        if wanted[stage] then
-            names[#names + 1] = state.stages[stage]
-        end
-    end
-    return names
-end
-
-local function join_names(names)
-    if #names < 2 then
-        return names[1] or ""
-    end
-    return `{table.concat(names, ", ", 1, #names - 1)} and {names[#names]}`
-end
-
-local function narrow_group_step(layout, state, say)
-    -- Index the wanted limit names for a case-blind match
-    local stages = state.stages
-    local wanted = limit_names(state)
-    local wanted_keys = {}
-    for _, name in ipairs(wanted) do
-        wanted_keys[name:lower()] = true
-    end
-
-    -- Name the columns of each group that holds In Progress or Review
-    local names = {}
-    for _, column in ipairs(state.columns) do
-        names[column.id] = column.name
-    end
-    local holders = {}
-    for _, group in ipairs(state.groups) do
-        local held, others, kept = {}, {}, {}
-        for _, column_id in ipairs(group.column_ids or {}) do
-            local name = names[column_id]
-            if name and name:lower() == stages.progress:lower() then
-                held.progress = true
-            elseif name and name:lower() == stages.review:lower() then
-                held.review = true
-            end
-            if name and wanted_keys[name:lower()] then
-                kept[name:lower()] = true
-            elseif name then
-                others[#others + 1] = name
-            end
-        end
-        if held.progress or held.review then
-            local added = {}
-            for _, name in ipairs(wanted) do
-                if not kept[name:lower()] then
-                    added[#added + 1] = name
-                end
-            end
-            holders[#holders + 1] = {
-                group = group,
-                both = held.progress and held.review,
-                others = others,
-                added = added,
-            }
-        end
-    end
-
-    -- Leave the groups when none or several of them hold the two columns
-    if #holders > 1 then
-        state.warn(
-            `Left the limit groups as they are. {#holders} of them hold {stages.progress} or {stages.review}.`
-        )
-        return true
-    end
-    local holder = holders[1]
-    if holder == nil or not holder.both or (#holder.others == 0 and #holder.added == 0) then
-        return true
-    end
-
-    -- Set the one group to the named stages at its own limit
-    local ok, message = layout:narrow_limit_group(holder.group.id, wanted, holder.group.limit)
-    if not ok then
-        return nil, message
-    end
-    local dropped = table.concat(holder.others, ", ")
-    local added = table.concat(holder.added, ", ")
-    if #holder.added == 0 then
-        say(`narrowed limit group to {join_names(wanted)}, dropped {dropped}`)
-    elseif #holder.others == 0 then
-        say(`widened limit group to {join_names(wanted)}, added {added}`)
-    else
-        say(`set limit group to {join_names(wanted)}, added {added}, dropped {dropped}`)
-    end
-    state.changes = state.changes + 1
-    return true
-end
-
-local function limits_step(layout, state, say)
-    local groups, message = layout:limit_groups()
-    if groups == nil then
-        return nil, message
-    end
-    if groups == false then
-        return true
-    end
-    if #groups > 0 then
-        local ok
-        state.groups = groups
-        ok, message = narrow_group_step(layout, state, say)
-        if not ok then
-            return nil, message
-        end
-    end
-    if #groups == 0 then
-        local wanted = limit_names(state)
-        local ok
-        ok, message = layout:add_limit_group(wanted, LIMIT_GROUP_CARDS)
-        if not ok then
-            return nil, message
-        end
-        say(`created limit group {join_names(wanted)} at {LIMIT_GROUP_CARDS}`)
-        state.changes = state.changes + 1
-    end
-    local mode
-    mode, message = layout:limit_mode()
-    if mode == nil then
-        return nil, message
-    end
-    if mode == LIMIT_MODE then
-        return true
-    end
-    local set
-    set, message = layout:set_limit_mode(LIMIT_MODE)
-    if not set then
-        if needs_admin(layout, message) then
-            state.warn(LEFT_LIMIT_MODE, nil, M.Reason.NEEDS_ADMIN)
-            return true
-        end
-        return nil, message
-    end
-    say(`set limit mode to {LIMIT_MODE}`)
-    state.changes = state.changes + 1
-    return true
-end
-
-local function enabled_step(layout, state, say)
-    local LEFT_ENABLED =
-        "Left the colours enabled as they are, since this token may not change them."
-    local wanted = {}
-    for _, swatch in ipairs(M.PALETTE) do
-        wanted[swatch.value] = true
-    end
-    for _, enable in ipairs({ true, false }) do
-        for _, color in ipairs(state.colors) do
-            if (wanted[color.value] == true) == enable and color.enabled ~= enable then
-                local ok, message = layout:set_color(color.id, { enabled = enable })
-                if not ok then
-                    if needs_admin(layout, message) then
-                        state.warn(LEFT_ENABLED, nil, M.Reason.NEEDS_ADMIN)
-                        return true
-                    end
-                    return nil, message
-                end
-                color.enabled = enable
-                say((enable and "enabled " or "disabled ") .. color.value)
-                state.changes = state.changes + 1
-            end
-        end
-    end
-    return true
-end
-
-local function highlights_step(layout, state, say)
-    local LEFT_HIGHLIGHTS =
-        "Left the highlighted labels as they are, since this token may not change them."
-    local added, message = layout:add_highlights(M.HIGHLIGHTS)
-    if added == nil then
-        if needs_admin(layout, message) then
-            state.warn(LEFT_HIGHLIGHTS, nil, M.Reason.NEEDS_ADMIN)
-            return true
-        end
-        return nil, message
-    end
-    for _, label in ipairs(added or {}) do
-        say("highlighted " .. label)
-        state.changes = state.changes + 1
-    end
-    return true
-end
-
-local function worn_step(_, state)
-    local off = {}
-    for _, color in ipairs(state.colors) do
-        if color.enabled == false then
-            off[color.id] = color.value
-        end
-    end
-    for _, card in ipairs(state.cards) do
-        local value = card.color_id and off[card.color_id]
-        if value then
-            state.warn(
-                "Card "
-                    .. card.id:sub(1, core.MIN_PREFIX)
-                    .. " wears the disabled colour "
-                    .. value
-                    .. " and was left as it is."
-            )
-        end
-    end
-    return true
-end
-
-local function strip_step(layout, state, say)
-    local white = state.by_value[DEFAULT_VALUE].id
-    for _, card in ipairs(state.cards) do
-        local stripped, value = M.split_size(card.name)
-        if stripped and stripped == "" then
-            state.warn(
-                "Kept card "
-                    .. card.id:sub(1, core.MIN_PREFIX)
-                    .. ", whose name is only a size word."
-            )
-        elseif stripped then
-            local fields = { name = stripped }
-            local plain = card.color_id == nil
-                or card.color_id == white
-                or card.color_id == state.old_default
-            local note = ""
-            if plain then
-                fields.color_id = state.by_value[value].id
-                note = " and coloured it " .. value
-            end
-            local ok, message = layout:set_card(card.id, fields)
-            if not ok then
-                return nil, message
-            end
-            say(
-                "renamed card "
-                    .. card.id:sub(1, core.MIN_PREFIX)
-                    .. " to "
-                    .. quoted(stripped)
-                    .. note
-            )
-            state.changes = state.changes + 1
-        end
-    end
-    return true
-end
-
-local function turn_step(layout, state, say)
-    local card, message, existed = layout:add(core.TURN_NAME, state.stages.icebox, { once = true })
+    local card, why = core.resolve(cards, word)
     if not card then
-        return nil, message
+        return nil, why
     end
-    if not existed then
-        say("created the " .. quoted(core.TURN_NAME) .. " card")
-        state.changes = state.changes + 1
-    end
-    return true
+    return setmetatable({ board = self, card = card }, CardHandle), nil
 end
 
-local function lanes_step(layout, state, say)
-    -- Index the lanes the board has and the lanes the config lists
-    local have = {}
-    for _, lane in ipairs(state.lanes) do
-        have[lane:lower()] = true
-    end
-    local listed = {}
-    for _, lane in ipairs(state.wanted_lanes) do
-        listed[lane:lower()] = true
-    end
-
-    -- Create each listed lane the board lacks
-    for _, lane in ipairs(state.wanted_lanes) do
-        if not have[lane:lower()] then
-            local ok, message = layout:add_lane(lane)
-            if not ok then
-                return nil, message
-            end
-            have[lane:lower()] = true
-            say("created lane " .. quoted(lane))
-            state.changes = state.changes + 1
-        end
-    end
-
-    -- Warn when the first lane falls outside the config list
-    local first = state.lanes[1]
-    if
-        state.warn_first_lane
-        and first
-        and #state.wanted_lanes > 0
-        and not listed[first:lower()]
-    then
-        state.warn(
-            "The first lane "
-                .. quoted(first)
-                .. " is not in the [board] lanes list. "
-                .. "Cards filed without --lane land in it. "
-                .. "Delete or reorder it in the Pomb UI."
-        )
-    end
-    return true
+---Name the column a landed card waits in for a deploy.
+---@return the release column
+function Board:release_column(): string
+    return self.backend.stages.release
 end
 
-export type RunOpts = {
-    ---the column set to lay out, the standard names when nil
-    stages: any,
-    ---the stage words whose columns the limit group holds, progress and review when nil
-    limit_stages: { string }?,
-    ---the lanes the board config lists, an empty list when nil
-    lanes: { string }?,
-    ---whether to warn when the first lane is unlisted, false when nil
-    warn_first_lane: boolean?,
-    ---prints one warning, where `line` is a `Warning` with its `detail`, or a sentence, and
-    ---`reason` is set when the token may not change the board; standard error when nil
-    warn: ((line: string, detail: string?, reason: Reason?) -> ())?,
+---Name the column a finished card moves to.
+---@return the done column
+function Board:done_column(): string
+    return self.backend.stages:done_column()
+end
+
+---Name why the card cannot land, without landing it.
+---
+---The reasons are its column, its claimant, its open outcomes, its check, its reviews and the files
+---its commit touches. The agent is the one `DEV_AGENT` names, and a moved trunk is no reason, since
+---landing rebases. It leaves the gerrit change run to `board land`, which reads it before it
+---rebases.
+---@param ignore_change_run the reason to land past a failed gerrit change run
+---@return every reason in one text, nil when the card may land
+function CardHandle:land_problem(ignore_change_run: string?): string?
+    local backend = self.board.backend
+    local comments, message = backend:comments(self.card.id)
+    if not comments then
+        return text.sentence(message)
+    end
+    local problems = wiring.land_problems(backend, self.card, {
+        name = os.getenv("DEV_AGENT") or "",
+        comments = comments,
+        untaken = true,
+        ignore_change_run = ignore_change_run,
+        change_run_read = true,
+    })
+    if #problems == 0 then
+        return nil
+    end
+    return table.concat(problems, " ")
+end
+
+type CopiedRow = {
+    ---the row's command as the card holds it
+    run: string,
+    ---how the row ended
+    result: string,
+    ---the ci run id, `-` when the row printed none
+    run_id: string,
+    ---the last line a failed row printed when it printed no run id
+    reason: string?,
 }
 
----Bring a board to the standard, saying each change as it is made.
----
----Missing lanes are made in list order, at the end of the lane order.
----@param layout core.Layout the board to lay out
----@param name string the board's name
----@param say fun(line: string) prints one line
----@param opts what to lay out and how, the defaults when nil
----@return integer? changes how many changes were made, also when a step was left for `--admin`
----@return string? message why it stopped, with the changes made so far already said
----@return `NEEDS_ADMIN` when the token may not change the board, with the changes of the steps that ran when a step was left
-function M.run(layout, name, say, opts)
-    opts = opts or {}
-    local state = {
-        changes = 0,
-        stages = opts.stages or core.stages(),
-        limit_stages = opts.limit_stages or DEFAULT_LIMIT_STAGES,
-        wanted_lanes = opts.lanes or {},
-        warn_first_lane = opts.warn_first_lane or false,
-        warn = opts.warn or command.note,
-    }
-    local found, message = layout:find()
-    if found == nil then
-        return stop(layout, message)
-    end
-    if not found then
-        local ok, template
-        ok, template = layout:create()
-        if not ok then
-            return stop(layout, template)
-        end
-        say(
-            "created board "
-                .. name
-                .. (template and (" from the " .. template .. " template") or " with no template")
-        )
-        state.changes = 1
-    end
-    local layout_state
-    layout_state, message = layout:read()
-    if not layout_state then
-        return stop(layout, message)
-    end
-    state.columns, state.colors, state.cards, state.has_checks =
-        layout_state.columns, layout_state.colors, layout_state.cards, layout_state.has_checks
-    state.lanes = layout_state.lanes or {}
-    state.card_fields = layout_state.card_fields
-    local skipped = false
-    for _, step in ipairs({
-        { name = "columns", run = columns_step },
-        { name = "agent roles", run = roles_step },
-        { name = "default seats", run = seats_step },
-        { name = "checks field", run = checks_step },
-        { name = "card fields", run = card_fields_step },
-        { name = "palette", run = palette_step },
-        { name = "size words", run = strip_step },
-        { name = "enabled colours", run = enabled_step },
-        { name = "default colour", run = default_step },
-        { name = "limit groups", run = limits_step },
-        { name = "landing turn", run = turn_step },
-        { name = "worn colours", run = worn_step },
-        { name = "lanes", run = lanes_step },
-        { name = "highlights", run = highlights_step },
-    }) do
-        local ok
-        ok, message = step.run(layout, state, say)
-        if not ok then
-            if not needs_admin(layout, message) then
-                return stop(layout, message)
+---Copy the rows of the newest passing run recorded at a commit, under the card's own commands.
+---@param comments the card's comments, oldest first
+---@param at the checked commit and the card's checks rows
+---@return the copied rows, nil when no record at the commit fits
+local function copied_check(
+    comments: { core.Comment },
+    at: { commit: string, rows: { string } }
+): { CopiedRow }?
+    for i = #comments, 1, -1 do
+        local record: check.Record? = check.parse(comments[i].body)
+        if
+            record
+            and record.mode == check.Mode.RUN
+            and record.commit == at.commit
+            and #record.rows == #at.rows
+        then
+            local copied: { CopiedRow } = {}
+            for n, row in ipairs(record.rows) do
+                copied[n] = {
+                    run = at.rows[n],
+                    result = row.result,
+                    run_id = row.run_id,
+                    reason = row.reason,
+                }
             end
-            state.warn(
-                `The {step.name} step is left for \`dev board init --admin\`. `
-                    .. text.sentence(message)
-            )
-            skipped = true
+            return copied
         end
     end
-    if skipped then
-        return state.changes, nil, M.Reason.NEEDS_ADMIN
+    return nil
+end
+
+---Write the review records of a checked commit anew for another commit of the same change.
+---@param comments the card's comments, oldest first
+---@param carried the checked commit
+---@param state the commit the records are written for
+---@return the record bodies, one per review that carries a verdict
+local function copied_reviews(
+    comments: { core.Comment },
+    carried: string,
+    state: check.State
+): { string }
+    local bodies: { string } = {}
+    for _, comment in ipairs(comments) do
+        local record = review.parse(comment.body)
+        if record and record.commit == carried and record.verdict then
+            bodies[#bodies + 1] = review.record(
+                record.kind,
+                record.by,
+                { commit = state.commit, change = state.change },
+                record.verdict,
+                record.of
+            )
+        end
     end
-    return state.changes
+    return bodies
+end
+
+---Write the card's check and reviews onto the commit the working copy holds.
+---
+---A rebase after `dev board check` gives the commit a new id, and the guard on a move into Release
+---or Done wants a record at the commit it reads. This finds the checked commit `dev land` would
+---carry the records over from, with the same rules, and notes a copy of its check and reviews for
+---the working-copy commit. Call it after the rebase and before the push, since a jj merge leaves
+---the working copy empty. It writes nothing when the commit has its own records, and the guard
+---stays as strict as before.
+---@return ok true when the commit is proven now, by its own records or by a carry
+---@return message why no record was written
+function CardHandle:carry_proof(): (true?, string?)
+    local backend = self.board.backend
+    local root = backend.root
+    local state: check.State?, why: string? = land.state(root)
+    if not state then
+        return nil, command.vcs_sentence(why or "", root)
+    end
+    local comments, message = backend:comments(self.card.id)
+    if not comments then
+        return nil, text.sentence(message)
+    end
+    state = land.resolved(comments, state, root)
+    local rows = self.card.checks or {}
+    local waiver = land.review_waiver(root, rows)
+    local carried, carry_why, check_only = land.carry({
+        root = root,
+        comments = comments,
+        state = state,
+        rows = rows,
+        waiver = waiver,
+    })
+    if not carried then
+        if carry_why then
+            return nil, carry_why
+        end
+        local lacking = land.missing_reviews(comments, state, root, waiver)
+        local unproven = land.checks_problem(comments, state, rows)
+        if #lacking == 0 and not unproven then
+            return true, nil
+        end
+        return nil, unproven or lacking[1]
+    end
+    local held = claims.read(self.card.id)
+    local fence = held and held.fence
+    local function write(body: string): string?
+        local noted, why_not = backend:note(self.card.id, body, fence)
+        if not noted then
+            return text.sentence(why_not)
+        end
+        return nil
+    end
+    local copied = copied_check(comments, { commit = carried, rows = rows })
+    if not copied then
+        return nil, "The checked commit's record could not be read."
+    end
+    local failed = write(check.record(state, copied, false))
+    if failed then
+        return nil, failed
+    end
+    if check_only then
+        local lacking = land.missing_reviews(comments, state, root, waiver)
+        return #lacking == 0 or nil, lacking[1]
+    end
+    for _, body in ipairs(copied_reviews(comments, carried, state)) do
+        failed = write(body)
+        if failed then
+            return nil, failed
+        end
+    end
+    return true, nil
+end
+
+---Move the card to a column.
+---
+---A move into Release or Done is refused unless the card's check, reviews and outcomes prove it,
+---read at the commit `state` names, or at the working-copy commit when it is nil. Pass `state`
+---when the working copy no longer holds the change to prove, such as after a merge.
+---@param column the column's name
+---@param state the commit to prove, read before the merge
+---@return ok true when the card moved
+---@return message why it did not
+function CardHandle:move_to(column: string, state: check.State?): (true?, string?)
+    local opts
+    if state then
+        opts = {
+            state = function()
+                return state
+            end,
+        }
+    end
+    local result: board.Result? = board.move(self.board.backend, { self.card.id, column }, opts)
+    if result == nil or result.code then
+        return nil, result and result.message
+    end
+    return true, nil
+end
+
+---Move the card to the release column.
+---@param state the commit to prove, as `move_to` takes it
+---@return ok true when the card moved
+---@return message why it did not
+function CardHandle:move_to_release(state: check.State?): (true?, string?)
+    return self:move_to(self.board:release_column(), state)
+end
+
+---Move the card to the done column.
+---@param state the commit to prove, as `move_to` takes it
+---@return ok true when the card moved
+---@return message why it did not
+function CardHandle:move_to_done(state: check.State?): (true?, string?)
+    return self:move_to(self.board:done_column(), state)
 end
 
 return M
