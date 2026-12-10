@@ -4,8 +4,14 @@ local runtime = require("@dev/runtime")
 ---Why a version could not be had
 export type Reason = "unreadable" | "malformed"
 
-local Reason: { UNREADABLE: Reason, MALFORMED: Reason } =
-    { UNREADABLE = "unreadable", MALFORMED = "malformed" }
+type ReasonSet = {
+    ---the version could not be read
+    UNREADABLE: Reason,
+    ---the version text has no major, minor and patch
+    MALFORMED: Reason,
+}
+
+local Reason: ReasonSet = { UNREADABLE = "unreadable", MALFORMED = "malformed" }
 
 local M = { Reason = Reason }
 

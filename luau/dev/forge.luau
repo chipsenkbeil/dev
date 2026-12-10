@@ -4,8 +4,15 @@ local text = require("@dev/text")
 local vcs = require("@dev/vcs")
 
 export type Kind = "gerrit" | "github" | "plain"
-local Kind: { GERRIT: Kind, GITHUB: Kind, PLAIN: Kind } =
-    { GERRIT = "gerrit", GITHUB = "github", PLAIN = "plain" }
+type KindSet = {
+    ---a Gerrit server
+    GERRIT: Kind,
+    ---a GitHub host
+    GITHUB: Kind,
+    ---a remote with no review forge
+    PLAIN: Kind,
+}
+local Kind: KindSet = { GERRIT = "gerrit", GITHUB = "github", PLAIN = "plain" }
 
 export type Forge = {
     ---the forge

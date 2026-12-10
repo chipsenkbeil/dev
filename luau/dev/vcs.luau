@@ -23,9 +23,15 @@ type GitPushOpts = {
 
 export type Reason = "no_checkout" | "no_jj"
 
+type ReasonSet = {
+    ---the folder holds no checkout
+    NO_CHECKOUT: Reason,
+    ---the checkout has no jj
+    NO_JJ: Reason,
+}
+
 ---The reasons a project has no usable backend
-local Reason: { NO_CHECKOUT: Reason, NO_JJ: Reason } =
-    { NO_CHECKOUT = "no_checkout", NO_JJ = "no_jj" }
+local Reason: ReasonSet = { NO_CHECKOUT = "no_checkout", NO_JJ = "no_jj" }
 
 local LABEL: { [Backend]: string } = { jj = "jj", git = "Git" }
 

@@ -5,24 +5,31 @@ local fs = require("@dev/fs")
 local M = {}
 
 export type Kind = "rust" | "love2d" | "godot" | "node" | "lua" | "make" | "none"
-local Kind: {
+type KindSet = {
+    ---a Cargo project
     RUST: Kind,
+    ---a LOVE project
     LOVE2D: Kind,
+    ---a Godot project
     GODOT: Kind,
+    ---a Node project
     NODE: Kind,
+    ---a plain Lua project
     LUA: Kind,
+    ---a Make project
     MAKE: Kind,
+    ---a project of no known kind
     NONE: Kind,
-} =
-    {
-        RUST = "rust",
-        LOVE2D = "love2d",
-        GODOT = "godot",
-        NODE = "node",
-        LUA = "lua",
-        MAKE = "make",
-        NONE = "none",
-    }
+}
+local Kind: KindSet = {
+    RUST = "rust",
+    LOVE2D = "love2d",
+    GODOT = "godot",
+    NODE = "node",
+    LUA = "lua",
+    MAKE = "make",
+    NONE = "none",
+}
 
 local LUA_SEARCH_DEPTH = 4
 

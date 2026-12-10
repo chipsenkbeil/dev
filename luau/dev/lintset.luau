@@ -116,8 +116,15 @@ local Kind: KindSet = {
     OPEN = "open",
 }
 export type Marker = "//" | "--" | "#"
-local Marker: { SLASH: Marker, DASH: Marker, HASH: Marker } =
-    { SLASH = "//", DASH = "--", HASH = "#" }
+type MarkerSet = {
+    ---the comment marker of C-like languages
+    SLASH: Marker,
+    ---the comment marker of Lua
+    DASH: Marker,
+    ---the comment marker of shell and TOML
+    HASH: Marker,
+}
+local Marker: MarkerSet = { SLASH = "//", DASH = "--", HASH = "#" }
 ---The terminators that end a shell `case` arm.
 local CASE_ARM_ENDS = { [";;"] = true, [";&"] = true, [";;&"] = true }
 ---The last characters of a line that opens a literal in a `//` file.
