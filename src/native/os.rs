@@ -60,6 +60,20 @@ const RUN_FIELDS: [(&str, &str, &str); 6] = [
     ),
 ];
 
+/// The stream fields of `SpawnOpts`, which add `"pipe"` to what `RUN_FIELDS` allows.
+const SPAWN_STREAMS: [(&str, &str, &str); 2] = [
+    (
+        "stdin",
+        "(\"null\" | \"pipe\" | { file: string })?",
+        "`\"null\"` for /dev/null, `\"pipe\"` for a `stdin` handle, or `{ file = path }`.",
+    ),
+    (
+        "stdout",
+        "string?",
+        "`\"null\"`, `\"inherit\"`, `\"pipe\"` to read `lines`, or a file path.",
+    ),
+];
+
 /// Module name the exit hook is registered under, which type files skip.
 const EXIT_HOOK: &str = "_exit";
 
@@ -68,6 +82,9 @@ const DEFAULTS_KEY: &str = "dev.os.defaults";
 
 /// Registry slot of the methods of a spawned process.
 const PROC_METHODS_KEY: &str = "dev.os.proc";
+
+/// Registry slot of the methods of the pipe to a spawned process's standard input.
+const PROC_STDIN_METHODS_KEY: &str = "dev.os.proc_stdin";
 
 /// Registry slot of the function that stops spawned processes when dev exits.
 const STOP_KEY: &str = "dev.os.stop";
@@ -99,6 +116,15 @@ const STDOUT: &str = "stdout";
 
 /// Stream value that is never valid, since standard output cannot merge into standard error.
 const STDERR: &str = "stderr";
+
+/// Stream value that opens a pipe between dev and a spawned child.
+const PIPE: &str = "pipe";
+
+/// Name of `spawn`, the one function that opens pipes.
+const SPAWN: &str = "spawn";
+
+/// Type name the pipe to a spawned child's standard input is registered under.
+const PROC_STDIN: &str = "ProcessStdin";
 
 /// Characters that make a program name a path, so PATH is not searched.
 #[cfg(unix)]
@@ -710,11 +736,12 @@ fn spec_of(
     if !streams {
         return Ok(spec);
     }
-    let stdout: Option<String> = opts.get("stdout")?;
+    let mut stdout: Option<String> = opts.get("stdout")?;
     let stderr: Option<String> = opts.get("stderr")?;
     match opts.get::<Value>("stdin")? {
         Value::Nil => {}
         Value::String(word) if word.as_bytes() == NULL.as_bytes() => spec.null_stdin = true,
+        Value::String(word) if word.as_bytes() == PIPE.as_bytes() => spec.pipe_stdin = true,
         Value::Table(table) => match table.get::<Value>("file")? {
             Value::String(path) => {
                 spec.stdin_file = Some(PathBuf::from(os_string(path.as_bytes().to_vec())));
@@ -728,14 +755,23 @@ fn spec_of(
             "only stderr can merge, and only into stdout",
         ));
     }
+    if stdout.as_deref() == Some(PIPE) {
+        stdout = None;
+        spec.pipe_stdout = true;
+    }
+    if (spec.pipe_stdin || spec.pipe_stdout) && who != SPAWN {
+        return Err(mlua::Error::runtime(format!(
+            "{who} cannot pipe stdin or stdout, only spawn can"
+        )));
+    }
     spec.stdout = sink_of(stdout, None);
     spec.stderr = sink_of(stderr, Some(STDOUT));
     Ok(spec)
 }
 
-/// Returns the error for a `stdin` option that is neither "null" nor `{ file = path }`.
+/// Returns the error for a `stdin` option that is not "null", "pipe" or `{ file = path }`.
 fn bad_stdin() -> mlua::Error {
-    mlua::Error::runtime(r#"stdin must be "null", { file = path } or unset"#)
+    mlua::Error::runtime(r#"stdin must be "null", "pipe", { file = path } or unset"#)
 }
 
 /// Returns argv from a Luau list.
@@ -1047,11 +1083,13 @@ fn replace_with(command: &mut std::process::Command) -> io::Error {
 }
 
 native_fn! {
-    /// Starts `argv` without waiting and returns a process with `pid`, `wait` and `kill`.
+    /// Starts `argv` without waiting and returns a process with `pid`, `wait`, `kill` and `lines`.
     ///
-    /// The command leads its own process group. With `detach` it survives dev, and any other
-    /// spawned command is stopped when dev exits. On failure it returns `nil` and a reason naming
-    /// the program.
+    /// The command leads its own process group, so a terminal's Ctrl-C reaches dev alone. With
+    /// `detach` it survives dev, and any other spawned command is stopped with TERM, then KILL,
+    /// when dev exits. With `stdin = "pipe"` the process holds a `stdin` handle to write to, and
+    /// with `stdout = "pipe"` its `lines` method reads the output. On failure it returns `nil` and
+    /// a reason naming the program.
     ///
     /// # Errors
     ///
@@ -1062,15 +1100,15 @@ native_fn! {
         argv: Table,
         opts: Option<Table>,
     ) -> mlua::Result<StdResult<Table, String>> {
-        let mut spec = spec_of(lua, "spawn", &argv_of(&argv)?, opts.as_ref(), true)?;
+        let mut spec = spec_of(lua, SPAWN, &argv_of(&argv)?, opts.as_ref(), true)?;
         let detach = match &opts {
             Some(opts) => opts.get::<Option<bool>>("detach")?.unwrap_or(false),
             None => false,
         };
         spec.group = Group::Own;
         if detach {
-            spec.null_stdin = spec.stdin_file.is_none();
-            if spec.stdout == Sink::Inherit {
+            spec.null_stdin = spec.stdin_file.is_none() && !spec.pipe_stdin;
+            if spec.stdout == Sink::Inherit && !spec.pipe_stdout {
                 spec.stdout = Sink::Null;
             }
             if spec.stderr == Sink::Inherit {
@@ -1086,7 +1124,84 @@ native_fn! {
             runtime::on_exit(lua, lua.named_registry_value(STOP_KEY)?)?;
         }
         let methods: Table = lua.named_registry_value(PROC_METHODS_KEY)?;
-        Ok(Ok(object(lua, &methods, "pid", pid)?))
+        let process = object(lua, &methods, "pid", pid)?;
+        if spec.pipe_stdin {
+            let input_methods: Table = lua.named_registry_value(PROC_STDIN_METHODS_KEY)?;
+            process.set("stdin", object(lua, &input_methods, "pid", pid)?)?;
+        }
+        Ok(Ok(process))
+    }
+}
+
+native_fn! {
+    /// Returns an iterator over the lines of a spawned process's standard output.
+    ///
+    /// A line has no newline. The iterator waits for the next line and returns `nil` once the
+    /// process closed its output. An interrupt while it waits raises the interrupt error.
+    ///
+    /// # Errors
+    ///
+    /// Raises when `this` is not a process, or was spawned without `stdout = "pipe"`.
+    #[luau = "(self: Process) -> (() -> string?)"]
+    pub fn lines(lua: &Lua, this: Table) -> mlua::Result<Function> {
+        let pid: u32 = this.get("pid")?;
+        if !process::has_lines(pid) {
+            return Err(mlua::Error::runtime(
+                r#"lines needs a process spawned with stdout = "pipe""#,
+            ));
+        }
+        lua.create_function(move |lua, ()| match process::read_line(pid)? {
+            Some(line) => lua.create_string(line).map(Some),
+            None => Ok(None),
+        })
+    }
+}
+
+native_fn! {
+    /// Writes each value to the standard input of the process and returns the handle.
+    ///
+    /// It waits while the pipe is full, and an interrupt then raises the interrupt error. When the
+    /// process exited or the handle is closed it returns `nil` and the reason, and dev goes on.
+    ///
+    /// # Errors
+    ///
+    /// Raises for a value that is not a string or number.
+    #[luau = "(self: ProcessStdin, ...(string | number)) -> (ProcessStdin?, string?)"]
+    #[name = "write"]
+    pub fn write_input(
+        lua: &Lua,
+        this: Table,
+        parts: Variadic<Value>,
+    ) -> mlua::Result<MultiValue> {
+        let pid: u32 = this.get("pid")?;
+        let mut bytes = Vec::new();
+        for (index, part) in parts.iter().enumerate() {
+            bytes.extend(text_of(part, index + 1)?);
+        }
+        match process::write_stdin(pid, &bytes)? {
+            Ok(()) => this.into_lua_multi(lua),
+            Err(error) => {
+                let reason = process::reason(&Error::io("write to the command", error));
+                (Nil, reason).into_lua_multi(lua)
+            }
+        }
+    }
+}
+
+native_fn! {
+    /// Closes the standard input of the process, which then reads the end of its input.
+    ///
+    /// Closing a closed handle does nothing.
+    ///
+    /// # Errors
+    ///
+    /// Raises when `this` is not a process input.
+    #[luau = "(self: ProcessStdin) -> ()"]
+    #[name = "close"]
+    pub fn close_input(_lua: &Lua, this: Table) -> mlua::Result<()> {
+        let pid: u32 = this.get("pid")?;
+        process::close_stdin(pid);
+        Ok(())
     }
 }
 
@@ -1437,6 +1552,12 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
 
     for (name, luau_type, doc) in RUN_FIELDS {
         luau::value(RUN_OPTS, name, luau_type.to_owned(), doc);
+        let (luau_type, doc) = SPAWN_STREAMS
+            .iter()
+            .find(|(own, ..)| *own == name)
+            .map_or((luau_type, doc), |(_, own_type, own_doc)| {
+                (*own_type, *own_doc)
+            });
         luau::value(SPAWN_OPTS, name, luau_type.to_owned(), doc);
     }
     luau::value(
@@ -1449,13 +1570,30 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
     let proc_methods = lua.create_table()?;
     wait::register(lua, PROC, &proc_methods)?;
     kill::register(lua, PROC, &proc_methods)?;
+    lines::register(lua, PROC, &proc_methods)?;
     luau::value(
         PROC,
         "pid",
         "number".to_owned(),
         "The process id of the spawned command.",
     );
+    luau::value(
+        PROC,
+        "stdin",
+        format!("{PROC_STDIN}?"),
+        "The pipe to its standard input, set with `stdin = \"pipe\"`.",
+    );
     lua.set_named_registry_value(PROC_METHODS_KEY, proc_methods)?;
+    let input_methods = lua.create_table()?;
+    write_input::register(lua, PROC_STDIN, &input_methods)?;
+    close_input::register(lua, PROC_STDIN, &input_methods)?;
+    luau::value(
+        PROC_STDIN,
+        "pid",
+        "number".to_owned(),
+        "The process id of the spawned command.",
+    );
+    lua.set_named_registry_value(PROC_STDIN_METHODS_KEY, input_methods)?;
     let exit_hook = lua.create_table()?;
     stop_spawned::register(lua, EXIT_HOOK, &exit_hook)?;
     lua.set_named_registry_value(STOP_KEY, exit_hook.get::<Function>("stop_spawned")?)?;

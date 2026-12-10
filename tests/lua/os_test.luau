@@ -413,6 +413,127 @@ test("stdin file feeds the file to a detached child", function()
     fs.remove(dir, { recursive = true })
 end)
 
+test("lines gives a spawned child's output while the child still runs", function()
+    -- Spawn a child that prints, waits for a go file, then prints again
+    local dir = assert(fs.mktemp({ prefix = "lines", dir = true }))
+    local script = 'echo one; while [ ! -e "$1/go" ]; do sleep 0.05; done; echo two'
+    local child = assert(dev_os.spawn({ "sh", "-c", script, "sh", dir }, { stdout = "pipe" }))
+    local lines = child:lines()
+
+    -- Read the first line while the child has not finished
+    eq(lines(), "one")
+    eq(child:wait(0), nil)
+
+    -- Let the child go on and read the rest
+    assert(fs.write(dir .. "/go", ""))
+    eq(lines(), "two")
+    eq(lines(), nil)
+    eq(child:wait(), 0)
+    fs.remove(dir, { recursive = true })
+end)
+
+test("lines returns a last line that has no newline", function()
+    local child = assert(dev_os.spawn({ "printf", "a\\nb" }, { stdout = "pipe" }))
+    local got = {}
+    for line in child:lines() do
+        table.insert(got, line)
+    end
+    eq(got, { "a", "b" })
+    eq(child:wait(), 0)
+end)
+
+test("stderr stdout sends a spawned child's errors into its lines", function()
+    local child =
+        assert(dev_os.spawn({ "sh", "-c", "echo err >&2" }, { stdout = "pipe", stderr = "stdout" }))
+    eq(child:lines()(), "err")
+    eq(child:wait(), 0)
+end)
+
+test("lines raises for a child spawned without a stdout pipe", function()
+    local child = assert(dev_os.spawn({ "true" }))
+    raises(function()
+        child:lines()
+    end, "lines needs a process spawned with stdout")
+    eq(child:wait(), 0)
+end)
+
+test("run refuses a stdin or stdout pipe, which only spawn opens", function()
+    raises(function()
+        dev_os.run({ "true" }, { stdin = "pipe" })
+    end, "cannot pipe stdin or stdout")
+    raises(function()
+        dev_os.capture({ "true" }, { stdout = "pipe" })
+    end, "cannot pipe stdin or stdout")
+end)
+
+test("stdin pipe gives a spawned child the bytes, then the end of its input", function()
+    -- Spawn a child that copies its input to its output
+    local child = assert(dev_os.spawn({ "cat" }, { stdin = "pipe", stdout = "pipe" }))
+    local input = child.stdin
+
+    -- Write in pieces, then close twice
+    eq(input:write("hello\n", 2, "\nworld"), input)
+    input:close()
+    input:close()
+
+    -- Check the child saw every byte and then the end
+    local got = {}
+    for line in child:lines() do
+        table.insert(got, line)
+    end
+    eq(got, { "hello", "2", "world" })
+    eq(child:wait(), 0)
+end)
+
+test("a write to a child that exited returns the reason and leaves dev running", function()
+    -- Spawn a child with a stdin pipe and let it exit
+    local child = assert(dev_os.spawn({ "true" }, { stdin = "pipe" }))
+    eq(child:wait(), 0)
+
+    -- Write to it, then close and write again
+    local result, reason = child.stdin:write("late")
+    eq({ result, reason }, { nil, "Broken pipe" })
+    child.stdin:close()
+    local closed, why = child.stdin:write("later")
+    eq({ closed, why }, { nil, "the input is closed" })
+end)
+
+test("a detached child keeps its stdin and stdout pipes", function()
+    -- Spawn a detached child that copies its input to its output
+    local child =
+        assert(dev_os.spawn({ "cat" }, { detach = true, stdin = "pipe", stdout = "pipe" }))
+
+    -- Write, close and read back
+    assert(child.stdin:write("kept\n"))
+    child.stdin:close()
+    eq(child:lines()(), "kept")
+    eq(child:wait(), 0)
+end)
+
+test("a child finishes before its output is read, however much it printed", function()
+    -- Spawn a child that prints far more than a pipe holds
+    local child =
+        assert(dev_os.spawn({ "sh", "-c", "yes line | head -n 200000" }, { stdout = "pipe" }))
+
+    -- Wait for it without reading, then read every line
+    eq(child:wait(), 0)
+    local count = 0
+    for line in child:lines() do
+        count += 1
+        eq(line, "line")
+    end
+    eq(count, 200000)
+end)
+
+test("a write raises for a value that is not text", function()
+    local child = assert(dev_os.spawn({ "cat" }, { stdin = "pipe" }))
+    raises(function()
+        child.stdin:write({})
+    end, "string expected")
+    child.stdin:close()
+    eq(child:wait(), 0)
+end)
+
 test("stdin file that is missing gives the not-started status", function()
     local missing = { file = "/no/such/input" }
     local out, code = dev_os.capture({ "cat" }, { stdin = missing, stderr = "null" })
@@ -1186,6 +1307,79 @@ test("a command interrupted by SIGINT runs its cleanup once and exits 130", func
 
     -- Remove the sandbox
     fs.remove(root, { recursive = true })
+end)
+
+local READ_COMMAND = CLEANUP_COMMAND
+    .. table.concat({
+        'local fs = require("@dev/fs")',
+        "local child = assert(dev_os.spawn({",
+        [[    "sh", "-c", 'echo $$ >"$1/child"; echo first; exec sleep 30', "sh", dir,]],
+        [[}, { stdout = "pipe" }))]],
+        "local lines = child:lines()",
+        'assert(lines() == "first")',
+        'assert(fs.write(dir .. "/ready", ""))',
+        "lines()",
+        "return 0",
+        "",
+    }, "\n")
+
+local WRITE_COMMAND = CLEANUP_COMMAND
+    .. table.concat({
+        'local fs = require("@dev/fs")',
+        [[local child = assert(dev_os.spawn({ "sleep", "30" }, { stdin = "pipe" }))]],
+        'assert(fs.write(dir .. "/child", tostring(child.pid)))',
+        'assert(fs.write(dir .. "/ready", ""))',
+        [[child.stdin:write(string.rep("x", 1048576))]],
+        "return 0",
+        "",
+    }, "\n")
+
+local function child_is_gone(root)
+    local pid = (assert(fs.read(root .. "/child")):gsub("%s+$", ""))
+    return dev_os.run({ "kill", "-0", pid }, { stderr = "null" }) ~= 0
+end
+
+test("a SIGINT while reading lines stops the child and exits 130", function()
+    -- Set up a command that reads a child's lines and blocks on the second
+    local root = cleanup_project(READ_COMMAND)
+
+    -- Interrupt it and check its exit, its cleanup and that the child is gone
+    eq(kill_child(root, "INT"), 130)
+    eq(ran(root), "cleanup\n")
+    ok(child_is_gone(root), "the child should have been stopped")
+
+    -- Remove the sandbox
+    fs.remove(root, { recursive = true })
+end)
+
+test("a SIGINT while a write waits on a full pipe stops the child and exits 130", function()
+    -- Set up a command that writes more than a pipe holds to a child that never reads
+    local root = cleanup_project(WRITE_COMMAND)
+
+    -- Interrupt it and check its exit, its cleanup and that the child is gone
+    eq(kill_child(root, "INT"), 130)
+    eq(ran(root), "cleanup\n")
+    ok(child_is_gone(root), "the child should have been stopped")
+
+    -- Remove the sandbox
+    fs.remove(root, { recursive = true })
+end)
+
+test("a SIGTERM or SIGHUP during a pipe wait stops the child and exits 143 or 129", function()
+    for _, source in { READ_COMMAND, WRITE_COMMAND } do
+        for signal, status in { TERM = 143, HUP = 129 } do
+            -- Set up a command that waits on a pipe
+            local root = cleanup_project(source)
+
+            -- Signal it and check its exit, its cleanup and that the child is gone
+            eq(kill_child(root, signal), status)
+            eq(ran(root), "cleanup\n")
+            ok(child_is_gone(root), "the child should have been stopped")
+
+            -- Remove the sandbox
+            fs.remove(root, { recursive = true })
+        end
+    end
 end)
 
 test("a nohup'd command survives SIGHUP and still stops on SIGTERM", function()

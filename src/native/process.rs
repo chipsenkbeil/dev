@@ -121,6 +121,10 @@ pub struct Spec {
     pub null_stdin: bool,
     /// A file standard input reads from, when dev's own is not inherited.
     pub stdin_file: Option<PathBuf>,
+    /// Whether dev writes to standard input through a pipe, which only `spawn` opens.
+    pub pipe_stdin: bool,
+    /// Whether dev reads standard output through a pipe, which only `spawn` opens.
+    pub pipe_stdout: bool,
 }
 
 impl Spec {
@@ -612,6 +616,8 @@ impl Watcher {
 }
 
 /// Reads `reader` in a thread and sends each piece to the returned channel until it ends.
+///
+/// Output nobody has read yet stays in memory, so a child never blocks on a slow reader.
 fn pump(mut reader: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
@@ -784,17 +790,114 @@ fn with_live<R>(f: impl FnOnce(&mut BTreeMap<u32, Live>) -> R) -> R {
     f(&mut LIVE.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
+/// The output of a spawned command, read a line at a time.
+#[derive(Debug)]
+struct Lines {
+    /// The pieces of output a reader thread sends.
+    chunks: mpsc::Receiver<Vec<u8>>,
+    /// Output received that does not end a line yet.
+    pending: Vec<u8>,
+    /// Whether the command closed its output.
+    ended: bool,
+}
+
+impl Lines {
+    /// Returns the next line without its newline, or `None` once the output ended.
+    ///
+    /// # Errors
+    ///
+    /// Returns the interrupt error when an interrupt arrives while it waits.
+    fn line(&mut self) -> Result<Option<Vec<u8>>> {
+        loop {
+            if runtime::interrupted() {
+                raise_interrupt()?;
+            }
+            if let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
+                let mut line: Vec<u8> = self.pending.drain(..=end).collect();
+                line.pop();
+                return Ok(Some(line));
+            }
+            if self.ended {
+                return Ok((!self.pending.is_empty()).then(|| std::mem::take(&mut self.pending)));
+            }
+            match self.chunks.recv_timeout(POLL) {
+                Ok(chunk) => self.pending.extend_from_slice(&chunk),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => self.ended = true,
+            }
+        }
+    }
+}
+
+/// The pipes dev holds to a spawned command.
+#[derive(Debug)]
+struct Ends {
+    /// Where dev writes the command's input, until it closes.
+    stdin: Option<ChildStdin>,
+    /// The command's output, when dev reads it.
+    lines: Option<Lines>,
+}
+
+/// Pipes of spawned commands, by process id.
+static PIPES: Mutex<BTreeMap<u32, Ends>> = Mutex::new(BTreeMap::new());
+
+/// Runs `f` on the table of pipes to spawned commands.
+fn with_pipes<R>(f: impl FnOnce(&mut BTreeMap<u32, Ends>) -> R) -> R {
+    f(&mut PIPES.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// Makes writes to `stdin` return `WouldBlock` in place of waiting, so dev can look for an
+/// interrupt between tries.
+#[cfg(unix)]
+fn make_nonblocking(stdin: &ChildStdin) {
+    use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+
+    if let Ok(flags) = fcntl_getfl(stdin) {
+        let _ = fcntl_setfl(stdin, flags | OFlags::NONBLOCK);
+    }
+}
+
+/// Leaves writes to `stdin` waiting, since Windows has no way to poll one.
+#[cfg(not(unix))]
+fn make_nonblocking(_stdin: &ChildStdin) {}
+
 /// Starts the command without waiting and returns its process id.
 ///
-/// A detached command is left running when dev exits.
+/// A detached command is left running when dev exits. With `pipe_stdin` or `pipe_stdout` on the
+/// spec, dev keeps the matching end of a pipe for [`write_stdin`], [`close_stdin`] and
+/// [`read_line`].
 ///
 /// # Errors
 ///
 /// Returns the error of starting the command.
 pub fn spawn(spec: &Spec, detached: bool) -> Result<u32> {
-    let mut command = spec.command(spec.input(), None)?;
-    let child = start(&mut command, spec)?;
+    let input = if spec.pipe_stdin {
+        Input::Pipe
+    } else {
+        spec.input()
+    };
+    let (reader, writer) = if spec.pipe_stdout {
+        let (reader, writer) = io::pipe().map_err(|error| Error::io("open a pipe", error))?;
+        (Some(reader), Some(writer))
+    } else {
+        (None, None)
+    };
+    let mut command = spec.command(input, writer)?;
+    let mut child = start(&mut command, spec)?;
+    drop(command);
     let pid = child.id();
+    let stdin = child.stdin.take();
+    if let Some(stdin) = &stdin {
+        make_nonblocking(stdin);
+    }
+    if stdin.is_some() || reader.is_some() {
+        let lines = reader.map(|reader| Lines {
+            chunks: pump(reader),
+            pending: Vec::new(),
+            ended: false,
+        });
+        with_pipes(|pipes| pipes.insert(pid, Ends { stdin, lines }));
+    }
     with_live(|live| {
         live.insert(
             pid,
@@ -806,6 +909,69 @@ pub fn spawn(spec: &Spec, detached: bool) -> Result<u32> {
         );
     });
     Ok(pid)
+}
+
+/// Returns whether dev reads the output of spawned command `pid`.
+#[must_use]
+pub fn has_lines(pid: u32) -> bool {
+    with_pipes(|pipes| pipes.get(&pid).is_some_and(|ends| ends.lines.is_some()))
+}
+
+/// Reads the next line of the output of spawned command `pid`, or `None` at its end.
+///
+/// # Errors
+///
+/// Returns the interrupt error when an interrupt arrives while it waits.
+pub fn read_line(pid: u32) -> Result<Option<Vec<u8>>> {
+    with_pipes(
+        |pipes| match pipes.get_mut(&pid).and_then(|ends| ends.lines.as_mut()) {
+            Some(lines) => lines.line(),
+            None => Ok(None),
+        },
+    )
+}
+
+/// Writes `bytes` to the standard input of spawned command `pid`, waiting while its pipe is full.
+///
+/// The outer result is the interrupt error, and the inner one is why the write failed, such as a
+/// command that exited or a pipe already closed.
+///
+/// # Errors
+///
+/// Returns the interrupt error when an interrupt arrives while it waits.
+pub fn write_stdin(pid: u32, mut bytes: &[u8]) -> Result<io::Result<()>> {
+    with_pipes(|pipes| {
+        let Some(stdin) = pipes.get_mut(&pid).and_then(|ends| ends.stdin.as_mut()) else {
+            return Ok(Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "the input is closed",
+            )));
+        };
+        while !bytes.is_empty() {
+            match stdin.write(bytes) {
+                Ok(0) => return Ok(Err(io::ErrorKind::WriteZero.into())),
+                Ok(count) => bytes = &bytes[count..],
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    if runtime::interrupted() {
+                        raise_interrupt()?;
+                    }
+                    thread::sleep(WAIT_POLL);
+                }
+                Err(error) => return Ok(Err(error)),
+            }
+        }
+        Ok(Ok(()))
+    })
+}
+
+/// Closes the standard input of spawned command `pid`, which then reads the end of its input.
+pub fn close_stdin(pid: u32) {
+    with_pipes(|pipes| {
+        if let Some(ends) = pipes.get_mut(&pid) {
+            ends.stdin = None;
+        }
+    });
 }
 
 /// Waits up to `secs` seconds, or for as long as it takes with `None`, for a spawned command.

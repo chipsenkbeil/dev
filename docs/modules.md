@@ -70,9 +70,10 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - The `opts` table of `run`, `capture`, `capture_input`, `capture_timed`, `exec`
   and `spawn` takes these fields: `env` (variables to set over dev's own),
   `unset` (variable names to remove), `cwd` (the folder to run in), `stdin`
-  (`"null"` for /dev/null, or `{ file = path }` to read that file), `stdout`
-  and `stderr` (`"null"`, `"inherit"` or a file path). A `stdin` file that
-  cannot be opened ends the run like a command that cannot start.
+  (`"null"` for /dev/null, `{ file = path }` to read that file, or `"pipe"`
+  for `spawn`), `stdout` and `stderr` (`"null"`, `"inherit"` or a file path,
+  and `"pipe"` on `stdout` for `spawn`). A `stdin` file that cannot be opened
+  ends the run like a command that cannot start.
   `capture_input` and `capture_timed` take neither `stdin` nor `stdout`, and
   `capture_timed` adds `input` (text for its standard input) and `merge`.
   `stderr = "stdout"` merges standard error into standard output. A path in
@@ -86,8 +87,27 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `exec(argv, opts)` replaces dev and returns only on failure. Once a call has
   failed, later calls run the command as a child and exit with its status.
 - `spawn(argv, opts)` starts a child without waiting and returns a process
-  with `pid`, `wait(secs?)` and `kill(sig)`. `opts.detach` starts a new
-  session that outlives dev.
+  with `pid`, `wait(secs?)`, `kill(sig)` and `lines()`. `opts.detach` starts a
+  new session that outlives dev. The child leads its own process group, so a
+  terminal's Ctrl-C reaches dev and not the child, and `kill(sig)` signals the
+  child's whole group. Without `detach`, dev stops every spawned child that is
+  still running when it exits, with TERM and then KILL after a short wait.
+  - `stdout = "pipe"` makes `lines()` return an iterator over the child's
+    output, each line without its newline. It returns `nil` once the child
+    closes its output, and a last line with no newline still comes back. A
+    caller sees a line while the child still runs. A file named `pipe` is
+    written as `./pipe`.
+  - `stdin = "pipe"` gives the process a `stdin` handle. `stdin:write(...)`
+    takes strings and numbers and returns the handle. `stdin:close()` gives
+    the child the end of its input. Closing twice does nothing.
+  - A write to a child that exited, or after `close`, returns `nil` and the
+    reason, and never ends dev with SIGPIPE. Of `run`, `capture` and `exec`,
+    which take `stdin` and `stdout`, only `spawn` takes `"pipe"`, and the rest
+    raise for it. Output that `lines()` has not read stays in memory, so a
+    child never blocks on a slow reader.
+  - A SIGINT, SIGTERM or SIGHUP to dev while `lines()` waits or `write` waits
+    on a full pipe stops the wait and ends dev with the signal's status, 130
+    for SIGINT, after it stopped the child as above.
 - `pipe(from, to, opts?)` runs two argv lists with the standard output of
   `from` feeding the standard input of `to` through dev, and returns the exit
   code of each, `from` first. `opts` takes `env`, `unset`, `cwd` and `stderr`,
