@@ -253,9 +253,9 @@ const fn forward_target(current: (i32, bool), pending: bool) -> Option<(i32, boo
 #[cfg(unix)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Sender {
-    /// The terminal or the kernel, which signal dev's whole foreground group.
+    /// The terminal, the kernel or an unknown sender, none of which is another process.
     Terminal,
-    /// Another process, or a sender that is not known.
+    /// Another process.
     Process,
 }
 
