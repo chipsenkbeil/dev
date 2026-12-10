@@ -727,6 +727,24 @@ local function waivable_seat(name: string?): boolean
     return name == review.Kind.RECHECK
 end
 
+---Say whether an unanswered recheck seat has nothing to recheck (the seats it covers approved the
+---commit that would land).
+---@param name the seat's name
+---@param covers the kind a per-kind recheck seat covers, nil for any other seat
+---@param approved the names of the seats that approved the commit
+---@return true for a recheck seat whose code, style and covered seats all approved
+local function recheck_unneeded(name: string?, covers: string?, approved: { [string]: boolean })
+    if covers == nil and name ~= review.Kind.RECHECK then
+        return false
+    end
+    for _, kind in ipairs(review.REQUIRED_KINDS) do
+        if not approved[kind] then
+            return false
+        end
+    end
+    return covers == nil or approved[covers] == true
+end
+
 ---List the seats that do not approve the commit that would land.
 ---
 ---A seat that answered an earlier commit whose interdiff against the commit is empty (read only
@@ -739,6 +757,9 @@ end
 ---A recheck seat of a kind, named `recheck-` and the kind, is met by a recheck of that kind in the
 ---same way. A seat named `recheck`, which a board made before the per-kind seats still copies onto
 ---each card, is met when the newest recheck of every kind is clean.
+---A recheck seat that is held and has no verdict has nothing to recheck, and passes, when the code
+---and style seats and the seat it covers approved the commit, the carried one or one with the same
+---patch. A recheck seat with a verdict never passes that way.
 ---
 ---With `opts.waived` the code and style seats and their recheck seats are skipped, and the test
 ---seats stay.
@@ -749,6 +770,18 @@ end
 function M.seats_problem(seats, commit, opts)
     local same = same_patch(opts.root, { commit = commit, change = "-" })
     local rechecked = rechecked_kinds(opts.comments, same, opts.carried)
+    local approved = {}
+    for _, seat in ipairs(seats) do
+        local revision = seat.revision
+        if
+            seat.name
+            and seat.verdict == review.SeatVerdict.APPROVED
+            and revision ~= nil
+            and (revision == commit or revision == opts.carried or same(revision))
+        then
+            approved[seat.name] = true
+        end
+    end
     local problems = {}
     for _, seat in ipairs(seats) do
         if opts.waived and waivable_seat(seat.name) then
@@ -772,7 +805,8 @@ function M.seats_problem(seats, commit, opts)
                 reason = string.format("The %s asks for changes.", label)
             end
         elseif seat.verdict ~= review.SeatVerdict.APPROVED then
-            if seat.verdict ~= nil or seat.holder ~= nil then
+            local unneeded = seat.verdict == nil and recheck_unneeded(seat.name, covers, approved)
+            if (seat.verdict ~= nil or seat.holder ~= nil) and not unneeded then
                 reason = string.format("The %s has not answered.", label)
             end
         elseif revision == nil or (stale and not covered) then

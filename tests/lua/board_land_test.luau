@@ -1027,6 +1027,70 @@ test("land lands when every seat approved the revision", function()
     eq(wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts(OTHER)), {})
 end)
 
+test("land lands a held recheck seat that has nothing to recheck", function()
+    -- Hold every recheck seat with no verdict while code and style approved the commit
+    local seats = {
+        seat("code", review.SeatVerdict.APPROVED, COMMIT),
+        seat("style", review.SeatVerdict.APPROVED, OTHER),
+        seat(review.Kind.RECHECK, nil, nil, "r"),
+        seat(RECHECK_CODE, nil, nil, "r"),
+        seat(RECHECK_STYLE, nil, nil, "r"),
+    }
+    eq(land.seats_problem(seats, COMMIT, seat_opts(OTHER)), {})
+
+    -- Keep a held recheck seat of a kind whose own seat approved nothing
+    local test_seats = {
+        seat("code", review.SeatVerdict.APPROVED, COMMIT),
+        seat("style", review.SeatVerdict.APPROVED, COMMIT),
+        seat(RECHECK_TEST, nil, nil, "r"),
+    }
+    eq(land.seats_problem(test_seats, COMMIT, seat_opts()), {
+        "The reviewer seat recheck-test has not answered.",
+    })
+end)
+
+test("a held recheck seat still refuses while a code or style seat is not approved", function()
+    -- Refuse when the style seat approved another commit and the card was not carried
+    local stale = {
+        seat("code", review.SeatVerdict.APPROVED, COMMIT),
+        seat("style", review.SeatVerdict.APPROVED, OTHER),
+        seat(RECHECK_STYLE, nil, nil, "r"),
+    }
+    eq(land.seats_problem(stale, COMMIT, seat_opts()), {
+        "The reviewer seat style approved commit "
+            .. land.short(OTHER)
+            .. ", not the commit "
+            .. land.short(COMMIT)
+            .. " that would land.",
+        "The reviewer seat recheck-style has not answered.",
+    })
+
+    -- Refuse when the style seat is still waiting
+    local waiting = {
+        seat("code", review.SeatVerdict.APPROVED, COMMIT),
+        seat("style", nil, nil, "r"),
+        seat(RECHECK_CODE, nil, nil, "r"),
+    }
+    eq(land.seats_problem(waiting, COMMIT, seat_opts()), {
+        "The reviewer seat style has not answered.",
+        "The reviewer seat recheck-code has not answered.",
+    })
+end)
+
+test("a recheck seat that asks for changes refuses land beside approved seats", function()
+    local seats = {
+        seat("code", review.SeatVerdict.APPROVED, COMMIT),
+        seat("style", review.SeatVerdict.APPROVED, COMMIT),
+        seat(RECHECK_CODE, review.SeatVerdict.CHANGES_NEEDED, COMMIT, "r"),
+    }
+    eq(land.seats_problem(seats, COMMIT, seat_opts()), {
+        "The reviewer seat recheck-code asks for changes.",
+    })
+    eq(wiring.seat_problems(with_seats(seats), { id = "c" }, STATE, seat_opts()), {
+        "The reviewer seat recheck-code asks for changes.",
+    })
+end)
+
 test("land asks nothing of a card without seats", function()
     eq(land.seats_problem({}, COMMIT, seat_opts()), {})
     eq(wiring.seat_problems(with_seats({}), { id = "c" }, STATE, seat_opts()), {})
@@ -5972,6 +6036,26 @@ if has_jj then
         eq(land.seats_problem({ changes }, landing, opts), {
             "The reviewer seat " .. review.Kind.CODE .. " asks for changes.",
         })
+    end)
+
+    test("a held recheck seat passes beside seats at an identical earlier commit", function()
+        -- Approve one commit, then land its identical rewording with the recheck seats held
+        local project = jj_project()
+        local answered = head(project.root)
+        jj(project.root, "describe", "-m", "feat: work again")
+        local landing = head(project.root)
+        local seats = {
+            seat(review.Kind.CODE, review.SeatVerdict.APPROVED, answered),
+            seat(review.Kind.STYLE, review.SeatVerdict.APPROVED, answered),
+            seat(RECHECK_CODE, nil, nil, "r"),
+            seat(RECHECK_STYLE, nil, nil, "r"),
+        }
+
+        -- Refuse the held seats while the identical patch goes unread
+        eq(#land.seats_problem(seats, landing, seat_opts()), 4)
+
+        -- Pass them once the identical earlier commit counts
+        eq(land.seats_problem(seats, landing, { comments = {}, root = project.root }), {})
     end)
 
     test("a seat at an earlier commit with a changed patch is refused", function()

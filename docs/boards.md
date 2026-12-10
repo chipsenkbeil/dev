@@ -3692,7 +3692,11 @@ A recheck seat of any kind that answered an earlier commit is met
 the same way, by a clean recheck of its own kind at the landing commit or an
 identical earlier one. A card made from a board whose default seats still hold
 the single `recheck` seat keeps that seat, and land meets it when the newest
-recheck of every kind is clean. An existing board gets the per-kind seats when
+recheck of every kind is clean. A recheck seat that is held and has no verdict,
+as when its take succeeded and its answer did not, is met when the code and
+style seats and the seat it covers approved the landing commit or an identical
+earlier one (no recheck is due). A recheck seat that asks for changes
+still refuses. An existing board gets the per-kind seats when
 `dev board init --admin` runs.
 
 The `test` kind is for the test reviewer. A card whose landing commit edits a
