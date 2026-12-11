@@ -39,7 +39,7 @@ seed_project() {
     mkdir -p "$dir/.dev/lib/devrepo" "$dir/.dev/commands" "$dir/.dev/project" "$dir/tests/a"
     cp "$REPO/tests/dev/fixtures/project-harness/test.luau" "$dir/.dev/commands/test.luau"
     cp "$REPO/.dev/project/test.luau" "$dir/.dev/project/test.luau"
-    cp "$REPO/.dev/lib/devrepo/checks.luau" "$REPO/.dev/lib/devrepo/supervise.luau" "$dir/.dev/lib/devrepo/"
+    cp "$REPO/.dev/lib/devrepo/checks.luau" "$REPO/.dev/lib/devrepo/supervise.luau" "$REPO/.dev/lib/devrepo/suitepath.luau" "$dir/.dev/lib/devrepo/"
     cp "$REPO/.luaurc" "$dir/"
 }
 

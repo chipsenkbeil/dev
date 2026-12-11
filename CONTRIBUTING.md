@@ -99,7 +99,10 @@ and then `.dev/project/test.luau`. That file runs the bats files, the
 `dev test PATH...` hands its words to nextest first, and a word with a `/` or
 ending in `.bats`, `.sh` or `.luau` names a suite for the project file. It
 runs only the suites at each path under `tests/` and refuses a path that names
-no suite with exit 2. A leading `./` and a trailing slash are dropped from a
+no suite with exit 2. The `--remote` runner in
+`.dev/helpers/remote.luau` checks, before ci starts, that each path exists,
+and names a missing one with the nearest suite when one is within a few
+edits. A leading `./` and a trailing slash are dropped from a
 path first. A run whose words name no suite is a nextest filter and runs no
 suite, so a bare word such as `tests` goes to nextest and runs no suite. A
 run with filter words accepts a nextest run that finds no tests, so a path

@@ -47,7 +47,7 @@ assert_not_contains() {
 mkdir -p "$TMP/.dev/lib/devrepo" "$TMP/.dev/commands" "$TMP/.dev/project" "$TMP/tests/a"
 cp "$REPO/tests/dev/fixtures/project-harness/test.luau" "$TMP/.dev/commands/test.luau"
 cp "$REPO/.dev/project/test.luau" "$TMP/.dev/project/test.luau"
-cp "$REPO/.dev/lib/devrepo/checks.luau" "$REPO/.dev/lib/devrepo/supervise.luau" "$TMP/.dev/lib/devrepo/"
+cp "$REPO/.dev/lib/devrepo/checks.luau" "$REPO/.dev/lib/devrepo/supervise.luau" "$REPO/.dev/lib/devrepo/suitepath.luau" "$TMP/.dev/lib/devrepo/"
 cp "$REPO/.luaurc" "$TMP/"
 printf 'exit 0\n' >"$TMP/tests/a/pass_test.sh"
 printf 'exit 1\n' >"$TMP/tests/a/fail_test.sh"
@@ -243,7 +243,7 @@ REAL="$TMP/real"
 mkdir -p "$REAL/.dev/lib/devrepo" "$REAL/.dev/commands" "$REAL/.dev/project" "$REAL/tests/a" "$REAL/stub"
 cp "$REPO/.dev/commands/test.luau" "$REAL/.dev/commands/test.luau"
 cp "$REPO/.dev/project/test.luau" "$REAL/.dev/project/test.luau"
-cp "$REPO/.dev/lib/devrepo/checks.luau" "$REPO/.dev/lib/devrepo/supervise.luau" "$REAL/.dev/lib/devrepo/"
+cp "$REPO/.dev/lib/devrepo/checks.luau" "$REPO/.dev/lib/devrepo/supervise.luau" "$REPO/.dev/lib/devrepo/suitepath.luau" "$REAL/.dev/lib/devrepo/"
 cp "$REPO/.luaurc" "$REAL/"
 printf 'exit 0\n' >"$REAL/tests/a/pass_test.sh"
 cat >"$REAL/stub/cargo" <<'EOF'
@@ -278,6 +278,24 @@ out="$(real_dev FAKE_NEXTEST_EXIT=4)"
 rc=$?
 assert_eq "a filter that selects only a suite passes" "$rc" "0"
 assert_line "a filter that selects only a suite runs it" "$out" "PASS tests/a/pass_test.sh"
+
+WORDS=(tests/a/pas_test.sh)
+out="$(real_dev FAKE_NEXTEST_EXIT=0)"
+rc=$?
+assert_eq "a missing suite path is refused with exit 2" "$rc" "2"
+assert_line "the refusal names the path and the nearest suite" "$out" "dev test: There is no suite at tests/a/pas_test.sh. Did you mean tests/a/pass_test.sh?"
+
+WORDS=(-- -j 1 nomatch tests/a/gone_test.sh)
+out="$(real_dev FAKE_NEXTEST_EXIT=0)"
+rc=$?
+assert_eq "a missing path among filters and flags still exits 2" "$rc" "2"
+assert_line "a far path gets no suggestion" "$out" "dev test: There is no suite at tests/a/gone_test.sh."
+
+WORDS=(./tests/gone/)
+out="$(real_dev FAKE_NEXTEST_EXIT=0)"
+rc=$?
+assert_eq "a missing folder written with dot slash and a trailing slash exits 2" "$rc" "2"
+assert_line "a missing folder is named as written" "$out" "dev test: There is no suite at ./tests/gone/."
 
 WORDS=(somename)
 out="$(real_dev FAKE_NEXTEST_EXIT=0)"

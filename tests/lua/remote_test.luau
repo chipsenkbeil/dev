@@ -133,6 +133,19 @@ local function setup(files)
     return root, base
 end
 
+local function project_runner()
+    -- Install the project's runner with the lib modules and aliases it requires
+    local override = assert(fs.read(REPO .. "/.dev/helpers/remote.luau"))
+    local root, base = setup({ ["helpers/remote.luau"] = override })
+    assert(fs.mkdir(root .. "/.dev/lib/devrepo", { parents = true }))
+    for _, name in ipairs({ "checks", "suitepath" }) do
+        local text = assert(fs.read(`{REPO}/.dev/lib/devrepo/{name}.luau`))
+        assert(fs.write(`{root}/.dev/lib/devrepo/{name}.luau`, text))
+    end
+    assert(fs.write(root .. "/.luaurc", assert(fs.read(REPO .. "/.luaurc"))))
+    return root, base
+end
+
 local function write_config(base, body)
     assert(fs.mkdir(base .. "/home/.config/dev", { parents = true }))
     local text = table.concat({ "[remote]", body, "" }, "\n")
@@ -621,10 +634,55 @@ test("arguments after -- reach the job untouched", function()
     ok(log:find("[--] [--anything]", 1, true), log)
 end)
 
+test(
+    "the project's helpers/remote.luau refuses a missing suite path and starts no ci run",
+    function()
+        -- Name a suite that does not exist beside one that does
+        local root, base = project_runner()
+        assert(fs.mkdir(root .. "/tests/lua", { parents = true }))
+        assert(fs.write(root .. "/tests/lua/shape_test.luau", ""))
+        local out, code, log =
+            dev(root, base, { "--remote", "test", "--", "tests/lua/shapes_test.luau" })
+        eq(code, 2)
+        eq(
+            out,
+            "dev test: There is no suite at tests/lua/shapes_test.luau."
+                .. " Did you mean tests/lua/shape_test.luau?\n"
+        )
+        eq(log, "")
+
+        -- Refuse the same path given without the double dash
+        out, code, log = dev(root, base, { "--remote", "test", "tests/lua/gone_test.luau" })
+        eq(code, 2)
+        eq(out, "dev test: There is no suite at tests/lua/gone_test.luau.\n")
+        eq(log, "")
+
+        -- Refuse a missing folder written with a dot slash and a trailing slash
+        out, code, log = dev(root, base, { "--remote", "test", "--", "./tests/gone/" })
+        eq(code, 2)
+        eq(out, "dev test: There is no suite at ./tests/gone/.\n")
+        eq(log, "")
+    end
+)
+
+test("the project's helpers/remote.luau passes real suite paths and filters to ci", function()
+    local root, base = project_runner()
+    assert(fs.mkdir(root .. "/tests/lua", { parents = true }))
+    assert(fs.write(root .. "/tests/lua/shape_test.luau", ""))
+    local _, code, log =
+        dev(root, base, { "--remote", "test", "--", "-j", "1", "lintset::", "./tests/lua/" })
+    eq(code, 0)
+    eq(
+        log,
+        "ci -C "
+            .. root
+            .. " [run] [--local] [--follow] [--job] [test] [--] [-j] [1] [lintset::] [./tests/lua/]\n"
+    )
+end)
+
 test("the project's helpers/remote.luau sends soak to the soak pipeline", function()
     -- Send a followed soak run to the soak pipeline
-    local override = assert(fs.read(REPO .. "/.dev/helpers/remote.luau"))
-    local root, base = setup({ ["helpers/remote.luau"] = override })
+    local root, base = project_runner()
     local _, code, log = dev(root, base, { "--remote", "soak", "--", "--runs", "5" })
     eq(code, 0)
     eq(
@@ -641,8 +699,7 @@ end)
 test(
     "the project's helpers/remote.luau sends every other command to the default pipeline",
     function()
-        local override = assert(fs.read(REPO .. "/.dev/helpers/remote.luau"))
-        local root, base = setup({ ["helpers/remote.luau"] = override })
+        local root, base = project_runner()
         local _, code, log = dev(root, base, { "--remote", "test", "--", "x" })
         eq(code, 0)
         eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [x]\n")
@@ -650,8 +707,7 @@ test(
 )
 
 test("the project's helpers/remote.luau keeps the default runner's job-not-found error", function()
-    local override = assert(fs.read(REPO .. "/.dev/helpers/remote.luau"))
-    local root, base = setup({ ["helpers/remote.luau"] = override })
+    local root, base = project_runner()
     local out, code, log = dev(root, base, { "--remote", "lint" })
     eq(code, 1)
     ok(out:find("No job named lint exists in the project's default pipeline", 1, true), out)
@@ -660,8 +716,7 @@ end)
 
 test("the project's helpers/remote.luau keeps -v and -vv for the ci echo", function()
     -- Install the project's runner in a fresh tree
-    local override = assert(fs.read(REPO .. "/.dev/helpers/remote.luau"))
-    local root, base = setup({ ["helpers/remote.luau"] = override })
+    local root, base = project_runner()
 
     -- Echo the ci command for each verbose flag
     for _, flag in ipairs({ "-v", "-vv" }) do

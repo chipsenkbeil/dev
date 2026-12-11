@@ -6,6 +6,7 @@ local os = require("@dev/os")
 local fs = require("@dev/fs")
 local runtime = require("@dev/runtime")
 local supervise = require("@lib/devrepo/supervise")
+local suitepath = require("@lib/devrepo/suitepath")
 
 local SKIPPED = 3
 local SIGINT = 2
@@ -25,21 +26,9 @@ local SERIAL = {
     ["tests/lua/help_test.luau"] = true,
 }
 
----The words that name a suite file or folder. The other words are nextest's.
-local function suite_paths(words: { string }): { string }
-    local paths = {}
-    for _, word in ipairs(words) do
-        local is_file = word:find("%.bats$") or word:find("%.sh$") or word:find("%.luau$")
-        if word:find("/", 1, true) or is_file then
-            paths[#paths + 1] = word
-        end
-    end
-    return paths
-end
-
 local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
     -- Leave a run that only filters Rust tests to nextest, and say no suite was selected
-    local paths = suite_paths(words)
+    local paths = suitepath.paths(words)
     if #words > 0 and #paths == 0 then
         return 0, false
     end
@@ -179,7 +168,7 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
     if #paths > 0 then
         local chosen = {}
         for _, arg in ipairs(paths) do
-            local path = arg:gsub("^%./", ""):gsub("/+$", "")
+            local path = suitepath.clean(arg)
             local found = false
             for _, suite in ipairs(suites) do
                 if under(suite.name, path) then
@@ -188,7 +177,7 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
                 end
             end
             if not found then
-                command.usage_error(ctx, `There is no suite at {arg}.`)
+                command.usage_error(ctx, suitepath.sentence(root, arg))
             end
         end
         local kept = {}
