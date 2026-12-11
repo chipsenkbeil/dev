@@ -101,10 +101,10 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
     takes strings and numbers and returns the handle. `stdin:close()` gives
     the child the end of its input. Closing twice does nothing.
   - A write to a child that exited, or after `close`, returns `nil` and the
-    reason, and never ends dev with SIGPIPE. Of `run`, `capture` and `exec`,
-    which take `stdin` and `stdout`, only `spawn` takes `"pipe"`, and the rest
-    raise for it. Output that `lines()` has not read stays in memory, so a
-    child never blocks on a slow reader.
+    reason, and never ends dev with SIGPIPE. Only `spawn` takes `"pipe"` for
+    `stdin` and `stdout`. `run`, `capture` and `exec` raise "cannot pipe stdin
+    or stdout, only spawn can" for it. Output that `lines()` has not read stays
+    in memory, so a child never blocks on a slow reader.
   - A SIGINT, SIGTERM or SIGHUP to dev while `lines()` waits or `write` waits
     on a full pipe stops the wait and ends dev with the signal's status, 130
     for SIGINT, after it stopped the child as above.
