@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 # The package driver check probes a script: row whose binary is "-" by running the script
-# with --check from the project root. uname reports Darwin so the brew driver
+# with --check from the project root. the host is Darwin so the brew driver
 # loads, and curl is a stub that fails loudly when called.
 
 REPO="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
@@ -12,10 +12,10 @@ setup() {
     ROOT="$BATS_TEST_TMPDIR/root"
     MANIFEST="$BATS_TEST_TMPDIR/tools.tsv"
     mkdir -p "$STUBS" "$ROOT"
-    printf '#!/bin/sh\necho Darwin\n' >"$STUBS/uname"
     printf '#!/bin/sh\nexit 1\n' >"$STUBS/brew"
     printf '#!/bin/sh\necho curl called >&2\nexit 99\n' >"$STUBS/curl"
-    chmod +x "$STUBS/uname" "$STUBS/brew" "$STUBS/curl"
+    chmod +x "$STUBS/brew" "$STUBS/curl"
+    export DEV_HOST_KERNEL=Darwin DEV_HOST_ARCH=arm64
     export PATH="$STUBS:$PATH"
 }
 

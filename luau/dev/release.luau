@@ -1,6 +1,7 @@
 --!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local host = require("@dev/host")
 local http = require("@dev/http")
 
 local stdout, stderr = os.stdout, os.stderr
@@ -99,12 +100,12 @@ end
 ---@return the OS name, `linux` or `darwin`
 ---@return the asset's architecture name
 function Session.platform(self: Session, arches: { [string]: string }): (string, string)
-    local system = os.capture({ "uname", "-s" }):gsub("%s+$", "")
+    local system = host.kernel()
     local os_name = OS_NAMES[system]
     if not os_name then
         self:die("unsupported OS " .. system .. "; use brew on macOS or the AUR on Arch")
     end
-    local machine = os.capture({ "uname", "-m" }):gsub("%s+$", "")
+    local machine = host.arch()
     local arch = ARCH_NAMES[machine]
     if not arch then
         self:die("unsupported architecture " .. machine)

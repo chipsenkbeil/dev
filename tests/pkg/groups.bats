@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 # The groups column of tools.tsv and --group on the package driver's install and check.
-# uname reports Darwin so the brew driver runs; brew lists nothing and every
+# The host is Darwin so the brew driver runs; brew lists nothing and every
 # binary is missing, so check reports every selected row.
 
 bats_require_minimum_version 1.5.0
@@ -13,9 +13,9 @@ setup() {
     STUBS="$BATS_TEST_TMPDIR/stubs"
     MANIFEST="$BATS_TEST_TMPDIR/tools.tsv"
     mkdir -p "$STUBS"
-    printf '#!/bin/sh\necho Darwin\n' >"$STUBS/uname"
     printf '#!/bin/sh\nexit 1\n' >"$STUBS/brew"
-    chmod +x "$STUBS/uname" "$STUBS/brew"
+    chmod +x "$STUBS/brew"
+    export DEV_HOST_KERNEL=Darwin DEV_HOST_ARCH=arm64
     cat >"$MANIFEST" <<'TSV'
 name   binary    brew    groups
 aa     aa-zzz    aa-f    base

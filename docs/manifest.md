@@ -25,6 +25,10 @@ to twice. Each retry prints `Retrying NAME (attempt N of 3).` and then waits 5
 seconds, then 15. `DEV_TOOLS_RETRY_PAUSE` sets the wait in seconds. A row that
 fails all three tries reports as it did before.
 
+The driver and the release installers take the kernel and the machine from the
+host. `DEV_HOST_KERNEL` (`Linux`, `Darwin` or `Windows`) and `DEV_HOST_ARCH`
+(`x86_64` or `aarch64`) replace them, so a suite can run as another host.
+
 ## Groups
 
 The last column of the manifest, `groups`, holds a comma-separated list of
@@ -67,7 +71,7 @@ installed. A tool already on PATH still wins, and root appends nothing.
 
 ## Intel macOS
 
-On Darwin with `uname -m` x86_64, `detect_manager` answers the manager
+On Darwin with the machine x86_64, `detect_manager` answers the manager
 `darwin-x86_64`, so the driver reads the column of that name and never calls
 brew. Apple Silicon keeps `brew`. Intel macOS uses neither Homebrew nor
 MacPorts.

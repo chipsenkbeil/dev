@@ -107,13 +107,13 @@ the remote mode it first builds `FILE` on ci. `JOB` is a job of a pipeline in
 header is `# fetch client ci` for the job `client` that keeps `ci`.
 
 The remote mode is the remote default (`[remote] default` is not `"local"`) or
-`--remote`. In it dev reads `uname -sm`, takes the first target of the job
-whose OS word matches this host (`macos-` for Darwin, `freebsd-`, `windows-`,
-and any other target for Linux), and starts the job on that target at this
-host's architecture, `aarch64` for `arm64` and `x86_64` for `amd64`. It waits
-for the run with `ci ps RUN -w`, pulls the artifact `JOB.INDEX.TARGET/FILE`
-with `ci cp`, and runs the command here with `DEV_FETCHED` set to the pulled
-file's path in a new temporary directory.
+`--remote`. In it dev reads this host's kernel and architecture, takes the
+first target of the job whose OS word matches this host (`macos-` for Darwin,
+`freebsd-`, `windows-`, and any other target for Linux), and starts the job
+on that target at this host's architecture, `aarch64` for `arm64` and
+`x86_64` for `amd64`. It waits for the run with `ci ps RUN -w`, pulls the
+artifact `JOB.INDEX.TARGET/FILE` with `ci cp`, and runs the command here with
+`DEV_FETCHED` set to the pulled file's path in a new temporary directory.
 
 `--local`, `DEV_REMOTE=0` and `[remote] default = "local"` run the command
 here with no fetch and no `DEV_FETCHED`, so the command builds the file

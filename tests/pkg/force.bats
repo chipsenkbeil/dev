@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# The package driver's install --force, and --force through dev tools install. uname reports
+# The package driver's install --force, and --force through dev tools install. The host is
 # Darwin so the brew driver runs, and every package manager is a stub that
 # records its arguments.
 
@@ -15,7 +15,7 @@ setup() {
     MANIFEST="$BATS_TEST_TMPDIR/tools.tsv"
     mkdir -p "$STUBS"
     : >"$LOG"
-    stub uname 'echo Darwin'
+    export DEV_HOST_KERNEL=Darwin DEV_HOST_ARCH=arm64
     stub brew 'echo "brew $*" >>"'"$LOG"'"; [ "$1" != list ] || [ "${BREW_LISTED:-1}" = 1 ]'
     stub fx 'exit 0'
     stub sy 'exit 0'

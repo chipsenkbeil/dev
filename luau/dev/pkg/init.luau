@@ -1,6 +1,7 @@
 --!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local host = require("@dev/host")
 local kinds = require("@dev/pkg/kinds")
 local manifest = require("@dev/manifest")
 local lib = require("@dev/pkg/lib")
@@ -168,10 +169,9 @@ local function refusal(row: ManifestRow, parsed: lib.Cell): string?
 end
 
 local function detect_manager(): kinds.Manager?
-    local kernel = os.capture({ "uname" }):gsub("\n+$", "")
+    local kernel = host.kernel()
     if kernel == "Darwin" then
-        local machine = os.capture({ "uname", "-m" }):gsub("\n+$", "")
-        return machine == "x86_64" and Manager.DARWIN_X86_64 or Manager.BREW
+        return host.arch() == "x86_64" and Manager.DARWIN_X86_64 or Manager.BREW
     elseif kernel == "Linux" then
         for _, candidate in ipairs(kinds.LINUX_MANAGERS) do
             if os.which(candidate.binary) then

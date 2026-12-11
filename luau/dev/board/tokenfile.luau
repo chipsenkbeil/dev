@@ -1,9 +1,9 @@
 --!strict
 local core = require("@dev/board/core")
 local os = require("@dev/os")
+local dirs = require("@dev/dirs")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
-local xdg = require("@dev/xdg")
 
 local TOKENS_DIR = "dev/tokens"
 local SOON_SECONDS = 3600
@@ -24,11 +24,7 @@ export type Token = {
 ---Find the directory that holds the token files.
 ---@return `dev/tokens` under `XDG_RUNTIME_DIR` when that is an absolute path, else under the state home
 function M.dir(): string
-    local runtime = os.getenv("XDG_RUNTIME_DIR")
-    if runtime and runtime:sub(1, 1) == "/" then
-        return runtime .. "/" .. TOKENS_DIR
-    end
-    return xdg.state_home() .. "/" .. TOKENS_DIR
+    return (dirs.runtime() or dirs.state()) .. "/" .. TOKENS_DIR
 end
 
 ---Name the file of an agent.

@@ -1,9 +1,11 @@
 --!strict
 local open = require("@dev/board/open")
 local dev_os = require("@dev/os")
+local dirs = require("@dev/dirs")
 local forge = require("@dev/forge")
 local fs = require("@dev/fs")
 local stack = require("@dev/stack")
+local sys = require("@dev/sys")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
 local command = require("@dev/command")
@@ -298,7 +300,7 @@ local function workspace_root(): string
     if env and env ~= "" then
         return env
     end
-    return (dev_os.getenv("HOME") or "") .. "/.local/share/workspaces"
+    return dirs.home() .. "/.local/share/workspaces"
 end
 
 local function repo_name(base: string, root: string): string
@@ -788,66 +790,14 @@ end
 
 type Process = {
     ---the process id
-    pid: string,
+    pid: number,
     ---the process's command name
     command: string,
 }
 
----Find the processes on Linux whose working directory is `dir` or under it.
----@private
----@param dir the real path of the folder
----@return the processes, in the order `find` lists them
-function M.__processes_proc(dir: string): { Process }
-    local argv = {
-        "find",
-        "/proc",
-        "-mindepth",
-        "2",
-        "-maxdepth",
-        "2",
-        "-name",
-        "cwd",
-        "-printf",
-        "%h\\t%l\\n",
-    }
-    local out = dev_os.capture(argv, { stderr = "null" })
-    local found: { Process } = {}
-    for pid, cwd in out:gmatch("/proc/(%d+)\t([^\n]*)\n") do
-        if cwd ~= nil and (cwd == dir or under(cwd, dir)) then
-            local comm = fs.read("/proc/" .. pid .. "/comm") or ""
-            found[#found + 1] = { pid = pid, command = (comm:gsub("\n$", "")) }
-        end
-    end
-    return found
-end
-
----Find the processes on macOS whose working directory is `dir` or under it.
----@private
----@param dir the real path of the folder
----@return the processes, in the order `lsof` lists them
-function M.__processes_lsof(dir: string): { Process }
-    local out = dev_os.capture({ "lsof", "-a", "-d", "cwd", "-F", "pcn" }, { stderr = "null" })
-    local found: { Process } = {}
-    local pid: string?
-    local proc_comm: string?
-    for kind, value in out:gmatch("(%a)([^\n]*)\n") do
-        if kind == "p" then
-            pid = value
-        elseif kind == "c" then
-            proc_comm = value
-        elseif kind == "n" and value ~= nil and (value == dir or under(value, dir)) then
-            found[#found + 1] = { pid = pid or "", command = proc_comm or "" }
-        end
-    end
-    return found
-end
-
 local function processes_inside(dir: string): { Process }
-    local found = if fs.is_dir("/proc/self")
-        then M.__processes_proc(dir)
-        else M.__processes_lsof(dir)
     local kept: { Process } = {}
-    for _, entry in found do
+    for _, entry in sys.processes_in(dir) do
         if entry.command ~= "ssh" then
             kept[#kept + 1] = entry
         end

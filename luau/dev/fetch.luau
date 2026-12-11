@@ -4,6 +4,7 @@ local fs = require("@dev/fs")
 local json = require("@dev/json")
 local remote = require("@dev/remote")
 local command = require("@dev/command")
+local host = require("@dev/host")
 local shape = require("@dev/shape")
 local vcs = require("@dev/vcs")
 
@@ -25,19 +26,11 @@ local KERNELS: { [string]: string } = { macos = "Darwin", freebsd = "FreeBSD", w
 local LOCAL_HINT = "Pass `--local` to build it here."
 local LOG_TAIL_LINES = 20
 
----Name the kernel and machine of this host, as `uname -sm` prints them.
+---Name the kernel and machine of this host.
 ---@return the kernel, such as `Darwin`
----@return the machine, such as `arm64`
+---@return the machine, such as `aarch64`
 function M.platform(): (string, string)
-    local out, code = os.capture({ "uname", "-sm" }, { stderr = "null" })
-    local kernel, machine = out:match("^(%S+)%s+(%S+)")
-    if code ~= 0 or not kernel or not machine then
-        return command.die(
-            "The command `uname -sm` failed, so dev cannot tell this host's platform."
-        ),
-            ""
-    end
-    return kernel, machine
+    return host.kernel(), host.arch()
 end
 
 ---Name the kernel a ci target runs, from the OS word its name starts with.

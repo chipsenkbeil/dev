@@ -10,11 +10,6 @@ local support = require("./support")
 local REPO = os.capture({ "pwd" }):gsub("\n$", "")
 local SHA = string.rep("a", 64)
 
-local UNAME = table.concat({
-    "#!/bin/sh",
-    'case "$1" in -m) echo "$FAKE_ARCH" ;; *) echo "$FAKE_KERNEL" ;; esac',
-    "",
-}, "\n")
 local BREW = table.concat({
     "#!/bin/sh",
     'echo "$*" >>"$BREW_LOG"',
@@ -40,7 +35,6 @@ local function sandbox(manifest)
     -- Put the stub package tools on a private path
     local dir = assert(fs.realpath(support.tempdir()))
     assert(fs.mkdir(dir .. "/stubs"))
-    executable(dir .. "/stubs/uname", UNAME)
     executable(dir .. "/stubs/brew", BREW)
     executable(dir .. "/stubs/pacman", table.concat({ "#!/bin/sh", "exit 1", "" }, "\n"))
 
@@ -65,8 +59,8 @@ local function run(dir, kernel, arch, args)
         stderr = "stdout",
         env = {
             PATH = dir .. "/stubs:" .. os.getenv("PATH"),
-            FAKE_KERNEL = kernel,
-            FAKE_ARCH = arch,
+            DEV_HOST_KERNEL = kernel,
+            DEV_HOST_ARCH = arch,
             BREW_LOG = dir .. "/brew.log",
             DEV_TOOLS_BIN = dir .. "/bin",
             DEV_TOOLS_RETRY_PAUSE = "0",
@@ -332,8 +326,8 @@ test("Linux with only apt-get reads the apt column", function()
         stderr = "stdout",
         env = {
             PATH = dir .. "/stubs:" .. dir .. "/sys",
-            FAKE_KERNEL = "Linux",
-            FAKE_ARCH = "x86_64",
+            DEV_HOST_KERNEL = "Linux",
+            DEV_HOST_ARCH = "x86_64",
             DEV_TOOLS_BIN = dir .. "/bin",
         },
     })

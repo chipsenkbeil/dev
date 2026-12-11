@@ -1,6 +1,7 @@
 --!strict
 local command = require("@dev/command")
 local dev_os = require("@dev/os")
+local dirs = require("@dev/dirs")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
 local lock = require("@dev/lock")
@@ -13,11 +14,7 @@ local STALE_TEMP_SECONDS = 600
 local M = {}
 
 local function cache_dir(): string
-    local base = dev_os.getenv("XDG_CACHE_HOME") or ""
-    if base == "" then
-        base = (dev_os.getenv("HOME") or "") .. "/.cache"
-    end
-    return base .. "/dev"
+    return dirs.cache() .. "/dev"
 end
 
 ---Return the cache file of a project's card list.

@@ -7,7 +7,7 @@ local picker = require("@dev/ui/picker")
 local shape = require("@dev/shape")
 local ui = require("@dev/ui")
 local command = require("@dev/command")
-local xdg = require("@dev/xdg")
+local dirs = require("@dev/dirs")
 
 local present = json.present
 local stderr = dev_os.stderr
@@ -44,7 +44,7 @@ end
 ---Find the file where ci keeps the host keys of the boxes it shows.
 ---@return path the known_hosts file
 local function known_hosts(): string
-    return xdg.state_home() .. "/ci/known_hosts"
+    return dirs.state() .. "/ci/known_hosts"
 end
 
 ---Check a project directory against the names ci can make.

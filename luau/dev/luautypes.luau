@@ -3,7 +3,7 @@ local fs = require("@dev/fs")
 local json = require("@dev/json")
 local runtime = require("@dev/runtime")
 local version = require("@dev/version")
-local xdg = require("@dev/xdg")
+local dirs = require("@dev/dirs")
 local shape = require("@dev/shape")
 
 type Signature = {
@@ -606,7 +606,7 @@ end
 ---Find the folder that holds one shared copy of the declarations for each dev version.
 ---@return the folder, `dev/types` under the data home
 function M.shared_root(): string
-    return `{xdg.data_home()}/dev/types`
+    return `{dirs.data()}/dev/types`
 end
 
 ---Tell whether a shared copy holds every file as dev declares it.

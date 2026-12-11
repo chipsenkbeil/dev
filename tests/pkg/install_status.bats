@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 # The package driver install tries every row, then exits nonzero naming the rows that
-# failed. uname reports Darwin so the brew driver runs, and brew is a stub that
+# failed. The host is Darwin so the brew driver runs, and brew is a stub that
 # records its arguments and fails for the package named bad-formula.
 
 REPO="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
@@ -14,8 +14,8 @@ setup() {
     mkdir -p "$STUBS"
     : >"$LOG"
     printf '#!/bin/sh\necho "$*" >>"%s"\n[ "$1" != list ] || exit 1\n[ "$*" != "install bad-formula" ]\n' "$LOG" >"$STUBS/brew"
-    printf '#!/bin/sh\necho Darwin\n' >"$STUBS/uname"
-    chmod +x "$STUBS/brew" "$STUBS/uname"
+    chmod +x "$STUBS/brew"
+    export DEV_HOST_KERNEL=Darwin DEV_HOST_ARCH=arm64
     printf 'name binary brew\nfirst-tool zzz-first first-formula\nbad-tool zzz-bad bad-formula\nlast-tool zzz-last last-formula\n' >"$MANIFEST"
     export PATH="$STUBS:$PATH"
     export DEV_TOOLS_RETRY_PAUSE=0
@@ -70,9 +70,9 @@ setup() {
 }
 
 @test "check puts -- before the package name in pacman -Q" {
-    printf '#!/bin/sh\necho Linux\n' >"$STUBS/uname"
+    export DEV_HOST_KERNEL=Linux DEV_HOST_ARCH=x86_64
     printf '#!/bin/sh\necho "pacman $*" >>"%s"\nexit 1\n' "$LOG" >"$STUBS/pacman"
-    chmod +x "$STUBS/uname" "$STUBS/pacman"
+    chmod +x "$STUBS/pacman"
     printf 'name binary pacman\nfirst-tool zzz-first first-pkg\n' >"$MANIFEST"
     run "$DEV" __pkg check --manifest "$MANIFEST"
     grep -qx 'pacman -Q -- first-pkg' "$LOG"

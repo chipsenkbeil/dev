@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Pure-bash tests for `dev tools install` and `dev tools check`, run against the dev binary. A fake project holds
 # .dev/tools.tsv, the fake_root.luau fixture overrides the uid and the system name from FAKE_UID and FAKE_OS before it calls
-# dev.cli, and uname and pacman are stubs first on PATH, pacman recording every call and reporting nothing installed.
+# dev.cli, DEV_HOST_KERNEL and DEV_HOST_ARCH fix the host as Linux, and pacman is a stub first on PATH recording every call and
+# reporting nothing installed.
 set -o pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,10 +23,7 @@ skip_user() {
     printf 'SKIP user-only - runs as a user through FAKE_UID, which a real uid 0 does not override\n'
 }
 mkdir -p "$STUBS"
-cat >"$STUBS/uname" <<'STUB'
-#!/bin/sh
-echo Linux
-STUB
+export DEV_HOST_KERNEL=Linux DEV_HOST_ARCH=x86_64
 cat >"$STUBS/pacman" <<'STUB'
 #!/bin/sh
 echo "pacman $*" >>"$CALLS"

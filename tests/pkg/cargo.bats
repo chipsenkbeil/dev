@@ -14,7 +14,7 @@ setup() {
     : >"$LOG"
     stub rustup 'echo "rustup $*" >>"'"$LOG"'"; [ "$1" != default ] || [ -z "${RUSTUP_DEFAULT_FAILS:-}" ] || exit 1; [ "$1 $2" != "show active-toolchain" ] || [ -n "${RUSTUP_HAS_DEFAULT:-}" ]'
     stub cargo-binstall 'echo "binstall $*" >>"'"$LOG"'"'
-    stub uname 'echo Darwin'
+    export DEV_HOST_KERNEL=Darwin DEV_HOST_ARCH=arm64
     printf 'name binary brew\nzzz-tool - cargo:zzz-crate\n' >"$BATS_TEST_TMPDIR/tools.tsv"
     export PATH="$STUBS:/usr/bin:/bin"
 }

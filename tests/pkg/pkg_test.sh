@@ -19,12 +19,9 @@ assert_eq() {
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$TMP/stubs"
-printf '#!/bin/sh\necho Darwin\n' >"$TMP/stubs/uname"
-chmod +x "$TMP/stubs/uname"
 
 # A quoted script: cell must print the script path with its args in the dry run.
-iout="$(PATH="$TMP/stubs:$PATH" "$DEV" __pkg install --manifest "$DIR/fixtures/script-args.tsv" --dry-run script-args 2>&1)"
+iout="$(DEV_HOST_KERNEL=Darwin DEV_HOST_ARCH=arm64 "$DEV" __pkg install --manifest "$DIR/fixtures/script-args.tsv" --dry-run script-args 2>&1)"
 assert_eq "install dry-run passes args through" "$iout" $'  + script-args (dry-run):\n      bash /tmp/echo-args.sh --flag value'
 
 if [ "$fails" -gt 0 ]; then

@@ -30,7 +30,9 @@ local MODULES = {
     progress = require("@dev/progress"),
     regex = require("@dev/regex"),
     diff = require("@dev/diff"),
+    dirs = require("@dev/dirs"),
     glob = require("@dev/glob"),
+    sys = require("@dev/sys"),
     time = require("@dev/time"),
     semver = require("@dev/semver"),
     base64 = require("@dev/base64"),
@@ -1144,7 +1146,7 @@ if os.which("luau-analyze") then
     end)
 
     test(
-        "a strict file uses the vcs, config, ui, pipelines and xdg results without a cast",
+        "a strict file uses the vcs, config, ui, pipelines and dirs results without a cast",
         function()
             -- Write a strict file that uses each result as its type
             local root = project()
@@ -1154,7 +1156,7 @@ if os.which("luau-analyze") then
                 'local config = require("@dev/config")',
                 'local ui = require("@dev/ui")',
                 'local pipelines = require("@dev/pipelines")',
-                'local xdg = require("@dev/xdg")',
+                'local dirs = require("@dev/dirs")',
                 'local config_cmd = require("@dev/cmd/config")',
                 "",
                 "local function strict_calls(ctx: ui.Context): { any }",
@@ -1168,7 +1170,7 @@ if os.which("luau-analyze") then
                 '    local mine = config.user("board.pomb.token")',
                 '    local yes: boolean = ui.confirm(ctx, "Go?", "It changes things.")',
                 "    local target: string? = pipelines.target(true)",
-                "    local home: string = xdg.config_home()",
+                "    local home: string = dirs.config()",
                 '    config_cmd.prompt("board.pomb.token")',
                 "    return { argv, prefix, names, listing, value, mine, yes, target, home }",
                 "end",

@@ -159,6 +159,8 @@ local function dev_env(base, env)
         DEV_CI_CARD = "",
         DEV_CI_PRIORITY = "",
         DEV_BOX_MARKER = base .. "/no-box",
+        DEV_HOST_KERNEL = "Darwin",
+        DEV_HOST_ARCH = "arm64",
     }
     for key, value in pairs(env or {}) do
         merged[key] = value
@@ -1042,16 +1044,7 @@ local FETCH_COMMAND = table.concat({
 }, "\n")
 
 local function fetch_setup()
-    local root, base = setup({ ["show.sh"] = FETCH_COMMAND })
-    write_exec(
-        base .. "/bin/uname",
-        table.concat({
-            "#!/usr/bin/env bash",
-            'echo "${UNAME_STUB:-Darwin arm64}"',
-            "",
-        }, "\n")
-    )
-    return root, base
+    return setup({ ["show.sh"] = FETCH_COMMAND })
 end
 
 local FETCH_LOG = table.concat({
@@ -1081,7 +1074,7 @@ test("a fetch command picks the target for this host's OS and architecture", fun
         root,
         base,
         { "show" },
-        { UNAME_STUB = "Linux x86_64", CI_STUB_TARGET = "linux-x86-rust" }
+        { DEV_HOST_KERNEL = "Linux", DEV_HOST_ARCH = "x86_64", CI_STUB_TARGET = "linux-x86-rust" }
     )
     eq(code, 0, out)
     eq(log, FETCH_LOG:format(root, "linux-x86-rust", "x86_64", root, root, root, "linux-x86-rust"))
@@ -1111,7 +1104,12 @@ end)
 
 test("a fetch command on a platform with no target names it and hints --local", function()
     local root, base = fetch_setup()
-    local out, code, log = dev(root, base, { "show" }, { UNAME_STUB = "Windows x86_64" })
+    local out, code, log = dev(
+        root,
+        base,
+        { "show" },
+        { DEV_HOST_KERNEL = "Windows", DEV_HOST_ARCH = "x86_64" }
+    )
     eq(code, 1)
     ok(out:find("has no matrix entry for Windows x86_64", 1, true), out)
     ok(out:find("Pass `--local` to build it here.", 1, true), out)

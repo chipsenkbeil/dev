@@ -2,7 +2,7 @@
 
 # A manifest row the driver refuses (a name or repo that is not a plain word, a
 # NUL byte in a cell) fails that row only: the other rows are still processed
-# and the summary names it. uname reports Darwin so the brew driver runs, and
+# and the summary names it. The host is Darwin so the brew driver runs, and
 # brew is a stub that records its arguments and lists nothing.
 
 bats_require_minimum_version 1.5.0
@@ -17,8 +17,8 @@ setup() {
     mkdir -p "$STUBS"
     : >"$LOG"
     printf '#!/bin/sh\necho "$*" >>"%s"\n[ "$1" != list ] || exit 1\n' "$LOG" >"$STUBS/brew"
-    printf '#!/bin/sh\necho Darwin\n' >"$STUBS/uname"
-    chmod +x "$STUBS/brew" "$STUBS/uname"
+    chmod +x "$STUBS/brew"
+    export DEV_HOST_KERNEL=Darwin DEV_HOST_ARCH=arm64
     export PATH="$STUBS:$PATH"
 }
 

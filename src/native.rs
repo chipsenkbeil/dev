@@ -2,6 +2,8 @@
 pub mod base64;
 /// `dev.diff`: unified diffs of two texts.
 pub mod diff;
+/// `dev.dirs`: the home, config, data, cache, state and runtime folders.
+pub mod dirs;
 /// `dev.fs`: files, folders and file descriptors.
 pub mod fs;
 /// `dev.glob`: glob matching and gitignore-aware folder walks.
@@ -42,6 +44,8 @@ pub mod semver;
 pub mod signals;
 /// `dev.spec`: command spec validation and argument parsing.
 pub mod spec;
+/// `dev.sys`: OS, CPU, memory and host facts.
+pub mod sys;
 /// `dev.term`: the terminal.
 pub mod term;
 /// `dev.time`: times, zones and spans.

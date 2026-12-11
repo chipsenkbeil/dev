@@ -4,7 +4,7 @@ local fs = require("@dev/fs")
 local header = require("@dev/header")
 local runtime = require("@dev/runtime")
 local os = require("@dev/os")
-local xdg = require("@dev/xdg")
+local dirs = require("@dev/dirs")
 
 local WORD = "^[A-Za-z0-9_-]+$"
 local stderr = os.stderr
@@ -258,7 +258,7 @@ end
 ---Find the folder of the user's global commands.
 ---@return dir `dev/commands` under the user config folder
 function M.global_dir(): string
-    return fs.join(xdg.config_home(), "dev", "commands")
+    return fs.join(dirs.config(), "dev", "commands")
 end
 
 ---Show a script's path the way `-v` prints it.

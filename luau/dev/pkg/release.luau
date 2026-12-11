@@ -6,7 +6,7 @@ local http = require("@dev/http")
 local lib = require("@dev/pkg/lib")
 local manifest = require("@dev/manifest")
 local note = require("@dev/command").note
-local xdg = require("@dev/xdg")
+local dirs = require("@dev/dirs")
 
 local stdout = os.stdout
 
@@ -195,7 +195,7 @@ local function target_name(row: lib.Row): string
 end
 
 local function receipt_path(pin: Pin): string
-    return fs.join(xdg.state_home(), RECEIPTS_DIR, pin.name)
+    return fs.join(dirs.state(), RECEIPTS_DIR, pin.name)
 end
 
 local function read_receipt(pin: Pin): Receipt?

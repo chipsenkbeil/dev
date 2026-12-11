@@ -2,7 +2,7 @@
 local core = require("@dev/board/core")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
-local xdg = require("@dev/xdg")
+local dirs = require("@dev/dirs")
 
 local STATE_NAME = "dev/board"
 local LOOP_MARK = "__board keepalive"
@@ -35,7 +35,7 @@ M.TTL_SECONDS = 900
 ---Find the directory that holds the state files.
 ---@return dir the `dev/board` directory under the state home
 function M.dir(): string
-    return xdg.state_home() .. "/" .. STATE_NAME
+    return dirs.state() .. "/" .. STATE_NAME
 end
 
 ---Name the state file of a card.

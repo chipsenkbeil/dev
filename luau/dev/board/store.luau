@@ -4,8 +4,8 @@ local lock = require("@dev/lock")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
+local dirs = require("@dev/dirs")
 local time = require("@dev/time")
-local xdg = require("@dev/xdg")
 
 local PRIVATE_MODE = tonumber("600", 8)
 local SHARED_MODE = tonumber("644", 8)
@@ -25,7 +25,7 @@ export type Opts = {
 ---Find the directory that holds the boards and the queues.
 ---@return dir the `dev/boards` directory under the state home
 function M.dir(): string
-    return xdg.state_home() .. "/" .. STATE_NAME
+    return dirs.state() .. "/" .. STATE_NAME
 end
 
 ---Make a random id, the shape of a version 4 UUID.

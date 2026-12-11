@@ -301,6 +301,34 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `opts.exclude` is a list of globs, and a file or folder that matches one is
   skipped, a folder with all it holds.
 
+### @dev/dirs
+
+- `home()`, `config()`, `data()`, `cache()` and `state()` return the folder
+  of that name for this user. `runtime()` returns the runtime folder, or nil
+  when the platform has none.
+- On Linux and macOS an absolute `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
+  `XDG_CACHE_HOME`, `XDG_STATE_HOME` or `XDG_RUNTIME_DIR` names its folder as
+  given. A relative or empty value is ignored, and the folder is then
+  `$HOME/.config`, `.local/share`, `.cache` or `.local/state`. `runtime()` is
+  nil without `XDG_RUNTIME_DIR`. An empty `HOME` falls back to the account's
+  home folder.
+- The variables are read through `dev.os`, so `dev.os.setenv` moves them.
+- On Windows the folders are the Known Folders of the account: `config()` and
+  `data()` are AppData, `cache()` and `state()` are the local AppData, and
+  `runtime()` is nil.
+
+### @dev/sys
+
+- `os_name()` and `os_version()` return the OS name and version, or nil when
+  the system does not say.
+- `cpu_count()` returns the logical CPUs.
+- `total_memory()` and `free_memory()` return bytes. Free memory is what a
+  new program can use without swapping.
+- `hostname()` returns the host's name.
+- `processes_in(dir)` returns the processes whose working folder is `dir` or
+  under it, each as `{ pid, command }`. `dir` is a real path. A process that
+  dev may not inspect is left out.
+
 ### @dev/time
 
 - A time is a table of `seconds` since the Unix epoch, `nanos` past them and
@@ -773,11 +801,9 @@ of `fallback` when `text` has none, and nil when neither has one.
 - `@dev/version`: `current` reads `dev.runtime.version`, and `compare` orders
   two semantic versions through `@dev/semver`. `dev.cli` refuses a project
   whose `[dev] min_version` is newer (`dev help flags`).
-- `@dev/xdg`: `state_home`, the one place that resolves `XDG_STATE_HOME`. It
-  falls back to `$HOME/.local/state` when the variable is unset or not
-  absolute. The board claims, the board store, `dev.board.tokenfile` and
-  `connect` append their own subpath. `data_home` resolves `XDG_DATA_HOME`
-  the same way, with `$HOME/.local/share` as the fallback.
+- `@dev/host`: `kernel` and `arch`, the one place that reads the host's
+  kernel and machine. `DEV_HOST_KERNEL` and `DEV_HOST_ARCH` override them
+  (`dev help manifest`). Fetch, release and `pkg` go through it.
 
 ### Help and completion
 
@@ -903,6 +929,7 @@ fails when a listed module or function goes away.
   `remove`, `symlink`, `write`.
 - `@dev/help`: `bad_argument`, `overview_text`, `page`, `topic_text`,
   `usage_error`.
+- `@dev/host`: `arch`, `kernel`.
 - `@dev/json`: `decode`, `encode`.
 - `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `dev_alias`,
   `fix_comment_periods`, `fix_periods`, `fix_summaries`, `fix_summary_periods`,
@@ -932,7 +959,6 @@ fails when a listed module or function goes away.
 - `@dev/vcs`: `Reason`, `backend`, `base`, `branches`, `config`,
   `delete_branch`, `files`, `first_line`, `git_push`, `main_root`, `read`,
   `remote_trunk`, `remotes`, `require`, `trunk`, `with`.
-- `@dev/xdg`: `state_home`.
 
 `@dev/forge` field `Kind` is a table, not a function: the forges dev knows
 (`gerrit`, `github` and `plain`). `resolve(root)` returns the forge, with its

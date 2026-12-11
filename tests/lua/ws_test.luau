@@ -6,6 +6,7 @@ local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local support = require("./support")
+local sys = require("@dev/sys")
 local ws = require("@dev/cmd/ws")
 
 local DONE_ID = "aaaaaaaa"
@@ -2909,7 +2910,7 @@ local function finds_the_sleep(find)
     stop(pid)
 
     -- Expect the sleep listed once
-    eq(found, { { pid = pid, command = "sleep" } })
+    eq(found, { { pid = tonumber(pid), command = "sleep" } })
 end
 
 local function adopt_env()
@@ -3209,17 +3210,9 @@ test("describe writes a sentence for every refusal", function()
     )
 end)
 
-if fs.is_dir("/proc/self") then
-    test("the proc lookup finds a process by its working directory", function()
-        finds_the_sleep(ws.__processes_proc)
-    end)
-end
-
-if dev_os.which("lsof") then
-    test("the lsof lookup finds a process by its working directory", function()
-        finds_the_sleep(ws.__processes_lsof)
-    end)
-end
+test("the process lookup finds a process by its working directory", function()
+    finds_the_sleep(sys.processes_in)
+end)
 
 if dev_os.which("jj") then
     local function foreign_workspace()
