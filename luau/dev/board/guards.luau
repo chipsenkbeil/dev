@@ -17,6 +17,14 @@ local FAILURE = 1
 local CLAIMANT_CHARS = 200
 local AS_FLAG = "--as"
 
+---One step of a command that a queue keeps when Pomb is unreachable.
+export type Step = {
+    ---the subcommand
+    sub: string,
+    ---its arguments as typed
+    args: { string },
+}
+
 ---What a board command returns: the line to print on success, a code and a message on failure.
 export type Result = {
     ---what to print on success
@@ -41,6 +49,8 @@ export type Result = {
     unresolved: boolean?,
     ---true when the board refused the time entry of a clock stop
     refused: boolean?,
+    ---the steps a queue keeps when Pomb is unreachable, nil to queue the command as typed
+    queue: { Step }?,
 }
 
 ---Build a usage error result.

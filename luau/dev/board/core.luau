@@ -553,8 +553,18 @@ export type Backend = {
     read release: (
         self: Receiver,
         id: string,
-        fence: number
+        fence: number?,
+        expected: string?
     ) -> (boolean?, string?, ReleaseReason?, string?),
+    ---the card's plan escalated to the tier, as `needs:lead` for `lead`, checked against the
+    ---claim's fence when one is given, or nil and a message
+    read escalate: (
+        self: Receiver,
+        id: string,
+        tier: string,
+        reason: string,
+        fence: number?
+    ) -> (boolean?, string?),
     ---the pid of a detached loop that renews the owner lease every tick until the state file
     ---loses the fence or the ticks run out
     read keepalive: (

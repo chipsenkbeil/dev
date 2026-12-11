@@ -1695,7 +1695,7 @@ end
 function Backend.release(
     self: Backend,
     id: string,
-    fence: number,
+    fence: number?,
     expected: string?
 ): (boolean?, string?, core.ReleaseReason?, string?)
     local reason: core.ReleaseReason?

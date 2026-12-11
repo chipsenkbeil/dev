@@ -290,15 +290,8 @@ end
 ---@return ok true when the card moved
 ---@return message why it did not
 function CardHandle:move_to(column: string, state: check.State?): (true?, string?)
-    local opts
-    if state then
-        opts = {
-            state = function()
-                return state
-            end,
-        }
-    end
-    local result: board.Result? = board.move(self.board.backend, { self.card.id, column }, opts)
+    local result: board.Result? =
+        board.move_proved(self.board.backend, { self.card.id, column }, state)
     if result == nil or result.code then
         return nil, result and result.message
     end
