@@ -1,3 +1,5 @@
+/// `dev.diff`: unified diffs of two texts.
+pub mod diff;
 /// `dev.fs`: files, folders and file descriptors.
 pub mod fs;
 /// `dev.globals`: the parsed global flags.

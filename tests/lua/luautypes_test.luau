@@ -29,6 +29,7 @@ local MODULES = {
     term = require("@dev/term"),
     progress = require("@dev/progress"),
     regex = require("@dev/regex"),
+    diff = require("@dev/diff"),
     spec = require("@dev/spec"),
 }
 

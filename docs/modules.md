@@ -256,6 +256,20 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   the string to write.
 - `text` must be valid UTF-8, and any other string raises.
 
+### @dev/diff
+
+- `unified(old, new, opts?)` returns the unified diff of two texts, line for
+  line what `diff -u` writes, or `""` when they are equal. `opts.context` is
+  the lines of context around a change (3 by default), and `opts.old_label`
+  and `opts.new_label` name the files on the `---` and `+++` lines (`a` and
+  `b` by default). The label lines carry no timestamp.
+- `hunks(old, new)` returns the same diff as a list of hunks, with 3 lines of
+  context, or `{}` when the texts are equal. A hunk holds `old_start`,
+  `old_len`, `new_start`, `new_len` and `lines`, as the `@@` line numbers
+  them, and each line has a `kind` (`context`, `delete` or `insert`) and its
+  `text` with the line ending.
+- Both texts must be valid UTF-8, and any other string raises.
+
 ### @dev/manifest
 
 - `parse(text)` reads a tools manifest, and `column` and `select` read one
