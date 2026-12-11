@@ -13,7 +13,7 @@ local REV_ENV = "DEV_FOLLOW_REV"
 local REF_RACE = "Failed to update refs"
 local RETRY_PAUSE_SECS = 1
 
----The reasons the main checkout lookup finds none
+---The reasons the main checkout lookup finds none.
 export type Reason = "no_workspace" | "no_main"
 
 type ReasonSet = {

@@ -11,7 +11,7 @@ local PASS_ENTRY = "^[%w_./][%w_. /-]*$"
 local MAX_PORT = 65535
 local MAX_PORT_DIGITS = 5
 
----How an answer for a key becomes a value
+---How an answer for a key becomes a value.
 export type Kind = "string" | "integer" | "list" | "pass"
 
 type KindSet = {
@@ -26,7 +26,7 @@ type KindSet = {
 }
 local Kind: KindSet = { STRING = "string", INTEGER = "integer", LIST = "list", PASS = "pass" }
 
----What an answer becomes once converted
+---What an answer becomes once converted.
 export type Value = string | number | { string }
 
 export type Key = {

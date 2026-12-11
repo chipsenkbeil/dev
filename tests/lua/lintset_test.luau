@@ -398,6 +398,126 @@ test("periods finds a lone one-liner ending in a period and fix drops only that"
     eq(lintset.fix_periods(fixed), fixed)
 end)
 
+test("summaries finds a doc summary above a declaration that lacks a period", function()
+    -- Write one bad summary above each declaration kind
+    local text = table.concat({
+        "---Add a thing",
+        "function M.a() end",
+        "",
+        "---Add a thing",
+        "local function b() end",
+        "",
+        "---A thing",
+        "export type C = number",
+        "",
+        "---A thing",
+        "type D = number",
+        "",
+        "---Add a thing",
+        "M.e = function() end",
+        "",
+        "    ---Add `x` to the end of `list`",
+        "    ---@param x the item",
+        "    function M.f(x) end",
+        "",
+    }, "\n")
+    eq(lintset.summaries(text), { 1, 4, 7, 10, 13, 16 })
+end)
+
+test("summaries skips a finished summary, a tag, a field doc and a multi-line summary", function()
+    local text = table.concat({
+        "---Add a thing.",
+        "function M.a() end",
+        "",
+        "---Is it ready?",
+        "function M.b() end",
+        "",
+        "---Stop now!",
+        "function M.c() end",
+        "",
+        "---Add the parts:",
+        "function M.d() end",
+        "",
+        "---@param x the item",
+        "function M.e(x) end",
+        "",
+        "type F = {",
+        "    ---the name",
+        "    name: string,",
+        "}",
+        "",
+        "---Add a thing that runs",
+        "---on two lines",
+        "function M.g() end",
+        "",
+        "---Add a thing",
+        "local value = 1",
+        "",
+        "---Add a thing",
+        "",
+        "function M.h() end",
+        "",
+        "----- Banner",
+        "function M.i() end",
+        "",
+    }, "\n")
+    eq(lintset.summaries(text), {})
+end)
+
+test("fix_summaries appends the period and leaves every other line alone", function()
+    -- Mix a bad summary, trailing space and a good one
+    local text = table.concat({
+        "local x = 1",
+        "---Add a thing  ",
+        "---@param y the item",
+        "function M.a(y) end",
+        "",
+        "---Keep it.",
+        "function M.b() end",
+        "---Add `x`",
+        "type T = number",
+        "",
+    }, "\n")
+    local fixed = lintset.fix_summaries(text)
+    eq(fixed, (text:gsub("Add a thing  ", "Add a thing.  "):gsub("Add `x`", "Add `x`.")))
+
+    -- Expect a second fix to change nothing and no finding to remain
+    eq(lintset.fix_summaries(fixed), fixed)
+    eq(lintset.summaries(fixed), {})
+    eq(lintset.fix_summaries("---Add"), "---Add")
+end)
+
+test("summaries flags a summary that a bare doc line separates from its details", function()
+    local text = table.concat({
+        "---Add a thing",
+        "---",
+        "---Details follow here.",
+        "function M.a() end",
+        "",
+    }, "\n")
+    eq(lintset.summaries(text), { 1 })
+end)
+
+test("fix_summary_periods rewrites a file and leaves a clean one alone", function()
+    -- Write one file that needs the period and one that does not
+    local root = support.tempdir()
+    local bad = "---Add a thing\nfunction M.a() end\n"
+    local good = "---Add a thing.\nfunction M.a() end\n"
+    assert(fs.write(root .. "/bad.luau", bad), "write bad failed")
+    assert(fs.write(root .. "/good.luau", good), "write good failed")
+
+    -- Expect the bad file to gain the period and the good one to stay as it was
+    eq(lintset.fix_summary_periods(root, "bad.luau"), true)
+    eq(fs.read(root .. "/bad.luau"), good)
+    eq(lintset.fix_summary_periods(root, "good.luau"), true)
+    eq(fs.read(root .. "/good.luau"), good)
+
+    -- Expect a missing file to give nil and a reason
+    local fixed, err = lintset.fix_summary_periods(root, "missing.luau")
+    eq(fixed, nil)
+    ok(err ~= nil, "a missing file must report a reason")
+end)
+
 test("files honours lint-ignore and the hidden switch in a git work tree", function()
     -- Skip when git is not installed
     if not os.which("git") then

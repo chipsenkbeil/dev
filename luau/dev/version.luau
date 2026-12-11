@@ -1,7 +1,7 @@
 --!strict
 local runtime = require("@dev/runtime")
 
----Why a version could not be had
+---Why a version could not be had.
 export type Reason = "unreadable" | "malformed"
 
 type ReasonSet = {

@@ -2,7 +2,7 @@
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 
----The reasons `manifest_copy` refuses a manifest
+---The reasons `manifest_copy` refuses a manifest.
 export type Reason =
     "open"
     | "not_regular"

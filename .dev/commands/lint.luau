@@ -224,7 +224,14 @@ local function check_luau_docs(state: State, files: { string })
     lint:step("luau param docs")
     lint:step("luau field docs")
     lint:step("luau opts")
+    lint:step("luau summaries")
     for _, file in ipairs(files) do
+        for _, number in ipairs(lintset.summaries(read(state, file))) do
+            lint:fail(
+                "luau summaries",
+                `{file}:{number}: a doc summary must end in a period, add one`
+            )
+        end
         local lines = split_lines(read(state, file))
         for _, problem in ipairs(param_doc_problems(lines)) do
             lint:fail("luau param docs", `{file}:{problem}`)

@@ -1,5 +1,5 @@
 --!strict
----A test case, named by a sentence about the behavior under test, whose body raises to fail
+---A test case, named by a sentence about the behavior under test, whose body raises to fail.
 export type Case = {
     ---sentence naming the behavior under test
     name: string,

@@ -7,8 +7,8 @@ return command({
     summary = "Format the Rust workspace and the Lua under .dev and .ci",
     long = [[
 Nightly rustfmt formats the Rust workspace, stylua formats the Lua under `.dev` and `.ci`, and each
-`//` one-liner then loses its trailing period. Nightly is needed for the unstable rustfmt.toml
-options.]],
+`//` one-liner then loses its trailing period and each Luau doc summary gains one. Nightly is
+needed for the unstable rustfmt.toml options.]],
     group = "Check your work",
     see_also = { "conventions" },
     patch = { job = "fmt", file = "fmt.patch" },
@@ -36,6 +36,17 @@ options.]],
         -- Strip the period from each one-line comment
         for _, file in ipairs(run:files({ "*.rs" })) do
             local ok, err = lintset.fix_comment_periods(root, file)
+            if not ok then
+                command.die(tostring(err))
+            end
+        end
+
+        -- Append the period to each Luau doc summary that lacks one
+        run.skip_hidden = true
+        local _, luau_files = lintset.split_lua(run:all_lua())
+        run.skip_hidden = false
+        for _, file in ipairs(luau_files) do
+            local ok, err = lintset.fix_summary_periods(root, file)
             if not ok then
                 command.die(tostring(err))
             end

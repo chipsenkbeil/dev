@@ -27,7 +27,7 @@ export type Pin = {
     path: string,
 }
 
----The reasons a fetch refuses a pin
+---The reasons a fetch refuses a pin.
 export type Reason = "hash_failed" | "mismatch" | "no_file" | "download" | "extract"
 
 type ReasonSet = {
@@ -51,7 +51,7 @@ local Reason: ReasonSet = {
     EXTRACT = "extract",
 }
 
----The folders a pin is downloaded and unpacked in
+---The folders a pin is downloaded and unpacked in.
 export type Work = {
     ---the file the pin's download is written to
     download: string,

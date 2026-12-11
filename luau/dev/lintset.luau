@@ -698,6 +698,76 @@ function M.fix_periods(text: string): string
     return fixed
 end
 
+local function declaration(body: string): boolean
+    return starts(body, "function ")
+        or starts(body, "local function ")
+        or starts(body, "export type ")
+        or starts(body, "type ")
+        or body:find("^[%a_][%w_]*%.[%w_%.]*%s*=%s*function") ~= nil
+end
+
+local function doc_text(line: string): string?
+    local body = trim_left(line)
+    if not starts(body, "---") then
+        return nil
+    end
+    local text = trim_left(body:sub(4))
+    if text == "" or starts(text, "-") or starts(text, "@") then
+        return nil
+    end
+    return text
+end
+
+local function scan_summaries(text: string, fix: boolean): ({ number }, string)
+    local lines = lines_of(text)
+    local found: { number } = {}
+    local number = 1
+    while number <= #lines do
+        local first = number
+        while number <= #lines and starts(trim_left(lines[number]), "---") do
+            number += 1
+        end
+        if number == first then
+            number += 1
+            continue
+        end
+
+        -- Judge the first line of a doc block that sits directly above a declaration
+        local summary = doc_text(lines[first])
+        local continued = first + 1 < number and doc_text(lines[first + 1]) ~= nil
+        local declared = number <= #lines and declaration(trim_left(lines[number]))
+        if summary and declared and not continued then
+            local last = summary:match("(%S)%s*$") or ""
+            if not (last == "." or last == "?" or last == "!" or last == ":") then
+                found[#found + 1] = first
+                if fix then
+                    lines[first] = lines[first]:gsub("(%S)([ \t]*)$", "%1.%2")
+                end
+            end
+        end
+    end
+    return found, table.concat(lines, "\n") .. (if text:sub(-1) == "\n" then "\n" else "")
+end
+
+---Find the one-line `---` doc summaries that do not end in a period.
+---
+---A summary is the first line of a `---` block that sits directly above a function, a type or an
+---`M.name = function` line, and it is not a `---@` tag. A summary of more than one line does not
+---count, and neither does one that ends in `?`, `!` or `:`.
+---@param text the file's text
+---@return the line numbers of the findings
+function M.summaries(text: string): { number }
+    return (scan_summaries(text, false))
+end
+
+---Append the period to each doc summary that `summaries` finds.
+---@param text the file's text
+---@return the text with every other line as it was
+function M.fix_summaries(text: string): string
+    local _, fixed = scan_summaries(text, true)
+    return fixed
+end
+
 ---Append every file to a command prefix.
 ---@param prefix the command and its leading arguments
 ---@param files the files to add
@@ -756,6 +826,23 @@ function M.fix_comment_periods(root: string, file: string): (boolean?, string?)
         return nil, err
     end
     local fixed = M.fix_periods(text)
+    if fixed == text then
+        return true, nil
+    end
+    return fs.write(path, fixed)
+end
+
+---Rewrite a file with a period appended to each doc summary that lacks one.
+---@param root the project root
+---@param file the path relative to the root
+---@return nil with the reason when the file cannot be read or written
+function M.fix_summary_periods(root: string, file: string): (boolean?, string?)
+    local path = fs.join(root, file)
+    local text, err = fs.read(path)
+    if not text then
+        return nil, err
+    end
+    local fixed = M.fix_summaries(text)
     if fixed == text then
         return true, nil
     end

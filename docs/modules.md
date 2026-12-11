@@ -671,9 +671,20 @@ of `fallback` when `text` has none, and nil when neither has one.
 - `@dev/registry`: the registry of commands.
 - `@dev/lintset`: the lint set a repo's `.dev/commands/lint.luau` runs.
   `new(ctx)` returns a `Lint` that runs the checks, and `spacing`, `runs`,
-  `unheaded`, `periods`, `fix_periods`, `fix_comment_periods`, `with_files`,
-  `analyze_findings`, `split_lua` and `dev_alias` are the helpers. A repo
-  requires it in place of a copy under `.dev/lib` (`dev help porting`).
+  `unheaded`, `periods`, `fix_periods`, `fix_comment_periods`, `summaries`,
+  `fix_summaries`, `fix_summary_periods`, `with_files`, `analyze_findings`,
+  `split_lua` and `dev_alias` are the helpers. A repo requires it in place of a
+  copy under `.dev/lib` (`dev help porting`).
+  `summaries(text)` returns the line numbers of the one-line doc summaries
+  that lack a closing period. A summary is the first `---` line of a block
+  that sits directly above a `function`, `local function`, `type`,
+  `export type` or `M.name = function` line, and it is not a `---@` tag. A
+  field doc inside a type, a summary of more than one line and one that ends
+  in `?`, `!` or `:` are not flagged. `fix_summaries` appends the period and
+  keeps every other line. dev's own lint and `dev fmt` run the pair. The lint
+  commands of other repos call `@dev/lintset` but run only the helpers they
+  name, so none runs this one until card 0ee1ea99 moves their checks into
+  the shared module.
   `project_module(root, command)` returns the function that
   `.dev/project/COMMAND.luau` returns, nil when the file is absent, and fails
   naming the file when it returns anything else. `LintProject`, `FmtProject`
@@ -814,8 +825,9 @@ fails when a listed module or function goes away.
   `usage_error`.
 - `@dev/json`: `decode`, `encode`.
 - `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `dev_alias`,
-  `fix_comment_periods`, `fix_periods`, `new`, `periods`, `project_module`,
-  `runs`, `spacing`, `split_lua`, `unheaded`, `width`, `with_files`.
+  `fix_comment_periods`, `fix_periods`, `fix_summaries`, `fix_summary_periods`,
+  `new`, `periods`, `project_module`, `runs`, `spacing`, `split_lua`,
+  `summaries`, `unheaded`, `width`, `with_files`.
 - `@dev/os`: `capture`, `capture_input`, `capture_timed`, `command`, `exec`,
   `getenv`, `getpid`, `getuid`, `isatty`, `name`, `nap`, `on_exit`, `quote`,
   `run`, `which`.

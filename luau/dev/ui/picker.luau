@@ -52,10 +52,10 @@ export type Result = {
     toggles: { string },
 }
 
----What a pick gives back: a value, the checked values, or a result table when there are toggles
+---What a pick gives back: a value, the checked values, or a result table when there are toggles.
 export type Picked = string | { string } | Result
 
----What `Model:key` returns once the user is done
+---What `Model:key` returns once the user is done.
 export type Outcome = "pick" | "cancel"
 
 type OutcomeSet = {
