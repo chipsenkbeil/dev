@@ -145,27 +145,30 @@ ignored where dev can read that (Linux), and `SIGTERM` is always handled.
 Every module below is `require`d as `@dev/NAME`, such as
 `require("@dev/os")`, and a nested one is `@dev/ui/picker`. The old dotted
 form, `require("dev.os")`, is refused with a message that names the `@dev/`
-form. `dev help modules` lists the native ones function by function.
+form. `dev help modules` lists every module and its functions.
 
-- `@dev/os`: run and capture commands (`run`, `capture`, `capture_input`,
-  `capture_timed`, `spawn`), `which`, `exec`, `getuid`, `isatty`, `quote`, and
-  `on_exit(fn)` for a cleanup in place of a bash `trap` on `EXIT`
-- `@dev/fs`: `exists`, `is_dir`, `is_file`, `is_link`, `is_exec`, `read`,
-  `write`, `append`, `mkdir`, `remove`, `move`, `list`, `stat`, `realpath`,
-  `readlink`, `mktemp`, `symlink`, `join`, `dirname`, `basename`
-- `@dev/json`: `decode` and `encode`
-- `@dev/toml`: `parse`, `set` and `encode`
-- `@dev/config`: `get(root, "a.b")` reads `~/.config/dev/config.toml` and then
-  `<root>/.dev/config.toml` over it, `prefer_user(root, "a.b")` lets the user
-  file win, and `user("a.b")` reads the user file alone
-- `@dev/text`: `width`, `fit`, `words`, `wrap`, `trim`, `contains`
-- `@dev/term`: raw mode that is always restored, key decoding and `size`
-- `@dev/ui`: `context`, colors through `paint` and `mark`, `table`, `bar`,
-  `confirm` and `spin`
-- `@dev/ui/picker`: the list picker, `run(ctx, items, opts)`
-- `@dev/project`: `root` and `detect_type`
-- `@dev/testing`, `@dev/testrun` and `@dev/testenv`: the test registry, the
-  runner and the helpers (see "Testing a command")
+This table maps a bash habit to the module that replaces it:
+
+| Bash habit | Module |
+|---|---|
+| `cmd`, `$(cmd)`, `command -v`, `exec`, `printf %q` | `@dev/os` |
+| `trap fn EXIT` | `@dev/os` |
+| `test -e`, `cat`, `mkdir`, `mv`, `rm`, `ls`, `mktemp`, `dirname` | `@dev/fs` |
+| `jq` | `@dev/json` |
+| Reading or editing a TOML file | `@dev/toml` |
+| Reading dev's own settings | `@dev/config` |
+| `sed`, `grep -E`, `[[ =~ ]]` | `@dev/regex` |
+| `sha256sum` | `@dev/hash` |
+| `flock` | `@dev/lock` |
+| `curl` | `@dev/http` |
+| Padding, wrapping and trimming text | `@dev/text` |
+| `tput`, `stty`, `read -n1` | `@dev/term` |
+| `echo -e` colors, tables, `read -p` prompts, spinners | `@dev/ui` |
+| `fzf` | `@dev/ui/picker` |
+| Finding the project root | `@dev/project` |
+
+`@dev/testing`, `@dev/testrun` and `@dev/testenv` hold the test registry,
+the runner and the helpers (see "Testing a command").
 
 ## Your own modules
 
