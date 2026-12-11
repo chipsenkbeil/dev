@@ -3,6 +3,7 @@ local core = require("@dev/board/core")
 local claims = require("@dev/board/claims")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
+local text = require("@dev/text")
 
 local SUFFIX = ".clock"
 local BEAT_SUFFIX = ".beat"
@@ -133,9 +134,9 @@ end
 ---@param card the card's full id
 ---@return the clock, nil when none runs
 function M.read(card: string): State?
-    local text = fs.read(M.path(card))
-    local start = text and tonumber(text:match("start=(%d+)"))
-    local role = text and text:match("role=([^\n]+)")
+    local contents = fs.read(M.path(card))
+    local start = contents and tonumber(contents:match("start=(%d+)"))
+    local role = contents and contents:match("role=([^\n]+)")
     if not start or not role then
         return nil
     end
@@ -207,8 +208,8 @@ end
 ---@param now the epoch seconds the caller counts to
 ---@return ended the epoch seconds the clock stopped counting
 function M.ended(card: core.Card, running: State, now: number): number
-    local text = fs.read(M.beat_path(card.id))
-    local beat = text and tonumber(text:match("^%d+"))
+    local contents = fs.read(M.beat_path(card.id))
+    local beat = contents and tonumber(contents:match("^%d+"))
     if beat and beat < running.start then
         beat = nil
     end
@@ -264,7 +265,7 @@ function M.stop(backend: core.Backend, card: core.Card, note: string?, at: numbe
     if minutes == 0 then
         return { output = `logged nothing as {running.role} on {prefix}, under a minute` }
     end
-    return { output = "logged " .. minutes .. " minutes as " .. running.role .. " on " .. prefix }
+    return { output = `logged {text.count(minutes, "minute")} as {running.role} on {prefix}` }
 end
 
 ---Stop every clock whose claim lapsed or whose cap passed, and name the ones still running.
@@ -381,7 +382,7 @@ function M.follow(
                 local refusal = (stopped.message or ""):gsub("%.$", "")
                 backend:note(
                     card.id,
-                    `The {running.role} clock dropped {lost} minutes. The board refused the log: {refusal}.`,
+                    `The {running.role} clock dropped {text.count(lost, "minute")}. The board refused the log: {refusal}.`,
                     nil,
                     { kind = core.NoteKind.STATUS }
                 )

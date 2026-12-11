@@ -55,7 +55,7 @@ local function clock_note(opening, reason, detail)
 end
 
 local function dropped_line(card, lost, detail)
-    return `The clock dropped {lost} minutes on {card.id:sub(1, core.MIN_PREFIX)}. {detail}`
+    return `The clock dropped {text.count(lost, "minute")} on {card.id:sub(1, core.MIN_PREFIX)}. {detail}`
 end
 
 local function queue_unreadable(path, reason, message)
@@ -3025,12 +3025,8 @@ function commands.time(backend, opts, args)
     if not ok then
         return failure(message)
     end
-    return {
-        output = "logged " .. minutes .. " minutes as " .. role .. " on " .. card.id:sub(
-            1,
-            core.MIN_PREFIX
-        ),
-    }
+    local prefix = card.id:sub(1, core.MIN_PREFIX)
+    return { output = `logged {text.count(minutes, "minute")} as {role} on {prefix}` }
 end
 
 ---Read the label changes, every addition first and then every removal.

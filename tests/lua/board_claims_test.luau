@@ -448,7 +448,7 @@ test("a stretch of exactly a minute still logs one minute", function()
     dev_os.setenv("XDG_STATE_HOME", previous)
 
     -- Check one minute was logged
-    eq(result.output, "logged 1 minutes as reviewer on 11111111")
+    eq(result.output, "logged 1 minute as reviewer on 11111111")
     eq(logged, { { CARD, 1 } })
 end)
 

@@ -87,6 +87,35 @@ test("follow posts a status note naming the role, minutes and refusal", function
     })
 end)
 
+test("follow words one dropped minute in the singular", function()
+    -- Point the state at a fresh directory
+    local previous = os.getenv("XDG_STATE_HOME") or ""
+    os.setenv("XDG_STATE_HOME", support.tempdir())
+
+    -- Hold a card in progress with a one minute implementer clock
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    card.column = PROGRESS_NAME
+    local backend = fake({ card })
+    backend.stages = board.stages()
+    local restore = support.start_aged(card, support.ROLE.IMPLEMENTER, 60)
+
+    -- Follow the card to Review while the board refuses only the time entry
+    backend.time_refusal = "Limit reached (at most 500 time entries started per day)"
+    local _, _, lost = clock.follow(backend, card, support.COLUMN_NAME.REVIEW, LEAD)
+    restore()
+    os.setenv("XDG_STATE_HOME", previous)
+
+    -- Expect the note to say one minute
+    eq(lost, 1)
+    eq(
+        backend.calls[2][3],
+        "The implementer clock dropped 1 minute. The board refused the log: "
+            .. backend.time_refusal
+            .. "."
+    )
+end)
+
 test("follow posts no note when a refused stop drops under a minute", function()
     -- Point the state at a fresh directory
     local previous = os.getenv("XDG_STATE_HOME") or ""

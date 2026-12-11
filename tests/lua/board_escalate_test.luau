@@ -182,6 +182,12 @@ test("time logs the minutes, role and note on the card", function()
     eq(backend.calls, { { "log_time", ID_A, 25, "planner", "scoped it" } })
 end)
 
+test("time words one minute in the singular", function()
+    local backend = fake(sample())
+    local result = board.run("time", { "11111111-a", "1", "--as", "planner" }, backend)
+    eq(result.output, "logged 1 minute as planner on 11111111")
+end)
+
 test("time refuses bad minutes and a missing role with a usage error", function()
     local backend = fake(sample())
     for _, words in ipairs({
@@ -365,6 +371,42 @@ test("a move whose clock log is refused prints the dropped minutes and notes the
     eq(
         noted[3],
         "The implementer clock dropped 40 minutes. The board refused the log: "
+            .. backend.time_refusal
+            .. "."
+    )
+end)
+
+test("a move that drops one minute words it in the singular", function()
+    -- Point the clock state at a fresh directory and claim an In Progress card
+    local previous = dev_os.getenv("XDG_STATE_HOME") or ""
+    dev_os.setenv("XDG_STATE_HOME", support.tempdir())
+    local name = "dotfiles/implementer/11111111"
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    card.column = PROGRESS_NAME
+    card.claimant = name
+    local backend = fake({ card })
+    backend.time_refusal = "Limit reached (at most 500 time entries started per day)"
+
+    -- Age the implementer clock to one minute and move the card while the board refuses the log
+    local restore = support.start_aged(card, support.ROLE.IMPLEMENTER, 60)
+    local result
+    as_agent(name, function()
+        result = board.run("move", { "cccccccc", support.Column.REVIEW }, backend)
+    end)
+    restore()
+    dev_os.setenv("XDG_STATE_HOME", previous)
+
+    -- Expect the dropped line and the note to say one minute
+    eq(
+        result.output,
+        "moved cccccccc to Review\nThe clock dropped 1 minute on cccccccc. "
+            .. backend.time_refusal
+            .. "."
+    )
+    eq(
+        backend.calls[#backend.calls][3],
+        "The implementer clock dropped 1 minute. The board refused the log: "
             .. backend.time_refusal
             .. "."
     )
