@@ -49,78 +49,8 @@ local function stages_of(backend: core.Backend): core.Stages
     return backend.stages :: core.Stages
 end
 
-type Own = (name: string) -> boolean
-
----Narrow the comments to the `body` field the land module's signatures name.
-local function bodies(comments: { core.Comment }): { { body: string } }
-    -- The land module types its comment lists by `body` alone, and a read-only list passes
-    -- as one though the analyzer treats the element type as invariant
-    return (comments :: unknown) :: { { body: string } }
-end
-
--- check, land and turn are nonstrict, so the analyzer infers loose returns for these calls, and
--- each is restated here from the doc comment of its callee
-type GuestRow = {
-    ---the row's command
-    run: string,
-    ---the row's words, nil when it has none
-    words: { string }?,
-}
-type GroupFn = (opts: check.RunGroupOpts) -> { check.Row }
-type StateFn = (root: string) -> (check.State?, string?)
-type JobRowFn = (argv: { string }, own: Own?) -> (string?, { string }?)
-type FoldedFn = (host: check.Row, guests: { GuestRow }, expect_fail: boolean?) -> { check.Row }
-type BaselineFn = (commands: { string }, argvs: { { string } }, own: Own?) -> check.Baseline
-type FoldFn = (
-    commands: { string },
-    argvs: { { string } },
-    apart: { [number]: boolean }?,
-    own: Own?
-) -> check.Fold?
-type PlanFn = (
-    commands: { string },
-    argvs: { { string } },
-    list_jobs: () -> { string }?,
-    own: Own?
-) -> check.Plan?
-type ResumeFn = (
-    comments: { core.Comment },
-    commit: string,
-    commands: { string },
-    shared: { number },
-    passed: ((run_id: string) -> boolean)?
-) -> { [number]: check.RecordRow }
-type EarlierFn = (
-    comments: { core.Comment },
-    commit: string,
-    commands: { string },
-    row: number
-) -> ({ [number]: check.Row }?, string?, boolean?)
-type TakeFn = (
-    backend: core.Backend,
-    name: string,
-    card: string,
-    opts: turn.TakeOpts?
-) -> (turn.Turn?, string?, string?)
-
-local check_state = (check.state :: unknown) :: StateFn
-local check_parse = (check.parse :: unknown) :: (body: string) -> check.Record?
-local check_start = (check.start :: unknown) :: (opts: check.StartOpts) -> (string?, check.Row?)
-local check_run = (check.run :: unknown) :: (opts: check.RunOpts) -> check.Row
-local check_run_group = (check.run_group :: unknown) :: GroupFn
-local check_not_run = (check.not_run :: unknown) :: (row: string) -> check.Row
-local check_job_row = (check.job_row :: unknown) :: JobRowFn
-local check_folded = (check.folded :: unknown) :: FoldedFn
-local check_baseline = (check.baseline :: unknown) :: BaselineFn
-local check_fold = (check.fold :: unknown) :: FoldFn
-local check_plan = (check.plan :: unknown) :: PlanFn
-local check_resume = (check.resume :: unknown) :: ResumeFn
-local check_earlier_rows = (check.earlier_rows :: unknown) :: EarlierFn
-local turn_take = (turn.take :: unknown) :: TakeFn
-local land_state_raw = (land.state :: unknown) :: StateFn
-
 local function land_state(root: string): (check.State?, string)
-    local state, message = land_state_raw(root)
+    local state, message = land.state(root)
     return state, message or ""
 end
 
@@ -355,7 +285,7 @@ end
 local function run_shared(
     opts: CheckRowsOpts,
     plan: check.Plan,
-    env: { [string]: string }
+    env: { [string]: string | number }
 ): { check.Row }
     local places: { string } = {}
     for _, entry in ipairs(plan.rows) do
@@ -375,10 +305,10 @@ local function run_shared(
     )
     local label = remote.run_label(root_of(opts.backend), {
         DEV_AGENT = os.getenv("DEV_AGENT"),
-        DEV_CI_COMMAND = env[remote.COMMAND_ENV],
-        DEV_CI_CARD = env[remote.CARD_ENV],
+        DEV_CI_COMMAND = shape.text(env[remote.COMMAND_ENV]),
+        DEV_CI_CARD = shape.text(env[remote.CARD_ENV]),
     }, { tty = false })
-    local run_env: { [string]: string } = {}
+    local run_env: { [string]: string | number } = {}
     if label then
         run_env.DEV_AGENT = label
     end
@@ -386,7 +316,7 @@ local function run_shared(
     if target then
         run_env.CI_DEFAULT_TARGET = target
     end
-    local done = check_run_group({
+    local done = check.run_group({
         root = root_of(opts.backend),
         plan = plan,
         seconds = opts.options.seconds,
@@ -458,13 +388,13 @@ end
 ---@param body the record being written
 ---@return held true when the card holds it, nil when the notes could not be read
 local function holds_record(backend: core.Backend, id: string, body: string): boolean?
-    local wanted = check_parse(body)
+    local wanted = check.parse(body)
     local comments = backend:comments(id)
     if not wanted or not comments then
         return nil
     end
     for _, comment in ipairs(comments) do
-        local record = check_parse(comment.body)
+        local record = check.parse(comment.body)
         if
             record
             and record.commit == wanted.commit
@@ -566,7 +496,7 @@ local function post_partial(
     end
 
     -- Leave the record alone when nothing new passed or the working copy moved
-    local now = check_state(root_of(backend))
+    local now = check.state(root_of(backend))
     if count <= posted or not now or now.commit ~= before.commit then
         return posted
     end
@@ -577,9 +507,9 @@ local function post_partial(
     for place = 1, last do
         local row = rows[place]
         leading[place] = row and row.result == check.Result.PASS and row
-            or check_not_run(commands[place])
+            or check.not_run(commands[place])
     end
-    local stamped = { commit = before.commit, change = before.change }
+    local stamped: check.State = { commit = before.commit, change = before.change }
     local ok, message = backend:note(
         card.id,
         check.record(stamped, leading, check.Mode.PARTIAL),
@@ -605,7 +535,7 @@ type StartRowsOpts = {
     ---the places that run another way, one set for each way
     skip: { { [number]: boolean } },
     ---variables set for each start
-    env: { [string]: string },
+    env: { [string]: string | number },
     ---the test for a command that starts its own ci run, from `check.runs_own`
     own: (name: string) -> boolean,
 }
@@ -630,7 +560,7 @@ local function start_rows(opts: StartRowsOpts): { [number]: string }
         end
         if not rows[i] and not apart and check.detachable(commands[i], argv, opts.own) then
             renew_check_claims(opts.check, flags.seconds)
-            local run_id, ended = check_start({
+            local run_id, ended = check.start({
                 root = root_of(backend),
                 run = commands[i],
                 argv = argv,
@@ -678,7 +608,7 @@ type SettleGuestsOpts = {
     ---rows an earlier run passed, by place
     kept: { [number]: check.RecordRow },
     ---variables set for each row
-    env: { [string]: string },
+    env: { [string]: string | number },
 }
 
 ---@param settle the rows and where they ran
@@ -703,7 +633,7 @@ local function settle_guests(settle: SettleGuestsOpts): number?
     local function run_alone(place: number): boolean
         renew_check_claims(opts, flags.seconds)
         command.note(string.format("running %d of %d: %s", place, #argvs, commands[place]))
-        rows[place] = check_run({
+        rows[place] = check.run({
             root = root_of(backend),
             run = commands[place],
             argv = argvs[place],
@@ -719,10 +649,10 @@ local function settle_guests(settle: SettleGuestsOpts): number?
 
     -- Ask the hub for the guests only when the host run left room for them
     if host.run_id ~= "-" and not settle.kept[fold.host] then
-        local asked = {}
+        local asked: { check.Guest } = {}
         for k, place in ipairs(open) do
-            local _, words = check_job_row(argvs[place])
-            asked[k] = { run = commands[place], words = words }
+            local _, words = check.job_row(argvs[place])
+            asked[k] = { run = commands[place], words = words or {} }
         end
         command.note(
             string.format(
@@ -732,7 +662,7 @@ local function settle_guests(settle: SettleGuestsOpts): number?
             )
         )
         local unread: { number } = {}
-        for k, row in ipairs(check_folded(host, asked, flags.expect_fail)) do
+        for k, row in ipairs(check.folded(host, asked, flags.expect_fail)) do
             rows[open[k]] = row
             if row.unread then
                 unread[#unread + 1] = open[k]
@@ -786,7 +716,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     local commands, skipped = card.checks, 0
     local proof = flags.expect_fail and not flags.run and trunk_proof(backend) or nil
     if proof then
-        local baseline = check_baseline(card.checks, argvs, own)
+        local baseline = check.baseline(card.checks, argvs, own)
         commands, argvs, skipped = baseline.commands, baseline.argvs, baseline.skipped
     end
     local named: { [number]: boolean }? = nil
@@ -810,7 +740,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     for row, count in pairs(narrowed) do
         ran[row] = { table.unpack(argvs[row], #argvs[row] - count + 1) }
     end
-    local env: { [string]: string } = {
+    local env: { [string]: string | number } = {
         [remote.COMMAND_ENV] = remote.Command.CHECK,
         [remote.CARD_ENV] = short,
     }
@@ -836,7 +766,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     end
 
     -- Take the named test rows out, to read their results from the plain test row's run
-    local fold = not flags.run and check_fold(commands, argvs, apart, own) or nil
+    local fold = not flags.run and check.fold(commands, argvs, apart, own) or nil
     local guest: { [number]: boolean } = {}
     local planned: { string } = commands
     local planned_argvs: { { string } } = argvs
@@ -863,7 +793,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     end
     local plan: check.Plan?
     if not flags.expect_fail or flags.run then
-        plan = check_plan(planned, planned_argvs, function()
+        plan = check.plan(planned, planned_argvs, function()
             return shape.words(remote.default_jobs(root_of(backend)))
         end, own)
         if plan and origin then
@@ -883,7 +813,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
             plan = planned_row
             local earlier, partial
             if plan then
-                earlier, refusal, partial = check_earlier_rows(
+                earlier, refusal, partial = check.earlier_rows(
                     backend:comments(card.id) or {},
                     before.commit,
                     commands,
@@ -911,7 +841,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
             last = math.max(last, flags.row)
             for place = 1, #commands do
                 if place ~= flags.row and not rows[place] then
-                    rows[place] = check_not_run(commands[place])
+                    rows[place] = check.not_run(commands[place])
                     gaps = true
                 end
             end
@@ -958,7 +888,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     local kept: { [number]: check.RecordRow } = {}
     if not flags.expect_fail and not flags.run then
         local past = backend:comments(card.id)
-        kept = check_resume(past or {}, before.commit, commands, places, check.run_passed)
+        kept = check.resume(past or {}, before.commit, commands, places, check.run_passed)
         for i = 1, #commands do
             local row = kept[i]
             if row then
@@ -988,7 +918,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     end
     for i = 1, #commands do
         if chosen and not chosen[i] and not rows[i] then
-            rows[i] = check_not_run(commands[i])
+            rows[i] = check.not_run(commands[i])
             last, gaps = #commands, true
         end
     end
@@ -1056,7 +986,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
                     )
                 )
             end
-            rows[i] = check_not_run(commands[i])
+            rows[i] = check.not_run(commands[i])
         elseif guest[i] then
             if not rows[i] then
                 command.note(
@@ -1079,7 +1009,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
         elseif not rows[i] and not pending[i] then
             renew_check_claims(opts, flags.seconds)
             command.note(string.format("running %d of %d: %s", i, #argvs, commands[i]))
-            rows[i] = check_run({
+            rows[i] = check.run({
                 root = root_of(backend),
                 run = commands[i],
                 argv = argv,
@@ -1117,8 +1047,8 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     for k, i in ipairs(waiting) do
         renew_check_claims(opts, flags.seconds)
         command.note(string.format("waiting on row %d of %d, ci run %s", i, #argvs, pending[i]))
-        local job = check_job_row(argvs[i], own)
-        rows[i] = check_run_group({
+        local job = check.job_row(argvs[i], own)
+        rows[i] = check.run_group({
             root = root_of(backend),
             plan = { rows = { { index = i, job = job, run = commands[i] } }, args = {} },
             seconds = flags.seconds,
@@ -1176,7 +1106,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
             )
         end
     end
-    local after = check_state(root_of(backend))
+    local after = check.state(root_of(backend))
     if not after or after.commit ~= before.commit then
         return failure(
             string.format(
@@ -1195,7 +1125,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
         -- The Mode table's values infer as plain strings, which the Mode union names
         mode = check.Mode.PARTIAL :: check.Mode
     end
-    local stamped = { commit = before.commit, change = before.change, proof = proof }
+    local stamped: check.State = { commit = before.commit, change = before.change, proof = proof }
     for i, row in ipairs(rows) do
         if row.result ~= check.Result.NOT_RUN then
             row.ran = row.ran or ran[i]
@@ -1441,7 +1371,7 @@ local function land_problems(
         problems[#problems + 1] = command.vcs_sentence(message, root_of(backend))
         return problems, nil, nil, nil
     end
-    state = land.resolved(bodies(who.comments), state, root_of(backend))
+    state = land.resolved(who.comments, state, root_of(backend))
     local added = land.added(root_of(backend), state.commit)
     local tool = vcs.LABEL[vcs.backend(root_of(backend)) or vcs.JJ]
     local standalone_problem = tool .. " could not list the files the commit adds."
@@ -1524,7 +1454,7 @@ local function land_problems(
     if touched and not rust_tests then
         problems[#problems + 1] = `{tool} could not read the diff of the Rust files.`
     end
-    local test_missing = land.missing_test_review(bodies(who.comments), state, {
+    local test_missing = land.missing_test_review(who.comments, state, {
         root = root_of(backend),
         touched = touched,
         test_paths = test_paths,
@@ -1548,7 +1478,7 @@ local function land_problems(
         )
     local seat_lines = seat_problems(backend, card, state, {
         carried = not check_only and carried or nil,
-        comments = bodies(who.comments),
+        comments = who.comments,
         root = root_of(backend),
         waived = waived,
     })
@@ -1557,7 +1487,7 @@ local function land_problems(
     end
     if not waived and config.get(root_of(backend), REQUIRE_RECHECK) == true then
         for _, line in
-            ipairs(land.required_rechecks(bodies(who.comments), state, root_of(backend), problems))
+            ipairs(land.required_rechecks(who.comments, state, root_of(backend), problems))
         do
             problems[#problems + 1] = line
         end
@@ -1618,7 +1548,7 @@ local function await_turn(opts: AwaitTurnOpts): (turn.Turn?, string?)
                 return nil, "Card " .. opts.short .. " is done. There is nothing to wait for."
             end
         end
-        local taken_turn, message, place = turn_take(opts.backend, opts.name, opts.short, opts.take)
+        local taken_turn, message, place = turn.take(opts.backend, opts.name, opts.short, opts.take)
         if taken_turn or opts.wait == 0 then
             return taken_turn, message
         end
@@ -1891,7 +1821,7 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
     if (carried or config.get(root_of(backend), "board.land.always") ~= nil) and held_turn then
         local stretched = turn.stretch(backend, held_turn, turn.RECHECK_LEASE_SECONDS)
         if not stretched.ok then
-            local lost = failure("Card " .. short .. " cannot land. " .. stretched.message)
+            local lost = failure("Card " .. short .. " cannot land. " .. (stretched.message or ""))
             lost.lost = true
             return lost, nil
         end
@@ -2042,7 +1972,7 @@ local function land_held(opts: LandHeldOpts): clock.Result
     end
     local renewal = turn.renew(backend, held_turn)
     if not renewal.ok then
-        local lost = failure("Card " .. short .. " cannot land. " .. renewal.message)
+        local lost = failure("Card " .. short .. " cannot land. " .. (renewal.message or ""))
         lost.lost = true
         return lost
     end
@@ -2250,7 +2180,7 @@ local function settle(opts: SettleOpts): clock.Result?
     local short = card.id:sub(1, core.MIN_PREFIX)
     local record: check.Record?
     for _, comment in ipairs(opts.comments) do
-        local parsed = check_parse(comment.body)
+        local parsed = check.parse(comment.body)
         if parsed and parsed.mode == check.Mode.RUN then
             record = parsed
         end
@@ -2287,7 +2217,7 @@ local function settle(opts: SettleOpts): clock.Result?
         end
         return nil
     end
-    local state = { commit = record.commit, change = record.change }
+    local state: check.State = { commit = record.commit, change = record.change }
     local waiver = land.review_waiver(root_of(backend), card.checks)
     local problems = land.missing_reviews(opts.comments, state, nil, waiver)
     for _, line in ipairs(land.refused_reviews(opts.comments, state)) do
