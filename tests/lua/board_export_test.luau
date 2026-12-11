@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/cmd/board")
 local fs = require("@dev/fs")
+local support = require("./support")
 local board_support = require("./board_support")
 local board_sandbox_support = require("./board_sandbox_support")
 local ID_A = board_support.ID_A
@@ -12,6 +13,11 @@ local ID_C = board_support.ID_C
 local ID_D = board_support.ID_D
 local READY_COLUMN = board_support.READY_COLUMN
 local BACKLOG_COLUMN = board_support.BACKLOG_COLUMN
+local ICEBOX_COLUMN = board_support.ICEBOX_COLUMN
+local PROGRESS_COLUMN = board_support.PROGRESS_COLUMN
+local REVIEW_COLUMN = support.column_id(support.Column.REVIEW)
+local BLOCKED_COLUMN = support.column_id(support.Column.BLOCKED)
+local DONE_COLUMN = support.column_id(support.Column.DONE)
 local fake = board_support.fake
 local sample = board_support.sample
 local PLANNED_EXPORT = board_sandbox_support.PLANNED_EXPORT
@@ -108,16 +114,17 @@ test("a pomb write drops the cached export so the next read fetches it again", f
     eq(fetches, 2)
 end)
 
+local function item(id, name, column)
+    return '{"id":"'
+        .. id
+        .. '","name":"'
+        .. name
+        .. '","column_id":"'
+        .. column
+        .. '","swimlane_id":null,"position":1,"labels":["docs"],"claim":null}'
+end
+
 local function paged_summaries(root)
-    local function item(id, name, column)
-        return '{"id":"'
-            .. id
-            .. '","name":"'
-            .. name
-            .. '","column_id":"'
-            .. column
-            .. '","swimlane_id":null,"position":1,"labels":["docs"],"claim":null}'
-    end
     override(root, {
         {
             path = "*/tasks?limit=1000&cursor=c2",
@@ -164,6 +171,120 @@ test("summary cards read no export request", function()
 
     -- Check no export was fetched
     eq(fetches, 0)
+end)
+
+test("ls --column fetches one column's list and no export", function()
+    -- List the Backlog column of a board with cards in two columns
+    local root, home = sandbox()
+    local out, code = dev(root, home, { "board", "ls", "--column", "Backlog" })
+    eq(code, 0, out)
+
+    -- Check only that column's card came back, from one list request
+    ok(out:find("Early", 1, true), out)
+    eq(out:find("First", 1, true), nil)
+    local calls = requests(root)
+    local _, lists = calls:gsub("/tasks%?limit=1000", "")
+    eq(lists, 1)
+    ok(calls:find("column_id=" .. BACKLOG_COLUMN, 1, true), calls)
+    eq(calls:find("export-data", 1, true), nil)
+end)
+
+test("ls with no column reads every column not marked done and never Done", function()
+    -- List the open cards of the board
+    local root, home = sandbox()
+    local out, code = dev(root, home, { "board", "ls" })
+    eq(code, 0, out)
+
+    -- Check each open column was listed and the Done column was not requested
+    local calls = requests(root)
+    for _, column in ipairs({
+        ICEBOX_COLUMN,
+        BACKLOG_COLUMN,
+        READY_COLUMN,
+        PROGRESS_COLUMN,
+        REVIEW_COLUMN,
+        BLOCKED_COLUMN,
+    }) do
+        ok(calls:find("column_id=" .. column, 1, true), calls)
+    end
+    eq(calls:find(DONE_COLUMN, 1, true), nil)
+    eq(calls:find("export-data", 1, true), nil)
+end)
+
+test("a column list follows its cursor and the next column starts again", function()
+    -- Serve the Ready list over two pages and the Backlog list over one
+    local root, home = sandbox()
+    override(root, {
+        {
+            path = `*/tasks?limit=1000&column_id={READY_COLUMN}&cursor=c2*`,
+            body = '{"items":[' .. item(ID_B, "Second", READY_COLUMN) .. '],"next_cursor":null}',
+        },
+        {
+            path = `*/tasks?limit=1000&column_id={READY_COLUMN}*`,
+            body = '{"items":[' .. item(ID_A, "First", READY_COLUMN) .. '],"next_cursor":"c2"}',
+        },
+        {
+            path = `*/tasks?limit=1000&column_id={BACKLOG_COLUMN}*`,
+            body = '{"items":[' .. item(ID_C, "Early", BACKLOG_COLUMN) .. '],"next_cursor":null}',
+        },
+        { path = "*/tasks?limit=1000&column_id=*", body = '{"items":[],"next_cursor":null}' },
+    })
+
+    -- Read the open cards through one backend
+    local fetches = export_fetches(
+        root,
+        home,
+        "local cards = assert(b:cards({open = true})); assert(#cards == 3, #cards); "
+            .. "for _, card in ipairs(cards) do assert(card.description == nil) end"
+    )
+
+    -- Check every page came, the cursor stayed with its column and no export was read
+    eq(fetches, 0)
+    local calls = requests(root)
+    ok(calls:find(`column_id={READY_COLUMN}&cursor=c2`, 1, true), calls)
+    eq(calls:find(BACKLOG_COLUMN .. "&cursor", 1, true), nil)
+end)
+
+test("ls --column Done requests only the Done column", function()
+    -- List the Done column
+    local root, home = sandbox()
+    local out, code = dev(root, home, { "board", "ls", "--column", "Done" })
+    eq(code, 0, out)
+
+    -- Check no other column was requested
+    local calls = requests(root)
+    ok(calls:find("column_id=" .. DONE_COLUMN, 1, true), calls)
+    eq(calls:find(BACKLOG_COLUMN, 1, true), nil)
+    eq(calls:find(READY_COLUMN, 1, true), nil)
+end)
+
+test("ls prints the colour and the outcomes the paged list carries", function()
+    -- List the Ready column of a board whose first card has three outcomes
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    local out, code = dev(root, home, { "board", "ls", "--column", "Ready" })
+    eq(code, 0, out)
+
+    -- Check the size, the labels and the ticks of each card
+    ok(out:find("Ready +1 Pomodoro +docs +0/3 +First"), out)
+    ok(out:find("Ready +unsized +%- +%- +Second"), out)
+    eq(out:find("Early", 1, true), nil)
+end)
+
+test("ls fails when a column's list is refused", function()
+    -- Refuse the Backlog column's list
+    local root, home = sandbox()
+    override(root, {
+        {
+            path = `*/tasks?limit=1000&column_id={BACKLOG_COLUMN}*`,
+            status = 500,
+            body = '{"message":"boom"}',
+        },
+    })
+
+    -- List that column and check the refusal is reported
+    local out, code = dev(root, home, { "board", "ls", "--column", "Backlog" })
+    eq(code, 1, out)
+    ok(out:find("Pomb answered 500", 1, true), out)
 end)
 
 test("detail cards keep outcomes and the description without the summary flag", function()

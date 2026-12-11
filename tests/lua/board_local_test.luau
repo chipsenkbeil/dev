@@ -4314,7 +4314,8 @@ test("any pomb command syncs a waiting queue first", function()
 
     -- Check the replay went out before the read
     local log = calls(root)
-    ok(log:find("POST [^\n]*/comments\nGET [^\n]*/export%-data\n$"), log)
+    ok(log:find("POST [^\n]*/comments\nGET [^\n]*/tasks%?limit=1000&column_id=col%-backlog\n"), log)
+    eq(log:find("export-data", 1, true), nil)
 end)
 
 test("status syncs a waiting queue and reports what is left", function()

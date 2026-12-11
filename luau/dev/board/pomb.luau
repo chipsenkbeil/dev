@@ -1380,33 +1380,67 @@ function Backend.__export(self: Backend, id: string): (Doc?, string?)
     return doc, nil
 end
 
----Read every task of the board's paged list, which leaves out the description, the outcomes and
----the colour.
+---Read the tasks of the board's paged list, which carries the outcomes and the colour but leaves
+---out the description.
 ---@private
 ---@param id the board's id
+---@param columns the ids of the columns to read one by one, the whole board when nil
 ---@return the tasks of every page
 ---@return why a page could not be read
-function Backend.__summaries(self: Backend, id: string): ({ Doc }?, string?)
+function Backend.__summaries(self: Backend, id: string, columns: { string }?): ({ Doc }?, string?)
     local tasks: { Doc } = {}
-    local cursor: string?
-    repeat
-        local page, message = self:__request(
-            "GET",
-            "/api/boards/"
-                .. id
-                .. "/tasks?limit="
-                .. SUMMARY_LIMIT
-                .. (cursor and "&cursor=" .. cursor or "")
-        )
-        if not page then
-            return nil, message
-        end
-        for _, task in ipairs(rows(field(page, "items"))) do
-            tasks[#tasks + 1] = task
-        end
-        cursor = string_of(present(field(page, "next_cursor")))
-    until cursor == nil
+    local filters: { string } = {}
+    for _, column_id in ipairs(columns or { "" }) do
+        filters[#filters + 1] = if column_id == "" then "" else "&column_id=" .. column_id
+    end
+    for _, filter in ipairs(filters) do
+        local cursor: string?
+        repeat
+            local page, message = self:__request(
+                "GET",
+                "/api/boards/"
+                    .. id
+                    .. "/tasks?limit="
+                    .. SUMMARY_LIMIT
+                    .. filter
+                    .. (cursor and "&cursor=" .. cursor or "")
+            )
+            if not page then
+                return nil, message
+            end
+            for _, task in ipairs(rows(field(page, "items"))) do
+                tasks[#tasks + 1] = task
+            end
+            cursor = string_of(present(field(page, "next_cursor")))
+        until cursor == nil
+    end
     return tasks, nil
+end
+
+---Name the ids of the columns a read of the paged list covers.
+---@private
+---@param opts the options `cards` was given
+---@return the ids, nil when the read covers the whole board
+---@return why a named column is no column
+function Backend.__scope(self: Backend, opts: core.CardsOpts?): ({ string }?, string?)
+    local named = opts and opts.column
+    if named then
+        local id = self:__column_id(named)
+        if not id then
+            return nil, core.transport_refusal(core.TransportReason.NO_COLUMN, { name = named })
+        end
+        return { id }, nil
+    end
+    if not (opts and opts.open) then
+        return nil, nil
+    end
+    local ids: { string } = {}
+    for _, column in ipairs(detail_of(self).columns) do
+        if not column.is_done then
+            ids[#ids + 1] = column.id
+        end
+    end
+    return ids, nil
 end
 
 function Backend.cards(self: Backend, opts: core.CardsOpts?): ({ core.Card }?, string?)
@@ -1416,8 +1450,13 @@ function Backend.cards(self: Backend, opts: core.CardsOpts?): ({ core.Card }?, s
     end
     local detail = detail_of(self)
     local source: { Doc }?
-    if opts and opts.summary then
-        source, message = self:__summaries(detail.id)
+    local scope: { string }?
+    scope, message = self:__scope(opts)
+    if message then
+        return nil, message
+    end
+    if opts and (opts.summary or scope) then
+        source, message = self:__summaries(detail.id, scope)
     else
         local doc: Doc?
         doc, message = self:__export(detail.id)
@@ -1434,7 +1473,7 @@ function Backend.cards(self: Backend, opts: core.CardsOpts?): ({ core.Card }?, s
     for index, lane in ipairs(detail.swimlanes) do
         lanes[lane.id] = index
     end
-    local skip_archived = opts and field(opts, "skip_archived")
+    local skip_archived = opts and opts.skip_archived
     local tasks: { Doc } = {}
     for _, task in ipairs(source) do
         if not skip_archived or not self:__archived(string_of(present(task.swimlane_id))) then

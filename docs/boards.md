@@ -2292,6 +2292,8 @@ the cards.
   lanes has none to name.
 - On a Pomb board `ls` skips the cards of archived lanes, except that
   `--lane L` naming an archived lane still lists its cards.
+- On a Pomb board `ls` reads the paged list per column, only the columns it
+  shows, so a large Done column costs nothing.
 
 - It prints one line per card: id prefix (8 characters), column, size, labels
   (`-` for none) and name, in column then board order, aligned.
@@ -3186,8 +3188,8 @@ The layout, top to bottom:
   one line follows for each child in the task's `children` list:
   `- [<board>] <id prefix> <name> (<column>)`. A child on another board carries
   that board's name in brackets, and one on the epic's own board has none.
-- A blank line and the description (`no description` when empty), from the same
-  `/export-data` read `ls` makes.
+- A blank line and the description (`no description` when empty), from the
+  `/export-data` read, which `ls` no longer makes.
 - `done when:` and one `- [x] <outcome>` or `- [ ] <outcome>` line per outcome
   (Pomb's `subtasks` in the `/export-data` task row), then a blank line, when
   the card has any.
@@ -5602,7 +5604,7 @@ A crashed agent's claim lapses after its 900-second lease.
 Readers of the lease:
 
 - `ls` adds a holder column before the name, only when a listed card has a
-  live owner (`-` for the others). It reads `owner.holder` of `/export-data`
+  live owner (`-` for the others). It reads `owner.holder` of the paged list
   while `owner.lease_expires_at` is in the future or null.
 - a lapsed lease counts as unowned in `ls`, `next` and `lint`.
 - `next` reads each card's `owner` and skips a live one.
@@ -5827,7 +5829,13 @@ Reads:
 
 - `stale` pages through `/tasks?limit=500`, following `next_cursor` with
   `&cursor=`, for `column_entered_at`. It takes the rest from `/export-data`.
-- `ls` reads `/export-data`, which alone carries each card's colour.
+- `ls` reads the paged `/tasks?limit=1000&column_id=<id>` list of each column
+  it shows, following `next_cursor`: the one column `--column` names, else
+  every column not marked done. A Done column of any size is never fetched
+  unless `--column` names it. A list row carries the colour (`color_id`), the
+  outcomes (`subtasks`), the labels, the claim and the epic child counts, so
+  `ls` needs no `/export-data`. `Backend:cards` takes `{ column = NAME }` or
+  `{ open = true }` for this, and the cards it returns lack the description.
 - The departed, sitting and comments waits and the `--before` and `--after`
   anchor of `add` read the paged `/tasks?limit=1000` list, following
   `next_cursor`. So do the turn lookup and the stage and lead waits. They use

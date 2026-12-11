@@ -247,8 +247,15 @@ export type CardOpts = {
 }
 
 export type CardsOpts = {
-    ---read the paged task list, which leaves out the description, the outcomes and the colour
+    ---read the paged task list, which carries the outcomes and the colour but not the description
     summary: boolean?,
+    ---read only the paged list of this column, whose description the cards then lack
+    column: string?,
+    ---read only the paged lists of the columns not marked done, whose description the cards then
+    ---lack
+    open: boolean?,
+    ---leave out the cards of an archived lane
+    skip_archived: boolean?,
 }
 
 export type Backend = {
@@ -268,8 +275,8 @@ export type Backend = {
     timed: boolean?,
     ---the card with that id, or nil and a message
     card: (self: Backend, id: string, opts: CardOpts?) -> (Card?, string?),
-    ---every card in column order, or nil and a message, from the paged task list when `summary`
-    ---is set
+    ---every card in column order, or nil and a message, from the paged task list when `summary`,
+    ---`column` or `open` is set
     cards: (self: Backend, opts: CardsOpts?) -> ({ Card }?, string?),
     ---the names of the lanes in board order, empty on a board with fewer than two lanes, or nil
     ---and a message

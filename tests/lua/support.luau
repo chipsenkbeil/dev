@@ -958,6 +958,38 @@ end
 -- Pomb routes for the fake HTTP server
 local POMB = {}
 
+---Make the routes that answer the task list of one column, as Pomb does for `column_id`.
+---
+---A column of the export gets the tasks it holds, and any other column gets an empty page. A row
+---keeps the description of the export, which the real list leaves out, so a test of that gap
+---serves its own rows.
+---@param lines one JSON text per task
+---@return the routes, the first match wins
+local function column_routes(lines)
+    local order: { string } = {}
+    local held: { [string]: { string } } = {}
+    for _, line in ipairs(lines) do
+        local column = line:match('"column_id":"([^"]+)"')
+        if column then
+            if not held[column] then
+                held[column] = {}
+                order[#order + 1] = column
+            end
+            table.insert(held[column], line)
+        end
+    end
+    local routes = {}
+    for _, column in ipairs(order) do
+        routes[#routes + 1] = {
+            path = "*/tasks?limit=1000&column_id=" .. column .. "*",
+            body = '{"items":[' .. table.concat(held[column], ",") .. '],"next_cursor":null}',
+        }
+    end
+    routes[#routes + 1] =
+        { path = "*/tasks?limit=1000&column_id=*", body = '{"items":[],"next_cursor":null}' }
+    return routes
+end
+
 local function export_lines(root)
     local text = fs.read(root .. "/export.json") or '{"tasks":[]}'
     text = text:gsub('},{"id":"(%w%w%w%w%w%w%w%w%-%w%w%w%w%-)', '}\n{"id":"%1')
@@ -1057,6 +1089,9 @@ function M.pomb_routes(root, first_id, second_id, links_id)
             .. first_id
             .. '","column_entered_at":"2020-01-01T00:00:00.5+00:00"}],"next_cursor":"c2"}',
     })
+    for _, route in ipairs(column_routes(page)) do
+        add(route)
+    end
     add({
         path = "*/tasks?limit=1000*",
         body = '{"items":[' .. table.concat(page, ",") .. '],"next_cursor":null}',
@@ -1381,6 +1416,9 @@ local function pomb_routes_at(root, ids, att_step, sub_step)
     local page = {}
     for _, card in ipairs(cards) do
         page[#page + 1] = card.json
+    end
+    for _, route in ipairs(column_routes(page)) do
+        add(route.path, route.body)
     end
     add("*/tasks?limit=1000*", '{"items":[' .. table.concat(page, ",") .. '],"next_cursor":null}')
     add("*/tasks?*", '{"items":[{"id":"' .. ids.first .. '"}],"next_cursor":null}')

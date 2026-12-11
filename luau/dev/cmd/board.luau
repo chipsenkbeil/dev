@@ -477,7 +477,11 @@ function commands.ls(backend, opts, _, _, screen)
         end
         want = column
     end
-    local cards, message = backend:cards({ skip_archived = lane == nil })
+    local cards, message = backend:cards({
+        skip_archived = lane == nil,
+        column = want,
+        open = want == nil,
+    })
     if not cards then
         return failure(message)
     end

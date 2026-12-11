@@ -230,7 +230,7 @@ test("ls lists the cards in column order through pass and http", function()
         }, "\n")
     )
 
-    -- Expect the token read through pass and the export fetched over http
+    -- Expect the token read through pass and the Ready list fetched over http
     local calls = read(root, "calls")
     ok(
         calls:find(
@@ -240,7 +240,8 @@ test("ls lists the cards in column order through pass and http", function()
         ),
         calls
     )
-    ok(requests(root):find("GET /api/boards/board-1/export-data", 1, true), requests(root))
+    local list = "GET /api/boards/board-1/tasks?limit=1000&column_id=" .. READY_COLUMN
+    ok(requests(root):find(list, 1, true), requests(root))
 end)
 
 ---Run `ls` on an export of `extra` more cards and count the requests it made.
