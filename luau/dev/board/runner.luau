@@ -314,7 +314,7 @@ local function renew_claim(
             fence = held and held.fence,
             epic = card.epic,
         })
-    end, function(refusal: string?): unknown
+    end, function(refusal: string?): core.TransportFailure?
         return backend:failure(refusal)
     end, claims.TICK_SECONDS)
     if not fence then

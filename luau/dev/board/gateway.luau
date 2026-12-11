@@ -17,7 +17,7 @@ function M.retryable(status: number?): boolean
     if not status then
         return true
     end
-    local failure: pomb.Failure = {
+    local failure: core.TransportFailure = {
         reason = core.TransportReason.REFUSED,
         detail = { status = status },
     }
@@ -40,7 +40,7 @@ end
 ---@return the refusal of the last call, nil when it answered
 function M.claim_retrying<T>(
     call: () -> (T?, string?),
-    failure: (message: string?) -> unknown,
+    failure: (message: string?) -> core.TransportFailure?,
     cap: number
 ): (T?, string?)
     local result: T?, message: string?
