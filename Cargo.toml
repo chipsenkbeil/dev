@@ -38,6 +38,7 @@ crossterm = "0.29"
 fs4 = "0.13"
 full_moon = { version = "3", features = ["luau"] }
 include_dir = "0.7"
+jiff = "0.2"
 mlua = { version = "0.12", features = ["luau"] }
 regex = "1"
 regex-syntax = "0.8"

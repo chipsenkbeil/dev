@@ -38,6 +38,8 @@ pub mod signals;
 pub mod spec;
 /// `dev.term`: the terminal.
 pub mod term;
+/// `dev.time`: times, zones and spans.
+pub mod time;
 /// `dev.toml`: TOML parsing and editing.
 pub mod toml;
 

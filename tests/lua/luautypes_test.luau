@@ -30,6 +30,7 @@ local MODULES = {
     progress = require("@dev/progress"),
     regex = require("@dev/regex"),
     diff = require("@dev/diff"),
+    time = require("@dev/time"),
     spec = require("@dev/spec"),
 }
 

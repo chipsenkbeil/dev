@@ -1,9 +1,10 @@
 --!strict
 local core = require("@dev/board/core")
 local lock = require("@dev/lock")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
+local time = require("@dev/time")
 local xdg = require("@dev/xdg")
 
 local PRIVATE_MODE = tonumber("600", 8)
@@ -30,7 +31,7 @@ end
 ---Make a random id, the shape of a version 4 UUID.
 ---@return id the id, in lower case hex
 function M.id(): string
-    local bytes = assert(dev_os.random_bytes(ID_BYTES))
+    local bytes = assert(os.random_bytes(ID_BYTES))
     local hex = bytes:gsub(".", function(char: string): string
         return string.format("%02x", char:byte())
     end)
@@ -45,13 +46,18 @@ function M.id(): string
     )
 end
 
-M.now = os.time
+---Tell the time.
+---@return seconds since the epoch
+function M.now(): number
+    return time.now().seconds
+end
 
 ---Tell the time as an RFC 3339 stamp in UTC.
 ---@param at seconds since the epoch, `now()` when nil
 ---@return stamp the stamp, such as `2026-10-27T22:28:05Z`
 function M.stamp(at: number?): string
-    return os.date("!%Y-%m-%dT%H:%M:%SZ", at or M.now())
+    local stamp = time.format({ seconds = math.floor(at or M.now()), nanos = 0, offset = 0 })
+    return assert(stamp)
 end
 
 ---Make a directory, at mode 700 when it holds private state.
@@ -66,7 +72,7 @@ local function prepare(dir: string, private: boolean?): (true?, string?, core.Fi
     if not ok then
         return nil, message, nil, nil
     end
-    if private and dev_os.run({ "chmod", "700", dir }) ~= 0 then
+    if private and os.run({ "chmod", "700", dir }) ~= 0 then
         return nil, nil, core.FileReason.PROTECT, dir
     end
     return true, nil, nil, nil

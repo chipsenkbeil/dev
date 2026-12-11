@@ -4,6 +4,7 @@ local fs = require("@dev/fs")
 local json = require("@dev/json")
 local term = require("@dev/term")
 local text = require("@dev/text")
+local time = require("@dev/time")
 local ui = require("@dev/ui")
 local picker = require("@dev/ui/picker")
 local command = require("@dev/command")
@@ -250,33 +251,6 @@ local function sessions_of(value: unknown): { unknown }?
     return shown :: { unknown }
 end
 
----Read a decoded number made of digits.
----@param digits the digits as matched
----@return the number
-local function whole(digits: string): number
-    return tonumber(digits) or 0
-end
-
----Count the seconds from the epoch to midnight UTC of a date.
----@param year the year
----@param month the month, 1 to 12
----@param day the day of the month
----@return seconds since the epoch
-local function midnight(year: number, month: number, day: number): number
-    if month <= 2 then
-        year = year - 1
-    end
-    local era = math.floor(year / 400)
-    local year_of_era = year - era * 400
-    local month_index = (month + 9) % 12
-    local day_of_year = math.floor((153 * month_index + 2) / 5) + day - 1
-    local day_of_era = year_of_era * 365
-        + math.floor(year_of_era / 4)
-        - math.floor(year_of_era / 100)
-        + day_of_year
-    return (era * 146097 + day_of_era - 719468) * SECONDS_PER_DAY
-end
-
 ---Read an RFC 3339 time, with optional fractional seconds and `Z` or an offset.
 ---@param stamp the time as ci writes it, which is nil or `json.null` when ci gives none
 ---@return seconds since the epoch, nil when it does not parse
@@ -284,26 +258,8 @@ function M.parse_time(stamp: unknown): number?
     if type(stamp) ~= "string" then
         return nil
     end
-    local y, mo, d, h, mi, s, rest =
-        stamp:match("^(%d%d%d%d)-(%d%d)-(%d%d)T(%d%d):(%d%d):(%d%d)(.*)$")
-    if not (y and mo and d and h and mi and s and rest) then
-        return nil
-    end
-    rest = rest:gsub("^%.%d+", "")
-    local offset = 0
-    if rest ~= "Z" then
-        local sign, oh, om = rest:match("^([+-])(%d%d):(%d%d)$")
-        if not (sign and oh and om) then
-            return nil
-        end
-        offset = (whole(oh) * SECONDS_PER_HOUR + whole(om) * SECONDS_PER_MINUTE)
-            * (sign == "+" and 1 or -1)
-    end
-    return midnight(whole(y), whole(mo), whole(d))
-        + whole(h) * SECONDS_PER_HOUR
-        + whole(mi) * SECONDS_PER_MINUTE
-        + whole(s)
-        - offset
+    local parsed = time.parse(stamp)
+    return if parsed then parsed.seconds else nil
 end
 
 ---Name a span in its largest whole unit.

@@ -274,6 +274,24 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   `text` with the line ending.
 - Both texts must be valid UTF-8, and any other string raises.
 
+### @dev/time
+
+- A time is a table of `seconds` since the Unix epoch, `nanos` past them and
+  `offset`, the seconds east of UTC it is shown at.
+- `now()` returns the current time, shown in UTC.
+- `parse(text)` reads an RFC 3339 stamp, keeping the offset it carries, or
+  returns `nil, reason` when the text is no stamp or has no offset.
+- `format(time, zone?)` writes a time as RFC 3339, with `Z` for a zero offset.
+  It writes the time's own offset, or the offset `zone` has at that instant
+  when one is given, as `UTC` or an IANA name such as `America/New_York`.
+- `convert(time, zone)` returns the same instant shown at the offset `zone`
+  has then.
+- `add(time, seconds)` and `sub(time, seconds)` move a time later or earlier
+  and keep its offset.
+- `duration(text)` returns the seconds of a span: whole seconds, or units such
+  as `90s`, `15m`, `2h` and `1h30m`. These are the forms `--job-timeout` takes.
+- Every function but `now` returns `nil, reason` when it fails.
+
 ### @dev/manifest
 
 - `parse(text)` reads a tools manifest, and `column` and `select` read one
