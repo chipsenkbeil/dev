@@ -2189,12 +2189,13 @@ function Backend.ask(
     return true, nil
 end
 
----Compare the choices of two questions, which the comment types do not name.
+---Compare the choices of two questions.
 ---@param first the first question
 ---@param other the second question
 ---@return whether both menus hold the same labels and columns
-local function same_menu(first: unknown, other: unknown): boolean
-    local mine, theirs = rows(field(first, "choices")), rows(field(other, "choices"))
+local function same_menu(first: core.Question?, other: core.Question?): boolean
+    local mine = if first then first.choices else {}
+    local theirs = if other then other.choices else {}
     if #mine ~= #theirs then
         return false
     end
@@ -2457,11 +2458,11 @@ function Backend.__question(self: Backend, question: unknown): core.Question?
     if raw == nil then
         return nil
     end
-    local choices: { { label: unknown, column_id: string?, column: string? } } = {}
+    local choices: { core.QuestionChoice } = {}
     for index, choice in ipairs(rows(raw.choices)) do
         local column_id = string_of(present(choice.column_id))
         choices[index] = {
-            label = choice.label,
+            label = string_of(choice.label) or "",
             column_id = column_id,
             column = if column_id then self:__column_name(column_id) else nil,
         }
@@ -2477,7 +2478,7 @@ function Backend.__question(self: Backend, question: unknown): core.Question?
                 quote = string_of(answered.quote),
             }
             else nil,
-        recommended = present(raw.recommended),
+        recommended = number_of(present(raw.recommended)),
         addressee = present(raw.addressee),
         choices = choices,
     }

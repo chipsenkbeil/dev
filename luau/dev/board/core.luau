@@ -714,9 +714,22 @@ export type Comment = {
     question: Question?,
 }
 
+export type QuestionChoice = {
+    ---the choice's label
+    label: string,
+    ---the id of the column the card moves to, nil when the choice names none
+    column_id: string?,
+    ---the name of that column, nil when the choice names none
+    column: string?,
+}
+
 export type Question = {
     ---the question
     text: string,
+    ---the choices in order, empty when the question offers none
+    choices: { QuestionChoice },
+    ---the number of the recommended choice, nil when none is
+    recommended: number?,
     ---how the question was answered, nil while it is open
     answer: { choice: number?, other: string?, quote: string? }?,
 }

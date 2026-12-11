@@ -398,13 +398,10 @@ local function answer_lines(question: core.Question): { string }
     end
     local lines: { string } = {}
     local index = tonumber(answer.choice)
-    local choices = shape.items(shape.field(question, "choices"))
-    local choice = if index then choices[index] else nil
-    if type(choice) == "table" then
-        local column = shape.text(shape.field(choice, "column"))
-        local suffix = if column then ` ({column})` else ""
-        local label = shape.text(shape.field(choice, "label")) or ""
-        lines[1] = `answered: {index}. {label}{suffix}`
+    local choice = if index then question.choices[index] else nil
+    if choice then
+        local suffix = if choice.column then ` ({choice.column})` else ""
+        lines[1] = `answered: {index}. {choice.label}{suffix}`
     elseif index then
         lines[1] = `answered: {index}`
     elseif type(answer.other) == "string" and answer.other ~= "" then
@@ -420,13 +417,10 @@ end
 ---@param question the question, which holds its choices as the board sent them
 local function choice_lines(question: core.Question): { string }
     local lines: { string } = {}
-    local recommended = shape.number(shape.field(question, "recommended"))
-    for index, choice in ipairs(shape.items(shape.field(question, "choices"))) do
-        local label = shape.text(shape.field(choice, "label")) or ""
-        local column = shape.text(shape.field(choice, "column"))
-        local where = if column then ` ({column})` else ""
-        local mark = if recommended == index then " [recommended]" else ""
-        lines[#lines + 1] = `{index}. {label}{where}{mark}`
+    for index, choice in ipairs(question.choices) do
+        local where = if choice.column then ` ({choice.column})` else ""
+        local mark = if question.recommended == index then " [recommended]" else ""
+        lines[#lines + 1] = `{index}. {choice.label}{where}{mark}`
     end
     return lines
 end
