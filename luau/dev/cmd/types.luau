@@ -1,6 +1,7 @@
 --!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local glob = require("@dev/glob")
 local json = require("@dev/json")
 local project = require("@dev/project")
 local lintset = require("@dev/lintset")
@@ -170,25 +171,17 @@ local function git_lua_files(root: string): { string }?
 end
 
 local function find_lua_files(root: string): { string }
-    local out = os.capture({
-        "find",
-        root,
-        "(",
-        "-name",
-        ".git",
-        "-o",
-        "-name",
-        ".jj",
-        ")",
-        "-prune",
-        "-o",
-        "-type",
-        "f",
-        "-name",
-        "*.lua",
-        "-print0",
-    }, { stderr = "null" })
-    return nul_split(out)
+    local found = glob.walk(root, {
+        hidden = true,
+        gitignore = false,
+        include = { "*.lua" },
+        exclude = { ".git", ".jj" },
+    }) or {}
+    local files: { string } = {}
+    for _, path in ipairs(found) do
+        files[#files + 1] = root .. "/" .. path
+    end
+    return files
 end
 
 local function lua_files(root: string): { string }
@@ -208,22 +201,15 @@ local function dev_luau_files(root: string): { string }
     if not fs.is_dir(root .. "/.dev") then
         return {}
     end
-    local out = os.capture({
-        "find",
-        ".dev",
-        "-type",
-        "f",
-        "(",
-        "-name",
-        "*.luau",
-        "-o",
-        "-name",
-        "*.lua",
-        ")",
-        "-print0",
-    }, { cwd = root, stderr = "null" })
-    local files = nul_split(out)
-    table.sort(files)
+    local found = glob.walk(root .. "/.dev", {
+        hidden = true,
+        gitignore = false,
+        include = { "*.luau", "*.lua" },
+    }) or {}
+    local files: { string } = {}
+    for _, path in ipairs(found) do
+        files[#files + 1] = ".dev/" .. path
+    end
     return files
 end
 

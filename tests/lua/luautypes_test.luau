@@ -30,6 +30,7 @@ local MODULES = {
     progress = require("@dev/progress"),
     regex = require("@dev/regex"),
     diff = require("@dev/diff"),
+    glob = require("@dev/glob"),
     time = require("@dev/time"),
     semver = require("@dev/semver"),
     base64 = require("@dev/base64"),

@@ -276,6 +276,31 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   `text` with the line ending.
 - Both texts must be valid UTF-8, and any other string raises.
 
+### @dev/glob
+
+- `compile(globs)` returns a matcher for a list of globs, or `nil, reason`
+  naming the glob it refuses. A glob with no `/` matches a name at any depth,
+  so `*.lua` matches `a.lua` and `x/y/a.lua`. A glob with a `/` matches the
+  whole path from the root, where `*` stays inside one folder and `**` crosses
+  folders, as in `src/**/*.rs`.
+- `matcher:is_match(path)` tells whether a `/` separated path matches any of
+  the globs. A matcher of no globs matches nothing.
+- `walk(root, opts?)` lists the files under `root` as paths relative to it,
+  written with `/` and sorted bytewise, or returns `nil, reason` when `root` is
+  no folder or a glob is invalid. A link and a folder are never listed. A
+  file whose path is not valid UTF-8 and an entry it cannot read are skipped.
+  A link as `root` is followed.
+- `opts.hidden` lists hidden files and folders when true (false by default).
+- `opts.gitignore` skips what the `.gitignore` files under `root` exclude
+  (true by default). It reads no `.gitignore` above `root`, no global ignore
+  file and no `.ignore` file, and it needs no `.git` folder.
+- `opts.max_depth` is the deepest level to list, where 1 is the entries of
+  `root` itself. There is no limit by default.
+- `opts.include` is a list of globs, and a file must match one. A missing or
+  empty list lists every file.
+- `opts.exclude` is a list of globs, and a file or folder that matches one is
+  skipped, a folder with all it holds.
+
 ### @dev/time
 
 - A time is a table of `seconds` since the Unix epoch, `nanos` past them and

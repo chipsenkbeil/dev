@@ -1,6 +1,7 @@
 --!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local glob = require("@dev/glob")
 
 local M = {}
 
@@ -131,34 +132,13 @@ function M.root()
 end
 
 local function has_lua_file(root: string): boolean
-    local out = os.capture({
-        "find",
-        "-H",
-        root,
-        "-mindepth",
-        "1",
-        "-maxdepth",
-        tostring(LUA_SEARCH_DEPTH),
-        "(",
-        "-name",
-        ".*",
-        "-o",
-        "-name",
-        "node_modules",
-        "-o",
-        "-name",
-        "target",
-        ")",
-        "-prune",
-        "-o",
-        "-type",
-        "f",
-        "-name",
-        "*.lua",
-        "-print",
-        "-quit",
-    }, { stderr = "null" })
-    return out ~= ""
+    local found = glob.walk(root, {
+        gitignore = false,
+        max_depth = LUA_SEARCH_DEPTH,
+        include = { "*.lua" },
+        exclude = { "node_modules", "target" },
+    })
+    return found ~= nil and #found > 0
 end
 
 ---Name the project's language by the files in its root.

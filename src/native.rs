@@ -4,6 +4,8 @@ pub mod base64;
 pub mod diff;
 /// `dev.fs`: files, folders and file descriptors.
 pub mod fs;
+/// `dev.glob`: glob matching and gitignore-aware folder walks.
+pub mod glob;
 /// `dev.globals`: the parsed global flags.
 pub mod globals;
 /// `dev.hash`: SHA-256 digests.

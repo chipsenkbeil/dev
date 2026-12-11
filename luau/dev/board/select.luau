@@ -1,8 +1,8 @@
 --!strict
 local config = require("@dev/config")
 local command = require("@dev/command")
-local os = require("@dev/os")
 local fs = require("@dev/fs")
+local glob = require("@dev/glob")
 
 ---The test suites a change touches, which a card's check runs in place of the whole suite.
 local M = {}
@@ -291,44 +291,19 @@ end
 ---@param root the project root
 ---@return the text by path, nil when the files could not be listed
 function M.sources(root: string): Sources?
-    local out, code = os.capture({
-        "find",
-        root,
-        "(",
-        "-name",
-        ".jj",
-        "-o",
-        "-name",
-        ".git",
-        ")",
-        "-prune",
-        "-o",
-        "-type",
-        "f",
-        "(",
-        "-name",
-        "*.lua",
-        "-o",
-        "-name",
-        "*.luau",
-        "-o",
-        "-name",
-        "*.bats",
-        "-o",
-        "-name",
-        "*.sh",
-        ")",
-        "-print0",
-    }, { stderr = "null" })
-    if code ~= 0 then
+    local paths = glob.walk(root, {
+        hidden = true,
+        gitignore = false,
+        include = { "*.lua", "*.luau", "*.bats", "*.sh" },
+        exclude = { ".jj", ".git" },
+    })
+    if not paths then
         return nil
     end
     local sources: Sources = {}
-    local prefix = root:gsub("/+$", "") .. "/"
-    for full in out:gmatch("([^%z]+)%z") do
-        local path = full:sub(#prefix + 1)
+    for _, path in ipairs(paths) do
         if path:match("%.luau?$") or is_suite(path) then
-            local text = fs.read(full)
+            local text = fs.read(fs.join(root, path))
             if text then
                 sources[path] = text
             end

@@ -1,6 +1,7 @@
 --!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local glob = require("@dev/glob")
 
 local M = {}
 
@@ -42,15 +43,15 @@ local function second_line(root: string, path: string): string
     return ""
 end
 
-local function found(root: string, args: { string }): { string }
-    local argv = { "find", ".dev", "-type", "f" }
-    for _, arg in ipairs(args) do
-        argv[#argv + 1] = arg
-    end
-    local text = os.capture(argv, { cwd = root, stderr = "null" })
+local function found(root: string, include: { string }?): { string }
+    local walked = glob.walk(fs.join(root, ".dev"), {
+        hidden = true,
+        gitignore = false,
+        include = include,
+    }) or {}
     local paths: { string } = {}
-    for path in text:gmatch("[^\n]+") do
-        paths[#paths + 1] = path
+    for _, path in ipairs(walked) do
+        paths[#paths + 1] = ".dev/" .. path
     end
     return paths
 end
@@ -71,7 +72,7 @@ end
 ---@return sorted warning lines, empty when there are none
 function M.problems(root: string): { string }
     local lines: { string } = {}
-    for _, path in ipairs(found(root, { "-name", "*.sh" })) do
+    for _, path in ipairs(found(root, { "*.sh" })) do
         if path:sub(1, #DIR) ~= DIR and not at_shell_home(path) then
             lines[#lines + 1] = path
                 .. ": shell outside "
@@ -79,7 +80,7 @@ function M.problems(root: string): { string }
                 .. ", port it to Lua (dev help porting)"
         end
     end
-    for _, path in ipairs(found(root, {})) do
+    for _, path in ipairs(found(root)) do
         if path:sub(1, #DIR) == DIR then
             lines[#lines + 1] = header_problem(root, path)
         end

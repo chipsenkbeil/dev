@@ -312,6 +312,8 @@ dependencies = [
  "fs4",
  "full_moon",
  "getrandom 0.4.3",
+ "globset",
+ "ignore",
  "include_dir",
  "jiff",
  "mlua",
