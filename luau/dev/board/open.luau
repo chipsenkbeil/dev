@@ -65,9 +65,11 @@ local function standing_key(token_key: string, agent: string): string?
     return nil
 end
 
-local function new_local(opts: { name: string, path: string, private: boolean? }): core.Backend
-    -- The local Backend takes its own class as self, which the analyzer cannot match to core's
-    return localboard.new(opts) :: core.Backend
+---Build a local board and check it against the backend contract.
+---@param opts the board's name and file
+local function local_board(opts: localboard.Opts): core.Backend
+    local board: core.Backend = localboard.new(opts)
+    return board
 end
 
 local function open_backend(
@@ -77,13 +79,13 @@ local function open_backend(
 ): (core.Backend?, string?)
     if settings.backend == core.Backend.LOCAL then
         if settings.path then
-            return new_local({ name = settings.name, path = settings.path }), nil
+            return local_board({ name = settings.name, path = settings.path }), nil
         end
         if not settings.name:find(LOCAL_NAME_PATTERN) or #settings.name > setup.NAME_CHARS then
             return nil,
                 "A local board's name must be letters, digits, dots, dashes and underscores to name its file. Otherwise set the `path` setting of `[board]`."
         end
-        return new_local({
+        return local_board({
             name = settings.name,
             path = store.dir() .. "/" .. settings.name .. ".json",
             private = true,
@@ -114,9 +116,7 @@ local function open_backend(
     if not backend then
         return nil, M.POMB_REFUSALS[reason or pomb.Reason.BAD_URL]
     end
-
-    -- The pomb Backend takes its own class as self, which the analyzer cannot match to core.Backend
-    return backend :: core.Backend, nil
+    return backend, nil
 end
 
 ---Build the backend a project's board uses.

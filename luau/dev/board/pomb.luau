@@ -3538,8 +3538,7 @@ function Backend.__board(self: Backend, name: string): Backend
 end
 
 function Backend.other_board(self: Backend, name: string): (core.Backend?, string?)
-    -- The methods take the pomb class as self, so the analyzer cannot match it to core.Backend
-    return self:__board(name) :: core.Backend, nil
+    return self:__board(name), nil
 end
 
 local function escaped(word: string): string

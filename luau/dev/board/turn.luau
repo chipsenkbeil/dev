@@ -168,8 +168,7 @@ local function turn_card(backend: core.Backend): (core.Card?, string?)
         return nil, "The landing turn card could not be read." .. sentence_after(message)
     end
     local added: core.Card?
-    added, message =
-        backend:add(M.NAME, assert(backend.stages).icebox, { checks = {}, once = true })
+    added, message = backend:add(M.NAME, assert(backend.stages).icebox, { once = true })
     if not added then
         return nil, "The landing turn card could not be added." .. sentence_after(message)
     end

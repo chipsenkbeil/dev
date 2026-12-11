@@ -127,6 +127,7 @@ fn function_name<'a>(line: &'a str, table: Option<&str>) -> Option<&'a str> {
 #[must_use]
 fn field_name(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("    ")?;
+    let rest = rest.strip_prefix("read ").unwrap_or(rest);
     if let Some(quoted) = rest.strip_prefix("[\"") {
         let (name, after) = quoted.split_once("\"]")?;
         return after.starts_with(':').then_some(name);

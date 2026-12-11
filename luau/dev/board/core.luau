@@ -116,6 +116,10 @@ export type ColumnRow = {
     name: string,
     ---whether a card in it counts as finished
     is_done: boolean,
+    ---whether a card in it no longer blocks the cards it blocks, nil on a local board
+    clears_blockers: boolean?,
+    ---whether it holds the cards waiting on an answer, nil on a local board
+    is_blocked: boolean?,
     ---how many cards it holds at most, nil when it has no limit, and always nil on a local board
     wip_limit: number?,
     ---whether the board refuses outcome changes on a card in it, nil when the backend sends no
@@ -258,13 +262,17 @@ export type CardsOpts = {
     skip_archived: boolean?,
 }
 
+---The receiver of a backend method, which each backend types as its own class. Luau checks a
+---method's receiver by contravariance, so only `any` lets both classes satisfy `Backend`.
+export type Receiver = any
+
 export type Backend = {
     ---the backend and board, as `status` prints them
-    describe: (self: Backend) -> string,
+    read describe: (self: Receiver) -> string,
     ---the link that opens the card, nil on a board with no host
-    card_url: ((self: Backend, id: string) -> string)?,
+    read card_url: ((self: Receiver, id: string) -> string)?,
     ---the names of the columns marked finished, in board order, or nil and a message
-    done_columns: (self: Backend) -> ({ string }?, string?),
+    read done_columns: (self: Receiver) -> ({ string }?, string?),
     ---the `[board.columns]` map the runner resolves into `stages`
     column_map: { [string]: string }?,
     ---the project root the board's config lives under
@@ -272,48 +280,63 @@ export type Backend = {
     ---the column set of this run, which the runner sets before a command
     stages: Stages?,
     ---whether the board keeps time entries, false on a local board
-    timed: boolean?,
+    read timed: boolean?,
     ---the card with that id, or nil and a message
-    card: (self: Backend, id: string, opts: CardOpts?) -> (Card?, string?),
+    read card: (self: Receiver, id: string, opts: CardOpts?) -> (Card?, string?),
     ---every card in column order, or nil and a message, from the paged task list when `summary`,
     ---`column` or `open` is set
-    cards: (self: Backend, opts: CardsOpts?) -> ({ Card }?, string?),
+    read cards: (self: Receiver, opts: CardsOpts?) -> ({ Card }?, string?),
     ---the names of the lanes in board order, empty on a board with fewer than two lanes, or nil
     ---and a message
-    lanes: (self: Backend) -> ({ string }?, string?),
+    read lanes: (self: Receiver) -> ({ string }?, string?),
     ---whether the board defines the custom field with that key, or nil and a message
-    has_field: (self: Backend, key: string) -> (boolean?, string?),
+    read has_field: (self: Receiver, key: string) -> (boolean?, string?),
     ---the top unclaimed, unblocked card of that column without needs:human, or nil and a message
     ---when it failed, narrowed by opts.label, opts.max_size and opts.lane
-    next: (self: Backend, column: string, opts: NextOpts?) -> (Card?, string?),
+    read next: (self: Receiver, column: string, opts: NextOpts?) -> (Card?, string?),
     ---the new card, or with `once` the open card of that name and true when one existed
-    add: (
-        self: Backend,
+    read add: (
+        self: Receiver,
         name: string,
         column: string,
         opts: AddOpts?
     ) -> (Card?, string?, boolean?),
     ---the time each card entered its column, as an RFC 3339 stamp by card id, or nil and a message
-    entered: (self: Backend) -> ({ [string]: string }?, string?),
+    read entered: (self: Receiver) -> ({ [string]: string }?, string?),
     ---the card given the palette colour of that value, checked against the claim's fence when one
     ---is given
-    set_size: (self: Backend, id: string, color: string, fence: number?) -> (boolean?, string?),
+    read set_size: (
+        self: Receiver,
+        id: string,
+        color: string,
+        fence: number?
+    ) -> (boolean?, string?),
     ---the card's due date set to that `YYYY-MM-DD` date, or cleared when the date is nil, checked
     ---against the claim's fence when one is given
-    set_due: (self: Backend, id: string, date: string?, fence: number?) -> (boolean?, string?),
+    read set_due: (
+        self: Receiver,
+        id: string,
+        date: string?,
+        fence: number?
+    ) -> (boolean?, string?),
     ---the card's whole label list replaced, checked against the claim's fence when one is given
-    set_labels: (
-        self: Backend,
+    read set_labels: (
+        self: Receiver,
         id: string,
         labels: { string },
         fence: number?
     ) -> (boolean?, string?),
     ---an outcome appended to the card, checked against the claim's fence when one is given
-    add_outcome: (self: Backend, id: string, text: string, fence: number?) -> (boolean?, string?),
+    read add_outcome: (
+        self: Receiver,
+        id: string,
+        text: string,
+        fence: number?
+    ) -> (boolean?, string?),
     ---the wording or the tick of the outcome with that id changed, checked against the claim's
     ---fence when one is given
-    set_outcome: (
-        self: Backend,
+    read set_outcome: (
+        self: Receiver,
         id: string,
         outcome: string,
         fields: OutcomeFields,
@@ -321,33 +344,38 @@ export type Backend = {
     ) -> (boolean?, string?),
     ---the outcome with that id removed from the card, checked against the claim's fence when one
     ---is given
-    delete_outcome: (
-        self: Backend,
+    read delete_outcome: (
+        self: Receiver,
         id: string,
         outcome: string,
         fence: number?
     ) -> (boolean?, string?),
     ---the card's description replaced, checked against the claim's fence when one is given
-    set_description: (
-        self: Backend,
+    read set_description: (
+        self: Receiver,
         id: string,
         text: string,
         fence: number?
     ) -> (boolean?, string?),
     ---the card's title replaced, checked against the claim's fence when one is given
-    set_name: (self: Backend, id: string, name: string, fence: number?) -> (boolean?, string?),
+    read set_name: (
+        self: Receiver,
+        id: string,
+        name: string,
+        fence: number?
+    ) -> (boolean?, string?),
     ---the card's checks rows replaced by one row per command, checked against the claim's fence
     ---when one is given
-    set_checks: (
-        self: Backend,
+    read set_checks: (
+        self: Receiver,
         id: string,
         runs: { string },
         fence: number?
     ) -> (boolean?, string?),
     ---the custom field with that key replaced whole by the value, where json.null clears it,
     ---checked against the claim's fence when one is given
-    set_field: (
-        self: Backend,
+    read set_field: (
+        self: Receiver,
         id: string,
         key: string,
         value: FieldValue,
@@ -355,31 +383,31 @@ export type Backend = {
     ) -> (boolean?, string?),
     ---a comment added to the card, of kind agent unless opts names one, checked against the
     ---claim's fence when one is given
-    note: (
-        self: Backend,
+    read note: (
+        self: Receiver,
         id: string,
         body: string,
         fence: number?,
         opts: NoteOpts?
     ) -> (boolean?, string?),
     ---time logged on the card in the role, or nil and why not
-    log_time: (
-        self: Backend,
+    read log_time: (
+        self: Receiver,
         id: string,
         minutes: number,
         role: string,
         note: string?
     ) -> (boolean?, string?),
     ---the minutes and role of each time entry that started on a UTC day, or nil and why not
-    time_entries: (
-        self: Backend,
+    read time_entries: (
+        self: Receiver,
         day: string
     ) -> ({ { minutes: number, role: string? } }?, string?),
     ---the seat named SEAT taken by NAME and answered with `approved` or `changes_needed` at the
     ---revision, or nil, Pomb's refusal and `no_seat` when the card has no such seat and the token
     ---cannot add it, nil on a board with no seats
-    seat_verdict: ((
-        self: Backend,
+    read seat_verdict: ((
+        self: Receiver,
         id: string,
         seat: string,
         name: string,
@@ -389,92 +417,103 @@ export type Backend = {
     ---the seats the card holds, each with its name, holder, role, verdict and revision, a nil
     ---verdict and revision before an answer, an empty list for a card with no seats, or nil and
     ---why the read failed. The field is optional: it is nil on a board with no seats
-    seats: (self: Backend, id: string) -> ({ Seat }?, string?),
+    read seats: ((self: Receiver, id: string) -> ({ Seat }?, string?))?,
     ---the seat SEAT dropped and added back open, with the seat it held before as the fourth value
     ---(nil when the card had none), or nil, Pomb's refusal and `seats.manage` when Pomb refused
     ---the drop or the add for that permission. The field is optional: it is nil on a board with
     ---no seats
-    reset_seat: ((self: Backend, id: string, seat: string) -> (boolean?, string?, string?, Seat?))?,
+    read reset_seat: ((
+        self: Receiver,
+        id: string,
+        seat: string
+    ) -> (boolean?, string?, string?, Seat?))?,
     ---a structured question posted on the card, which Pomb moves to Blocked with needs:human, or
     ---nil and Pomb's refusal
-    ask: (self: Backend, id: string, question: Ask, fence: number?) -> (boolean?, string?),
-    ---the card's open question answered with the choice and the owner's quote, so Pomb moves the
-    ---card to that choice's column, or nil and a message. With `question`, a prefix of one open
-    ---question's id, only that question is answered
-    answer: (
-        self: Backend,
+    read ask: (self: Receiver, id: string, question: Ask, fence: number?) -> (boolean?, string?),
+    ---the card's open question answered with the choice number or the owner's own words and the
+    ---owner's quote, so Pomb moves the card to that choice's column, or nil and a message. With
+    ---`question`, a prefix of one open question's id, only that question is answered
+    read answer: (
+        self: Receiver,
         id: string,
-        choice: number,
-        quote: string,
+        answer: { choice: number?, other: string? },
+        quote: string?,
         fence: number?,
         question: string?
     ) -> (boolean?, string?),
     ---the card's comments, oldest first
-    comments: (self: Backend, id: string) -> ({ Comment }?, string?),
+    read comments: (self: Receiver, id: string) -> ({ Comment }?, string?),
     ---the card's history events, newest first
-    history: (self: Backend, id: string) -> ({ HistoryEvent }?, string?),
+    read history: (self: Receiver, id: string) -> ({ HistoryEvent }?, string?),
     ---the last move into Verify and into Done of each Done card, read from one export, or nil and
     ---a message
-    dwell: (self: Backend) -> ({ Dwell }?, string?),
+    read dwell: (self: Receiver) -> ({ Dwell }?, string?),
     ---the body of one of the caller's own comments replaced, or nil and a message
-    edit_note: (self: Backend, id: string, comment: string, body: string) -> (boolean?, string?),
+    read edit_note: (
+        self: Receiver,
+        id: string,
+        comment: string,
+        body: string
+    ) -> (boolean?, string?),
     ---one of the caller's own comments deleted, or nil and a message
-    delete_note: (self: Backend, id: string, comment: string) -> (boolean?, string?),
+    read delete_note: (self: Receiver, id: string, comment: string) -> (boolean?, string?),
     ---the card moved to the recycle bin, or nil and a message when the backend refuses
-    bin: ((self: Backend, id: string) -> (boolean?, string?))?,
+    read bin: ((self: Receiver, id: string) -> (boolean?, string?))?,
     ---the cards waiting in the recycle bin, or nil and a message
-    binned: ((self: Backend) -> ({ { id: string, name: string, restores_to: string } }?, string?))?,
+    read binned: ((
+        self: Receiver
+    ) -> ({ { id: string, name: string, restores_to: string } }?, string?))?,
     ---the name of the column the binned card came back to, or nil and a message
-    restore: ((self: Backend, id: string) -> (string?, string?))?,
+    read restore: ((self: Receiver, id: string) -> (string?, string?))?,
     ---a link of that kind (`blocked_by`, `blocks`, `related` or `parent`, which names the other
     ---card as the epic) from the card to the card with that full id, which may sit on another
     ---board; linking twice changes nothing
-    link: (self: Backend, id: string, kind: string, other: string) -> (boolean?, string?),
+    read link: (self: Receiver, id: string, kind: string, other: string) -> (boolean?, string?),
     ---the links the card holds plus a `blocks`, `related` or `child` entry for each link another
     ---card holds on it, in the order the backend gives them
-    links: (self: Backend, id: string) -> ({ Link }?, string?),
+    read links: (self: Receiver, id: string) -> ({ Link }?, string?),
     ---whether a card outside Done blocks the card, with the open blocker's id when it does, or nil
     ---and a message when the links could not be read; a blocker named by `except` is left out
-    blocked: (self: Backend, id: string, except: string?) -> (boolean?, string?),
+    read blocked: (self: Receiver, id: string, except: string?) -> (boolean?, string?),
     ---the link of that kind from the card to the card with that full id removed, or nil and a
     ---message when the card holds no such link or the backend refuses the change
-    unlink: (self: Backend, id: string, kind: string, other: string) -> (boolean?, string?),
+    read unlink: (self: Receiver, id: string, kind: string, other: string) -> (boolean?, string?),
     ---the files the card holds, oldest first, or nil and a message
-    attachments: (self: Backend, id: string) -> ({ Attachment }?, string?),
+    read attachments: (self: Receiver, id: string) -> ({ Attachment }?, string?),
     ---the file at that path uploaded to the card, or nil and the backend's refusal as it words it
-    attach: (self: Backend, id: string, path: string) -> (Attachment?, string?),
+    read attach: (self: Receiver, id: string, path: string) -> (Attachment?, string?),
     ---the open questions addressed to the calling token, oldest first, or nil and a message
-    questions: (self: Backend) -> ({ OpenQuestion }?, string?),
+    read questions: (self: Receiver) -> ({ OpenQuestion }?, string?),
     ---the attachment with that full id removed, or nil and a message
-    detach: (self: Backend, id: string, attachment: string) -> (boolean?, string?),
+    read detach: (self: Receiver, id: string, attachment: string) -> (boolean?, string?),
     ---the card's responsible session set to that name, or cleared when the name is nil, checked
     ---against the claim's fence when one is given, or nil and the backend's refusal
-    set_responsible: (
-        self: Backend,
+    read set_responsible: (
+        self: Receiver,
         id: string,
         name: string?,
         fence: number?
     ) -> (boolean?, string?),
     ---the card turned into an epic, checked against the claim's fence when one is given, or nil
     ---and the backend's refusal, as for a card that is already an epic
-    make_epic: (self: Backend, id: string, fence: number?) -> (boolean?, string?),
+    read make_epic: (self: Receiver, id: string, fence: number?) -> (boolean?, string?),
     ---the card's epic and the count of its children
-    family: (self: Backend, id: string) -> (Family?, string?),
+    read family: (self: Receiver, id: string) -> (Family?, string?),
     ---every card labelled needs:human on the boards the token sees, newest column entry first,
     ---with the names of the boards whose cards the token could not read, or nil and a message
-    needs_human: (self: Backend) -> ({ HumanCard }?, ({ string } | string)?),
+    read needs_human: (self: Receiver) -> ({ HumanCard }?, ({ string } | string)?),
     ---the backend of another board on the same server, or nil and a message
-    other_board: (self: Backend, name: string) -> (Backend?, string?),
+    read other_board: (self: Receiver, name: string) -> (Backend?, string?),
     ---whether the board exists, or nil and a message
-    find: (self: Backend) -> (boolean?, string?),
+    read find: (self: Receiver) -> (boolean?, string?),
     ---the names of the boards the token sees, in the server's order, or nil and a message
-    boards: (self: Backend) -> ({ string }?, string?),
+    read boards: (self: Receiver) -> ({ string }?, string?),
     ---the columns of the named board, or of this one when nil, in board order, or nil and a
     ---message
-    columns: (self: Backend, name: string?) -> ({ ColumnRow }?, string?),
+    read columns: (self: Receiver, name: string?) -> ({ ColumnRow }?, string?),
     ---the events after the cursor, oldest first, held up to `timeout` seconds
-    wait: (
-        self: Backend,
+    read wait: (
+        self: Receiver,
         after: string?,
         kinds: { string }?,
         timeout: number?
@@ -482,8 +521,8 @@ export type Backend = {
     ---the card moved to a column, or nil, a message and `full` when Pomb refuses it at a limit,
     ---or nil, no message and `no_column` or `no_lane` when the board lacks it, which
     ---`move_refusal` writes
-    move: (
-        self: Backend,
+    read move: (
+        self: Receiver,
         id: string,
         column: string,
         opts: MoveOpts?
@@ -491,8 +530,8 @@ export type Backend = {
     ---the card moved to a column of the Pomb board `name` after both boards' palettes and field
     ---keys were read, or nil and a message, or nil, no message, a reason and its detail, which
     ---`cross_move_refusal` writes
-    move_to_board: (
-        self: Backend,
+    read move_to_board: (
+        self: Receiver,
         id: string,
         name: string,
         column: string,
@@ -500,21 +539,26 @@ export type Backend = {
     ) -> (boolean?, string?, CrossMoveReason?, string?),
     ---the column and group limits the board holds, or those of the Pomb board named `name`, empty
     ---on a board with none, or nil and a message
-    limits: (self: Backend, name: string?) -> (Limits?, string?),
+    read limits: (self: Receiver, name: string?) -> (Limits?, string?),
     ---the fence of the owner grab, renewed when the caller's live fence is given
-    claim: (self: Backend, id: string, claimant: string, opts: ClaimOpts) -> (number?, string?),
+    read claim: (
+        self: Receiver,
+        id: string,
+        claimant: string,
+        opts: ClaimOpts
+    ) -> (number?, string?),
     ---the owner lease ended, or nil, a message, or for a fixed refusal nil, no message, its reason
     ---and the detail the sentence names (the holder, or the card id), which `release_refusal`
     ---writes
-    release: (
-        self: Backend,
+    read release: (
+        self: Receiver,
         id: string,
         fence: number
     ) -> (boolean?, string?, ReleaseReason?, string?),
     ---the pid of a detached loop that renews the owner lease every tick until the state file
     ---loses the fence or the ticks run out
-    keepalive: (
-        self: Backend,
+    read keepalive: (
+        self: Receiver,
         id: string,
         fence: number,
         ticks: number,
@@ -522,7 +566,7 @@ export type Backend = {
         name: string
     ) -> (number?, string?),
     ---why the call that wrote the message failed, nil when the backend recorded no reason
-    failure: (self: Backend, message: string?) -> TransportFailure?,
+    read failure: (self: Receiver, message: string?) -> TransportFailure?,
 }
 
 export type Link = {
@@ -699,6 +743,8 @@ export type Ask = {
     recommended: number?,
     ---why the agent cannot decide alone
     why: string?,
+    ---who the question is for, nil for the owner
+    addressee: string?,
 }
 
 export type NextOpts = {
@@ -716,7 +762,9 @@ export type AddOpts = {
     ---the standard value of the palette colour to give it
     color: string?,
     ---the run commands to give it, one checks row each
-    checks: { string },
+    checks: { string }?,
+    ---the labels to give it
+    labels: { string }?,
     ---the Done when outcomes to give it, one subtask each
     outcomes: { string }?,
     ---whether to create it as an epic

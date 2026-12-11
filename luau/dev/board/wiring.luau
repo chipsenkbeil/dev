@@ -39,14 +39,20 @@ local function failure(message: string?): clock.Result
     return { message = result.message, code = result.code }
 end
 
+---Read the project root the runner set on the board before the command.
+---@param backend the board
 local function root_of(backend: core.Backend): string
-    -- The runner sets the root before any command runs, which the optional field cannot show
-    return backend.root :: string
+    local root = backend.root
+    assert(root, "The board's root is not set.")
+    return root
 end
 
+---Read the stages the runner set on the board before the command.
+---@param backend the board
 local function stages_of(backend: core.Backend): core.Stages
-    -- The runner sets the stages before any command runs, which the optional field cannot show
-    return backend.stages :: core.Stages
+    local stages = backend.stages
+    assert(stages, "The board's stages are not set.")
+    return stages
 end
 
 local function land_state(root: string): (check.State?, string)

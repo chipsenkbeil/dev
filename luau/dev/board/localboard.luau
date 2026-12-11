@@ -156,6 +156,10 @@ export type Opts = {
 type BackendFields = {
     ---the board's name and file
     __opts: Opts,
+    ---the `[board.columns]` map the runner resolves into `stages`
+    column_map: { [string]: string }?,
+    ---the project root the board's config lives under
+    root: string?,
     ---the column set of this run, which the runner sets before a command
     stages: core.Stages?,
 }
