@@ -192,14 +192,22 @@ local function home_of(
     return home, rest[1], nil
 end
 
+---Read the column set the runner chose for the board.
+---@param backend the board
+---@return stages the board's stages, which the runner sets before a command runs
+local function stages_of(backend: core.Backend): core.Stages
+    local stages = backend.stages
+    assert(stages, "the runner sets the board's stages before a command runs")
+    return stages
+end
+
 ---Resolve a column word to the board's column name.
 ---@param backend the board
 ---@param word the column word
 ---@return column the column name, nil when the board has none by that word
 ---@return refused the usage error naming the columns
 local function named_column(backend: core.Backend, word: string): (string?, Result?)
-    local stages = backend.stages
-    assert(stages, "the runner sets the board's stages before a command runs")
+    local stages = stages_of(backend)
     local column = stages:column(word)
     if not column then
         return nil, usage(`Unknown column {word}. The columns are {stages:help()}.`)
@@ -409,6 +417,7 @@ M.reparse = reparse
 M.idempotent = idempotent
 M.listed = listed
 M.home_of = home_of
+M.stages_of = stages_of
 M.named_column = named_column
 M.named_lane = named_lane
 M.sized = sized
