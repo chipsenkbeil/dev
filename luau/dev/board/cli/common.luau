@@ -1,4 +1,5 @@
 --!strict
+local claims = require("@dev/board/claims")
 local clock = require("@dev/board/clock")
 local command = require("@dev/command")
 local core = require("@dev/board/core")
@@ -14,6 +15,8 @@ local os = require("@dev/os")
 local M = {}
 
 local UNKNOWN_COLUMN = "?"
+local RESERVED_NOTE =
+    `A note cannot begin with {core.CHECK_PREFIX}, which \`dev board check\` writes, {core.REVIEW_PREFIX}, which \`dev board review\` writes, {core.CLAIM_PREFIX}, which taking a card writes, {core.TICK_PREFIX}, which ticking an outcome writes, or {core.HOLD_PREFIX}, which \`dev board check --hold\` writes.`
 local usage = guards.usage
 local failure = guards.failure
 
@@ -376,6 +379,38 @@ local function find_card(backend: core.Backend, word: string): (core.Card?, Resu
     return card, nil
 end
 
+---Find a card and replace one of its custom fields under its claim's fence.
+---@param backend the board
+---@param ref the card word
+---@param key the field's key
+---@param write the write to send, given the card id and the claim's fence
+---@return short the card's short id, nil on a failure
+---@return refused the failure
+local function write_field(
+    backend: core.Backend,
+    ref: string,
+    key: string,
+    write: (id: string, fence: number?) -> (boolean?, string?)
+): (string?, Result?)
+    local card, err = find_card(backend, ref)
+    if not card then
+        return nil, err
+    end
+    local why, problem = named_field_problem(backend, key)
+    if problem then
+        return nil, problem
+    end
+    if why then
+        return nil, failure(why)
+    end
+    local held = claims.read(card.id)
+    local ok, message = write(card.id, held and held.fence)
+    if not ok then
+        return nil, failure(message)
+    end
+    return card.id:sub(1, core.MIN_PREFIX), nil
+end
+
 ---Find a card that may sit on another board, named `BOARD:PREFIX`.
 ---@param backend the board
 ---@param word the card word
@@ -407,6 +442,7 @@ local function other_card(backend: core.Backend, word: string): (core.Card?, str
     return other, `{board_prefix}{other.id:sub(1, core.MIN_PREFIX)}`, nil
 end
 
+M.RESERVED_NOTE = RESERVED_NOTE
 M.QUEUE_RULES = QUEUE_RULES
 M.clock_note = clock_note
 M.dropped_line = dropped_line
@@ -428,6 +464,7 @@ M.plain = plain
 M.card_line = card_line
 M.link_suffix = link_suffix
 M.find_card = find_card
+M.write_field = write_field
 M.other_card = other_card
 
 return M
