@@ -11,6 +11,7 @@ local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
 local review = require("@dev/board/review")
 local runtime = require("@dev/runtime")
+local shape = require("@dev/shape")
 local store = require("@dev/board/store")
 local tokenfile = require("@dev/board/tokenfile")
 
@@ -29,56 +30,12 @@ local function object(value: unknown): Doc?
     return value :: Doc
 end
 
----Narrow a decoded value to a list.
----@param value the decoded value
----@return the entries of the list, empty when the value is no table
-local function list(value: unknown): { unknown }
-    if type(value) ~= "table" then
-        return {}
-    end
-
-    -- A table was proved by type(), and ipairs reads only the list part of it
-    return value :: { unknown }
-end
-
----Read one key of a decoded value.
----@param value the decoded value
----@param key the key to read
----@return the entry, nil when the value is no table
-local function field(value: unknown, key: string): unknown
-    local doc = object(value)
-    if doc == nil then
-        return nil
-    end
-    return doc[key]
-end
-
----Narrow a decoded value to a string.
----@param value the decoded value
----@return the value when it is a string, nil otherwise
-local function string_of(value: unknown): string?
-    if type(value) == "string" then
-        return value
-    end
-    return nil
-end
-
----Narrow a decoded value to a number.
----@param value the decoded value
----@return the value when it is a number, nil otherwise
-local function number_of(value: unknown): number?
-    if type(value) == "number" then
-        return value
-    end
-    return nil
-end
-
 ---Collect the objects of a decoded list, leaving out the entries that are no table.
 ---@param value the decoded list
 ---@return the objects in order
 local function rows(value: unknown): { Doc }
     local found: { Doc } = {}
-    for _, item in ipairs(list(value)) do
+    for _, item in ipairs(shape.items(value)) do
         local row = object(item)
         if row then
             found[#found + 1] = row
@@ -92,23 +49,10 @@ end
 ---@return the entries in order, empty when the value is no table
 local function names_of(value: unknown): { string }
     local names: { string } = {}
-    for _, name in ipairs(list(value)) do
+    for _, name in ipairs(shape.items(value)) do
         names[#names + 1] = tostring(name)
     end
     return names
-end
-
----Collect the string entries of a decoded list.
----@param value the decoded list
----@return the strings in order, empty when the value is no table
-local function strings_of(value: unknown): { string }
-    local strings: { string } = {}
-    for _, item in ipairs(list(value)) do
-        if type(item) == "string" then
-            strings[#strings + 1] = item
-        end
-    end
-    return strings
 end
 
 ---Turn the json.null sentinel into nil.
@@ -356,8 +300,8 @@ local function listed(items: { string }, word: string): boolean
 end
 
 local function denied(doc: Doc, role: string?): (string, core.TransportReason, core.TransportDetail)
-    local permission = string_of(present(doc.permission)) or "needed"
-    local board_id = string_of(present(doc.board_id))
+    local permission = shape.text(present(doc.permission)) or "needed"
+    local board_id = shape.text(present(doc.board_id))
     local detail: core.TransportDetail = {
         permission = permission,
         board_id = board_id,
@@ -651,10 +595,10 @@ function Backend.__request(
     if status ~= TOO_MANY_REQUESTS then
         self.__limited = nil
     end
-    local code = field(doc, "code")
+    local code = shape.field(doc, "code")
     local waits = code == TOO_MANY_WAITS
     if status == TOO_MANY_REQUESTS and not waits then
-        local pause = self:__cooldown(tonumber(hint) or tonumber(field(doc, "retry_after")))
+        local pause = self:__cooldown(tonumber(hint) or tonumber(shape.field(doc, "retry_after")))
         if pause then
             dev_os.nap(pause)
             return self:__request(method, path, body, fence, seconds, file, save)
@@ -693,9 +637,9 @@ function Backend.__request(
     if status == FORBIDDEN and code == EXCEEDS_GRANT then
         local role = self:__role()
         if role then
-            local action = string_of(field(doc, "action"))
-                or string_of(field(doc, "permission"))
-                or string_of(field(doc, "message"))
+            local action = shape.text(shape.field(doc, "action"))
+                or shape.text(shape.field(doc, "permission"))
+                or shape.text(shape.field(doc, "message"))
                 or "that"
             return nil,
                 self:__refuse(
@@ -710,13 +654,13 @@ function Backend.__request(
         return nil,
             self:__refuse(
                 core.TransportReason.LOCKED,
-                { message = string_of(field(doc, "message")), status = status }
+                { message = shape.text(shape.field(doc, "message")), status = status }
             ),
             status,
             doc
     end
     if status >= HTTP_ERROR then
-        local detail = string_of(field(doc, "message")) or "no message"
+        local detail = shape.text(shape.field(doc, "message")) or "no message"
         return nil,
             self:__refuse(core.TransportReason.REFUSED, { status = status, message = detail }),
             status,
@@ -851,7 +795,7 @@ function Backend.__role(self: Backend): string?
     end
     self.__who = false
     local who = self:__request("GET", WHOAMI_PATH)
-    self.__who = string_of(field(who, "role_name")) or false
+    self.__who = shape.text(shape.field(who, "role_name")) or false
     return self.__who or nil
 end
 
@@ -902,9 +846,9 @@ function Backend.whoami(self: Backend): (Who?, string?)
         return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
     end
     local boards: { string } = {}
-    for _, entry in ipairs(list(doc.boards)) do
-        local named = if type(entry) == "table" then field(entry, "name") else entry
-        boards[#boards + 1] = string_of(present(named)) or "?"
+    for _, entry in ipairs(shape.items(doc.boards)) do
+        local named = if type(entry) == "table" then shape.field(entry, "name") else entry
+        boards[#boards + 1] = shape.text(present(named)) or "?"
     end
     local drift: Drift? = nil
     local moved = object(doc.drift)
@@ -919,14 +863,14 @@ function Backend.whoami(self: Backend): (Who?, string?)
     end
     return {
         setting = setting,
-        name = string_of(present(doc.name)) or "?",
-        kind = string_of(present(doc.kind)) or "?",
-        scope = string_of(present(doc.scope)) or "?",
-        role = string_of(present(doc.role_name)),
-        preset = string_of(present(doc.preset)),
+        name = shape.text(present(doc.name)) or "?",
+        kind = shape.text(present(doc.kind)) or "?",
+        scope = shape.text(present(doc.scope)) or "?",
+        role = shape.text(present(doc.role_name)),
+        preset = shape.text(present(doc.preset)),
         drift = drift,
-        label = string_of(present(doc.label)),
-        issuer = string_of(field(doc.parent_token, "name")),
+        label = shape.text(present(doc.label)),
+        issuer = shape.text(shape.field(doc.parent_token, "name")),
         expires = tonumber(doc.expires_at),
         boards = if doc.boards == "all" then "all" else boards,
         permissions = names_of(doc.permissions),
@@ -951,14 +895,14 @@ function Backend.permissions(self: Backend): ({ Permission }?, string?)
     if not doc then
         return nil, message
     end
-    if #list(doc) == 0 then
+    if #shape.items(doc) == 0 then
         return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
     end
     local catalog: { Permission } = {}
     for _, entry in ipairs(rows(doc)) do
         catalog[#catalog + 1] = {
-            name = string_of(present(entry.name)) or "?",
-            group = string_of(present(entry.group)) or "?",
+            name = shape.text(present(entry.name)) or "?",
+            group = shape.text(present(entry.group)) or "?",
             presets = names_of(entry.presets),
         }
     end
@@ -983,7 +927,7 @@ function Backend.__load(self: Backend): (boolean?, string?)
     local id: string?
     for _, entry in ipairs(rows(boards)) do
         if entry.name == self.__opts.name then
-            id = string_of(entry.id)
+            id = shape.text(entry.id)
         end
     end
     if not id then
@@ -1010,13 +954,13 @@ function Backend.__load(self: Backend): (boolean?, string?)
     local values: { [string]: string } = {}
     local ids: { [string]: string } = {}
     for _, color in ipairs(rows(palette)) do
-        local color_id = string_of(color.id)
+        local color_id = shape.text(color.id)
         if color_id then
-            local label = string_of(color.label)
+            local label = shape.text(color.label)
             if label then
                 colors[color_id] = label
             end
-            local value = string_of(color.value)
+            local value = shape.text(color.value)
             if value then
                 values[color_id] = value
                 ids[value] = color_id
@@ -1025,20 +969,20 @@ function Backend.__load(self: Backend): (boolean?, string?)
     end
     local columns: { Column } = {}
     for _, row in ipairs(rows(detail.columns)) do
-        local column_id, name = string_of(row.id), string_of(row.name)
+        local column_id, name = shape.text(row.id), shape.text(row.name)
         if column_id and name then
             columns[#columns + 1] = { id = column_id, name = name, is_done = row.is_done == true }
         end
     end
     local lanes: { Lane } = {}
     for _, row in ipairs(rows(detail.swimlanes)) do
-        local lane_id, name = string_of(row.id), string_of(row.name)
+        local lane_id, name = shape.text(row.id), shape.text(row.name)
         if lane_id and name then
             lanes[#lanes + 1] = { id = lane_id, name = name, archived = row.archived == true }
         end
     end
     self.__colors, self.__values, self.__ids = colors, values, ids
-    self.__detail = { id = string_of(detail.id) or id, columns = columns, swimlanes = lanes }
+    self.__detail = { id = shape.text(detail.id) or id, columns = columns, swimlanes = lanes }
     return true, nil
 end
 
@@ -1156,11 +1100,11 @@ local function actor_name(who: unknown): string?
     if type(who) ~= "table" then
         return nil
     end
-    local kind = field(who, "kind")
+    local kind = shape.field(who, "kind")
     if kind == core.ACTOR.AGENT then
-        return string_of(field(who, "name"))
+        return shape.text(shape.field(who, "name"))
     elseif kind == core.ACTOR.HUMAN then
-        return "member " .. tostring(field(who, "id"))
+        return "member " .. tostring(shape.field(who, "id"))
     end
     return nil
 end
@@ -1187,8 +1131,8 @@ end
 
 local function runs_of(task: Doc, key: string): { string }
     local runs: { string } = {}
-    for _, row in ipairs(list(field(task.fields, key))) do
-        local run = field(row, core.CHECKS_RUN)
+    for _, row in ipairs(shape.items(shape.field(task.fields, key))) do
+        local run = shape.field(row, core.CHECKS_RUN)
         if type(run) == "string" then
             runs[#runs + 1] = run
         end
@@ -1197,11 +1141,11 @@ local function runs_of(task: Doc, key: string): { string }
 end
 
 local function field_names(task: Doc, key: string): { string }
-    local value = field(task.fields, key)
+    local value = shape.field(task.fields, key)
     if type(value) == "string" then
         return core.names(value)
     end
-    return core.names(strings_of(value))
+    return core.names(shape.words(value))
 end
 
 local function table_rows(runs: { string }): { { [string]: string } }
@@ -1236,7 +1180,7 @@ function Backend.has_field(self: Backend, key: string): (boolean?, string?)
     end
     local keys: { [string]: boolean } = {}
     for _, row in ipairs(fields) do
-        local field_key = string_of(row.key)
+        local field_key = shape.text(row.key)
         if field_key then
             keys[field_key] = true
         end
@@ -1257,18 +1201,22 @@ local function outcomes_of(task: Doc): ({ core.Outcome }, boolean)
     if subtasks == nil then
         return outcomes, true
     end
-    local entries = list(subtasks)
-    if type(subtasks) ~= "table" or (entries[1] == nil and next(entries) ~= nil) then
+    local entries = shape.items(subtasks)
+
+    -- type() proved a table before next reads it, and a table with no first entry is no list
+    if
+        type(subtasks) ~= "table" or (entries[1] == nil and next(subtasks :: { unknown }) ~= nil)
+    then
         return outcomes, false
     end
     local readable = true
     for _, sub in ipairs(entries) do
-        local name = string_of(field(sub, "name"))
+        local name = shape.text(shape.field(sub, "name"))
         if name then
             outcomes[#outcomes + 1] = {
-                id = tostring(field(sub, "id")),
+                id = tostring(shape.field(sub, "id")),
                 name = name,
-                done = field(sub, "done") == true,
+                done = shape.field(sub, "done") == true,
             }
         else
             readable = false
@@ -1278,11 +1226,11 @@ local function outcomes_of(task: Doc): ({ core.Outcome }, boolean)
 end
 
 local function epic_counts(task: Doc): { done: number, total: number }?
-    local total = number_of(task.children_total) or 0
+    local total = shape.number(task.children_total) or 0
     if task.kind ~= core.Kind.EPIC and total == 0 then
         return nil
     end
-    return { done = number_of(task.children_done) or 0, total = total }
+    return { done = shape.number(task.children_done) or 0, total = total }
 end
 
 local function responsible_of(task: Doc): string?
@@ -1290,7 +1238,7 @@ local function responsible_of(task: Doc): string?
     if who == nil then
         return nil
     end
-    local name, id = string_of(who.name), string_of(who.id)
+    local name, id = shape.text(who.name), shape.text(who.id)
     if who.kind == "session" and name then
         return name
     end
@@ -1307,8 +1255,8 @@ local function claim_fence_of(task: Doc): number?
     if holder(task) == nil then
         return nil
     end
-    local fence = number_of(present(field(task.owner, "fence")))
-    return fence or number_of(present(task.claim_fence))
+    local fence = shape.number(present(shape.field(task.owner, "fence")))
+    return fence or shape.number(present(task.claim_fence))
 end
 
 ---Name the key the board gives a custom field, the same on every call of this backend.
@@ -1329,8 +1277,8 @@ end
 function Backend.__card(self: Backend, task: Doc): core.Card
     local outcomes, readable = outcomes_of(task)
     local colors, values = self.__colors or {}, self.__values or {}
-    local color_id = string_of(present(task.color_id))
-    local due_at = string_of(task.due_at)
+    local color_id = shape.text(present(task.color_id))
+    local due_at = shape.text(task.due_at)
     return {
         epic = epic_counts(task),
         responsible = responsible_of(task),
@@ -1344,15 +1292,15 @@ function Backend.__card(self: Backend, task: Doc): core.Card
         outcomes_unreadable = not readable,
         claimant = holder(task),
         claim_fence = claim_fence_of(task),
-        id = string_of(task.id) or "",
-        name = string_of(task.name) or "",
-        column = self:__column_name(string_of(task.column_id)),
-        lane = self:__lane_name(string_of(present(task.swimlane_id))),
-        done = self:__column_done(string_of(task.column_id)),
+        id = shape.text(task.id) or "",
+        name = shape.text(task.name) or "",
+        column = self:__column_name(shape.text(task.column_id)),
+        lane = self:__lane_name(shape.text(present(task.swimlane_id))),
+        done = self:__column_done(shape.text(task.column_id)),
         size = core.size(if color_id then colors[color_id] else nil),
         color = if color_id then values[color_id] or "unknown" else nil,
-        labels = strings_of(task.labels),
-        description = string_of(present(task.description)),
+        labels = shape.words(task.labels),
+        description = shape.text(present(task.description)),
     }
 end
 
@@ -1408,10 +1356,10 @@ function Backend.__summaries(self: Backend, id: string, columns: { string }?): (
             if not page then
                 return nil, message
             end
-            for _, task in ipairs(rows(field(page, "items"))) do
+            for _, task in ipairs(rows(shape.field(page, "items"))) do
                 tasks[#tasks + 1] = task
             end
-            cursor = string_of(present(field(page, "next_cursor")))
+            cursor = shape.text(present(shape.field(page, "next_cursor")))
         until cursor == nil
     end
     return tasks, nil
@@ -1476,25 +1424,25 @@ function Backend.cards(self: Backend, opts: core.CardsOpts?): ({ core.Card }?, s
     local skip_archived = opts and opts.skip_archived
     local tasks: { Doc } = {}
     for _, task in ipairs(source) do
-        if not skip_archived or not self:__archived(string_of(present(task.swimlane_id))) then
+        if not skip_archived or not self:__archived(shape.text(present(task.swimlane_id))) then
             tasks[#tasks + 1] = task
         end
     end
     table.sort(tasks, function(a: Doc, b: Doc): boolean
-        local column_a, column_b = string_of(a.column_id), string_of(b.column_id)
+        local column_a, column_b = shape.text(a.column_id), shape.text(b.column_id)
         local oa = if column_a then order[column_a] or math.huge else math.huge
         local ob = if column_b then order[column_b] or math.huge else math.huge
         if oa ~= ob then
             return oa < ob
         end
-        local lane_a = string_of(present(a.swimlane_id))
-        local lane_b = string_of(present(b.swimlane_id))
+        local lane_a = shape.text(present(a.swimlane_id))
+        local lane_b = shape.text(present(b.swimlane_id))
         local la = if lane_a then lanes[lane_a] or math.huge else math.huge
         local lb = if lane_b then lanes[lane_b] or math.huge else math.huge
         if la ~= lb then
             return la < lb
         end
-        return (number_of(a.position) or 0) < (number_of(b.position) or 0)
+        return (shape.number(a.position) or 0) < (shape.number(b.position) or 0)
     end)
     local cards: { core.Card } = {}
     for _, task in ipairs(tasks) do
@@ -1537,12 +1485,13 @@ function Backend.entered(self: Backend): ({ [string]: string }?, string?)
             return nil, message
         end
         for _, task in ipairs(rows(page.items)) do
-            local task_id, entered = string_of(task.id), string_of(present(task.column_entered_at))
+            local task_id, entered =
+                shape.text(task.id), shape.text(present(task.column_entered_at))
             if task_id and entered then
                 times[task_id] = entered
             end
         end
-        cursor = string_of(present(page.next_cursor))
+        cursor = shape.text(present(page.next_cursor))
     until cursor == nil
     return times, nil
 end
@@ -1620,7 +1569,7 @@ function Backend.__next_in(
             return nil, message
         end
         for _, item in ipairs(rows(page.items)) do
-            local item_id = string_of(item.id)
+            local item_id = shape.text(item.id)
             if item_id == nil then
                 continue
             end
@@ -1641,7 +1590,7 @@ function Backend.__next_in(
                 return nil, message
             end
             if
-                not self:__archived(string_of(present(task.swimlane_id)))
+                not self:__archived(shape.text(present(task.swimlane_id)))
                 and not card.claimant
                 and not blocked
                 and core.open_children(card.epic) == 0
@@ -1664,7 +1613,7 @@ function Backend.__next_in(
                 end
             end
         end
-        cursor = string_of(present(page.next_cursor))
+        cursor = shape.text(present(page.next_cursor))
     until not cursor
     return nil, nil
 end
@@ -1809,8 +1758,8 @@ function Backend.add(
     if opts and opts.description then
         body.description = opts.description
     end
-    local wanted = if opts then field(opts, "labels") else nil
-    local labels = if wanted then strings_of(wanted) else nil
+    local wanted = if opts then shape.field(opts, "labels") else nil
+    local labels = if wanted then shape.words(wanted) else nil
     local locking = labels ~= nil and listed(labels, core.NEEDS_HUMAN)
     if labels and not locking then
         body.labels = labels
@@ -1827,7 +1776,7 @@ function Backend.add(
     for key, value in made_task do
         task[key] = value
     end
-    local task_id = string_of(task.id)
+    local task_id = shape.text(task.id)
     if task_id == nil then
         return nil, self:__refuse(core.TransportReason.UNREADABLE), nil
     end
@@ -2008,9 +1957,9 @@ function Backend.time_entries(
             return nil, message
         end
         for _, entry in ipairs(rows(page.entries)) do
-            local started, minutes = string_of(entry.started_at), number_of(entry.minutes)
+            local started, minutes = shape.text(entry.started_at), shape.number(entry.minutes)
             if started and minutes and utc_date(started) == day then
-                found[#found + 1] = { minutes = minutes, role = string_of(entry.role) }
+                found[#found + 1] = { minutes = minutes, role = shape.text(entry.role) }
             end
         end
         offset = offset + TIME_PAGE
@@ -2036,7 +1985,7 @@ function Backend.seat_verdict(
         seat = seat,
         name = name,
     })
-    if not taken and status == NOT_FOUND and field(doc, "message") == NO_SEAT then
+    if not taken and status == NOT_FOUND and shape.field(doc, "message") == NO_SEAT then
         taken, message, status, doc =
             self:__request("POST", base, { name = seat, role = SEAT_ROLE })
         add_refused = not taken
@@ -2049,7 +1998,7 @@ function Backend.seat_verdict(
         return nil, message, core.SeatReason.NO_SEAT
     end
     if not taken then
-        local code = field(doc, "code")
+        local code = shape.field(doc, "code")
         if code then
             local text = if type(message) == "string" then message else ""
             message = string.format("%s (%s)", text, tostring(code))
@@ -2081,14 +2030,14 @@ function Backend.seats(self: Backend, id: string): ({ core.Seat }?, string?)
     end
     local seats: { core.Seat } = {}
     for _, seat in ipairs(rows(task.seats)) do
-        local name = string_of(json.present(seat.name))
+        local name = shape.text(json.present(seat.name))
         if name then
             seats[#seats + 1] = {
                 name = name,
                 holder = actor_name(seat.holder),
-                role = string_of(json.present(seat.role)),
-                verdict = string_of(seat.verdict),
-                revision = string_of(json.present(seat.revision)),
+                role = shape.text(json.present(seat.role)),
+                verdict = shape.text(seat.verdict),
+                revision = shape.text(json.present(seat.revision)),
             }
         end
     end
@@ -2180,7 +2129,7 @@ function Backend.ask(
             choices = choices,
             recommended = question.recommended,
             why = question.why,
-            addressee = field(question, "addressee"),
+            addressee = shape.field(question, "addressee"),
         },
     }, fence)
     if not made then
@@ -2341,7 +2290,7 @@ end
 ---@param value a decoded old or new value of a history row
 ---@return the value, or nil when it is null or `(none)`
 local function unset(value: unknown): string?
-    local text = string_of(present(value))
+    local text = shape.text(present(value))
     if text == "(none)" then
         return nil
     end
@@ -2363,17 +2312,17 @@ function Backend.history(self: Backend, id: string): ({ core.HistoryEvent }?, st
         for _, row in ipairs(items) do
             events[#events + 1] = row
         end
-        cursor = if #items > 0 then string_of(present(page.next_cursor)) else nil
+        cursor = if #items > 0 then shape.text(present(page.next_cursor)) else nil
     until cursor == nil
     local found: { core.HistoryEvent } = {}
     for index = #events, 1, -1 do
         local row = events[index]
-        local kind = string_of(present(row.kind)) or ""
+        local kind = shape.text(present(row.kind)) or ""
         if kind ~= "comment_added" then
-            local user = string_of(present(row.user)) or "unknown"
+            local user = shape.text(present(row.user)) or "unknown"
             local actor, token = user:match("^(.-) %((.*)%)$")
             found[#found + 1] = {
-                at = string_of(present(row.time)) or "",
+                at = shape.text(present(row.time)) or "",
                 kind = kind,
                 from = unset(row.old_value),
                 to = unset(row.new_value),
@@ -2398,14 +2347,14 @@ function Backend.dwell(self: Backend): ({ core.Dwell }?, string?)
     local verify = self:__stages().verify
     local found: { core.Dwell } = {}
     for _, task in ipairs(rows(doc.tasks)) do
-        local column_id = string_of(task.column_id)
-        local task_id = string_of(task.id)
-        local discarded = table.find(strings_of(task.labels), core.DISCARDED) ~= nil
+        local column_id = shape.text(task.column_id)
+        local task_id = shape.text(task.id)
+        local discarded = table.find(shape.words(task.labels), core.DISCARDED) ~= nil
         if task_id and self:__column_done(column_id) and not discarded then
             local landed = self:__column_name(column_id)
             local entered, finished
             for _, event in ipairs(rows(task.history)) do
-                local stamp = string_of(present(event.created_at))
+                local stamp = shape.text(present(event.created_at))
                 local at = event.kind == "moved" and stamp and box.parse_time(stamp)
                 if at and present(event.to) == verify and (not entered or at > entered) then
                     entered = at
@@ -2428,20 +2377,20 @@ function Backend.comments(self: Backend, id: string): ({ core.Comment }?, string
     end
     local found: { core.Comment } = {}
     for _, comment in ipairs(items) do
-        local comment_id = string_of(comment.id)
+        local comment_id = shape.text(comment.id)
         if comment_id == nil then
             continue
         end
-        local author = string_of(present(comment.author))
-        local kind = string_of(comment.actor_kind)
+        local author = shape.text(present(comment.author))
+        local kind = shape.text(comment.actor_kind)
         local actor = if kind then ACTORS[kind] or kind else nil
         found[#found + 1] = {
             id = comment_id,
-            who = string_of(present(comment.token_name)) or actor or "unknown",
+            who = shape.text(present(comment.token_name)) or actor or "unknown",
             actor = actor,
-            at = string_of(present(comment.created_at)) or "",
-            body = string_of(present(comment.body)) or "",
-            kind = string_of(present(comment.kind)),
+            at = shape.text(present(comment.created_at)) or "",
+            body = shape.text(present(comment.body)) or "",
+            kind = shape.text(present(comment.kind)),
             author = if author ~= DEFAULT_AUTHOR then author else nil,
             question = self:__question(comment.question),
         }
@@ -2460,32 +2409,32 @@ function Backend.__question(self: Backend, question: unknown): core.Question?
     end
     local choices: { core.QuestionChoice } = {}
     for index, choice in ipairs(rows(raw.choices)) do
-        local column_id = string_of(present(choice.column_id))
+        local column_id = shape.text(present(choice.column_id))
         choices[index] = {
-            label = string_of(choice.label) or "",
+            label = shape.text(choice.label) or "",
             column_id = column_id,
             column = if column_id then self:__column_name(column_id) else nil,
         }
     end
     local answered = object(present(raw.answer))
     return {
-        text = string_of(raw.text) or "",
+        text = shape.text(raw.text) or "",
         why = raw.why,
         answer = if answered
             then {
-                choice = number_of(answered.choice),
-                other = string_of(answered.other),
-                quote = string_of(answered.quote),
+                choice = shape.number(answered.choice),
+                other = shape.text(answered.other),
+                quote = shape.text(answered.quote),
             }
             else nil,
-        recommended = number_of(present(raw.recommended)),
+        recommended = shape.number(present(raw.recommended)),
         addressee = present(raw.addressee),
         choices = choices,
     }
 end
 
 local function refused_comment(message: string?, status: number?, doc: unknown): string?
-    if status == FORBIDDEN and field(doc, "code") ~= CARD_LOCKED then
+    if status == FORBIDDEN and shape.field(doc, "code") ~= CARD_LOCKED then
         return core.transport_refusal(core.TransportReason.NOT_YOURS)
     end
     return message
@@ -2551,7 +2500,7 @@ local function field_key_set(backend: Backend): ({ [string]: boolean }?, string?
     end
     local keys: { [string]: boolean } = {}
     for _, item in ipairs(fields) do
-        local key = string_of(item.key)
+        local key = shape.text(item.key)
         if key then
             keys[key] = true
         end
@@ -2647,8 +2596,8 @@ function Backend.move(
         chosen.fence
     )
     if not moved then
-        if status == CONFLICT and field(doc, "code") == LIMIT_REACHED then
-            local said = string_of(present(field(doc, "message")))
+        if status == CONFLICT and shape.field(doc, "code") == LIMIT_REACHED then
+            local said = shape.text(present(shape.field(doc, "message")))
             return nil, said or message, core.MoveReason.FULL
         end
         return nil, message, nil
@@ -2844,8 +2793,8 @@ function Backend.delete_outcome(
         self:__request("DELETE", "/api/tasks/" .. id .. "/subtasks/" .. outcome, nil, fence)
     if not done then
         local needs_lead = status == FORBIDDEN
-            and field(doc, "code") == PERMISSION_DENIED
-            and field(doc, "permission") == SUBTASKS_DELETE
+            and shape.field(doc, "code") == PERMISSION_DENIED
+            and shape.field(doc, "permission") == SUBTASKS_DELETE
         if needs_lead then
             return nil, core.transport_refusal(core.TransportReason.NEEDS_LEAD)
         end
@@ -2880,7 +2829,7 @@ function Backend.__patient(
     for tries = 1, busy_tries do
         doc, message, status, answer =
             self:__request(method, path, nil, nil, upload_seconds, file, save)
-        local busy = status == busy_status and field(answer, "code") == busy_code
+        local busy = status == busy_status and shape.field(answer, "code") == busy_code
         if doc or not busy or tries == busy_tries then
             break
         end
@@ -2896,8 +2845,8 @@ function Backend.attachments(self: Backend, id: string): ({ core.Attachment }?, 
     end
     local found: { core.Attachment } = {}
     for _, row in ipairs(rows(reply)) do
-        local attachment_id, name = string_of(row.id), string_of(row.name)
-        local size = number_of(row.size)
+        local attachment_id, name = shape.text(row.id), shape.text(row.name)
+        local size = shape.number(row.size)
         if attachment_id and name and size then
             found[#found + 1] = { id = attachment_id, name = name, size = size }
         end
@@ -2928,21 +2877,21 @@ function Backend.attach(self: Backend, id: string, path: string): (core.Attachme
     if not doc then
         return nil, message
     end
-    local result = object(list(field(doc, "results"))[1])
+    local result = object(shape.items(shape.field(doc, "results"))[1])
     if result == nil then
         return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
     end
     local refusal = object(result.error)
     if refusal then
-        local why = string_of(present(refusal.message)) or string_of(present(refusal.code))
+        local why = shape.text(present(refusal.message)) or shape.text(present(refusal.code))
         return nil, why or "Pomb refused it."
     end
     local made = object(result.attachment)
     if made == nil then
         return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
     end
-    local attachment_id, name = string_of(made.id), string_of(made.name)
-    local size = number_of(made.size)
+    local attachment_id, name = shape.text(made.id), shape.text(made.name)
+    local size = shape.number(made.size)
     if attachment_id == nil or name == nil or size == nil then
         return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
     end
@@ -2965,10 +2914,10 @@ function Backend.questions(self: Backend): ({ core.OpenQuestion }?, string?)
     end
     local found: { core.OpenQuestion } = {}
     for _, row in ipairs(rows(reply)) do
-        local card, title = string_of(row.task_id), string_of(row.task_name)
-        local board, column = string_of(row.board_name), string_of(row.column_name)
-        local comment, text = string_of(row.comment_id), string_of(row.question)
-        local asker, seconds = string_of(row.asker), number_of(row.age_seconds)
+        local card, title = shape.text(row.task_id), shape.text(row.task_name)
+        local board, column = shape.text(row.board_name), shape.text(row.column_name)
+        local comment, text = shape.text(row.comment_id), shape.text(row.question)
+        local asker, seconds = shape.text(row.asker), shape.number(row.age_seconds)
         if card and title and board and column and comment and text and asker and seconds then
             found[#found + 1] = {
                 card = card,
@@ -3008,11 +2957,11 @@ function Backend.links(self: Backend, id: string): ({ core.Link }?, string?)
     local named = false
     local found: { core.Link } = {}
     for _, link in ipairs(fetched) do
-        local kind, target = string_of(link.kind), string_of(link.target_id)
+        local kind, target = shape.text(link.kind), shape.text(link.target_id)
         if kind == nil or target == nil then
             continue
         end
-        local home = string_of(present(link.board_id))
+        local home = shape.text(present(link.board_id))
         local name: string?
         if home and home ~= own then
             if not named then
@@ -3022,7 +2971,7 @@ function Backend.links(self: Backend, id: string): ({ core.Link }?, string?)
                     return nil, message
                 end
                 for _, entry in ipairs(boards) do
-                    local entry_id, entry_name = string_of(entry.id), string_of(entry.name)
+                    local entry_id, entry_name = shape.text(entry.id), shape.text(entry.name)
                     if entry_id and entry_name then
                         names[entry_id] = entry_name
                     end
@@ -3050,7 +2999,7 @@ function Backend.__drop_link(
         return nil, message
     end
     for _, link in ipairs(fetched) do
-        local link_id = string_of(link.id)
+        local link_id = shape.text(link.id)
         if link.kind == kind and link.target_id == target and link_id then
             local gone, status, doc
             gone, message, status, doc =
@@ -3060,8 +3009,8 @@ function Backend.__drop_link(
             end
             if
                 status == FORBIDDEN
-                and field(doc, "permission") == LINKS_DELETE
-                and present(field(doc, "board_id")) == nil
+                and shape.field(doc, "permission") == LINKS_DELETE
+                and present(shape.field(doc, "board_id")) == nil
             then
                 return nil,
                     "Pomb kept the link: this token can delete only the links it created, and this one"
@@ -3101,14 +3050,15 @@ function Backend.family(self: Backend, id: string): (core.Family?, string?)
     end
     local parent: { id: string, name: string }?
     local owner = object(task.parent)
-    local owner_id = if owner then string_of(owner.id) else nil
+    local owner_id = if owner then shape.text(owner.id) else nil
     if owner and owner_id then
         parent = { id = owner_id, name = tostring(owner.name) }
     end
     local family: core.Family = { parent = parent, epic = epic_counts(task) ~= nil }
-    local total = number_of(task.children_total)
+    local total = shape.number(task.children_total)
     if total and total > 0 then
-        local children: core.Children = { done = number_of(task.children_done) or 0, total = total }
+        local children: core.Children =
+            { done = shape.number(task.children_done) or 0, total = total }
         family.children = children
         local kids = rows(task.children)
         if #kids > 0 then
@@ -3117,25 +3067,25 @@ function Backend.family(self: Backend, id: string): (core.Family?, string?)
             local names: { [string]: unknown } = {}
             local named = false
             for _, child in ipairs(kids) do
-                local home = string_of(present(child.board_id))
+                local home = shape.text(present(child.board_id))
                 local home_name
                 if home and own and home ~= own then
                     if not named then
                         for _, entry in ipairs(self:__rows("GET", "/api/boards") or {}) do
-                            local entry_id = string_of(entry.id)
+                            local entry_id = shape.text(entry.id)
                             if entry_id then
                                 names[entry_id] = entry.name
                             end
                         end
                         named = true
                     end
-                    home_name = string_of(present(names[home]))
+                    home_name = shape.text(present(names[home]))
                 end
                 items[#items + 1] = {
                     id = tostring(child.id),
                     name = tostring(child.name),
                     board = home_name,
-                    column = string_of(present(child.column_name)),
+                    column = shape.text(present(child.column_name)),
                     done = child.done == true,
                 }
             end
@@ -3174,14 +3124,14 @@ function Backend.needs_human(self: Backend): ({ core.HumanCard }?, ({ string } |
         for _, hit in ipairs(rows(page.items)) do
             hits[#hits + 1] = hit
         end
-        cursor = string_of(present(page.next_cursor))
+        cursor = shape.text(present(page.next_cursor))
     until cursor == nil
     local cards: { core.HumanCard } = {}
     local unreadable: { string } = {}
     local seen: { [string]: boolean } = {}
     for _, hit in ipairs(hits) do
-        local board_name = string_of(present(hit.board_name)) or "?"
-        local hit_id = string_of(hit.task_id)
+        local board_name = shape.text(present(hit.board_name)) or "?"
+        local hit_id = shape.text(hit.task_id)
         if hit_id == nil then
             continue
         end
@@ -3189,14 +3139,14 @@ function Backend.needs_human(self: Backend): ({ core.HumanCard }?, ({ string } |
         local row: core.HumanCard = {
             board = board_name,
             id = hit_id,
-            name = string_of(hit.name) or "",
+            name = shape.text(hit.name) or "",
             epic = NO_EPIC,
             entered = "",
         }
         if task then
             row.epic = epic_name(task)
-            row.entered = string_of(present(task.column_entered_at))
-                or string_of(present(task.created_at))
+            row.entered = shape.text(present(task.column_entered_at))
+                or shape.text(present(task.created_at))
                 or ""
         elseif not seen[board_name] then
             seen[board_name] = true
@@ -3221,7 +3171,7 @@ function Backend.boards(self: Backend): ({ string }?, string?)
     end
     local names: { string } = {}
     for _, entry in ipairs(found) do
-        local name = string_of(entry.name)
+        local name = shape.text(entry.name)
         if name then
             names[#names + 1] = name
         end
@@ -3245,7 +3195,7 @@ function Backend.columns(self: Backend, name: string?): ({ core.ColumnRow }?, st
     end
     local found: { core.ColumnRow } = {}
     for _, column in ipairs(rows(detail.columns)) do
-        local column_name = string_of(column.name)
+        local column_name = shape.text(column.name)
         if column_name == nil then
             continue
         end
@@ -3254,7 +3204,7 @@ function Backend.columns(self: Backend, name: string?): ({ core.ColumnRow }?, st
             is_done = column.is_done == true,
             clears_blockers = column.clears_blockers == true,
             is_blocked = column.is_blocked == true,
-            wip_limit = number_of(column.wip_limit),
+            wip_limit = shape.number(column.wip_limit),
             outcomes_locked = if type(column.outcomes_locked) == "boolean"
                 then column.outcomes_locked
                 else nil,
@@ -3291,23 +3241,23 @@ function Backend.limits(self: Backend, name: string?): (core.Limits?, string?)
     local names: { [string]: string } = {}
     local order: { [string]: number } = {}
     for index, column in ipairs(rows(detail.columns)) do
-        local column_id, column_name = string_of(column.id), string_of(column.name)
+        local column_id, column_name = shape.text(column.id), shape.text(column.name)
         if column_id == nil or column_name == nil then
             continue
         end
         names[column_id] = column_name
         order[column_id] = index
-        local wip_limit = number_of(column.wip_limit)
+        local wip_limit = shape.number(column.wip_limit)
         if wip_limit then
             found_limits.columns[column_name] = wip_limit
-            found_limits.units[column_name] = string_of(column.limit_unit) or limits.COUNT
+            found_limits.units[column_name] = shape.text(column.limit_unit) or limits.COUNT
         end
     end
 
     -- A group lists column ids in any order, and dev reports them by name in board order
     for _, group in ipairs(rows(detail.limit_groups)) do
         local ids: { string } = {}
-        for _, column_id in ipairs(strings_of(group.column_ids)) do
+        for _, column_id in ipairs(shape.words(group.column_ids)) do
             if names[column_id] then
                 ids[#ids + 1] = column_id
             end
@@ -3319,12 +3269,12 @@ function Backend.limits(self: Backend, name: string?): (core.Limits?, string?)
         for _, column_id in ipairs(ids) do
             columns[#columns + 1] = names[column_id]
         end
-        local group_limit = number_of(group.limit)
+        local group_limit = shape.number(group.limit)
         if #columns > 0 and group_limit then
             found_limits.groups[#found_limits.groups + 1] = {
                 columns = columns,
                 limit = group_limit,
-                count = number_of(group.count),
+                count = shape.number(group.count),
             }
         end
     end
@@ -3344,11 +3294,11 @@ function Backend.limit_groups(self: Backend): ({ core.LimitGroupRow }?, string?)
     end
     local groups: { core.LimitGroupRow } = {}
     for _, group in ipairs(rows(detail.limit_groups)) do
-        local group_id, group_limit = string_of(group.id), number_of(group.limit)
+        local group_id, group_limit = shape.text(group.id), shape.number(group.limit)
         if group_id and group_limit then
             groups[#groups + 1] = {
                 id = group_id,
-                column_ids = strings_of(group.column_ids),
+                column_ids = shape.words(group.column_ids),
                 limit = group_limit,
             }
         end
@@ -3391,7 +3341,7 @@ local function ids_named(detail: Doc, names: { string }): { string }?
     local ids: { string } = {}
     for _, wanted in ipairs(names) do
         for _, column in ipairs(rows(detail.columns)) do
-            local column_id, column_name = string_of(column.id), string_of(column.name)
+            local column_id, column_name = shape.text(column.id), shape.text(column.name)
             if column_id and column_name and column_name:lower() == wanted:lower() then
                 ids[#ids + 1] = column_id
                 break
@@ -3454,14 +3404,14 @@ function Backend.set_limit_group(
     end
     for _, group in ipairs(rows(detail.limit_groups)) do
         local held: { [string]: boolean } = {}
-        for _, column_id in ipairs(strings_of(group.column_ids)) do
+        for _, column_id in ipairs(shape.words(group.column_ids)) do
             held[column_id] = true
         end
         local covers = true
         for _, column_id in ipairs(wanted) do
             covers = covers and held[column_id] == true
         end
-        local group_id = string_of(group.id)
+        local group_id = shape.text(group.id)
         if covers and group_id then
             local done
             done, message = self:__request(
@@ -3578,33 +3528,33 @@ function Backend.wait(
         seconds + WAIT_MARGIN_SECONDS
     )
     if not reply then
-        if status == GONE and field(answer, "code") == CURSOR_EXPIRED then
-            return nil, message, string_of(present(field(answer, "oldest_cursor"))), nil
+        if status == GONE and shape.field(answer, "code") == CURSOR_EXPIRED then
+            return nil, message, shape.text(present(shape.field(answer, "oldest_cursor"))), nil
         end
-        if status == TOO_MANY_REQUESTS and field(answer, "code") == TOO_MANY_WAITS then
+        if status == TOO_MANY_REQUESTS and shape.field(answer, "code") == TOO_MANY_WAITS then
             return nil, message, nil, true
         end
         return nil, message, nil, nil
     end
     local doc = object(reply)
-    local cursor = if doc then string_of(doc.cursor) else nil
+    local cursor = if doc then shape.text(doc.cursor) else nil
     if doc == nil or cursor == nil then
         return nil, self:__refuse(core.TransportReason.UNREADABLE), nil, nil
     end
     local events: { core.Event } = {}
     for _, event in ipairs(rows(doc.events)) do
-        local kind, task_id = string_of(event.kind), string_of(event.task_id)
+        local kind, task_id = shape.text(event.kind), shape.text(event.task_id)
         if kind == nil or task_id == nil then
             continue
         end
-        local column = string_of(present(event.column_id))
-        local from = string_of(present(event.from_column_id))
+        local column = shape.text(present(event.column_id))
+        local from = shape.text(present(event.from_column_id))
         local function known(id: string?): string?
             local name = if id then self:__column_name(id) else nil
             return if name ~= "?" then name else nil
         end
-        local actor_kind = string_of(event.actor_kind)
-        local stamp = string_of(event.at)
+        local actor_kind = shape.text(event.actor_kind)
+        local stamp = shape.text(event.at)
         events[#events + 1] = {
             kind = kind,
             task_id = task_id,
@@ -3648,7 +3598,7 @@ function Backend.claim(
     if not owner then
         return nil, message
     end
-    local taken = number_of(present(field(owner, "fence")))
+    local taken = shape.number(present(shape.field(owner, "fence")))
     if taken == nil then
         return nil, core.transport_refusal(core.TransportReason.NO_FENCE)
     end
@@ -3691,7 +3641,7 @@ function Backend.release(
             nil
     end
     local owner = object(task.owner)
-    if owner and field(owner.holder, "kind") == core.ACTOR.HUMAN then
+    if owner and shape.field(owner.holder, "kind") == core.ACTOR.HUMAN then
         return nil, nil, core.ReleaseReason.HELD_BY_MEMBER, name
     end
     local claim = object(task.claim)
@@ -3701,8 +3651,8 @@ function Backend.release(
         "/api/tasks/" .. id .. "/owner/release",
         { name = name },
         fence
-            or number_of(present(owner and owner.fence))
-            or number_of(present(claim and claim.fence))
+            or shape.number(present(owner and owner.fence))
+            or shape.number(present(claim and claim.fence))
     )
     if not done then
         return nil, message, nil, nil
@@ -3788,9 +3738,9 @@ function Backend.mint(
     local id: string?
     local names: { string } = {}
     for _, row in ipairs(roles) do
-        names[#names + 1] = string_of(present(row.name)) or "?"
+        names[#names + 1] = shape.text(present(row.name)) or "?"
         if row.name == role then
-            id = string_of(present(row.id))
+            id = shape.text(present(row.id))
         end
     end
     if not id then
@@ -3816,8 +3766,8 @@ function Backend.mint(
         CHILDREN_PATH,
         { name = name, role_id = id, expires_in_hours = hours or M.MAX_TOKEN_HOURS }
     )
-    local code = field(doc, "code")
-    local refusal = string_of(present(field(doc, "message"))) or ""
+    local code = shape.field(doc, "code")
+    local refusal = shape.text(present(shape.field(doc, "message"))) or ""
     local limit = refusal:match("(%d+) hours at most")
     local failed
     if status == HTTP_ERROR and limit then
@@ -3834,7 +3784,7 @@ function Backend.mint(
         failed = "The token in use cannot issue the "
             .. role
             .. " role: it asks for more than this token holds or the role is granted on a board this token lacks ("
-            .. (string_of(present(field(doc, "message"))) or "no message")
+            .. (shape.text(present(shape.field(doc, "message"))) or "no message")
             .. ")."
     elseif not reply then
         failed = message
@@ -3845,11 +3795,11 @@ function Backend.mint(
         end
         return nil, failed
     end
-    local raw = string_of(present(field(reply, "raw_token")))
+    local raw = shape.text(present(shape.field(reply, "raw_token")))
     if not raw or not raw:find(TOKEN_PATTERN) then
         return nil, core.transport_refusal(core.TransportReason.NO_TOKEN)
     end
-    local expires = tonumber(field(reply, "expires_at")) or 0
+    local expires = tonumber(shape.field(reply, "expires_at")) or 0
     tokenfile.sweep(os.time())
     local ok
     local reason, detail
@@ -3858,8 +3808,8 @@ function Backend.mint(
         return self:__undo_mint(name, core.file_refusal(reason, message, detail))
     end
     return {
-        role = string_of(present(field(reply, "role_name"))) or role,
-        label = string_of(present(field(reply, "label"))) or "none",
+        role = shape.text(present(shape.field(reply, "role_name"))) or role,
+        label = shape.text(present(shape.field(reply, "label"))) or "none",
         expires = expires,
     },
         nil
@@ -3898,7 +3848,7 @@ function Backend.__drop_child(self: Backend, name: string): (boolean?, string?)
     local id: string?
     for _, row in ipairs(children) do
         if row.name == name then
-            id = string_of(present(row.id))
+            id = shape.text(present(row.id))
             break
         end
     end
@@ -3959,7 +3909,7 @@ function Backend.admin(self: Backend): (boolean?, string?)
         return nil, message
     end
     if type(who.permissions) ~= "table" then
-        local scope = string_of(present(who.scope)) or "none"
+        local scope = shape.text(present(who.scope)) or "none"
         if scope ~= ADMIN then
             return nil, "The approved token has the " .. scope .. " scope, init needs admin."
         end
@@ -3971,14 +3921,14 @@ function Backend.admin(self: Backend): (boolean?, string?)
         return nil, message
     end
     local held: { [string]: boolean } = {}
-    for _, name in ipairs(strings_of(who.permissions)) do
+    for _, name in ipairs(shape.words(who.permissions)) do
         held[name] = true
     end
     local missing: { string } = {}
     local wanted = 0
     for _, entry in ipairs(catalog) do
-        local entry_name = string_of(present(entry.name))
-        if entry_name and listed(strings_of(entry.presets), ADMIN) then
+        local entry_name = shape.text(present(entry.name))
+        if entry_name and listed(shape.words(entry.presets), ADMIN) then
             wanted = wanted + 1
             if not held[entry_name] then
                 missing[#missing + 1] = entry_name
@@ -4035,7 +3985,7 @@ function Backend.__board_id(self: Backend): (string?, string?)
         return nil, message
     end
     for _, entry in ipairs(boards) do
-        local entry_id = string_of(entry.id)
+        local entry_id = shape.text(entry.id)
         if entry.name == self.__opts.name and entry_id then
             self.__id = entry_id
             return entry_id, nil
@@ -4050,7 +4000,7 @@ function Backend.find(self: Backend): (boolean?, string?)
         return nil, message
     end
     for _, entry in ipairs(boards) do
-        local entry_id = string_of(entry.id)
+        local entry_id = shape.text(entry.id)
         if entry.name == self.__opts.name and entry_id then
             self.__id = entry_id
             return true, nil
@@ -4069,7 +4019,7 @@ function Backend.create(self: Backend): (boolean?, string?)
     for _, template in ipairs(templates) do
         if template.name == TEMPLATE then
             body.template_id = template.id
-            used = string_of(template.name)
+            used = shape.text(template.name)
         end
     end
     local made
@@ -4077,7 +4027,7 @@ function Backend.create(self: Backend): (boolean?, string?)
     if not made then
         return nil, message
     end
-    self.__id = string_of(made.id)
+    self.__id = shape.text(made.id)
     self.__detail = nil
     self.__field_keys = nil
     return true, used
@@ -4122,11 +4072,11 @@ function Backend.read(self: Backend): (core.LayoutState?, string?)
     local colors: { core.LayoutColor } = {}
     local cards: { { id: string, name: string, color_id: string? } } = {}
     for _, column in ipairs(rows(detail.columns)) do
-        local column_id, column_name = string_of(column.id), string_of(column.name)
+        local column_id, column_name = shape.text(column.id), shape.text(column.name)
         if column_id == nil or column_name == nil then
             continue
         end
-        local stage = string_of(column.stage)
+        local stage = shape.text(column.stage)
         columns[#columns + 1] = {
             id = column_id,
             name = column_name,
@@ -4139,32 +4089,32 @@ function Backend.read(self: Backend): (core.LayoutState?, string?)
         }
     end
     for _, color in ipairs(palette) do
-        local color_id, value = string_of(color.id), string_of(color.value)
-        local label = string_of(color.label)
+        local color_id, value = shape.text(color.id), shape.text(color.value)
+        local label = shape.text(color.label)
         if color_id and value and label then
             colors[#colors + 1] = {
                 id = color_id,
                 value = value,
                 label = label,
-                description = string_of(color.description) or "",
+                description = shape.text(color.description) or "",
                 is_default = color.is_default == true,
                 enabled = color.enabled ~= false,
             }
         end
     end
     for _, task in ipairs(rows(export.tasks)) do
-        local task_id, task_name = string_of(task.id), string_of(task.name)
+        local task_id, task_name = shape.text(task.id), shape.text(task.name)
         if task_id and task_name then
             cards[#cards + 1] = {
                 id = task_id,
                 name = task_name,
-                color_id = string_of(present(task.color_id)),
+                color_id = shape.text(present(task.color_id)),
             }
         end
     end
     local lanes: { string } = {}
     for _, lane in ipairs(rows(detail.swimlanes)) do
-        local lane_name = string_of(lane.name)
+        local lane_name = shape.text(lane.name)
         if lane_name then
             lanes[#lanes + 1] = lane_name
         end
@@ -4252,7 +4202,7 @@ function Backend.add_highlights(
     local highlights: { Doc } = rows(current.highlights)
     local held: { [string]: boolean } = {}
     for _, highlight in ipairs(highlights) do
-        local label = string_of(highlight.label)
+        local label = shape.text(highlight.label)
         if label then
             held[label] = true
         end
@@ -4286,8 +4236,8 @@ function Backend.__roles_granted(self: Backend, board_id: string): (boolean, str
     end
     local held: { [string]: boolean } = {}
     for _, row in ipairs(rows(reply)) do
-        local standard = string_of(row.standard)
-        for _, id in ipairs(list(row.boards)) do
+        local standard = shape.text(row.standard)
+        for _, id in ipairs(shape.items(row.boards)) do
             if id == board_id and standard then
                 held[standard] = true
             end
@@ -4313,7 +4263,7 @@ function Backend.add_roles(self: Backend): (({ string } | false)?, string?, stri
     local reply, status, doc
     reply, message, status, doc = self:__request("POST", ROLES_PATH, { boards = { id } })
     if not reply then
-        if status == FORBIDDEN and field(doc, "code") == EXCEEDS_GRANT then
+        if status == FORBIDDEN and shape.field(doc, "code") == EXCEEDS_GRANT then
             local role = self:__role()
             return nil,
                 core.transport_refusal(
@@ -4322,7 +4272,7 @@ function Backend.add_roles(self: Backend): (({ string } | false)?, string?, stri
                 ),
                 nil
         end
-        local detail = string_of(present(field(doc, "message"))) or "no message"
+        local detail = shape.text(present(shape.field(doc, "message"))) or "no message"
         if status == NOT_FOUND then
             return nil,
                 core.transport_refusal(
@@ -4331,15 +4281,15 @@ function Backend.add_roles(self: Backend): (({ string } | false)?, string?, stri
                 ),
                 nil
         end
-        if status == CONFLICT and field(doc, "code") == QUOTA_EXCEEDED then
+        if status == CONFLICT and shape.field(doc, "code") == QUOTA_EXCEEDED then
             return nil,
                 core.transport_refusal(core.TransportReason.ROLES_QUOTA, { message = detail }),
                 nil
         end
         local no_grant = status == FORBIDDEN
-            and field(doc, "code") == PERMISSION_DENIED
-            and field(doc, "permission") == ROLES_GRANT
-            and present(field(doc, "board_id")) == nil
+            and shape.field(doc, "code") == PERMISSION_DENIED
+            and shape.field(doc, "permission") == ROLES_GRANT
+            and present(shape.field(doc, "board_id")) == nil
         if no_grant and unread then
             return nil, unread, ROLES_UNREADABLE
         end
@@ -4349,8 +4299,8 @@ function Backend.add_roles(self: Backend): (({ string } | false)?, string?, stri
         return nil, message, nil
     end
     local created: { string } = {}
-    for _, entry in ipairs(list(field(reply, "created"))) do
-        local named = if type(entry) == "table" then field(entry, "name") else entry
+    for _, entry in ipairs(shape.items(shape.field(reply, "created"))) do
+        local named = if type(entry) == "table" then shape.field(entry, "name") else entry
         if type(named) == "string" then
             created[#created + 1] = named
         end
@@ -4372,9 +4322,9 @@ function Backend.board_seats(
     end
     local seats: { { name: string, role: string? } } = {}
     for _, seat in ipairs(rows(reply.seats)) do
-        local name = string_of(seat.name)
+        local name = shape.text(seat.name)
         if name then
-            seats[#seats + 1] = { name = name, role = string_of(seat.role) }
+            seats[#seats + 1] = { name = name, role = shape.text(seat.role) }
         end
     end
     return seats, nil, nil
@@ -4543,8 +4493,8 @@ function Backend.binned(
     end
     local found: { { id: string, name: string, restores_to: string } } = {}
     for _, task in ipairs(rows(doc.tasks)) do
-        local task_id, task_name = string_of(task.id), string_of(task.name)
-        local restores_to = string_of(task.restores_to)
+        local task_id, task_name = shape.text(task.id), shape.text(task.name)
+        local restores_to = shape.text(task.restores_to)
         if task_id and task_name and restores_to then
             found[#found + 1] = { id = task_id, name = task_name, restores_to = restores_to }
         end
@@ -4557,7 +4507,7 @@ function Backend.restore(self: Backend, id: string): (string?, string?)
     if not doc then
         return nil, message
     end
-    return string_of(doc.column_name), nil
+    return shape.text(doc.column_name), nil
 end
 
 function Backend.set_card(self: Backend, id: string, fields: core.CardFields): (boolean?, string?)
