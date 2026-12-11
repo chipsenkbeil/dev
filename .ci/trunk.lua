@@ -43,6 +43,7 @@ return {
     jobs = {
         lint = {
             name = "lint on ${target}",
+            matrix = { { target = "linux-rust" } },
             run = function()
                 prepare()
                 ci.sh(CARGO .. NIGHTLY_RUSTFMT, { name = "Find a nightly rustfmt" })
@@ -52,6 +53,7 @@ return {
         },
         test = {
             name = "test on ${target}",
+            matrix = { { target = "linux-rust" } },
             run = function()
                 prepare()
                 ci.sh(CARGO .. "cargo build --locked --bins --examples", { name = "build" })
