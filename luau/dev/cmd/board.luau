@@ -34,50 +34,35 @@ local turn = require("@dev/board/turn")
 local ui = require("@dev/ui")
 local vcs = require("@dev/vcs")
 local command = require("@dev/command")
-local spec = require("@dev/spec")
-local runtime = require("@dev/runtime")
 local wait = require("@dev/board/wait")
 local wiring = require("@dev/board/wiring")
 local ws = require("@dev/cmd/ws")
+local common = require("@dev/board/cli/common")
 
-local UNKNOWN_COLUMN = "?"
 local USAGE = guards.USAGE
 local FAILURE = guards.FAILURE
 local usage = guards.usage
 local failure = guards.failure
-
-local function clock_note(opening, reason, detail)
-    local note_text = opening .. " " .. detail
-    if reason == clock.Reason.DROPPED then
-        note_text = note_text .. " The clock was dropped."
-    end
-    return note_text
-end
-
-local function dropped_line(card, lost, detail)
-    return `The clock dropped {text.count(lost, "minute")} on {card.id:sub(1, core.MIN_PREFIX)}. {detail}`
-end
-
-local function queue_unreadable(path, reason, message)
-    if reason == queue.Reason.READ then
-        return "Cannot read the queue at " .. path .. ". " .. text.sentence(message)
-    end
-    return text.sentence(message)
-end
-
----Write the refusal of a command that only a lead runs.
----@param action string? what the lead does, nil for deleting a card
----@return string message the sentence
-local function not_lead_message(action)
-    return "Only the lead "
-        .. (action or "deletes a card")
-        .. ". DEV_AGENT "
-        .. (dev_os.getenv("DEV_AGENT") or "")
-        .. " is not a lead name, whose role segment is lead, and a name with no slash counts"
-        .. " as the lead only at a terminal. Ask the lead"
-        .. (action and "" or ", with the card and the reason")
-        .. "."
-end
+local clock_note = common.clock_note
+local dropped_line = common.dropped_line
+local queue_unreadable = common.queue_unreadable
+local not_lead_message = common.not_lead_message
+local QUEUE_RULES = common.QUEUE_RULES
+local reparse = common.reparse
+local idempotent = common.idempotent
+local listed = common.listed
+local home_of = common.home_of
+local named_column = common.named_column
+local named_lane = common.named_lane
+local sized = common.sized
+local unready = common.unready
+local missing_flags = common.missing_flags
+local named_field_problem = common.named_field_problem
+local plain = common.plain
+local card_line = common.card_line
+local link_suffix = common.link_suffix
+local find_card = common.find_card
+local other_card = common.other_card
 
 local unqueued = guards.unqueued
 local agent_name = guards.agent_name
@@ -130,27 +115,6 @@ local AS_FLAG = guards.AS_FLAG
 local REASON_FLAG = "--reason"
 local HUMAN_ACTOR = "human"
 local QUEUED_NOTICE = "queued: Pomb unreachable, will sync"
----Replay idempotency for each queued subcommand
-local QUEUE_RULES = {
-    add = { idempotent = false },
-    move = { idempotent = true },
-    discard_move = { idempotent = true },
-    order = { idempotent = true },
-    note = { idempotent = false },
-    size = { idempotent = true },
-    label = { idempotent = true },
-    link = { idempotent = true },
-    epic = { idempotent = false },
-    responsible = { idempotent = true },
-    due = { idempotent = true },
-    edit = { idempotent = true },
-    rename = { idempotent = true },
-    checks = { idempotent = true },
-    allow = { idempotent = true },
-    tests = { idempotent = true },
-    files = { idempotent = true },
-    outcome = { idempotent = false },
-}
 local OutcomeMode =
     { ADD = "add", RENAME = "rename", TICK = "tick", UNTICK = "untick", DELETE = "delete" }
 ---Outcome flags mapped to their modes
@@ -164,291 +128,9 @@ local CONVERT_FLAG = "--convert"
 local MULTI_TEXT_USAGE = "The outcome text is more than one argument. "
     .. "Quote the outcome as one argument and run outcome once per outcome."
 
-export type Result = {
-    ---what to print on success
-    output: string?,
-    ---what went wrong
-    message: string?,
-    ---2 for a usage error, 1 for a failure or a lint finding, nil on success
-    code: number?,
-    ---lines for standard error when the change still went through
-    warnings: { string }?,
-    ---whether the output goes through the pager when it is taller than the screen
-    page: boolean?,
-    ---true when the refusal must not be queued for a later sync, as a move to Done is not
-    unqueued: boolean?,
-    ---true when the landing turn was lost before the landing
-    lost: boolean?,
-    ---true when trunk moved under the turn and nothing was pushed
-    moved: boolean?,
-    ---true when the change is on trunk although the result is a failure
-    landed: boolean?,
-    ---true when a card word named no one card, as opposed to a board that failed to answer
-    unresolved: boolean?,
-    ---true when the board refused the time entry of a clock stop
-    refused: boolean?,
-}
+export type Result = common.Result
 
 local M = {}
-
----The folder of the spec files, one per subcommand.
-local SPEC_DIR = "luau/dev/commands/board/"
-local specs = {}
-
----Load the spec of a subcommand from the embedded command files.
----@param sub string the subcommand, `ls` or `token mint`
----@return table<string, any>? spec the validated spec, nil when the subcommand has no spec file
-local function spec_of(sub)
-    local cached = specs[sub]
-    if cached ~= nil then
-        return cached or nil
-    end
-    local path = SPEC_DIR .. sub:gsub(" ", "/") .. ".luau"
-    local source = runtime.asset(path)
-    if not source then
-        specs[sub] = false
-        return nil
-    end
-    local env = setmetatable({ command = command }, { __index = _G })
-    local chunk, why = runtime.load(source, "@" .. path, env)
-    if not chunk then
-        error(why)
-    end
-    specs[sub] = chunk()
-    return specs[sub]
-end
-
----Parse the words of a subcommand through its spec.
----@param sub string the subcommand
----@param argv string[] the words after the subcommand
----@return table<string, any>? opts the flags by name with `-` as `_`, nil on a usage error
----@return table<string, any>|Result args the named arguments, or the usage error
----@return string[]? passthrough the words after `--`
-local function reparse(sub, argv)
-    local flag_spec = spec_of(sub)
-    local opts, args, passthrough = spec.parse(flag_spec, argv)
-    if not opts then
-        return nil, usage(args)
-    end
-    if sub == "run" and opts.orders ~= nil then
-        if #opts.orders > 1 then
-            return nil, usage("The --orders flag takes one value, so give its text once.")
-        end
-        opts.orders = opts.orders[1]
-    end
-    return opts, args, passthrough
-end
-
----Tell whether replaying a queued change twice does no more harm than once.
----@param sub string the queued subcommand
----@param argv string[] the queued words
----@return boolean
-local function idempotent(sub, argv)
-    local rule = QUEUE_RULES[sub]
-    if rule ~= nil and rule.idempotent then
-        return true
-    end
-    if sub ~= "outcome" then
-        return false
-    end
-    local opts = reparse(sub, argv)
-    return opts ~= nil
-        and (opts.tick ~= nil or opts.untick ~= nil)
-        and opts.delete == nil
-        and opts.rename == nil
-end
-
----Give a flag's repeated values as a list, nil when the flag was not given.
----@param values string[]? the values the spec gathered
----@return string[]? list the values, nil when there are none
-local function listed(values)
-    if values == nil or #values == 0 then
-        return nil
-    end
-    return values
-end
-
----Find the board a command names with `--board` or a `BOARD:CARD` word.
----@param backend the board the command ran against
----@param card string? the card word
----@param board_name string? the value of `--board`
----@return the board the card is on, nil when refused
----@return the card word without its board prefix
----@return the usage error or failure, set when home is nil
-local function home_of(backend, card, board_name)
-    if card == nil then
-        return nil, nil, usage("Needs a card.")
-    end
-    local words = { card }
-    if board_name ~= nil then
-        words = { card, "--board", board_name }
-    end
-    local home, rest, refused = guards.on_board(backend, words)
-    if not home then
-        return nil, nil, refused
-    end
-    return home, rest[1], nil
-end
-
-local function named_column(backend, word)
-    local column = backend.stages:column(word)
-    if not column then
-        return nil,
-            usage("Unknown column " .. word .. ". The columns are " .. backend.stages:help() .. ".")
-    end
-    return column
-end
-
-local function named_lane(backend, word)
-    local lanes, message = backend:lanes()
-    if not lanes then
-        return nil, failure(message)
-    end
-    for _, lane in ipairs(lanes) do
-        if lane:lower() == word:lower() then
-            return lane
-        end
-    end
-    if #lanes == 0 then
-        return nil, usage("The board has no lanes, so --lane " .. word .. " names none.")
-    end
-    return nil,
-        usage("Unknown lane " .. word .. ". The lanes are " .. table.concat(lanes, ", ") .. ".")
-end
-
-local function sized(word)
-    local color = core.size_color(word)
-    if not color then
-        return nil, usage("Unknown size " .. word .. ". The sizes are " .. core.size_help() .. ".")
-    end
-    return color
-end
-
-local function unready(color)
-    return color == nil or color == core.SIZES.unsized or color == core.SIZES["3+"]
-end
-
----The add flag that supplies each part `core.unplanned` can report missing, most specific first.
----A false flag marks a problem that passing a flag again cannot fix.
-local MISSING_FLAGS = {
-    { core.MISPLACED, false },
-    { " for an epic", false },
-    { core.SOURCE, "--source" },
-    { core.HEADINGS[3], "--out-of-scope" },
-    { core.HEADINGS[2], "--change" },
-    { core.HEADINGS[1], "--problem" },
-    { "Done when", "--done-when" },
-    { "a size", "--size" },
-}
-
----List the add flags that supply what a card still lacks, each once, in the order reported.
----@param missing problems from `core.unplanned`
-local function missing_flags(missing)
-    local flags, seen = {}, {}
-    for _, item in ipairs(missing) do
-        for _, pair in ipairs(MISSING_FLAGS) do
-            if item:find(pair[1], 1, true) then
-                if pair[2] and not seen[pair[2]] then
-                    seen[pair[2]] = true
-                    flags[#flags + 1] = pair[2]
-                end
-                break
-            end
-        end
-    end
-    return flags
-end
-
----Refusal messages for reserved card fields, by key
-local FIELD_REFUSALS = {
-    [core.CHECKS_FIELD] = "The board has no checks field. Run `dev board init` to add it.",
-}
-
----Say why a card cannot take a custom field: the board does not define it.
----@param backend the board
----@param key string the field's key
----@return the reason, nil when the board has the field
----@return the failure when the board could not be asked
-local function named_field_problem(backend, key)
-    local has, message = backend:has_field(key)
-    if has == nil then
-        return nil, failure(message)
-    end
-    if not has then
-        return FIELD_REFUSALS[key]
-            or "The board has no "
-                .. core.field_key(key)
-                .. " field. Run `dev board init` to add it."
-    end
-end
-
-local function plain(label)
-    if label == "" or label:find("%s") or label:find("%c") or label:sub(1, 1) == "-" then
-        return nil, usage("Label " .. label .. " must be one word that does not start with -.")
-    end
-    return label
-end
-
-local function card_line(card)
-    return core.table_lines({ core.cells(card, { lanes = card.lane ~= nil }) })[1]
-end
-
----Build the link line for `card`.
----@param backend the board
----@param card the card
----@return string lines the card's link line behind a newline, empty when the board has no host
-local function link_suffix(backend, card)
-    if not backend.card_url then
-        return ""
-    end
-    return "\nlink: " .. backend:card_url(card.id)
-end
-
-local function find_card(backend, word)
-    if core.is_card_prefix(word) then
-        local card = backend:card(word:lower())
-        if card and card.column ~= UNKNOWN_COLUMN then
-            return card
-        end
-    end
-    local cards, message = backend:cards({ summary = true })
-    if not cards then
-        return nil, failure(message)
-    end
-    local found, why = core.resolve(cards, word)
-    if not found then
-        local unresolved = failure(why)
-        unresolved.unresolved = true
-        return nil, unresolved
-    end
-    local card
-    card, message = backend:card(found.id)
-    if not card then
-        return nil, failure(message)
-    end
-    return card
-end
-
-local function other_card(backend, word)
-    local other_name, prefix = word:match("^(.+):([^:]*)$")
-    local home = backend
-    if other_name then
-        local why
-        home, why = backend:other_board(other_name)
-        if not home then
-            return nil, nil, failure(why)
-        end
-        word = prefix
-    end
-    local other, err = find_card(home, word)
-    if not other then
-        if not other_name and err.message:find("^No card starts with") then
-            err = failure(err.message .. " For a card on another board, give BOARD:PREFIX.")
-        end
-        return nil, nil, err
-    end
-    return other, (other_name and other_name .. ":" or "") .. other.id:sub(1, core.MIN_PREFIX)
-end
 
 local commands = {}
 
