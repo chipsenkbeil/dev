@@ -1769,8 +1769,9 @@ the working-copy change. This is the selection rule:
   as `require("@dev/pkg/" .. name)`, and no other suite. A Luau module is a
   file under a `luau/` folder, which `@dev/x/y` reaches as `x/y.luau` or
   `x/y/init.luau`, and a relative `./helper` require resolves against the
-  requiring file. A Lua module under a `lua/` folder is required by its dotted
-  name, such as `dev.fs`. A suite that requires `dev.testenv`, and a suite that
+  requiring file, or against the parent of its folder for an `init.luau`. A
+  Lua module under a `lua/` folder is required by its dotted name, such as
+  `dev.fs`. A suite that requires `dev.testenv`, and a suite that
   names a fixture or reads the source, are not picked, and `dev board ship`
   runs the whole suite as the backstop.
 - A touched module under `luau/dev/` also picks every suite that drives the

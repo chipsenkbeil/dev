@@ -76,6 +76,20 @@ test("a changed module picks the suites of a module that requires it by a relati
     eq(got, { "tests/lua/text_test.luau", "tests/lua/wrap_test.luau" })
 end)
 
+test("a changed module picks the suites of an init module that requires it relatively", function()
+    local all = sources()
+    all[LIB .. "wrapdir/init.luau"] = 'local text = require("./text")'
+    all["tests/lua/wrapdir_test.luau"] = 'local wrapdir = require("@dev/wrapdir")'
+    local got = select.pick(all, { LIB .. "text.luau" })
+    eq(got, { "tests/lua/text_test.luau", "tests/lua/wrapdir_test.luau" })
+end)
+
+test("a relative require in an init module names the sibling of its folder", function()
+    eq(select.relative("a/b/init.luau", "./y"), { "a/y.luau", "a/y/init.luau" })
+    eq(select.relative("init.luau", "./y"), { "y.luau", "y/init.luau" })
+    eq(select.relative("a/b/x.luau", "./y"), { "a/b/y.luau", "a/b/y/init.luau" })
+end)
+
 test("a changed module picks the suites that load it through a concatenated require", function()
     local got = select.pick(sources(), { LIB .. "drv/apt.luau" })
     eq(got, { "tests/lua/driver_test.luau" })

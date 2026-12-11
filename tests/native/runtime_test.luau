@@ -93,6 +93,34 @@ check("require resolves an alias from the requiring file, not the start folder",
     fs.remove(root, { recursive = true })
 end)
 
+check("require in an init file loads ./x beside its folder and @self/x inside it", function()
+    local root = assert(fs.mktemp({ prefix = "initself", dir = true }))
+    assert(fs.mkdir(root .. "/lib", { parents = true }))
+    assert(fs.write(root .. "/sib.luau", 'return { name = "sibling" }\n'))
+    assert(fs.write(root .. "/lib/inner.luau", 'return { name = "inner" }\n'))
+    assert(fs.write(root .. "/lib/sib.luau", 'return { name = "wrong" }\n'))
+    local init = 'return { sib = require("./sib").name, inner = require("@self/inner").name }\n'
+    assert(fs.write(root .. "/lib/init.luau", init))
+    local main = 'local lib = require("./lib")\nprint(lib.sib, lib.inner)\n'
+    assert(fs.write(root .. "/main.luau", main))
+    local out = os.capture({ runtime.exe, "-l", root .. "/main.luau" }, { cwd = here })
+    same(out, "sibling\tinner\n")
+    fs.remove(root, { recursive = true })
+end)
+
+check("require reads a .luaurc with comments, a bare alias and an alias chain", function()
+    local root = assert(fs.mktemp({ prefix = "chain", dir = true }))
+    assert(fs.mkdir(root .. "/mods/pkg", { parents = true }))
+    local config = '{\n  // where the modules live\n  "aliases": {\n'
+        .. '    "base": "./mods", "pkg": "@base/pkg",\n  },\n}\n'
+    assert(fs.write(root .. "/.luaurc", config))
+    assert(fs.write(root .. "/mods/pkg/init.luau", 'return { name = "pkg init" }\n'))
+    assert(fs.write(root .. "/main.luau", 'print(require("@pkg").name)\n'))
+    local out = os.capture({ runtime.exe, "-l", root .. "/main.luau" }, { cwd = here })
+    same(out, "pkg init\n")
+    fs.remove(root, { recursive = true })
+end)
+
 check("require refuses a module that requires itself", function()
     local ok, err = pcall(require, "./fixtures/lib/loop")
     same(ok, false)

@@ -78,13 +78,17 @@ end
 
 ---Resolve a relative `./x` or `../x` require against the requiring file.
 ---
----The file may be `x.luau` or `x/init.luau`.
+---The file may be `x.luau` or `x/init.luau`. An `init.luau` stands for its own folder, so its `./x`
+---is the sibling of that folder.
 ---@param from the requiring file's path
 ---@param dep the required string
 ---@return the two paths the require may name
 function M.relative(from: string, dep: string): { string }
     local parts: { string } = {}
     local dir = from:match("^(.*)/[^/]*$") or ""
+    if from == "init.luau" or from:sub(-10) == "/init.luau" then
+        dir = dir:match("^(.*)/[^/]*$") or ""
+    end
     for part in (dir .. "/" .. dep):gmatch("[^/]+") do
         if part == ".." then
             table.remove(parts)

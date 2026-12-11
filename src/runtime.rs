@@ -9,7 +9,7 @@ use mlua::{Error, Function, Lua, LuaString, MultiValue, Table, Value, VmState};
 
 use crate::native::signals::{INT as SIGINT, PIPE as SIGPIPE};
 use crate::native::{fs as native_fs, progress};
-use crate::resolve::{DEV_ALIAS, Target, resolve};
+use crate::resolve::{DEV_ALIAS, Requirer, Target, resolve};
 use crate::{Error as DevError, embed, log};
 
 /// Exit status of a process killed by signal n, which is this plus n.
@@ -99,7 +99,7 @@ pub fn new() -> mlua::Result<Lua> {
     let globals = lua.globals();
     globals.set(
         "require",
-        lua.create_function(|lua, name: String| require_from(lua, &name, &caller_folder(lua)))?,
+        lua.create_function(|lua, name: String| require_from(lua, &name, &caller(lua)))?,
     )?;
     let tostring: Function = globals.get("tostring")?;
     let print =
@@ -208,9 +208,9 @@ pub fn add_native(lua: &Lua, name: &str, table: Table) -> mlua::Result<()> {
     natives.raw_set(name, table)
 }
 
-/// Returns the folder of the Luau file that called `require`, or the working folder when the
-/// caller is a chunk with no file.
-fn caller_folder(lua: &Lua) -> PathBuf {
+/// Returns the Luau file that called `require`, or a chunk standing in the working folder when the
+/// caller has no file.
+fn caller(lua: &Lua) -> Requirer {
     for level in 1.. {
         let source = lua.inspect_stack(level, |debug| {
             debug.source().source.map(std::borrow::Cow::into_owned)
@@ -218,18 +218,13 @@ fn caller_folder(lua: &Lua) -> PathBuf {
         match source {
             None => break,
             Some(Some(source)) if source.starts_with('@') => {
-                let path = Path::new(&source[1..]);
-                let folder = match path.parent() {
-                    Some(parent) if !parent.as_os_str().is_empty() => parent,
-                    _ => Path::new("."),
-                };
-                return std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+                return Requirer::file(Path::new(&source[1..]));
             }
             Some(Some(source)) if source != "=[C]" => break,
             Some(_) => {}
         }
     }
-    std::env::current_dir().unwrap_or_default()
+    Requirer::chunk(std::env::current_dir().unwrap_or_default())
 }
 
 /// Loads module `name` for a chunk with no file, so `./` paths start at the working folder.
@@ -238,21 +233,25 @@ fn caller_folder(lua: &Lua) -> PathBuf {
 ///
 /// Returns the errors of [`require_from`].
 pub fn require(lua: &Lua, name: &str) -> mlua::Result<Value> {
-    require_from(lua, name, &std::env::current_dir().unwrap_or_default())
+    require_from(
+        lua,
+        name,
+        &Requirer::chunk(std::env::current_dir().unwrap_or_default()),
+    )
 }
 
 /// Loads module `name` once and returns what its chunk returned, as Lua's `require` does.
 ///
 /// `@dev/X` is a native module, else `luau/dev/X.luau` or `luau/dev/X/init.luau` of the embedded
-/// tree. Any other name is a path or `.luaurc` alias that [`resolve`] reads against `origin`,
-/// loaded from `.luau` or `init.luau`.
+/// tree. Any other name is a path, `@self` or `.luaurc` alias that [`resolve`] reads against
+/// `requirer`, loaded from `.luau` or `init.luau`.
 ///
 /// # Errors
 ///
 /// Returns the sentence of [`resolve`] for a name that is not a Luau path, an error naming
 /// every place tried when no module is found, and the chunk's own error when loading it fails.
-pub fn require_from(lua: &Lua, name: &str, origin: &Path) -> mlua::Result<Value> {
-    let target = resolve(name, origin).map_err(|error| Error::runtime(error.to_string()))?;
+pub fn require_from(lua: &Lua, name: &str, requirer: &Requirer) -> mlua::Result<Value> {
+    let target = resolve(name, requirer).map_err(|error| Error::runtime(error.to_string()))?;
     let loaded = loaded(lua)?;
     if let Target::Dev(rest) = &target {
         let key = format!("{DEV_ALIAS}{rest}");

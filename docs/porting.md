@@ -176,14 +176,19 @@ A Luau file loads another with the same require-by-string rule that
 `luau-analyze` and editors follow, so they can follow the call too:
 
 - `require("./x")` and `require("../x")` load `x.luau`, or `x/init.luau`,
-  from the folder of the file that calls `require`. A file named `init.luau`
-  counts as any other file here, so its `./x` is the `x` beside it, and dev
-  does not read the `@self` alias.
-- `require("@alias/x")` loads `x.luau` from the folder the alias names. dev
-  reads the aliases of the nearest `.luaurc` that defines the alias, searching
-  from the requiring file's folder upward. It never reads the `.luaurc` of the
-  project dev started in, so a file copied into another tree loads from that
-  tree.
+  from the folder of the file that calls `require`, with every `..` folded
+  lexically. An `init.luau` stands for its own folder, so its `./x` is the `x`
+  beside that folder, and `require("@self/x")` loads the `x` inside it. In any
+  other file `@self` names the module itself, so `@self/x` in `a/b.luau` is
+  `a/b/x`. No `.luaurc` overrides `@self`.
+- `require("@alias/x")` loads `x.luau`, or `x/init.luau`, from the folder the
+  alias names, and a bare `require("@alias")` loads the folder's `init.luau`.
+  dev reads the aliases of the nearest `.luaurc` that defines the alias,
+  searching from the requiring file's folder upward. It never reads the
+  `.luaurc` of the project dev started in, so a file copied into another tree
+  loads from that tree. Alias names ignore case, and an alias value may start
+  with another alias, such as `"@base/inner"`, which the same `.luaurc` or one
+  above it defines. Aliases that lead back to themselves are an error.
 - `require("@dev/NAME")` loads a dev module and needs no `.luaurc`.
 - A dotted or bare name, such as `require("myproj.checks")`, is refused with a
   message that names the `./` or `@alias/` form to write.
@@ -199,8 +204,8 @@ starts with `./`, which luau-analyze requires to resolve the alias:
 `.dev/lib/myproj/checks.luau` then loads with
 `require("@lib/myproj/checks")`, from a command, a test or another library
 file. A command in `~/.config/dev/commands` finds its own library through a
-`.luaurc` in `~/.config/dev`. dev reads the file as plain JSON, so keep
-comments out of it.
+`.luaurc` in `~/.config/dev`. dev reads the file as Luau does, so it may hold
+comments and trailing commas.
 
 ### Dropping a copied lint set
 
