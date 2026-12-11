@@ -352,12 +352,12 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
 - `@dev/cmd/jj`: the `jj` noun, whose first verb `cheat` renders the markdown
   tables of the jj cheatsheet and filters them by a query.
 - `@dev/cmd/setup`: `init` with `--name` and `--dry-run`. It sets up version
-  control, the `[board]` section of `.dev/config.toml` named for the project
-  and the `origin` remote hint, prints the `would create:`, `created:` and
-  `skipped:` lines and the summary, then the Pomb board hint and its note that
-  Pomb refused the token, and skips what exists. It writes
-  no lint file, style guide, README, CI jobs file or `.editorconfig`, takes
-  no `--type` and sets up no Gerrit project. The board hint reads
+  control, the default pipeline `.ci/jobs.lua`, the `[board]` section of
+  `.dev/config.toml` named for the project and the `origin` remote hint,
+  prints the `would create:`, `created:` and `skipped:` lines and the summary,
+  then the Pomb board hint and its note that Pomb refused the token, and skips
+  what exists. It writes no lint file, style guide, README or `.editorconfig`,
+  takes no `--type` and sets up no Gerrit project. The board hint reads
   `[board.pomb] url` (after `POMB_URL`) and `token` from the user config and
   is skipped when either is unset. None of the keys has a default.
 

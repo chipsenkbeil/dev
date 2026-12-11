@@ -6,6 +6,8 @@ local fs = require("@dev/fs")
 local http = require("@dev/http")
 local json = require("@dev/json")
 local luautypes = require("@dev/luautypes")
+local pipelines = require("@dev/pipelines")
+local project = require("@dev/project")
 local vcs = require("@dev/vcs")
 local command = require("@dev/command")
 local shape = require("@dev/shape")
@@ -37,7 +39,7 @@ type Run = {
     human: { string },
 }
 
----What `write_luaurc` did to the file.
+---What `write_luaurc` or `write_jobs` did to the file.
 export type Outcome = "created" | "skipped" | "left"
 
 local function created(run: Run, item: string)
@@ -178,6 +180,48 @@ local function init_luaurc(run: Run)
                 .. " to .luaurc, since "
                 .. tostring(message)
         )
+    end
+end
+
+---Write the project's default pipeline to `.ci/jobs.lua`, and keep a file that is already there.
+---@param root the project root
+---@param dry whether nothing may be written
+---@param rust whether the project is a Rust one
+---@param target the ci target the jobs run on, the placeholder when nil
+---@return one of `created`, `skipped` or `left`
+---@return the failure of the write, nil when it was not left
+function M.write_jobs(
+    root: string,
+    dry: boolean,
+    rust: boolean,
+    target: string?
+): (Outcome, string?)
+    local path = root .. "/.ci/jobs.lua"
+    if fs.exists(path) then
+        return "skipped", nil
+    end
+    if not dry then
+        local made, made_message = fs.mkdir(root .. "/.ci", { parents = true })
+        if not made then
+            return "left", tostring(made_message)
+        end
+        local wrote, message = fs.write(path, pipelines.jobs(rust, target))
+        if not wrote then
+            return "left", tostring(message)
+        end
+    end
+    return "created", nil
+end
+
+local function init_jobs(run: Run)
+    local rust = project.detect_type(run.root) == project.Kind.RUST
+    local outcome, message = M.write_jobs(run.root, run.dry, rust, pipelines.target(rust))
+    if outcome == "created" then
+        created(run, ".ci/jobs.lua")
+    elseif outcome == "skipped" then
+        skipped(run, ".ci/jobs.lua exists")
+    else
+        leave(run, `write .ci/jobs.lua, since {tostring(message)}`)
     end
 end
 
@@ -330,6 +374,7 @@ function M.run(opts: command.Opts, ctx: command.Ctx): number
     command.say("init " .. run.name .. ": dry run " .. (run.dry and "1" or "0"))
     init_vcs(run)
     init_luaurc(run)
+    init_jobs(run)
     init_board_section(run)
     init_remotes(run)
     init_board_hint(run)
