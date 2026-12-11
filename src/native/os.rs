@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, BufRead, IsTerminal, Read};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::result::Result as StdResult;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use std::{env, fs, thread};
+use std::{env, thread};
 
 use mlua::{
     AnyUserData, Function, IntoLuaMulti, Lua, LuaString, MultiValue, Nil, Table, Value, Variadic,
@@ -125,14 +125,6 @@ const SPAWN: &str = "spawn";
 
 /// Type name the pipe to a spawned child's standard input is registered under.
 const PROC_STDIN: &str = "ProcessStdin";
-
-/// Characters that make a program name a path, so PATH is not searched.
-#[cfg(unix)]
-const PATH_SLASHES: &[char] = &['/'];
-
-/// Characters that make a program name a path, so PATH is not searched.
-#[cfg(not(unix))]
-const PATH_SLASHES: &[char] = &['/', '\\'];
 
 /// Separator between the folders of PATH.
 #[cfg(unix)]
@@ -433,47 +425,19 @@ native_fn! {
 /// Returns the absolute path of the executable file `name` names, searching PATH when it has no
 /// slash.
 fn find_program(name: &str) -> Option<PathBuf> {
+    let cwd = env::current_dir().ok()?;
+    find_in(name, overlay::get("PATH").as_deref(), cwd)
+}
+
+/// Returns the executable file `name` names, searching the folders of `path` and reading a name
+/// with a slash from `cwd`, with the `PATHEXT` extensions tried on Windows.
+///
+/// A missing `path` leaves only a name with a slash to find.
+fn find_in(name: &str, path: Option<&str>, cwd: PathBuf) -> Option<PathBuf> {
     if name.is_empty() {
         return None;
     }
-    let cwd = env::current_dir().ok()?;
-    let pathext = pathext();
-    if name.contains(PATH_SLASHES) {
-        return first_executable(&cwd, name, &pathext);
-    }
-    let path = overlay::get("PATH")?;
-    env::split_paths(&path)
-        .map(|dir| {
-            cwd.join(if dir.as_os_str().is_empty() {
-                Path::new(".")
-            } else {
-                &dir
-            })
-        })
-        .find_map(|dir| first_executable(&dir, name, &pathext))
-}
-
-/// Returns the first executable file `name` can mean inside `dir`.
-#[must_use]
-fn first_executable(dir: &Path, name: &str, pathext: &str) -> Option<PathBuf> {
-    program_names(name, pathext)
-        .iter()
-        .find_map(|candidate| executable(&dir.join(candidate)))
-}
-
-/// Returns the file names `name` can mean when run: itself, then with each `PATHEXT` extension.
-///
-/// An empty `pathext`, which is every platform without extensions, gives only `name`.
-#[must_use]
-fn program_names(name: &str, pathext: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    if pathext.is_empty() || has_pathext(name, pathext) {
-        names.push(name.to_owned());
-    }
-    for extension in pathext.split(';').filter(|extension| !extension.is_empty()) {
-        names.push(format!("{name}{extension}"));
-    }
-    names
+    ::which::which_in(name, path, cwd).ok()
 }
 
 /// Returns whether `name` ends in one of the `;`-separated extensions of `pathext`, ignoring case.
@@ -494,26 +458,6 @@ pub fn pathext() -> String {
     } else {
         String::new()
     }
-}
-
-/// Returns `path` when it is a file someone may run.
-#[must_use]
-#[cfg(unix)]
-fn executable(path: &Path) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let meta = fs::metadata(path).ok()?;
-    (meta.is_file() && meta.permissions().mode() & 0o111 != 0).then(|| path.to_path_buf())
-}
-
-/// Returns `path` when it is a file, since Windows runs a file by its extension, not a mode bit.
-#[must_use]
-#[cfg(not(unix))]
-fn executable(path: &Path) -> Option<PathBuf> {
-    fs::metadata(path)
-        .ok()?
-        .is_file()
-        .then(|| path.to_path_buf())
 }
 
 /// Quotes `arg` as one shell word.
@@ -1650,46 +1594,80 @@ mod tests {
     }
 
     #[test]
-    fn program_names_should_add_each_extension_to_a_bare_name() {
-        assert_eq!(
-            program_names("git", ".COM;.EXE;.CMD"),
-            ["git.COM", "git.EXE", "git.CMD"]
-        );
-    }
-
-    #[test]
-    fn program_names_should_keep_a_name_that_has_an_extension() {
-        let names = program_names("git.exe", ".COM;.EXE");
-        assert_eq!(names.first().map(String::as_str), Some("git.exe"));
-    }
-
-    #[test]
-    fn program_names_should_give_only_the_name_without_extensions() {
-        assert_eq!(program_names("git", ""), ["git"]);
-    }
-
-    #[test]
     fn has_pathext_should_ignore_case() {
         assert!(has_pathext("Tool.EXE", ".com;.exe"));
         assert!(!has_pathext("tool.txt", ".COM;.EXE"));
         assert!(!has_pathext("tool", ""));
     }
 
-    #[test]
-    fn first_executable_should_find_git_exe_by_pathext() {
-        let dir = env::temp_dir().join(format!("dev-os-pathext-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let program = dir.join("git.exe");
-        fs::write(&program, "").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    /// Makes an empty program file at `file` under a new folder named for `tag`.
+    ///
+    /// The file has its execute bit where the platform has one when `runnable` is set.
+    fn program_in_new_dir(tag: &str, file: &str, runnable: bool) -> (PathBuf, PathBuf) {
+        let dir = env::temp_dir().join(format!("dev-os-{tag}-{}", std::process::id()));
+        let program = dir.join(file);
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, "").unwrap();
+        if runnable {
+            make_runnable(&program);
         }
-        assert_eq!(first_executable(&dir, "git", ".COM;.exe"), Some(program));
-        assert_eq!(first_executable(&dir, "git", ""), None);
-        fs::remove_dir_all(&dir).unwrap();
+        (dir, program)
+    }
+
+    #[cfg(unix)]
+    fn make_runnable(path: &std::path::Path) {
+        use std::os::unix::fs::PermissionsExt;
+
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(not(unix))]
+    fn make_runnable(_path: &std::path::Path) {}
+
+    #[test]
+    fn find_in_should_add_pathext_extensions_to_a_bare_name_only_on_windows() {
+        let (dir, program) = program_in_new_dir("pathext", "tool.exe", true);
+        let found = find_in("tool", dir.to_str(), env::current_dir().unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, cfg!(windows).then_some(program));
+    }
+
+    #[test]
+    fn find_in_should_find_the_exact_file_name_on_path() {
+        let (dir, program) = program_in_new_dir("exact", "tool.exe", true);
+        let found = find_in("tool.exe", dir.to_str(), env::current_dir().unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, Some(program));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn find_in_should_skip_a_file_without_an_execute_bit() {
+        let (dir, _program) = program_in_new_dir("mode", "tool", false);
+        let found = find_in("tool", dir.to_str(), env::current_dir().unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn find_in_should_read_a_name_with_a_slash_from_the_cwd() {
+        let (dir, program) = program_in_new_dir("slash", "sub/tool.exe", true);
+        let found = find_in("sub/tool.exe", None, dir.clone());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, Some(program));
+    }
+
+    #[test]
+    fn find_in_should_find_no_bare_name_when_path_is_unset() {
+        let (dir, _program) = program_in_new_dir("unset", "tool.exe", true);
+        let found = find_in("tool.exe", None, dir.clone());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn find_in_should_refuse_an_empty_name() {
+        assert_eq!(find_in("", Some("/"), env::current_dir().unwrap()), None);
     }
 
     #[test]

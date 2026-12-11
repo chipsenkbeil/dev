@@ -1,3 +1,5 @@
+/// `dev.base64`: base64 text of bytes, in the standard and URL-safe alphabets.
+pub mod base64;
 /// `dev.diff`: unified diffs of two texts.
 pub mod diff;
 /// `dev.fs`: files, folders and file descriptors.
@@ -32,6 +34,8 @@ pub mod regex;
 pub mod runtime;
 /// `dev.secret`: prefixed secret references.
 pub mod secret;
+/// `dev.semver`: version parsing, ordering and ranges.
+pub mod semver;
 /// Signal handlers that turn a signal into a Luau interrupt.
 pub mod signals;
 /// `dev.spec`: command spec validation and argument parsing.
@@ -42,6 +46,8 @@ pub mod term;
 pub mod time;
 /// `dev.toml`: TOML parsing and editing.
 pub mod toml;
+/// `dev.uuid`: version 4 and version 7 ids.
+pub mod uuid;
 
 /// Converts a Luau number that holds an integer into the double Luau means by it.
 ///

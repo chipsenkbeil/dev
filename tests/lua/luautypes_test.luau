@@ -31,6 +31,9 @@ local MODULES = {
     regex = require("@dev/regex"),
     diff = require("@dev/diff"),
     time = require("@dev/time"),
+    semver = require("@dev/semver"),
+    base64 = require("@dev/base64"),
+    uuid = require("@dev/uuid"),
     spec = require("@dev/spec"),
 }
 

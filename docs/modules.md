@@ -61,6 +61,8 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `nap(secs)`, `monotonic()` and `random_bytes(n)`.
 - `append_path(dirs)`, `which(name)`, `quote(arg)`, `command(argv)` and
   `kind_of(mode)`.
+- `which(name)` returns the absolute path of the program on `PATH`, or `nil`.
+  On Windows it tries each extension of `PATHEXT`, so `git` finds `git.exe`.
 - `defaults = { env, unset, show }`, read at every spawn. `show` echoes each
   command to standard error and never silences the `-vv` spawn log, which
   records every spawn.
@@ -291,6 +293,37 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `duration(text)` returns the seconds of a span: whole seconds, or units such
   as `90s`, `15m`, `2h` and `1h30m`. These are the forms `--job-timeout` takes.
 - Every function but `now` returns `nil, reason` when it fails.
+
+### @dev/semver
+
+- `parse(text)` returns `{ major, minor, patch, pre?, build? }` for a version
+  such as `1.2.3-rc.1+build.5`, or `nil, reason`. The version needs all three
+  numbers, and a number with a leading zero is refused.
+- `compare(a, b)` returns -1 when `a` is older than `b`, 0 when they match and
+  1 when `a` is newer, or `nil, reason`. It follows the semver rules: numbers
+  compare as numbers, a pre-release comes before its release, and build
+  metadata is ignored.
+- `satisfies(version, range)` returns whether the version meets a range, or
+  `nil, reason`. A range is the Cargo form: `^1.2`, `~1.2.3`, `>=1.2, <1.5` or
+  `1.*`. A pre-release version meets a range only when the range names a
+  pre-release of the same `MAJOR.MINOR.PATCH`.
+
+### @dev/base64
+
+- `encode(data)` writes bytes in the standard alphabet, padded with `=`, and
+  `decode(text)` reads it back, or returns `nil, reason`. `decode` wants the
+  padding.
+- `encode_url(data)` writes the URL-safe alphabet (`-` and `_`) with no
+  padding, and `decode_url(text)` reads it, with the padding or without.
+- The data is any string, a NUL byte included. Text outside the alphabet is
+  refused, and so is the other alphabet.
+
+### @dev/uuid
+
+- `v4()` returns a random version 4 id and `v7()` a version 7 id, as 36
+  lowercase characters in the `8-4-4-4-12` form.
+- A version 7 id starts with the millisecond it was made in, so ids made a
+  millisecond apart sort in the order they were made.
 
 ### @dev/manifest
 
@@ -712,9 +745,9 @@ of `fallback` when `text` has none, and nil when neither has one.
   naming the file when it returns anything else. `LintProject`, `FmtProject`
   and `TestProject` type those functions, and `LintCtx`, `FmtCtx` and `TestCtx`
   type their ctx, so a `--!strict` project module can name them.
-- `@dev/version`: `current` reads `dev.runtime.version`, and
-  `compare` orders two `MAJOR.MINOR.PATCH` strings. `dev.cli` refuses a
-  project whose `[dev] min_version` is newer (`dev help flags`).
+- `@dev/version`: `current` reads `dev.runtime.version`, and `compare` orders
+  two semantic versions through `@dev/semver`. `dev.cli` refuses a project
+  whose `[dev] min_version` is newer (`dev help flags`).
 - `@dev/xdg`: `state_home`, the one place that resolves `XDG_STATE_HOME`. It
   falls back to `$HOME/.local/state` when the variable is unset or not
   absolute. The board claims, the board store, `dev.board.tokenfile` and

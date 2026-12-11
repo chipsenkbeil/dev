@@ -12,6 +12,11 @@ test("compare orders versions by major, then minor, then patch", function()
     eq(version.compare("0.1.2", "0.1.10"), -1)
 end)
 
+test("compare puts a pre-release before its release", function()
+    eq(version.compare("1.0.0-rc.1", "1.0.0"), -1)
+    eq(version.compare("0.10.0", "1.0.0-rc.1"), -1)
+end)
+
 test("compare names the malformed argument", function()
     local order, reason, bad = version.compare("1.2", "0.1.0")
     eq(order, nil)

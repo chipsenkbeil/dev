@@ -34,6 +34,7 @@ io_other_error = "deny"                    # coding C-R2: io::Error::other, not 
 disallowed_types = "deny"                  # coding C-X7: clippy.toml type bans
 
 [dependencies]
+base64 = "0.23"
 crossterm = "0.29"
 fs4 = "0.13"
 full_moon = { version = "3", features = ["luau"] }
@@ -43,12 +44,15 @@ mlua = { version = "0.12", features = ["luau"] }
 regex = "1"
 regex-syntax = "0.8"
 rustls-platform-verifier = "0.7"
+semver = "1"
 serde_json = "1.0.157"
 sha2 = "0.10"
 similar = "2"
 toml = "1"
 ureq = { version = "3", default-features = false, features = ["gzip", "platform-verifier", "rustls"] }
+uuid = { version = "1", features = ["v4", "v7"] }
 webpki-roots = "1"
+which = "8"
 
 [target.'cfg(unix)'.dependencies]
 crossterm = { version = "0.29", features = ["use-dev-tty"] }
