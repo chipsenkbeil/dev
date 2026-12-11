@@ -3,6 +3,7 @@
 local fs = require("@dev/fs")
 local lock = require("@dev/lock")
 local dev_os = require("@dev/os")
+local runtime = require("@dev/runtime")
 
 local failed = false
 local function check(name, fn)
@@ -111,6 +112,93 @@ check("a negative timeout raises", function()
     assert(not ok)
     fs.remove(dir, { recursive = true })
 end)
+
+local here = arg[0]:match("^(.*)/[^/]*$") or "."
+local POLLS = 100
+local POLL_SECONDS = 0.1
+local SHORT_LOCK_TIMEOUT_SECS = 0.3
+local TIMEOUT_BOUND_SECS = 5
+local HOLDER_EXIT_WAIT_SECS = 10
+local RELEASED_LOCK_TIMEOUT_SECS = 5
+local READY = "LOCK-READY"
+
+local function wait_for(path, text)
+    for _ = 1, POLLS do
+        local content = fs.read(path) or ""
+        if string.find(content, text, 1, true) then
+            return
+        end
+        dev_os.nap(POLL_SECONDS)
+    end
+    error(`timed out waiting for {text} in {path}`)
+end
+
+-- Runs body(path, holder, log) with a second dev process holding the lock, and always stops it
+local function with_holder(body)
+    local dir, path = fresh()
+    local log = dir .. "/holder.log"
+    local holder = assert(
+        dev_os.spawn({ runtime.exe, "-l", here .. "/fixtures/lock_holder.luau", path }, {
+            stdout = log,
+        })
+    )
+    local ok, err = pcall(function()
+        wait_for(log, READY)
+        body(path, holder, log)
+    end)
+    holder:kill("KILL")
+    holder:wait(HOLDER_EXIT_WAIT_SECS)
+    fs.remove(dir, { recursive = true })
+    if not ok then
+        error(err, 0)
+    end
+end
+
+check("a lock another dev process holds refuses try_lock and times out", function()
+    with_holder(function(path)
+        -- Try the lock once
+        local try, try_reason = lock.try_lock(path)
+        assert(try == nil)
+        assert(string.find(try_reason, "held", 1, true), try_reason)
+
+        -- Wait on it with a short timeout
+        local started = os.clock()
+        local timed, timed_reason = lock.lock(path, { timeout = SHORT_LOCK_TIMEOUT_SECS })
+        assert(timed == nil)
+        assert(string.find(timed_reason, "timed out", 1, true), timed_reason)
+        assert(os.clock() - started < TIMEOUT_BOUND_SECS)
+    end)
+end)
+
+check("a killed holder releases the lock for another process", function()
+    with_holder(function(path, holder)
+        -- Kill the holder without a clean exit
+        assert(lock.try_lock(path) == nil)
+        holder:kill("KILL")
+        assert(holder:wait(HOLDER_EXIT_WAIT_SECS) ~= nil)
+
+        -- Take the lock the dead process held
+        local handle = assert(lock.lock(path, { timeout = RELEASED_LOCK_TIMEOUT_SECS }))
+        handle:release()
+    end)
+end)
+
+if dev_os.name() ~= "Windows" then
+    check("a holder that runs its cleanup on TERM releases the lock", function()
+        with_holder(function(path, holder, log)
+            -- End the holder with a signal it handles
+            holder:kill("TERM")
+            assert(holder:wait(HOLDER_EXIT_WAIT_SECS) ~= nil)
+            assert(string.find(fs.read(log), "cleanup", 1, true), "holder ran no cleanup")
+
+            -- Take the lock the exited process held
+            local handle = assert(lock.lock(path, { timeout = RELEASED_LOCK_TIMEOUT_SECS }))
+            handle:release()
+        end)
+    end)
+else
+    print("skip a holder that runs its cleanup on TERM: it needs POSIX signals")
+end
 
 if failed then
     dev_os.exit(1)

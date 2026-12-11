@@ -188,7 +188,11 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `lock(path, { shared?, timeout?, mode? })` waits for a file lock and returns
   a handle.
 - `try_lock(path, opts)` returns at once.
-- `handle:release()` frees the lock.
+- `handle:release()` frees the lock. A lock also frees when its handle is
+  collected or its process ends, a killed one included, so a second process
+  then takes it.
+- A refused `try_lock` and a `lock` that reaches its timeout return `nil` and a
+  reason.
 
 ### @dev/hash
 
