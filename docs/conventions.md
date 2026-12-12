@@ -119,6 +119,22 @@ merges or reports the file. Each file returns one function:
 - `test.luau` returns `(ctx, args) -> number?`, which runs after nextest and
   also on a filtered run, where `args` holds the words after `--`.
 
+## Public `@dev` modules
+
+### A removal or rename names its callers
+
+A change that removes or renames a public `@dev` module, or a function on
+one, searches every repo under `PROJECTS_DIR` for its callers and lists them
+in a card note. The search covers `require("@dev/NAME")` and each call of the
+function, in `.luau` and `.lua` files and in the synced templates. The commit
+that deletes `luau/dev/xdg.luau` in favour of `@dev/dirs` leaves
+`require("@dev/xdg")` calls behind in other repos, and their template sync
+fails once the release is installed.
+
+When the search finds a caller, the lead tells that repo's lead before the
+change lands and before the release that carries it is installed, so the other
+repo can move first. A change with no caller says so in the note.
+
 ## Rust tests
 
 A test under `tests/*.rs` makes its temp dirs with `assert_fs::TempDir` and

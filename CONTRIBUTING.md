@@ -173,6 +173,13 @@ it runs prints a line starting `SKIP real-root` (a case that needs real root or
 the real pacman). A line starting `SKIP user-only` (a case that runs as a user
 through `FAKE_UID` or `FAKE_OS`) still passes.
 
+## Review
+
+A code reviewer of a change that removes or renames a public `@dev` module,
+or a function on one, checks the card for a note that lists its callers in the
+other repos. The rule is in `docs/conventions.md` under "A removal or rename
+names its callers".
+
 ## Releasing
 
 A release is a pushed tag that `dev board ship` builds, tests and publishes on
