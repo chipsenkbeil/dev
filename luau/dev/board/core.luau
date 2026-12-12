@@ -740,6 +740,8 @@ export type Question = {
     choices: { QuestionChoice },
     ---the number of the recommended choice, nil when none is
     recommended: number?,
+    ---who the question is for, nil for the owner
+    addressee: string?,
     ---how the question was answered, nil while it is open
     answer: { choice: number?, other: string?, quote: string? }?,
 }

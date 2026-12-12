@@ -2129,7 +2129,7 @@ function Backend.ask(
             choices = choices,
             recommended = question.recommended,
             why = question.why,
-            addressee = shape.field(question, "addressee"),
+            addressee = question.addressee,
         },
     }, fence)
     if not made then
@@ -2428,7 +2428,7 @@ function Backend.__question(self: Backend, question: unknown): core.Question?
             }
             else nil,
         recommended = shape.number(present(raw.recommended)),
-        addressee = present(raw.addressee),
+        addressee = shape.text(present(raw.addressee)),
         choices = choices,
     }
 end

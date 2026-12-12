@@ -1331,7 +1331,7 @@ function M.answer(backend: core.Backend, opts: command.Opts, args: command.Args)
     end
     local owner_asked = #answer_rows == 0
     for _, comment in ipairs(answer_rows) do
-        local addressee = shape.text(shape.field(comment.question, "addressee"))
+        local addressee = if comment.question then comment.question.addressee else nil
         if addressee == nil or addressee == "" then
             owner_asked = true
         end
