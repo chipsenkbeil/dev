@@ -3,28 +3,24 @@
 local core = require("@dev/board/core")
 local open = require("@dev/board/open")
 local setup = require("@dev/board/setup")
-local claims = require("@dev/board/claims")
-local clock = require("@dev/board/clock")
 local config = require("@dev/config")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
-local json = require("@dev/json")
 local pomb = require("@dev/board/pomb")
 local pombcli = require("@dev/board/pombcli")
 local queue = require("@dev/board/queue")
 local runcard = require("@dev/board/runcard")
-local runner = require("@dev/board/runner")
 local stale = require("@dev/board/stale")
 local store = require("@dev/board/store")
 local tokenfile = require("@dev/board/tokenfile")
-local text = require("@dev/text")
 local ui = require("@dev/ui")
 local command = require("@dev/command")
 local wait = require("@dev/board/wait")
 local claim = require("@dev/board/cli/claim")
 local common = require("@dev/board/cli/common")
 local cycle = require("@dev/board/cli/cycle")
+local edit = require("@dev/board/cli/edit")
 local move = require("@dev/board/cli/move")
 local read = require("@dev/board/cli/read")
 local cli_setup = require("@dev/board/cli/setup")
@@ -39,29 +35,22 @@ local not_lead_message = common.not_lead_message
 local QUEUE_RULES = common.QUEUE_RULES
 local reparse = common.reparse
 local idempotent = common.idempotent
-local listed = common.listed
 local home_of = common.home_of
 local named_column = common.named_column
 local named_lane = common.named_lane
 local unready = common.unready
 local named_field_problem = common.named_field_problem
-local write_field = common.write_field
 local find_card = common.find_card
-local other_card = common.other_card
 
 local agent_name = guards.agent_name
 local index_of = require("@dev/text").index_of
-local owner_holds = runner.owner_holds
 local SEAT_NAME_PATTERN = "^[%w_-]+$"
 local LEAD_TOKEN_KEY = open.LEAD_TOKEN_KEY
 local REVIEWER_TOKEN_KEY = open.REVIEWER_TOKEN_KEY
 local VERIFIER_TOKEN_KEY = open.VERIFIER_TOKEN_KEY
 local CLEARS_BLOCKERS_FLAG = "--clears-blockers"
 local BLOCKED_FLAG = "--blocked"
-local RESERVED_NOTE = common.RESERVED_NOTE
-local LINK_HELP = table.concat(core.LINK_KINDS, ", ")
 local NO_BIN = "This board keeps no recycle bin. Dev cannot delete a card from it."
-local NO_RESTORE = "This board keeps no recycle bin. Dev cannot restore a card to it."
 local AS_FLAG = guards.AS_FLAG
 local QUEUED_NOTICE = "queued: Pomb unreachable, will sync"
 
@@ -111,147 +100,22 @@ local internal = {}
 
 internal.discard_move = move.discard_move
 
----Tell whether a word is a real calendar date written `YYYY-MM-DD`.
----@param word string the word to test
----@return boolean valid whether the word names a date that exists
-local function calendar_date(word)
-    local year, month, day = word:match("^(%d%d%d%d)-(%d%d)-(%d%d)$")
-    if not year then
-        return false
-    end
-    local at =
-        os.time({ year = tonumber(year), month = tonumber(month), day = tonumber(day), hour = 12 })
-    return at ~= nil and os.date("%Y-%m-%d", at) == word
-end
-
----The length buckets of `time --day`, each holding the entries under its `below_minutes`.
-local LENGTH_BUCKETS = {
-    { label = "1 minute or less", below_minutes = 2 },
-    { label = "2 to 9 minutes", below_minutes = 10 },
-    { label = "10 minutes or more", below_minutes = math.huge },
-}
-
----Print one UTC day's time entries as a total and counts by length and by role.
----@param backend the board
----@param day the UTC day, written `YYYY-MM-DD`
-local function time_report(backend: core.Backend, day: string): Result
-    -- Fetch the day's entries
-    local entries, message = backend:time_entries(day)
-    if not entries then
-        return failure(message)
-    end
-
-    -- Count each entry into its length bucket and its role
-    local lengths = {}
-    local roles = {}
-    for _, entry in ipairs(entries) do
-        for index, bucket in ipairs(LENGTH_BUCKETS) do
-            if entry.minutes < bucket.below_minutes then
-                lengths[index] = (lengths[index] or 0) + 1
-                break
-            end
-        end
-        local role = entry.role or "none"
-        roles[role] = (roles[role] or 0) + 1
-    end
-
-    -- Print the total and the length counts
-    local lines = { `{day}: {#entries} entries`, "by length:" }
-    for index, bucket in ipairs(LENGTH_BUCKETS) do
-        lines[#lines + 1] = `  {bucket.label}: {lengths[index] or 0}`
-    end
-
-    -- Order the roles by count, then name
-    local names = {}
-    for role in pairs(roles) do
-        names[#names + 1] = role
-    end
-    table.sort(names, function(left, right)
-        if roles[left] ~= roles[right] then
-            return roles[left] > roles[right]
-        end
-        return left < right
-    end)
-
-    -- Print the role counts
-    lines[#lines + 1] = "by role:"
-    for _, role in ipairs(names) do
-        lines[#lines + 1] = `  {role}: {roles[role]}`
-    end
-    return { output = table.concat(lines, "\n") }
-end
-
-function commands.time(backend, opts, args)
-    local positional = {}
-    for _, word in ipairs({ args.first, args.second }) do
-        positional[#positional + 1] = word
-    end
-    if opts.day then
-        if #positional > 0 or opts.as or opts.note then
-            return usage("The --day flag takes no card, minutes, " .. AS_FLAG .. " or --note.")
-        end
-        if not calendar_date(opts.day) then
-            return usage("The day is written YYYY-MM-DD and must exist.")
-        end
-        return time_report(backend, opts.day)
-    end
-    if clock.WORDS[positional[1]] then
-        return clock.run(backend, positional, opts.as, opts.note, function(word)
-            return find_card(backend, word)
-        end)
-    end
-    if #positional ~= 2 then
-        return usage("Needs a card and the minutes.")
-    end
-    local minutes = positional[2]:match("^%d+$") and tonumber(positional[2])
-    if not minutes or minutes < 1 or minutes > clock.MAX_MINUTES then
-        return usage("The minutes are a whole number from 1 to " .. clock.MAX_MINUTES .. ".")
-    end
-    local role = clock.role(opts.as)
-    if not role then
-        return usage("The " .. AS_FLAG .. " flag needs the role the time was logged in.")
-    end
-    local card, err = find_card(backend, positional[1])
-    if not card then
-        return err
-    end
-    local ok, message = backend:log_time(card.id, minutes, role, opts.note)
-    if not ok then
-        return failure(message)
-    end
-    local prefix = card.id:sub(1, core.MIN_PREFIX)
-    return { output = `logged {text.count(minutes, "minute")} as {role} on {prefix}` }
-end
+commands.time = edit.time
+commands.rename = edit.rename
+commands.allow = edit.allow
+commands.tests = edit.tests
+commands.files = edit.files
+commands.link = edit.link
+commands.unlink = edit.unlink
+commands.epic = edit.epic
+commands.due = edit.due
+commands.delete = edit.delete
+commands.restore = edit.restore
+commands.attachments = edit.attachments
+commands.detach = edit.detach
+commands.download = edit.download
 
 local Owner = {}
-
-function commands.rename(backend, _, args)
-    if not args.card or not args.title or #args.title < 1 then
-        return usage("Needs a card and the new title.")
-    end
-    local name = table.concat(args.title, " ")
-    if not name:find("%S") or #name > setup.NAME_CHARS or not name:find(setup.NAME_PATTERN) then
-        return usage(
-            "A title is one line of up to "
-                .. setup.NAME_CHARS
-                .. " characters, with no quotes or backslashes."
-        )
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err.unresolved and usage(err.message) or err
-    end
-    local held_back = owner_holds(card)
-    if held_back then
-        return held_back
-    end
-    local held = claims.read(card.id)
-    local ok, message = backend:set_name(card.id, name, held and held.fence)
-    if not ok then
-        return failure(message)
-    end
-    return { output = "renamed " .. card.id:sub(1, core.MIN_PREFIX) }
-end
 
 commands.check = cycle.check
 commands.review = cycle.review
@@ -264,435 +128,6 @@ end
 
 M.new_workspace = claim.new_workspace
 M.workspace_of = claim.workspace_of
-
----Read the words of an allow command.
----@param given string[]? the words after the card
----@return string[]? words the words to set, empty with none
----@return boolean|Result none whether the field is cleared, or the failure
-local function allow_words(given)
-    if not given then
-        return nil,
-            usage(
-                "Needs a card and one or more of "
-                    .. table.concat(core.ALLOW_WORDS, ", ")
-                    .. " or "
-                    .. core.ALLOW_NONE
-                    .. "."
-            )
-    end
-    local words = {}
-    local seen = {}
-    local none = false
-    for _, word in ipairs(given) do
-        if word == core.ALLOW_NONE then
-            none = true
-        elseif not index_of(core.ALLOW_WORDS, word) then
-            return nil,
-                usage(
-                    "Unknown allow word "
-                        .. word
-                        .. ". The words are "
-                        .. table.concat(core.ALLOW_WORDS, ", ")
-                        .. " and "
-                        .. core.ALLOW_NONE
-                        .. "."
-                )
-        elseif not seen[word] then
-            seen[word] = true
-            words[#words + 1] = word
-        end
-    end
-    if none and #given > 1 then
-        return nil,
-            usage(
-                "The word " .. core.ALLOW_NONE .. " clears the allow field and takes no other word."
-            )
-    end
-    return words, none
-end
-
----Find a card and refuse the change when its claim bars the caller.
----@param backend the board
----@param ref string the card
----@param what string the change refused, for the message
----@return the failure or refusal, nil when the caller may change the card
-local function claim_refused(backend, ref, what)
-    local found, err = find_card(backend, ref)
-    if not found then
-        return err
-    end
-    return guards.claimant_refused(backend, found, { what = what })
-end
-
-function commands.allow(backend, _, args)
-    local words, none = allow_words(args.card and listed(args.words))
-    if not words then
-        return none
-    end
-    local refused = claim_refused(backend, args.card, "change its allow field")
-    if refused then
-        return refused
-    end
-    local short, failed = write_field(backend, args.card, core.ALLOW_FIELD, function(id, fence)
-        return backend:set_field(id, core.ALLOW_FIELD, none and json.null or words, fence)
-    end)
-    if not short then
-        return failed
-    end
-    if none then
-        return { output = "cleared allow " .. short }
-    end
-    return { output = "set allow " .. short .. ", " .. table.concat(words, " ") }
-end
-
----Replace a card's multiline name field with one name per line.
----@param backend the board
----@param args table<string, any> the parsed arguments, `card` and the `names` list
----@param key string the field's key
----@param noun string what a name is, for the messages
----@return the output, or a message and the exit code
-local function set_names(backend, args, key, noun)
-    local names = listed(args.names)
-    if not args.card or not names then
-        return usage("Needs a card and one or more " .. noun .. " names.")
-    end
-    for _, name in ipairs(names) do
-        if not name:find("%S") or name:find("%c") then
-            return usage("A " .. noun .. " name must be one line of text.")
-        end
-    end
-    local refused = claim_refused(backend, args.card, "change its " .. noun .. "s")
-    if refused then
-        return refused
-    end
-    local short, failed = write_field(backend, args.card, key, function(id, fence)
-        return backend:set_field(id, key, table.concat(names, "\n"), fence)
-    end)
-    if not short then
-        return failed
-    end
-    return { output = "set " .. noun .. "s " .. short .. ", " .. text.count(#names, "name") }
-end
-
-function commands.tests(backend, _, args)
-    return set_names(backend, args, core.TESTS_FIELD, "test")
-end
-
-function commands.files(backend, _, args)
-    return set_names(backend, args, core.FILES_FIELD, "file")
-end
-
-local function link_ends(backend, args)
-    if not args.card or not args.kind or not args.other then
-        return nil,
-            nil,
-            nil,
-            usage("Needs a card, a kind (" .. LINK_HELP .. ") and the other card.")
-    end
-    if not index_of(core.LINK_KINDS, args.kind) then
-        return nil,
-            nil,
-            nil,
-            usage("Unknown link kind " .. args.kind .. ". The kinds are " .. LINK_HELP .. ".")
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return nil, nil, nil, err
-    end
-    local other, shown
-    other, shown, err = other_card(backend, args.other)
-    if not other then
-        return nil, nil, nil, err
-    end
-    return card, other, shown
-end
-
-function commands.link(backend, _, args)
-    local card, other, shown, err = link_ends(backend, args)
-    if not card then
-        return err
-    end
-    if args.kind == core.LinkKind.PARENT and other.kind ~= core.Kind.EPIC then
-        local prefix = other.id:sub(1, core.MIN_PREFIX)
-        return failure(
-            "Card "
-                .. shown
-                .. " is not an epic. Make it one with `dev board epic "
-                .. prefix
-                .. "`"
-                .. (shown == prefix and "" or " from the project that owns that board")
-                .. "."
-        )
-    end
-    local ok, message = backend:link(card.id, args.kind, other.id)
-    if not ok then
-        return failure(message)
-    end
-    return {
-        output = "linked " .. card.id:sub(1, core.MIN_PREFIX) .. " " .. args.kind .. " " .. shown,
-    }
-end
-
-function commands.epic(backend, _, args)
-    if not args.card then
-        return usage("Needs a card.")
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err
-    end
-    local held = claims.read(card.id)
-    local ok, message = backend:make_epic(card.id, held and held.fence)
-    if not ok then
-        return failure(message)
-    end
-    return { output = "made " .. card.id:sub(1, core.MIN_PREFIX) .. " an epic" }
-end
-
-function commands.due(backend, opts, args)
-    if not args.card or (opts.clear and args.date) then
-        return usage("Needs a card, and a YYYY-MM-DD date or --clear.")
-    end
-    local date = args.date
-    if date and not calendar_date(date) then
-        return usage("The date is written YYYY-MM-DD and must exist.")
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err
-    end
-    local short = card.id:sub(1, core.MIN_PREFIX)
-    if not date and not opts.clear then
-        if card.due then
-            return { output = short .. " due " .. card.due }
-        end
-        return { output = short .. " has no due date" }
-    end
-    local held = claims.read(card.id)
-    local ok, message = backend:set_due(card.id, date, held and held.fence)
-    if not ok then
-        return failure(message)
-    end
-    if date then
-        return { output = "set " .. short .. " due " .. date }
-    end
-    return { output = "cleared " .. short .. " due" }
-end
-
-function commands.delete(backend, opts, args)
-    local reason = opts.reason
-    if not args.card or reason == nil or reason:find("^%s*$") then
-        return usage("Needs a card and --reason TEXT.")
-    end
-    if guards.delete_refusal() == guards.Refusal.NOT_LEAD then
-        return failure(not_lead_message())
-    end
-    if not backend.bin then
-        return failure(NO_BIN)
-    end
-    local reason_text = "the lead deletes this card, reason: " .. reason
-    if core.reserved(reason_text) then
-        return failure(RESERVED_NOTE)
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err
-    end
-    local ok, message = backend:note(card.id, reason_text, nil, { kind = core.NoteKind.DECISION })
-    if not ok then
-        return failure(message)
-    end
-    ok, message = backend:bin(card.id)
-    if not ok then
-        return failure(message)
-    end
-    return { output = "moved " .. card.id:sub(1, core.MIN_PREFIX) .. " to the bin" }
-end
-
-function commands.restore(backend, _, args)
-    if not args.card then
-        return usage("Needs a card.")
-    end
-    if not backend.restore then
-        return failure(NO_RESTORE)
-    end
-    local binned, message = backend:binned()
-    if not binned then
-        return failure(message)
-    end
-    local item, why = core.resolve(binned, args.card, "card in the bin")
-    if not item then
-        return failure(why)
-    end
-    local column
-    column, message = backend:restore(item.id)
-    if not column then
-        return failure(message)
-    end
-    return {
-        output = "restored "
-            .. item.id:sub(1, core.MIN_PREFIX)
-            .. " to "
-            .. column
-            .. ". The links the delete dropped stay dropped. Add them again with `dev board link`.",
-    }
-end
-
-function commands.unlink(backend, _, args)
-    local card, other, shown, err = link_ends(backend, args)
-    if not card then
-        return err
-    end
-    local list, message = backend:links(card.id)
-    if not list then
-        return failure(message)
-    end
-    for _, link in ipairs(list) do
-        if link.kind == args.kind and link.id == other.id then
-            local ok
-            ok, message = backend:unlink(card.id, args.kind, other.id)
-            if not ok then
-                return failure(message)
-            end
-            return {
-                output = "unlinked "
-                    .. card.id:sub(1, core.MIN_PREFIX)
-                    .. " "
-                    .. args.kind
-                    .. " "
-                    .. shown,
-            }
-        end
-    end
-    local held = #list == 0 and "It holds no links."
-        or "Its links are listed below.\n" .. cli_setup.link_rows(list)
-    return failure("The card holds no " .. args.kind .. " link to " .. shown .. ". " .. held)
-end
-
-function commands.attachments(backend, _, args)
-    if args.card == nil then
-        return usage("Needs a card.")
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err
-    end
-    local held, message = backend:attachments(card.id)
-    if not held then
-        return failure(message)
-    end
-    if #held == 0 then
-        return { output = "No attachments." }
-    end
-    local lines = {}
-    for _, attachment in ipairs(held) do
-        lines[#lines + 1] = attachment.id:sub(1, core.MIN_PREFIX)
-            .. "  "
-            .. string.format("%d", attachment.size)
-            .. "  "
-            .. attachment.name
-    end
-    return { output = table.concat(lines, "\n") }
-end
-
-function commands.detach(backend, _, args)
-    if args.card == nil or args.attachment == nil then
-        return usage("Needs a card and an attachment id.")
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err
-    end
-    local held, message = backend:attachments(card.id)
-    if not held then
-        return failure(message)
-    end
-    local match
-    for _, attachment in ipairs(held) do
-        if attachment.id:sub(1, #args.attachment) == args.attachment then
-            if match then
-                return failure(args.attachment .. " matches more than one attachment.")
-            end
-            match = attachment
-        end
-    end
-    if not match then
-        return failure("The card holds no attachment with the id " .. args.attachment .. ".")
-    end
-    local ok
-    ok, message = backend:detach(card.id, match.id)
-    if not ok then
-        return failure(message)
-    end
-    return {
-        output = "detached " .. match.id:sub(1, core.MIN_PREFIX) .. " " .. match.name,
-    }
-end
-
-function commands.download(backend, opts, args)
-    if args.card == nil or args.attachment == nil then
-        return usage("Needs a card and an attachment id or name.")
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err
-    end
-    local held, message = backend:attachments(card.id)
-    if not held then
-        return failure(message)
-    end
-    local matches = {}
-    for _, attachment in ipairs(held) do
-        if
-            attachment.id:sub(1, #args.attachment) == args.attachment
-            or attachment.name == args.attachment
-        then
-            matches[#matches + 1] = attachment
-        end
-    end
-    if #matches == 0 then
-        return failure(
-            "The card holds no attachment with the id or name " .. args.attachment .. "."
-        )
-    end
-    if #matches > 1 then
-        return failure(args.attachment .. " matches more than one attachment.")
-    end
-    local match = matches[1]
-    local name = fs.basename(match.name)
-    if name == "" or name == "." or name == ".." then
-        return failure("The attachment's name " .. match.name .. " cannot name a file.")
-    end
-    local dir = opts.out
-    if dir and not fs.is_dir(dir) then
-        return failure(dir .. " is not a directory.")
-    end
-    if not dir then
-        local reason
-        dir, message, reason = fs.mktemp({ prefix = "dev-board-download", dir = true })
-        if not dir then
-            if reason == fs.Reason.TEMP then
-                return failure("Cannot make a temporary folder for the download.")
-            end
-            return failure(message)
-        end
-    end
-    local path = fs.join(dir, name)
-    local part = fs.join(dir, "." .. name .. ".part")
-    local ok
-    ok, message = backend:download(card.id, match.id, part)
-    if not ok then
-        fs.remove(part)
-        return failure(message)
-    end
-    fs.remove(path)
-    ok, message = fs.move(part, path)
-    if not ok then
-        fs.remove(part)
-        return failure(message)
-    end
-    return { output = path }
-end
 
 function commands.whoami(backend)
     if not backend.whoami then

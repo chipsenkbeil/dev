@@ -484,6 +484,13 @@ export type Backend = {
     read questions: (self: Receiver) -> ({ OpenQuestion }?, string?),
     ---the attachment with that full id removed, or nil and a message
     read detach: (self: Receiver, id: string, attachment: string) -> (boolean?, string?),
+    ---the attachment's bytes written to the path, or nil and why not
+    read download: (
+        self: Receiver,
+        id: string,
+        attachment: string,
+        path: string
+    ) -> (boolean?, string?),
     ---the card turned into an epic, checked against the claim's fence when one is given, or nil
     ---and the backend's refusal, as for a card that is already an epic
     read make_epic: (self: Receiver, id: string, fence: number?) -> (boolean?, string?),

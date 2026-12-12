@@ -12,6 +12,7 @@ local MOVED_SOURCES = {
     LUA_ROOT .. "board/cli/claim.luau",
     LUA_ROOT .. "board/cli/common.luau",
     LUA_ROOT .. "board/cli/cycle.luau",
+    LUA_ROOT .. "board/cli/edit.luau",
     LUA_ROOT .. "board/cli/gates.luau",
     LUA_ROOT .. "board/cli/move.luau",
     LUA_ROOT .. "board/cli/read.luau",
