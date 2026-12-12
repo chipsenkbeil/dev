@@ -799,39 +799,9 @@ function Backend.__role(self: Backend): string?
     return self.__who or nil
 end
 
-type Drift = {
-    ---the permissions held beyond the role's template
-    beyond: { string },
-    ---the permissions of the role's template that are missing
-    lacks: { string },
-}
+type Drift = core.Drift
 
-export type Who = {
-    ---the credential's name
-    name: string,
-    ---the credential's kind
-    kind: string,
-    ---how far the credential reaches
-    scope: string,
-    ---the role the credential holds
-    role: string?,
-    ---the preset the credential was minted from
-    preset: string?,
-    ---the label the credential carries
-    label: string?,
-    ---who issued the credential
-    issuer: string?,
-    ---when the credential expires
-    expires: number?,
-    ---the boards the credential reaches
-    boards: { string } | string,
-    ---the permissions the credential holds
-    permissions: { string },
-    ---where the credential came from, a `[board.pomb]` setting or an issued token
-    setting: string,
-    ---how far the permissions moved from the role's template
-    drift: Drift?,
-}
+export type Who = core.Who
 
 ---Read the credential behind the token in use from whoami.
 ---@return the credential, never its token, nil when nothing was read
@@ -878,14 +848,7 @@ function Backend.whoami(self: Backend): (Who?, string?)
         nil
 end
 
-export type Permission = {
-    ---the permission's name
-    name: string,
-    ---the group the permission belongs to
-    group: string,
-    ---the presets that hold the permission
-    presets: { string },
-}
+export type Permission = core.Permission
 
 ---Read the permission catalog, which any token may read.
 ---@return every entry, in Pomb's order, nil when nothing was read
@@ -3711,13 +3674,7 @@ local function join_names(names: { string }): string
     return if #names > 0 then table.concat(names, ", ") else "none"
 end
 
-export type MintOpts = {
-    ---the token's lifetime in hours, `M.MAX_TOKEN_HOURS` when nil
-    hours: number?,
-    ---whether to delete the live token of the name on Pomb first, keeping its file until the new
-    ---token replaces it
-    renew: boolean?,
-}
+export type MintOpts = core.MintOpts
 
 ---Issue a role token as a child of the token in use and keep it in the file of
 ---`name`, deleting the expired token files on the way.

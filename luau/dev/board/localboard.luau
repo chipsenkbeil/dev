@@ -1012,7 +1012,9 @@ function Backend.add_seats(
     return {}, nil, nil
 end
 
-function Backend.board_seats(self: Backend): ({ { name: string, role: string } }?, string?, number?)
+function Backend.board_seats(
+    self: Backend
+): ({ { name: string, role: string? } }?, string?, number?)
     return {}, nil, nil
 end
 

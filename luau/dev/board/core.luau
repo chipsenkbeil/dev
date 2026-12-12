@@ -498,6 +498,35 @@ export type Backend = {
         attachment: string,
         path: string
     ) -> (boolean?, string?),
+    ---the flags of the column named set, or nil and the backend's refusal
+    read set_column: (
+        self: Receiver,
+        name: string,
+        fields: { [string]: boolean }
+    ) -> (boolean?, string?),
+    ---the board's reviewer seats in the order the board keeps them, each with a `name` and a
+    ---`role`, or nil with a message and the HTTP status of a refusal
+    read board_seats: (
+        self: Receiver
+    ) -> ({ { name: string, role: string? } }?, string?, number?),
+    ---the credential behind the token in use, never the token, or nil and a message
+    read whoami: ((self: Receiver) -> (Who?, string?))?,
+    ---the permission catalog in Pomb's order, or nil and a message
+    read permissions: ((self: Receiver) -> ({ Permission }?, string?))?,
+    ---a role token issued as a child of the token in use, without the token itself, or nil and
+    ---why nothing was issued
+    read mint: ((
+        self: Receiver,
+        role: string,
+        name: string,
+        opts: MintOpts?
+    ) -> ({ role: string, label: string, expires: number }?, string?))?,
+    ---the role token of the name deleted, with `revoked` false when nothing was left to revoke, or
+    ---nil and a message
+    read revoke: ((
+        self: Receiver,
+        name: string
+    ) -> ({ revoked: boolean }?, string?, boolean?))?,
     ---the card turned into an epic, checked against the claim's fence when one is given, or nil
     ---and the backend's refusal, as for a card that is already an epic
     read make_epic: (self: Receiver, id: string, fence: number?) -> (boolean?, string?),
@@ -757,6 +786,57 @@ export type Question = {
     addressee: string?,
     ---how the question was answered, nil while it is open
     answer: { choice: number?, other: string?, quote: string? }?,
+}
+
+export type Drift = {
+    ---the permissions held beyond the role's template
+    beyond: { string },
+    ---the permissions of the role's template that are missing
+    lacks: { string },
+}
+
+export type Who = {
+    ---the credential's name
+    name: string,
+    ---the credential's kind
+    kind: string,
+    ---how far the credential reaches
+    scope: string,
+    ---the role the credential holds
+    role: string?,
+    ---the preset the credential was minted from
+    preset: string?,
+    ---the label the credential carries
+    label: string?,
+    ---who issued the credential
+    issuer: string?,
+    ---when the credential expires
+    expires: number?,
+    ---the boards the credential reaches
+    boards: { string } | string,
+    ---the permissions the credential holds
+    permissions: { string },
+    ---where the credential came from, a `[board.pomb]` setting or an issued token
+    setting: string,
+    ---how far the permissions moved from the role's template
+    drift: Drift?,
+}
+
+export type Permission = {
+    ---the permission's name
+    name: string,
+    ---the group the permission belongs to
+    group: string,
+    ---the presets that hold the permission
+    presets: { string },
+}
+
+export type MintOpts = {
+    ---the token's lifetime in hours, `M.MAX_TOKEN_HOURS` when nil
+    hours: number?,
+    ---whether to delete the live token of the name on Pomb first, keeping its file until the new
+    ---token replaces it
+    renew: boolean?,
 }
 
 export type Seat = {

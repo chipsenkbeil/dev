@@ -4,16 +4,13 @@ local core = require("@dev/board/core")
 local open = require("@dev/board/open")
 local setup = require("@dev/board/setup")
 local config = require("@dev/config")
-local dev_os = require("@dev/os")
+local os = require("@dev/os")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
 local pomb = require("@dev/board/pomb")
-local pombcli = require("@dev/board/pombcli")
 local queue = require("@dev/board/queue")
 local runcard = require("@dev/board/runcard")
-local stale = require("@dev/board/stale")
 local store = require("@dev/board/store")
-local tokenfile = require("@dev/board/tokenfile")
 local ui = require("@dev/ui")
 local command = require("@dev/command")
 local wait = require("@dev/board/wait")
@@ -23,13 +20,12 @@ local cycle = require("@dev/board/cli/cycle")
 local edit = require("@dev/board/cli/edit")
 local move = require("@dev/board/cli/move")
 local read = require("@dev/board/cli/read")
+local session = require("@dev/board/cli/session")
 local cli_setup = require("@dev/board/cli/setup")
 local write = require("@dev/board/cli/write")
 
 local USAGE = guards.USAGE
 local FAILURE = guards.FAILURE
-local usage = guards.usage
-local failure = guards.failure
 local queue_unreadable = common.queue_unreadable
 local not_lead_message = common.not_lead_message
 local QUEUE_RULES = common.QUEUE_RULES
@@ -40,16 +36,12 @@ local named_column = common.named_column
 local named_lane = common.named_lane
 local unready = common.unready
 local named_field_problem = common.named_field_problem
-local find_card = common.find_card
 
 local agent_name = guards.agent_name
 local index_of = require("@dev/text").index_of
-local SEAT_NAME_PATTERN = "^[%w_-]+$"
 local LEAD_TOKEN_KEY = open.LEAD_TOKEN_KEY
 local REVIEWER_TOKEN_KEY = open.REVIEWER_TOKEN_KEY
 local VERIFIER_TOKEN_KEY = open.VERIFIER_TOKEN_KEY
-local CLEARS_BLOCKERS_FLAG = "--clears-blockers"
-local BLOCKED_FLAG = "--blocked"
 local NO_BIN = "This board keeps no recycle bin. Dev cannot delete a card from it."
 local AS_FLAG = guards.AS_FLAG
 local QUEUED_NOTICE = "queued: Pomb unreachable, will sync"
@@ -90,7 +82,6 @@ commands.columns = cli_setup.columns
 commands.limits = cli_setup.limits
 commands.links = cli_setup.links
 commands.lint = cli_setup.lint
-local board_edit_failure = cli_setup.board_edit_failure
 
 function commands.discard(backend, opts, args)
     return move.discard(backend, opts, args, M.run)
@@ -115,8 +106,6 @@ commands.attachments = edit.attachments
 commands.detach = edit.detach
 commands.download = edit.download
 
-local Owner = {}
-
 commands.check = cycle.check
 commands.review = cycle.review
 commands.land = cycle.land
@@ -129,111 +118,11 @@ end
 M.new_workspace = claim.new_workspace
 M.workspace_of = claim.workspace_of
 
-function commands.whoami(backend)
-    if not backend.whoami then
-        return failure("This board holds no credential. There is nobody to show.")
-    end
-    local who, message = backend:whoami()
-    if not who then
-        return failure(message)
-    end
-    local function list(items)
-        return type(items) == "string" and items
-            or (#items > 0 and table.concat(items, ", ") or "none")
-    end
-    local lines = {
-        "name: " .. who.name,
-        "kind: " .. who.kind,
-        "scope: " .. who.scope,
-        "role: " .. (who.role or "none"),
-        "label: " .. (who.label or "none"),
-        "issuer: " .. (who.issuer or "none"),
-        "expires: " .. (who.expires and os.date("!%Y-%m-%dT%H:%M:%SZ", who.expires) or "never"),
-        "boards: " .. list(who.boards),
-        "permissions: " .. list(who.permissions),
-        "setting: " .. who.setting,
-    }
-    local drift = {}
-    for _, side in ipairs({ "beyond", "lacks" }) do
-        local names = who.drift and who.drift[side] or {}
-        if #names > 0 then
-            drift[#drift + 1] = side .. " " .. table.concat(names, ", ")
-        end
-    end
-    lines[#lines + 1] = "drift: " .. (#drift > 0 and table.concat(drift, "; ") or "none")
-    if who.preset then
-        table.insert(lines, 5, "preset: " .. who.preset)
-    end
-    return { output = table.concat(lines, "\n") }
-end
-
-function commands.permissions(backend)
-    if not backend.permissions then
-        return failure("This board holds no credential. There is no catalog to show.")
-    end
-    local catalog, message = backend:permissions()
-    if not catalog then
-        return failure(message)
-    end
-    local lines = {}
-    for i, entry in ipairs(catalog) do
-        local presets = #entry.presets > 0 and table.concat(entry.presets, ", ") or "none"
-        lines[i] = entry.name .. " (" .. entry.group .. "): " .. presets
-    end
-    return { output = table.concat(lines, "\n") }
-end
-
----Column field by flag name
-local COLUMN_SWITCHES = {
-    clears_blockers = "clears_blockers",
-    blocked = "is_blocked",
-}
-
-function commands.column(backend, opts, args)
-    if args.name == nil then
-        return usage("Needs a column name.")
-    end
-    local fields = {}
-    for flag, field in pairs(COLUMN_SWITCHES) do
-        local value = opts[flag]
-        if value ~= nil then
-            if value ~= "on" and value ~= "off" then
-                return usage("The --" .. flag:gsub("_", "-") .. " flag takes on or off.")
-            end
-            fields[field] = value == "on"
-        end
-    end
-    if next(fields) == nil then
-        return usage("Needs " .. CLEARS_BLOCKERS_FLAG .. " or " .. BLOCKED_FLAG .. ".")
-    end
-    local rows, message = backend:columns()
-    if not rows then
-        return failure(message)
-    end
-    local name
-    for _, column in ipairs(rows) do
-        if column.name:lower() == args.name:lower() then
-            name = column.name
-        end
-    end
-    if not name then
-        return failure("The board has no column " .. args.name .. ".")
-    end
-    local done
-    done, message = backend:set_column(name, fields)
-    if not done then
-        return board_edit_failure(backend, message)
-    end
-    return { output = "Set the flags of " .. name .. "." }
-end
-
-function commands.stale(backend, opts, _, now)
-    return stale.stale(backend, opts, now)
-end
-
-function commands.audit(backend)
-    return require("@dev/board/audit").audit(backend)
-end
+commands.whoami = session.whoami
+commands.permissions = session.permissions
+commands.column = session.column
+commands.stale = session.stale
+commands.audit = session.audit
 
 commands.take = claim.take
 commands.release = claim.release
@@ -287,10 +176,10 @@ local function description_args(argv)
         if not body_text then
             return nil, "Cannot read " .. opts.file .. ": " .. tostring(message) .. "."
         end
-    elseif dev_os.isatty(0) then
+    elseif os.isatty(0) then
         return nil, "Needs the description from --file PATH or standard input."
     else
-        body_text = dev_os.stdin:read("*a")
+        body_text = os.stdin:read("*a")
     end
     body_text = body_text:gsub("%s+$", "")
     if body_text == "" then
@@ -427,150 +316,6 @@ local function open_credential(ctx, key: string): core.Backend
     return backend
 end
 
-local function run_token_mint(ctx, opts)
-    if not opts.role or not opts.as or opts.as == "" then
-        command.usage_error(ctx, "needs --role ROLE and --as NAME")
-    end
-    local hours = opts.hours and opts.hours:match("^%d+$") and tonumber(opts.hours)
-    if opts.hours and (not hours or hours < 1 or hours > pomb.MAX_TOKEN_HOURS) then
-        command.usage_error(ctx, "--hours takes a whole number from 1 to " .. pomb.MAX_TOKEN_HOURS)
-    end
-    local backend = open_lead(ctx, "mints a role token")
-    local issued, message =
-        backend:mint(opts.role, opts.as, { hours = hours, renew = opts.renew == true })
-    if not issued then
-        command.die(message)
-    end
-    local stamp = issued.expires > 0 and os.date("!%Y-%m-%dT%H:%M:%SZ", issued.expires) or "never"
-    command.say(
-        string.format(
-            "minted role %s as %s, label %s, expires %s",
-            issued.role,
-            opts.as,
-            issued.label,
-            stamp
-        )
-    )
-    return 0
-end
-
-local function run_token_revoke(ctx, opts)
-    if not opts.as or opts.as == "" then
-        command.usage_error(ctx, "needs --as NAME")
-    end
-    local backend = open_lead(ctx, "revokes a role token")
-    local done, message = backend:revoke(opts.as)
-    if not done then
-        command.die(message)
-    end
-    command.say(
-        done.revoked and ("Revoked the role token of " .. opts.as)
-            or ("Nothing was left to revoke for " .. opts.as .. ".")
-    )
-    return 0
-end
-
-local function run_seat_reset(ctx, _, args)
-    if args.card == nil or args.seat == nil then
-        command.usage_error(ctx, "needs CARD and SEAT")
-    elseif not args.seat:find(SEAT_NAME_PATTERN) then
-        command.usage_error(ctx, "SEAT is a seat name such as code, style, test or recheck-code")
-    end
-    local found = settings(ctx)
-    if found.backend ~= core.Backend.POMB then
-        command.die("A local board has no seats to reset.")
-    end
-    local backend = open_lead(ctx, "resets a seat", "seats.manage")
-    local card, err = find_card(backend, args.card)
-    if not card then
-        command.die(err.message)
-    end
-    local short = card.id:sub(1, core.MIN_PREFIX)
-    local seat = args.seat
-    local done, why, missing, previous = backend:reset_seat(card.id, seat)
-    if not done then
-        if missing then
-            command.die(
-                string.format(
-                    "The reset of seat %s on card %s needs the %s permission, and Pomb refused this token (%s).",
-                    seat,
-                    short,
-                    missing,
-                    why
-                )
-            )
-        end
-        command.die(why)
-    end
-    if not previous then
-        command.say(string.format("Added seat %s to card %s, open.", seat, short))
-        return 0
-    end
-    local holder = previous.holder or "no one"
-    local verdict = previous.verdict or "no verdict"
-    command.say(
-        `Reset seat {seat} on card {short}. It was held by {holder} with verdict {verdict}, and is open again.`
-    )
-    local text = `The lead reset seat {seat}. It was held by {holder} with verdict {verdict}.`
-    local noted, note_why = backend:note(card.id, text, nil, { kind = core.NoteKind.DECISION })
-    if not noted then
-        command.die(
-            `Seat {seat} on card {short} was reset, but its decision note failed ({note_why}). It was held by {holder} with verdict {verdict}.`
-        )
-    end
-    return 0
-end
-
-local function run_seat_ls(ctx, opts)
-    local found = settings(ctx)
-    if found.backend ~= core.Backend.POMB and opts.board == nil then
-        command.die("A local board has no seats.")
-    end
-    local backend = open_board(ctx)
-    if opts.board ~= nil then
-        local home, why = guards.other_home(backend, opts.board)
-        if not home then
-            command.die(why)
-        end
-        backend = home
-    end
-    local seats, message = backend:board_seats()
-    if not seats then
-        command.die(message)
-    end
-    if #seats == 0 then
-        command.say("No seats.")
-        return 0
-    end
-    for _, seat in ipairs(seats) do
-        command.say(string.format("%s %s", seat.name or "?", seat.role or "?"))
-    end
-    return 0
-end
-
-function Owner.print_needs_human(found)
-    local backend, message = open.open(found)
-    if not backend then
-        command.die(message)
-    end
-    local rows, unreadable = backend:needs_human()
-    if not rows then
-        command.die(unreadable)
-    end
-    if #rows == 0 then
-        command.say("No cards.")
-    else
-        local cells = {}
-        for i, row in ipairs(rows) do
-            cells[i] = { row.board, row.id:sub(1, core.MIN_PREFIX), row.epic, row.name }
-        end
-        command.say(table.concat(core.table_lines(cells), "\n"))
-    end
-    if #unreadable > 0 then
-        command.say("unreadable: " .. table.concat(unreadable, ", "))
-    end
-end
-
 ---Print a line for each trigger pipeline whose newest run failed, filing a card for it.
 ---@param ctx the command context
 ---@param found the board settings
@@ -589,106 +334,34 @@ function M.say_trunk(ctx: command.Ctx, found: any, board_opener: () -> (any, str
     end
 end
 
-local function run_status(ctx, opts)
-    local found = settings(ctx)
-    command.say("backend: " .. found.backend)
-    command.say("board: " .. found.name)
-    if found.backend == core.Backend.POMB then
-        command.say(pombcli.status_line())
-        local pending = queue.new(found.name)
-        local waiting, why, reason = pending:count()
-        if not waiting then
-            stderr_line(
-                queue_unreadable(pending.path, reason, why) .. " The queue is left in place."
-            )
-        elseif waiting > 0 then
-            local backend = open.open(found)
-            if backend then
-                replay(backend, pending, stderr_line)
-            end
-            local left = pending:count()
-            if left and left > 0 then
-                command.say("queued: " .. left)
-            end
-        end
-    end
-    local soon, expired = tokenfile.expiring(os.time())
-    if soon > 0 or expired > 0 then
-        command.say(string.format("tokens: %d expire within an hour, %d expired", soon, expired))
-    end
-    if opts.all then
-        Owner.print_needs_human(found)
-    end
-    M.say_trunk(ctx, found, function()
-        return open.open(found)
-    end)
-    return 0
-end
-
 M.wait = wait.wait
 
-local function run_wait(ctx, opts)
-    local found = settings(ctx)
-    if found.backend ~= core.Backend.POMB then
-        command.die("A local board has nothing to wait on.")
-    end
-    local backend = open_board(ctx)
-    local result = M.wait(backend, opts, { stem = wait.cursor_path(found.name) })
-    if result.message then
-        if result.code == USAGE then
-            command.usage_error(ctx, result.message)
-        end
-        command.die(result.message)
-    end
-    command.say(result.output)
-    return 0
-end
+---What the session handlers need from this dispatcher to open a board and report the trunk.
+local OPENERS = {
+    open_board = open_board,
+    open_lead = open_lead,
+    replay = replay,
+    say_trunk = function(ctx, found, board_opener)
+        return M.say_trunk(ctx, found, board_opener)
+    end,
+}
 
-local function run_sync(ctx)
-    local found = settings(ctx)
-    if found.backend ~= core.Backend.POMB then
-        command.die("A local board has nothing to sync.")
+---Bind a session handler to the openers the dispatcher holds.
+local function with_openers(handler)
+    return function(ctx, opts, args)
+        return handler(ctx, opts, args, OPENERS)
     end
-    local pending = queue.new(found.name)
-    local waiting, message, reason = pending:count()
-    if not waiting then
-        command.die(
-            queue_unreadable(pending.path, reason, message) .. " The queue is left in place."
-        )
-    end
-    if waiting == 0 then
-        command.say("Nothing is queued.")
-        return 0
-    end
-    local backend
-    backend, message = open.open(found)
-    if not backend then
-        command.die(message)
-    end
-    local left
-    left, message, reason = replay(backend, pending, print)
-    if not left then
-        command.die(
-            queue_unreadable(pending.path, reason, message) .. " The queue is left in place."
-        )
-    end
-    if left > 0 then
-        command.say("queued: " .. left)
-        return 1
-    end
-    command.say("synced")
-    return 0
 end
 
 local OWN_HANDLERS = {
     ["init"] = claim.init,
-    ["token mint"] = run_token_mint,
-    ["token revoke"] = run_token_revoke,
-    ["seat reset"] = run_seat_reset,
-    ["seat ls"] = run_seat_ls,
-    ["status"] = run_status,
-    ["wait"] = run_wait,
-    ["sync"] = run_sync,
+    ["token mint"] = with_openers(session.token_mint),
+    ["token revoke"] = with_openers(session.token_revoke),
+    ["seat reset"] = with_openers(session.seat_reset),
+    ["seat ls"] = with_openers(session.seat_ls),
+    ["status"] = with_openers(session.status),
+    ["wait"] = with_openers(session.wait),
+    ["sync"] = with_openers(session.sync),
 }
 
 ---The words of a subcommand with the environment's ticker added to an outcome tick.
@@ -726,7 +399,7 @@ local LEAD_TOKEN_READS = {
 ---@return the queue of changes to replay, nil on the lead's board
 local function backend_for(sub, ctx, opts, argv)
     local lead_agent = function()
-        return guards.is_lead(dev_os.getenv("DEV_AGENT") or "", false)
+        return guards.is_lead(os.getenv("DEV_AGENT") or "", false)
     end
     local verb = LEAD_TOKEN_READS[sub]
     if sub == "note" and opts.kind ~= nil and opts.kind:lower() == core.NoteKind.DECISION then
@@ -876,7 +549,7 @@ function M.invoke(sub, ctx)
     else
         command.say(result.output)
     end
-    dev_os.stdout:flush()
+    os.stdout:flush()
     for _, line in ipairs(result.warnings or {}) do
         stderr_line(line)
     end
