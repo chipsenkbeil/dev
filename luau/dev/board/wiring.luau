@@ -2153,6 +2153,16 @@ local function land_held(opts: LandHeldOpts): clock.Result
     }
 end
 
+---A change that trunk already holds with the same patch as the working copy's.
+export type Pushed = {
+    ---the change id of the working copy
+    change: string,
+    ---the trunk commit that holds the change
+    commit: string,
+    ---the working-copy commit
+    local_commit: string,
+}
+
 type SettleOpts = {
     ---the board backend
     backend: core.Backend,
@@ -2164,9 +2174,8 @@ type SettleOpts = {
     name: string,
     ---why the working copy holds nothing to land
     empty: string?,
-    ---the working copy's change, the trunk commit that holds it with the same patch and the
-    ---working-copy commit, as after a land that stopped following its push
-    pushed: { change: string, commit: string, local_commit: string }?,
+    ---the change trunk holds already, as after a land that stopped following its push
+    pushed: Pushed?,
     ---moves the card to its column
     move: MoveFn,
     ---removes its bookmark and workspace

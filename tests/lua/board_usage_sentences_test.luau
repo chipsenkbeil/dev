@@ -8,6 +8,7 @@ local fs = require("@dev/fs")
 local REPO = os.capture({ "pwd" }):gsub("\n$", "")
 local LUA_ROOT = REPO .. "/luau/dev/"
 local BOARD_SOURCE = LUA_ROOT .. "cmd/board.luau"
+local CYCLE_SOURCE = LUA_ROOT .. "board/cli/cycle.luau"
 local MOVED_SOURCES = {
     LUA_ROOT .. "board/guards.luau",
     LUA_ROOT .. "board/ship.luau",
@@ -19,7 +20,7 @@ local MOVED_SOURCES = {
 
 local function source_lines()
     local lines = {}
-    for _, path in ipairs({ BOARD_SOURCE, table.unpack(MOVED_SOURCES) }) do
+    for _, path in ipairs({ BOARD_SOURCE, CYCLE_SOURCE, table.unpack(MOVED_SOURCES) }) do
         local text = assert(fs.read(path))
         for line in (text .. "\n"):gmatch("([^\n]*)\n") do
             lines[#lines + 1] = line
@@ -58,6 +59,7 @@ test("no board usage refusal opens with a flag, a variable or a lowercase word",
     -- Gather the files that call usage
     local sources = {
         BOARD_SOURCE,
+        CYCLE_SOURCE,
         LUA_ROOT .. "board/wiring.luau",
         LUA_ROOT .. "board/runner.luau",
         table.unpack(MOVED_SOURCES),
@@ -83,7 +85,7 @@ test("no board usage refusal opens with a flag, a variable or a lowercase word",
             local rest = text:sub(stop + 1):match("^%s*(.*)$"):gsub("^string%.format%(%s*", "")
             local line = select(2, text:sub(1, stop):gsub("\n", "")) + 1
             local where = path .. ":" .. line .. ": " .. rest:sub(1, 60)
-            ok(rest:find('^"%u') or rest:find("^[%w_%.]+%)"), where)
+            ok(rest:find('^["`]%u') or rest:find("^[%w_%.]+%)"), where)
             checked = checked + 1
         end
     end
