@@ -417,6 +417,30 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `parse(text)` reads a tools manifest, and `column` and `select` read one
   column of a row and pick the rows.
 
+### @dev/markdown
+
+- `parse(source)` reads Markdown with tables switched on and returns its
+  events in document order, as a list of tables. No other extension is
+  switched on.
+- Every event has a `kind`: `start` and `end` for a construct, `text`, `code`
+  for an inline code span, `html` for raw HTML in a block or a line,
+  `soft_break`, `hard_break` and `rule`.
+- A `start` or `end` event has a `tag` naming the construct: `paragraph`,
+  `heading`, `blockquote`, `code_block`, `html_block`, `list`, `item`,
+  `emphasis`, `strong`, `link`, `image`, `table`, `table_head`, `table_row` or
+  `table_cell`. The `table_head` holds its cells directly, with no row.
+- A `text`, `code` or `html` event has its `text`. A fenced `code_block` text
+  arrives a line at a time, each with its line ending.
+- A `heading` start has its `level`, 1 for `#`. A `list` start has `first`, the
+  number an ordered list counts from, and none for a bullet list. A fenced
+  `code_block` start has `lang`, the first word of its info string. A `link`
+  or `image` start has `url`. A `table` start has `align`, one of `none`,
+  `left`, `center` or `right` for each column.
+- An `item` start has `spaced`, true when a blank line comes right before the
+  item in the source. A tight list item holds its text with no `paragraph`
+  around it.
+- The text must be valid UTF-8, and any other string raises.
+
 ### @dev/term
 
 - `TTY_PATH`, `DEFAULT_COLS` and `Key`.

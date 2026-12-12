@@ -2,8 +2,8 @@ use mlua::{Lua, Table};
 
 use crate::flags::Flags;
 use crate::native::{
-    archive, base64, diff, dirs, fs, glob, globals, hash, http, json, lock, log, manifest, os,
-    progress, regex, runtime, secret, semver, spec, sys, term, time, toml, uuid,
+    archive, base64, diff, dirs, fs, glob, globals, hash, http, json, lock, log, manifest,
+    markdown, os, progress, regex, runtime, secret, semver, spec, sys, term, time, toml, uuid,
 };
 use crate::resolve::DEV_ALIAS;
 use crate::runtime::add_native;
@@ -40,6 +40,7 @@ pub fn register(lua: &Lua, flags: &Flags) -> mlua::Result<()> {
     add(lua, base64::NAME, base64::register(lua)?)?;
     add(lua, uuid::NAME, uuid::register(lua)?)?;
     add(lua, manifest::NAME, manifest::register(lua)?)?;
+    add(lua, markdown::NAME, markdown::register(lua)?)?;
     add(lua, term::NAME, term::register(lua)?)?;
     add(lua, progress::NAME, progress::register(lua)?)?;
     add(lua, spec::NAME, spec::register(lua)?)

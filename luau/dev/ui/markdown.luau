@@ -1,19 +1,23 @@
 --!strict
+local markdown = require("@dev/markdown")
 local text = require("@dev/text")
 local ui = require("@dev/ui")
 
 local Style = ui.Style
 local INDENT = "  "
-local MIN_CELL = 8
+local MIN_CELL_COLS = 8
 local BULLET = "•"
-local DEFAULT_WIDTH = 80
+local QUOTE = "> "
+local DEFAULT_WIDTH_COLS = 80
 
 export type Opts = {
-    ---columns a line may fill, DEFAULT_WIDTH when absent
+    ---columns a line may fill, DEFAULT_WIDTH_COLS when absent
     width: number?,
     ---whether to paint the text, false when absent
     color: boolean?,
 }
+
+type Event = typeof(markdown.parse("")[1])
 
 type Segment = {
     ---the text of the run
@@ -22,64 +26,87 @@ type Segment = {
     styles: { string },
 }
 
-local function styled(body: string, ...: string?): Segment
+type Reader = {
+    ---the events of the whole document
+    events: { Event },
+    ---the index of the next event to read
+    at: number,
+}
+
+type Open = {
+    ---the construct that is open
+    tag: string,
+    ---where a link or image goes
+    url: string,
+    ---the index of the first segment inside it
+    first: number,
+}
+
+---The constructs that sit inside a line of text
+local INLINE: { [string]: boolean } = {
+    strong = true,
+    emphasis = true,
+    link = true,
+    image = true,
+}
+
+local function styles_of(first: string?, strong: boolean, base: string?): { string }
     local styles: { string } = {}
-    for _, style in { ... } do
-        styles[#styles + 1] = style
+    if first then
+        styles[#styles + 1] = first
     end
-    return { body = body, styles = styles }
+    if strong then
+        styles[#styles + 1] = Style.BOLD
+    end
+    if base and not text.contains(styles, base) then
+        styles[#styles + 1] = base
+    end
+    return styles
 end
 
-local function inline_words(ctx: ui.Context, source: string, base: string?): { string }
+local function collect(reader: Reader, base: string?): { Segment }
     local segments: { Segment } = {}
-    local i = 1
-    local plain: { string } = {}
-    local function flush()
-        if #plain > 0 then
-            segments[#segments + 1] = styled(table.concat(plain), base)
-            plain = {}
-        end
-    end
-    while i <= #source do
-        local ch = source:sub(i, i)
-        local close: number?
-        if ch == "`" then
-            close = source:find("`", i + 1, true)
-            if close then
-                flush()
-                segments[#segments + 1] = styled(source:sub(i + 1, close - 1), Style.CYAN, base)
-                i = close + 1
+    local open: { Open } = {}
+    local strong = 0
+    while reader.at <= #reader.events do
+        local event = reader.events[reader.at]
+        local kind, tag = event.kind, event.tag
+        if kind == "text" or kind == "html" then
+            segments[#segments + 1] =
+                { body = event.text or "", styles = styles_of(nil, strong > 0, base) }
+        elseif kind == "code" then
+            segments[#segments + 1] =
+                { body = event.text or "", styles = styles_of(Style.CYAN, strong > 0, base) }
+        elseif kind == "soft_break" or kind == "hard_break" then
+            segments[#segments + 1] = { body = " ", styles = {} }
+        elseif kind == "start" and tag and INLINE[tag] then
+            open[#open + 1] = { tag = tag, url = event.url or "", first = #segments + 1 }
+            if tag == "strong" then
+                strong += 1
             end
-        elseif source:sub(i, i + 1) == "**" then
-            close = source:find("**", i + 2, true)
-            if close then
-                flush()
-                local body = source:sub(i + 2, close - 1)
-                local at = 1
-                while at <= #body do
-                    local open = body:find("`", at, true)
-                    local shut = if open then body:find("`", open + 1, true) else nil
-                    if not open or not shut then
-                        segments[#segments + 1] = styled(body:sub(at), Style.BOLD, base)
-                        break
-                    end
-                    if open > at then
-                        segments[#segments + 1] = styled(body:sub(at, open - 1), Style.BOLD, base)
-                    end
-                    segments[#segments + 1] =
-                        styled(body:sub(open + 1, shut - 1), Style.CYAN, Style.BOLD, base)
-                    at = shut + 1
+        elseif kind == "end" and tag and INLINE[tag] and #open > 0 then
+            local closed = table.remove(open) :: Open
+            if closed.tag == "strong" then
+                strong -= 1
+            elseif closed.tag == "link" or closed.tag == "image" then
+                local label: { string } = {}
+                for i = closed.first, #segments do
+                    label[#label + 1] = segments[i].body
                 end
-                i = close + 2
+                if closed.url ~= "" and table.concat(label) ~= closed.url then
+                    segments[#segments + 1] = { body = " ", styles = {} }
+                    segments[#segments + 1] = { body = `({closed.url})`, styles = { Style.DIM } }
+                end
             end
+        else
+            break
         end
-        if not close then
-            plain[#plain + 1] = ch
-            i = i + 1
-        end
+        reader.at += 1
     end
-    flush()
+    return segments
+end
 
+local function words_of(ctx: ui.Context, segments: { Segment }): { string }
     local words: { string } = {}
     local word: { string } = {}
     local function end_word()
@@ -102,46 +129,6 @@ local function inline_words(ctx: ui.Context, source: string, base: string?): { s
     return words
 end
 
-local function split_row(row: string): { string }
-    local cells: { string } = {}
-    local cell: { string } = {}
-    local in_code, i = false, 1
-    local line = text.trim(row:match("^%s*(.*)$") or "")
-    if line:sub(1, 1) == "|" then
-        line = line:sub(2)
-    end
-    if line:sub(-1) == "|" and line:sub(-2, -2) ~= "\\" then
-        line = line:sub(1, -2)
-    end
-    while i <= #line do
-        local ch = line:sub(i, i)
-        if ch == "\\" and line:sub(i + 1, i + 1) == "|" then
-            cell[#cell + 1] = "|"
-            i = i + 1
-        elseif ch == "`" then
-            in_code = not in_code
-            cell[#cell + 1] = ch
-        elseif ch == "|" and not in_code then
-            cells[#cells + 1] = text.trim(table.concat(cell):match("^%s*(.*)$") or "")
-            cell = {}
-        else
-            cell[#cell + 1] = ch
-        end
-        i = i + 1
-    end
-    cells[#cells + 1] = text.trim(table.concat(cell):match("^%s*(.*)$") or "")
-    return cells
-end
-
-local function is_rule(cells: { string }): boolean
-    for _, cell in ipairs(cells) do
-        if not cell:match("^:?%-+:?$") then
-            return false
-        end
-    end
-    return #cells > 0
-end
-
 local function shrink(natural: { number }, longest: { number }, budget: number): { number }
     local widths: { number } = {}
     for i, w in ipairs(natural) do
@@ -150,54 +137,38 @@ local function shrink(natural: { number }, longest: { number }, budget: number):
     local function total(): number
         local sum = #widths > 0 and (#widths - 1) * #text.GAP or 0
         for _, w in ipairs(widths) do
-            sum = sum + w
+            sum += w
         end
         return sum
     end
     while total() > budget do
         local pick: number?
         for i, w in ipairs(widths) do
-            if w > math.max(MIN_CELL, longest[i]) and (not pick or w > widths[pick]) then
+            if w > math.max(MIN_CELL_COLS, longest[i]) and (not pick or w > widths[pick]) then
                 pick = i
             end
         end
         if not pick then
             break
         end
-        widths[pick] = widths[pick] - 1
+        widths[pick] -= 1
     end
     return widths
 end
 
-local function render_table(ctx: ui.Context, rows: { { string } }, width: number, out: { string })
-    -- Drop the rule row under the header so only content rows remain
-    local header = rows[1]
-    local body: { { string } } = {}
-    for i = 2, #rows do
-        if not (i == 2 and is_rule(rows[i])) then
-            body[#body + 1] = rows[i]
-        end
-    end
-    local all: { { string } } = { header }
-    for _, row in ipairs(body) do
-        all[#all + 1] = row
-    end
-
+local function render_table(rows: { { { string } } }, width: number): { string }
     -- Measure each column so the widths can shrink to fit the terminal
     local columns = 0
-    for _, row in ipairs(all) do
+    for _, row in ipairs(rows) do
         columns = math.max(columns, #row)
     end
-    local cells: { { { string } } } = {}
     local natural: { number } = {}
     local longest: { number } = {}
-    for r, row in ipairs(all) do
-        cells[r] = {}
+    for _, row in ipairs(rows) do
         for c = 1, columns do
-            local words = inline_words(ctx, row[c] or "", if r == 1 then Style.BOLD else nil)
-            cells[r][c] = words
-            local w = text.width(table.concat(words, " "))
-            natural[c] = math.max(natural[c] or 0, w)
+            local words = row[c] or {}
+            natural[c] = math.max(natural[c] or 0, text.width(table.concat(words, " ")))
+            longest[c] = longest[c] or 0
             for _, word in ipairs(words) do
                 longest[c] = math.max(longest[c] or 0, text.width(word))
             end
@@ -205,13 +176,13 @@ local function render_table(ctx: ui.Context, rows: { { string } }, width: number
     end
     local widths = shrink(natural, longest, width - #INDENT)
 
-    -- Wrap a row's cells to the column widths and draw its lines
-    local function emit(r: number)
+    -- Wrap each row's cells to the column widths and draw its lines
+    local out: { string } = {}
+    for _, row in ipairs(rows) do
         local wrapped: { { string } } = {}
         local height = 1
         for c = 1, columns do
-            local words = cells[r][c]
-            wrapped[c] = text.wrap(words, widths[c])
+            wrapped[c] = text.wrap(row[c] or {}, widths[c])
             height = math.max(height, #wrapped[c])
         end
         for h = 1, height do
@@ -224,134 +195,225 @@ local function render_table(ctx: ui.Context, rows: { { string } }, width: number
             out[#out + 1] = INDENT .. text.trim(table.concat(parts, text.GAP))
         end
     end
-    emit(1)
-    for r = 2, #all do
-        emit(r)
+    return out
+end
+
+local function read_cells(reader: Reader, ctx: ui.Context, base: string?): { { string } }
+    local cells: { { string } } = {}
+    while reader.at <= #reader.events do
+        local event = reader.events[reader.at]
+        reader.at += 1
+        if event.kind == "end" then
+            break
+        elseif event.kind == "start" and event.tag == "table_cell" then
+            cells[#cells + 1] = words_of(ctx, collect(reader, base))
+            reader.at += 1
+        end
     end
+    return cells
 end
 
-local function is_fence(line: string): boolean
-    return line:match("^%s*```") ~= nil
-end
-
-local function list_item(line: string): (string?, string?, string?)
-    local lead, marker, rest = line:match("^(%s*)([-*+])%s+(.*)$")
-    if not lead then
-        lead, marker, rest = line:match("^(%s*)(%d+[.)])%s+(.*)$")
+local function read_table(reader: Reader, ctx: ui.Context, width: number): { string }
+    local rows: { { { string } } } = {}
+    reader.at += 1
+    while reader.at <= #reader.events do
+        local event = reader.events[reader.at]
+        reader.at += 1
+        if event.kind == "end" then
+            break
+        elseif event.kind == "start" and event.tag == "table_head" then
+            rows[#rows + 1] = read_cells(reader, ctx, Style.BOLD)
+        elseif event.kind == "start" and event.tag == "table_row" then
+            rows[#rows + 1] = read_cells(reader, ctx, nil)
+        end
     end
-    return lead, marker, rest
+    return render_table(rows, width)
 end
 
-local function starts_block(line: string): boolean
-    return line:match("^%s*$") ~= nil
-        or is_fence(line)
-        or line:match("^#+%s") ~= nil
-        or line:match("^%s*|") ~= nil
-        or list_item(line) ~= nil
+local function read_code(reader: Reader, ctx: ui.Context): { string }
+    local parts: { string } = {}
+    reader.at += 1
+    while reader.at <= #reader.events and reader.events[reader.at].kind ~= "end" do
+        parts[#parts + 1] = reader.events[reader.at].text or ""
+        reader.at += 1
+    end
+    reader.at += 1
+    local body = table.concat(parts):gsub("\r\n", "\n"):gsub("\n$", "")
+    local out: { string } = {}
+    if table.concat(parts) == "" then
+        return out
+    end
+    for line in (body .. "\n"):gmatch("(.-)\n") do
+        out[#out + 1] = INDENT .. ui.paint(ctx, line, Style.CYAN)
+    end
+    return out
+end
+
+local read_block: (reader: Reader, ctx: ui.Context, width: number, depth: number) -> { string }
+
+local function read_item(
+    reader: Reader,
+    ctx: ui.Context,
+    width: number,
+    depth: number,
+    glyph: string
+): { string }
+    local prefix = `{INDENT}{string.rep(INDENT, depth)}{glyph} `
+    local hang = string.rep(" ", text.width(prefix))
+    local inner = math.max(width - #hang, 1)
+    local lines: { string } = {}
+    local function emit(pieces: { string })
+        for _, piece in ipairs(pieces) do
+            lines[#lines + 1] = (#lines == 0 and prefix or hang) .. piece
+        end
+    end
+    local paragraphs = 0
+    reader.at += 1
+    while reader.at <= #reader.events and reader.events[reader.at].kind ~= "end" do
+        local event = reader.events[reader.at]
+        if event.kind == "start" and event.tag == "list" then
+            for _, line in ipairs(read_block(reader, ctx, width, depth + 1)) do
+                lines[#lines + 1] = line
+            end
+        elseif
+            event.kind == "rule"
+            or (
+                event.kind == "start"
+                and event.tag ~= nil
+                and not INLINE[event.tag]
+                and event.tag ~= "paragraph"
+            )
+        then
+            emit(read_block(reader, ctx, inner, depth))
+        else
+            local is_paragraph = event.kind == "start" and event.tag == "paragraph"
+            if is_paragraph then
+                reader.at += 1
+            end
+            local pieces = text.wrap(words_of(ctx, collect(reader, nil)), inner)
+            if is_paragraph then
+                reader.at += 1
+                if paragraphs > 0 and #pieces > 0 then
+                    lines[#lines + 1] = ""
+                end
+                paragraphs += 1
+            end
+            emit(pieces)
+            if not is_paragraph and reader.events[reader.at] == event then
+                reader.at += 1
+            end
+        end
+    end
+    reader.at += 1
+    if #lines == 0 then
+        lines[1] = text.trim(prefix)
+    end
+    return lines
+end
+
+local function read_list(reader: Reader, ctx: ui.Context, width: number, depth: number): { string }
+    local count = reader.events[reader.at].first
+    local out: { string } = {}
+    reader.at += 1
+    while reader.at <= #reader.events and reader.events[reader.at].kind ~= "end" do
+        local glyph = BULLET
+        if count then
+            glyph = `{count}.`
+            count += 1
+        end
+        if #out > 0 and reader.events[reader.at].spaced then
+            out[#out + 1] = ""
+        end
+        for _, line in ipairs(read_item(reader, ctx, width, depth, glyph)) do
+            out[#out + 1] = line
+        end
+    end
+    reader.at += 1
+    return out
+end
+
+local function read_blocks(reader: Reader, ctx: ui.Context, width: number): { string }
+    local lines: { string } = {}
+    local after_list = false
+    while reader.at <= #reader.events and reader.events[reader.at].kind ~= "end" do
+        local event = reader.events[reader.at]
+        local is_list = event.kind == "start" and event.tag == "list"
+        local block = read_block(reader, ctx, width, 0)
+        if #block > 0 then
+            if #lines > 0 and not (is_list and after_list) then
+                lines[#lines + 1] = ""
+            end
+            for _, line in ipairs(block) do
+                lines[#lines + 1] = line
+            end
+            after_list = is_list
+        end
+    end
+    return lines
+end
+
+function read_block(reader: Reader, ctx: ui.Context, width: number, depth: number): { string }
+    local event = reader.events[reader.at]
+    local tag = event.tag
+    if event.kind == "start" and tag == "list" then
+        return read_list(reader, ctx, width, depth)
+    elseif event.kind == "start" and tag == "table" then
+        return read_table(reader, ctx, width)
+    elseif event.kind == "start" and tag == "code_block" then
+        return read_code(reader, ctx)
+    elseif event.kind == "start" and tag == "heading" then
+        reader.at += 1
+        local words = words_of(ctx, collect(reader, Style.BOLD))
+        reader.at += 1
+        return { table.concat(words, " ") }
+    elseif event.kind == "start" and tag == "blockquote" then
+        reader.at += 1
+        local inner = read_blocks(reader, ctx, math.max(width - #QUOTE, 1))
+        reader.at += 1
+        local quoted: { string } = {}
+        for _, line in ipairs(inner) do
+            quoted[#quoted + 1] = text.trim(QUOTE .. line)
+        end
+        return quoted
+    elseif event.kind == "rule" then
+        reader.at += 1
+        return { "---" }
+    elseif event.kind == "start" and tag ~= nil and not INLINE[tag] then
+        reader.at += 1
+        local words = words_of(ctx, collect(reader, nil))
+        reader.at += 1
+        return text.wrap(words, width)
+    end
+    local words = words_of(ctx, collect(reader, nil))
+    if reader.events[reader.at] == event then
+        reader.at += 1
+    end
+    return text.wrap(words, width)
 end
 
 ---Turn Markdown into text for a terminal.
 ---
 ---Headings and bold become bold, inline code cyan with no backticks, lists keep
----their indent, pipe tables line up to their widest cells and wrap inside a
----cell when the terminal is narrower, prose wraps at the width and fenced code
----never does. With `color` off the markers still go and nothing is painted.
+---their indent, tables line up to their widest cells and wrap inside a cell
+---when the terminal is narrower, prose wraps at the width and fenced code
+---never does. A link shows its target after its text. With `color` off the
+---markers still go and nothing is painted.
 ---@param source the Markdown text
 ---@param opts the width and whether to paint
 ---@return the styled text, ending in a newline unless empty
 local function render(source: string, opts: Opts?): string
-    -- Split the source into lines without a trailing blank one
+    -- Resolve the width and the painting context
     local given: Opts = opts or {}
-    local width = given.width or DEFAULT_WIDTH
+    local width = given.width or DEFAULT_WIDTH_COLS
     local ctx = ui.context({
         color = given.color == true,
         interactive = false,
         width = width,
     })
-    local lines: { string } = {}
-    for line in (source .. "\n"):gmatch("(.-)\r?\n") do
-        lines[#lines + 1] = line
-    end
-    if lines[#lines] == "" then
-        lines[#lines] = nil
-    end
 
-    -- Group the lines into blocks by their Markdown kind
-    local blocks: { { string } } = {}
-    local i = 1
-    local function add(block_lines: { string })
-        blocks[#blocks + 1] = block_lines
-    end
-    while i <= #lines do
-        local line = lines[i]
-        local out: { string } = {}
-        if line:match("^%s*$") then
-            i = i + 1
-        elseif is_fence(line) then
-            i = i + 1
-            while i <= #lines and not is_fence(lines[i]) do
-                out[#out + 1] = INDENT .. ui.paint(ctx, lines[i], Style.CYAN)
-                i = i + 1
-            end
-            i = i + 1
-            if #out > 0 then
-                add(out)
-            end
-        elseif line:match("^#+%s") then
-            local title = line:match("^#+%s+(.-)%s*$") or ""
-            local words = inline_words(ctx, title, Style.BOLD)
-            out[1] = table.concat(words, " ")
-            i = i + 1
-            add(out)
-        elseif line:match("^%s*|") then
-            local rows: { { string } } = {}
-            while i <= #lines and lines[i]:match("^%s*|") do
-                rows[#rows + 1] = split_row(lines[i])
-                i = i + 1
-            end
-            render_table(ctx, rows, width, out)
-            add(out)
-        elseif list_item(line) then
-            while i <= #lines and list_item(lines[i]) do
-                local item_lead, item_marker, item_rest = list_item(lines[i])
-                local lead, marker, rest = item_lead or "", item_marker or "", item_rest or ""
-                i = i + 1
-                while i <= #lines and not starts_block(lines[i]) and lines[i]:match("^%s") do
-                    rest = rest .. " " .. (lines[i]:match("^%s*(.-)$") or "")
-                    i = i + 1
-                end
-                local glyph = marker:match("^%d") and marker or BULLET
-                local prefix = INDENT .. lead .. glyph .. " "
-                local hang = string.rep(" ", text.width(prefix))
-                local wrapped = text.wrap(inline_words(ctx, rest, nil), math.max(width - #hang, 1))
-                for n, piece in ipairs(wrapped) do
-                    out[#out + 1] = (n == 1 and prefix or hang) .. piece
-                end
-                if #wrapped == 0 then
-                    out[#out + 1] = text.trim(prefix)
-                end
-            end
-            add(out)
-        else
-            local joined: { string } = {}
-            while i <= #lines and not starts_block(lines[i]) do
-                joined[#joined + 1] = lines[i]
-                i = i + 1
-            end
-            add(text.wrap(inline_words(ctx, table.concat(joined, " "), nil), width))
-        end
-    end
-
-    -- Join the blocks with one blank line between them
-    local rendered: { string } = {}
-    for _, block in ipairs(blocks) do
-        if #rendered > 0 then
-            rendered[#rendered + 1] = ""
-        end
-        for _, line in ipairs(block) do
-            rendered[#rendered + 1] = line
-        end
-    end
+    -- Read the events into blocks of lines with a blank line between them
+    local reader: Reader = { events = markdown.parse(source), at = 1 }
+    local rendered = read_blocks(reader, ctx, width)
     if #rendered == 0 then
         return ""
     end

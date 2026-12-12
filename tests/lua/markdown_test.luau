@@ -98,6 +98,29 @@ test("empty text renders to nothing", function()
     eq(markdown("", {}), "")
 end)
 
+test("a link shows its target after its text unless the text is the target", function()
+    eq(
+        markdown("See [the docs](https://x.test/y) now.\n", { width = 80 }),
+        "See the docs (https://x.test/y) now.\n"
+    )
+    eq(markdown("<https://x.test>\n", { width = 80 }), "https://x.test\n")
+end)
+
+test("a block quote prefixes each of its lines", function()
+    eq(
+        markdown("> quoted words\n> more\n\nafter\n", { width = 80 }),
+        "> quoted words more\n\nafter\n"
+    )
+end)
+
+test("a second paragraph of a list item hangs under the item", function()
+    eq(markdown("- one\n\n  more\n", { width = 80 }), "  • one\n\n    more\n")
+end)
+
+test("emphasis loses its markers and keeps its words", function()
+    eq(markdown("an *emphasised* word\n", { width = 80 }), "an emphasised word\n")
+end)
+
 test("code inside bold, an escaped pipe and an empty fence render cleanly", function()
     local source = table.concat({
         "**use `dev help` now**",
@@ -107,7 +130,7 @@ test("code inside bold, an escaped pipe and an empty fence render cleanly", func
         "",
         "| a | b |",
         "|---|---|",
-        "| x\\|y | `p|q` |",
+        "| x\\|y | `p\\|q` |",
         "",
     }, "\n")
     local want = table.concat({

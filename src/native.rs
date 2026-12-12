@@ -24,6 +24,8 @@ pub mod lock;
 pub mod log;
 /// `dev.manifest`: the tools manifest parser.
 pub mod manifest;
+/// `dev.markdown`: Markdown parsed into events.
+pub mod markdown;
 /// Permission bits across platforms, for `dev.fs` and `dev.lock`.
 pub mod mode;
 /// `dev.os`: the environment, processes, streams and exit.

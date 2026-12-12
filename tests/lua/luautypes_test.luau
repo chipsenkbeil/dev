@@ -26,6 +26,7 @@ local MODULES = {
     json = json,
     toml = require("@dev/toml"),
     manifest = require("@dev/manifest"),
+    markdown = require("@dev/markdown"),
     term = require("@dev/term"),
     progress = require("@dev/progress"),
     regex = require("@dev/regex"),
