@@ -6,11 +6,9 @@ local setup = require("@dev/board/setup")
 local claims = require("@dev/board/claims")
 local clock = require("@dev/board/clock")
 local config = require("@dev/config")
-local device = require("@dev/board/device")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
-local initboard = require("@dev/board/initboard")
 local json = require("@dev/json")
 local lint = require("@dev/board/lint")
 local pomb = require("@dev/board/pomb")
@@ -23,10 +21,9 @@ local store = require("@dev/board/store")
 local tokenfile = require("@dev/board/tokenfile")
 local text = require("@dev/text")
 local ui = require("@dev/ui")
-local vcs = require("@dev/vcs")
 local command = require("@dev/command")
 local wait = require("@dev/board/wait")
-local ws = require("@dev/cmd/ws")
+local claim = require("@dev/board/cli/claim")
 local common = require("@dev/board/cli/common")
 local cycle = require("@dev/board/cli/cycle")
 local gates = require("@dev/board/cli/gates")
@@ -38,8 +35,6 @@ local USAGE = guards.USAGE
 local FAILURE = guards.FAILURE
 local usage = guards.usage
 local failure = guards.failure
-local clock_note = common.clock_note
-local dropped_line = common.dropped_line
 local queue_unreadable = common.queue_unreadable
 local not_lead_message = common.not_lead_message
 local QUEUE_RULES = common.QUEUE_RULES
@@ -52,24 +47,17 @@ local named_lane = common.named_lane
 local unready = common.unready
 local named_field_problem = common.named_field_problem
 local write_field = common.write_field
-local card_line = common.card_line
 local find_card = common.find_card
 local other_card = common.other_card
 
 local agent_name = guards.agent_name
 local index_of = require("@dev/text").index_of
 local owner_holds = runner.owner_holds
-local claimant = runner.claimant
-local claim_card = runner.claim_card
 local OWNER_MARK = " (owner)"
 local DONE_MARK = " (done)"
 local CLEARS_BLOCKERS_MARK = " (clears blockers)"
 local BLOCKED_MARK = " (blocked)"
-local ADMIN_SCOPE = "admin"
-local CLIENT_CHARS = 80
 local SEAT_NAME_PATTERN = "^[%w_-]+$"
-local FROM_FLAG = "--from"
-local ON_FLAG = gates.ON_FLAG
 local LEAD_TOKEN_KEY = open.LEAD_TOKEN_KEY
 local REVIEWER_TOKEN_KEY = open.REVIEWER_TOKEN_KEY
 local VERIFIER_TOKEN_KEY = open.VERIFIER_TOKEN_KEY
@@ -111,49 +99,11 @@ M.move = move.move_words
 M.move_proved = move.move_proved
 M.clean_up = move.clean_up
 M.workspace_work = move.workspace_work
-local warn_file_overlaps = read.warn_file_overlaps
-local claimed_view = read.claimed_view
 local closes_epic = move.closes_epic
-local wait_seconds = gates.wait_seconds
-local until_room = gates.until_room
 local lint_rows = gates.lint_rows
-local blocker_refusal = gates.blocker_refusal
-local before_work = gates.before_work
-local size_refusal = gates.size_refusal
-local ready_refusal = gates.ready_refusal
 
 function commands.discard(backend, opts, args)
     return move.discard(backend, opts, args, M.run)
-end
-
----Count a card's children and say whether it is an epic.
----@param backend the board
----@param card the card
----@return the card's family, nil when the board failed
----@return the reason the board could not be read, nil when it was read
-local function family_shape(backend, card)
-    if card.epic == nil and card.kind ~= core.Kind.EPIC then
-        return { children = 0, epic = false }
-    end
-    local family, why = backend:family(card.id)
-    if not family then
-        return nil, why
-    end
-    return { children = family.children and family.children.total or 0, epic = true }
-end
-
----Roles that take an Icebox or Backlog card unplanned
-local PLANNING_ROLES = { planner = true, scoper = true }
-
----Say whether a planner or scoper takes a card in the column where it plans.
----@param stages the board's columns
----@param card the card
----@param name string? the agent name from --as, nil for the environment's
----@return boolean plans true for a planner or scoper taking an Icebox or Backlog card
-local function plans_card(stages, card, name)
-    local role = core.agent_role(name or claimant())
-    return PLANNING_ROLES[role] == true
-        and (card.column == stages.icebox or card.column == stages.backlog)
 end
 
 local internal = {}
@@ -311,35 +261,8 @@ function commands.ship(backend, opts, _, _, _, raw)
     return cycle.ship(backend, opts, raw, M.run)
 end
 
----Make the workspace of a card that a take claimed, or find the one it already has.
----@param root string absolute path of the project root dev runs in
----@param short string the card's short id, which names its workspace
----@param on string? nil when unset, the short id of the card whose change the workspace starts on
----@return string? path the workspace folder, nil when none was made
----@return string? why what stopped it, nil when the project has no version control
----@return boolean? fresh true when this call made the workspace
-function M.new_workspace(root, short, on)
-    if not vcs.backend(root) then
-        return nil
-    end
-    local found = ws.path(root, short)
-    if found then
-        return found
-    end
-    local path, message, code = ws.make(root, short, function() end, { on = on })
-    if path then
-        return path, nil, true
-    end
-    return nil, message or ("the version control command exited " .. code)
-end
-
----Find the folder of a card's workspace.
----@param root string absolute path of the project root dev runs in
----@param short string the card's short id, which names its workspace
----@return string? path the workspace folder, nil when the card has none
-function M.workspace_of(root, short)
-    return ws.path(root, short)
-end
+M.new_workspace = claim.new_workspace
+M.workspace_of = claim.workspace_of
 
 ---Read the words of an allow command.
 ---@param given string[]? the words after the card
@@ -1225,363 +1148,14 @@ function commands.lint(backend, opts, args)
     }
 end
 
----Read the card that a take with `--on` starts on, refusing one that is not in flight or has no
----workspace.
----@param backend the board
----@param card the card being taken
----@param word string the card word that `--on` names
----@param finder_opts the workspace finder, injected by tests
----@return the card to start on, nil on a failure
----@return the failure, nil when the card may start on it
-local function stack_base(backend, card, word, finder_opts)
-    local stages = backend.stages
-    local base, err = find_card(backend, word)
-    if not base then
-        return nil, err
-    end
-    local short = card.id:sub(1, core.MIN_PREFIX)
-    local under = base.id:sub(1, core.MIN_PREFIX)
-    if base.id == card.id then
-        return nil, failure("Card " .. short .. " cannot start on itself.")
-    end
-    if
-        base.column ~= stages.progress
-        and base.column ~= stages.review
-        and base.column ~= stages.verify
-    then
-        return nil,
-            failure(
-                string.format(
-                    "Card %s is in %s, not in %s, %s or %s, so card %s cannot start on it.",
-                    under,
-                    base.column,
-                    stages.progress,
-                    stages.review,
-                    stages.verify,
-                    short
-                )
-            )
-    end
-    if backend.root and vcs.backend(backend.root) then
-        local find = if finder_opts and finder_opts.workspace_of
-            then finder_opts.workspace_of
-            else M.workspace_of
-        if not find(backend.root, under) then
-            return nil,
-                failure(
-                    "Card "
-                        .. under
-                        .. " has no workspace, so card "
-                        .. short
-                        .. " has no change to start on."
-                )
-        end
-    end
-    return base
-end
-
-type NoteStackOpts = {
-    ---the card that took
-    card: core.Card,
-    ---the card its workspace starts on
-    on: core.Card,
-    ---the fence of the taker's claim
-    fence: number,
-}
-
----Note on both cards that the taken card's workspace starts on the other card's change.
----@param backend the board
----@param opts the two cards and the claim
-local function note_stack(backend, opts)
-    local short = opts.card.id:sub(1, core.MIN_PREFIX)
-    local under = opts.on.id:sub(1, core.MIN_PREFIX)
-    local notes = {
-        {
-            opts.card.id,
-            string.format(
-                "stacked: the workspace starts on card %s's change, and landing waits until card %s has landed.",
-                under,
-                under
-            ),
-            opts.fence,
-            { kind = core.NoteKind.STATUS },
-        },
-        {
-            opts.on.id,
-            string.format(
-                "stacked: card %s was taken with %s %s, and its workspace builds on this card's change. Rewriting this change rebases it.",
-                short,
-                ON_FLAG,
-                under
-            ),
-        },
-    }
-    for _, args in ipairs(notes) do
-        local ok, message = backend:note(table.unpack(args))
-        if not ok then
-            command.note(
-                "Card "
-                    .. short
-                    .. " is stacked on "
-                    .. under
-                    .. ", but a note was not posted. "
-                    .. message
-            )
-        end
-    end
-end
-
----Claim a card once, refusing with the full-column code when the in-flight limit is full.
----@param backend the board
----@param opts table<string, any> the parsed flags
----@param args table<string, any> the parsed arguments
----@param maker_opts the workspace maker, injected by tests
----@return the output, or a message and the exit code
-local function take_once(backend, opts, args, maker_opts)
-    if args.card == nil then
-        return usage("Needs a card.")
-    end
-    local name, why = agent_name(opts.as)
-    if why then
-        return why
-    end
-    local limit, bad = runner.limit(opts.max_size)
-    if bad then
-        return bad
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err
-    end
-    local from = opts.from
-    local short = card.id:sub(1, core.MIN_PREFIX)
-    if from then
-        if card.claimant == nil then
-            return failure(
-                "Card " .. short .. " has no claim. " .. FROM_FLAG .. " has nothing to take over."
-            )
-        end
-        if card.claimant ~= from then
-            return failure(
-                "Card " .. short .. " is claimed by " .. card.claimant .. ", not by " .. from .. "."
-            )
-        end
-        if from == (name or claimant()) then
-            return failure(from .. " already holds card " .. short .. ".")
-        end
-    end
-    local on
-    if opts.on then
-        local why_on
-        on, why_on = stack_base(backend, card, opts.on, maker_opts)
-        if not on then
-            return why_on
-        end
-    end
-    local refused = runner.refusal(card, limit)
-    if refused then
-        return refused
-    end
-    local stages = backend.stages
-    if not plans_card(stages, card, name) then
-        refused = blocker_refusal(backend, card, on)
-        if refused then
-            return refused
-        end
-    end
-    local rival = not from and card.claimant ~= nil and card.claimant ~= (name or claimant())
-    if card.claimant == nil or from then
-        local shaped = runner.shape_refusal(name)
-        if shaped then
-            return shaped
-        end
-    end
-    if
-        card.claimant == nil
-        and before_work(stages, card)
-        and not plans_card(stages, card, name)
-    then
-        local shape, why_family = family_shape(backend, card)
-        if not shape then
-            return failure(why_family)
-        end
-        refused = size_refusal(card) or ready_refusal(backend, card, shape)
-        if refused then
-            return refused
-        end
-    end
-    local limited = card.column ~= stages.progress and not claims.read(card.id) and not rival
-    if limited then
-        refused = runner.limited(backend, card, stages.progress)
-        if refused then
-            return runner.full(refused.message)
-        end
-    end
-    if from then
-        local held = claims.read(card.id)
-        local fence = held and held.fence
-        local released, stuck, reason, detail = backend:release(card.id, fence, from)
-        if not released then
-            return failure(core.release_refusal(reason, stuck, detail, fence))
-        end
-        claims.stop(card.id)
-    end
-    local result, fence = claim_card(backend, card, name)
-    if not fence then
-        local refusal = result.message
-        if rival and refusal and refusal:find("owned by", 1, true) then
-            result.message = refusal
-                .. " To take it over, run dev board take "
-                .. short
-                .. " "
-                .. FROM_FLAG
-                .. " "
-                .. card.claimant
-                .. "."
-        end
-        return result
-    end
-    if card.column == stages.ready then
-        local moved, stuck, refusal = backend:move(card.id, stages.progress, {
-            fence = fence,
-            force = core.labelled(card, core.TRUNK_BLOCKER) or nil,
-        })
-        if not moved then
-            claims.stop(card.id)
-            backend:release(card.id, fence)
-            return failure(core.move_refusal(refusal, stuck, stages.progress))
-        end
-        card.column = stages.progress
-    end
-    local reason, detail, lost = clock.follow(backend, card, card.column, claimant(name))
-    if reason then
-        command.note(
-            clock_note("Took card " .. short .. ", but its clock did not follow.", reason, detail)
-        )
-    end
-    if lost then
-        result.output ..= "\n" .. dropped_line(card, lost, detail)
-    end
-    if from then
-        local ok, message = backend:note(
-            card.id,
-            string.format("handoff: %s released the claim and %s took it", from, claimant(name)),
-            fence,
-            { kind = core.NoteKind.STATUS }
-        )
-        if not ok then
-            command.note(
-                "Took card " .. short .. ", but the handoff note was not posted. " .. message
-            )
-        end
-    end
-    if backend.root and card.column == stages.progress and card.kind ~= core.Kind.EPIC then
-        local under = on and on.id:sub(1, core.MIN_PREFIX)
-        local make = if maker_opts and maker_opts.new_workspace
-            then maker_opts.new_workspace
-            else M.new_workspace
-        local path, why, fresh = make(backend.root, short, under)
-        if path then
-            result.output ..= "\nworkspace " .. path
-            if on and fresh then
-                result.output ..= "\nstacked on " .. under
-                note_stack(backend, { card = card, on = on, fence = fence })
-            elseif on then
-                command.note(
-                    "Card "
-                        .. short
-                        .. " already had a workspace, so "
-                        .. ON_FLAG
-                        .. " did not stack it on card "
-                        .. under
-                        .. "."
-                )
-            end
-        elseif why then
-            command.note(
-                "Took card " .. short .. ", but its workspace was not made. " .. text.sentence(why)
-            )
-        end
-    end
-    warn_file_overlaps(backend, card)
-    return claimed_view(backend, card, result)
-end
-
----Claim a card, and with `--wait SECONDS` try again while the in-flight limit is full.
----@param backend the board
----@param opts table<string, any> the parsed flags
----@param args table<string, any> the parsed arguments
----@param time_opts how to sleep and tell time
----@return the result of the last try
-local function take_card(backend, opts, args, time_opts)
-    local take_wait, bad_wait = wait_seconds(opts)
-    if not take_wait then
-        return bad_wait
-    end
-    return until_room(take_wait, time_opts, function()
-        return take_once(backend, opts, args, time_opts)
-    end)
-end
-
-function commands.take(backend, opts, args)
-    return take_card(backend, opts, args)
-end
-
----Claim a card, retrying a full in-flight limit until room frees when `--wait` is given.
----@param backend the board
----@param argv string[] the arguments after `take`
----@param take_opts how to sleep and tell time
----@return the result of the last try
-function M.take(backend, argv, take_opts)
-    backend.stages = backend.stages or core.stages(backend.column_map, backend:done_columns() or {})
-    local opts, args = reparse("take", argv)
-    if not opts then
-        return args
-    end
-    return take_card(backend, opts, args, take_opts)
-end
-
-function commands.release(backend, _, args)
-    if args.card == nil then
-        return usage("Needs a card.")
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err
-    end
-    local held = claims.read(card.id)
-    if not held then
-        return failure("No claim was taken for " .. args.card .. " with `dev board take`.")
-    end
-    local ok, message, reason, detail = backend:release(card.id, held.fence)
-    if not ok then
-        return failure(core.release_refusal(reason, message, detail, held.fence))
-    end
-    claims.stop(card.id)
-    local stuck, cause = clock.follow(backend, card, nil, "")
-    if stuck then
-        command.note(clock_note("Released, but the clock did not stop.", stuck, cause))
-    end
-    return {
-        output = string.format(
-            "released %s, fence %d",
-            card.id:sub(1, core.MIN_PREFIX),
-            held.fence
-        ),
-    }
-end
+commands.take = claim.take
+commands.release = claim.release
 
 function commands.run(backend, opts)
-    return runcard.run(backend, opts, {
-        dispatch = M.run,
-        add = function(home, argv)
-            return M.run("add", argv, home)
-        end,
-        find_card = find_card,
-        card_line = card_line,
-        name_chars = setup.NAME_CHARS,
-    })
+    return claim.run(backend, opts, M.run)
 end
+
+M.take = claim.take_words
 
 ---Run one board subcommand against a backend, parsing its words through the subcommand's spec.
 ---@param sub string the subcommand, such as `ls`, `move` or `outcome`
@@ -1610,184 +1184,7 @@ function M.run(sub, argv, backend, now, screen)
     )
 end
 
-local column_map = open.column_map
 local settings = open.settings
-
----Write why the layout change stopped.
----@param message string the backend's message
----@param reason what `initboard.run` named
----@return string message the sentence
-local function init_refusal(message, reason)
-    if reason == initboard.Reason.NEEDS_ADMIN then
-        return (text.sentence(message):gsub("%.$", ""))
-            .. ". This token may not change this board, so run `dev board init --admin`."
-    end
-    return text.sentence(message)
-end
-
----Print one warning from the layout change, with the hint when the token may not change the board.
----@param line string a `Warning`, or a finished sentence
----@param detail string? the backend's message for a `Warning`
----@param reason what `initboard.run` named
-local function init_warning(line, detail, reason)
-    if line == initboard.Warning.ROLES_UNREADABLE then
-        line = "Agent roles were not checked. The roles list could not be read. " .. detail
-    end
-    command.note(reason and init_refusal(line, reason) or line)
-end
-
-local function init_local(ctx, flags, admin)
-    if admin then
-        command.usage_error(ctx, "--admin applies to a Pomb board, not a local one")
-    end
-    local found = settings(ctx)
-    if flags["--name"] and flags["--name"] ~= found.name then
-        command.usage_error(
-            ctx,
-            "--name " .. flags["--name"] .. " is not the [board] name " .. found.name
-        )
-    end
-    local backend, message = open.open(found)
-    if not backend then
-        command.die(message)
-    end
-    local changes, reason
-    changes, message, reason = initboard.run(backend, found.name, command.say, {
-        stages = backend.stages,
-        limit_stages = setup.config_limit_stages(ctx),
-        lanes = setup.config_lanes(ctx),
-        warn_first_lane = false,
-        warn = init_warning,
-    })
-    if not changes then
-        command.die(init_refusal(message, reason))
-    end
-    command.say(
-        changes == 0
-                and ("Board " .. found.name .. " already follows the standard. Nothing changed.")
-            or (
-                "board "
-                .. found.name
-                .. ": "
-                .. changes
-                .. (changes == 1 and " change" or " changes")
-            )
-    )
-    return 0
-end
-
----Write why the device sign-in ended with no token.
----@param reason the reason `device.pair` named
----@param detail the url and curl exit, or the status and Pomb's message
----@return string message the sentence
-local function sign_in_refusal(reason, detail)
-    local Reason = device.Reason
-    if reason == Reason.UNREACHABLE then
-        return "Cannot reach " .. detail.url .. " (curl exit " .. tostring(detail.curl_exit) .. ")."
-    elseif reason == Reason.UNREADABLE then
-        return "Pomb sent an answer dev cannot read."
-    elseif reason == Reason.REFUSED then
-        return "Pomb answered "
-            .. detail.status
-            .. ": "
-            .. (detail.message and (detail.message:gsub("%.$", "")) .. "." or "no message.")
-    elseif reason == Reason.NO_CODE then
-        return "Pomb sent a sign-in with no code."
-    elseif reason == Reason.BAD_TOKEN then
-        return "Pomb sent a token that is not plain text."
-    elseif reason == Reason.DENIED then
-        return "The sign-in was denied."
-    elseif reason == Reason.EXPIRED then
-        return "The sign-in was not approved in time."
-    elseif reason == Reason.UNKNOWN then
-        return "Pomb no longer knows this sign-in."
-    elseif reason == Reason.QUOTA then
-        return "The account holds too many tokens. Revoke one and run it again."
-    end
-    return "The sign-in ended for a reason dev does not know."
-end
-
----Make or bring a board to the standard, for `dev board init`.
----@param ctx the command context
----@param init_opts table<string, any> the parsed flags, `name` and `admin`
----@return integer code the exit code
-local function run_init(ctx, init_opts)
-    local admin = init_opts.admin == true
-    local flags = { ["--name"] = init_opts.name }
-    if config.get(ctx.root, "board.backend") == core.Backend.LOCAL then
-        return init_local(ctx, flags, admin)
-    end
-    local limit_stages = setup.config_limit_stages(ctx)
-    if not admin and guards.delete_refusal() == guards.Refusal.NOT_LEAD then
-        command.die(not_lead_message("initializes a board"))
-    end
-    local name, missing = setup.board_name(ctx, flags)
-    local opts = {
-        url = config.user("board.pomb.url"),
-        token = config.user("board.pomb.lead_token"),
-        name = name,
-        lead = not admin,
-    }
-    if not admin and opts.token == nil then
-        command.die(
-            "The `lead_token` setting of `[board.pomb]` is not set in `~/.config/dev/config.toml`. "
-                .. "Set it to `pass:<entry>` or run with `--admin`."
-        )
-    end
-    local backend, reason = pomb.new(opts)
-    if not backend then
-        command.die(open.POMB_REFUSALS[reason])
-    end
-    backend.stages = core.stages(column_map(ctx.root))
-    local message
-    if admin then
-        local secret, sign_in_reason, detail = device.pair({
-            url = opts.url,
-            client_name = ("dev-board-init@" .. setup.host()):sub(1, CLIENT_CHARS),
-            scope = ADMIN_SCOPE,
-            say = print,
-        })
-        if not secret then
-            command.die(sign_in_refusal(sign_in_reason, detail))
-        end
-        backend:authorize(secret)
-        local ok
-        ok, message = backend:admin()
-        if not ok then
-            command.die(message)
-        end
-    end
-    local changes, init_reason
-    changes, message, init_reason = initboard.run(backend, name, command.say, {
-        stages = backend.stages,
-        limit_stages = limit_stages,
-        lanes = setup.config_lanes(ctx),
-        warn_first_lane = true,
-        warn = init_warning,
-    })
-    if not changes then
-        command.die(init_refusal(message, init_reason))
-    end
-    if missing then
-        local written, failed = setup.write_section(ctx.root, name)
-        if not written then
-            command.die(
-                "Cannot write " .. ctx.root .. "/.dev/config.toml. " .. text.sentence(failed)
-            )
-        end
-        command.say("wrote [board] to .dev/config.toml")
-    end
-    command.say(
-        changes == 0
-                and not init_reason
-                and ("Board " .. name .. " already follows the standard. Nothing changed.")
-            or ("board " .. name .. ": " .. changes .. (changes == 1 and " change" or " changes"))
-    )
-    if init_reason then
-        command.die(init_refusal("Some steps were left undone", init_reason))
-    end
-    return 0
-end
 
 local function description_args(argv)
     local opts, args = reparse("edit", argv)
@@ -2197,7 +1594,7 @@ local function run_sync(ctx)
 end
 
 local OWN_HANDLERS = {
-    ["init"] = run_init,
+    ["init"] = claim.init,
     ["token mint"] = run_token_mint,
     ["token revoke"] = run_token_revoke,
     ["seat reset"] = run_seat_reset,
@@ -2321,7 +1718,7 @@ function M.invoke(sub, ctx)
         end
         setup.ensure_board(ctx, function(making)
             local init_opts = reparse("init", making.argv)
-            return run_init(making, init_opts or {})
+            return claim.init(making, init_opts or {})
         end)
     end
     if sub == "edit" then

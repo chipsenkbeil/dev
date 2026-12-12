@@ -8,8 +8,15 @@ local fs = require("@dev/fs")
 local REPO = os.capture({ "pwd" }):gsub("\n$", "")
 local LUA_ROOT = REPO .. "/luau/dev/"
 local BOARD_SOURCE = LUA_ROOT .. "cmd/board.luau"
-local CYCLE_SOURCE = LUA_ROOT .. "board/cli/cycle.luau"
 local MOVED_SOURCES = {
+    LUA_ROOT .. "board/cli/claim.luau",
+    LUA_ROOT .. "board/cli/common.luau",
+    LUA_ROOT .. "board/cli/cycle.luau",
+    LUA_ROOT .. "board/cli/gates.luau",
+    LUA_ROOT .. "board/cli/move.luau",
+    LUA_ROOT .. "board/cli/read.luau",
+    LUA_ROOT .. "board/cli/write.luau",
+    LUA_ROOT .. "board/clock.luau",
     LUA_ROOT .. "board/guards.luau",
     LUA_ROOT .. "board/ship.luau",
     LUA_ROOT .. "board/runcard.luau",
@@ -20,7 +27,7 @@ local MOVED_SOURCES = {
 
 local function source_lines()
     local lines = {}
-    for _, path in ipairs({ BOARD_SOURCE, CYCLE_SOURCE, table.unpack(MOVED_SOURCES) }) do
+    for _, path in ipairs({ BOARD_SOURCE, table.unpack(MOVED_SOURCES) }) do
         local text = assert(fs.read(path))
         for line in (text .. "\n"):gmatch("([^\n]*)\n") do
             lines[#lines + 1] = line
@@ -59,7 +66,6 @@ test("no board usage refusal opens with a flag, a variable or a lowercase word",
     -- Gather the files that call usage
     local sources = {
         BOARD_SOURCE,
-        CYCLE_SOURCE,
         LUA_ROOT .. "board/wiring.luau",
         LUA_ROOT .. "board/runner.luau",
         table.unpack(MOVED_SOURCES),

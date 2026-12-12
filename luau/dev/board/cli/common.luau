@@ -127,7 +127,8 @@ local function reparse(
     local flag_spec = spec_of(sub)
     local opts, args, passthrough = spec.parse(flag_spec, argv)
     if not opts then
-        return nil, usage(tostring(args)), nil
+        local reason = tostring(args)
+        return nil, usage(reason), nil
     end
     local orders = opts.orders
     if sub == "run" and orders ~= nil then
