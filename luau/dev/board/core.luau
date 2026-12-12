@@ -530,6 +530,15 @@ export type Backend = {
     ---the column and group limits the board holds, or those of the Pomb board named `name`, empty
     ---on a board with none, or nil and a message
     read limits: (self: Receiver, name: string?) -> (Limits?, string?),
+    ---the group that spans exactly those columns set to hold at most `limit` cards, or nil and a
+    ---message
+    read set_limit_group: (
+        self: Receiver,
+        names: { string },
+        limit: number
+    ) -> (boolean?, string?),
+    ---the board's limit mode set to `refuse` or `warn`, or nil and a message
+    read set_limit_mode: (self: Receiver, mode: string) -> (boolean?, string?),
     ---the fence of the owner grab, renewed when the caller's live fence is given
     read claim: (
         self: Receiver,

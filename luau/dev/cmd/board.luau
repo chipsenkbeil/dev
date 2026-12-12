@@ -10,7 +10,6 @@ local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
 local json = require("@dev/json")
-local lint = require("@dev/board/lint")
 local pomb = require("@dev/board/pomb")
 local pombcli = require("@dev/board/pombcli")
 local queue = require("@dev/board/queue")
@@ -26,9 +25,9 @@ local wait = require("@dev/board/wait")
 local claim = require("@dev/board/cli/claim")
 local common = require("@dev/board/cli/common")
 local cycle = require("@dev/board/cli/cycle")
-local gates = require("@dev/board/cli/gates")
 local move = require("@dev/board/cli/move")
 local read = require("@dev/board/cli/read")
+local cli_setup = require("@dev/board/cli/setup")
 local write = require("@dev/board/cli/write")
 
 local USAGE = guards.USAGE
@@ -53,10 +52,6 @@ local other_card = common.other_card
 local agent_name = guards.agent_name
 local index_of = require("@dev/text").index_of
 local owner_holds = runner.owner_holds
-local OWNER_MARK = " (owner)"
-local DONE_MARK = " (done)"
-local CLEARS_BLOCKERS_MARK = " (clears blockers)"
-local BLOCKED_MARK = " (blocked)"
 local SEAT_NAME_PATTERN = "^[%w_-]+$"
 local LEAD_TOKEN_KEY = open.LEAD_TOKEN_KEY
 local REVIEWER_TOKEN_KEY = open.REVIEWER_TOKEN_KEY
@@ -100,7 +95,13 @@ M.move_proved = move.move_proved
 M.clean_up = move.clean_up
 M.workspace_work = move.workspace_work
 local closes_epic = move.closes_epic
-local lint_rows = gates.lint_rows
+commands.attach = cli_setup.attach
+commands.boards = cli_setup.boards
+commands.columns = cli_setup.columns
+commands.limits = cli_setup.limits
+commands.links = cli_setup.links
+commands.lint = cli_setup.lint
+local board_edit_failure = cli_setup.board_edit_failure
 
 function commands.discard(backend, opts, args)
     return move.discard(backend, opts, args, M.run)
@@ -381,33 +382,6 @@ function commands.files(backend, _, args)
     return set_names(backend, args, core.FILES_FIELD, "file")
 end
 
-local function link_rows(list, columns)
-    local rows = {}
-    for at, link in ipairs(list) do
-        rows[#rows + 1] = { link.kind, link.id:sub(1, core.MIN_PREFIX), link.board or "-" }
-        if columns then
-            rows[#rows][4] = columns[at]
-        end
-    end
-    return table.concat(core.table_lines(rows), "\n")
-end
-
-local function link_columns(backend, list)
-    local columns, others = {}, {}
-    for at, link in ipairs(list) do
-        local reader = backend
-        if link.board then
-            if others[link.board] == nil then
-                others[link.board] = backend:other_board(link.board) or false
-            end
-            reader = others[link.board]
-        end
-        local linked = reader and reader:card(link.id)
-        columns[at] = linked and linked.column or "-"
-    end
-    return columns
-end
-
 local function link_ends(backend, args)
     if not args.card or not args.kind or not args.other then
         return nil,
@@ -591,57 +565,8 @@ function commands.unlink(backend, _, args)
         end
     end
     local held = #list == 0 and "It holds no links."
-        or "Its links are listed below.\n" .. link_rows(list)
+        or "Its links are listed below.\n" .. cli_setup.link_rows(list)
     return failure("The card holds no " .. args.kind .. " link to " .. shown .. ". " .. held)
-end
-
-function commands.attach(backend, _, args)
-    local files = args.files or {}
-    if args.card == nil or #files < 1 then
-        return usage("Needs a card and one or more files.")
-    end
-    for index = 1, #files do
-        if not fs.is_file(files[index]) then
-            return failure(files[index] .. " is not a file.")
-        end
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err
-    end
-    local held, message = backend:attachments(card.id)
-    if not held then
-        return failure(message)
-    end
-    local names = {}
-    for _, attachment in ipairs(held) do
-        names[attachment.name] = true
-    end
-    local lines = {}
-    local refused = false
-    for index = 1, #files do
-        local name = fs.basename(files[index])
-        if names[name] then
-            lines[#lines + 1] = "skipped " .. name
-        else
-            local made
-            made, message = backend:attach(card.id, files[index])
-            if made then
-                names[name] = true
-                lines[#lines + 1] = "attached "
-                    .. made.id:sub(1, core.MIN_PREFIX)
-                    .. " "
-                    .. made.name
-            else
-                refused = true
-                lines[#lines + 1] = name .. ": " .. message
-            end
-        end
-    end
-    if refused then
-        return failure(table.concat(lines, "\n"))
-    end
-    return { output = table.concat(lines, "\n") }
 end
 
 function commands.attachments(backend, _, args)
@@ -769,14 +694,6 @@ function commands.download(backend, opts, args)
     return { output = path }
 end
 
-function commands.boards(backend)
-    local names, message = backend:boards()
-    if not names then
-        return failure(message)
-    end
-    return { output = table.concat(names, "\n") }
-end
-
 function commands.whoami(backend)
     if not backend.whoami then
         return failure("This board holds no credential. There is nobody to show.")
@@ -831,35 +748,6 @@ function commands.permissions(backend)
     return { output = table.concat(lines, "\n") }
 end
 
-function commands.columns(backend, _, args)
-    local rows, message = backend:columns(args.board)
-    if not rows then
-        return failure(message)
-    end
-    local lines = {}
-    for i, column in ipairs(rows) do
-        lines[i] = column.name
-            .. (column.is_done and DONE_MARK or "")
-            .. (column.clears_blockers and CLEARS_BLOCKERS_MARK or "")
-            .. (column.is_blocked and BLOCKED_MARK or "")
-    end
-    return { output = table.concat(lines, "\n") }
-end
-
----Fail a board edit, naming the lead token when Pomb refused it.
----@param backend the board that refused
----@param message string the backend's reason
----@return the failure
-local function board_edit_failure(backend, message)
-    if core.forbidden(backend:failure(message)) then
-        return failure(
-            "Pomb refused the change. This token may not edit the board, "
-                .. "so use a lead token, which holds columns.edit."
-        )
-    end
-    return failure(message)
-end
-
 ---Column field by flag name
 local COLUMN_SWITCHES = {
     clears_blockers = "clears_blockers",
@@ -904,221 +792,12 @@ function commands.column(backend, opts, args)
     return { output = "Set the flags of " .. name .. "." }
 end
 
-local function set_limit(backend, value, board_name)
-    local limit = value:match("^%d+$") and tonumber(value)
-    if not limit or limit < 1 then
-        return usage("The --set flag needs a whole number of at least 1.")
-    end
-    if board_name ~= nil then
-        return usage("The --set flag changes only this project's board.")
-    end
-    local stages = backend.stages
-    local columns = { stages.progress, stages.review }
-    local done, message = backend:set_limit_group(columns, limit)
-    if not done then
-        return board_edit_failure(backend, message)
-    end
-    return {
-        output = string.format(
-            "Set the limit of %s and %s to %d.",
-            stages.progress,
-            stages.review,
-            limit
-        ),
-    }
-end
-
-local function set_limit_mode(backend, value, board_name)
-    if value ~= core.LimitMode.REFUSE and value ~= core.LimitMode.WARN then
-        return usage("The --mode flag takes refuse or warn.")
-    end
-    if board_name ~= nil then
-        return usage("The --mode flag changes only this project's board.")
-    end
-    local done, message = backend:set_limit_mode(value)
-    if not done then
-        if value == core.LimitMode.WARN and core.forbidden(backend:failure(message)) then
-            return failure(
-                "Pomb refused the change. Setting the mode to warn needs an admin token "
-                    .. "that holds boards.configure."
-            )
-        end
-        return board_edit_failure(backend, message)
-    end
-    return { output = "Set the limit mode to " .. value .. "." }
-end
-
-function commands.limits(backend, opts, args)
-    if opts.set and opts.mode then
-        return usage("The --set and --mode flags do not combine.")
-    end
-    if opts.set then
-        return set_limit(backend, opts.set, args.board)
-    end
-    if opts.mode then
-        return set_limit_mode(backend, opts.mode, args.board)
-    end
-    local limits, message = backend:limits(args.board)
-    if not limits then
-        return failure(message)
-    end
-    local lines = {}
-    if limits.mode then
-        lines[1] = "mode: " .. limits.mode
-    end
-    local names = {}
-    for name in pairs(limits.columns) do
-        names[#names + 1] = name
-    end
-    table.sort(names)
-    for _, name in ipairs(names) do
-        lines[#lines + 1] = name .. ": " .. limits.columns[name] .. " " .. limits.units[name]
-    end
-    for _, group in ipairs(limits.groups) do
-        lines[#lines + 1] = table.concat(group.columns, ", ")
-            .. ": "
-            .. group.limit
-            .. (group.count and (" (" .. group.count .. " in flight)") or "")
-    end
-    if #limits.groups == 0 then
-        lines[#lines + 1] = "The board has no limit group."
-        return { output = table.concat(lines, "\n"), code = FAILURE }
-    end
-    return { output = table.concat(lines, "\n") }
-end
-
-function commands.links(backend, _, args)
-    if args.card == nil then
-        return usage("Needs a card.")
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err
-    end
-    local list, message = backend:links(card.id)
-    if not list then
-        return failure(message)
-    end
-    if #list == 0 then
-        return { output = "No links." }
-    end
-    return { output = link_rows(list, link_columns(backend, list)) }
-end
-
 function commands.stale(backend, opts, _, now)
     return stale.stale(backend, opts, now)
 end
 
 function commands.audit(backend)
     return require("@dev/board/audit").audit(backend)
-end
-
-function commands.lint(backend, opts, args)
-    local strict = opts.strict == true
-    local open_only = opts.open == true and not args.card
-    local known = {}
-    for _, rule in pairs(lint.RULE) do
-        known[rule] = true
-    end
-    local wanted
-    for _, name in ipairs(listed(opts.rule) or {}) do
-        if not known[name] then
-            return usage(
-                string.format(
-                    "No lint rule is named %s. The rules are %s.",
-                    name,
-                    table.concat(lint.names(), ", ")
-                )
-            )
-        end
-        wanted = wanted or {}
-        wanted[name] = true
-    end
-    local required, bad = lint_rows(backend, "required")
-    if bad then
-        return bad
-    end
-    local bare, bad_bare = lint_rows(backend, "bare_rows")
-    if bad_bare then
-        return bad_bare
-    end
-    local cards, message = backend:cards()
-    if not cards then
-        return failure(message)
-    end
-    if args.card then
-        local only, why = core.resolve(cards, args.card)
-        if not only then
-            return failure(why)
-        end
-        cards = { only }
-    end
-    local rows = {}
-    local fixable = false
-    if open_only then
-        local kept = {}
-        for _, card in ipairs(cards) do
-            if not card.done then
-                kept[#kept + 1] = card
-            end
-        end
-        cards = kept
-    end
-    for _, card in ipairs(cards) do
-        local facts = {
-            comments = function()
-                local list, why = backend:comments(card.id)
-                if not list then
-                    return nil, "Could not read the comments of " .. card.id .. ". " .. why
-                end
-                return list
-            end,
-            links = function()
-                local list, why = backend:links(card.id)
-                if not list then
-                    return nil, "Could not read the links of " .. card.id .. ". " .. why
-                end
-                return list
-            end,
-            children = function()
-                local family, why = backend:family(card.id)
-                if not family then
-                    return nil, "Could not read the family of " .. card.id .. ". " .. why
-                end
-                local counts = family.children or { done = 0, total = 0 }
-                return { done = counts.done, total = counts.total, epic = family.epic }
-            end,
-        }
-        local rules, why, owned = lint.card(card, {
-            stages = backend.stages,
-            facts = facts,
-            strict = strict,
-            required = required,
-            bare = bare,
-        })
-        if not rules then
-            return failure(why)
-        end
-        for i, found in ipairs(rules) do
-            if not wanted or wanted[found.rule] then
-                local text = found.text
-                if owned[i] then
-                    text = text .. OWNER_MARK
-                else
-                    fixable = true
-                end
-                rows[#rows + 1] =
-                    { card.id:sub(1, core.MIN_PREFIX), card.column, "[" .. found.rule .. "]", text }
-            end
-        end
-    end
-    if #rows == 0 then
-        return { output = "No findings." }
-    end
-    return {
-        output = table.concat(core.table_lines(rows), "\n"),
-        code = fixable and FAILURE or nil,
-    }
 end
 
 commands.take = claim.take
