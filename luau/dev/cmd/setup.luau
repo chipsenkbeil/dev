@@ -17,6 +17,8 @@ local setup = require("@dev/board/setup")
 local BOARD_SECONDS = 5
 local BOARD_REFUSED = 401
 local LIB_FOLDER = "./.dev/lib"
+---The folders `workspace.library` of a `.luarc.json` must list.
+local LUARC_LIBRARY = { luautypes.FOLDER .. "/luals", ".dev/lib" }
 
 local M = {}
 
@@ -39,7 +41,7 @@ type Run = {
     human: { string },
 }
 
----What `write_luaurc` or `write_jobs` did to the file.
+---What `write_luaurc`, `write_luarc` or `write_jobs` did to the file.
 export type Outcome = "created" | "skipped" | "left"
 
 local function created(run: Run, item: string)
@@ -180,6 +182,91 @@ local function init_luaurc(run: Run)
                 .. " to .luaurc, since "
                 .. tostring(message)
         )
+    end
+end
+
+---Add the `luals` folder of the declarations folder and `.dev/lib` to `workspace.library` of a
+---project's `.luarc.json`, keeping every key already there.
+---
+---An existing file is read as plain JSON and written back as compact JSON. A file that holds
+---comments, whose root is not an object or whose `workspace.library` is not a list is left as it
+---is, and so is an entry the list already holds, with or without a leading `./`.
+---@param root the project root
+---@param dry whether nothing may be written
+---@return one of `created`, `skipped` or `left`
+---@return the reason a file was left, or the failure of the write, nil when it was not left
+function M.write_luarc(root: string, dry: boolean): (Outcome, string?)
+    -- Start from empty defaults, then read what an existing file holds
+    local path = root .. "/.luarc.json"
+    local doc: { [string]: unknown } = {}
+    local workspace: { [string]: unknown } = {}
+    local library: { unknown } = {}
+    if fs.exists(path) then
+        local decoded: unknown = json.decode(fs.read(path) or "")
+        local left = ".luarc.json is not plain JSON with a workspace.library list"
+        if not json.is_object(decoded) then
+            return "left", left
+        end
+
+        -- is_object proved a table, and a lookup in any table is safe
+        doc = decoded :: { [string]: unknown }
+        local existing = doc.workspace
+        if existing ~= nil then
+            if not json.is_object(existing) then
+                return "left", left
+            end
+            workspace = existing :: { [string]: unknown }
+        end
+        local listed = workspace.library
+        if listed ~= nil then
+            if type(listed) ~= "table" or json.is_object(listed) or json.present(listed) == nil then
+                return "left", left
+            end
+            library = listed :: { unknown }
+        end
+    end
+
+    -- Put the list into the document
+    doc.workspace = workspace
+    workspace.library = library
+
+    -- Add each folder the list does not hold
+    local added = false
+    for _, folder in LUARC_LIBRARY do
+        local held = false
+        for _, entry in library do
+            if type(entry) == "string" and string.gsub(entry, "^%./", "") == folder then
+                held = true
+            end
+        end
+        if not held then
+            library[#library + 1] = folder
+            added = true
+        end
+    end
+    if not added then
+        return "skipped", nil
+    end
+
+    -- Write the merged file
+    if not dry then
+        local ok, message = fs.write(path, assert(json.encode(doc)) .. "\n")
+        if not ok then
+            return "left", tostring(message)
+        end
+    end
+    return "created", nil
+end
+
+local function init_luarc(run: Run)
+    local outcome, message = M.write_luarc(run.root, run.dry)
+    local folders = table.concat(LUARC_LIBRARY, " and ")
+    if outcome == "created" then
+        created(run, `.luarc.json (workspace.library {folders})`)
+    elseif outcome == "skipped" then
+        skipped(run, `.luarc.json workspace.library holds {folders}`)
+    else
+        leave(run, `add {folders} to workspace.library in .luarc.json, since {message}`)
     end
 end
 
@@ -374,6 +461,7 @@ function M.run(opts: command.Opts, ctx: command.Ctx): number
     command.say("init " .. run.name .. ": dry run " .. (run.dry and "1" or "0"))
     init_vcs(run)
     init_luaurc(run)
+    init_luarc(run)
     init_jobs(run)
     init_board_section(run)
     init_remotes(run)

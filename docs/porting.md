@@ -249,8 +249,12 @@ with no annotation is `any`. A type with no LuaLS form, such as a generic pack
 (`T...`), fails the build with the module and line, while `typeof(...)` and an
 intersection are written as `any`. dev writes the native files when it runs,
 from the same signature records as the Luau declarations, so no file is kept
-by hand. Pointing LuaLS at the folder is left to the project's own
-`.luarc.json`.
+by hand. `dev init` points LuaLS at the folder: it adds `.dev/types/luals` and
+`.dev/lib` to `workspace.library` of the project's `.luarc.json`, keeps every
+key and entry the file already has, and writes nothing when both are listed. A
+file that holds comments, whose root is not an object or whose
+`workspace.library` is not a list is left as it is, and init prints the two
+entries to add by hand.
 
 The `dev` alias in the project's `.luaurc` points luau-analyze at the folder.
 `dev init` adds it beside `lib`, and a project that already has a `.luaurc`
