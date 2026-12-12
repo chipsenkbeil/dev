@@ -236,7 +236,8 @@ mod tests {
         assert_eq!(reason, "cannot walk \"/no/such/folder\": not a folder");
     }
 
-    #[cfg(unix)]
+    // macOS file systems refuse a name that is not valid UTF-8, so only Linux and FreeBSD run it
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     #[test]
     fn walked_should_leave_out_a_file_whose_name_is_not_valid_utf8() {
         use std::ffi::OsStr;
