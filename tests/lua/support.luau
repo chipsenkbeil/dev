@@ -189,13 +189,66 @@ end
 ---@param text the export document, `{"tasks":[...]}`
 ---@return the tasks
 function M.export_lines(text)
-    local split = text:gsub('},{"id":"(%w%w%w%w%w%w%w%w%-%w%w%w%w%-)', '}\n{"id":"%1')
-    split = split:gsub('^{"tasks":%[', ""):gsub("%]}$", "")
     local lines = {}
-    for line in split:gmatch("[^\n]+") do
-        lines[#lines + 1] = line
+    local _, open = text:find('^%s*{%s*"tasks"%s*:%s*%[')
+    if not open then
+        return lines
+    end
+
+    -- Cut each top-level object out of the array, whatever key leads it
+    local depth = 0
+    local first = 0
+    local in_string = false
+    local escaped = false
+    for at = open + 1, #text do
+        local char = text:sub(at, at)
+        if in_string then
+            if escaped then
+                escaped = false
+            elseif char == "\\" then
+                escaped = true
+            elseif char == '"' then
+                in_string = false
+            end
+        elseif char == '"' then
+            in_string = true
+        elseif char == "{" then
+            if depth == 0 then
+                first = at
+            end
+            depth += 1
+        elseif char == "}" then
+            depth -= 1
+            if depth == 0 then
+                lines[#lines + 1] = text:sub(first, at)
+            end
+        end
     end
     return lines
+end
+
+---Decode a task's raw JSON and read its id field.
+---@param line the task JSON
+---@return the id, or nil when the row holds none
+function M.task_id(line)
+    local row = json.decode(line)
+    if type(row) ~= "table" or type(row.id) ~= "string" then
+        return nil
+    end
+    return row.id
+end
+
+---Find the raw JSON of the task whose decoded id field is `id`.
+---@param text the export document, `{"tasks":[...]}`
+---@param id the full task id
+---@return the task JSON, or nil when no row has that id
+function M.export_task(text, id)
+    for _, line in ipairs(M.export_lines(text)) do
+        if M.task_id(line) == id then
+            return line
+        end
+    end
+    return nil
 end
 
 ---Give a task's raw JSON the owner a claim would have made.
@@ -242,7 +295,7 @@ function M.pomb_task_routes(opts)
     local routes = {}
     local ids = {}
     for _, line in ipairs(lines) do
-        local id = assert(line:match('^{"id":"([^"]+)"'), line)
+        local id = assert(M.task_id(line), line)
         ids[#ids + 1] = id
         local body = opts.owner and M.owned_task(line, opts.owner) or line
         routes[#routes + 1] = { path = "/api/tasks/" .. id, body = body }
@@ -991,23 +1044,11 @@ local function column_routes(lines)
 end
 
 local function export_lines(root)
-    local text = fs.read(root .. "/export.json") or '{"tasks":[]}'
-    text = text:gsub('},{"id":"(%w%w%w%w%w%w%w%w%-%w%w%w%w%-)', '}\n{"id":"%1')
-    text = text:gsub('^{"tasks":%[', ""):gsub("%]}$", "")
-    local lines = {}
-    for line in text:gmatch("[^\n]+") do
-        lines[#lines + 1] = line
-    end
-    return lines
+    return M.export_lines(fs.read(root .. "/export.json") or '{"tasks":[]}')
 end
 
 local function task_of(root, id)
-    for _, line in ipairs(export_lines(root)) do
-        if line:sub(1, #id + 7) == '{"id":"' .. id then
-            return line
-        end
-    end
-    return ""
+    return M.export_task(fs.read(root .. "/export.json") or "", id) or ""
 end
 
 local function first_task_body(root, id)
@@ -1259,11 +1300,9 @@ end
 ---@param export the document
 ---@return the cards in order
 local function export_cards(export)
-    local text = export:gsub('},{"id":"(%w%w%w%w%w%w%w%w%-%w%w%w%w%-)', '}\n{"id":"%1')
     local cards = {}
-    for line in text:gmatch("[^\n]+") do
-        line = line:gsub('^{"tasks":%[', ""):gsub("%]}$", "")
-        local id = line:match('^{"id":"([^"]*)"')
+    for _, line in ipairs(M.export_lines(export)) do
+        local id = M.task_id(line)
         if id then
             cards[#cards + 1] = { id = id, json = line }
         end

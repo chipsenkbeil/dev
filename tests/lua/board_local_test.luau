@@ -3502,15 +3502,14 @@ function sync(root, home)
             .. ID_B
             .. '","name":"Epic"},"children_done":1,'
             .. '"children_total":3}'
-        local first
-        for _, line in ipairs(support.export_lines(export)) do
-            if line:find(ID_A, 1, true) == 8 then
-                first = line:gsub("}$", function()
-                    return parent
-                end)
-            end
+        local first = support.export_task(export, ID_A)
+        if first then
+            first = first:gsub("}$", function()
+                return parent
+            end)
+        else
+            first = '{"id":"' .. ID_A .. '"' .. parent
         end
-        first = first or ('{"id":"' .. ID_A .. '"' .. parent)
 
         -- Stage a dead copy of the card routes when asked
         local dead

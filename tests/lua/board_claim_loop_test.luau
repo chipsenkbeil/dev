@@ -59,12 +59,7 @@ local function grab_then_refuse(root, holder)
     })
 
     -- Pick out the owned card's line
-    local owned
-    for _, line in ipairs(support.export_lines(export)) do
-        if line:find(ID_A, 1, true) == 8 then
-            owned = line
-        end
-    end
+    local owned = support.export_task(export, ID_A)
 
     -- Refuse every move, and show the owned card once the grab lands
     local refusal = { path = "*/move", status = 409, body = '{"message":"no room"}' }

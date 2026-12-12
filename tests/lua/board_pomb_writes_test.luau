@@ -252,7 +252,7 @@ test(
 )
 
 test("show prints no responsible line for a Pomb card that still carries one", function()
-    -- Build a task row, which the fake server finds by its leading id key
+    -- Build a task row
     local task = support.pomb_export_task({
         id = ID_A,
         name = "First",
@@ -261,6 +261,7 @@ test("show prints no responsible line for a Pomb card that still carries one", f
     })
     local responsible = '"responsible":{"kind":"session","name":"dotfiles/lead"}'
     local rows = {
+        first_in_the_row = task:gsub("^{", "{" .. responsible .. ",", 1),
         right_after_the_id = task:gsub('^({"id":"[^"]*")', "%1," .. responsible, 1),
         at_the_end = task:gsub("}$", "," .. responsible .. "}", 1),
     }
@@ -277,6 +278,31 @@ test("show prints no responsible line for a Pomb card that still carries one", f
         ok(not out:find("responsible", 1, true), `{place}: {out}`)
         ok(not out:find("dotfiles/lead", 1, true), `{place}: {out}`)
     end
+end)
+
+test("show finds a Pomb card whose id key is last in its task row", function()
+    -- Move the id key to the end, and put a brace and an escaped quote in a string before it
+    local task = support.pomb_export_task({
+        id = ID_A,
+        name = 'Say \\"hi\\" {x}',
+        column_id = READY_COLUMN,
+        color_id = false,
+    })
+    local row = task:gsub('^{"id":"[^"]*",', "{", 1):gsub("}$", ',"id":"' .. ID_A .. '"}', 1)
+    ok(row:find('"id":"' .. ID_A .. '"}', 1, true), row)
+    eq(row:find('{"id"', 1, true), nil)
+    local export = '{"tasks":[' .. row .. "]}"
+
+    -- Check the document splits into that one row, found by its decoded id
+    eq(#support.export_lines(export), 1)
+    eq(support.export_task(export, ID_A), row)
+    eq(support.export_task(export, "22222222-b"), nil)
+
+    -- Show the card through the fake server
+    local root, home = sandbox({ export = export })
+    local out, code = dev(root, home, { "board", "show", "11111111-a" })
+    eq(code, 0, out)
+    ok(out:find('Say "hi" {x}', 1, true), out)
 end)
 
 test("show prints the allow, tests and files fields a Pomb card holds", function()
