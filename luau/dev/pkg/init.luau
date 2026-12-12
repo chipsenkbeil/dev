@@ -54,7 +54,7 @@ type Args = {
     names: { string },
 }
 
-type Rows = typeof(manifest.parse(""))
+type Rows = typeof(assert(manifest.parse("")))
 
 type ManifestRow = {
     ---the tool's name
@@ -198,7 +198,14 @@ end
 
 local function load_rows(opts: Opts, manager: kinds.Manager): (Rows?, number?)
     local text = fs.read(opts.manifest)
-    local rows = if text then manifest.parse(text) else nil
+    local rows, reason = nil, nil
+    if text then
+        rows, reason = manifest.parse(text)
+    end
+    if reason then
+        note(`{opts.manifest}: {reason}`)
+        return nil, nil
+    end
     local column = if rows then manifest.column(rows, manager) else nil
     if not rows or not column then
         note('Manager column "' .. manager .. '" not found in ' .. opts.manifest .. " header.")

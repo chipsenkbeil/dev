@@ -361,6 +361,32 @@ test("a manifest without the manager column names the column", function()
     fs.remove(dir, { recursive = true })
 end)
 
+test("a malformed manifest stops check and install with the reason and the path", function()
+    local cases = {
+        {
+            table.concat({ "name binary brew", "a a a", "b b", "" }, "\n"),
+            "line 3: the row has 2 cells and the header has 3",
+        },
+        {
+            table.concat({ "name binary brew", "a a a extra", "" }, "\n"),
+            "line 2: the row has 4 cells and the header has 3",
+        },
+        {
+            table.concat({ "name binary brew brew", "a a a a", "" }, "\n"),
+            'line 1: the header names column "brew" twice',
+        },
+    }
+    for _, case in ipairs(cases) do
+        local dir = sandbox(case[1])
+        for _, command in ipairs({ "check", "install" }) do
+            local out, code = run(dir, "Darwin", "arm64", { command })
+            eq(code, 1)
+            eq(out, dir .. "/tools.tsv: " .. case[2] .. "\n")
+        end
+        fs.remove(dir, { recursive = true })
+    end
+end)
+
 test("a channel with no driver module fails its row", function()
     local dir = sandbox(table.concat({
         "name binary brew groups",

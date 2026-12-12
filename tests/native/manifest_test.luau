@@ -184,6 +184,45 @@ check("an empty manifest has no rows", function()
     same(#rows.header, 0)
 end)
 
+check("a row with the wrong number of cells gives nil and a reason with its line", function()
+    -- Parse a short row, counting the comment and blank lines before it
+    local rows, reason = manifest.parse(table.concat({
+        "# comment",
+        "",
+        "name binary brew",
+        "aa a aa-f",
+        "bb b",
+        "",
+    }, "\n"))
+    same(rows, nil)
+    same(reason, "line 5: the row has 2 cells and the header has 3")
+
+    -- Parse a long row, with a quoted cell counted once
+    local long, long_reason = manifest.parse(table.concat({
+        "name binary brew",
+        'aa a "x y" extra',
+        "",
+    }, "\n"))
+    same(long, nil)
+    same(long_reason, "line 2: the row has 4 cells and the header has 3")
+end)
+
+check("a header that names a column twice gives nil and a reason naming it", function()
+    local rows, reason = manifest.parse(table.concat({
+        "name binary brew\tbrew",
+        "aa a x y",
+        "",
+    }, "\n"))
+    same(rows, nil)
+    same(reason, 'line 1: the header names column "brew" twice')
+end)
+
+check("a manifest with only a header has no rows and no reason", function()
+    local rows, reason = manifest.parse(table.concat({ "name binary brew", "" }, "\n"))
+    same(#assert(rows), 0)
+    same(reason, nil)
+end)
+
 if failures > 0 then
     print(failures .. " failed")
     os.exit(1)

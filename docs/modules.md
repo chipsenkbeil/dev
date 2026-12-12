@@ -416,6 +416,9 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 
 - `parse(text)` reads a tools manifest, and `column` and `select` read one
   column of a row and pick the rows.
+- `parse` returns `nil` and a reason when a row has another number of cells
+  than the header or the header names a column twice. The reason names the
+  1-based line and both counts, or the repeated column.
 
 ### @dev/markdown
 

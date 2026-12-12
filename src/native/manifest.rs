@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::result::Result as StdResult;
 
 use mlua::{Lua, LuaString, Table};
@@ -113,17 +113,37 @@ fn sequence<S: AsRef<str>>(lua: &Lua, items: &[S]) -> crate::Result<Table> {
     Ok(table)
 }
 
+/// Returns the first header cell that an earlier cell already names.
+fn repeated_column(header: &[String]) -> Option<&str> {
+    let mut seen = HashSet::new();
+    header
+        .iter()
+        .map(String::as_str)
+        .find(|cell| !seen.insert(*cell))
+}
+
+/// Words the reason for a header that names a column twice.
+fn repeated_reason(number: usize, name: &str) -> String {
+    format!("line {number}: the header names column \"{name}\" twice")
+}
+
+/// Words the reason for a row whose cell count differs from the header's.
+fn count_reason(number: usize, cells: usize, expected: usize) -> String {
+    format!("line {number}: the row has {cells} cells and the header has {expected}")
+}
+
 native_fn! {
     /// Reads a manifest into its data rows, with the `header` cells and the `# @env` `defaults`.
     ///
     /// Each row is `{ name, binary, fields, groups }`. The first line that is not a comment or
-    /// blank is the header.
+    /// blank is the header. A header that names a column twice, or a row with another number of
+    /// cells than the header, gives `nil` and a reason that names the 1-based line.
     ///
     /// # Errors
     ///
     /// Returns the Lua error when a table cannot be built.
-    #[luau = "(text: string) -> { [number]: { name: string, binary: string, fields: { string }, groups: { string } }, header: { string }, defaults: { [string]: string } }"]
-    pub fn parse(lua: &Lua, text: LuaString) -> mlua::Result<Table> {
+    #[luau = "(text: string) -> ({ [number]: { name: string, binary: string, fields: { string }, groups: { string } }, header: { string }, defaults: { [string]: string } }?, string?)"]
+    pub fn parse(lua: &Lua, text: LuaString) -> mlua::Result<StdResult<Table, String>> {
         let text = text.to_string_lossy();
         let rows = lua.create_table()?;
         let defaults = lua.create_table()?;
@@ -131,7 +151,8 @@ native_fn! {
         rows.set("defaults", &defaults)?;
         let mut header: Option<Vec<String>> = None;
         let mut count = 0;
-        for line in text.split('\n') {
+        for (offset, line) in text.split('\n').enumerate() {
+            let number = offset + 1;
             if let Some(rest) = env_rest(line) {
                 if let Some((name, value)) = env_default(rest) {
                     defaults.set(name, value)?;
@@ -144,10 +165,16 @@ native_fn! {
             }
             let fields = tokenize(line);
             let Some(columns) = &header else {
+                if let Some(name) = repeated_column(&fields) {
+                    return Ok(Err(repeated_reason(number, name)));
+                }
                 rows.set("header", sequence(lua, &fields)?)?;
                 header = Some(fields);
                 continue;
             };
+            if fields.len() != columns.len() {
+                return Ok(Err(count_reason(number, fields.len(), columns.len())));
+            }
             let names = group_column(columns)
                 .and_then(|index| fields.get(index - 1))
                 .map(String::as_str)
@@ -161,7 +188,7 @@ native_fn! {
             count += 1;
             rows.raw_set(count, row)?;
         }
-        Ok(rows)
+        Ok(Ok(rows))
     }
 }
 
@@ -331,7 +358,41 @@ native_fn! {
 mod tests {
     use std::collections::HashMap;
 
-    use super::{env_default, env_rest, expand, group_column, tokenize};
+    use super::{
+        count_reason, env_default, env_rest, expand, group_column, repeated_column,
+        repeated_reason, tokenize,
+    };
+
+    #[test]
+    fn repeated_column_should_name_the_first_cell_seen_twice() {
+        let header = |cells: &[&str]| {
+            cells
+                .iter()
+                .map(|cell| (*cell).to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(repeated_column(&header(&["name", "binary", "brew"])), None);
+        assert_eq!(
+            repeated_column(&header(&["name", "brew", "binary", "brew", "name"])),
+            Some("brew")
+        );
+    }
+
+    #[test]
+    fn count_reason_should_name_the_line_and_both_counts() {
+        assert_eq!(
+            count_reason(7, 4, 5),
+            "line 7: the row has 4 cells and the header has 5"
+        );
+    }
+
+    #[test]
+    fn repeated_reason_should_name_the_line_and_the_column() {
+        assert_eq!(
+            repeated_reason(3, "groups"),
+            "line 3: the header names column \"groups\" twice"
+        );
+    }
 
     #[test]
     fn tokenize_should_split_on_blanks_and_keep_quoted_cells() {

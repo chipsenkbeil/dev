@@ -168,7 +168,10 @@ function M.read(path: string): ({ [string]: Pin }?, string?)
     if not text then
         return nil, path .. ": " .. tostring(why)
     end
-    local rows = manifest.parse(text)
+    local rows, reason = manifest.parse(text)
+    if not rows then
+        return nil, `{path}: {reason}`
+    end
     local pins: { [string]: Pin } = {}
     for i, row in ipairs(rows) do
         local pin, err = pin_of(row.fields, path .. " row " .. i)

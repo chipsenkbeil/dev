@@ -29,6 +29,14 @@ The driver and the release installers take the kernel and the machine from the
 host. `DEV_HOST_KERNEL` (`Linux`, `Darwin` or `Windows`) and `DEV_HOST_ARCH`
 (`x86_64` or `aarch64`) replace them, so a suite can run as another host.
 
+## Rows
+
+Every row must have as many cells as the header, and the header may not name
+a column twice. A quoted cell counts once, and a `-` cell fills a column that
+has nothing. `check` and `install` stop with exit 1 on a row that breaks the
+rule, and print the manifest path, the line number and both counts, or the
+repeated column. The pins file `.dev/releases.tsv` follows the same rule.
+
 ## Groups
 
 The last column of the manifest, `groups`, holds a comma-separated list of

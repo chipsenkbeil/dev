@@ -626,7 +626,10 @@ test("the reader refuses a bad pin and names its row", function()
         { "t 1.0 " .. SUM .. " https://h/t.zip /x", "bad archive path" },
         { "t -1 " .. SUM .. " https://h/t -", "bad version" },
         { "-t 1.0 " .. SUM .. " https://h/t -", "bad name" },
-        { "t 1.0 " .. SUM .. " https://h/t", "a pin has" },
+        {
+            "t 1.0 " .. SUM .. " https://h/t",
+            "line 2: the row has 4 cells and the header has 5",
+        },
         {
             table.concat({
                 "t 1.0 " .. SUM .. " https://h/t -",
@@ -640,6 +643,38 @@ test("the reader refuses a bad pin and names its row", function()
         local got, err = read_pins(case[1] .. "\n")
         ok(got == nil and err:find(case[2], 1, true), case[1] .. " -> " .. tostring(err))
     end
+end)
+
+test("the reader prefixes a malformed manifest's reason with the pins file path", function()
+    -- Write a pins file whose header repeats a column
+    local dir = support.tempdir()
+    local file = dir .. "/releases.tsv"
+    assert(fs.write(file, table.concat({ "name version version url path", "" }, "\n")))
+
+    -- Read it and remove the file
+    local got, err = release.read(file)
+    fs.remove(dir, { recursive = true })
+
+    -- Check the path and the repeated column
+    eq(got, nil)
+    eq(err, file .. ': line 1: the header names column "version" twice')
+end)
+
+test("a pins header with four columns keeps the pin's own column check", function()
+    -- Write a pins file whose header and row both lack the path column
+    local dir = support.tempdir()
+    local file = dir .. "/releases.tsv"
+    local text =
+        table.concat({ "name version sha256 url", "t 1.0 " .. SUM .. " https://h/t", "" }, "\n")
+    assert(fs.write(file, text))
+
+    -- Read it and remove the file
+    local got, err = release.read(file)
+    fs.remove(dir, { recursive = true })
+
+    -- Check the pin's own refusal
+    eq(got, nil)
+    eq(err, file .. " row 1: a pin has name, version, sha256, url and path")
 end)
 
 test("release rows route to the user scope and the release driver", function()
