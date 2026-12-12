@@ -149,7 +149,7 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
     end
 
     -- Queue each shell test script under bash
-    local scripts = { "(", "-name", "*_test.sh", "-o", "-name", "test-*.sh", ")" }
+    local scripts = { "*_test.sh", "test-*.sh" }
     for _, file in ipairs(checks.find(root, { "tests" }, scripts)) do
         suites[#suites + 1] = script_suite(file, { "bash", file })
     end
@@ -160,7 +160,7 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
     end
 
     -- Queue each Luau suite through the repo's own runner
-    for _, file in ipairs(checks.find(root, { "tests/lua" }, { "-name", "*_test.luau" })) do
+    for _, file in ipairs(checks.find(root, { "tests/lua" }, { "*_test.luau" })) do
         suites[#suites + 1] = script_suite(file, { runtime.exe, "-l", "tests/lua/run.luau", file })
     end
 

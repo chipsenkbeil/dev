@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
-local os = require("@dev/os")
 local fs = require("@dev/fs")
+local glob = require("@dev/glob")
 
 local M = {}
 
@@ -33,32 +33,24 @@ local function lines_of(text)
     return lines
 end
 
----Find the regular files under the roots that exist.
+---Find the regular files under the roots that exist, hidden and ignored ones included.
 ---@param root absolute project root
 ---@param roots paths relative to `root`
----@param args extra `find` expressions that follow `-type f`
+---@param include globs a file must match one of, every file when empty
+---@param exclude globs that skip a file or folder, none when absent
 ---@return relative paths in byte order
-function M.find(root, roots, args)
-    local argv = { "find" }
-    for _, path in ipairs(roots) do
-        if fs.exists(fs.join(root, path)) then
-            argv[#argv + 1] = path
-        end
-    end
-    if #argv == 1 then
-        return {}
-    end
-    for _, word in ipairs({ "-type", "f" }) do
-        argv[#argv + 1] = word
-    end
-    for _, arg in ipairs(args) do
-        argv[#argv + 1] = arg
-    end
-    argv[#argv + 1] = "-print0"
-    local out = os.capture(argv, { cwd = root, stderr = "null" })
+function M.find(root, roots, include, exclude)
     local files = {}
-    for path in out:gmatch("([^\0]+)") do
-        files[#files + 1] = path
+    for _, path in ipairs(roots) do
+        local walked = glob.walk(fs.join(root, path), {
+            hidden = true,
+            gitignore = false,
+            include = include,
+            exclude = exclude,
+        })
+        for _, file in ipairs(walked or {}) do
+            files[#files + 1] = path .. "/" .. file
+        end
     end
     table.sort(files)
     return files
@@ -82,7 +74,7 @@ end
 function M.lua_files(root)
     local files = {}
     for _, path in ipairs(LUA_ROOTS) do
-        for _, file in ipairs(M.find(root, { path }, { "-name", "*.luau" })) do
+        for _, file in ipairs(M.find(root, { path }, { "*.luau" })) do
             files[#files + 1] = file
         end
     end
@@ -93,7 +85,7 @@ end
 ---@param root absolute project root
 ---@return relative paths in byte order
 function M.ci_files(root)
-    return M.find(root, { ".ci" }, { "-name", "*.lua" })
+    return M.find(root, { ".ci" }, { "*.lua" })
 end
 
 ---Read the first line of a file.
@@ -110,9 +102,7 @@ end
 ---@return relative paths in byte order
 function M.shell_files(root)
     local files = {}
-    for _, file in
-        ipairs(M.find(root, SHELL_ROOTS, { "!", "-name", "*.bats", "!", "-name", "*.md" }))
-    do
+    for _, file in ipairs(M.find(root, SHELL_ROOTS, {}, { "*.bats", "*.md" })) do
         if file:find("%.sh$") or M.first_line(root, file):find("bash", 1, true) then
             files[#files + 1] = file
         end
@@ -124,14 +114,14 @@ end
 ---@param root absolute project root
 ---@return relative paths in byte order
 function M.bats_files(root)
-    return M.find(root, { "tests" }, { "-name", "*.bats" })
+    return M.find(root, { "tests" }, { "*.bats" })
 end
 
 ---The Markdown files of the dev docs and the topic files.
 ---@param root absolute project root
 ---@return relative paths in byte order
 function M.doc_files(root)
-    return M.find(root, { "docs", ".dev/help" }, { "-name", "*.md" })
+    return M.find(root, { "docs", ".dev/help" }, { "*.md" })
 end
 
 ---Find the prose lines wider than a limit.

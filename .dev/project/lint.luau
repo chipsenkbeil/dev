@@ -65,7 +65,7 @@ end
 
 local function synced_files(root: string): { [string]: boolean }
     local synced = {}
-    for _, base in ipairs(checks.find(root, { ".dev/sync-base" }, { "-name", "*.base" })) do
+    for _, base in ipairs(checks.find(root, { ".dev/sync-base" }, { "*.base" })) do
         synced[base:gsub("^%.dev/sync%-base/", ""):gsub("%.base$", "")] = true
     end
     return synced
