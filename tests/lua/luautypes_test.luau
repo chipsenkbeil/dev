@@ -33,6 +33,7 @@ local MODULES = {
     dirs = require("@dev/dirs"),
     glob = require("@dev/glob"),
     sys = require("@dev/sys"),
+    archive = require("@dev/archive"),
     time = require("@dev/time"),
     semver = require("@dev/semver"),
     base64 = require("@dev/base64"),

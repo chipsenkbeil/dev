@@ -165,8 +165,8 @@ so a project that needs the latter pins it.
 
 A fresh Ubuntu machine needs a prelude that installs what the driver itself
 uses, then `dev tools install --group base` (or the project's own group). The
-pins need `curl`, `tar`, `unzip`, `sha256sum` and, for a `.tar.xz` archive,
-`xz-utils`. A project that keeps its prelude as a script, such as
+pins need `curl`, `sha256sum` and, for a `.tar.xz` archive, `xz-utils`. A
+project that keeps its prelude as a script, such as
 `scripts/prelude/ubuntu.sh`, runs it first.
 
 ### Without sudo
@@ -197,8 +197,10 @@ The file is checked when it is read:
 
 `release` downloads the url into a `dev.fs.mktemp` directory with
 `curl -fsSL --connect-timeout 15 --max-time 600`. It checks the sha256 with
-`shasum -a 256` or else `sha256sum`. The url's suffix picks the unpacking:
-`.tar.gz`, `.tgz` and `.tar.xz` use `tar`, and `.zip` uses `unzip`.
+`shasum -a 256` or else `sha256sum`. The url's suffix picks the unpacking, and
+`dev.archive` does it: `.tar.gz`, `.tgz` and `.zip` unpack natively, and a
+`.tar.xz` runs through `xz -dc` first. An entry that is absolute, holds `..` or
+links out of the folder fails the install.
 
 A `file://` url, such as `file:///srv/mirror/tool-1.2.3.tar.gz`, is copied from
 the local path instead of fetched, then checked, unpacked and installed like an
@@ -280,8 +282,8 @@ A prelude such as `scripts/prelude/mac.sh` builds into `~/.local` the tools the
 first group needs before `dev tools` runs, and needs `curl`, `tar`, `make` and
 a compiler (all from the Xcode tools).
 
-The pins need `curl`, `tar`, `unzip` and `shasum`. A source build needs
-Xcode's `perl` and `make`.
+The pins need `curl` and `shasum`. A source build needs Xcode's
+`perl` and `make`.
 
 ### The archive
 

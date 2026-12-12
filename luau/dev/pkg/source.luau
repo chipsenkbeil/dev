@@ -53,7 +53,7 @@ local function install(spec: Spec, session: release.Session): number
             return 0
         end
     end
-    session:need("tar", table.unpack(spec.needs))
+    session:need(table.unpack(spec.needs))
     local file = release.env("PKG_RELEASES", DEFAULT_PINS)
     local all, err = pkg_release.read(file)
     if not all then

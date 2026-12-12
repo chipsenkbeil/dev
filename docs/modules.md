@@ -329,6 +329,40 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   under it, each as `{ pid, command }`. `dir` is a real path. A process that
   dev may not inspect is left out.
 
+### @dev/archive
+
+- `list(path, opts?)` returns the entries of an archive in order, or `nil,
+  reason`. An entry is a table of `path` as the archive wrote it, `kind`
+  (`"file"`, `"dir"`, `"link"`, `"hardlink"` or `"other"`), `size`, `mode` (nil
+  when the archive records none) and `target` (what a link points to).
+- `extract(path, dest, opts?)` unpacks into `dest`, which it makes when it is
+  missing, and returns `true` or `nil, reason`.
+- `create(path, root)` packs the files, folders and links below `root` into a
+  new archive and returns `true` or `nil, reason`. The paths are relative to
+  `root` and sorted, no time is written, and a link is stored as a link, so the
+  same tree packs to the same bytes. A failed create leaves no archive behind,
+  and an archive inside `root` is refused.
+- The ending of `path` picks the format: `.tar`, `.tar.gz` or `.tgz`, and
+  `.zip`. `opts.format` (`"tar"`, `"tar.gz"` or `"zip"`) names it for a file
+  whose name gives none, such as a download. xz and zstd are not supported.
+- `opts.strip_components` of `extract` drops that many leading folders from
+  every path, as `tar --strip-components` does. An entry left with no name is
+  skipped.
+- `extract` keeps the permission bits `0o777` of a file and writes the folders
+  it makes with at least `0o700`, so setuid, setgid and sticky bits never
+  survive. Links are made on Unix only, and a link on another system is an
+  error.
+- `extract` refuses an entry with a reason that names it when its path is
+  absolute (`/x`, `\x` or `C:`), holds `..`, a NUL byte or a name with a colon,
+  or is a device or another special file. `/` and `\` both separate names, and
+  `..` is checked before `strip_components` drops folders.
+- A link target must be relative and may start with `..` names, never more than
+  the link has folders above it, and then holds only names. A hard link names a
+  plain file in the archive under the same rules as an entry. A path that
+  walks into a link leading out of `dest` is refused too.
+- `extract` stops at the first refused entry and leaves what it wrote before,
+  so unpack into a folder you can throw away.
+
 ### @dev/time
 
 - A time is a table of `seconds` since the Unix epoch, `nanos` past them and

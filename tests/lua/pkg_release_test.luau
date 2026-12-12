@@ -295,9 +295,18 @@ test("a failed download fails and leaves nothing behind", function()
 end)
 
 test("a failed extract fails naming the url and leaves nothing behind", function()
+    -- Pin a tarball whose bytes are no archive
     local dir = sandbox()
-    pins(dir, { pin_asset(dir, "tool-VERSION.tar.gz", "bin/tool") })
-    write_executable(dir .. "/stubs/tar", table.concat({ "#!/bin/sh", "exit 1", "" }, "\n"))
+    local file = dir .. "/assets/tool-1.2.3.tar.gz"
+    assert(fs.write(file, "not an archive\n"))
+    ROUTES[dir] = { { path = "/dl/tool-1.2.3.tar.gz", body = "not an archive\n" } }
+    SERVERS[dir]:set(ROUTES[dir])
+    pins(
+        dir,
+        { { "tool", "1.2.3", sha256(file), URL_BASE .. "tool-${version}.tar.gz", "bin/tool" } }
+    )
+
+    -- Install it and see the extraction fail
     local out, code = drive(dir, "install")
     eq(code, 1)
     ok(out:find("Failed to extract " .. URL_BASE .. "tool-1.2.3.tar.gz.", 1, true), out)
@@ -335,7 +344,7 @@ test("the dry run prints every step and changes nothing", function()
             "  + tool (dry-run):",
             "      download " .. URL_BASE .. "tool-1.2.3.tar.gz to <download>",
             "      sha256 <download>  (expect " .. row[3] .. ")",
-            "      tar -xzf <download> -C <extract>",
+            "      extract <download> into <extract>",
             "      install -m 755 <extract>/bin/tool " .. dir .. "/bin/tool",
             "",
         }, "\n")
@@ -358,10 +367,10 @@ test("the dry run of a bare binary and a zip names the right steps", function()
     ok(not bare:find("tar ", 1, true) and not bare:find("unzip", 1, true), bare)
     ok(bare:find("install -m 755 <download> " .. dir .. "/bin/tool", 1, true), bare)
 
-    -- Pin a zip instead and expect an unzip step
+    -- Pin a zip instead and expect an extract step
     pins(dir, { pin_asset(dir, "tool-VERSION.zip", "bin/tool") })
     local zip = drive(dir, "install", { dry_run = true })
-    ok(zip:find("unzip -q -o <download> -d <extract>", 1, true), zip)
+    ok(zip:find("extract <download> into <extract>", 1, true), zip)
     cleanup(dir)
 end)
 
@@ -572,10 +581,11 @@ test("a symlink that leaves the archive is refused", function()
         { { "tool", "1.2.3", sha256(file), URL_BASE .. "tool-${version}.tar.gz", "bin/tool" } }
     )
 
-    -- Expect the install to refuse the link and install nothing
+    -- Expect the extraction to refuse the link and install nothing
     local out, code = drive(dir, "install")
     eq(code, 1)
-    ok(out:find("holds no file bin/tool", 1, true), out)
+    ok(out:find('link "bin/tool" points to "/etc/hosts", outside the folder', 1, true), out)
+    ok(out:find("Failed to extract", 1, true), out)
     ok(not fs.exists(dir .. "/bin/tool"), "nothing may be installed")
     cleanup(dir)
 end)

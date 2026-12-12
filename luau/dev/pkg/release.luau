@@ -1,5 +1,6 @@
 --!strict
 local os = require("@dev/os")
+local archive = require("@dev/archive")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
 local http = require("@dev/http")
@@ -79,28 +80,31 @@ type Job = {
 
 local M = { Reason = Reason }
 
-local ARCHIVES: { { suffix: string, flags: string } } = {
-    { suffix = ".tar.gz", flags = "-xzf" },
-    { suffix = ".tgz", flags = "-xzf" },
-    { suffix = ".tar.xz", flags = "-xJf" },
-}
-local ZIP_SUFFIX = ".zip"
+type ArchiveFormat = "tar" | "tar.gz" | "zip"
 
-local function archive_flags(url: string): string?
-    for _, archive in ipairs(ARCHIVES) do
-        if url:sub(-#archive.suffix) == archive.suffix then
-            return archive.flags
+---Archive formats by url suffix
+local ARCHIVE_FORMATS: { { suffix: string, format: ArchiveFormat } } = {
+    { suffix = ".tar.gz", format = "tar.gz" },
+    { suffix = ".tgz", format = "tar.gz" },
+    { suffix = ".zip", format = "zip" },
+}
+local XZ_SUFFIX = ".tar.xz"
+
+local function ends_with(url: string, suffix: string): boolean
+    return url:sub(-#suffix) == suffix
+end
+
+local function archive_format(url: string): ArchiveFormat?
+    for _, known in ipairs(ARCHIVE_FORMATS) do
+        if ends_with(url, known.suffix) then
+            return known.format
         end
     end
     return nil
 end
 
-local function is_zip(url: string): boolean
-    return url:sub(-#ZIP_SUFFIX) == ZIP_SUFFIX
-end
-
 local function is_archive(url: string): boolean
-    return archive_flags(url) ~= nil or is_zip(url)
+    return archive_format(url) ~= nil or ends_with(url, XZ_SUFFIX)
 end
 
 local function bad_path(path: string): boolean
@@ -246,14 +250,17 @@ local function download(pin: Pin, file: string): boolean
     return reply ~= nil and reply.status >= 200 and reply.status < 300
 end
 
-local function extract_command(pin: Pin, file: string, dir: string): { string }?
-    local flags = archive_flags(pin.url)
-    if flags then
-        return { "tar", flags, file, "-C", dir }
-    elseif is_zip(pin.url) then
-        return { "unzip", "-q", "-o", file, "-d", dir }
+local function unpack_archive(pin: Pin, file: string, dir: string): (boolean, string?)
+    local format = archive_format(pin.url)
+    local source = file
+    if not format then
+        source = file .. ".tar"
+        if os.run({ "xz", "-dc", file }, { stdout = source }) ~= 0 then
+            return false, `the xz tool could not unpack {file}`
+        end
     end
-    return nil
+    local done, why = archive.extract(source, dir, { format = format or "tar" })
+    return done == true, why
 end
 
 local function install_command(source: string, target: string): { string }
@@ -266,9 +273,8 @@ local function plan(pin: Pin): ({ string }, string)
     local lines = { "download " .. pin.url .. " to " .. PLAN_DOWNLOAD }
     lines[#lines + 1] = "sha256 " .. PLAN_DOWNLOAD .. "  (expect " .. pin.sha256 .. ")"
     local source = PLAN_DOWNLOAD
-    local extract = extract_command(pin, PLAN_DOWNLOAD, PLAN_EXTRACT)
-    if extract then
-        lines[#lines + 1] = lib.line(extract)
+    if is_archive(pin.url) then
+        lines[#lines + 1] = `extract {PLAN_DOWNLOAD} into {PLAN_EXTRACT}`
         source = PLAN_EXTRACT .. "/" .. pin.path
     end
     return lines, source
@@ -324,11 +330,7 @@ local function verify(pin: Pin, file: string): (boolean?, nil, Reason?, string?)
     return true, nil, nil, nil
 end
 
-local function unpack_pin(
-    pin: Pin,
-    work: Work,
-    opts: lib.CommandOpts?
-): (string?, nil, Reason?, string?)
+local function unpack_pin(pin: Pin, work: Work): (string?, nil, Reason?, string?)
     if not download(pin, work.download) then
         return nil, nil, Reason.DOWNLOAD, pin.url
     end
@@ -336,10 +338,11 @@ local function unpack_pin(
     if not verified then
         return nil, nil, reason, detail
     end
-    local extract = extract_command(pin, work.download, work.extract)
-    if extract then
+    if is_archive(pin.url) then
         fs.mkdir(work.extract, { parents = true })
-        if lib.run(extract, opts) ~= 0 then
+        local extracted, why = unpack_archive(pin, work.download, work.extract)
+        if not extracted then
+            note(`  ! Could not unpack {pin.url}: {why}.`)
             return nil, nil, Reason.EXTRACT, pin.url
         end
     end
@@ -385,7 +388,7 @@ end
 
 local function steps(job: Job, opts: lib.CommandOpts?): number
     local row, pin, dest, work = job.row, job.pin, job.dest, job.work
-    local source, _, reason, detail = unpack_pin(pin, work, opts)
+    local source, _, reason, detail = unpack_pin(pin, work)
     if not source then
         return fail(row, M.refusal(pin, reason, detail))
     end
@@ -427,16 +430,14 @@ end
 ---The checksum is verified before anything is extracted, and a mismatch removes the download.
 ---@param pin the pinned asset
 ---@param dir an existing directory to work in
----@param opts where the commands' output goes
 ---@return the real path of the pin's file in the unpacked archive or bare download, nil on failure
 ---@return always nil, which keeps the slot a lower layer's message would take
 ---@return why it failed, for `refusal`, nil when the fetch worked
 ---@return the url, file or path the reason names, or the actual sum on a mismatch, nil on success
-function M.fetch(pin: Pin, dir: string, opts: lib.CommandOpts?): (string?, nil, Reason?, string?)
+function M.fetch(pin: Pin, dir: string): (string?, nil, Reason?, string?)
     return unpack_pin(
         pin,
-        { download = fs.join(dir, "download"), extract = fs.join(dir, "extract") },
-        opts
+        { download = fs.join(dir, "download"), extract = fs.join(dir, "extract") }
     )
 end
 

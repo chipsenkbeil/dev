@@ -12,7 +12,6 @@ local REPO = os.capture({ "pwd" }):gsub("\n$", "")
 local VERSION = "9.9.9"
 local SERVERS = {}
 local SYSTEM_TOOLS = {
-    "tar",
     "bash",
     "sh",
     "env",
@@ -190,19 +189,9 @@ for _, tool in ipairs(TOOLS) do
         cleanup(dir)
     end)
 
-    test(tool.name .. " stops on a wrong sha256 before it extracts", function()
-        -- Wrap tar so a run leaves a trace, and pin a wrong sum
+    test(tool.name .. " stops on a wrong sha256 and installs nothing", function()
+        -- Pin a wrong sum
         local dir = sandbox(tool)
-        local real_tar = os.which("tar")
-        write_executable(
-            dir .. "/stubs/tar",
-            table.concat({
-                "#!/bin/sh",
-                'echo tar >>"$FAKE_LOG.tar"',
-                "exec " .. real_tar .. ' "$@"',
-                "",
-            }, "\n")
-        )
         pins(dir, tool, string.rep("0", 64))
 
         -- Install and see the mismatch refused
@@ -210,8 +199,8 @@ for _, tool in ipairs(TOOLS) do
         ok(code ~= 0, out)
         ok(out:find("does not match the pin. Expected ", 1, true), out)
 
-        -- Check nothing was extracted or installed
-        eq(fs.read(dir .. "/calls.log.tar"), nil)
+        -- Check no tool ran, nothing was installed and nothing is left behind
+        eq(fs.read(dir .. "/calls.log"), nil)
         eq(fs.is_exec(dir .. "/prefix/bin/" .. tool.name), false)
         eq(fs.list(dir .. "/tmp"), {})
         cleanup(dir)
@@ -228,7 +217,7 @@ for _, tool in ipairs(TOOLS) do
         -- Check the plan names the download, the sum and every step
         ok(out:find("download " .. SERVERS[dir].url, 1, true), out)
         ok(out:find("(expect " .. sum .. ")", 1, true), out)
-        ok(out:find("tar -xzf", 1, true), out)
+        ok(out:find("extract <download> into <extract>", 1, true), out)
         for _, step in ipairs(tool.steps) do
             ok(out:find(step, 1, true), step .. " missing from " .. out)
         end

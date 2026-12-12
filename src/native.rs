@@ -1,3 +1,5 @@
+/// `dev.archive`: lists, unpacks and packs tar, gzip and zip archives.
+pub mod archive;
 /// `dev.base64`: base64 text of bytes, in the standard and URL-safe alphabets.
 pub mod base64;
 /// `dev.diff`: unified diffs of two texts.
