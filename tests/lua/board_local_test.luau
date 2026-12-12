@@ -1770,7 +1770,7 @@ test("a local board refuses what the needs:human and epic rules forbid", functio
     eq(code, 0, out)
 end)
 
-test("responsible is stored on a local card and show prints it only while set", function()
+test("show prints no responsible line for a local card that still stores one", function()
     -- Add a card
     local root, home = local_board()
     local card = prefix_of((dev(root, home, {
@@ -1789,25 +1789,16 @@ test("responsible is stored on a local card and show prints it only while set", 
         "a",
     })))
 
-    -- Expect no one responsible by default
-    local out, code = dev(root, home, { "board", "responsible", card })
-    eq(code, 0, out)
-    eq(out, card .. " none\n")
+    -- Store a responsible session on the card the way an older board file did
+    local doc = document(file_of(home))
+    doc.cards[1].responsible = "dotfiles/lead"
+    assert(fs.write(file_of(home), assert(json.encode(doc))))
 
-    -- Set someone responsible and read it back
-    out, code = dev(root, home, { "board", "responsible", card, "dotfiles/lead" })
+    -- Expect show to print no responsible line
+    local out, code = dev(root, home, { "board", "show", card })
     eq(code, 0, out)
-    eq(out, "set " .. card .. " responsible dotfiles/lead\n")
-    eq(dev(root, home, { "board", "responsible", card }), card .. " dotfiles/lead\n")
-    out = dev(root, home, { "board", "show", card })
-    ok(out:find("\nresponsible: dotfiles/lead\n", 1, true), out)
-
-    -- Clear it and expect show to drop the line
-    out, code = dev(root, home, { "board", "responsible", card, "--clear" })
-    eq(code, 0, out)
-    eq(out, "cleared " .. card .. " responsible\n")
-    out = dev(root, home, { "board", "show", card })
-    ok(not out:find("responsible:", 1, true), out)
+    ok(not out:lower():find("responsible", 1, true), out)
+    ok(not out:find("dotfiles/lead", 1, true), out)
 end)
 
 test("links prints the column of each linked card", function()

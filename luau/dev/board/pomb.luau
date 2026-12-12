@@ -1233,21 +1233,6 @@ local function epic_counts(task: Doc): { done: number, total: number }?
     return { done = shape.number(task.children_done) or 0, total = total }
 end
 
-local function responsible_of(task: Doc): string?
-    local who = object(task.responsible)
-    if who == nil then
-        return nil
-    end
-    local name, id = shape.text(who.name), shape.text(who.id)
-    if who.kind == "session" and name then
-        return name
-    end
-    if who.kind == "member" and id then
-        return "member " .. id
-    end
-    return nil
-end
-
 ---Read the fence of the claim a task row holds.
 ---@param task the task row
 ---@return the fence of the owner lease or of the claim, nil when none is live
@@ -1281,7 +1266,6 @@ function Backend.__card(self: Backend, task: Doc): core.Card
     local due_at = shape.text(task.due_at)
     return {
         epic = epic_counts(task),
-        responsible = responsible_of(task),
         due = if due_at then due_at:match("^%d%d%d%d%-%d%d%-%d%d") else nil,
         kind = if task.kind == core.Kind.EPIC then core.Kind.EPIC else core.Kind.TASK,
         checks = runs_of(task, self:__field_key(core.CHECKS_FIELD)),
@@ -2723,21 +2707,6 @@ function Backend.set_labels(
     end
     local done
     done, message = self:__request("PATCH", "/api/tasks/" .. id, { labels = labels }, fence)
-    if not done then
-        return nil, message
-    end
-    return true, nil
-end
-
-function Backend.set_responsible(
-    self: Backend,
-    id: string,
-    name: string?,
-    fence: number?
-): (boolean?, string?)
-    local value = if name then { kind = "session", name = name } else json.null
-    local done, message =
-        self:__request("PATCH", "/api/tasks/" .. id, { responsible = value }, fence)
     if not done then
         return nil, message
     end

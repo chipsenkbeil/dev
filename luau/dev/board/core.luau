@@ -51,8 +51,6 @@ export type Card = {
     claimant: string?,
     ---the fence of that claim, nil when no claim is live
     claim_fence: number?,
-    ---the session that is responsible, or `member ID` for a member account, nil when none is set
-    responsible: string?,
     ---the card's due date as `YYYY-MM-DD`, nil when none is set
     due: string?,
     ---`epic` for an epic, `task` otherwise
@@ -486,14 +484,6 @@ export type Backend = {
     read questions: (self: Receiver) -> ({ OpenQuestion }?, string?),
     ---the attachment with that full id removed, or nil and a message
     read detach: (self: Receiver, id: string, attachment: string) -> (boolean?, string?),
-    ---the card's responsible session set to that name, or cleared when the name is nil, checked
-    ---against the claim's fence when one is given, or nil and the backend's refusal
-    read set_responsible: (
-        self: Receiver,
-        id: string,
-        name: string?,
-        fence: number?
-    ) -> (boolean?, string?),
     ---the card turned into an epic, checked against the claim's fence when one is given, or nil
     ---and the backend's refusal, as for a card that is already an epic
     read make_epic: (self: Receiver, id: string, fence: number?) -> (boolean?, string?),

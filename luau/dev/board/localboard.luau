@@ -112,8 +112,6 @@ type CardRow = {
     created_at: string?,
     ---when it entered its column, as an RFC 3339 stamp
     entered_at: string?,
-    ---the session that is responsible
-    responsible: string?,
     ---its due date as `YYYY-MM-DD`
     due: string?,
     ---the claim on it, nil when none was ever taken or it was released
@@ -330,7 +328,6 @@ local function is_card(row: Fields): boolean
         and typed(row.kind, "string")
         and typed(row.created_at, "string")
         and typed(row.entered_at, "string")
-        and typed(row.responsible, "string")
         and typed(row.due, "string")
         and typed(row.last_fence, "number")
         and are_strings(row.labels)
@@ -531,7 +528,6 @@ local function card_view(doc: Doc, card: CardRow, index: { [string]: { CardRow }
     local claim = live(card.claim)
     return {
         epic = child_counts(doc, card, index),
-        responsible = card.responsible,
         due = card.due,
         kind = card.kind == core.Kind.EPIC and core.Kind.EPIC or core.Kind.TASK,
         id = card.id,
@@ -1486,22 +1482,6 @@ function Backend.set_due(
             return nil, message
         end
         card.due = date
-        return true, nil
-    end)
-end
-
-function Backend.set_responsible(
-    self: Backend,
-    id: string,
-    name: string?,
-    fence: number?
-): (boolean?, string?)
-    return self:__update(function(doc: Doc): (boolean?, string?)
-        local card, message = card_of(doc, id, fence)
-        if not card then
-            return nil, message
-        end
-        card.responsible = name
         return true, nil
     end)
 end

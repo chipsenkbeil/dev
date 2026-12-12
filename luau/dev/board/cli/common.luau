@@ -34,7 +34,6 @@ local QUEUE_RULES: { [string]: { idempotent: boolean } } = {
     label = { idempotent = true },
     link = { idempotent = true },
     epic = { idempotent = false },
-    responsible = { idempotent = true },
     due = { idempotent = true },
     edit = { idempotent = true },
     rename = { idempotent = true },

@@ -475,33 +475,6 @@ function commands.epic(backend, _, args)
     return { output = "made " .. card.id:sub(1, core.MIN_PREFIX) .. " an epic" }
 end
 
-function commands.responsible(backend, opts, args)
-    if not args.card or (opts.clear and args.name) then
-        return usage("Needs a card, and a session name or --clear to change it.")
-    end
-    local card, err = find_card(backend, args.card)
-    if not card then
-        return err
-    end
-    local short = card.id:sub(1, core.MIN_PREFIX)
-    if not args.name and not opts.clear then
-        return { output = short .. " " .. (card.responsible or "none") }
-    end
-    local name = args.name
-    if name and not name:find("%S") then
-        return usage("A session name needs text.")
-    end
-    local held = claims.read(card.id)
-    local ok, message = backend:set_responsible(card.id, name, held and held.fence)
-    if not ok then
-        return failure(message)
-    end
-    if name then
-        return { output = "set " .. short .. " responsible " .. name }
-    end
-    return { output = "cleared " .. short .. " responsible" }
-end
-
 function commands.due(backend, opts, args)
     if not args.card or (opts.clear and args.date) then
         return usage("Needs a card, and a YYYY-MM-DD date or --clear.")

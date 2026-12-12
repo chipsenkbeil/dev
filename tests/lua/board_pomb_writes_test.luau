@@ -34,29 +34,6 @@ local function block(log, start)
     return found and table.concat(found, "\n")
 end
 
-test("pomb responsible sends the session object and null to clear", function()
-    -- Set up an empty board
-    local root, home = sandbox()
-
-    -- Set the responsible session
-    local out, code = dev(root, home, { "board", "responsible", "11111111-a", "dotfiles/lead" })
-    eq(code, 0, out)
-    eq(out, "set 11111111 responsible dotfiles/lead\n")
-    ok(
-        requests(root):find(
-            'body={"responsible":{"kind":"session","name":"dotfiles/lead"}}',
-            1,
-            true
-        ),
-        requests(root)
-    )
-
-    -- Clear the responsible session
-    out, code = dev(root, home, { "board", "responsible", "11111111-a", "--clear" })
-    eq(code, 0, out)
-    ok(requests(root):find('body={"responsible":null}', 1, true), requests(root))
-end)
-
 test("label sends the fence of a claim this machine holds", function()
     -- Claim the card
     local root, home = sandbox({ export = PLANNED_EXPORT })
@@ -273,6 +250,34 @@ test(
         eq(requests(root):find("PATCH /", 1, true), nil)
     end
 )
+
+test("show prints no responsible line for a Pomb card that still carries one", function()
+    -- Build a task row, which the fake server finds by its leading id key
+    local task = support.pomb_export_task({
+        id = ID_A,
+        name = "First",
+        column_id = READY_COLUMN,
+        color_id = false,
+    })
+    local responsible = '"responsible":{"kind":"session","name":"dotfiles/lead"}'
+    local rows = {
+        right_after_the_id = task:gsub('^({"id":"[^"]*")', "%1," .. responsible, 1),
+        at_the_end = task:gsub("}$", "," .. responsible .. "}", 1),
+    }
+    for place, row in pairs(rows) do
+        -- Seed a card whose task row holds a responsible session in that place
+        ok(row:find("dotfiles/lead", 1, true), place)
+        local root, home = sandbox({ export = '{"tasks":[' .. row .. "]}" })
+
+        -- Show the card
+        local out, code = dev(root, home, { "board", "show", "11111111-a" })
+
+        -- Check no responsible line is printed
+        eq(code, 0, `{place}: {out}`)
+        ok(not out:find("responsible", 1, true), `{place}: {out}`)
+        ok(not out:find("dotfiles/lead", 1, true), `{place}: {out}`)
+    end
+end)
 
 test("show prints the allow, tests and files fields a Pomb card holds", function()
     -- Seed a card with the three fields set

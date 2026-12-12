@@ -279,10 +279,6 @@ local function fake(cards, times, finished): any
         calls[#calls + 1] = { "set_size", id, color, fence }
         return true
     end
-    function backend:set_responsible(id, name, fence)
-        calls[#calls + 1] = { "set_responsible", id, name, fence }
-        return backend.refusal == nil, backend.refusal
-    end
     function backend:make_epic(id, fence)
         calls[#calls + 1] = { "make_epic", id, fence }
         return backend.refusal == nil, backend.refusal

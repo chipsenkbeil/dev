@@ -459,37 +459,6 @@ test("unlink removes the held link of that kind and target, and refuses one it l
     eq(board.run("unlink", { "11111111-a", "blocked_by", "deadbeef" }, backend).code, 1)
 end)
 
-test("responsible shows, sets and clears the session and refuses a bad call", function()
-    -- Give one card a responsible session
-    local cards = sample()
-    cards[2].responsible = "dotfiles/lead"
-    local backend = fake(cards)
-
-    -- Show the session of each card
-    eq(board.run("responsible", { "11111111-b" }, backend).output, "11111111 dotfiles/lead")
-    eq(board.run("responsible", { "11111111-a" }, backend).output, "11111111 none")
-
-    -- Set the session
-    local result = board.run("responsible", { "11111111-a", "dotfiles/lead" }, backend)
-    eq(result.output, "set 11111111 responsible dotfiles/lead")
-    eq(backend.calls[#backend.calls], { "set_responsible", ID_A, "dotfiles/lead", nil })
-
-    -- Clear the session
-    result = board.run("responsible", { "11111111-a", "--clear" }, backend)
-    eq(result.output, "cleared 11111111 responsible")
-    eq(backend.calls[#backend.calls], { "set_responsible", ID_A, nil, nil })
-
-    -- Refuse a missing card and a session given with --clear
-    eq(board.run("responsible", {}, backend).code, 2)
-    eq(board.run("responsible", { "11111111-a", "x", "--clear" }, backend).code, 2)
-
-    -- Report a refusal from the board
-    backend.refusal = "pomb answered 403: no"
-    result = board.run("responsible", { "11111111-a", "x" }, backend)
-    eq(result.code, 1)
-    eq(result.message, "Pomb answered 403: no.")
-end)
-
 local function with_epic()
     local cards = sample()
     cards[1].kind = "epic"

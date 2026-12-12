@@ -591,9 +591,6 @@ function M.card_view(backend: core.Backend, card: core.Card): (string?, Result?)
         local open = if open_count > 0 then `, {open_count} open` else ""
         kin = `kind: epic{open}\n{kin}`
     end
-    if card.responsible then
-        kin = `responsible: {card.responsible}\n{kin}`
-    end
     if card.due then
         kin = `due: {card.due}\n{kin}`
     end
