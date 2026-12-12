@@ -308,7 +308,9 @@ function M.card(card: core.Card, opts: Opts): ({ Finding }?, string?, { [number]
                 end
             end
             if found.total == 0 and names_checks then
-                for _, name in ipairs(core.unnamed_checks(card.outcomes, card.checks)) do
+                for _, name in
+                    ipairs(core.unnamed_checks(core.outcome_names(card.outcomes), card.checks))
+                do
                     add(RULE.OUTCOME_CHECK, "outcome names no deciding check: " .. name)
                 end
             end

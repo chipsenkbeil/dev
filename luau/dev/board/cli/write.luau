@@ -319,11 +319,7 @@ local function add_card(
         end
     end
     if column == stages.ready and not epic then
-        local named: { core.Outcome } = {}
-        for i, item in ipairs(outcomes) do
-            named[i] = { id = "", name = item, done = false }
-        end
-        local unnamed = core.unnamed_checks(named, checks)
+        local unnamed = core.unnamed_checks(outcomes, checks)
         if #unnamed > 0 then
             local lacking = table.concat(unnamed, ", ")
             return usage(

@@ -228,7 +228,7 @@ local function ready_refusal(backend: core.Backend, card: core.Card, family: Sha
         end
     end
     if children == 0 and not epic and not card.outcomes_unreadable then
-        local unnamed = core.unnamed_checks(card.outcomes, card.checks)
+        local unnamed = core.unnamed_checks(core.outcome_names(card.outcomes), card.checks)
         if #unnamed > 0 then
             return failure(
                 `Card {short} has an outcome that names no deciding check and cannot enter Ready. These outcomes lack one: {table.concat(

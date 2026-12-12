@@ -2494,14 +2494,14 @@ end
 ---
 ---An outcome names one by ending with `CHECK_OPEN`, a ROW and a closing parenthesis, where ROW is
 ---a non-blank substring of one of the checks rows, or with `JUDGEMENT`.
----@param outcomes the card's outcomes
+---@param outcomes the names of the card's outcomes
 ---@param checks the card's checks rows
 ---@return the names of the outcomes with neither ending, or a ROW no row holds
-function M.unnamed_checks(outcomes: { Outcome }, checks: { string }): { string }
+function M.unnamed_checks(outcomes: { string }, checks: { string }): { string }
     local unnamed: { string } = {}
     local pattern = M.CHECK_OPEN:gsub("%p", "%%%0") .. "(.+)%)$"
     for _, outcome in ipairs(outcomes) do
-        local name = outcome.name:gsub("%s+$", "")
+        local name = outcome:gsub("%s+$", "")
         local row = name:match(pattern)
         row = row and row:match("^%s*(.-)%s*$")
         local named = name:sub(-#M.JUDGEMENT) == M.JUDGEMENT
@@ -2511,10 +2511,21 @@ function M.unnamed_checks(outcomes: { Outcome }, checks: { string }): { string }
             end
         end
         if not named then
-            unnamed[#unnamed + 1] = outcome.name
+            unnamed[#unnamed + 1] = outcome
         end
     end
     return unnamed
+end
+
+---List the names of outcomes.
+---@param outcomes the outcomes
+---@return their names in order
+function M.outcome_names(outcomes: { Outcome }): { string }
+    local names: { string } = {}
+    for index, outcome in ipairs(outcomes) do
+        names[index] = outcome.name
+    end
+    return names
 end
 
 ---List what a card lacks of card format v4 to enter Ready: each missing or empty section, and
