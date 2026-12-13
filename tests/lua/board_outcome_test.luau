@@ -588,6 +588,198 @@ test("a failed tick record prints the board message once", function()
     )
 end)
 
+test("outcome --tick by an agent on a needs:human card exits 1 and ticks nothing", function()
+    -- Give a green card two outcomes and the needs:human label
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    card.labels = { board.NEEDS_HUMAN }
+    local backend = fake({ card })
+
+    -- Tick as an agent, with a reason that does not help
+    local result = cmd_board.run(
+        "outcome",
+        { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier", "--reason", "looked fine" },
+        backend
+    )
+
+    -- Expect a refusal that names the card and the label, and no write
+    eq(result.code, 1)
+    ok(result.message:find("Card cccccccc", 1, true), result.message)
+    ok(result.message:find(board.NEEDS_HUMAN, 1, true), result.message)
+    eq(#backend.calls, 0)
+
+    -- Refuse the same tick when the agent is named by DEV_AGENT
+    board_support.as_agent("dotfiles/verifier", function()
+        result = cmd_board.run("outcome", { "cccccccc", "--tick", "2" }, backend)
+    end)
+    eq(result.code, 1)
+    eq(#backend.calls, 0)
+
+    -- Let a tick with no agent name through, as the owner at a terminal
+    result = cmd_board.run("outcome", { "cccccccc", "--tick", "2" }, backend)
+    eq(result.code, nil)
+    eq(backend.calls[1][1], "set_outcome")
+end)
+
+test("outcome --tick by an agent on a local-action card exits 1 even with a reason", function()
+    -- Give a green card two outcomes and the local-action value
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    card.action = board.HUMAN_ACTIONS[2]
+    local backend = fake({ card })
+
+    -- Tick as an agent with a reason
+    local result = cmd_board.run(
+        "outcome",
+        { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier", "--reason", "checked it" },
+        backend
+    )
+
+    -- Expect a refusal that names the value, and no write
+    eq(result.code, 1)
+    ok(result.message:find(card.action, 1, true), result.message)
+    eq(#backend.calls, 0)
+end)
+
+test("outcome --tick on a decision or verification card needs a reason from an agent", function()
+    for _, action in ipairs({ board.HUMAN_ACTIONS[1], board.HUMAN_ACTIONS[3] }) do
+        -- Give a green card two outcomes and the action
+        local card = colored("green")
+        card.outcomes = outcomes(2)
+        card.action = action
+        local backend = fake({ card })
+
+        -- Refuse an agent's tick with no reason, and a blank one
+        local result = cmd_board.run(
+            "outcome",
+            { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier" },
+            backend
+        )
+        eq(result.code, 2, action)
+        ok(result.message:find("--reason", 1, true), result.message)
+        result = cmd_board.run(
+            "outcome",
+            { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier", "--reason", "  " },
+            backend
+        )
+        eq(result.code, 2, action)
+        eq(#backend.calls, 0)
+
+        -- Tick with a reason and expect the tick, its record and the decision note
+        result = cmd_board.run(
+            "outcome",
+            { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier", "--reason", "Chip agreed" },
+            backend
+        )
+        eq(result.code, nil, action)
+        eq(backend.calls[1][1], "set_outcome")
+        eq(backend.calls[2][3], "dev-tick: by=dotfiles/verifier outcome=2")
+        eq(backend.calls[3], {
+            "note",
+            ID_C,
+            "dotfiles/verifier ticked outcome 2. Reason: Chip agreed",
+            { kind = board.NoteKind.DECISION },
+        })
+
+        -- Demand the reason when DEV_AGENT names the agent, and take it when given
+        backend = fake({ card })
+        board_support.as_agent("dotfiles/verifier", function()
+            result = cmd_board.run("outcome", { "cccccccc", "--tick", "1" }, backend)
+            eq(result.code, 2, action)
+            eq(#backend.calls, 0)
+            result = cmd_board.run(
+                "outcome",
+                { "cccccccc", "--tick", "1", "--reason", "Chip agreed" },
+                backend
+            )
+        end)
+        eq(result.code, nil, action)
+        eq(
+            backend.calls[#backend.calls][3],
+            "dotfiles/verifier ticked outcome 1. Reason: Chip agreed"
+        )
+
+        -- Let a tick with no agent name through with no reason and no decision note
+        backend = fake({ card })
+        result = cmd_board.run("outcome", { "cccccccc", "--tick", "1" }, backend)
+        eq(result.code, nil, action)
+        eq(#backend.calls, 1)
+        eq(backend.calls[1][1], "set_outcome")
+    end
+end)
+
+---The backend calls that write an outcome, its note or its description
+local WRITES = { add_outcome = true, set_outcome = true, note = true, set_description = true }
+
+test("outcome --convert by an agent on a card only a human can act on is refused", function()
+    -- Give a green card a ticked checklist and no outcomes yet, for each gate
+    local gates = {
+        { labels = { board.NEEDS_HUMAN }, action = nil, code = 1 },
+        { labels = {}, action = board.HUMAN_ACTIONS[2], code = 1 },
+        { labels = {}, action = board.HUMAN_ACTIONS[1], code = 2 },
+        { labels = {}, action = board.HUMAN_ACTIONS[3], code = 2 },
+    }
+    for _, gate in ipairs(gates) do
+        local card = colored("green")
+        card.description = V1:gsub("%[ %]", "[x]")
+        card.outcomes = {}
+        card.labels = gate.labels
+        card.action = gate.action
+        local backend = fake({ card })
+
+        -- Convert as a named agent and expect the refusal with nothing written
+        local result = cmd_board.run(
+            "outcome",
+            { "cccccccc", "--convert", "--as", "dotfiles/verifier" },
+            backend
+        )
+        eq(result.code, gate.code, tostring(gate.action))
+        for _, call in ipairs(backend.calls) do
+            ok(not WRITES[call[1]], call[1])
+        end
+    end
+end)
+
+test("outcome --tick on a card with no action behaves the same with or without a reason", function()
+    -- Give a green card two outcomes and no action
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    local backend = fake({ card })
+
+    -- Tick as an agent without a reason and expect only the tick and its record
+    local result = cmd_board.run(
+        "outcome",
+        { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier" },
+        backend
+    )
+    eq(result.code, nil)
+    eq(#backend.calls, 2)
+
+    -- Tick with a reason and expect the same two writes and no decision note
+    backend = fake({ card })
+    result = cmd_board.run(
+        "outcome",
+        { "cccccccc", "--tick", "1", "--as", "dotfiles/verifier", "--reason", "fine" },
+        backend
+    )
+    eq(result.code, nil)
+    eq(#backend.calls, 2)
+    eq(backend.calls[2][4], { kind = board.NoteKind.STATUS })
+
+    -- Tick with an action value no human gate knows and expect the same
+    card.action = "other"
+    backend = fake({ card })
+    eq(
+        cmd_board.run(
+            "outcome",
+            { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier" },
+            backend
+        ).code,
+        nil
+    )
+    eq(#backend.calls, 2)
+end)
+
 test("outcome --convert writes a dev-tick record for each outcome it ticks", function()
     -- Give a green card a ticked description and a backend that records added outcomes
     local card = colored("green")

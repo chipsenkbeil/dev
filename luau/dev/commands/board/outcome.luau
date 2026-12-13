@@ -10,7 +10,7 @@ return command({
         { name = "tick", kind = "string", help = "Tick outcome N" },
         { name = "untick", kind = "string", help = "Untick outcome N" },
         { name = "delete", kind = "string", help = "Delete outcome N, with --reason" },
-        { name = "reason", kind = "string", help = "Why the outcome is reworded or deleted" },
+        { name = "reason", kind = "string", help = "Why it is reworded, deleted or ticked" },
         { name = "convert", kind = "boolean", help = "Turn the Done when checklist into outcomes" },
         { name = "as", kind = "string", help = "The name that ticks, unticks or converts" },
     },

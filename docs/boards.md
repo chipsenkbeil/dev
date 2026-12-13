@@ -1371,6 +1371,23 @@ is self-declared, so dev checks only that it differs from the claimant.
 An unclaimed card needs no name, and a `DEV_AGENT` that is not one word is
 ignored there. `--untick` takes no name and stays open to anyone.
 
+A tick by a named agent, with `--as` or `DEV_AGENT`, is refused on a card that
+needs a human:
+
+- A card labelled `needs:human` or whose `<prefix>.action` field holds
+  `local-action` is exit 1 with nothing written, even with `--reason`. Only the
+  owner ticks it, in Pomb.
+- A card whose `<prefix>.action` holds `decision` or `verification` needs
+  `--reason TEXT`, and a tick without it is exit 2 with nothing written. With it
+  the tick goes through and a decision note follows the tick record, reading
+  `NAME ticked outcome N. Reason: TEXT`.
+- A tick with no name (the owner at a terminal) and a card with no action value
+  and no label behave as before, and `--reason` is ignored there.
+
+The local board holds the same rule. `--convert` applies the first two rules to
+a ticked item, and a card with a `decision` or `verification` action refuses it
+for an agent, so tick those outcomes one at a time with `--tick N --reason`.
+
 `--as` is read only after `--tick`, `--delete` and `--convert`. On the other
 forms it is ordinary text, so `--untick N --as X` is exit 2 for its extra words.
 A queued tick keeps the name it resolved, so a later sync records the same

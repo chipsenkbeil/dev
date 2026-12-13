@@ -581,6 +581,47 @@ local function tick_refused(card: core.Card, flag: string?): (Result?, string?)
     return nil, ticker
 end
 
+---Refuse a tick by a named agent on a card only a human can act on.
+---@param card the card
+---@param flag the ticker name given with the flag
+---@param reason the reason given with the flag
+---@return err the refusal, nil when the tick may go on
+---@return agent the agent's name, set when the card's action needs a reason noted
+local function human_tick_refused(
+    card: core.Card,
+    flag: string?,
+    reason: string?
+): (Result?, string?)
+    local agent = agent_name(flag)
+    if not agent then
+        return nil, nil
+    end
+    local prefix = card.id:sub(1, core.MIN_PREFIX)
+    if table.find(card.labels, core.NEEDS_HUMAN) then
+        return failure(
+            `Card {prefix} carries {core.NEEDS_HUMAN}, so only the owner ticks its outcomes. An agent cannot tick them.`
+        ),
+            nil
+    end
+    local action = card.action
+    if not action or not table.find(core.HUMAN_ACTIONS, action) then
+        return nil, nil
+    end
+    if action == "local-action" then
+        return failure(
+            `Card {prefix} has the action {action}, so only the owner ticks its outcomes. An agent cannot tick them.`
+        ),
+            nil
+    end
+    if not reason or not reason:find("%S") then
+        return usage(
+            `Card {prefix} has the action {action}. An agent ticks its outcomes one at a time with \`--tick N --reason TEXT\`, which posts the reason as a decision note.`
+        ),
+            nil
+    end
+    return nil, agent
+end
+
 ---Read the role segment of an agent name.
 ---@param name the agent name
 ---@return role the segment after the first slash, nil when the name has none
@@ -744,6 +785,7 @@ M.no_change_check_refusal = no_change_check_refusal
 M.skipped_refusal = skipped_refusal
 M.proof_refusal = proof_refusal
 M.tick_refused = tick_refused
+M.human_tick_refused = human_tick_refused
 M.claimant_refused = claimant_refused
 M.is_lead = is_lead
 M.is_reviewer = is_reviewer
