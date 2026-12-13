@@ -3493,6 +3493,12 @@ function sync(root, home)
             }
         end
 
+        -- Answer whoami with the credential a test wrote, when it did
+        local who = control("who.json")
+        if who then
+            routes[#routes + 1] = { path = "/api/v1/auth/whoami", body = who }
+        end
+
         -- Serve the second card's links and the first card with its parent
         local links_b = control("links_b.json")
         if links_b then
@@ -4446,6 +4452,105 @@ test("a local board never queues", function()
         "a",
     })
     eq(fs.exists(home .. "/state/dev/boards/mine.queue"), false)
+end)
+
+local PROBE = table.concat({
+    'local command = require("@dev/command")',
+    'local board = require("@dev/board")',
+    "return command({",
+    '    summary = "Read the board through the api",',
+    '    args = { { name = "card" } },',
+    "    run = function(_, args, ctx)",
+    "        local found = assert(board.find({ root = ctx.root }))",
+    "        if args.card then",
+    "            print(`card {assert(found:find_card(args.card)).card.name}`)",
+    "        end",
+    "        local count, why = found:queued()",
+    "        print(`queued {count} {why}`)",
+    "        local who, reason = found:whoami()",
+    "        if who then",
+    '            local boards = if type(who.boards) == "table"',
+    '                then table.concat(who.boards, ",")',
+    "                else who.boards",
+    "            print(`who {who.kind} {boards} {who.expires}`)",
+    "        else",
+    "            print(`nowho {reason}`)",
+    "        end",
+    "        return 0",
+    "    end,",
+    "})",
+    "",
+}, "\n")
+
+local WHO = '{"kind":"token","name":"dotfiles/implementer/x/1","scope":"write",'
+    .. '"expires_at":4102444800,"role_name":"implementer","permissions":["cards.read"],'
+    .. '"boards":[{"id":"board-1","name":"dotfiles"}]}'
+
+---Read the board through a command that uses `@dev/board` and prints what it saw.
+local function probe(root, home, card)
+    assert(fs.mkdir(root .. "/.dev/commands", { parents = true }))
+    assert(fs.write(root .. "/.dev/commands/boardprobe.luau", PROBE))
+    return pomb_dev(root, home, { "boardprobe", card })
+end
+
+test("a queued note stays queued and unsent after the api reads the board", function()
+    -- Queue a note while Pomb is down, then bring it back
+    local root, home = pomb()
+    assert(fs.write(root .. "/down", ""))
+    pomb_dev(root, home, { "board", "note", ID_A:sub(1, 8), "waiting" })
+    local before = assert(fs.read(queue_path(home)))
+    assert(fs.remove(root .. "/down"))
+
+    -- Read the card and the queue through @dev/board
+    local out, code = probe(root, home, ID_A:sub(1, 8))
+    eq(code, 0, out)
+    ok(out:find("card First\n", 1, true), out)
+    ok(out:find("queued 1 nil\n", 1, true), out)
+
+    -- Check the queue is as it was and nothing was posted
+    eq(assert(fs.read(queue_path(home))), before)
+    eq(calls(root):find("POST", 1, true), nil, calls(root))
+end)
+
+test(
+    "the api's whoami reads the credential and leaves the queue and Pomb's writes alone",
+    function()
+        -- Queue a note while Pomb is down, then bring it back with a credential to read
+        local root, home = pomb()
+        assert(fs.write(root .. "/down", ""))
+        pomb_dev(root, home, { "board", "note", ID_A:sub(1, 8), "waiting" })
+        local before = assert(fs.read(queue_path(home)))
+        assert(fs.remove(root .. "/down"))
+        assert(fs.write(root .. "/who.json", WHO))
+
+        -- Ask who it is through @dev/board
+        local out, code = probe(root, home, ID_A:sub(1, 8))
+        eq(code, 0, out)
+        ok(out:find("who token dotfiles 4102444800\n", 1, true), out)
+        ok(not out:find(TOKEN, 1, true), "no token in the output")
+        ok(calls(root):find("GET /api/v1/auth/whoami", 1, true), calls(root))
+
+        -- Check the queue is as it was and nothing was posted
+        eq(assert(fs.read(queue_path(home))), before)
+        eq(calls(root):find("POST", 1, true), nil, calls(root))
+    end
+)
+
+test("a local board answers queued 0 and no credential through the api", function()
+    local root, home = local_board()
+    local out, code = probe(root, home)
+    eq(code, 0, out)
+    ok(out:find("queued 0 nil\n", 1, true), out)
+    ok(out:find("nowho This board holds no credential.\n", 1, true), out)
+end)
+
+test("a malformed queue answers nil and its sentence through the api and stays", function()
+    local root, home = bad_queue("not json")
+    local out, code = probe(root, home)
+    eq(code, 0, out)
+    ok(out:find("queued nil " .. queue_path(home) .. ":1: ", 1, true), out)
+    eq(assert(fs.read(queue_path(home))), "not json")
+    eq(calls(root):find("POST", 1, true), nil, calls(root))
 end)
 
 test("a local board stores checks on the card and show lists them", function()

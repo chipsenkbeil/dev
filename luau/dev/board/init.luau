@@ -7,6 +7,8 @@ local core = require("@dev/board/core")
 local command = require("@dev/command")
 local os = require("@dev/os")
 local land = require("@dev/board/land")
+local pomb = require("@dev/board/pomb")
+local queue = require("@dev/board/queue")
 local review = require("@dev/board/review")
 local text = require("@dev/text")
 local wiring = require("@dev/board/wiring")
@@ -60,6 +62,10 @@ export type Unplanned = core.Unplanned
 type BoardFields = {
     ---the backend behind it
     backend: core.Backend,
+    ---the board's name, which names its offline queue
+    name: string,
+    ---the kind of backend, `pomb` or `local`
+    kind: string,
 }
 
 ---A project's board, which a command finds from a workspace.
@@ -91,7 +97,34 @@ function M.find(workspace: { root: string }): (Board?, string?)
         return nil, message
     end
     core.retarget(backend, backend.column_map, backend.root, backend:done_columns() or {})
-    return setmetatable({ backend = backend }, Board), nil
+    local settings = open.settings({ root = workspace.root })
+    return setmetatable({ backend = backend, name = settings.name, kind = settings.backend }, Board),
+        nil
+end
+
+---Count the changes waiting in the board's offline queue, without sending or draining any.
+---@return how many wait, 0 on a local board, nil when the queue could not be used
+---@return why the queue could not be used
+function Board.queued(self: Board): (number?, string?)
+    if self.kind ~= core.Backend.POMB then
+        return 0, nil
+    end
+    local waiting, message = queue.new(self.name):count()
+    if not waiting then
+        return nil, text.sentence(message or "")
+    end
+    return waiting, nil
+end
+
+---Read the credential the board is read with, never its token.
+---@return the credential, nil when the board holds none or it could not be read
+---@return why nothing was read
+function Board.whoami(self: Board): (pomb.Who?, string?)
+    if self.kind ~= core.Backend.POMB then
+        return nil, "This board holds no credential."
+    end
+    local reader: pomb.Backend = self.backend :: any
+    return reader:whoami()
 end
 
 ---Find the card an id or a unique prefix of one names.

@@ -556,14 +556,20 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
   `finished(root)`, which lists the short ids of its Done cards.
 - `@dev/board`: the board half of dev's public API for commands. It re-exports
   the core's members and types.
-  `board.find(workspace)` returns a board with `find_card`, `release_column`
-  and `done_column`, and a card found on it has `land_problem`, `carry_proof`,
-  `move_to`, `move_to_release` and `move_to_done`. `land_problem` returns why
-  the card cannot land, from its column, claimant, outcomes, check and reviews,
-  or nil, and lands nothing. `carry_proof` writes the card's check and reviews
-  onto a rebased commit. `move_to` into Release or Done refuses a card its
-  check, reviews and outcomes do not prove, read at the working-copy commit or
-  at the state a caller passes. A command calls them in its own order.
+  `board.find(workspace)` returns a board with `find_card`, `release_column`,
+  `done_column`, `queued` and `whoami`. `queued` counts the changes waiting in
+  the board's offline queue, 0 on a local board, and answers nil and the
+  queue's sentence for a malformed queue, which it leaves as it is. `whoami`
+  reads the credential in use, never its token, and answers nil and a sentence
+  on a local board. Reads through `@dev/board` never replay or drain the
+  queue, unlike the `dev board` commands. A card found on it has
+  `land_problem`, `carry_proof`, `move_to`, `move_to_release` and
+  `move_to_done`. `land_problem` returns why the card cannot land, from its
+  column, claimant, outcomes, check and reviews, or nil, and lands nothing.
+  `carry_proof` writes the card's check and reviews onto a rebased commit.
+  `move_to` into Release or Done refuses a card its check, reviews and
+  outcomes do not prove, read at the working-copy commit or at the state a
+  caller passes. A command calls them in its own order.
 - `@dev/scm`: the source control half of that API, a new module over `dev.vcs`
   and `dev.board.land`. `scm.workspace(root)` returns a workspace with `name`,
   `is_dirty`, `touched`, `holds`, `state`, `rebase` and `merge_into_trunk`.

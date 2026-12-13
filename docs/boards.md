@@ -5799,7 +5799,9 @@ Replay:
 
 - every other `dev board` command on a Pomb board, `status` included, first
   replays a non-empty queue. Its `synced` and `dropped` lines go to standard
-  error.
+  error. The exception is a `.dev` command that reads through `@dev/board`,
+  whose reads never replay or drain the queue. `queued()` on its board counts
+  what waits.
 - a card prefix is resolved against the live board at replay time.
 - replays run in order under the queue's lock, each leaving the file as soon
   as it is dealt with. A process killed mid-replay leaves that change queued,
