@@ -152,38 +152,35 @@ function M.column_map(root: string): { [string]: string }
     return columns
 end
 
----Read the board a project configures, and stop the command when the setting is wrong.
+---Read the board a project configures, and say why when a setting is wrong.
 ---@param ctx the command's context
----@return the board's backend and name
-function M.settings(ctx: { root: string }): Settings
+---@return the board's backend and name, nil when a setting is wrong
+---@return why a setting is wrong
+function M.read_settings(ctx: { root: string }): (Settings?, string?)
     local backend = config.get(ctx.root, "board.backend")
     if backend == nil then
-        return command.die(NO_BOARD)
+        return nil, NO_BOARD
     end
     if
         type(backend) ~= "string"
         or (backend ~= core.Backend.POMB and backend ~= core.Backend.LOCAL)
     then
-        return command.die(
+        return nil,
             'The `backend` setting of `[board]` must be "pomb" or "local" in `.dev/config.toml`.'
-        )
     end
     local name = config.get(ctx.root, "board.name")
     if name == nil then
         name = fs.basename(ctx.root)
     end
     if type(name) ~= "string" or name == "" then
-        return command.die(
+        return nil,
             "The `name` setting of `[board]` must be a non-empty string in `.dev/config.toml`."
-        )
     end
     local setting = config.get(ctx.root, "board.path")
     local path: string? = nil
     if setting ~= nil then
         if backend ~= core.Backend.LOCAL then
-            return command.die(
-                'The `path` setting of `[board]` only applies to `backend = "local"`.'
-            )
+            return nil, 'The `path` setting of `[board]` only applies to `backend = "local"`.'
         end
         if
             type(setting) ~= "string"
@@ -191,16 +188,15 @@ function M.settings(ctx: { root: string }): Settings
             or setting:find("..", 1, true)
             or setting:find("//", 1, true)
         then
-            return command.die(
+            return nil,
                 "The `path` setting of `[board]` must be a relative path inside the project, such as `.dev/board.json`."
-            )
         end
         path = ctx.root .. "/" .. setting
     end
     local columns = M.column_map(ctx.root)
     local collision = core.column_collision(columns)
     if collision then
-        return command.die(collision)
+        return nil, collision
     end
     return {
         backend = backend,
@@ -208,7 +204,19 @@ function M.settings(ctx: { root: string }): Settings
         path = path,
         root = ctx.root,
         columns = columns,
-    }
+    },
+        nil
+end
+
+---Read the board a project configures, and stop the command when the setting is wrong.
+---@param ctx the command's context
+---@return the board's backend and name
+function M.settings(ctx: { root: string }): Settings
+    local settings, why = M.read_settings(ctx)
+    if not settings then
+        return command.die(why or NO_BOARD)
+    end
+    return settings
 end
 
 ---Build the backend of the board a project root configures.

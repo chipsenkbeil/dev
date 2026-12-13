@@ -267,6 +267,53 @@ test("doctor answers a local board without a credential", function()
     ok(out:find("PASS queue ", 1, true), out)
 end)
 
+test("doctor prints every row and exits 1 when the board backend is malformed", function()
+    -- Make a project whose board backend is neither pomb nor local
+    local root, home = board_support.setup(
+        table.concat({ "[board]", 'backend = "carrier"', 'name = "mine"', "" }, "\n")
+    )
+    tailscale(root, "Running")
+
+    -- Run doctor and expect the setting named on the failure, which prints first
+    local out, code = board_support.dev(root, home, { "doctor" })
+    eq(code, 1, out)
+    ok(out:find("^FAIL board%-reachable The `backend` setting of `%[board%]` must be"), out)
+    ok(out:find("\nPASS tailnet ", 1, true), out)
+    ok(out:find("\nUNPROVEN token-valid ", 1, true), out)
+    ok(out:find("\nUNPROVEN token-scope ", 1, true), out)
+    ok(out:find("\nUNPROVEN queue The `backend` setting", 1, true), out)
+end)
+
+test("doctor fails the queue on a malformed board under the bootstrap profile", function()
+    -- Make a project whose board name is empty
+    local root, home =
+        board_support.setup(table.concat({ "[board]", 'backend = "pomb"', 'name = ""', "" }, "\n"))
+
+    -- Run doctor under bootstrap and expect the setting named on the queue row
+    local out, code = board_support.dev(root, home, { "doctor", "--profile", "bootstrap" })
+    eq(code, 1, out)
+    ok(out:find("^FAIL queue The `name` setting of `%[board%]` must be"), out)
+    ok(out:find("\nSKIP tailnet not in this profile\n", 1, true), out)
+end)
+
+test("doctor fails the board when the Pomb url is unset and never prompts", function()
+    -- Make a Pomb project with no server, whose user config sets no url
+    local root, home = board_support.setup(
+        table.concat({ "[board]", 'backend = "pomb"', 'name = "dotfiles"', "" }, "\n")
+    )
+    assert(fs.write(home .. "/.config/dev/config.toml", '[board.pomb]\nfield_prefix = "runner"\n'))
+    tailscale(root, "Running")
+
+    -- Run doctor and expect the unset setting named and the other rows printed
+    local out, code = board_support.dev(root, home, { "doctor" })
+    eq(code, 1, out)
+    ok(out:find("^FAIL board%-reachable The board.pomb.url setting is not set"), out)
+    ok(out:find("\nPASS tailnet ", 1, true), out)
+    ok(out:find("\nUNPROVEN token-valid ", 1, true), out)
+    ok(out:find("\nUNPROVEN queue The board.pomb.url setting is not set", 1, true), out)
+    eq(lines_with(out, "PASS board-reachable"), 0, out)
+end)
+
 test("doctor skips the board rows for a project with no board", function()
     -- Make a project whose config has no board section
     local root, home = board_support.setup("")

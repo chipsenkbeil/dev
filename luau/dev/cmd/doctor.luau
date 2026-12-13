@@ -172,9 +172,8 @@ local function queue_row(waiting: number?, why: string?): Row
 end
 
 ---Count the offline queue from the board's settings, which never opens the backend.
----@param ctx the command's context
-local function queue_of_settings(ctx: command.Ctx): Row
-    local settings = open.settings({ root = ctx.root })
+---@param settings the board's settings
+local function queue_of_settings(settings: open.Settings): Row
     if settings.backend ~= POMB then
         return queue_row(0, nil)
     end
@@ -195,10 +194,27 @@ local function board_rows(ctx: command.Ctx, bootstrap: boolean): { Row }
         return rows
     end
 
+    -- Fail the board rows when a setting is wrong, since reading it the usual way ends the command
+    local settings, bad = open.read_settings({ root = ctx.root })
+    if not settings then
+        local reason = bad or NOT_OPENED
+        if bootstrap then
+            local rows = skipped(NETWORK_ROWS, NOT_IN_PROFILE)
+            rows[#rows + 1] = row(Status.FAIL, "queue", reason)
+            return rows
+        end
+        return {
+            row(Status.FAIL, "board-reachable", reason),
+            row(Status.UNPROVEN, "token-valid", NOT_OPENED),
+            row(Status.UNPROVEN, "token-scope", NOT_OPENED),
+            row(Status.UNPROVEN, "queue", reason),
+        }
+    end
+
     -- Count the queue alone under bootstrap, since opening a Pomb board reads its token and columns
     if bootstrap then
         local rows = skipped(NETWORK_ROWS, NOT_IN_PROFILE)
-        rows[#rows + 1] = queue_of_settings(ctx)
+        rows[#rows + 1] = queue_of_settings(settings)
         return rows
     end
 
