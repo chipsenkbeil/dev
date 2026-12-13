@@ -315,6 +315,9 @@ local function run_shared(
         DEV_CI_CARD = shape.text(env[remote.CARD_ENV]),
     }, { tty = false })
     local run_env: { [string]: string | number } = {}
+    if env[check.TREE_ENV] then
+        run_env[check.TREE_ENV] = env[check.TREE_ENV]
+    end
     if label then
         run_env.DEV_AGENT = label
     end
@@ -746,10 +749,14 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     for row, count in pairs(narrowed) do
         ran[row] = { table.unpack(argvs[row], #argvs[row] - count + 1) }
     end
+    local expected = land.tree_id(root_of(backend), before.commit)
     local env: { [string]: string | number } = {
         [remote.COMMAND_ENV] = remote.Command.CHECK,
         [remote.CARD_ENV] = short,
     }
+    if expected then
+        env[check.TREE_ENV] = expected
+    end
     local listed = mac_only_files(root_of(backend))
     local mac: { [number]: boolean } = {}
     for i, argv in ipairs(argvs) do
@@ -936,7 +943,6 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     end
 
     -- Hold each finished row to the tree of the checked commit, once
-    local expected = land.tree_id(root_of(backend), before.commit)
     local tree_notes: { string } = {}
     local function hold(finished: { check.Row })
         for _, found in

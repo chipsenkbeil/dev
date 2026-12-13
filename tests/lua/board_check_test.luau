@@ -1951,9 +1951,20 @@ local function group_ci(opts, head, checked_tree)
     if reused_tree == true then
         reused_tree = checked_tree
     end
+    local reused_source = opts.reused_source_tree
+    if reused_source == true then
+        reused_source = checked_tree
+    end
+    local source_tree = opts.source_tree
+    if source_tree == true then
+        source_tree = checked_tree
+    end
     local tree_field = ""
     if tree then
         tree_field = string.format('"tree":"%s",', tree)
+    end
+    if source_tree then
+        tree_field = tree_field .. string.format('"source_tree":"%s",', source_tree)
     end
     local ps = opts.unreadable and "exit 1"
         or string.format(
@@ -1967,6 +1978,9 @@ local function group_ci(opts, head, checked_tree)
         local reused_field = ""
         if reused_tree ~= "" then
             reused_field = string.format('"tree":"%s",', reused_tree)
+        end
+        if reused_source then
+            reused_field = reused_field .. string.format('"source_tree":"%s",', reused_source)
         end
         ps = string.format(
             [[if [ "$2" = 5ea111 ]; then echo '{"status":"passed",%s"jobs":[]}'; else %s; fi]],
@@ -2038,6 +2052,10 @@ type GroupCheckOpts = {
     ---the tree the fake run `5ea111` reports, which a reused job names, true for the working
     ---copy's tree
     reused_tree: (string | boolean)?,
+    ---the source tree the fake run reports, true for the working copy's tree, none when nil
+    source_tree: (string | boolean)?,
+    ---the source tree the fake run `5ea111` reports, true for the working copy's tree
+    reused_source_tree: (string | boolean)?,
     ---the commit the fake run reports, the working copy's commit when nil
     source: string?,
     ---whether the record read back is the newest comment, a partial one included
@@ -2393,6 +2411,96 @@ test("a reused run that names no tree is recorded with no comparison and says so
     })
     eq(code, 0, out)
     ok(out:find("the reused run 5ea111 names no tree", 1, true), out)
+end)
+
+test("a run whose source tree is the checked tree passes despite its own tree", function()
+    local out, code, body, _, _, _, tree = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        tree = OTHER_TREE,
+        source_tree = true,
+    })
+    eq(code, 0, out)
+    eq(check.parse(body).rows[1].result, "pass")
+    eq(check.parse(body).rows[1].tree, tree)
+end)
+
+test("a run whose source tree differs fails naming the run, both trees and source", function()
+    local out, code, body = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        tree = true,
+        source_tree = OTHER_TREE,
+    })
+    eq(code, 1, out)
+    ok(
+        out:find(
+            "The ci run 8cb600 tested source tree aaaaaaaaaaaa, but the checked commit holds tree",
+            1,
+            true
+        ),
+        out
+    )
+    eq(check.parse(body).rows[1].result, "fail")
+end)
+
+test("a reused run is held to its source tree when it names one", function()
+    local out, code = group_check({
+        jobs = REUSED_LINT,
+        run = group_run(0),
+        tree = true,
+        reused_tree = OTHER_TREE,
+        reused_source_tree = true,
+    })
+    eq(code, 0, out)
+
+    out, code = group_check({
+        jobs = REUSED_LINT,
+        run = group_run(0),
+        tree = true,
+        reused_tree = true,
+        reused_source_tree = OTHER_TREE,
+    })
+    eq(code, 1, out)
+    ok(
+        out:find("took its result from run 5ea111, which tested source tree aaaaaaaaaaaa", 1, true),
+        out
+    )
+end)
+
+test("a run whose source tree is not a tree id is compared by its own tree", function()
+    local out, code = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        tree = OTHER_TREE,
+        source_tree = "none",
+    })
+    eq(code, 1, out)
+    ok(out:find("The ci run 8cb600 tested tree aaaaaaaaaaaa", 1, true), out)
+    ok(not out:find("source tree", 1, true), out)
+end)
+
+test("a shared ci run starts with the checked commit's tree in the env", function()
+    local run =
+        string.format('echo "tree=$%s" >> "$CI_LOG"; echo "run 8cb600"; exit 0', check.TREE_ENV)
+    local out, code, _, log, _, _, tree = group_check({ jobs = PASSED, run = run, tree = true })
+    eq(code, 0, out)
+    ok(log:find("tree=" .. tree .. "\n", 1, true), log)
+end)
+
+test("a row that runs on its own starts with the checked commit's tree in the env", function()
+    -- Fake the dev a lone test row starts, and have it log the env it was given
+    local own = string.format('echo "own tree=$%s" >> "$CI_LOG"; exit 0', check.TREE_ENV)
+    local out, code, _, log, _, _, tree = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "2",
+        own = own,
+        rows = { "dev --remote lint", "dev --remote test", "true" },
+        touch = "tests/b_test.lua",
+    })
+    eq(code, 0, out)
+    ok(log:find("own tree=" .. tree .. "\n", 1, true), log)
 end)
 
 test("check --rows groups the named jobs into one ci run and leaves the others not-run", function()

@@ -22,6 +22,9 @@ M.QUEUE_SECONDS = 86400
 ---The most seconds `--timeout` accepts.
 M.MAX_SECONDS = 86400
 
+---The env name a row reads to learn the git tree id of the commit the check records.
+M.TREE_ENV = "DEV_CHECK_TREE"
+
 ---Read the seconds a checks row may take when `--timeout` is not given.
 ---
 ---A `[board.check]` table with a `seconds` key in the config sets it, and a value that is not
@@ -1784,13 +1787,26 @@ end
 
 ---Read the git tree id a `ci ps --json` document names.
 ---@param doc the run's document
+---@param field the field to read, `tree` or `source_tree`
 ---@return tree the id in lower case, nil when ci names none
-local function document_tree(doc: unknown): string?
-    local tree = shape.field(doc, "tree")
+local function document_field(doc: unknown, field: string): string?
+    local tree = shape.field(doc, field)
     if type(tree) == "string" and tree:match("^%x+$") then
         return tree:lower()
     end
     return nil
+end
+
+---Read the git tree id a run is held to, which is the source tree a staged run declares.
+---@param doc the run's document
+---@return tree the source tree when the run names one, else its tree, nil when it names neither
+---@return source whether the id is the declared source tree
+local function document_tree(doc: unknown): (string?, boolean)
+    local source = document_field(doc, "source_tree")
+    if source then
+        return source, true
+    end
+    return document_field(doc, "tree"), false
 end
 
 ---Find the run whose passed result a job of a run took.
@@ -1827,7 +1843,8 @@ export type HoldOpts = {
 ---Read the tree and reused run of each row ci run and hold a passed row to the checked tree.
 ---
 ---A row whose run, or whose reused job's run, tested another tree fails with both trees named.
----A run with no tree is kept with no comparison and a note says so. Each row is read once.
+---A run that declares a source tree is held to that tree instead of its own. A run with no tree is
+---kept with no comparison and a note says so. Each row is read once.
 ---@param opts the rows and the checked commit's tree
 ---@return notes the sentences to print after the rows, in place order
 function M.hold_trees(opts: HoldOpts): { string }
@@ -1847,7 +1864,10 @@ function M.hold_trees(opts: HoldOpts): { string }
         if row and not row.held and row.run_id ~= NO_RUN and row.result ~= M.Result.NOT_RUN then
             row.held = true
             local doc = read(row.run_id)
-            local tree = if doc then document_tree(doc) else nil
+            local tree, staged = nil, false
+            if doc then
+                tree, staged = document_tree(doc)
+            end
             local job = M.job_row(opts.argvs[place], opts.own)
             row.tree = tree
             row.reused = if doc then document_reused(doc, job) else nil
@@ -1873,15 +1893,19 @@ function M.hold_trees(opts: HoldOpts): { string }
                     )
                 elseif tree ~= opts.expected then
                     problem = string.format(
-                        "The ci run %s tested tree %s, but the checked commit holds tree %s.",
+                        "The ci run %s tested %s%s, but the checked commit holds tree %s.",
                         row.run_id,
+                        staged and "source tree " or "tree ",
                         short(tree),
                         short(opts.expected)
                     )
                 end
                 if row.reused and not problem and opts.expected then
                     local source = read(row.reused)
-                    local reused_tree = if source then document_tree(source) else nil
+                    local reused_tree, reused_staged = nil, false
+                    if source then
+                        reused_tree, reused_staged = document_tree(source)
+                    end
                     if not reused_tree then
                         notes[#notes + 1] = string.format(
                             "Row %d: the reused run %s names no tree, so it was recorded with no tree comparison.",
@@ -1890,9 +1914,10 @@ function M.hold_trees(opts: HoldOpts): { string }
                         )
                     elseif reused_tree ~= opts.expected then
                         problem = string.format(
-                            "The ci run %s took its result from run %s, which tested tree %s, but the checked commit holds tree %s.",
+                            "The ci run %s took its result from run %s, which tested %s%s, but the checked commit holds tree %s.",
                             row.run_id,
                             row.reused,
+                            reused_staged and "source tree " or "tree ",
                             short(reused_tree),
                             short(opts.expected)
                         )

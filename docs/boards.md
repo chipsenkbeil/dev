@@ -3371,6 +3371,15 @@ output says `ci run RUN names no tree, so it was recorded with no tree
 comparison.` Under `--expect-fail` a mismatch is only printed, never turned into
 a failure.
 
+A run that stages its own tree, as a row does that copies the project and edits
+the copy before it runs ci, declares the tree it was staged from as
+`source_tree` in its document. `check` then compares that tree in place of
+`tree`, for the run and for a reused run alike, and a mismatch reads `tested
+source tree A`. A run with no `source_tree`, or a null one, is compared by its
+`tree` as above. Every row runs with `DEV_CHECK_TREE` set to the full git tree
+id of the commit the check records, which a staging row passes to `ci run
+--source-tree`.
+
 Before its rows start, `check` posts a plain status note, `Check started at
 commit C on N rows, by NAME.`, so a card whose rows still wait in ci shows a
 check in progress. A reader takes a start note newer than the last
