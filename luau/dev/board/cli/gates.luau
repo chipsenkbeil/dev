@@ -110,6 +110,9 @@ local function checks_refusal(backend: core.Backend, card: core.Card, children: 
     if #card.checks > 0 or children > 0 then
         return nil
     end
+    if card.prefix_mismatch then
+        return failure(card.prefix_mismatch)
+    end
     local why, problem = common.named_field_problem(backend, core.CHECKS_FIELD)
     if problem then
         return problem

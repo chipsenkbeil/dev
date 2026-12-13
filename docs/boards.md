@@ -114,6 +114,15 @@ prefix, a dot and the name, so the default gives `dev.checks`, `dev.allow`,
 `runner.checks` and the rest. A local board keeps the bare names whatever the
 key says.
 
+dev reads a card through one key, so the prefix must match the one the other
+tool on the board uses. A card whose fields hold a `<other>.checks`
+key and none under the configured prefix is not read as a card with no checks.
+`dev board check` and a move to Ready refuse it with one sentence that names
+both prefixes: `The card's checks sit under the prefix "other", but dev reads
+the prefix "dev", so set board.pomb.field_prefix to the one the other tool on
+the board uses.` A card with no checks key under any prefix still reads as
+having no checks rows.
+
 ## The token
 
 `token` names a `pass` entry. dev runs `pass show` under a 10 second timeout

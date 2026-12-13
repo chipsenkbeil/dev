@@ -71,6 +71,9 @@ export type Card = {
     outcomes: { Outcome },
     ---true when the board sent outcomes dev cannot read, so `outcomes` may be short
     outcomes_unreadable: boolean?,
+    ---the sentence that names both prefixes when the card's checks sit under another one, nil
+    ---otherwise
+    prefix_mismatch: string?,
 }
 
 export type Outcome = {

@@ -266,7 +266,10 @@ function M.check(backend: core.Backend, given: command.Opts, args: command.Args)
         end
     end
     if #card.checks == 0 then
-        return failure(`Card {short} has no checks rows. Set them with \`dev board checks\`.`)
+        return failure(
+            card.prefix_mismatch
+                or `Card {short} has no checks rows. Set them with \`dev board checks\`.`
+        )
     end
     for _, place in ipairs(flags.rows or {}) do
         if place > #card.checks then

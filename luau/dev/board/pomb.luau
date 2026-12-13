@@ -1259,8 +1259,40 @@ function Backend.__field_key(self: Backend, name: string): string
     return key
 end
 
+---Name the prefix another tool gave a card's checks field when none sits under the configured key.
+---@param task the task row
+---@param key the configured key of the checks field
+---@return the other prefix, the first in order when several, nil when the card holds none
+local function foreign_prefix(task: Doc, key: string): string?
+    local fields = task.fields
+    if type(fields) ~= "table" or present(shape.field(fields, key)) ~= nil then
+        return nil
+    end
+    local found: string? = nil
+    for name, value in pairs(fields) do
+        local prefix = if type(name) == "string"
+            then name:match(`^(.+)%.{core.CHECKS_FIELD}$`)
+            else nil
+        if prefix and present(value) ~= nil and (found == nil or prefix < found) then
+            found = prefix
+        end
+    end
+    return found
+end
+
+---Say that a card's checks sit under another prefix than the configured one.
+---@param other the prefix the card's checks sit under
+---@param key the configured key of the checks field
+---@return the sentence naming both prefixes
+local function mismatch_sentence(other: string, key: string): string
+    local configured = key:sub(1, #key - #core.CHECKS_FIELD - 1)
+    return `The card's checks sit under the prefix "{other}", but dev reads the prefix "{configured}", so set board.pomb.field_prefix to the one the other tool on the board uses.`
+end
+
 function Backend.__card(self: Backend, task: Doc): core.Card
     local outcomes, readable = outcomes_of(task)
+    local checks_key = self:__field_key(core.CHECKS_FIELD)
+    local other = foreign_prefix(task, checks_key)
     local colors, values = self.__colors or {}, self.__values or {}
     local color_id = shape.text(present(task.color_id))
     local due_at = shape.text(task.due_at)
@@ -1268,7 +1300,8 @@ function Backend.__card(self: Backend, task: Doc): core.Card
         epic = epic_counts(task),
         due = if due_at then due_at:match("^%d%d%d%d%-%d%d%-%d%d") else nil,
         kind = if task.kind == core.Kind.EPIC then core.Kind.EPIC else core.Kind.TASK,
-        checks = runs_of(task, self:__field_key(core.CHECKS_FIELD)),
+        checks = runs_of(task, checks_key),
+        prefix_mismatch = if other then mismatch_sentence(other, checks_key) else nil,
         allow = field_names(task, self:__field_key(core.ALLOW_FIELD)),
         tests = field_names(task, self:__field_key(core.TESTS_FIELD)),
         files = field_names(task, self:__field_key(core.FILES_FIELD)),
