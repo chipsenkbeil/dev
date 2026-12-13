@@ -533,7 +533,366 @@ local function aged(columns, days, labels)
     return cards, times
 end
 
+local POMB_ID_A = "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa"
+local POMB_ID_B = "bbbbbbbb-1111-4bbb-8bbb-bbbbbbbbbbbb"
+local YELLOW_ID = "yellow-id"
+local BLUE_ID = "blue-id"
+
+local SERVERS = {}
+
+---Make a project and a home whose user config points at a Pomb.
+---@param project the project's `.dev/config.toml`
+---@return the project root
+---@return the home directory
+local function setup(project)
+    local root = support.sandbox({ [".dev/config.toml"] = project }, {})
+    local home = support.tempdir()
+    assert(fs.mkdir(home .. "/.config/dev", { parents = true }))
+    assert(fs.write(
+        home .. "/.config/dev/config.toml",
+        table.concat({
+            "[board.pomb]",
+            'url = "https://pomb.example"',
+            'field_prefix = "runner"',
+            'token = "pass:secrets/worker/token/pomb"',
+            "",
+        }, "\n")
+    ))
+    return root, home
+end
+
+---Make the environment a board test runs dev in.
+---@param home the home directory from `setup`
+---@param extra variables to add or replace
+---@return the environment
+local function env_of(home, extra)
+    local env = {
+        HOME = home,
+        XDG_STATE_HOME = home .. "/state",
+        CLAUDE_SESSION_ID = "one",
+        DEV_AGENT = "dotfiles/one",
+        DEV_PASS_LOCK = home .. "/pass.lock",
+    }
+    for name, value in pairs(extra or {}) do
+        env[name] = value
+    end
+    return env
+end
+
+local sync
+
+---Run dev on a board project, pointing the user config at its fake Pomb first.
+---@param root the project root
+---@param home the home directory
+---@param args the command line after `dev`
+---@param extra variables to add to the environment
+---@return the output
+---@return the exit code
+local function dev(root, home, args, extra)
+    if SERVERS[root] then
+        sync(root, home)
+    end
+    return support.dev(root, args, { env = env_of(home, extra) })
+end
+
+local BOARDS = '[{"id":"board-1","name":"dotfiles","archived":false}]'
+local DETAIL = '{"id":"board-1","name":"dotfiles","columns":['
+    .. '{"id":"col-backlog","name":"'
+    .. support.COLUMN_NAME.BACKLOG
+    .. '"},{"id":"col-ready","name":"'
+    .. support.COLUMN_NAME.READY
+    .. '"},'
+    .. '{"id":"col-progress","name":"'
+    .. support.COLUMN_NAME.PROGRESS
+    .. '"},'
+    .. '{"id":"col-review","name":"'
+    .. support.COLUMN_NAME.REVIEW
+    .. '"},{"id":"col-done","name":"'
+    .. support.COLUMN_NAME.DONE
+    .. '"}]}'
+local COLORS = '[{"id":"'
+    .. YELLOW_ID
+    .. '","value":"yellow","label":"1 Pomodoro"},'
+    .. '{"id":"'
+    .. BLUE_ID
+    .. '","value":"blue","label":"3 Pomodori"},'
+    .. '{"id":"white-id","value":"white","label":"Unsized"}]'
+local EXPORT = '{"tasks":['
+    .. support.pomb_export_task({
+        id = POMB_ID_A,
+        name = "First",
+        column_id = READY_COLUMN,
+        color_id = false,
+    })
+    .. ","
+    .. support.pomb_export_task({
+        id = POMB_ID_B,
+        name = "Second",
+        column_id = READY_COLUMN,
+        position = 2,
+        color_id = false,
+    })
+    .. "]}"
+
+local CLOSED_URL = "http://127.0.0.1:1"
+local GATEWAY = "<html>bad gateway</html>"
+
+---Make the server answer the way the old curl stub answered, from the control files in `root`.
+---A `down` file points the config at a closed port, and a `gateway` file makes every answer a 502.
+---A `who.json` file answers whoami.
+---@param root the project root
+---@param home the home directory
+function sync(root, home)
+    -- Point the user config at the server, or at a closed port when down
+    local function control(name)
+        return fs.read(root .. "/" .. name)
+    end
+    local server = SERVERS[root]
+    local url = fs.exists(root .. "/down") and CLOSED_URL or server.url
+    assert(fs.write(
+        home .. "/.config/dev/config.toml",
+        table.concat({
+            "[board.pomb]",
+            'url = "' .. url .. '"',
+            'field_prefix = "runner"',
+            'token = "pass:secrets/worker/token/pomb"',
+            "",
+        }, "\n")
+    ))
+
+    -- Define the routes the server answers with
+    local function routes_for(export, with_dead)
+        -- Answer every request with a gateway error when asked
+        local routes = {}
+        if fs.exists(root .. "/gateway") then
+            routes[#routes + 1] = { path = "*", status = 502, body = GATEWAY }
+            return routes
+        end
+
+        -- Refuse writes with a held claim when asked
+        if fs.exists(root .. "/held") then
+            routes[#routes + 1] = {
+                method = "PATCH",
+                path = "*",
+                status = 409,
+                body = '{"code":"claim_held","message":"the card holds a live claim"}',
+            }
+        end
+
+        -- Answer whoami with the credential a test wrote, when it did
+        local who = control("who.json")
+        if who then
+            routes[#routes + 1] = {
+                path = "/api/v1/auth/whoami",
+                status = tonumber((control("who_status"))),
+                body = who,
+            }
+        end
+
+        -- Serve the second card's links and the first card with its parent
+        local links_b = control("links_b.json")
+        if links_b then
+            routes[#routes + 1] = { path = "/api/tasks/" .. POMB_ID_B .. "/links", body = links_b }
+        end
+        local parent = ',"parent":{"id":"'
+            .. POMB_ID_B
+            .. '","name":"Epic"},"children_done":1,'
+            .. '"children_total":3}'
+        local first = support.export_task(export, POMB_ID_A)
+        if first then
+            first = first:gsub("}$", function()
+                return parent
+            end)
+        else
+            first = '{"id":"' .. POMB_ID_A .. '"' .. parent
+        end
+
+        -- Stage a dead copy of the card routes when asked
+        local dead
+        if with_dead and fs.exists(root .. "/detail_once") then
+            local plain = routes_for(export)
+            table.insert(plain, 1, { path = "/api/tasks/*", status = -1 })
+            dead = server:stage_copy("dead", plain)
+        end
+
+        -- Serve the card routes and the board routes
+        routes[#routes + 1] = { path = "/api/tasks/" .. POMB_ID_A, body = first, copy = dead }
+        routes[#routes + 1] =
+            { path = "/api/tasks/" .. POMB_ID_A:sub(1, 8), body = first, copy = dead }
+        routes[#routes + 1] = {
+            path = "/api/tasks/cccccccc-2222-4ccc-8ccc-cccccccccccc",
+            body = control("big.json"),
+        }
+        routes[#routes + 1] = {
+            path = "/api/tasks/dddddddd-2222-4ddd-8ddd-dddddddddddd",
+            body = control("small.json"),
+        }
+        for _, board in ipairs({ "board-1", "board-3" }) do
+            routes[#routes + 1] =
+                { path = "/api/boards/" .. board .. "/colors", body = control("colors.json") }
+            routes[#routes + 1] =
+                { path = "/api/boards/" .. board .. "/fields", body = control("fields.json") }
+        end
+        routes[#routes + 1] = { path = "/api/boards", body = control("boards.json") }
+        routes[#routes + 1] = { path = "/api/boards/board-1", body = control("detail.json") }
+        routes[#routes + 1] = { path = "/api/boards/board-3", body = control("ci.json") }
+        routes[#routes + 1] = { path = "/api/boards/board-3/export-data", body = export }
+        routes[#routes + 1] = {
+            path = "/api/boards/board-3/tasks",
+            body = export and support.export_page(export) or '{"items":[],"next_cursor":null}',
+        }
+        local page = control("page.json")
+        if page then
+            routes[#routes + 1] = { path = "/api/boards/board-1/tasks", body = page }
+        end
+
+        -- Serve the cards' own routes, the create route and the fallbacks
+        local after = control("after_post.json")
+        local owner_body = after and '{"holder":{"kind":"agent","name":"dotfiles/one"},"fence":1}'
+            or nil
+        local own = support.pomb_task_routes({ export = export, owner_body = owner_body })
+        for _, route in ipairs(own) do
+            routes[#routes + 1] = route
+        end
+        routes[#routes + 1] = {
+            method = "POST",
+            path = "/api/tasks",
+            body = '{"id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","name":"x","column_id":"col-backlog"}',
+        }
+        routes[#routes + 1] = { method = "GET", path = "/api/tasks/*/links", body = "[]" }
+        routes[#routes + 1] = { method = "GET", path = "/api/tasks/*/comments", body = "[]" }
+        routes[#routes + 1] = {
+            method = "GET",
+            path = "/api/tasks/*",
+            status = 404,
+            body = '{"code":"not_found","message":"task not found"}',
+        }
+        routes[#routes + 1] = { path = "*", body = '{"ok":true}' }
+        return routes
+    end
+
+    -- Install the routes and stage the copy served after a create
+    local export = control("export.json")
+    local routes = routes_for(export, true)
+    local after = control("after_post.json")
+    if after then
+        local staged = server:stage_copy("after_post", routes_for(after))
+        for _, route in ipairs(routes) do
+            if route.method == "POST" and route.path == "/api/tasks" then
+                route.copy = staged
+            end
+        end
+    end
+    server:set(routes)
+end
+
+---Read what Pomb was sent, one `METHOD TARGET body=BODY` line per request.
+---@param root the project root
+---@return the request log
+local function requests(root)
+    return SERVERS[root]:requests()
+end
+
+---Read the bodies Pomb was sent, one per line.
+---@param root the project root
+---@return the bodies
+local function sent_bodies(root)
+    local lines = {}
+    for body in requests(root):gmatch("\n?%u+ %S+ body=([^\n]+)") do
+        lines[#lines + 1] = body
+    end
+    return table.concat(lines, "\n") .. (#lines > 0 and "\n" or "")
+end
+
+---Make a Pomb project with a fake server, a stub `pass` and a stub `pomb`.
+---@param opts `locked` makes the stub `pass` refuse
+---@return the project root
+---@return the home directory
+local function pomb(opts)
+    -- Set up a Pomb project and write the answers the server serves
+    opts = opts or {}
+    local root, home = setup(table.concat({
+        "[board]",
+        'backend = "pomb"',
+        'name = "dotfiles"',
+        "",
+    }, "\n"))
+    for name, body in pairs({
+        ["boards.json"] = BOARDS,
+        ["detail.json"] = DETAIL,
+        ["colors.json"] = COLORS,
+        ["export.json"] = EXPORT,
+        ["fields.json"] = support.FIELDS,
+    }) do
+        assert(fs.write(root .. "/" .. name, body))
+    end
+
+    -- Start a fake Pomb server for the project
+    SERVERS[root] = support.fake_http({})
+
+    -- Stub the pass command so it hands out the token or stays locked
+    executable(
+        root .. "/bin/pass",
+        table.concat({
+            "#!/bin/sh",
+            opts.locked and "exit 1" or ('echo "' .. TOKEN .. '"'),
+            "",
+        }, "\n")
+    )
+
+    -- Stub the pomb binary, which status looks for
+    executable(`{root}/bin/pomb`, "#!/bin/sh\nexit 0\n")
+    return root, home
+end
+
+---Run dev on a Pomb project with `ROOT` set.
+---@param root the project root
+---@param home the home directory
+---@param args the command line after `dev`
+---@return the output
+---@return the exit code
+local function pomb_dev(root, home, args)
+    return dev(root, home, args, { ROOT = root })
+end
+
+---Name the offline queue file of the board `dotfiles`.
+---@param home the home directory
+---@return the path
+local function queue_path(home)
+    return home .. "/state/dev/boards/dotfiles.queue"
+end
+
+---List the calls Pomb was sent, one `METHOD TARGET` line each.
+---@param root the project root
+---@return the calls
+local function calls(root)
+    local lines = {}
+    for method, target in requests(root):gmatch("\n?(%u+) (%S+) body=") do
+        lines[#lines + 1] = method .. " " .. target .. "\n"
+    end
+    return table.concat(lines)
+end
+
 return {
+    POMB_ID_A = POMB_ID_A,
+    POMB_ID_B = POMB_ID_B,
+    YELLOW_ID = YELLOW_ID,
+    BLUE_ID = BLUE_ID,
+    SERVERS = SERVERS,
+    BOARDS = BOARDS,
+    DETAIL = DETAIL,
+    COLORS = COLORS,
+    EXPORT = EXPORT,
+    setup = setup,
+    env_of = env_of,
+    dev = dev,
+    sync = sync,
+    requests = requests,
+    sent_bodies = sent_bodies,
+    pomb = pomb,
+    pomb_dev = pomb_dev,
+    queue_path = queue_path,
+    calls = calls,
     ASK_TASTE = ASK_TASTE,
     TOKEN = TOKEN,
     FROZEN_NAP_SECS = FROZEN_NAP_SECS,
