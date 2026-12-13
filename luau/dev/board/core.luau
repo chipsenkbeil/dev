@@ -65,6 +65,8 @@ export type Card = {
     tests: { string },
     ---the files its files field names, empty when it has none
     files: { string },
+    ---the kind of action its action field names, nil when it has none
+    action: string?,
     ---its Done when outcomes, empty when it has none
     outcomes: { Outcome },
     ---true when the board sent outcomes dev cannot read, so `outcomes` may be short
@@ -944,6 +946,12 @@ M.TESTS_FIELD = "tests"
 
 ---The name of the custom field that holds the files a card names.
 M.FILES_FIELD = "files"
+
+---The name of the custom field that holds the kind of action a card needs.
+M.ACTION_FIELD = "action"
+
+---The action values only a human can act on.
+M.HUMAN_ACTIONS = { "decision", "local-action", "verification" }
 
 ---The names of the card fields that init defines after the checks field, in order.
 M.CARD_FIELDS = { M.ALLOW_FIELD, M.TESTS_FIELD, M.FILES_FIELD }

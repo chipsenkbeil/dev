@@ -1272,6 +1272,7 @@ function Backend.__card(self: Backend, task: Doc): core.Card
         allow = field_names(task, self:__field_key(core.ALLOW_FIELD)),
         tests = field_names(task, self:__field_key(core.TESTS_FIELD)),
         files = field_names(task, self:__field_key(core.FILES_FIELD)),
+        action = shape.text(shape.field(task.fields, self:__field_key(core.ACTION_FIELD))),
         outcomes = outcomes,
         outcomes_unreadable = not readable,
         claimant = holder(task),

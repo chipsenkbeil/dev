@@ -1137,6 +1137,14 @@ card is split instead.
 
 `add --column ready` without `--size 1`, `2` or `3` is a usage error (exit 2).
 
+A card whose `<prefix>.action` field holds `decision`, `local-action` or
+`verification` needs a human to act, so a runner cannot work it. The prefix is
+the `field_prefix` setting of `[board.pomb]`. `move CARD
+ready` and `move CARD progress` refuse it, naming the card and the value (exit
+1). Only those two queue columns are refused. A move to Blocked, Icebox or
+Done still works, and so does `answer` with a choice whose column is Done, to
+let an agent acting on the owner's word approve and close such a card.
+
 A card also needs the three required headings of card format v4 to enter Ready.
 The optional `## Source` is never required, and an empty one is refused:
 

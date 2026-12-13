@@ -4,8 +4,10 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
+local fs = require("@dev/fs")
 local support = require("./support")
 local board_support = require("./board_support")
+local board_sandbox_support = require("./board_sandbox_support")
 local ID_C = board_support.ID_C
 local V1 = board_support.V1
 local SCAFFOLD = board_support.SCAFFOLD
@@ -16,6 +18,9 @@ local sample = board_support.sample
 local planned = board_support.planned
 local colored = board_support.colored
 local outcomes = board_support.outcomes
+
+---The action values only a human can act on
+local HUMAN_ACTIONS = { "decision", "local-action", "verification" }
 
 ---Card descriptions with an empty section or a misplaced line, each with the refusal text it draws
 local SHAPE_CASES = {
@@ -265,6 +270,121 @@ test("move to Ready counts a card with no checks row as missing them", function(
 
     -- Still move the card to Icebox
     eq(cmd_board.run("move", { "cccccccc", support.Column.ICEBOX }, backend).code, nil)
+end)
+
+test(
+    "move to Ready refuses a card with a human-only action but still closes or parks it",
+    function()
+        for _, action in ipairs(HUMAN_ACTIONS) do
+            -- Refuse the move into Ready, naming the card and the action
+            local card = colored("green")
+            card.action = action
+            local backend = fake({ card })
+            local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
+            eq(result.code, 1, action)
+            ok(result.message:find("Card cccccccc", 1, true), result.message)
+            ok(result.message:find(action, 1, true), result.message)
+            ok(result.message:find("only a human can take", 1, true), result.message)
+            eq(#backend.calls, 0)
+
+            -- Still move the same card to Blocked, Icebox and Done
+            for _, column in ipairs({
+                support.Column.BLOCKED,
+                support.Column.ICEBOX,
+                support.Column.DONE,
+            }) do
+                local other = colored("green")
+                other.action = action
+                for _, outcome in ipairs(other.outcomes) do
+                    outcome.done = true
+                end
+                local open = fake({ other })
+                local moved = cmd_board.run("move", { "cccccccc", column }, open)
+                eq(moved.code, nil, `{action} to {column}: {moved.message}`)
+                eq(open.calls[#open.calls][1], "move", `{action} to {column}`)
+            end
+        end
+    end
+)
+
+test("move to In Progress refuses a card with a human-only action", function()
+    for _, action in ipairs(HUMAN_ACTIONS) do
+        -- Refuse the move into In Progress the same way
+        local card = colored("green")
+        card.action = action
+        card.column = support.COLUMN_NAME.READY
+        local backend = fake({ card })
+        local result = cmd_board.run("move", { "cccccccc", support.Column.PROGRESS }, backend)
+        eq(result.code, 1, action)
+        ok(result.message:find("Card cccccccc", 1, true), result.message)
+        ok(result.message:find(action, 1, true), result.message)
+        eq(#backend.calls, 0)
+    end
+
+    -- Let a card with no action or another value through
+    for _, action in ipairs({ "", "other" }) do
+        local card = colored("green")
+        card.action = if action == "" then nil else action
+        local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card }))
+        eq(result.code, nil, action)
+    end
+end)
+
+test("answer with a Done choice posts to Pomb for a card with a human-only action", function()
+    for _, action in ipairs(HUMAN_ACTIONS) do
+        -- Seed a held card with a human-only action and a question whose choice 2 is Done
+        local fields = support.ready_fields():gsub("}$", `,"runner.action":"{action}"}`)
+        local export = board_sandbox_support.export_with_first_card({
+            labels = { "docs", "needs:human" },
+            description = support.READY_DESCRIPTION_JSON,
+            subtasks = support.subtasks(support.READY_OUTCOMES),
+            fields = fields,
+        })
+        local root, home = board_sandbox_support.sandbox({ export = export })
+        local question = board_sandbox_support.QUESTION_COMMENT
+            :format("null")
+            :gsub('"column_id":"col%-icebox"', '"column_id":"col-done"')
+        assert(fs.write(root .. "/comments.json", question))
+
+        -- Answer with the Done choice
+        local out, code = board_sandbox_support.dev(
+            root,
+            home,
+            { "board", "answer", "11111111-a", "--choice", "2", "--quote", "close it" }
+        )
+
+        -- Expect the answer posted
+        eq(code, 0, out)
+        eq(out, "answered 11111111 with choice 2\n")
+        local calls = board_sandbox_support.requests(root)
+        ok(calls:find("/comments/qqqqqqqq-1111-4111-8111-111111111111/answer", 1, true), calls)
+        ok(calls:find('"choice":2', 1, true), calls)
+    end
+end)
+
+test("the Pomb adapter reads the runner.action field into the card", function()
+    -- Seed a planned Ready card whose runner.action field holds a human-only value
+    local fields = support.ready_fields():gsub("}$", ',"runner.action":"verification"}')
+    local export = '{"tasks":['
+        .. support.pomb_export_task({
+            id = board_support.ID_A,
+            name = "First",
+            column_id = board_support.READY_COLUMN,
+            color_id = "yellow-id",
+            description = support.READY_DESCRIPTION_JSON,
+            subtasks = support.subtasks(support.READY_OUTCOMES),
+            fields = fields,
+        })
+        .. "]}"
+    local root, home = board_sandbox_support.sandbox({ export = export })
+
+    -- Take it, which runs the Ready gate
+    local out, code = board_sandbox_support.dev(root, home, { "board", "take", "11111111-a" })
+
+    -- Expect the refusal to name the value the adapter read
+    eq(code, 1, out)
+    ok(out:find("verification", 1, true), out)
+    ok(out:find("only a human can take", 1, true), out)
 end)
 
 local REQUIRED_CONFIG = table.concat({

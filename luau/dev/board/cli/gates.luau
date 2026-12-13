@@ -204,6 +204,11 @@ local function ready_refusal(backend: core.Backend, card: core.Card, family: Sha
     if unreadable then
         return unreadable
     end
+    if card.action and table.find(core.HUMAN_ACTIONS, card.action) then
+        return failure(
+            `Card {short} has the action {card.action}, which only a human can take, so it cannot enter Ready or In Progress. Answer it with \`dev board answer\` or move it to Blocked, Icebox or Done.`
+        )
+    end
     local missing = core.missing(card.description, #card.outcomes, children, epic)
     if #missing > 0 then
         return failure(
