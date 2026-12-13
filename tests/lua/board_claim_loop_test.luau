@@ -31,7 +31,7 @@ local requests = board_sandbox_support.requests
 local block_with = board_sandbox_support.block_with
 local curl_with = board_sandbox_support.curl_with
 local queue_file = board_sandbox_support.queue_file
-local sandbox = board_sandbox_support.sandbox
+local make_sandbox = board_sandbox_support.sandbox
 local dev = board_sandbox_support.dev
 local read = board_sandbox_support.read
 local EPIC_TASK = board_sandbox_support.EPIC_TASK
@@ -41,6 +41,15 @@ local state_file = board_sandbox_support.state_file
 local loop_pid = board_sandbox_support.loop_pid
 local loop_gone = board_sandbox_support.loop_gone
 local settle = board_sandbox_support.settle
+
+---Make a sandbox whose claim loops outlive the test, unless `opts.long_loop` is false.
+local function sandbox(opts)
+    opts = opts or {}
+    if opts.long_loop == nil then
+        opts.long_loop = true
+    end
+    return make_sandbox(opts)
+end
 
 local function refusing_moves(root)
     local REFUSED_MOVE =
@@ -396,7 +405,6 @@ end)
 test("ask ends the owner lease and a plain move to blocked keeps it", function()
     -- Claim the card and wait for the loop to renew
     local root, home = sandbox({ export = PLANNED_EXPORT })
-    assert(fs.write(root .. "/freeze", ""))
     dev(root, home, { "board", "take", "11111111-a" })
     ok(wait_until(function()
         return heartbeats(root) >= 1
@@ -439,7 +447,6 @@ test("ask ends the owner lease and a plain move to blocked keeps it", function()
 
     -- Claim a second card and wait for the loop to renew
     local kept_root, kept_home = sandbox({ export = PLANNED_EXPORT })
-    assert(fs.write(kept_root .. "/freeze", ""))
     dev(kept_root, kept_home, { "board", "take", "11111111-a" })
     ok(wait_until(function()
         return heartbeats(kept_root) >= 1
@@ -559,7 +566,6 @@ end)
 test("a move out of blocked ends the owner lease", function()
     -- Claim the card and wait for the loop to renew
     local root, home = sandbox({ export = PLANNED_EXPORT })
-    assert(fs.write(root .. "/freeze", ""))
     dev(root, home, { "board", "take", "11111111-a" })
     ok(wait_until(function()
         return heartbeats(root) >= 1
@@ -709,7 +715,7 @@ test("move into progress keeps the loop and the state", function()
 end)
 
 test("the loop ends by itself after twice the card's size", function()
-    local root, home = sandbox({ export = PLANNED_EXPORT })
+    local root, home = sandbox({ export = PLANNED_EXPORT, long_loop = false })
     dev(root, home, { "board", "take", "11111111-a" })
     ok(wait_until(function()
         return not fs.exists(state_file(home))
@@ -718,7 +724,7 @@ test("the loop ends by itself after twice the card's size", function()
 end)
 
 test("a renewal the server refuses ends the loop", function()
-    local root, home = sandbox({ export = PLANNED_EXPORT })
+    local root, home = sandbox({ export = PLANNED_EXPORT, long_loop = false })
     assert(fs.write(root .. "/hb_status", "409"))
     dev(root, home, { "board", "take", "11111111-a" })
     ok(wait_until(function()

@@ -233,6 +233,13 @@ local function queue_file(home)
     return home .. "/state/dev/boards/dotfiles.queue"
 end
 
+---Make a sandbox with a fake Pomb server, a home and stubbed commands.
+---
+---A claim loop that a take starts lives about two seconds by default, then ends by itself and
+---deletes its state file. With `opts.long_loop` it lasts until the test ends, so a test that takes
+---a card and then runs more commands still finds the loop. A test that watches the loop end by
+---itself leaves `long_loop` off.
+---@param opts the sandbox options, such as export, project, user, locked and long_loop
 local function sandbox(opts)
     -- Write the project config in a fresh sandbox
     opts = opts or {}
@@ -278,6 +285,11 @@ local function sandbox(opts)
         ["holder_links.json"] = opts.holder_links or "[]",
     }) do
         assert(fs.write(root .. "/" .. name, body))
+    end
+
+    -- Stretch every nap of the stub sleep when the claim loop has to outlive the test
+    if opts.long_loop then
+        assert(fs.write(root .. "/freeze", ""))
     end
 
     -- Stub the security, sleep and pass commands
