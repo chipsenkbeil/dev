@@ -630,6 +630,221 @@ test("review recheck record carries of and parse reads it back", function()
     eq(review.parse(review.record("code", "r", rev, "clean")).of, nil)
 end)
 
+local function commit_ids(root, head, count)
+    -- Add empty commits on top of the base and name each one
+    local ids = { head }
+    for index = 2, count do
+        must(os.run({
+            "git",
+            "-C",
+            root,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            `c{index}`,
+        }, { stdout = "null" }))
+        ids[index] = os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):gsub("\n$", "")
+    end
+    return ids
+end
+
+local function review_commit(root, home, id, commit, kind, of, verdict)
+    -- Record one review by a reviewer at a commit, with a finding unless told otherwise
+    local args = { "board", "review", id, "--kind", kind, "--by", "rev1", "--rev", commit }
+    args[#args + 1] = "--verdict"
+    args[#args + 1] = verdict or "needs-work"
+    if of then
+        args[#args + 1] = "--of"
+        args[#args + 1] = of
+    end
+    return dev(root, home, args)
+end
+
+test("review refuses a fourth new commit after three rounds with findings", function()
+    -- Review three commits of one card, each with a finding
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    local ids = commit_ids(root, head, 4)
+    for index = 1, 3 do
+        local out, code = review_commit(root, home, id, ids[index], "code")
+        eq(code, 0, out)
+    end
+
+    -- Refuse the fourth, name the card and the handoff, and record nothing
+    local out, code = review_commit(root, home, id, ids[4], "code")
+    eq(code, 1, out)
+    ok(out:find(`Card {id:sub(1, 8)} is past its review round cap of 3`, 1, true), out)
+    ok(
+        out:find("The claimant hands it to a lead with the needs:lead label in Blocked.", 1, true),
+        out
+    )
+    eq(#comments(home), 3)
+end)
+
+test("review takes a round cap of 5 from the project config", function()
+    -- Raise the cap to 5 and review five commits
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    assert(fs.write(
+        root .. "/.dev/config.toml",
+        table.concat({
+            "[board]",
+            'backend = "local"',
+            'name = "mine"',
+            "[board.review]",
+            "round_cap = 5",
+            "",
+        }, "\n")
+    ))
+    local ids = commit_ids(root, head, 6)
+    for index = 1, 5 do
+        local out, code = review_commit(root, home, id, ids[index], "code")
+        eq(code, 0, out)
+    end
+
+    -- Refuse the sixth commit
+    local out, code = review_commit(root, home, id, ids[6], "code")
+    eq(code, 1, out)
+    ok(out:find("past its review round cap of 5", 1, true), out)
+    eq(#comments(home), 5)
+end)
+
+test("review refuses a second commit at a cap of 1 once one round holds a finding", function()
+    -- Set a cap of 1 and review one commit with a finding
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    assert(fs.write(
+        root .. "/.dev/config.toml",
+        table.concat({
+            "[board]",
+            'backend = "local"',
+            'name = "mine"',
+            "[board.review]",
+            "round_cap = 1",
+            "",
+        }, "\n")
+    ))
+    local ids = commit_ids(root, head, 2)
+    local out, code = review_commit(root, home, id, ids[1], "code")
+    eq(code, 0, out)
+
+    -- Refuse the next commit
+    out, code = review_commit(root, home, id, ids[2], "code")
+    eq(code, 1, out)
+    ok(out:find("past its review round cap of 1", 1, true), out)
+end)
+
+test("review records a style review and a recheck at a commit already in a round", function()
+    -- Fill the cap with three commits that hold findings
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    local ids = commit_ids(root, head, 3)
+    for index = 1, 3 do
+        local out, code = review_commit(root, home, id, ids[index], "code")
+        eq(code, 0, out)
+    end
+
+    -- Join a round with a style review and a recheck at its commit
+    local out, code = review_commit(root, home, id, ids[1], "style")
+    eq(code, 0, out)
+    out, code = review_commit(root, home, id, ids[2], "recheck", "code")
+    eq(code, 0, out)
+    eq(#comments(home), 5)
+end)
+
+test("review never counts a round where every review is clean", function()
+    -- Review four commits clean, such as a re-review after each rebase
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    local ids = commit_ids(root, head, 5)
+    for index = 1, 4 do
+        local out, code = review_commit(root, home, id, ids[index], "code", nil, "clean")
+        eq(code, 0, out)
+    end
+
+    -- Record a fifth, which no clean round holds back
+    local out, code = review_commit(root, home, id, ids[5], "code", nil, "clean")
+    eq(code, 0, out)
+    eq(#comments(home), 5)
+end)
+
+test("review counts only the rounds with a finding in a mix with clean rounds", function()
+    -- Review two commits with findings and two clean
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    local ids = commit_ids(root, head, 6)
+    local verdicts = { "needs-work", "clean", "minor", "clean" }
+    for index, verdict in ipairs(verdicts) do
+        local out, code = review_commit(root, home, id, ids[index], "code", nil, verdict)
+        eq(code, 0, out)
+    end
+
+    -- Accept a fifth commit, since two rounds count, and a third finding fills the cap
+    local out, code = review_commit(root, home, id, ids[5], "code")
+    eq(code, 0, out)
+    out, code = review_commit(root, home, id, ids[6], "code")
+    eq(code, 1, out)
+    ok(out:find("findings in 3 review rounds", 1, true), out)
+    eq(#comments(home), 5)
+end)
+
+test("review refuses a round cap that is not a whole number from 1", function()
+    for _, value in ipairs({ "0", "2.5", '"x"' }) do
+        -- Set the bad cap and review once
+        local root, home, head = git_root()
+        local id = card_in(root, home)
+        assert(fs.write(
+            root .. "/.dev/config.toml",
+            table.concat({
+                "[board]",
+                'backend = "local"',
+                'name = "mine"',
+                "[board.review]",
+                `round_cap = {value}`,
+                "",
+            }, "\n")
+        ))
+
+        -- Stop with exit 1 and name the setting
+        local out, code = review_commit(root, home, id, head, "code")
+        eq(code, 1, out)
+        ok(out:find("`round_cap` setting of `[board.review]`", 1, true), out)
+        eq(#comments(home), 0)
+    end
+end)
+
+test("standing counts a round once, by any finding, and a recheck joins its commit", function()
+    -- Read records at three commits and a note that is no record
+    local function body(kind, commit, verdict, of)
+        return review.record(kind, "r", { commit = commit, change = "-" }, verdict, of)
+    end
+    local past = {
+        { body = body("code", "aa", "clean") },
+        { body = "not a review" },
+        { body = body("recheck", "aa", "minor", "code") },
+        { body = body("style", "aa", "needs-work") },
+        { body = body("style", "bb", "clean") },
+        { body = body("code", "cc", "needs-work") },
+    }
+
+    -- Count the two rounds with a finding and place the commit
+    local counted, joined = review.standing(past, "bb")
+    eq(counted, 2)
+    eq(joined, true)
+    counted, joined = review.standing(past, "dd")
+    eq(joined, false)
+
+    -- Refuse only a new commit, and only at the cap
+    eq(review.cap_refusal("abc", past, "dd", 3), nil)
+    ok(review.cap_refusal("abc", past, "dd", 2) ~= nil)
+    eq(review.cap_refusal("abc", past, "bb", 2), nil)
+end)
+
 test("review refuses an unknown kind, a missing flag and a rev that is not a commit", function()
     -- Refuse an unknown kind and name the known ones
     local root, home = git_root()

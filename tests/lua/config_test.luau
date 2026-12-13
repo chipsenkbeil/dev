@@ -171,6 +171,7 @@ test("dev config lists each key without a terminal and exits 1 for a required on
             "board.pomb.field_prefix: unset",
             "gerrit.port: unset",
             "board.ship.source_roots: unset",
+            "board.review.round_cap: unset, default 3",
             "",
         }, "\n")
     )
@@ -213,6 +214,21 @@ test("dev config takes a pass reference after it refused another answer", functi
 
     -- Write the good reference
     eq(assert(toml.parse(body)).board.pomb.token, "pass:ok/ref")
+end)
+
+test("dev config takes a review round cap, refuses a bad one and lists a set one", function()
+    -- Answer the cap with 0 and then 5, and skip the keys before it
+    local out, code, body = wizard(REQUIRED_SET, true, lines({ "", "", "", "0", "5", "" }))
+    eq(code, 0)
+    ok(
+        out:find("The key board.review.round_cap takes a whole number from 1 to 65535.", 1, true),
+        out
+    )
+    eq(assert(toml.parse(body)).board.review, { round_cap = 5 })
+
+    -- List a cap that is set with no default beside it
+    out = wizard(lines({ REQUIRED_SET, "[board.review]", "round_cap = 2", "" }), false)
+    ok(out:find("board.review.round_cap: set\n", 1, true), out)
 end)
 
 test("dev config refuses a port that is not in range", function()

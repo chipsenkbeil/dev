@@ -3,6 +3,7 @@ local config = require("@dev/config")
 local command = require("@dev/command")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local review = require("@dev/board/review")
 local term = require("@dev/term")
 local text = require("@dev/text")
 local toml = require("@dev/toml")
@@ -17,7 +18,7 @@ export type Kind = "string" | "integer" | "list" | "pass"
 type KindSet = {
     ---the answer is kept as typed
     STRING: Kind,
-    ---the answer is a whole port number
+    ---the answer is a whole number from 1 to 65535
     INTEGER: Kind,
     ---the answer is a comma separated list
     LIST: Kind,
@@ -38,6 +39,8 @@ export type Key = {
     required: boolean,
     ---the prompt shown for the key
     ask: string,
+    ---the value the setting takes when it is unset, listed beside the key
+    default: number?,
 }
 
 type Answer = {
@@ -71,7 +74,14 @@ M.KEYS = {
         required = false,
         ask = "Source roots, comma separated",
     },
-}
+    {
+        name = review.ROUND_CAP_KEY,
+        kind = Kind.INTEGER,
+        required = false,
+        ask = "Review round cap",
+        default = review.DEFAULT_ROUND_CAP,
+    },
+} :: { Key }
 
 ---The sentence that says why `toml.set` wrote nothing, before the parser's line when it has one
 local SET_REFUSALS: { [string]: string } = {
@@ -216,6 +226,9 @@ local function report(is_unset: { [string]: boolean }, interactive: boolean)
             local state = "set"
             if is_unset[key.name] then
                 state = key.required and "unset, required" or "unset"
+                if key.default then
+                    state ..= `, default {key.default}`
+                end
             end
             command.say(key.name .. ": " .. state)
         end

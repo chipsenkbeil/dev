@@ -454,6 +454,7 @@ value in a project's `.dev/config.toml` leaves a key unset to the wizard.
 | `board.pomb.field_prefix` | optional | the prefix of the board's custom field keys |
 | `gerrit.port` | optional | the Gerrit SSH port, a whole number from 1 to 65535 |
 | `board.ship.source_roots` | optional | a comma separated list of source folders |
+| `board.review.round_cap` | optional | the review round cap, a whole number from 1 to 65535 |
 
 - On a terminal it prints the keys that are set, then asks for each unset one as
   a line on standard input. A blank answer skips an optional key and asks a
@@ -463,6 +464,7 @@ value in a project's `.dev/config.toml` leaves a key unset to the wizard.
   It exits 1 when a required key is still unset at the end, and 0 otherwise.
 - With no terminal it asks nothing and writes nothing. It prints each key with
   `set`, `unset` or `unset, required`, and exits 1 when a required key is unset.
+  A key with a default prints it, as `unset, default 3` for the round cap.
 - The token key holds only a `pass:<entry>` reference. The terminal does not
   echo what is typed for it, and any other answer is refused with a sentence
   that does not repeat the answer, and nothing is written for that key. The

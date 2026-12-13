@@ -1,4 +1,6 @@
 --!strict
+local command = require("@dev/command")
+local config = require("@dev/config")
 local core = require("@dev/board/core")
 local os = require("@dev/os")
 local vcs = require("@dev/vcs")
@@ -189,6 +191,80 @@ function M.parse(body: string): Record?
         return nil
     end
     return { kind = kind, by = by, commit = commit, change = change, verdict = verdict, of = of }
+end
+
+---The setting that caps how many commits of one card get a review round.
+M.ROUND_CAP_KEY = "board.review.round_cap"
+
+---The cap a project gets when it sets none.
+M.DEFAULT_ROUND_CAP = 3
+
+---Read the review round cap a project sets, or the default.
+---
+---A value that is not a positive whole number ends the process with exit 1.
+---@param root the project root
+---@return the cap, a positive whole number
+function M.round_cap(root: string): number
+    local value = config.get(root, M.ROUND_CAP_KEY)
+    if value == nil then
+        return M.DEFAULT_ROUND_CAP
+    end
+    if type(value) == "number" and value >= 1 and value % 1 == 0 then
+        return value
+    end
+    return command.die(
+        "The `round_cap` setting of `[board.review]` must be a positive whole number."
+    )
+end
+
+---Count the review rounds of a card that count toward its cap, and say whether a commit is in one.
+---
+---A review round is the set of reviews recorded at one commit, and a recheck joins the round of the
+---commit it names. A round counts only when some review in it has the verdict minor or needs-work,
+---so a round where every review is clean never counts.
+---@param comments the card's comments
+---@param commit the commit a new review names
+---@return counted the number of rounds with a finding
+---@return joined true when a review at the commit is already recorded
+function M.standing(comments: { core.Comment }, commit: string): (number, boolean)
+    local found: { [string]: boolean } = {}
+    local joined = false
+    for _, comment in ipairs(comments) do
+        local record = M.parse(comment.body)
+        if record then
+            found[record.commit] = found[record.commit] or false
+            if record.verdict == M.Verdict.MINOR or record.verdict == M.Verdict.NEEDS_WORK then
+                found[record.commit] = true
+            end
+            joined = joined or record.commit == commit
+        end
+    end
+    local counted = 0
+    for _, has_finding in pairs(found) do
+        if has_finding then
+            counted += 1
+        end
+    end
+    return counted, joined
+end
+
+---Say why a review at a commit is refused for the cap, if it is.
+---@param short the card's short id
+---@param comments the card's comments
+---@param commit the commit the new review names
+---@param cap the round cap
+---@return the refusal sentence, nil when the review may be recorded
+function M.cap_refusal(
+    short: string,
+    comments: { core.Comment },
+    commit: string,
+    cap: number
+): string?
+    local counted, joined = M.standing(comments, commit)
+    if counted < cap or joined then
+        return nil
+    end
+    return `Card {short} is past its review round cap of {cap}, with findings in {counted} review rounds. The claimant hands it to a lead with the needs:lead label in Blocked.`
 end
 
 return M
