@@ -3168,11 +3168,13 @@ function Backend.columns(self: Backend, name: string?): ({ core.ColumnRow }?, st
         if column_name == nil then
             continue
         end
+        local stage = shape.text(column.stage)
         found[#found + 1] = {
             name = column_name,
             is_done = column.is_done == true,
             clears_blockers = column.clears_blockers == true,
             is_blocked = column.is_blocked == true,
+            stage = if stage ~= "" then stage else nil,
             wip_limit = shape.number(column.wip_limit),
             outcomes_locked = if type(column.outcomes_locked) == "boolean"
                 then column.outcomes_locked

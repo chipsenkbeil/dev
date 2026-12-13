@@ -1631,9 +1631,22 @@ The rule names are `size`, `plan`, `outcomes-unreadable`, `checks-row`,
 `required-rows`, `bare-rows`, `outcome-check`, `outcome-on-main`, `red-ready`,
 `words`, `human-column`, `agent-question-unsized`, `agent-question-column`,
 `human-no-question`, `blocked-no-reason`, `no-claimant`, `children-open`,
-`outcomes-unticked`, `built-and-reviewed` and `built-and-verified`. The `plan`
-rule covers the v4 sections, their shapes and the outcome count, and the others
-each name one finding in the list below.
+`outcomes-unticked`, `built-and-reviewed`, `built-and-verified`,
+`blocked-unclassified`, `owner-question-unlabelled`, `ready-link-blocked`,
+`waiting-promotable` and `waiting-misplaced`. The `plan` rule covers the v4
+sections, their shapes and the outcome count, and the others each name one
+finding in the list below.
+
+An owner question is an open question, as `board.open_question` finds it,
+whose structured question has no addressee, the shape `dev board ask` posts
+without `--to`. A blocked note, a question to a role or member, a plain
+`question` note and a comment ending in `?` are not one.
+
+A finding of `ready-link-blocked`, `waiting-promotable` or `waiting-misplaced`
+is a warning. It ends in `(warning)` and never changes the exit code. The three
+find the Waiting column by its `waiting` stage, never by name, so they stay
+silent on a board with no such column and on a local board. A `blocked_by` link
+to another board is unreadable and keeps all five new rules silent.
 
 A finding only the owner can fix ends in `(owner)`. That is any finding on a
 `needs:human` card, except a missing size and a `needs:human` label outside
@@ -3099,6 +3112,24 @@ size, the v4 sections and the outcomes. It adds these:
 - In Blocked: `blocked with no question or blocked note and no blocker`. It
   reads `backend:comments` for a `question` or `blocked` kind and then
   `backend:links` for `blocked_by`.
+- In Blocked, when that rule is silent: `blocked with no needs label and no
+  open blocker`, unless the card carries a `needs:` label or a `blocked_by`
+  link to an open card.
+- In every column but Done: `open owner question without needs:human`, for a
+  card without that label whose newest open question has no addressee.
+- In Ready, when the board has a Waiting column: `blocked by an open card,
+  belongs in Waiting`, for a `blocked_by` link to an open card in Icebox,
+  Backlog, Ready, Waiting or Blocked. A blocker in In Progress, Review, Verify
+  or Release is in flight, and `take` and `next` treat a Release blocker as
+  free, so its card stays in Ready. A warning.
+- In Waiting: `every blocker is Done, ready to move out` when every
+  `blocked_by` link points at a Done card, and `in Waiting with no blocked_by
+  link` when there is none. Both are warnings, and a card with an open blocker
+  gets neither. Only Done frees a Waiting card, so a blocker in Release does
+  not make it promotable.
+- In Blocked, Ready and Waiting, the `blocked_by` states come from
+  `backend:links` and the card list, and a link to another board makes the
+  blocker unreadable, which silences these rules.
 - In In Progress: `in progress with no claimant`, unless the card carries the
   run label.
 - In Done: `N of M outcomes unticked` unless discarded, and `N of M children

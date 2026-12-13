@@ -21,6 +21,7 @@ local lint_rows = gates.lint_rows
 local stages_of = common.stages_of
 
 local OWNER_MARK = " (owner)"
+local WARNING_MARK = " (warning)"
 local DONE_MARK = " (done)"
 local CLEARS_BLOCKERS_MARK = " (clears blockers)"
 local BLOCKED_MARK = " (blocked)"
@@ -317,9 +318,40 @@ end
 ---Build the lazy readers a lint run gives the rules of one card.
 ---@param backend the board
 ---@param card the card the rules judge
----@return facts the readers of its comments, links and children
-local function facts_of(backend: core.Backend, card: core.Card): lint.Facts
+---@param known every card on the board, keyed by full id
+---@param stalled the columns whose open cards are not in flight
+---@return facts the readers of its comments, links, children and blockers
+local function facts_of(
+    backend: core.Backend,
+    card: core.Card,
+    known: { [string]: core.Card },
+    stalled: { [string]: boolean }
+): lint.Facts
     return {
+        blockers = function()
+            local list, why = backend:links(card.id)
+            if not list then
+                return nil, `Could not read the links of {card.id}. {why}`
+            end
+            local found: lint.Blockers = { open = 0, stalled = 0, done = 0, unreadable = false }
+            for _, link in ipairs(list) do
+                if link.kind ~= core.LinkKind.BLOCKED_BY then
+                    continue
+                end
+                local other = known[link.id]
+                if link.board or other == nil then
+                    found.unreadable = true
+                elseif other.done then
+                    found.done += 1
+                else
+                    found.open += 1
+                    if stalled[other.column] then
+                        found.stalled += 1
+                    end
+                end
+            end
+            return found, nil
+        end,
         comments = function()
             local list, why = backend:comments(card.id)
             if not list then
@@ -367,6 +399,30 @@ function M.lint(backend: core.Backend, opts: command.Opts, args: command.Args): 
     if not cards then
         return failure(message)
     end
+    local known: { [string]: core.Card } = {}
+    for _, card in ipairs(cards) do
+        known[card.id] = card
+    end
+    local columns, why_columns = backend:columns()
+    if not columns then
+        return failure(why_columns)
+    end
+    local waiting: string?
+    for _, column in ipairs(columns) do
+        if column.stage == "waiting" then
+            waiting = column.name
+        end
+    end
+    local stages = stages_of(backend)
+    local stalled: { [string]: boolean } = {
+        [stages.icebox] = true,
+        [stages.backlog] = true,
+        [stages.ready] = true,
+        [stages.blocked] = true,
+    }
+    if waiting then
+        stalled[waiting] = true
+    end
     local word = shape.text(args.card)
     if word then
         local only, why = core.resolve(cards, word)
@@ -388,11 +444,12 @@ function M.lint(backend: core.Backend, opts: command.Opts, args: command.Args): 
     local fixable = false
     for _, card in ipairs(cards) do
         local rules, why, owned = lint.card(card, {
-            stages = stages_of(backend),
-            facts = facts_of(backend, card),
+            stages = stages,
+            facts = facts_of(backend, card, known, stalled),
             strict = opts.strict == true,
             required = required,
             bare = bare,
+            waiting = waiting,
         })
         if not rules then
             return failure(why)
@@ -403,7 +460,9 @@ function M.lint(backend: core.Backend, opts: command.Opts, args: command.Args): 
                 continue
             end
             local line = found.text
-            if owners[i] then
+            if found.warning then
+                line ..= WARNING_MARK
+            elseif owners[i] then
                 line ..= OWNER_MARK
             else
                 fixable = true

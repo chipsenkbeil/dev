@@ -6,6 +6,7 @@ local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
+local core = require("@dev/board/core")
 local lint = require("@dev/board/lint")
 local review = require("@dev/board/review")
 
@@ -15,6 +16,12 @@ local support = require("./support")
 
 ---Board column names the lint tests use
 local NAME = support.COLUMN_NAME
+---The name of the column that holds the Waiting stage
+local WAITING = "Waiting"
+---The stage Pomb gives the Waiting column
+local WAITING_STAGE = "waiting"
+---The kind of link that blocks a card
+local BLOCKED_BY = core.LinkKind.BLOCKED_BY
 ---Review record revision the lint tests share
 local REV = { commit = "abc123", change = "xyz" }
 local V2 = table.concat({
@@ -87,6 +94,9 @@ local function backend(cards, held)
     end
     function fake:cards()
         return cards
+    end
+    function fake:columns()
+        return held.columns or {}
     end
     function fake:comments(id)
         calls[#calls + 1] = "comments"
@@ -816,7 +826,7 @@ test("lint passes a clean board with exit 0 and no code", function()
     eq(result.message, nil)
 end)
 
-test("lint reads comments only for a Blocked card and writes nothing", function()
+test("lint reads links only for a Blocked card and writes nothing", function()
     -- Build one card per column that lint reads differently
     local cards = {
         card(1, NAME.READY),
@@ -829,8 +839,18 @@ test("lint reads comments only for a Blocked card and writes nothing", function(
     -- Lint the board
     cmd_board.run("lint", {}, fake)
 
-    -- Expect comments and links read for the Blocked card alone
-    eq(fake.calls, { "family", "family", "comments", "links", "family", "family" })
+    -- Expect each card's comments read once and links read for the Blocked card alone
+    eq(fake.calls, {
+        "family",
+        "comments",
+        "family",
+        "comments",
+        "links",
+        "family",
+        "comments",
+        "family",
+        "comments",
+    })
 end)
 
 test("lint refuses a second card and an unknown flag", function()
@@ -1382,4 +1402,262 @@ test("lint skips the size of a discarded Done card and keeps it for another", fu
     result = cmd_board.run("lint", {}, backend(kept))
     eq(result.code, 1)
     eq(findings(result.output), { "00000002 Done lacks a size" })
+end)
+
+local function blocked_by(other)
+    return { { kind = BLOCKED_BY, id = other.id } }
+end
+
+local function waiting_board(cards, held)
+    held.columns = { { name = WAITING, stage = WAITING_STAGE, is_done = false } }
+    return backend(cards, held)
+end
+
+test("lint reports a Blocked card with no needs label and no open blocker", function()
+    -- Build four Blocked cards that each carry a blocked note, beside an open and a Done card
+    local note = { { kind = "blocked", body = "stuck" } }
+    local open = card(5, NAME.READY)
+    local done = card(6, NAME.DONE)
+    local cards = {
+        card(1, NAME.BLOCKED),
+        card(2, NAME.BLOCKED),
+        card(3, NAME.BLOCKED, { labels = { core.NEEDS_PLANNER } }),
+        card(4, NAME.BLOCKED),
+        open,
+        done,
+    }
+    local held = {
+        comments = {
+            [cards[1].id] = note,
+            [cards[2].id] = note,
+            [cards[3].id] = note,
+            [cards[4].id] = note,
+        },
+        links = { [cards[2].id] = blocked_by(done), [cards[4].id] = blocked_by(open) },
+    }
+
+    -- Expect the card with no link and the card blocked only by a Done card
+    local result = cmd_board.run("lint", {}, backend(cards, held))
+    eq(result.code, 1)
+    eq(rule_names(result.output), { R.BLOCKED_UNCLASSIFIED, R.BLOCKED_UNCLASSIFIED })
+    eq(findings(result.output), {
+        "00000001 Blocked blocked with no needs label and no open blocker",
+        "00000002 Blocked blocked with no needs label and no open blocker",
+    })
+end)
+
+test("lint keeps blocked-unclassified silent for a blocker on another board", function()
+    -- Build a Blocked card whose only blocker lives on another board
+    local cards = { card(1, NAME.BLOCKED) }
+    local held = {
+        comments = { [cards[1].id] = { { kind = "blocked", body = "stuck" } } },
+        links = { [cards[1].id] = { { kind = BLOCKED_BY, id = "other", board = "pomb" } } },
+    }
+
+    -- Expect no finding
+    eq(cmd_board.run("lint", {}, backend(cards, held)).output, "No findings.")
+end)
+
+test("lint reports an open owner question on a card without needs:human", function()
+    -- Build one card per comment shape beside a labelled card that holds the same question
+    local owner = { kind = "question", actor = "agent", question = { text = "which?" } }
+    local routed = {
+        kind = "question",
+        actor = "agent",
+        question = { text = "which?", addressee = "lead" },
+    }
+    local answered = { actor = "agent", question = { text = "which?", answer = { choice = 1 } } }
+    local cards = {
+        card(1, NAME.READY),
+        card(2, NAME.READY),
+        card(3, NAME.READY),
+        card(4, NAME.READY),
+        card(5, NAME.READY),
+        card(6, NAME.BLOCKED, { labels = { "needs:human" } }),
+        card(7, NAME.BACKLOG),
+    }
+    local held = {
+        comments = {
+            [cards[1].id] = { owner },
+            [cards[2].id] = { routed },
+            [cards[3].id] = { { kind = "blocked", body = "stuck" } },
+            [cards[4].id] = { { kind = "question", body = "which?" } },
+            [cards[5].id] = { answered },
+            [cards[6].id] = { owner },
+            [cards[7].id] = { owner },
+        },
+    }
+
+    -- Expect the two unlabelled cards that hold an owner question
+    local result = cmd_board.run("lint", {}, backend(cards, held))
+    eq(result.code, 1)
+    eq(rule_names(result.output), { R.OWNER_QUESTION_UNLABELLED, R.OWNER_QUESTION_UNLABELLED })
+    eq(findings(result.output), {
+        "00000001 Ready open owner question without needs:human",
+        "00000007 Backlog open owner question without needs:human",
+    })
+end)
+
+test("lint reports a link-blocked Ready card and the Waiting cards that sit wrong", function()
+    -- Build a Done, an open and an in-flight blocker, Ready cards on them and four Waiting cards
+    local done = card(1, NAME.DONE)
+    local open = card(2, NAME.READY)
+    local flying = card(9, NAME.PROGRESS)
+    local released = card(11, NAME.RELEASE)
+    local cards = {
+        done,
+        open,
+        card(3, NAME.READY),
+        card(4, NAME.READY),
+        card(5, WAITING),
+        card(6, WAITING),
+        card(7, WAITING),
+        card(8, WAITING),
+        flying,
+        card(10, NAME.READY),
+        released,
+        card(12, NAME.READY),
+        card(13, WAITING),
+    }
+    local held = {
+        links = {
+            [cards[12].id] = blocked_by(released),
+            [cards[13].id] = blocked_by(released),
+            [cards[10].id] = blocked_by(flying),
+            [cards[3].id] = blocked_by(open),
+            [cards[4].id] = blocked_by(done),
+            [cards[5].id] = blocked_by(done),
+            [cards[7].id] = blocked_by(open),
+            [cards[8].id] = blocked_by(done),
+        },
+    }
+    held.links[cards[8].id][2] = { kind = BLOCKED_BY, id = open.id }
+
+    -- Expect three warnings and none for a blocker in flight or in Release
+    local result = cmd_board.run("lint", {}, waiting_board(cards, held))
+    eq(result.code, nil)
+    eq(
+        rule_names(result.output),
+        { R.READY_LINK_BLOCKED, R.WAITING_PROMOTABLE, R.WAITING_MISPLACED }
+    )
+    eq(findings(result.output), {
+        "00000003 Ready blocked by an open card, belongs in Waiting (warning)",
+        "00000005 Waiting every blocker is Done, ready to move out (warning)",
+        "00000006 Waiting in Waiting with no blocked_by link (warning)",
+    })
+end)
+
+test("lint keeps the Waiting rules silent on a board with no Waiting column", function()
+    -- Build a Ready card with an open blocker and a card in a column the board does not name
+    local open = card(1, NAME.READY)
+    local cards = { open, card(2, NAME.READY), card(3, WAITING) }
+    local held = { links = { [cards[2].id] = blocked_by(open) } }
+
+    -- Expect no finding
+    eq(cmd_board.run("lint", {}, backend(cards, held)).output, "No findings.")
+end)
+
+test("lint keeps the Waiting rules silent for a blocker on another board", function()
+    -- Build a Waiting card whose only blocker lives on another board
+    local cards = { card(1, WAITING) }
+    local held = { links = { [cards[1].id] = { { kind = BLOCKED_BY, id = "x", board = "pomb" } } } }
+
+    -- Expect no finding
+    eq(cmd_board.run("lint", {}, waiting_board(cards, held)).output, "No findings.")
+end)
+
+test("lint exits 0 on warnings alone and 1 beside a blocked-unclassified card", function()
+    -- Build a board whose only findings are warnings
+    local open = card(1, NAME.READY)
+    local cards = { open, card(2, NAME.READY), card(3, WAITING) }
+    local held = { links = { [cards[2].id] = blocked_by(open) } }
+    local fake = waiting_board(cards, held)
+
+    -- Expect the warnings to print and the exit to stay clean, with no write called
+    local result = cmd_board.run("lint", {}, fake)
+    eq(result.code, nil)
+    eq(rule_names(result.output), { R.READY_LINK_BLOCKED, R.WAITING_MISPLACED })
+    for _, call in ipairs(fake.calls) do
+        ok(call == "comments" or call == "links" or call == "family", call)
+    end
+
+    -- Add a Blocked card with no needs label and expect the exit to fail
+    cards[#cards + 1] = card(4, NAME.BLOCKED)
+    held.comments = { [cards[4].id] = { { kind = "blocked", body = "stuck" } } }
+    result = cmd_board.run("lint", {}, waiting_board(cards, held))
+    eq(result.code, 1)
+    eq(
+        rule_names(result.output),
+        { R.READY_LINK_BLOCKED, R.WAITING_MISPLACED, R.BLOCKED_UNCLASSIFIED }
+    )
+end)
+
+test("lint warns on a Ready card only for a blocker outside the flight columns", function()
+    -- Build one blocker per column and a Ready card stacked on each
+    local blockers = {
+        card(1, NAME.ICEBOX),
+        card(2, NAME.BACKLOG),
+        card(3, NAME.BLOCKED),
+        card(4, WAITING),
+        card(5, NAME.REVIEW),
+        card(6, NAME.VERIFY),
+    }
+    local cards = {}
+    local links = {}
+    for i, blocker in ipairs(blockers) do
+        local stacked = card(10 + i, NAME.READY)
+        cards[#cards + 1] = blocker
+        cards[#cards + 1] = stacked
+        links[stacked.id] = blocked_by(blocker)
+    end
+
+    -- Expect a warning for the first four and none for Review and Verify
+    local args = { "--rule", R.READY_LINK_BLOCKED }
+    local result = cmd_board.run("lint", args, waiting_board(cards, { links = links }))
+    eq(result.code, nil)
+    eq(findings(result.output), {
+        "00000011 Ready blocked by an open card, belongs in Waiting (warning)",
+        "00000012 Ready blocked by an open card, belongs in Waiting (warning)",
+        "00000013 Ready blocked by an open card, belongs in Waiting (warning)",
+        "00000014 Ready blocked by an open card, belongs in Waiting (warning)",
+    })
+end)
+
+test("lint marks a Waiting finding on a needs:human card as a warning only", function()
+    -- Build a needs:human Waiting card with no blocked_by link
+    local cards = { card(1, WAITING, { labels = { core.NEEDS_HUMAN } }) }
+
+    -- Expect the warning mark alone
+    local args = { "--rule", R.WAITING_MISPLACED }
+    local result = cmd_board.run("lint", args, waiting_board(cards, {}))
+    eq(result.code, nil)
+    eq(findings(result.output), { "00000001 Waiting in Waiting with no blocked_by link (warning)" })
+end)
+
+test("lint fails when the columns or the links of a card cannot be read", function()
+    -- Make the columns read fail
+    local fake = backend({ card(1, NAME.READY) })
+    function fake:columns()
+        return nil, "Pomb is down."
+    end
+
+    -- Expect a failure that carries the cause
+    local result = cmd_board.run("lint", {}, fake)
+    eq(result.code, 1)
+    ok(result.message:find("Pomb is down.", 1, true), result.message)
+
+    -- Make the links read fail on a board with a Waiting column
+    fake = waiting_board({ card(2, NAME.READY) }, {})
+    function fake:links()
+        return nil, "Pomb is down."
+    end
+
+    -- Expect a failure that names the card and the cause
+    result = cmd_board.run("lint", {}, fake)
+    eq(result.code, 1)
+    ok(
+        result.message:find("Could not read the links of 00000002-", 1, true)
+            and result.message:find("Pomb is down.", 1, true),
+        result.message
+    )
 end)

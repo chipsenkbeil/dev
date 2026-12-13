@@ -30,6 +30,18 @@ M.RULE = {
     OUTCOMES_UNTICKED = "outcomes-unticked",
     BUILT_AND_REVIEWED = "built-and-reviewed",
     BUILT_AND_VERIFIED = "built-and-verified",
+    BLOCKED_UNCLASSIFIED = "blocked-unclassified",
+    OWNER_QUESTION_UNLABELLED = "owner-question-unlabelled",
+    READY_LINK_BLOCKED = "ready-link-blocked",
+    WAITING_PROMOTABLE = "waiting-promotable",
+    WAITING_MISPLACED = "waiting-misplaced",
+}
+
+---The rules whose findings print as warnings and leave the exit code alone.
+M.WARNING = {
+    [M.RULE.READY_LINK_BLOCKED] = true,
+    [M.RULE.WAITING_PROMOTABLE] = true,
+    [M.RULE.WAITING_MISPLACED] = true,
 }
 
 ---List every rule name, sorted.
@@ -54,6 +66,8 @@ export type Opts = {
     required: { string }?,
     ---the rows an open card's checks must hold exactly, none when nil
     bare: { string }?,
+    ---the column that holds the Waiting stage, nil on a board with none
+    waiting: string?,
 }
 
 export type Facts = {
@@ -63,6 +77,19 @@ export type Facts = {
     links: () -> ({ core.Link }?, string?),
     ---the card's children, total 0 when it has none, and whether it is an epic
     children: () -> (Kids?, string?),
+    ---the state of the cards the card is blocked by, read only when a rule needs it
+    blockers: () -> (Blockers?, string?),
+}
+
+export type Blockers = {
+    ---how many `blocked_by` links point at an open card
+    open: number,
+    ---how many of those sit in Icebox, Backlog, Ready, Waiting or Blocked, not in flight
+    stalled: number,
+    ---how many `blocked_by` links point at a Done card
+    done: number,
+    ---whether a link points at another board or a card that could not be found
+    unreadable: boolean,
 }
 
 export type Kids = {
@@ -79,6 +106,8 @@ export type Finding = {
     rule: string,
     ---what the card breaks
     text: string,
+    ---whether the finding is a warning that leaves the exit code alone
+    warning: boolean?,
 }
 
 local RULE = M.RULE
@@ -124,8 +153,16 @@ local function agent_asked(comments: { core.Comment }): boolean
     return false
 end
 
-local function blocked_rule(facts: Facts): (string?, string?)
-    local comments, why = facts.comments()
+---Describe a Blocked card that gives no reason to be blocked.
+---@param facts the card's lazy readers
+---@param read the cached reader of the card's comments
+---@return the finding text, nil when the card gives a reason
+---@return why a read failed
+local function blocked_rule(
+    facts: Facts,
+    read: () -> ({ core.Comment }?, string?)
+): (string?, string?)
+    local comments, why = read()
     if not comments then
         return nil, why
     end
@@ -200,6 +237,17 @@ local function verified_overlap(comments: { core.Comment }): string?
     return nil
 end
 
+---Tell whether a card carries any `needs:` label.
+---@param card the card
+local function needs_label(card: core.Card): boolean
+    for _, label in ipairs(card.labels or {}) do
+        if label:sub(1, 6) == "needs:" then
+            return true
+        end
+    end
+    return false
+end
+
 ---List the rules a card breaks.
 ---@param card the card
 ---@param opts the board's columns, the lazy reads and whether Done cards are held to the v4 sections too
@@ -215,10 +263,18 @@ function M.card(card: core.Card, opts: Opts): ({ Finding }?, string?, { [number]
     local owned: { [number]: boolean } = {}
     local human = core.labelled(card, core.NEEDS_HUMAN)
     local function add(rule: string, text: string, agent: boolean?)
-        rules[#rules + 1] = { rule = rule, text = text }
+        rules[#rules + 1] = { rule = rule, text = text, warning = M.WARNING[rule] }
         if human and not agent then
             owned[#rules] = true
         end
+    end
+    local held: { core.Comment }?
+    local held_why: string?
+    local function comments(): ({ core.Comment }?, string?)
+        if not held then
+            held, held_why = facts.comments()
+        end
+        return held, held_why
     end
     local column = card.column
     local discarded = core.labelled(card, core.DISCARDED)
@@ -337,7 +393,7 @@ function M.card(card: core.Card, opts: Opts): ({ Finding }?, string?, { [number]
     end
     local unsized = core.has_color(card, core.SIZES.unsized)
     if human then
-        local list, why = facts.comments()
+        local list, why = comments()
         if not list then
             return nil, why, nil
         end
@@ -357,13 +413,50 @@ function M.card(card: core.Card, opts: Opts): ({ Finding }?, string?, { [number]
             )
         end
     end
+    if not human and not card.done then
+        local list, why = comments()
+        if not list then
+            return nil, why, nil
+        end
+        local asked = core.open_question(list)
+        if asked and asked.question and not asked.question.addressee then
+            add(RULE.OWNER_QUESTION_UNLABELLED, "open owner question without " .. core.NEEDS_HUMAN)
+        end
+    end
     if column == stages.blocked then
-        local rule, why = blocked_rule(facts)
+        local rule, why = blocked_rule(facts, comments)
         if why then
             return nil, why, nil
         end
         if rule then
             add(RULE.BLOCKED_NO_REASON, rule)
+        elseif not needs_label(card) then
+            local blockers: Blockers?
+            blockers, why = facts.blockers()
+            if not blockers then
+                return nil, why, nil
+            end
+            if not blockers.unreadable and blockers.open == 0 then
+                add(RULE.BLOCKED_UNCLASSIFIED, "blocked with no needs label and no open blocker")
+            end
+        end
+    end
+    local waiting = opts.waiting
+    if waiting and (column == stages.ready or column == waiting) then
+        local blockers, why = facts.blockers()
+        if not blockers then
+            return nil, why, nil
+        end
+        if not blockers.unreadable then
+            if column == stages.ready and blockers.stalled > 0 then
+                add(RULE.READY_LINK_BLOCKED, `blocked by an open card, belongs in {waiting}`)
+            elseif column == waiting and blockers.open == 0 then
+                if blockers.done > 0 then
+                    add(RULE.WAITING_PROMOTABLE, "every blocker is Done, ready to move out")
+                else
+                    add(RULE.WAITING_MISPLACED, `in {waiting} with no blocked_by link`)
+                end
+            end
         end
     end
     if column == stages.progress and not card.claimant and not core.labelled(card, core.RUN) then
@@ -386,15 +479,15 @@ function M.card(card: core.Card, opts: Opts): ({ Finding }?, string?, { [number]
         end
     end
     if landed then
-        local comments, why = facts.comments()
-        if not comments then
+        local list, why = comments()
+        if not list then
             return nil, why, nil
         end
-        local shared = overlap(comments)
+        local shared = overlap(list)
         if shared then
             add(RULE.BUILT_AND_REVIEWED, shared)
         end
-        shared = verified_overlap(comments)
+        shared = verified_overlap(list)
         if shared then
             add(RULE.BUILT_AND_VERIFIED, shared)
         end

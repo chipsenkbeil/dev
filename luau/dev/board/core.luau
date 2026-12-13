@@ -118,6 +118,8 @@ export type ColumnRow = {
     clears_blockers: boolean?,
     ---whether it holds the cards waiting on an answer, nil on a local board
     is_blocked: boolean?,
+    ---the stage the column holds, nil when it holds none and on a local board
+    stage: string?,
     ---how many cards it holds at most, nil when it has no limit, and always nil on a local board
     wip_limit: number?,
     ---whether the board refuses outcome changes on a card in it, nil when the backend sends no
