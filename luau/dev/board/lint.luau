@@ -35,6 +35,7 @@ M.RULE = {
     READY_LINK_BLOCKED = "ready-link-blocked",
     WAITING_PROMOTABLE = "waiting-promotable",
     WAITING_MISPLACED = "waiting-misplaced",
+    HUMAN_ACTION_READY = "human-action-ready",
 }
 
 ---The rules whose findings print as warnings and leave the exit code alone.
@@ -390,6 +391,9 @@ function M.card(card: core.Card, opts: Opts): ({ Finding }?, string?, { [number]
             core.NEEDS_HUMAN .. " outside " .. stages.blocked .. " and " .. stages.icebox,
             true
         )
+    end
+    if column == stages.ready and card.action and table.find(core.HUMAN_ACTIONS, card.action) then
+        add(RULE.HUMAN_ACTION_READY, `action {card.action} only a human can take`, true)
     end
     local unsized = core.has_color(card, core.SIZES.unsized)
     if human then

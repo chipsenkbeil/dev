@@ -1634,6 +1634,38 @@ test("lint marks a Waiting finding on a needs:human card as a warning only", fun
     eq(findings(result.output), { "00000001 Waiting in Waiting with no blocked_by link (warning)" })
 end)
 
+test("lint reports a Ready card whose action only a human can take", function()
+    -- Build a Ready card per human-only value beside cards that should pass
+    local cards = {}
+    local expected_findings = {}
+    local expected_rules = {}
+    for i, action in ipairs(core.HUMAN_ACTIONS) do
+        cards[i] = card(i, NAME.READY, { action = action })
+        expected_findings[i] = `0000000{i} Ready action {action} only a human can take`
+        expected_rules[i] = R.HUMAN_ACTION_READY
+    end
+    local rest = #cards
+    cards[rest + 1] = card(rest + 1, NAME.READY)
+    cards[rest + 2] = card(rest + 2, NAME.READY, { action = "other" })
+    local parked = card(rest + 3, NAME.BLOCKED, {
+        action = core.HUMAN_ACTIONS[1],
+        labels = { core.NEEDS_PLANNER },
+    })
+    cards[rest + 3] = parked
+    local held = { comments = { [parked.id] = { { kind = "blocked", body = "stuck" } } } }
+    local fake = backend(cards, held)
+
+    -- Expect one agent finding for each human-only value and no board write
+    local args = { "--rule", R.HUMAN_ACTION_READY }
+    local result = cmd_board.run("lint", args, fake)
+    eq(result.code, 1)
+    eq(findings(result.output), expected_findings)
+    eq(rule_names(result.output), expected_rules)
+    for _, call in ipairs(fake.calls) do
+        ok(call == "comments" or call == "links" or call == "family", call)
+    end
+end)
+
 test("lint fails when the columns or the links of a card cannot be read", function()
     -- Make the columns read fail
     local fake = backend({ card(1, NAME.READY) })

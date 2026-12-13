@@ -1650,9 +1650,9 @@ The rule names are `size`, `plan`, `outcomes-unreadable`, `checks-row`,
 `human-no-question`, `blocked-no-reason`, `no-claimant`, `children-open`,
 `outcomes-unticked`, `built-and-reviewed`, `built-and-verified`,
 `blocked-unclassified`, `owner-question-unlabelled`, `ready-link-blocked`,
-`waiting-promotable` and `waiting-misplaced`. The `plan` rule covers the v4
-sections, their shapes and the outcome count, and the others each name one
-finding in the list below.
+`waiting-promotable`, `waiting-misplaced` and `human-action-ready`. The `plan`
+rule covers the v4 sections, their shapes and the outcome count, and the others
+each name one finding in the list below.
 
 An owner question is an open question, as `board.open_question` finds it,
 whose structured question has no addressee, the shape `dev board ask` posts
@@ -3116,6 +3116,10 @@ size, the v4 sections and the outcomes. It adds these:
   neither `(check: ROW)` naming part of a checks row nor `(reviewer
   judgement)`, as `dev.board.unnamed_checks` lists them.
 - In Ready: `red card in Ready`.
+- In Ready, for a card whose `<prefix>.action` field holds `decision`,
+  `local-action` or `verification`: `action VALUE only a human can take`. It is
+  an agent finding, and it writes nothing itself. A card with no action or
+  another value gets none.
 - Anywhere: `needs:human outside Blocked and Icebox`.
 - On a `needs:human` card that is unsized or outside Blocked, with an open
   question from an agent (a comment whose `actor` is `agent` and whose question
