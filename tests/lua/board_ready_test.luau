@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
+local core = require("@dev/board/core")
 local cmd_board = require("@dev/cmd/board")
 local fs = require("@dev/fs")
 local support = require("./support")
@@ -18,9 +19,6 @@ local sample = board_support.sample
 local planned = board_support.planned
 local colored = board_support.colored
 local outcomes = board_support.outcomes
-
----The action values only a human can act on
-local HUMAN_ACTIONS = { "decision", "local-action", "verification" }
 
 ---Card descriptions with an empty section or a misplaced line, each with the refusal text it draws
 local SHAPE_CASES = {
@@ -275,7 +273,7 @@ end)
 test(
     "move to Ready refuses a card with a human-only action but still closes or parks it",
     function()
-        for _, action in ipairs(HUMAN_ACTIONS) do
+        for _, action in ipairs(core.HUMAN_ACTIONS) do
             -- Refuse the move into Ready, naming the card and the action
             local card = colored("green")
             card.action = action
@@ -308,7 +306,7 @@ test(
 )
 
 test("move to In Progress refuses a card with a human-only action", function()
-    for _, action in ipairs(HUMAN_ACTIONS) do
+    for _, action in ipairs(core.HUMAN_ACTIONS) do
         -- Refuse the move into In Progress the same way
         local card = colored("green")
         card.action = action
@@ -331,7 +329,7 @@ test("move to In Progress refuses a card with a human-only action", function()
 end)
 
 test("answer with a Done choice posts to Pomb for a card with a human-only action", function()
-    for _, action in ipairs(HUMAN_ACTIONS) do
+    for _, action in ipairs(core.HUMAN_ACTIONS) do
         -- Seed a held card with a human-only action and a question whose choice 2 is Done
         local fields = support.ready_fields():gsub("}$", `,"runner.action":"{action}"}`)
         local export = board_sandbox_support.export_with_first_card({
