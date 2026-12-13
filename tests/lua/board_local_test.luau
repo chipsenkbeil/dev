@@ -1190,6 +1190,41 @@ test("note --kind and --as are stored on a local comment and notes prints them",
     ok(out:find("decision  reviewer  ", 1, true) and out:find("changed", 1, true), out)
 end)
 
+test("note refuses an undeclared flag after its text and keeps quoted and dashed words", function()
+    -- Add a card
+    local root, home = local_board()
+    local a = prefix_of((dev(root, home, {
+        "board",
+        "add",
+        "Card",
+        "--problem",
+        "x",
+        "--change",
+        "x",
+        "--out-of-scope",
+        "y",
+        "--size",
+        "1",
+        "--done-when",
+        "a",
+    })))
+
+    -- Refuse a trailing undeclared flag by name and post nothing
+    local out, code = dev(root, home, { "board", "note", a, "some text", "--no-such-flag" })
+    eq(code, 2)
+    ok(out:find("Unknown flag --no-such-flag.", 1, true), out)
+    eq(dev(root, home, { "board", "notes", a }), "no comments\n")
+
+    -- Post a quoted word that holds a flag inside it
+    dev(root, home, { "board", "note", a, "see the --as flag" })
+    ok(dev(root, home, { "board", "notes", a }):find("see the --as flag", 1, true))
+
+    -- Post words after a literal -- verbatim
+    out, code = dev(root, home, { "board", "note", a, "--", "--dashed", "words" })
+    eq(code, 0)
+    ok(dev(root, home, { "board", "notes", a }):find("--dashed words", 1, true))
+end)
+
 test("local time refuses with a message and writes nothing", function()
     local root, home = local_board()
     local a = prefix_of((dev(root, home, {

@@ -235,9 +235,19 @@ test("note sends a lowercase kind and a trimmed role, and refuses a bad one", fu
     end
     eq(#backend.calls, count)
 
-    -- Keep a flag-like word inside the body
-    result = board.run("note", { "cccccccc", "see", "the", "--as", "flag" }, backend)
+    -- Keep a flag-like word inside one quoted body word
+    result = board.run("note", { "cccccccc", "see the --as flag" }, backend)
     eq(backend.calls[count + 1], { "note", ID_C, "see the --as flag", {} })
+
+    -- Keep dashed words after a literal --
+    result = board.run("note", { "cccccccc", "--", "--as", "flag" }, backend)
+    eq(backend.calls[count + 2], { "note", ID_C, "--as flag", {} })
+
+    -- Refuse an undeclared flag after the text and send nothing
+    result = board.run("note", { "cccccccc", "some text", "--no-such-flag" }, backend)
+    eq(result.code, 2)
+    ok(result.message:find("Unknown flag --no-such-flag.", 1, true), result.message)
+    eq(#backend.calls, count + 2)
 
     -- Refuse a kind beside --edit
     eq(
