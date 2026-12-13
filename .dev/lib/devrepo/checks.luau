@@ -160,4 +160,17 @@ function M.bare_assertions(text)
     return found
 end
 
+---Tell whether a `cargo tree --prefix none` listing holds a crate.
+---@param tree the listing, one crate and version per line
+---@param name the crate to look for
+---@return whether some line starts with the crate's name and a space
+function M.lists_crate(tree, name)
+    for _, line in ipairs(lines_of(tree)) do
+        if line:sub(1, #name + 1) == name .. " " then
+            return true
+        end
+    end
+    return false
+end
+
 return M

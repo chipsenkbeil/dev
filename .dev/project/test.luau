@@ -27,6 +27,15 @@ local SERIAL = {
 }
 
 local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
+    -- Run the native suites once on the default features, which nextest's --all-features skips
+    if #words == 0 and fs.is_file(fs.join(ctx.root, "Cargo.toml")) then
+        local argv = { "cargo", "nextest", "run", "--locked", "every_native_suite_should_pass" }
+        local code = os.run(argv, { cwd = ctx.root })
+        if code ~= 0 then
+            return code or 1, true
+        end
+    end
+
     -- Leave a run that only filters Rust tests to nextest, and say no suite was selected
     local paths = suitepath.paths(words)
     if #words > 0 and #paths == 0 then

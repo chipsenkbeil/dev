@@ -4,6 +4,7 @@ local checks = require("@lib/devrepo/checks")
 local command = require("@dev/command")
 local fs = require("@dev/fs")
 local lintset = require("@dev/lintset")
+local os = require("@dev/os")
 
 type Lint = lintset.Lint
 type Ctx = lintset.Ctx
@@ -127,8 +128,33 @@ local function check_lua(lint: Lint, root: string)
     end
 end
 
+---Fail when the default build's dependency tree holds a crate only a feature may pull in.
+---@param lint the lint run
+---@param root the project root
+local function check_default_features(lint: Lint, root: string)
+    if not fs.is_file(fs.join(root, "Cargo.toml")) then
+        return
+    end
+    lint:step("default features")
+    local tree, code = os.capture(
+        { "cargo", "tree", "--locked", "--prefix", "none" },
+        { cwd = root, stderr = "null" }
+    )
+    if code ~= 0 then
+        lint:fail("default features", `cargo tree failed with status {code}`)
+        return
+    end
+    if checks.lists_crate(tree, "syntect") then
+        lint:fail(
+            "default features",
+            "the default build depends on syntect, which only the highlight feature may pull in"
+        )
+    end
+end
+
 return function(lint: Lint, ctx: Ctx)
     local root = ctx.root
+    check_default_features(lint, root)
     check_shell(lint, root)
     check_bats(lint, root)
     check_docs(lint, root)

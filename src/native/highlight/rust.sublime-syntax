@@ -1,0 +1,42 @@
+%YAML 1.2
+---
+name: Rust
+file_extensions: [rs]
+scope: source.rust
+contexts:
+  main:
+    - match: '//.*$'
+      scope: comment.line.rust
+    - match: '/\*'
+      push: block-comment
+    - match: 'b?r#*"'
+      push: raw-string
+    - match: 'b?"'
+      push: string
+    - match: "b?'(?:\\\\.|[^\\\\'])'"
+      scope: string.quoted.single.rust
+    - match: '\b(?:0x[0-9a-fA-F_]+|0b[01_]+|0o[0-7_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?)(?:[iuf](?:8|16|32|64|128|size))?\b'
+      scope: constant.numeric.rust
+    - match: '\b(?:as|async|await|break|const|continue|crate|dyn|else|enum|extern|fn|for|if|impl|in|let|loop|match|mod|move|mut|pub|ref|return|self|Self|static|struct|super|trait|type|unsafe|use|where|while)\b'
+      scope: keyword.control.rust
+    - match: '\b(?:true|false)\b'
+      scope: constant.language.rust
+    - match: '\b(?:bool|char|str|u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|i128|isize|f32|f64)\b'
+      scope: entity.name.type.rust
+    - match: '\b[A-Z][A-Za-z0-9_]*\b'
+      scope: entity.name.type.rust
+  block-comment:
+    - meta_scope: comment.block.rust
+    - match: '/\*'
+      push: block-comment
+    - match: '\*/'
+      pop: true
+  raw-string:
+    - meta_scope: string.quoted.double.rust
+    - match: '"#*'
+      pop: true
+  string:
+    - meta_scope: string.quoted.double.rust
+    - match: '\\.'
+    - match: '"'
+      pop: true

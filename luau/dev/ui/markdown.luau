@@ -42,6 +42,32 @@ type Open = {
     first: number,
 }
 
+type Span = {
+    ---the text of the run
+    text: string,
+    ---what the run is, nil for plain text
+    class: string?,
+}
+
+type Highlighter = {
+    ---the lines of a source text as spans, nil for a language it does not know
+    lines: (lang: string, source: string) -> { { Span } }?,
+}
+
+---The styles that paint each class of highlighted code
+local CLASS_STYLE: { [string]: string } = {
+    keyword = Style.MAGENTA,
+    string = Style.GREEN,
+    comment = Style.DIM,
+    number = Style.YELLOW,
+    constant = Style.YELLOW,
+    type = Style.BLUE,
+}
+
+---The native highlighter, which only a build with the highlight feature has
+local loaded, native = pcall(require, "@dev/highlight")
+local highlighter: Highlighter? = if loaded then native :: Highlighter else nil
+
 ---The constructs that sit inside a line of text
 local INLINE: { [string]: boolean } = {
     strong = true,
@@ -230,8 +256,34 @@ local function read_table(reader: Reader, ctx: ui.Context, width: number): { str
     return render_table(rows, width)
 end
 
+---Paint the lines of a fence in the language it names.
+---@param ctx drawing settings
+---@param lang the first word of the fence's info string
+---@param body the code between the fences
+---@return the indented lines, or nil when nothing here can highlight the fence
+local function highlight_code(ctx: ui.Context, lang: string?, body: string): { string }?
+    if not highlighter or not lang or not ctx.color then
+        return nil
+    end
+    local lines = highlighter.lines(lang, body)
+    if not lines then
+        return nil
+    end
+    local out: { string } = {}
+    for _, spans in ipairs(lines) do
+        local painted: { string } = {}
+        for _, span in ipairs(spans) do
+            local style = if span.class then CLASS_STYLE[span.class] else nil
+            painted[#painted + 1] = if style then ui.paint(ctx, span.text, style) else span.text
+        end
+        out[#out + 1] = INDENT .. table.concat(painted)
+    end
+    return out
+end
+
 local function read_code(reader: Reader, ctx: ui.Context): { string }
     local parts: { string } = {}
+    local lang = reader.events[reader.at].lang
     reader.at += 1
     while reader.at <= #reader.events and reader.events[reader.at].kind ~= "end" do
         parts[#parts + 1] = reader.events[reader.at].text or ""
@@ -242,6 +294,10 @@ local function read_code(reader: Reader, ctx: ui.Context): { string }
     local out: { string } = {}
     if table.concat(parts) == "" then
         return out
+    end
+    local colored = highlight_code(ctx, lang, body)
+    if colored then
+        return colored
     end
     for line in (body .. "\n"):gmatch("(.-)\n") do
         out[#out + 1] = INDENT .. ui.paint(ctx, line, Style.CYAN)

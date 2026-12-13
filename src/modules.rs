@@ -41,6 +41,12 @@ pub fn register(lua: &Lua, flags: &Flags) -> mlua::Result<()> {
     add(lua, uuid::NAME, uuid::register(lua)?)?;
     add(lua, manifest::NAME, manifest::register(lua)?)?;
     add(lua, markdown::NAME, markdown::register(lua)?)?;
+    #[cfg(feature = "highlight")]
+    {
+        use crate::native::highlight;
+
+        add(lua, highlight::NAME, highlight::register(lua)?)?;
+    }
     add(lua, term::NAME, term::register(lua)?)?;
     add(lua, progress::NAME, progress::register(lua)?)?;
     add(lua, spec::NAME, spec::register(lua)?)

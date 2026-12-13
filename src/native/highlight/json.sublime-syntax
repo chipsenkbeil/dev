@@ -1,0 +1,22 @@
+%YAML 1.2
+---
+name: JSON
+file_extensions: [json]
+scope: source.json
+contexts:
+  main:
+    - match: '"(?:[^"\\\n]|\\.)*"(?=\s*:)'
+      scope: entity.name.type.key.json
+    - match: '"'
+      push: string
+    - match: '-?\b[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\b'
+      scope: constant.numeric.json
+    - match: '\b(?:true|false|null)\b'
+      scope: constant.language.json
+  string:
+    - meta_scope: string.quoted.double.json
+    - match: '\\.'
+    - match: '"'
+      pop: true
+    - match: '$'
+      pop: true

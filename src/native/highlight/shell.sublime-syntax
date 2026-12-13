@@ -1,0 +1,26 @@
+%YAML 1.2
+---
+name: Shell
+file_extensions: [sh]
+scope: source.shell
+contexts:
+  main:
+    - match: '(?:^|(?<=\s))#.*$'
+      scope: comment.line.shell
+    - match: '\$(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])'
+      scope: variable.other.shell
+    - match: "'"
+      push: single-string
+    - match: '"'
+      push: double-string
+    - match: '\b(?:if|then|else|elif|fi|for|while|until|do|done|case|esac|in|function|select|return|exit|local|export|readonly|declare|break|continue)\b'
+      scope: keyword.control.shell
+  single-string:
+    - meta_scope: string.quoted.single.shell
+    - match: "'"
+      pop: true
+  double-string:
+    - meta_scope: string.quoted.double.shell
+    - match: '\\.'
+    - match: '"'
+      pop: true

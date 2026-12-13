@@ -14,6 +14,9 @@ pub mod glob;
 pub mod globals;
 /// `dev.hash`: SHA-256 digests.
 pub mod hash;
+/// `dev.highlight`: source text split into spans of a syntax class.
+#[cfg(feature = "highlight")]
+pub mod highlight;
 /// `dev.http`: HTTP requests and downloads.
 pub mod http;
 /// `dev.json`: JSON decoding and encoding.
