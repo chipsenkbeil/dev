@@ -31,6 +31,7 @@ local MODULES = {
     progress = require("@dev/progress"),
     regex = require("@dev/regex"),
     diff = require("@dev/diff"),
+    fuzzy = require("@dev/fuzzy"),
     dirs = require("@dev/dirs"),
     glob = require("@dev/glob"),
     sys = require("@dev/sys"),
@@ -41,6 +42,12 @@ local MODULES = {
     uuid = require("@dev/uuid"),
     spec = require("@dev/spec"),
 }
+
+-- The highlight module exists only in a build with its Cargo feature
+local has_highlight, highlight = pcall(require, "@dev/highlight")
+if has_highlight then
+    MODULES.highlight = highlight
+end
 
 ---The fewest one-line function signatures the embedded modules hold, far under their real count
 local MIN_SIGNATURES = 400

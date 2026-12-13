@@ -276,6 +276,24 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   `text` with the line ending.
 - Both texts must be valid UTF-8, and any other string raises.
 
+### @dev/fuzzy
+
+- `rank(query, candidates)` returns the candidates that match `query`, best
+  match first, as a list of tables. Each holds `index`, the 1-based place of the
+  candidate in `candidates`, `score`, where higher is better, and `positions`,
+  the 1-based matched characters of the candidate in ascending order. A
+  character is a Unicode code point.
+- Each space-separated word of the query must match as a subsequence of the
+  candidate, with gaps allowed, and a match that starts a word or runs
+  unbroken scores higher. A word of lowercase letters ignores case, and a word
+  with an uppercase letter matches case for case. The only special character
+  is a backslash before a space, which keeps the space inside its word.
+- A query with no word matches every candidate, in list order and with no
+  positions. Candidates with the same score keep their list order.
+- The query and every candidate must be valid UTF-8, and any other string
+  raises.
+- The matcher is the `nucleo-matcher` crate.
+
 ### @dev/glob
 
 - `compile(globs)` returns a matcher for a list of globs, or `nil, reason`
@@ -969,10 +987,28 @@ output takes color. `tests/lua/markdown_test.luau` pins both modes.
 
 The picker behaves this way:
 
-- Up and down, ctrl-p and ctrl-n, and j and k move.
-- Pgup and pgdn move by a window, and home and end by the list.
+- Typing filters the rows. A `> query` line sits under the title, a printable
+  character is added to the query and backspace takes the last one off. The
+  query is ranked with `@dev/fuzzy` against each row's cells joined by a space,
+  so the rows kept show best match first, and a space in the query starts
+  another word. Checks, the cursor and the picked value stay with the row, not
+  its place. The cursor goes to the best enabled row after each change, and a
+  row that cannot be picked stays in the list.
+- With no match a dim `no match` line stands in for the rows, and enter does
+  nothing.
+- With color on, the characters a row matched are bold cyan. A row that cannot
+  be picked stays dim.
+- Up and down, and ctrl-p and ctrl-n, move. The letters j and k are typed
+  into the query like any other, and so is q.
+- Pgup and pgdn move by a window, and home and end by the rows kept.
+- Esc and ctrl-c cancel.
+- In multi mode space checks the row under the cursor, and ctrl-a checks every
+  enabled row kept or clears them all when they are all checked. A toggle
+  flips on ctrl and its letter, such as ctrl-d for `d`, and the toggle line
+  names the key. Outside multi mode space is part of the query.
 - A list taller than the screen scrolls in a window that follows the cursor,
   with dim `↑ n more` and `↓ n more` lines.
+- The cells must be valid UTF-8 to be ranked against the query.
 - When the context has no height, the picker reads the screen's rows from its
   `size` before each draw. That is 24 when `term.size` cannot read them, and
   `Model:lines` windows only when `ctx.height` is set.

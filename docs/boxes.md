@@ -388,7 +388,8 @@ Every box is named by ci, and dev takes the host only from the box's
 
 When the box is left out, `show`, `stop`, `resume`, `extend`, `tools install`
 and `delete` pick one with the shared picker (`dev.ui.picker`, rows as in
-`ls`). It runs when standard input and output are both terminals.
+`ls`). It runs when standard input and output are both terminals. Typing
+filters its rows, and the arrow keys move the cursor.
 
 - titles: `Show which box?`, `Stop which box?` and so on.
 - rows: every box for `show` and `delete`, only the boxes the command can act

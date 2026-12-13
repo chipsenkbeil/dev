@@ -68,11 +68,12 @@ pub const ENTER_ALT: &str = "\x1b[?1049h\x1b[?25l";
 pub const LEAVE_ALT: &str = "\x1b[?1049l\x1b[?25h";
 
 /// Key names `read_key` and `decode` return, as `(constant, name)` pairs.
-const KEYS: [(&str, &str); 12] = [
+const KEYS: [(&str, &str); 13] = [
     ("UP", "up"),
     ("DOWN", "down"),
     ("ENTER", "enter"),
     ("ESC", "esc"),
+    ("CTRL_A", "ctrl-a"),
     ("CTRL_C", "ctrl-c"),
     ("SPACE", "space"),
     ("PGUP", "pgup"),
@@ -137,9 +138,16 @@ fn utf8_length(lead: u8) -> usize {
     }
 }
 
+/// Returns the name of a control chord, which is `ctrl-` and its lowercase letter.
+#[must_use]
+fn control_name(letter: char) -> String {
+    format!("ctrl-{}", letter.to_ascii_lowercase())
+}
+
 /// Turns raw terminal bytes into key names.
 ///
-/// An unknown escape sequence is skipped and any other printable byte is its own name.
+/// An unknown escape sequence is skipped and any other printable byte is its own name. A control
+/// byte is `ctrl-` and its letter, except the ones named for a key, and a tab is skipped.
 #[must_use]
 pub fn decode_bytes(bytes: &[u8]) -> Vec<String> {
     let mut keys = Vec::new();
@@ -174,10 +182,12 @@ pub fn decode_bytes(bytes: &[u8]) -> Vec<String> {
         let key = match byte {
             b'\r' | b'\n' => Some("enter".to_owned()),
             3 => Some("ctrl-c".to_owned()),
-            16 | b'k' => Some("up".to_owned()),
-            14 | b'j' => Some("down".to_owned()),
+            16 => Some("up".to_owned()),
+            14 => Some("down".to_owned()),
+            8 | 127 => Some("backspace".to_owned()),
             b' ' => Some("space".to_owned()),
             PRINTABLE_MIN..=PRINTABLE_MAX => Some(char::from(byte).to_string()),
+            1..=26 if byte != b'\t' => Some(control_name(char::from(b'a' + byte - 1))),
             _ => None,
         };
         keys.extend(key);
@@ -194,10 +204,10 @@ pub fn key_name(key: KeyEvent) -> Option<String> {
         KeyCode::Char('c') if control => "ctrl-c".to_owned(),
         KeyCode::Char('p') if control => "up".to_owned(),
         KeyCode::Char('n') if control => "down".to_owned(),
+        KeyCode::Char('h') if control => "backspace".to_owned(),
+        KeyCode::Char(letter) if control && letter.is_ascii_alphabetic() => control_name(letter),
         KeyCode::Char(_) if control => return None,
         KeyCode::Char(' ') => "space".to_owned(),
-        KeyCode::Char('k') => "up".to_owned(),
-        KeyCode::Char('j') => "down".to_owned(),
         KeyCode::Char(other) => other.to_string(),
         KeyCode::Up => "up".to_owned(),
         KeyCode::Down => "down".to_owned(),
@@ -818,22 +828,41 @@ mod tests {
     }
 
     #[test]
-    fn decode_bytes_should_map_vi_and_emacs_keys() {
-        assert_eq!(decode_bytes(b"kj\x10\x0e"), ["up", "down", "up", "down"]);
+    fn decode_bytes_should_map_emacs_keys_and_leave_vi_letters_plain() {
+        assert_eq!(decode_bytes(b"kj\x10\x0e"), ["k", "j", "up", "down"]);
+    }
+
+    #[test]
+    fn decode_bytes_should_name_a_control_byte_by_its_letter() {
+        assert_eq!(
+            decode_bytes(b"\x01\x04\x1a"),
+            ["ctrl-a", "ctrl-d", "ctrl-z"]
+        );
+    }
+
+    #[test]
+    fn decode_bytes_should_name_backspace_and_skip_a_tab() {
+        assert_eq!(decode_bytes(b"\x7f\x08\t"), ["backspace", "backspace"]);
     }
 
     #[test]
     fn key_name_should_name_control_chords() {
-        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        assert_eq!(key_name(ctrl_c).as_deref(), Some("ctrl-c"));
-        let ctrl_x = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL);
-        assert_eq!(key_name(ctrl_x), None);
+        let ctrl = |letter| key_name(KeyEvent::new(KeyCode::Char(letter), KeyModifiers::CONTROL));
+        assert_eq!(ctrl('c').as_deref(), Some("ctrl-c"));
+        assert_eq!(ctrl('p').as_deref(), Some("up"));
+        assert_eq!(ctrl('n').as_deref(), Some("down"));
+        assert_eq!(ctrl('a').as_deref(), Some("ctrl-a"));
+        assert_eq!(ctrl('X').as_deref(), Some("ctrl-x"));
+        assert_eq!(ctrl('h').as_deref(), Some("backspace"));
+        assert_eq!(ctrl('1'), None);
     }
 
     #[test]
     fn key_name_should_name_plain_keys() {
         let plain = |code| key_name(KeyEvent::new(code, KeyModifiers::NONE));
-        assert_eq!(plain(KeyCode::Char('j')).as_deref(), Some("down"));
+        assert_eq!(plain(KeyCode::Char('j')).as_deref(), Some("j"));
+        assert_eq!(plain(KeyCode::Char('k')).as_deref(), Some("k"));
+        assert_eq!(plain(KeyCode::Backspace).as_deref(), Some("backspace"));
         assert_eq!(plain(KeyCode::Char('x')).as_deref(), Some("x"));
         assert_eq!(plain(KeyCode::PageUp).as_deref(), Some("pgup"));
         assert_eq!(plain(KeyCode::F(1)), None);

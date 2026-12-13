@@ -39,9 +39,25 @@ same_terminal() {
     [ "$(mode "$OUT.before")" = "$(mode "$OUT.after")" ]
 }
 
-@test "j then enter prints the second value" {
-    in_pty 'j\r'
+@test "ctrl-n then enter prints the second value" {
+    in_pty '\016\r'
     [ "$(cat "$OUT.choice")" = two ]
+    [ "$(cat "$OUT.status")" = 0 ]
+    same_terminal
+    left_screen
+}
+
+@test "typing a query then enter prints the matching value" {
+    in_pty 'tw\r'
+    [ "$(cat "$OUT.choice")" = two ]
+    [ "$(cat "$OUT.status")" = 0 ]
+    same_terminal
+    left_screen
+}
+
+@test "j is typed and backspace takes it off" {
+    in_pty 'j\0177\r'
+    [ "$(cat "$OUT.choice")" = one ]
     [ "$(cat "$OUT.status")" = 0 ]
     same_terminal
     left_screen
@@ -62,10 +78,10 @@ same_terminal() {
     left_screen
 }
 
-@test "q prints nothing and exits 1" {
-    in_pty 'q'
-    [ ! -s "$OUT.choice" ]
-    [ "$(cat "$OUT.status")" = 1 ]
+@test "q is typed and does not cancel" {
+    in_pty 'q\0177\r'
+    [ "$(cat "$OUT.choice")" = one ]
+    [ "$(cat "$OUT.status")" = 0 ]
     same_terminal
     left_screen
 }
@@ -80,7 +96,7 @@ same_terminal() {
 
 @test "an error while drawing exits non-zero and still restores the terminal" {
     export PICK_BREAK=1
-    in_pty 'j\r'
+    in_pty '\016\r'
     [ ! -s "$OUT.choice" ]
     [ "$(cat "$OUT.status")" -ne 0 ]
     grep -q "attempt to" "$OUT.err"
@@ -90,7 +106,7 @@ same_terminal() {
 
 @test "a malformed item raises before the terminal is touched" {
     export PICK_BAD_TOGGLE=1
-    in_pty 'j\r'
+    in_pty '\016\r'
     [ ! -s "$OUT.choice" ]
     [ "$(cat "$OUT.status")" -ne 0 ]
     grep -q "attempt to" "$OUT.err"
@@ -110,23 +126,23 @@ INNER
 }
 
 @test "a list taller than the terminal scrolls and shows the rows cut off" {
-    tall_pty 'jj\r'
+    tall_pty '\016\016\r'
     [ "$(cat "$OUT.choice")" = v3 ]
-    [[ "$(<"$OUT.pty")" == *"↓ 25 more"* ]] || false
+    [[ "$(<"$OUT.pty")" == *"↓ 26 more"* ]] || false
     same_terminal
     left_screen
 }
 
-@test "G is not a key and pgdn moves down a window" {
-    tall_pty 'G\033[6~\r'
-    [ "$(cat "$OUT.choice")" = v7 ]
+@test "pgdn moves down a window" {
+    tall_pty '\033[6~\r'
+    [ "$(cat "$OUT.choice")" = v6 ]
     same_terminal
     left_screen
 }
 
 @test "end reaches the last row and esc still restores the terminal" {
     tall_pty '\033[F\033'
-    [[ "$(<"$OUT.pty")" == *"↑ 25 more"* ]] || false
+    [[ "$(<"$OUT.pty")" == *"↑ 26 more"* ]] || false
     [ ! -s "$OUT.choice" ]
     [ "$(cat "$OUT.status")" = 1 ]
     same_terminal

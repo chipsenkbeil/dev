@@ -18,6 +18,14 @@ local function items()
     }
 end
 
+local function names(values)
+    local list = {}
+    for i, value in ipairs(values) do
+        list[i] = { value = value, cells = { value } }
+    end
+    return list
+end
+
 local function press(model, keys)
     local last
     for _, name in ipairs(keys) do
@@ -64,32 +72,52 @@ test("a disabled first item is skipped and a lone disabled item cannot be picked
     eq(model:result(), nil)
 end)
 
-test("esc, q and ctrl-c cancel with no result", function()
-    for _, name in ipairs({ Key.ESC, "q", Key.CTRL_C }) do
+test("esc and ctrl-c cancel with no result", function()
+    for _, name in ipairs({ Key.ESC, Key.CTRL_C, Key.EOF }) do
         local model = picker.new(items(), { title = "Pick" })
         eq(model:key(name), picker.Outcome.CANCEL)
         eq(model:result(), nil)
     end
 end)
 
-test("multi mode: space then a then enter returns every value", function()
+test("j, k, q and a go into the query and do not move or cancel", function()
     local model = picker.new(items(), { title = "Pick", multi = true })
-    press(model, { Key.SPACE, "a", Key.ENTER })
+    eq(press(model, { "j", "k", "q", "a" }), nil)
+    eq(model:lines(plain)[2], "> jkqa")
+    eq(model:result(), nil)
+end)
+
+test("multi mode: space then ctrl-a then enter returns every value", function()
+    local model = picker.new(items(), { title = "Pick", multi = true })
+    press(model, { Key.SPACE, "ctrl-a", Key.ENTER })
     eq(model:result(), { "one", "two", "three" })
 end)
 
-test("multi mode: a twice clears every box", function()
+test("multi mode: ctrl-a twice clears every box", function()
     local model = picker.new(items(), { title = "Pick", multi = true })
-    press(model, { "a", "a", Key.ENTER })
+    press(model, { "ctrl-a", "ctrl-a", Key.ENTER })
     eq(model:result(), {})
 end)
 
-test("multi mode: a leaves disabled items unchecked", function()
+test("multi mode: ctrl-a leaves disabled items unchecked", function()
     local list = items()
     list[2].disabled = "no"
     local model = picker.new(list, { title = "Pick", multi = true })
-    press(model, { "a", Key.ENTER })
+    press(model, { "ctrl-a", Key.ENTER })
     eq(model:result(), { "one", "three" })
+end)
+
+test("multi mode: ctrl-a checks only the rows the query keeps", function()
+    local model = picker.new(items(), { title = "Pick", multi = true })
+    press(model, { "T", "h", "ctrl-a" })
+    press(model, { Key.BACKSPACE, Key.BACKSPACE, Key.ENTER })
+    eq(model:result(), { "three" })
+end)
+
+test("multi mode: a check made under a query stays when the query changes", function()
+    local model = picker.new(names({ "foo", "bar" }), { title = "Pick", multi = true })
+    press(model, { "b", "a", Key.SPACE, Key.BACKSPACE, Key.BACKSPACE, Key.ENTER })
+    eq(model:result(), { "bar" })
 end)
 
 test("multi mode: a row marked checked starts checked", function()
@@ -132,7 +160,7 @@ test("required multi mode: enter waits until a row is checked", function()
     eq(model:result(), { "one" })
 end)
 
-test("required multi mode: clearing every box blocks enter again, and q still cancels", function()
+test("required multi mode: clearing every box blocks enter, and ctrl-c still cancels", function()
     -- Start a required picker with one row checked
     local list = items()
     list[1].checked = true
@@ -141,23 +169,32 @@ test("required multi mode: clearing every box blocks enter again, and q still ca
     -- Expect unchecking that row to block enter
     eq(press(model, { Key.SPACE, Key.ENTER }), nil)
 
-    -- Expect q to cancel regardless
-    eq(press(model, { "q" }), picker.Outcome.CANCEL)
+    -- Expect ctrl-c to cancel regardless
+    eq(press(model, { Key.CTRL_C }), picker.Outcome.CANCEL)
     eq(model:result(), nil)
 end)
 
-test("a toggle flips its value in the result", function()
+test("a toggle flips its value in the result on ctrl and its letter", function()
     -- Offer a dry-run toggle
     local toggles = { { key = "d", value = "--dry-run", label = "Dry run" } }
 
     -- Expect one press to turn it on in the result
     local model = picker.new(items(), { title = "Pick", toggles = toggles })
-    press(model, { "d", Key.ENTER })
+    press(model, { "ctrl-d", Key.ENTER })
     eq(model:result(), { values = "one", toggles = { "--dry-run" } })
 
     -- Expect a second press to turn it off again
     model = picker.new(items(), { title = "Pick", toggles = toggles })
-    press(model, { "d", "d", Key.ENTER })
+    press(model, { "ctrl-d", "ctrl-d", Key.ENTER })
+    eq(model:result(), { values = "one", toggles = {} })
+end)
+
+test("a toggle's letter alone goes into the query", function()
+    local toggles = { { key = "d", value = "--dry-run", label = "Dry run" } }
+    local model = picker.new(items(), { title = "Pick", toggles = toggles })
+    press(model, { "d" })
+    eq(model:lines(plain)[2], "> d")
+    press(model, { Key.BACKSPACE, Key.ENTER })
     eq(model:result(), { values = "one", toggles = {} })
 end)
 
@@ -188,22 +225,156 @@ end)
 
 test("the last line is the hint", function()
     local lines = picker.new(items(), { title = "Pick" }):lines(plain)
-    eq(lines[#lines], "↑/↓ move · enter pick · esc cancel")
+    eq(lines[#lines], "type to filter · ↑/↓ move · enter pick · esc cancel")
+end)
+
+test("the query line sits under the title", function()
+    local model = picker.new(items(), { title = "Pick" })
+    eq(model:lines(plain)[2], "> ")
+    press(model, { "o", "n" })
+    eq(model:lines(plain)[2], "> on")
 end)
 
 test("the title is bold with a dim note and the cursor row has the cursor", function()
     local ctx = ui.context({ color = true, interactive = true, width = 80 })
     local lines = picker.new(items(), { title = "Pick", note = "note" }):lines(ctx)
     eq(lines[1], "\27[1mPick\27[0m \27[2mnote\27[0m")
-    ok(lines[2]:find("❯", 1, true))
-    ok(not lines[3]:find("❯", 1, true))
+    ok(lines[3]:find("❯", 1, true))
+    ok(not lines[4]:find("❯", 1, true))
 end)
 
 test("a disabled row shows its reason", function()
     local list = items()
     list[2].disabled = "needs 8 GiB more"
     local lines = picker.new(list, { title = "Pick" }):lines(plain)
-    ok(lines[3]:find("needs 8 GiB more", 1, true))
+    ok(lines[4]:find("needs 8 GiB more", 1, true))
+end)
+
+test("letters filter the rows to the matches, best match first", function()
+    -- Type a query that matches a prefix and a scattered run
+    local model = picker.new(names({ "bar", "a-f-o", "foo" }), { title = "Pick" })
+    press(model, { "f", "o" })
+
+    -- Expect the prefix match first and the row with no match gone
+    local lines = model:lines(plain)
+    eq(#lines, 5)
+    eq(lines[3], "❯ foo")
+    eq(lines[4], "  a-f-o")
+end)
+
+test("enter picks the cursor row of the filtered rows and down moves among them", function()
+    -- Expect enter to pick the best match
+    local model = picker.new(names({ "bar", "a-f-o", "foo" }), { title = "Pick" })
+    press(model, { "f", "o", Key.ENTER })
+    eq(model:result(), "foo")
+
+    -- Expect down to reach the second match, skipping the row the query dropped
+    model = picker.new(names({ "bar", "a-f-o", "foo" }), { title = "Pick" })
+    press(model, { "f", "o", Key.DOWN, Key.ENTER })
+    eq(model:result(), "a-f-o")
+
+    -- Expect down at the last match to stay on it
+    model = picker.new(names({ "bar", "a-f-o", "foo" }), { title = "Pick" })
+    press(model, { "f", "o", Key.DOWN, Key.DOWN, Key.ENTER })
+    eq(model:result(), "a-f-o")
+end)
+
+test("backspace edits the query and brings the rows back", function()
+    local model = picker.new(names({ "bar", "a-f-o", "foo" }), { title = "Pick" })
+    press(model, { "f", "o", "x" })
+    eq(#model:lines(plain), 4)
+    press(model, { Key.BACKSPACE })
+    eq(model:lines(plain)[2], "> fo")
+    eq(#model:lines(plain), 5)
+    press(model, { Key.BACKSPACE, Key.BACKSPACE, Key.BACKSPACE })
+    eq(model:lines(plain)[2], "> ")
+    eq(#model:lines(plain), 6)
+end)
+
+test("backspace on an empty query changes nothing and removes a whole character", function()
+    local model = picker.new(names({ "é", "e" }), { title = "Pick" })
+    press(model, { Key.BACKSPACE })
+    eq(model:lines(plain)[2], "> ")
+    press(model, { "é", Key.BACKSPACE })
+    eq(model:lines(plain)[2], "> ")
+end)
+
+test("space goes into the query outside multi mode and ranks each word apart", function()
+    local model = picker.new(names({ "foo bar", "foo" }), { title = "Pick" })
+    press(model, { "b", Key.SPACE, "f" })
+    eq(model:lines(plain)[2], "> b f")
+    local lines = model:lines(plain)
+    eq(#lines, 4)
+    eq(lines[3], "❯ foo bar")
+end)
+
+test("ctrl-a outside multi mode and an unbound ctrl key are ignored", function()
+    local model = picker.new(items(), { title = "Pick" })
+    press(model, { "ctrl-a", "ctrl-x" })
+    eq(model:lines(plain)[2], "> ")
+    eq(model:result(), nil)
+end)
+
+test("with no match a dim no match line shows and enter does nothing", function()
+    local ctx = ui.context({ color = true, interactive = true, width = 80 })
+    local model = picker.new(items(), { title = "Pick" })
+    eq(press(model, { "z", "z", "z", Key.ENTER }), nil)
+    eq(model:result(), nil)
+    local lines = model:lines(ctx)
+    eq(lines[3], "\27[2mno match\27[0m")
+    eq(#lines, 4)
+    press(model, { Key.UP, Key.DOWN, Key.PGDN, Key.PGUP, Key.HOME, Key.END, Key.ENTER })
+    eq(model:result(), nil)
+end)
+
+test("the cursor lands on the first enabled row the query keeps", function()
+    local list = names({ "foo", "a-f-o" })
+    list[1].disabled = "no"
+    local model = picker.new(list, { title = "Pick" })
+    press(model, { "f", "o", Key.ENTER })
+    eq(model:result(), "a-f-o")
+end)
+
+test("matched characters are bold cyan with color on", function()
+    local ctx = ui.context({ color = true, interactive = true, width = 80 })
+    local model = picker.new(names({ "a-f-o", "foo" }), { title = "Pick" })
+    press(model, { "f", "o" })
+    local lines = model:lines(ctx)
+    eq(lines[3], "\27[36m❯\27[0m \27[1m\27[36mfo\27[0mo")
+    eq(lines[4], "  a-\27[1m\27[36mf\27[0m-\27[1m\27[36mo\27[0m")
+end)
+
+test("matched characters are plain with color off", function()
+    local model = picker.new(names({ "a-f-o", "foo" }), { title = "Pick" })
+    press(model, { "f", "o" })
+    local lines = model:lines(plain)
+    eq(lines[3], "❯ foo")
+    eq(lines[4], "  a-f-o")
+end)
+
+test("a query matches across the cells of a row and paints the cell it falls in", function()
+    local ctx = ui.context({ color = true, interactive = true, width = 80 })
+    local model = picker.new(items(), { title = "Pick" })
+    press(model, { "f", "i", "r" })
+    local lines = model:lines(ctx)
+    eq(#lines, 4)
+    ok(lines[3]:find("\27[1m\27[36mfir\27[0mst", 1, true), lines[3])
+end)
+
+test("a wide character in an earlier cell does not shift the painted match", function()
+    local ctx = ui.context({ color = true, interactive = true, width = 80 })
+    local model = picker.new({ { value = "w", cells = { "日本", "zed" } } }, { title = "Pick" })
+    press(model, { "z", "e", "d" })
+    ok(model:lines(ctx)[3]:find("\27[1m\27[36mzed\27[0m", 1, true), model:lines(ctx)[3])
+end)
+
+test("a disabled row that matches is dim with no matched characters painted", function()
+    local ctx = ui.context({ color = true, interactive = true, width = 80 })
+    local list = names({ "foo" })
+    list[1].disabled = "no"
+    local model = picker.new(list, { title = "Pick" })
+    press(model, { "f" })
+    eq(model:lines(ctx)[3], "\27[2m❯ foo  (no)\27[0m")
 end)
 
 test("multi rows show boxes and the toggle line shows its key", function()
@@ -216,9 +387,9 @@ test("multi rows show boxes and the toggle line shows its key", function()
 
     -- Expect boxes on the rows and the toggle's key on its line
     local lines = model:lines(plain)
-    ok(lines[2]:find("[x]", 1, true))
-    ok(lines[3]:find("[ ]", 1, true))
-    eq(lines[#lines - 1], "[ ] d Dry run")
+    ok(lines[3]:find("[x]", 1, true))
+    ok(lines[4]:find("[ ]", 1, true))
+    eq(lines[#lines - 1], "[ ] ctrl-d Dry run")
 end)
 
 test("run with auto returns the only enabled item without drawing", function()
@@ -250,8 +421,8 @@ local function cursor_row(lines)
 end
 
 test("a list that fits draws with no indicator whatever the height", function()
-    local lines = picker.new(items(), { title = "Pick" }):lines(tall(5))
-    eq(#lines, 5)
+    local lines = picker.new(items(), { title = "Pick" }):lines(tall(6))
+    eq(#lines, 6)
     for _, line in ipairs(lines) do
         ok(not line:find("more", 1, true), line)
     end
@@ -284,7 +455,7 @@ end)
 
 test("the first draw of a tall list shows only a down indicator", function()
     local lines = picker.new(many(30), { title = "Pick" }):lines(tall(10))
-    eq(lines[#lines - 1], "↓ 23 more")
+    eq(lines[#lines - 1], "↓ 24 more")
     for _, line in ipairs(lines) do
         ok(not line:find("^↑ %d+ more"), line)
     end
@@ -298,7 +469,7 @@ test("at the end of a tall list only an up indicator shows", function()
     -- Expect the window to end on the last row under an up indicator
     local lines = model:lines(tall(10))
     eq(#lines, 10)
-    eq(lines[2], "↑ 23 more")
+    eq(lines[3], "↑ 24 more")
     ok(lines[#lines - 1]:find("Row 30", 1, true))
 
     -- Expect no down indicator
@@ -316,18 +487,18 @@ test("in the middle both indicators count the rows cut off", function()
 
     -- Read the counts the two indicators show
     local lines = model:lines(tall(10))
-    local up = tonumber(lines[2]:match("^↑ (%d+) more$"))
+    local up = tonumber(lines[3]:match("^↑ (%d+) more$"))
     local down = tonumber(lines[#lines - 1]:match("^↓ (%d+) more$"))
 
     -- Expect the counts and the visible rows to cover every row
-    eq(up + down + (#lines - 4), 30)
+    eq(up + down + (#lines - 5), 30)
 end)
 
 test("toggles take one line from the window", function()
     local toggles = { { key = "d", value = "--dry-run", label = "Dry run" } }
     local lines = picker.new(many(30), { title = "Pick", toggles = toggles }):lines(tall(10))
     eq(#lines, 10)
-    eq(lines[#lines - 1], "[ ] d Dry run")
+    eq(lines[#lines - 1], "[ ] ctrl-d Dry run")
 end)
 
 test("pgdn and pgup move by a window and home and end by the list", function()
@@ -335,7 +506,7 @@ test("pgdn and pgup move by a window and home and end by the list", function()
     local model = picker.new(many(30), { title = "Pick" })
     model:lines(tall(10))
     press(model, { Key.PGDN, Key.ENTER })
-    eq(model:result(), "v9")
+    eq(model:result(), "v8")
 
     -- Expect a page up to come back to the first row
     model = picker.new(many(30), { title = "Pick" })
@@ -358,7 +529,7 @@ test("paging and the ends skip disabled rows", function()
     -- Disable the last row and the row a page down would land on
     local list = many(30)
     list[30].disabled = "no"
-    list[9].disabled = "no"
+    list[8].disabled = "no"
 
     -- Expect end to land on the last enabled row
     local model = picker.new(list, { title = "Pick" })
@@ -370,7 +541,7 @@ test("paging and the ends skip disabled rows", function()
     model = picker.new(list, { title = "Pick" })
     model:lines(tall(10))
     press(model, { Key.PGDN, Key.ENTER })
-    eq(model:result(), "v10")
+    eq(model:result(), "v9")
 end)
 
 test("paging goes past a run of disabled rows", function()
@@ -414,23 +585,35 @@ end)
 
 test("an empty list draws at any height without looping", function()
     for _, height in ipairs({ 0, 1, 10 }) do
-        eq(#picker.new({}, { title = "P" }):lines(tall(height)), 2)
+        eq(#picker.new({}, { title = "P" }):lines(tall(height)), 3)
     end
 end)
 
 test("a tall list at a tiny height draws the 3-line minimum window", function()
     for _, height in ipairs({ 0, 1, 4 }) do
         local model = picker.new(many(30), { title = "P" })
-        eq(#model:lines(tall(height)), 5)
+        eq(#model:lines(tall(height)), 6)
         press(model, { Key.END })
-        eq(#model:lines(tall(height)), 5)
+        eq(#model:lines(tall(height)), 6)
     end
     local toggles = { { key = "d", value = "--dry-run", label = "Dry run" } }
-    eq(#picker.new(many(30), { title = "P", toggles = toggles }):lines(tall(0)), 6)
+    eq(#picker.new(many(30), { title = "P", toggles = toggles }):lines(tall(0)), 7)
 end)
 
 test("with no height every row is drawn", function()
-    eq(#picker.new(many(30), { title = "P" }):lines(plain), 32)
+    eq(#picker.new(many(30), { title = "P" }):lines(plain), 33)
+end)
+
+test("a query that keeps a long list scrolls over the rows it keeps", function()
+    local model = picker.new(many(30), { title = "Pick" })
+    press(model, { "1" })
+    local lines = model:lines(tall(10))
+    ok(#lines <= 10)
+    ok(lines[#lines - 1]:find("^↓ %d+ more$"), lines[#lines - 1])
+    press(model, { Key.END })
+    ok(cursor_row(model:lines(tall(10))), "cursor row missing")
+    press(model, { Key.ENTER })
+    ok(model:result():find("1", 1, true), model:result())
 end)
 
 test("building a context never reads the height and with_height copies it", function()

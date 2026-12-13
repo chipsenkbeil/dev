@@ -6,15 +6,17 @@ local term = require("@dev/term")
 
 local Key = term.Key
 
-test("decode names the arrow keys from both escape forms and the vi keys", function()
+test("decode names the arrow keys from both escape forms and the emacs keys", function()
     eq(term.decode("\27[A"), { Key.UP })
     eq(term.decode("\27OA"), { Key.UP })
-    eq(term.decode("k"), { Key.UP })
     eq(term.decode("\16"), { Key.UP })
     eq(term.decode("\27[B"), { Key.DOWN })
     eq(term.decode("\27OB"), { Key.DOWN })
-    eq(term.decode("j"), { Key.DOWN })
     eq(term.decode("\14"), { Key.DOWN })
+end)
+
+test("decode leaves j and k as plain letters", function()
+    eq(term.decode("kj"), { "k", "j" })
 end)
 
 test("decode names page, home and end keys in each common form", function()

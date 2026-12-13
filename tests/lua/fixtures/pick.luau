@@ -8,7 +8,7 @@ local ui = require("@dev/ui")
 local items = {}
 for line in (os.stdin:read("*a") or ""):gmatch("[^\n]+") do
     local value, label = line:match("^([^\t]*)\t(.*)$")
-    items[#items + 1] = { value = value, cells = { os.getenv("PICK_BREAK") and {} or label } }
+    items[#items + 1] = { value = value, cells = { os.getenv("PICK_BREAK") and 5 or label } }
 end
 
 local result = picker.run(ui.context({ interactive = true }), items, {

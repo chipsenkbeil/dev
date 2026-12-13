@@ -8,6 +8,8 @@ pub mod diff;
 pub mod dirs;
 /// `dev.fs`: files, folders and file descriptors.
 pub mod fs;
+/// `dev.fuzzy`: fuzzy matching of a query against candidates.
+pub mod fuzzy;
 /// `dev.glob`: glob matching and gitignore-aware folder walks.
 pub mod glob;
 /// `dev.globals`: the parsed global flags.
