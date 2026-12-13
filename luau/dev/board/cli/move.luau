@@ -1279,25 +1279,50 @@ local function answerable(comments: { core.Comment }, prefix: string?): { core.C
     return open_rows
 end
 
----Answer an open question of a card with a choice or the owner's own words.
----@param backend the board
+---What `dev board answer` was asked to do, checked before any backend call.
+type AnswerRequest = {
+    ---the card word the caller typed
+    card: string,
+    ---the choice number as typed, nil for an answer in words
+    choice: string?,
+    ---the answer's words, trimmed, nil for a choice
+    other: string?,
+    ---the owner's quote, nil when none was passed
+    quote: string?,
+    ---the prefix of the one question to answer, nil for every open question
+    question: string?,
+    ---the file the description is written from, nil with --unchanged
+    file: string?,
+    ---the description read from the file, nil with --unchanged
+    description: string?,
+    ---why the description stands, nil with --file
+    unchanged: string?,
+    ---the caller's prefix of the description's sha256, nil when none was passed
+    seen: string?,
+}
+
+---Read and check the flags of `dev board answer`.
 ---@param opts the parsed flags
 ---@param args the parsed card and the words of the quote
----@return result the output, or a message and the exit code
-function M.answer(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+---@return the request, nil when the call is malformed
+---@return the refusal to print, nil when the request is sound
+local function answer_request(opts: command.Opts, args: command.Args): (AnswerRequest?, Result?)
     local choice, other = shape.text(opts.choice), shape.text(opts.other)
     local card_word = shape.text(args.card)
     if not card_word or (not choice and not other) then
-        return usage("Needs a card and --choice N or --other TEXT.")
+        return nil, usage("Needs a card and --choice N or --other TEXT.")
     end
     if choice and other then
-        return usage("Pass --choice or --other, not both.")
+        return nil, usage("Pass --choice or --other, not both.")
     end
     if choice and (not choice:match("^%d+$") or (tonumber(choice) or 0) < 1) then
-        return usage(`The --choice flag counts from 1, not {choice}.`)
+        return nil, usage(`The --choice flag counts from 1, not {choice}.`)
     end
     if other and not other:find("%S") then
-        return usage("The --other flag needs the answer's words.")
+        return nil, usage("The --other flag needs the answer's words.")
+    end
+    if other then
+        other = other:match("^%s*(.-)%s*$")
     end
     local quote: string?
     local quote_flag = shape.text(opts.quote)
@@ -1308,15 +1333,114 @@ function M.answer(backend: core.Backend, opts: command.Opts, args: command.Args)
         end
         local joined = table.concat(parts, " ")
         if not joined:find("%S") then
-            return usage("The --quote flag needs the owner's words.")
+            return nil, usage("The --quote flag needs the owner's words.")
         end
         quote = joined:match("^%s*(.-)%s*$")
     end
-    local question_prefix = shape.text(opts.question)
-    if question_prefix and #question_prefix < core.MIN_PREFIX then
-        return usage(`The --question flag needs at least {core.MIN_PREFIX} characters of an id.`)
+    local question = shape.text(opts.question)
+    if question and #question < core.MIN_PREFIX then
+        return nil,
+            usage(`The --question flag needs at least {core.MIN_PREFIX} characters of an id.`)
     end
-    local card, err = find_card(backend, card_word)
+    local file, unchanged = shape.text(opts.file), shape.text(opts.unchanged)
+    if (file == nil) == (unchanged == nil) then
+        return nil,
+            usage(
+                "Needs exactly one of --file FILE, the description the answer settles, and --unchanged REASON."
+            )
+    end
+    local description: string?
+    if file then
+        local body, read_why = fs.read(file)
+        if not body then
+            return nil, usage(`Cannot read {file}: {tostring(read_why)}.`)
+        end
+        description = (body:gsub("%s+$", ""))
+        if description == "" then
+            return nil, usage(`The description in {file} is empty.`)
+        end
+    elseif unchanged and not unchanged:find("%S") then
+        return nil, usage("The --unchanged flag needs the reason.")
+    end
+    local seen = shape.text(opts.seen)
+    if seen and (#seen < core.SEEN_PREFIX_CHARS or seen:find("%X")) then
+        return nil,
+            usage(
+                `The --seen flag needs at least {core.SEEN_PREFIX_CHARS} hex characters of the description's sha256.`
+            )
+    end
+    if unchanged and core.reserved(unchanged) then
+        return nil, failure(common.RESERVED_NOTE)
+    end
+    return {
+        card = card_word,
+        choice = choice,
+        other = other,
+        quote = quote,
+        question = question,
+        file = file,
+        description = description,
+        unchanged = unchanged,
+        seen = seen,
+    },
+        nil
+end
+
+---Write the description an answer settles, or post the reason it stands.
+---@param backend the board
+---@param card the answered card
+---@param request the checked request
+---@param fence the claim's fence
+---@param lines the output so far
+---@return the output, or the refusal that names the command that finishes the sync
+local function sync_answer(
+    backend: core.Backend,
+    card: core.Card,
+    request: AnswerRequest,
+    fence: number?,
+    lines: { string }
+): Result
+    local prefix = card.id:sub(1, core.MIN_PREFIX)
+    local description = request.description
+    local synced: boolean?
+    local sync_why: string?
+    local finish: string
+    if description then
+        synced, sync_why = backend:set_description(card.id, description, fence)
+        finish = `dev board edit {prefix} --file {request.file}`
+    else
+        synced, sync_why = backend:note(
+            card.id,
+            tostring(request.unchanged),
+            fence,
+            { kind = core.NoteKind.DECISION }
+        )
+        finish = `dev board note {prefix} --kind decision TEXT`
+    end
+    if not synced then
+        return failure(
+            `{table.concat(lines, "\n")}\nThe answer is stored, but the card was not synced: {sync_why} Finish it with: {finish}`
+        )
+    end
+    lines[#lines + 1] = if description
+        then "description written"
+        else "reason posted as a decision note"
+    return { output = table.concat(lines, "\n") }
+end
+
+---Answer an open question of a card with a choice or the owner's own words.
+---@param backend the board
+---@param opts the parsed flags
+---@param args the parsed card and the words of the quote
+---@return result the output, or a message and the exit code
+function M.answer(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+    -- Refuse a malformed call before any backend call
+    local request, refusal = answer_request(opts, args)
+    if not request then
+        return refusal or failure(nil)
+    end
+    local choice, quote, question_prefix = request.choice, request.quote, request.question
+    local card, err = find_card(backend, request.card)
     if not card then
         return err or failure(nil)
     end
@@ -1340,20 +1464,62 @@ function M.answer(backend: core.Backend, opts: command.Opts, args: command.Args)
         return usage("Needs --quote TEXT with the owner's words for a question to the owner.")
     end
     local held = claims.read(card.id)
+    local fence = held and held.fence
+
+    -- Find the owner questions this answer leaves open, which keep the card held
+    local settled: { [string]: boolean } = {}
+    for _, comment in ipairs(answer_rows) do
+        settled[comment.id] = true
+    end
+    local still_open: { string } = {}
+    for _, comment in ipairs(answerable(comments, nil)) do
+        local addressee = if comment.question then comment.question.addressee else nil
+        if not settled[comment.id] and (addressee == nil or addressee == "") then
+            still_open[#still_open + 1] = comment.id:sub(1, core.MIN_PREFIX)
+        end
+    end
+    if request.file and #still_open > 0 then
+        return failure(
+            `Card {prefix} keeps {#still_open} other open owner {if #still_open == 1
+                then "question"
+                else "questions"}: {table.concat(still_open, ", ")}. The description waits for the last answer, so pass --unchanged REASON now and --file with the last one.`
+        )
+    end
     local answer: { choice: number?, other: string? } = if choice
         then { choice = tonumber(choice) }
-        else { other = other }
-    local ok, message = backend:answer(card.id, answer, quote, held and held.fence, question_prefix)
-    if not ok then
+        else { other = request.other }
+    local receipts, message =
+        backend:answer(card.id, answer, quote, fence, question_prefix, request.seen)
+    if not receipts then
         return failure(message)
     end
     local how = if choice then `choice {choice}` else "other text"
+    local lines = { `answered {prefix} with {how}` }
     if #answer_rows == 0 then
         local stays = `The card stays in {card.column}.`
         local move = `Move it with: dev board move {prefix} COLUMN`
-        return { output = `answered {prefix} with {how}. {stays} {move}` }
+        lines[1] = `{lines[1]}. {stays} {move}`
     end
-    return { output = `answered {prefix} with {how}` }
+    for _, receipt in ipairs(receipts) do
+        local stored =
+            `stored {receipt.id:sub(1, core.MIN_PREFIX)}: answered_by {receipt.answered_by or "unknown"}, answered_at {receipt.answered_at or "unknown"}`
+        if receipt.recovered then
+            stored ..= ", found by reading the question again after Pomb sent no reply"
+        end
+        lines[#lines + 1] = stored
+    end
+
+    -- Keep the card held while another owner question waits
+    if #still_open > 0 then
+        lines[#lines + 1] = `The card stays held on {#still_open} open owner {if #still_open
+                == 1
+            then "question"
+            else "questions"}: {table.concat(still_open, ", ")}. Pomb takes no note on a held card, so post the reason after the last answer.`
+        return { output = table.concat(lines, "\n") }
+    end
+
+    -- Sync the description the answer settles, or say it stands
+    return sync_answer(backend, card, request, fence, lines)
 end
 
 ---Escalate a card that waits on a planner to the lead.

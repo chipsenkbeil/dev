@@ -343,17 +343,29 @@ test("answer with a Done choice posts to Pomb for a card with a human-only actio
             :format("null")
             :gsub('"column_id":"col%-icebox"', '"column_id":"col-done"')
         assert(fs.write(root .. "/comments.json", question))
+        assert(fs.write(root .. "/history.json", support.UNCHANGED_HISTORY))
+        local stored = question:gsub(
+            '"answer":null',
+            '"answer":{"choice":2,"quote":"close it","answered_by":"chip","answered_at":"2026-10-27T10:00:00Z"}'
+        )
+        board_sandbox_support.override(root, support.answer_plan(stored))
 
         -- Answer with the Done choice
-        local out, code = board_sandbox_support.dev(
-            root,
-            home,
-            { "board", "answer", "11111111-a", "--choice", "2", "--quote", "close it" }
-        )
+        local out, code = board_sandbox_support.dev(root, home, {
+            "board",
+            "answer",
+            "11111111-a",
+            "--choice",
+            "2",
+            "--quote",
+            "close it",
+            "--unchanged",
+            "stands",
+        })
 
         -- Expect the answer posted
         eq(code, 0, out)
-        eq(out, "answered 11111111 with choice 2\n")
+        ok(out:find("answered 11111111 with choice 2\n", 1, true) == 1, out)
         local calls = board_sandbox_support.requests(root)
         ok(calls:find("/comments/qqqqqqqq-1111-4111-8111-111111111111/answer", 1, true), calls)
         ok(calls:find('"choice":2', 1, true), calls)

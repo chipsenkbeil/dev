@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
+local fs = require("@dev/fs")
 local support = require("./support")
 local board_support = require("./board_support")
 local ID_A = board_support.ID_A
@@ -14,6 +15,32 @@ local sample = board_support.sample
 local colored = board_support.colored
 local blocked_cards = board_support.blocked_cards
 local with_taste = board_support.with_taste
+
+local function with_unchanged(args)
+    local full = {}
+    for _, word in ipairs(args) do
+        full[#full + 1] = word
+    end
+    full[#full + 1] = "--unchanged"
+    full[#full + 1] = "stands"
+    return full
+end
+
+local function settled_description()
+    return table.concat({ "## Problem", "Settled.", "" }, "\n")
+end
+
+local function answer_call(backend)
+    local found
+    for _, call in ipairs(backend.calls) do
+        if call[1] == "answer" then
+            found = call
+        end
+    end
+    return found
+end
+
+local SETTLED = "\nreason posted as a decision note"
 
 test("ask refuses an unplanned card, naming what it lacks, and posts nothing", function()
     for _, case in ipairs({
@@ -56,8 +83,11 @@ test("answer refuses a card with no open question and writes nothing", function(
     local backend = fake(cards)
 
     -- Answer a card
-    local result =
-        cmd_board.run("answer", { "11111111-a", "--choice", "1", "--quote", "yes" }, backend)
+    local result = cmd_board.run(
+        "answer",
+        with_unchanged({ "11111111-a", "--choice", "1", "--quote", "yes" }),
+        backend
+    )
 
     -- Expect a refusal and no write
     eq(result.code, 1)
@@ -85,12 +115,67 @@ test("answer needs a quote on a needs:human card with no open question", functio
     local backend = fake(blocked_cards())
 
     -- Answer it without a quote
-    local result = cmd_board.run("answer", { "11111111-a", "--choice", "1" }, backend)
+    local result =
+        cmd_board.run("answer", with_unchanged({ "11111111-a", "--choice", "1" }), backend)
 
     -- Expect a usage refusal and no answer sent
     eq(result.code, 2)
     eq(#backend.calls, 1)
     eq(backend.calls[1][1], "comments")
+end)
+
+test("answer with neither --file nor --unchanged, or with both, exits 2 before any call", function()
+    -- Give a card with an open owner question and a readable description file
+    local backend = fake(sample())
+    backend.listed = { question_comment(nil) }
+    local file = support.tempdir() .. "/next.md"
+    assert(fs.write(file, settled_description()))
+
+    -- Answer with neither flag, with both, with a blank reason and with an unreadable file
+    for _, args in ipairs({
+        { "11111111-a", "--choice", "1", "--quote", "go" },
+        { "11111111-a", "--choice", "1", "--quote", "go", "--file", file, "--unchanged", "stands" },
+        { "11111111-a", "--choice", "1", "--quote", "go", "--unchanged", "  " },
+        { "11111111-a", "--choice", "1", "--quote", "go", "--file", file .. ".missing" },
+        { "11111111-a", "--choice", "1", "--quote", "go", "--unchanged", "x", "--seen", "abc" },
+    }) do
+        local result = cmd_board.run("answer", args, backend)
+
+        -- Expect a usage refusal before the backend was called
+        eq(result.code, 2, table.concat(args, " "))
+    end
+    eq(#backend.calls, 0)
+end)
+
+test("answer refuses --file before posting while another owner question stays open", function()
+    -- Give a card with two open owner questions
+    local backend = fake(sample())
+    backend.listed = {
+        question_comment(nil, "aaaaaaaa-1111-4111-8111-111111111111"),
+        question_comment(nil, "bbbbbbbb-1111-4111-8111-111111111111"),
+    }
+    local file = support.tempdir() .. "/next.md"
+    assert(fs.write(file, settled_description()))
+
+    -- Answer the first with --file and expect a refusal that names the second
+    local args =
+        { "11111111-a", "--choice", "1", "--quote", "go", "--question", "aaaaaaaa", "--file", file }
+    local result = cmd_board.run("answer", args, backend)
+    eq(result.code, 1)
+    ok(result.message:find("bbbbbbbb", 1, true), result.message)
+    eq(answer_call(backend), nil)
+
+    -- Answer it with --unchanged and expect the answer and the held card named
+    result = cmd_board.run(
+        "answer",
+        with_unchanged({ "11111111-a", "--choice", "1", "--quote", "go", "--question", "aaaaaaaa" }),
+        backend
+    )
+    ok(answer_call(backend) ~= nil)
+    ok(result.output:find("The card stays held on 1 open owner question: bbbbbbbb.", 1, true))
+    for _, call in ipairs(backend.calls) do
+        ok(call[1] ~= "note" and call[1] ~= "set_description", call[1])
+    end
 end)
 
 test("answer ignores an answered owner question beside an open role question", function()
@@ -102,11 +187,12 @@ test("answer ignores an answered owner question beside an open role question", f
     }
 
     -- Answer with no quote
-    local result = cmd_board.run("answer", { "11111111-a", "--choice", "1" }, backend)
+    local result =
+        cmd_board.run("answer", with_unchanged({ "11111111-a", "--choice", "1" }), backend)
 
     -- Expect the answer sent with no quote
-    eq(result.output, "answered 11111111 with choice 1")
-    eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 1 }, nil, nil })
+    eq(result.output, "answered 11111111 with choice 1" .. SETTLED)
+    eq(answer_call(backend), { "answer", ID_A, { choice = 1 }, nil, nil })
 end)
 
 test("answer --question narrows the quote rule to the named question", function()
@@ -120,15 +206,15 @@ test("answer --question narrows the quote rule to the named question", function(
     -- Answer only the role question with no quote
     local result = cmd_board.run(
         "answer",
-        { "11111111-a", "--choice", "1", "--question", "bbbbbbbb" },
+        with_unchanged({ "11111111-a", "--choice", "1", "--question", "bbbbbbbb" }),
         backend
     )
-    eq(result.output, "answered 11111111 with choice 1")
+    ok(result.output:find("answered 11111111 with choice 1", 1, true) == 1, result.output)
 
     -- Answer only the owner question with no quote and expect a usage refusal
     result = cmd_board.run(
         "answer",
-        { "11111111-a", "--choice", "1", "--question", "aaaaaaaa" },
+        with_unchanged({ "11111111-a", "--choice", "1", "--question", "aaaaaaaa" }),
         backend
     )
     eq(result.code, 2)
@@ -140,11 +226,12 @@ test("answer to a question with an addressee needs no quote and no label", funct
     backend.listed = { question_comment(ROLE) }
 
     -- Answer it with a choice alone
-    local result = cmd_board.run("answer", { "11111111-a", "--choice", "2" }, backend)
+    local result =
+        cmd_board.run("answer", with_unchanged({ "11111111-a", "--choice", "2" }), backend)
 
     -- Expect the answer sent with no quote
-    eq(result.output, "answered 11111111 with choice 2")
-    eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 2 }, nil, nil })
+    eq(result.output, "answered 11111111 with choice 2" .. SETTLED)
+    eq(answer_call(backend), { "answer", ID_A, { choice = 2 }, nil, nil })
 end)
 
 test("answer to an owner question still needs a quote, label or not", function()
@@ -153,7 +240,8 @@ test("answer to an owner question still needs a quote, label or not", function()
     backend.listed = { question_comment(nil) }
 
     -- Answer it without a quote
-    local result = cmd_board.run("answer", { "11111111-a", "--choice", "2" }, backend)
+    local result =
+        cmd_board.run("answer", with_unchanged({ "11111111-a", "--choice", "2" }), backend)
 
     -- Expect a usage refusal and no answer sent
     eq(result.code, 2)
@@ -161,9 +249,13 @@ test("answer to an owner question still needs a quote, label or not", function()
     eq(#backend.calls, 1)
 
     -- Answer it with a quote and expect the answer sent
-    result = cmd_board.run("answer", { "11111111-a", "--choice", "2", "--quote", "go" }, backend)
-    eq(result.output, "answered 11111111 with choice 2")
-    eq(backend.calls[#backend.calls], { "answer", ID_A, { choice = 2 }, "go", nil })
+    result = cmd_board.run(
+        "answer",
+        with_unchanged({ "11111111-a", "--choice", "2", "--quote", "go" }),
+        backend
+    )
+    eq(result.output, "answered 11111111 with choice 2" .. SETTLED)
+    eq(answer_call(backend), { "answer", ID_A, { choice = 2 }, "go", nil })
 end)
 
 test("answer needs a quote when one of several open questions asks the owner", function()
@@ -172,7 +264,8 @@ test("answer needs a quote when one of several open questions asks the owner", f
     backend.listed = { question_comment(ROLE), question_comment(nil) }
 
     -- Answer both with no quote
-    local result = cmd_board.run("answer", { "11111111-a", "--choice", "1" }, backend)
+    local result =
+        cmd_board.run("answer", with_unchanged({ "11111111-a", "--choice", "1" }), backend)
 
     -- Expect a usage refusal and no answer sent
     eq(result.code, 2)
@@ -195,7 +288,8 @@ test("answer refuses an empty quote, a bad choice and missing flags", function()
         { "11111111-a", "--other", "  ", "--quote", "yes" },
         { "11111111-a" },
     }) do
-        eq(cmd_board.run("answer", args, backend).code, 2, table.concat(args, " "))
+        local result = cmd_board.run("answer", with_unchanged(args), backend)
+        eq(result.code, 2, table.concat(args, " "))
     end
 
     -- Expect no write
@@ -212,13 +306,13 @@ test("answer --other sends the other text to the backend and no choice", functio
     -- Answer with other text and a quote
     local result = cmd_board.run(
         "answer",
-        { "11111111-a", "--other", "see b1f24406", "--quote", "go" },
+        with_unchanged({ "11111111-a", "--other", "see b1f24406", "--quote", "go" }),
         backend
     )
 
     -- Expect an answer table that holds other and no choice
-    eq(result.output, "answered 11111111 with other text")
-    eq(backend.calls[#backend.calls], { "answer", ID_A, { other = "see b1f24406" }, "go", nil })
+    eq(result.output, "answered 11111111 with other text" .. SETTLED)
+    eq(answer_call(backend), { "answer", ID_A, { other = "see b1f24406" }, "go", nil })
 end)
 
 test("answer --other on an owner question needs a quote and sends nothing", function()
@@ -226,7 +320,11 @@ test("answer --other on an owner question needs a quote and sends nothing", func
     local backend = fake(blocked_cards())
 
     -- Answer with other text and no quote
-    local result = cmd_board.run("answer", { "11111111-a", "--other", "see b1f24406" }, backend)
+    local result = cmd_board.run(
+        "answer",
+        with_unchanged({ "11111111-a", "--other", "see b1f24406" }),
+        backend
+    )
 
     -- Expect a usage refusal and no answer sent
     eq(result.code, 2)

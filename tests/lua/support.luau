@@ -1667,6 +1667,27 @@ function M.pomb_plan_sync(server, root, ids, plan)
     end
 end
 
+---A task history page whose oldest event comes before every question the Pomb suites ask.
+M.UNCHANGED_HISTORY = '{"rows":[{"id":"e1","kind":"created","time":"2026-10-01T08:00:00Z",'
+    .. '"user":"admin","old_value":null,"new_value":null}],"next_cursor":null}'
+
+---Plan a Pomb whose comment list shows `stored` once an answer was posted to it.
+---@param stored the comment list the card holds after the answer
+---@param reply the answer route's reply, a quiet success by default
+---@return plan for `override`
+function M.answer_plan(stored, reply)
+    return {
+        steps = {
+            {
+                prepend = {
+                    reply or { method = "POST", path = "*/answer", body = "{}", advance = true },
+                },
+            },
+            { prepend = { { method = "GET", path = "*/comments", body = stored } } },
+        },
+    }
+end
+
 ---The role a clock counts for, by constant.
 M.ROLE = {
     SCOPER = "scoper",

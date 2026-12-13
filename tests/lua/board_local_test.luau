@@ -536,8 +536,17 @@ test("answer posts the quote and frees a local needs:human card", function()
     hold_for_owner(home, a)
 
     -- Answer it with a choice and a quote
-    local out, code =
-        dev(root, home, { "board", "answer", a, "--choice", "2", "--quote", "go ahead" })
+    local out, code = dev(root, home, {
+        "board",
+        "answer",
+        a,
+        "--choice",
+        "2",
+        "--quote",
+        "go ahead",
+        "--unchanged",
+        "the description stands",
+    })
     eq(code, 0, out)
     eq(
         out,
@@ -547,7 +556,7 @@ test("answer posts the quote and frees a local needs:human card", function()
             .. support.COLUMN_NAME.ICEBOX
             .. ". Move it with: dev board move "
             .. a
-            .. " COLUMN\n"
+            .. " COLUMN\nreason posted as a decision note\n"
     )
 
     -- Expect the answer recorded and the hold freed
@@ -559,8 +568,21 @@ test("answer posts the quote and frees a local needs:human card", function()
     out = dev(root, home, { "board", "notes", a })
     ok(out:find("choice 2, quote: go ahead", 1, true), out)
 
+    -- Expect the reason posted as a decision note beside the answer
+    ok(out:find("the description stands", 1, true), out)
+
     -- Refuse a second answer
-    out, code = dev(root, home, { "board", "answer", a, "--choice", "2", "--quote", "again" })
+    out, code = dev(root, home, {
+        "board",
+        "answer",
+        a,
+        "--choice",
+        "2",
+        "--quote",
+        "again",
+        "--unchanged",
+        "stands",
+    })
     eq(code, 1, out)
 end)
 
@@ -571,8 +593,19 @@ test("answer --other records the other text in a local decision note", function(
     hold_for_owner(home, a)
 
     -- Answer it with other text and a quote
-    local out, code =
-        dev(root, home, { "board", "answer", a, "--other", "see b1f24406", "--quote", "go ahead" })
+    local file = support.tempdir() .. "/next.md"
+    assert(fs.write(file, table.concat({ "## Problem", "The answer settled it.", "" }, "\n")))
+    local out, code = dev(root, home, {
+        "board",
+        "answer",
+        a,
+        "--other",
+        "see b1f24406",
+        "--quote",
+        "go ahead",
+        "--file",
+        file,
+    })
     eq(code, 0, out)
     eq(
         out,
@@ -582,8 +615,11 @@ test("answer --other records the other text in a local decision note", function(
             .. support.COLUMN_NAME.ICEBOX
             .. ". Move it with: dev board move "
             .. a
-            .. " COLUMN\n"
+            .. " COLUMN\ndescription written\n"
     )
+
+    -- Expect the file to be the card's description
+    ok(dev(root, home, { "board", "show", a }):find("The answer settled it.", 1, true))
 
     -- Expect the other text and quote in the note
     out = dev(root, home, { "board", "notes", a })

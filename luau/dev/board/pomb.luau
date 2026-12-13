@@ -5,6 +5,7 @@ local box = require("@dev/cmd/box")
 local claims = require("@dev/board/claims")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
+local hash = require("@dev/hash")
 local http = require("@dev/http")
 local json = require("@dev/json")
 local keychain = require("@dev/board/keychain")
@@ -319,6 +320,10 @@ local CURL_TIMED_OUT = 28
 ---Statuses a gateway answers with while Pomb is down
 local GATEWAY_STATUSES: { [number]: boolean } = { [502] = true, [503] = true, [504] = true }
 local FAILURES_KEPT = 8
+local SEEN_PREFIX_CHARS = core.SEEN_PREFIX_CHARS
+local DESCRIPTION_UPDATED = "description_updated"
+local HISTORY_COMMENT = "comment"
+local COMMENT_ADDED = "comment_added"
 
 ---Tell whether a failure means Pomb could not be asked, as opposed to Pomb
 ---refusing the request.
@@ -2207,14 +2212,180 @@ function Backend.__answer_unasked(
     return true, nil
 end
 
+---Refuse an answer to a question the description changed under, unless the caller saw it.
+---
+---The history keeps a `description_updated` event for each change and at most 500 events, so a
+---history whose oldest event is newer than the question cannot say what changed since.
+---@param id the card id
+---@param open the questions the answer settles
+---@param seen the caller's prefix of the description's sha256, nil when it passed none
+---@return whether the answer may go through
+---@return why it may not
+---@private
+function Backend.__bind(
+    self: Backend,
+    id: string,
+    open: { core.Comment },
+    seen: string?
+): (boolean?, string?)
+    -- Let a caller through who names the current description
+    local current: string?
+    if seen then
+        local card, message = self:card(id)
+        if not card then
+            return nil, message
+        end
+        current = hash.sha256(card.description or "")
+        if #seen >= SEEN_PREFIX_CHARS and current:sub(1, #seen) == seen:lower() then
+            return true, nil
+        end
+    end
+    local events, why = self:history(id)
+    if not events then
+        return nil, why
+    end
+
+    -- Find when the oldest question was asked
+    local asked: number?
+    local asked_text = ""
+    for _, comment in ipairs(open) do
+        local at = box.parse_time(comment.at)
+        if at and (not asked or at < asked) then
+            asked, asked_text = at, comment.at
+        end
+    end
+
+    -- Find the newest description change and the oldest event the history kept
+    local changed: number?
+    local changed_text = ""
+    local oldest: number?
+    for _, event in ipairs(events) do
+        local at = box.parse_time(event.at)
+        if at and event.kind ~= HISTORY_COMMENT and event.kind ~= COMMENT_ADDED then
+            oldest = if oldest then math.min(oldest, at) else at
+            if event.kind == DESCRIPTION_UPDATED and (not changed or at > changed) then
+                changed, changed_text = at, event.at
+            end
+        end
+    end
+    local reason: string
+    if not asked then
+        reason =
+            "The question's time is unreadable, so dev cannot tell whether the description changed since."
+    elseif changed and changed > asked then
+        reason =
+            `The description changed at {changed_text}, after the question was asked at {asked_text}.`
+    elseif not oldest or oldest > asked then
+        reason =
+            `Pomb keeps no history event as old as the question, asked at {asked_text}, so dev cannot tell whether the description changed since.`
+    else
+        return true, nil
+    end
+
+    -- Name the description the caller must have read
+    local digest: string
+    if current then
+        digest = current
+    else
+        local card, message = self:card(id)
+        if not card then
+            return nil, message
+        end
+        digest = hash.sha256(card.description or "")
+    end
+    local prefix = digest:sub(1, SEEN_PREFIX_CHARS)
+    return nil,
+        `{reason} The description's sha256 starts {prefix}. Read the card, then answer again with --seen {prefix}.`
+end
+
+---Name a stored answer in words.
+---@param given the answer a question holds
+---@return the choice number or the other text
+local function stored_words(given: { choice: number?, other: string? }): string
+    if given.choice then
+        return `choice {given.choice}`
+    end
+    return `other text {given.other}`
+end
+
+---Read the answered questions again and check each stores the answer that was sent.
+---@param id the card id
+---@param open the questions the answer settled
+---@param answer the choice or other text that was sent
+---@param quote the quote that was sent
+---@param cause what the POST reported when Pomb sent no reply, nil when Pomb accepted it
+---@return the stored answers, nil when one question does not store the answer it was sent
+---@return why one does not
+---@private
+function Backend.__read_back(
+    self: Backend,
+    id: string,
+    open: { core.Comment },
+    answer: { choice: number?, other: string? },
+    quote: string?,
+    cause: string?
+): ({ core.AnswerReceipt }?, string?)
+    local lead = if cause then `{cause} Pomb sent no reply.` else "Pomb accepted the answer."
+    local comments, message = self:comments(id)
+    if not comments then
+        return nil,
+            `{lead} Reading the question again failed, so dev cannot tell what is stored: {message}`
+    end
+    local receipts: { core.AnswerReceipt } = {}
+    for _, asked in ipairs(open) do
+        local short = asked.id:sub(1, core.MIN_PREFIX)
+        local given: core.Question? = nil
+        for _, comment in ipairs(comments) do
+            if comment.id == asked.id then
+                given = comment.question
+            end
+        end
+        local stored = given and given.answer
+        if not stored then
+            if cause then
+                return nil,
+                    `{lead} Question {short} is still open, so the answer did not land. Nothing was posted twice, so answer again to retry.`
+            end
+            return nil, `{lead} Question {short} reads back open, so the answer is not stored.`
+        end
+        if stored.choice ~= answer.choice or stored.other ~= answer.other then
+            return nil,
+                `{lead} Question {short} stores {stored_words(stored)}, not the {stored_words(
+                    answer
+                )} that was sent.`
+        end
+        if quote ~= nil and stored.quote ~= quote then
+            return nil,
+                `{lead} Question {short} stores the quote {tostring(stored.quote)}, not the quote that was sent.`
+        end
+        receipts[#receipts + 1] = {
+            id = asked.id,
+            answered_by = stored.answered_by,
+            answered_at = stored.answered_at,
+            recovered = cause ~= nil,
+        }
+    end
+    return receipts, nil
+end
+
+---Record an owner or role answer on the open questions it settles.
+---@param id the card id
+---@param answer the choice or other text
+---@param quote the owner's words
+---@param fence the claim's fence
+---@param question the prefix of the one open question to answer, nil for every open question
+---@param seen a prefix of the current description's sha256, which lets a changed card through
+---@return the stored answers, read back, nil when Pomb did not store the answer
+---@return why it did not
 function Backend.answer(
     self: Backend,
     id: string,
     answer: { choice: number?, other: string? },
     quote: string?,
     fence: number?,
-    question: string?
-): (boolean?, string?)
+    question: string?,
+    seen: string?
+): ({ core.AnswerReceipt }?, string?)
     local comments, message = self:comments(id)
     if not comments then
         return nil, message
@@ -2226,7 +2397,11 @@ function Backend.answer(
         end
     end
     if #open == 0 then
-        return self:__answer_unasked(id, comments, answer, quote, fence)
+        local posted, why = self:__answer_unasked(id, comments, answer, quote, fence)
+        if not posted then
+            return nil, why
+        end
+        return {}, nil
     end
     if question then
         local wanted = question:lower()
@@ -2252,19 +2427,27 @@ function Backend.answer(
                     .. "."
         end
     end
+    local bound
+    bound, message = self:__bind(id, open, seen)
+    if not bound then
+        return nil, message
+    end
     for _, comment in ipairs(open) do
-        local done
-        done, message = self:__request(
+        local done, status
+        done, message, status = self:__request(
             "POST",
             "/api/tasks/" .. id .. "/comments/" .. comment.id .. "/answer",
             { choice = answer.choice, other = answer.other, quote = quote },
             fence
         )
         if not done then
-            return nil, message
+            if status ~= nil and not GATEWAY_STATUSES[status] then
+                return nil, message
+            end
+            return self:__read_back(id, open, answer, quote, message or "Pomb did not answer.")
         end
     end
-    return true, nil
+    return self:__read_back(id, open, answer, quote, nil)
 end
 
 ---Return a history row's old or new value, or nil when it is unset.
@@ -2289,7 +2472,7 @@ function Backend.history(self: Backend, id: string): ({ core.HistoryEvent }?, st
         if not page then
             return nil, message
         end
-        local items = rows(page.items)
+        local items = rows(page.rows)
         for _, row in ipairs(items) do
             events[#events + 1] = row
         end
@@ -2299,7 +2482,7 @@ function Backend.history(self: Backend, id: string): ({ core.HistoryEvent }?, st
     for index = #events, 1, -1 do
         local row = events[index]
         local kind = shape.text(present(row.kind)) or ""
-        if kind ~= "comment_added" then
+        if kind ~= COMMENT_ADDED then
             local user = shape.text(present(row.user)) or "unknown"
             local actor, token = user:match("^(.-) %((.*)%)$")
             found[#found + 1] = {
@@ -2406,6 +2589,8 @@ function Backend.__question(self: Backend, question: unknown): core.Question?
                 choice = shape.number(answered.choice),
                 other = shape.text(answered.other),
                 quote = shape.text(answered.quote),
+                answered_by = shape.text(present(answered.answered_by)),
+                answered_at = shape.text(present(answered.answered_at)),
             }
             else nil,
         recommended = shape.number(present(raw.recommended)),

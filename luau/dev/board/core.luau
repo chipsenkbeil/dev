@@ -437,15 +437,19 @@ export type Backend = {
     read ask: (self: Receiver, id: string, question: Ask, fence: number?) -> (boolean?, string?),
     ---the card's open question answered with the choice number or the owner's own words and the
     ---owner's quote, so Pomb moves the card to that choice's column, or nil and a message. With
-    ---`question`, a prefix of one open question's id, only that question is answered
+    ---`question`, a prefix of one open question's id, only that question is answered. A Pomb board
+    ---refuses it when the description changed after the question, unless `seen` is a prefix of the
+    ---current description's sha256. It returns the stored answers it read back, empty on a board
+    ---that stores none, or nil and a message
     read answer: (
         self: Receiver,
         id: string,
         answer: { choice: number?, other: string? },
         quote: string?,
         fence: number?,
-        question: string?
-    ) -> (boolean?, string?),
+        question: string?,
+        seen: string?
+    ) -> ({ AnswerReceipt }?, string?),
     ---the card's comments, oldest first
     read comments: (self: Receiver, id: string) -> ({ Comment }?, string?),
     ---the card's history events, newest first
@@ -785,7 +789,31 @@ export type Question = {
     ---who the question is for, nil for the owner
     addressee: string?,
     ---how the question was answered, nil while it is open
-    answer: { choice: number?, other: string?, quote: string? }?,
+    answer: StoredAnswer?,
+}
+
+export type StoredAnswer = {
+    ---the number of the choice picked, nil for an answer in the owner's words
+    choice: number?,
+    ---the owner's own words, nil for a choice
+    other: string?,
+    ---the owner's quote
+    quote: string?,
+    ---the account that answered
+    answered_by: string?,
+    ---when Pomb stored the answer, as an RFC 3339 stamp
+    answered_at: string?,
+}
+
+export type AnswerReceipt = {
+    ---the full id of the question's comment
+    id: string,
+    ---the account that answered, as Pomb stored it
+    answered_by: string?,
+    ---when Pomb stored the answer, as an RFC 3339 stamp
+    answered_at: string?,
+    ---whether Pomb sent no reply and the stored answer was found by reading the question again
+    recovered: boolean,
 }
 
 export type Drift = {
@@ -1649,6 +1677,9 @@ M.LINK_KINDS = { M.LinkKind.BLOCKED_BY, M.LinkKind.BLOCKS, M.LinkKind.RELATED, M
 
 ---The fewest characters of a card id that name a card.
 M.MIN_PREFIX = 8
+
+---The fewest characters of a description's sha256 that `dev board answer --seen` takes.
+M.SEEN_PREFIX_CHARS = 8
 
 ---Test whether `word` is long enough, and made of hex digits and hyphens, to name a card.
 ---@param word the word to test

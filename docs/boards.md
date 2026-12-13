@@ -15,7 +15,7 @@ dev board add "Name" --size 1 --problem "why" --done-when "it works" --label nee
 dev board add "Name" --size 1 --problem "why" --done-when "it works" --checks "dev lint" --checks "dev test"
 dev board label 8af0e001 --remove needs:lead
 dev board ask 8af0e001 --question "Which way?" --choice "Ready=Take the first" --choice "Icebox=Park it" --recommend 1 --why "Only you can choose" --list taste
-dev board answer 8af0e001 --choice 2 --quote "Take the second one."
+dev board answer 8af0e001 --choice 2 --quote "Take the second one." --unchanged "The plan stands."
 dev board stale --days 7
 dev board lint
 dev board note 8af0e001 "Tests pass, landing now."
@@ -839,7 +839,8 @@ An agent never sets `unsized` on such a card. You set `unsized` yourself, with
 The other two exceptions both end with an agent removing the label:
 
 - An agent that you answered directly in its own session removes the label
-  through `dev board answer CARD --choice N --quote TEXT` and carries on.
+  through `dev board answer CARD --choice N --quote TEXT --unchanged REASON`
+  and carries on.
   It also records the answer on a card that no longer carries the label.
 - Once you move a card out of Blocked or Icebox, the first agent to see it
   elsewhere removes the label and follows that column. `stale` lists such a
@@ -940,11 +941,12 @@ nothing. A Pomb that still holds the claim after the question gets the release
 from `ask`, and a local board always does. A question asked with `--to` keeps
 the claim and the labels.
 
-`dev board answer CARD --choice N [--quote TEXT]` records an answer through
-Pomb's answer API. It needs an open question on the card and does not look at
-`needs:human`, so a card whose label was removed after a relayed answer still
-takes it. A card with no open question is refused (exit 1), unless it carries
-`needs:human` and holds no question record at all. A label set before `ask`
+`dev board answer CARD --choice N [--quote TEXT] (--file FILE | --unchanged
+REASON) [--seen PREFIX]` records an answer through Pomb's answer API. It needs
+an open question on the card and does not look at `needs:human`, so a card
+whose label was removed after a relayed answer still takes it. A card with no
+open question is refused (exit 1), unless it carries `needs:human` and holds no
+question record at all. A label set before `ask`
 existed leaves such a card. `answer` then needs `--quote`, removes the label,
 posts the quote as one decision note and leaves the card in its column. It
 prints the column and the `dev board move` command that moves the card on.
@@ -996,6 +998,42 @@ on the last open answer it removes the label and moves the card to the
 destination of choice N. Each answer is stored as relayed, with the token's name
 and the quote, and a later failure leaves the earlier answers recorded with
 Pomb's message. You can also answer in the browser.
+
+`answer` takes exactly one of `--file FILE` and `--unchanged REASON`, and
+anything else is a usage error (exit 2) before dev calls the backend. The file
+holds the description the answer settles, and an empty or unreadable one is
+refused the same way. On a card the answer frees, `--file` writes that
+description after Pomb accepts the answer, and `--unchanged` posts REASON as a
+`decision` note. If that write fails, dev exits 1, says the answer is stored
+and prints the command that finishes it, `dev board edit CARD --file FILE` or
+`dev board note CARD --kind decision TEXT`.
+
+Another open owner question is the partial case. Pomb keeps the card held, so
+it takes no description and no note. dev refuses `--file` before it posts
+anything (exit 1) and names the open questions. `--unchanged` posts the answer,
+says the card stays held and lists the open question id prefixes. Post REASON
+as a note after the last answer. A question with an addressee never holds the
+card.
+
+dev binds the answer to the question it settles. Pomb stores no revision of a
+question, so dev reads the card's history before it posts. It refuses (exit 1)
+when a `description_updated` event is newer than the question, or when no kept
+event is as old as the question. Pomb keeps at most 500 events, so an older
+question may predate the whole history. A tick of an outcome is such an event
+too. The refusal names the two times and the first 8 characters of the current
+description's sha256. Read the description, then answer again with `--seen
+PREFIX`, at least 8 hex characters of that hash, to let the answer through. A
+prefix of another description is refused the same way. A local board takes
+`--file` and `--unchanged` but keeps no history, so it skips the binding.
+
+After Pomb accepts, dev reads each question again and prints one line for it,
+`stored <id prefix>: answered_by NAME, answered_at TIME`. It exits 1 when a
+question reads back open or stores another choice, other text or quote than the
+one sent, and names it. When Pomb sends no reply to the POST (a dropped
+connection or a gateway error), the outcome is unknown. dev then reads the
+question again and never posts twice. It exits 0 with the receipt, marked as
+found by that read, only when the sent answer is stored, and exits 1 when the
+question is still open, so run the command again.
 
 Until Pomb's `fff0e011` ships, `order` and `size` fail on such a card, whatever
 the rule says. `label --remove needs:human` stays allowed in any column.
@@ -2734,8 +2772,9 @@ Checks:
 - Removing `needs:human` is allowed in any column, and dev does not check which
   of the two cases below applies.
 - An agent removes it after the owner answers in that agent's own session. It
-  records the answer with `dev board answer CARD --choice N --quote TEXT`. On
-  Pomb, a partial answer keeps `needs:human` while another question stays open.
+  records the answer with `dev board answer CARD --choice N --quote TEXT
+  --unchanged REASON`. On Pomb, a partial answer keeps `needs:human` while
+  another question stays open.
   On Pomb, the answer that settles the last open choice removes the label and
   moves the card to the chosen column.
 - An agent also removes it after the owner moves the card out of Blocked or
@@ -2766,8 +2805,8 @@ Checks:
 
 ### answer
 
-`dev board answer CARD --choice N --quote TEXT` records the owner's answer,
-typed in this session, on a `needs:human` card.
+`dev board answer CARD --choice N --quote TEXT --unchanged REASON` records the
+owner's answer, typed in this session, on a `needs:human` card.
 
 - On Pomb it answers through Pomb's answer API instead, as the `needs:human`
   section above says. The steps below are the local board's.
@@ -2776,8 +2815,12 @@ typed in this session, on a `needs:human` card.
 - It then posts one decision note, `Owner's answer, typed in this session:
   choice N, quote: TEXT`. Both writes carry the claim's fence when this machine
   holds one.
+- It then writes the `--file` description, or posts the `--unchanged` reason as
+  a second decision note. A local board has no other open question and keeps no
+  history, so it always writes and never binds the answer.
 - It prints `answered <id prefix> with choice N. The card stays in <column>.
-  Move it with: dev board move <id prefix> COLUMN`.
+  Move it with: dev board move <id prefix> COLUMN`, then a line for the
+  description or the note.
 - The words after `--quote` are the quote.
 - A card without `needs:human` is refused (exit 1). A missing flag, a
   `--choice` that is not a whole number from 1 and an empty quote are refused

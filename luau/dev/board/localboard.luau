@@ -1293,12 +1293,13 @@ function Backend.answer(
     answer: { choice: number?, other: string? },
     quote: string?,
     fence: number?,
-    question: string?
-): (boolean?, string?)
+    question: string?,
+    _seen: string?
+): ({ core.AnswerReceipt }?, string?)
     if question then
         return nil, "A local board holds no structured questions to pick from."
     end
-    return self:__update(function(doc: Doc): (boolean?, string?)
+    local written, why = self:__update(function(doc: Doc): (boolean?, string?)
         local card, message = card_of(doc, id, fence)
         if not card then
             return nil, message
@@ -1322,6 +1323,10 @@ function Backend.answer(
         }
         return true, nil
     end)
+    if not written then
+        return nil, why
+    end
+    return {}, nil
 end
 
 function Backend.history(self: Backend, _id: string): ({ core.HistoryEvent }?, string?)

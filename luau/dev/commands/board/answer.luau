@@ -18,6 +18,21 @@ return command({
             help = "An answer outside the choices, in place of --choice",
         },
         { name = "question", kind = "string", help = "An open question's id prefix" },
+        {
+            name = "file",
+            kind = "string",
+            help = "The description the answer settles, written once the card is freed",
+        },
+        {
+            name = "unchanged",
+            kind = "string",
+            help = "Why the description stands, posted as a decision note once the card is freed",
+        },
+        {
+            name = "seen",
+            kind = "string",
+            help = "The start of the current description's sha256, for a card changed since the question",
+        },
     },
     args = {
         { name = "card", help = "The card", complete = "board-card" },

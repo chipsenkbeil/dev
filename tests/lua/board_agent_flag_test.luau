@@ -295,21 +295,22 @@ test("answer sends the choice and the quote to the backend and touches nothing e
     -- Answer with a choice and a quote
     local result = cmd_board.run(
         "answer",
-        { "11111111-a", "--choice", "2", "--quote", "go", "with", "two" },
+        { "11111111-a", "--choice", "2", "--quote", "go", "with", "two", "--unchanged", "stands" },
         backend
     )
 
-    -- Expect one comments read, one answer call and nothing else
+    -- Expect one comments read, one answer call and the reason noted
     eq(
         result.output,
         "answered 11111111 with choice 2. The card stays in "
             .. support.COLUMN_NAME.BLOCKED
-            .. ". Move it with: dev board move 11111111 COLUMN"
+            .. ". Move it with: dev board move 11111111 COLUMN\nreason posted as a decision note"
     )
-    eq(
-        backend.calls,
-        { { "comments", ID_A }, { "answer", ID_A, { choice = 2 }, "go with two", nil } }
-    )
+    eq(backend.calls, {
+        { "comments", ID_A },
+        { "answer", ID_A, { choice = 2 }, "go with two", nil },
+        { "note", ID_A, "stands", { kind = board.NoteKind.DECISION } },
+    })
 end)
 
 test("answer prints the backend's refusal and exits 1", function()
@@ -318,8 +319,11 @@ test("answer prints the backend's refusal and exits 1", function()
     backend.refusal = "pomb answered 409: the question is answered already."
 
     -- Answer it
-    local result =
-        cmd_board.run("answer", { "11111111-a", "--choice", "1", "--quote", "yes" }, backend)
+    local result = cmd_board.run(
+        "answer",
+        { "11111111-a", "--choice", "1", "--quote", "yes", "--unchanged", "stands" },
+        backend
+    )
 
     -- Expect the refusal to come back with exit 1
     eq(result.code, 1)

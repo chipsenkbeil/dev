@@ -226,7 +226,10 @@ local function fake(cards, times, finished): any
     end
     function backend:answer(id, answer, quote, fence)
         calls[#calls + 1] = { "answer", id, answer, quote, fence }
-        return backend.refusal == nil, backend.refusal
+        if backend.refusal then
+            return nil, backend.refusal
+        end
+        return {}, nil
     end
     function backend:comments(id)
         calls[#calls + 1] = { "comments", id }
