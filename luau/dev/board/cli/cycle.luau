@@ -39,6 +39,7 @@ local wait_seconds = gates.wait_seconds
 local KIND_FLAG = "--kind"
 local BY_FLAG = "--by"
 local REV_FLAG = "--rev"
+local REASON_FLAG = "--reason"
 local IGNORE_CHANGE_RUN_FLAG = "--ignore-change-run"
 local MAX_LAND_ATTEMPTS = 5
 local COMMIT_CHARS = 12
@@ -509,6 +510,58 @@ function M.review(backend: core.Backend, opts: command.Opts, args: command.Args)
         )}{seat_note}`,
         warnings = warnings,
     }
+end
+
+---Lift the review round cap of a card, as `dev board lift` does.
+---@param backend the board
+---@param opts the parsed flags
+---@param args the parsed card
+---@return result the output, or a message and the exit code
+function M.lift(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+    local card_word = shape.text(args.card)
+    if not card_word then
+        return usage("Needs a card.")
+    end
+    local given = shape.text(opts.reason)
+    local reason = given and (given:gsub("%s+", " "):match("^ ?(.-) ?$"))
+    if not reason or reason == "" then
+        return usage(`Needs {REASON_FLAG} with the reason the cap is lifted.`)
+    end
+    local card, err = find_card(backend, card_word)
+    if not card then
+        return err or failure(nil)
+    end
+    local short = card.id:sub(1, core.MIN_PREFIX)
+    local by = agent_name() or runner.claimant()
+    if not guards.is_lead(by) then
+        return failure(
+            `{by} cannot lift the review round cap of card {short}. Only a lead lifts it, under a name whose role is lead.`
+        )
+    end
+    local past, comments_why = backend:comments(card.id)
+    if not past then
+        return failure(comments_why)
+    end
+    local claimed = core.claimants(past)
+    if by == card.claimant or claimed[by] then
+        local verb = if by == card.claimant then "is" else "was"
+        return failure(
+            `Card {short} {verb} claimed by {by}. {by} cannot lift the review round cap of its own card. A lead other than {by} must lift it.`
+        )
+    end
+    local held = claims.read(card.id)
+    local noted, note_message = backend:note(
+        card.id,
+        review.lift_record(by, reason),
+        held and held.fence,
+        { kind = core.NoteKind.STATUS }
+    )
+    if not noted then
+        return failure(
+            `The lift was NOT recorded on card {short}. {note_message} The board may or may not hold it. Read \`dev board notes\` before repeating it.`
+        )
+    end
+    return { output = `lifted the review round cap of {short} for {by}` }
 end
 
 ---Read the other cards that land with the first one, each held to the same early rules.

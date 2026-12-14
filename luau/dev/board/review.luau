@@ -248,6 +248,43 @@ function M.standing(comments: { core.Comment }, commit: string): (number, boolea
     return counted, joined
 end
 
+---Write the comment that lifts the review round cap of one card.
+---@param by the lifter's name
+---@param reason why the cap is lifted, on one line
+---@return the comment body, which is one line that begins with the reserved prefix
+function M.lift_record(by: string, reason: string): string
+    return `{core.LIFT_PREFIX} by={by} reason={reason}`
+end
+
+export type Lift = {
+    ---the name that lifted the cap
+    by: string,
+    ---why the cap was lifted
+    reason: string,
+}
+
+---Read a comment that `lift_record` wrote.
+---@param body the comment body
+---@return the lift, nil when the body is not a lift record
+function M.parse_lift(body: string): Lift?
+    local prefix, by, reason = body:match("^(%S+) by=(%S+) reason=(.+)$")
+    if prefix ~= core.LIFT_PREFIX or not by or not reason then
+        return nil
+    end
+    return { by = by, reason = reason }
+end
+
+---Find the newest lift of a card's review round cap.
+---@param comments the card's comments, oldest first
+---@return the newest lift, nil when the cap was never lifted
+function M.lifted(comments: { core.Comment }): Lift?
+    local found: Lift? = nil
+    for _, comment in ipairs(comments) do
+        found = M.parse_lift(comment.body) or found
+    end
+    return found
+end
+
 ---Say why a review at a commit is refused for the cap, if it is.
 ---@param short the card's short id
 ---@param comments the card's comments
@@ -261,10 +298,10 @@ function M.cap_refusal(
     cap: number
 ): string?
     local counted, joined = M.standing(comments, commit)
-    if counted < cap or joined then
+    if counted < cap or joined or M.lifted(comments) then
         return nil
     end
-    return `Card {short} is past its review round cap of {cap}, with findings in {counted} review rounds. The claimant hands it to a lead with the needs:lead label in Blocked.`
+    return `Card {short} is past its review round cap of {cap}, with findings in {counted} review rounds. The claimant hands it to a lead with the needs:lead label in Blocked, and the lead lifts the cap with \`dev board lift {short} --reason TEXT\`.`
 end
 
 return M

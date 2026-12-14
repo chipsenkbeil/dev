@@ -27,6 +27,7 @@ dev board checks 8af0e001 "dev --remote lint" "dev --remote test"
 dev board check 8af0e001
 dev board check 8af0e001 --expect-fail --timeout 2400
 dev board review 8af0e001 --kind code --by reviewer --rev @
+dev board lift 8af0e001 --reason "one LOW docs finding is left"
 dev land --card 8af0e001
 dev board allow 8af0e001 test-edits ci-edits
 dev board allow 8af0e001 none
@@ -3916,11 +3917,36 @@ review is `clean`, such as a re-review after a rebase, never counts. The
 `round_cap` setting under `[board.review]` is a whole number from 1 up, and it
 is 3 when unset. `review` refuses a review at a commit that holds no review yet
 when the card already has `round_cap` counted rounds. It exits 1, records
-nothing, and says that the card is past its cap and that the claimant hands it
-to a lead with the `needs:lead` label in Blocked. dev does not move or label the
-card itself. A review at a commit that is already in a round is never refused,
-and a value that is not a whole number from 1 up ends the command with exit 1.
-The count reads the card's `dev-review` comments.
+nothing, and says that the card is past its cap, that the claimant hands it to a
+lead with the `needs:lead` label in Blocked, and that the lead lifts the cap
+with `dev board lift`. dev does not move or label the card itself. A review at a
+commit that is already in a round is never refused, and a value that is not a
+whole number from 1 up ends the command with exit 1. The count reads the card's
+`dev-review` comments.
+
+`dev board lift CARD --reason TEXT` lifts the cap for that one card, so a
+capped card whose last fix is a new commit can still be reviewed and landed.
+It writes one `status` comment that begins with a reserved first line and has
+no other:
+
+```
+dev-lift: by=<NAME> reason=<reason on one line>
+```
+
+Once a card holds a lift, `review` no longer refuses a review at a new commit
+for the cap, whatever the count of rounds before the lift, and land reads the
+reviews as it always does. The lift covers the card and never the project, and
+it changes no count, no default and no land rule. Only a lead lifts: the caller
+is its `DEV_AGENT` or `--agent`, and a name whose role is not `lead` (a
+reviewer, another card's runner), or a roleless name with no terminal, is
+refused with exit 1, and the message names the lead. Even a lead follows the
+rule that refuses a claimant a review: the card's claimant, and every name that
+took the card before, is refused with exit 1, and the message says a lead other
+than it must lift the cap. The reason is required, and a lift with none is
+exit 2. It prints `lifted the review round cap
+of <id prefix> for NAME`, is never queued, and exits 1 with `The lift was NOT
+recorded` when the comment cannot be written. `note` refuses `dev-lift:` as it
+does `dev-review:`.
 
 The flags:
 
@@ -3968,8 +3994,9 @@ The result:
   repeating it.``
 - A timeout or gateway error may come after Pomb stored it, so read `notes`
   before repeating.
-- `note` refuses `dev-review:` and `dev-turn:` as it does `dev-check:`, and
-  `note --edit` and `--delete` refuse a comment that holds it.
+- `note` refuses `dev-review:`, `dev-lift:` and `dev-turn:` as it does
+  `dev-check:`, and `note --edit` and `--delete` refuse a comment that holds
+  it.
 - `review` does not judge the verdict. `land` does.
 
 ### land

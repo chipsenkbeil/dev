@@ -1836,7 +1836,11 @@ M.TICK_PREFIX = "dev-tick:"
 ---The prefix of the comment a landing hold writes, which no note may begin with.
 M.HOLD_PREFIX = "dev-hold:"
 
+---The prefix of the comment a lift of the review round cap writes, which no note may begin with.
+M.LIFT_PREFIX = "dev-lift:"
+
 local RESERVED_PREFIXES = {
+    M.LIFT_PREFIX,
     M.CHECK_PREFIX,
     M.REVIEW_PREFIX,
     M.TURN_PREFIX,

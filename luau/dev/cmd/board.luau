@@ -203,6 +203,7 @@ commands.download = edit.download
 
 commands.check = cycle.check
 commands.review = cycle.review
+commands.lift = cycle.lift
 commands.land = cycle.land
 commands.turn = cycle.turn
 

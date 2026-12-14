@@ -680,7 +680,15 @@ test("review refuses a fourth new commit after three rounds with findings", func
     eq(code, 1, out)
     ok(out:find(`Card {id:sub(1, 8)} is past its review round cap of 3`, 1, true), out)
     ok(
-        out:find("The claimant hands it to a lead with the needs:lead label in Blocked.", 1, true),
+        out:find("The claimant hands it to a lead with the needs:lead label in Blocked", 1, true),
+        out
+    )
+    ok(
+        out:find(
+            `the lead lifts the cap with \`dev board lift {id:sub(1, 8)} --reason TEXT\``,
+            1,
+            true
+        ),
         out
     )
     eq(#comments(home), 3)
@@ -737,6 +745,191 @@ test("review refuses a second commit at a cap of 1 once one round holds a findin
     out, code = review_commit(root, home, id, ids[2], "code")
     eq(code, 1, out)
     ok(out:find("past its review round cap of 1", 1, true), out)
+end)
+
+local function lift(root, home, id, agent, reason)
+    local args = { "--agent", agent, "board", "lift", id }
+    if reason then
+        args[#args + 1] = "--reason"
+        args[#args + 1] = reason
+    end
+    return dev(root, home, args)
+end
+
+local function lift_bodies(home)
+    local found = {}
+    for _, comment in ipairs(comments(home)) do
+        if comment.body:find("^dev%-lift:") then
+            found[#found + 1] = comment.body
+        end
+    end
+    return found
+end
+
+test("a lift by a lead lets a review past the cap and the record is read back", function()
+    -- Fill the cap with three rounds that hold findings
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    local ids = commit_ids(root, head, 4)
+    must(dev(root, home, { "board", "take", id, "--as", "dotfiles/builder" }))
+    for index = 1, 3 do
+        local out, code = review_commit(root, home, id, ids[index], "code")
+        eq(code, 0, out)
+    end
+    local out, code = review_commit(root, home, id, ids[4], "code")
+    eq(code, 1, out)
+    ok(out:find("dev board lift", 1, true), out)
+
+    -- Lift the cap as a lead and record the fourth round
+    out, code = lift(root, home, id, "dotfiles/lead", "one LOW docs finding is left")
+    eq(code, 0, out)
+    ok(out:find(`lifted the review round cap of {id:sub(1, 8)} for dotfiles/lead`, 1, true), out)
+    out, code = review_commit(root, home, id, ids[4], "code", nil, "clean")
+    eq(code, 0, out)
+
+    -- Keep the lift as a comment that names the lead and the reason
+    local bodies = lift_bodies(home)
+    eq(#bodies, 1)
+    eq(bodies[1], "dev-lift: by=dotfiles/lead reason=one LOW docs finding is left")
+    local lifted = review.parse_lift(bodies[1])
+    eq(lifted.by, "dotfiles/lead")
+    eq(lifted.reason, "one LOW docs finding is left")
+
+    -- Read the four rounds, the clean one among them, from the same comments
+    local past = {}
+    for _, comment in ipairs(comments(home)) do
+        past[#past + 1] = { body = comment.body }
+    end
+    local counted, joined = review.standing(past, ids[4])
+    eq(counted, 3)
+    eq(joined, true)
+    eq(review.lifted(past).by, "dotfiles/lead")
+end)
+
+test("a lift is refused for a name that is not a lead", function()
+    -- Take the card as the builder
+    local root, home = git_root()
+    local id = card_in(root, home)
+    must(dev(root, home, { "board", "take", id, "--as", "dotfiles/builder" }))
+
+    -- Refuse a reviewer, another card's runner and the builder with exit 1
+    for _, name in ipairs({
+        "dotfiles/reviewer/e157e800",
+        "dotfiles/implementer/aaaaaaaa",
+        "dotfiles/builder",
+    }) do
+        local out, code = lift(root, home, id, name, "I want more rounds")
+        eq(code, 1, out)
+        ok(out:find(`{name} cannot lift the review round cap`, 1, true), out)
+        ok(out:find("Only a lead lifts it", 1, true), out)
+    end
+    eq(#lift_bodies(home), 0)
+end)
+
+test("a lift is refused for the claimant and for a missing reason", function()
+    -- Take the card as the lead
+    local root, home = git_root()
+    local id = card_in(root, home)
+    must(dev(root, home, { "board", "take", id, "--as", "dotfiles/lead" }))
+
+    -- Refuse the claimant with exit 1 and write nothing
+    local out, code = lift(root, home, id, "dotfiles/lead", "I want more rounds")
+    eq(code, 1, out)
+    ok(out:find("dotfiles/lead cannot lift the review round cap of its own card", 1, true), out)
+    eq(#lift_bodies(home), 0)
+
+    -- Refuse a lift with no reason, or a blank one, with exit 2
+    out, code = lift(root, home, id, "dotfiles/lead", nil)
+    eq(code, 2, out)
+    out, code = lift(root, home, id, "dotfiles/lead", "   ")
+    eq(code, 2, out)
+    eq(#lift_bodies(home), 0)
+end)
+
+test("a lift is refused for a claimant whose claim lapsed", function()
+    -- Take the card as the lead and let the claim lapse
+    local root, home = git_root()
+    local id = card_in(root, home)
+    must(dev(root, home, { "board", "take", id, "--as", "dotfiles/lead" }))
+    local file = support.board_file(home, "mine")
+    local doc = assert(json.decode(assert(fs.read(file))))
+    doc.cards[1].claim.expires_at = "2000-01-01T00:00:00Z"
+    assert(fs.write(file, assert(json.encode(doc))))
+
+    -- Refuse the earlier claimant and write nothing
+    local out, code = lift(root, home, id, "dotfiles/lead", "I want more rounds")
+    eq(code, 1, out)
+    ok(out:find("was claimed by dotfiles/lead", 1, true), out)
+    eq(#lift_bodies(home), 0)
+end)
+
+test("a lift keeps the reason on one line", function()
+    -- Lift with a reason that spans lines and runs of spaces
+    local root, home = git_root()
+    local id = card_in(root, home)
+    local out, code = lift(root, home, id, "dotfiles/lead", "  one   LOW\nfinding  ")
+    eq(code, 0, out)
+
+    -- Store it as one normalized line
+    local bodies = lift_bodies(home)
+    eq(#bodies, 1)
+    eq(bodies[1], "dev-lift: by=dotfiles/lead reason=one LOW finding")
+end)
+
+test("note refuses a body that begins with the dev-lift prefix", function()
+    -- Refuse a note that forges the record
+    local root, home = git_root()
+    local id = card_in(root, home)
+    local out, code = dev(root, home, { "board", "note", id, "  DEV-LIFT: by=x reason=y" })
+    eq(code, 1, out)
+    ok(out:find("`dev board lift` writes", 1, true), out)
+    eq(#lift_bodies(home), 0)
+end)
+
+test("a lift that cannot be written is never reported as recorded", function()
+    -- Fake a backend whose note write fails
+    local root = git_root()
+    local card = {
+        id = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        name = "Card",
+        column = support.COLUMN_NAME.PROGRESS,
+        size = "unsized",
+        labels = {},
+        checks = {},
+        outcomes = {},
+    }
+    local backend = { root = root }
+    function backend:done_columns()
+        return { support.COLUMN_NAME.DONE }
+    end
+    function backend:cards()
+        return { card }
+    end
+    function backend:card(id)
+        return support.listed_card(self, id)
+    end
+    function backend:comments()
+        return {}
+    end
+    function backend:note()
+        return nil, "Curl exit 28."
+    end
+
+    -- Lift against that backend as a lead
+    local result
+    support.with_env("DEV_AGENT", "dotfiles/lead", function()
+        result = require("@dev/cmd/board").run(
+            "lift",
+            { "11111111", "--reason", "one LOW finding" },
+            backend
+        )
+    end)
+
+    -- Report the failure with no sign of a recorded lift
+    eq(result.output, nil)
+    eq(result.code, 1)
+    ok(result.message:find("was NOT recorded", 1, true), result.message)
+    ok(result.message:find("Curl exit 28", 1, true), result.message)
 end)
 
 test("review records a style review and a recheck at a commit already in a round", function()
