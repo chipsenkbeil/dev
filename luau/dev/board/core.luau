@@ -495,6 +495,14 @@ export type Backend = {
     read attachments: (self: Receiver, id: string) -> ({ Attachment }?, string?),
     ---the file at that path uploaded to the card, or nil and the backend's refusal as it words it
     read attach: (self: Receiver, id: string, path: string) -> (Attachment?, string?),
+    ---the attachment with that full id after the file at that path replaced its bytes, or nil and
+    ---the backend's refusal
+    read replace: (
+        self: Receiver,
+        id: string,
+        attachment: string,
+        path: string
+    ) -> (Attachment?, string?),
     ---the open questions addressed to the calling token, oldest first, or nil and a message
     read questions: (self: Receiver) -> ({ OpenQuestion }?, string?),
     ---the attachment with that full id removed, or nil and a message

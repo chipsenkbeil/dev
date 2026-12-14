@@ -198,6 +198,7 @@ commands.delete = edit.delete
 commands.restore = edit.restore
 commands.attachments = edit.attachments
 commands.detach = edit.detach
+commands.replace = edit.replace
 commands.download = edit.download
 
 commands.check = cycle.check

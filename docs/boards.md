@@ -1620,13 +1620,16 @@ attachment whose id starts with ID and prints `detached <id prefix> <name>`.
 `download CARD ATTACHMENT [--out DIR]` saves the attachment under its name in
 DIR, a new directory in the system temp dir by default, and prints the path.
 ATTACHMENT is an id prefix or a name from `attachments`. One that matches none
-or several exits 1.
+or several exits 1. `replace CARD ATTACHMENT FILE` swaps the bytes of the
+attachment whose id starts with ATTACHMENT for those of FILE, keeping its id and
+name, and prints `replaced <id prefix> <name>`.
 
 dev checks no size and no type. Pomb enforces its own limits and dev prints its
 refusal as Pomb words it. A 503 `busy` answer is retried after a short nap.
 
 A token without `attachments.delete` gets the permission message, and agents do
-not detach. A local board refuses all four with
+not detach. `replace` needs `attachments.replace`, which only the Admin preset
+holds unless the owner adds it. A local board refuses all five with
 `A local board holds no attachments.`. None of them is queued while Pomb is
 unreachable.
 
@@ -3022,6 +3025,22 @@ to OTHER (a card of this board, or `BOARD:PREFIX`).
 - An id that matches none or several exits 1.
 - A 403 `permission_denied` for `attachments.delete` is reported by the
   permission message.
+- A local board refuses it.
+
+### replace
+
+`dev board replace CARD ATTACHMENT FILE` swaps one attachment's file in place.
+
+- ATTACHMENT is an id prefix from `attachments`. One that matches none or
+  several exits 1, and so does a FILE that is not a file.
+- It sends `PUT /api/tasks/{id}/attachments/{attachment_id}/file` with the
+  file's raw bytes as `application/octet-stream`, so the 5 MiB cap of the JSON
+  form does not apply. Pomb keeps the attachment's id and name.
+- It prints `replaced <id prefix> <name>`.
+- A 403 `permission_denied` for `attachments.replace` prints that the token
+  lacks the permission, which only the Admin preset holds unless the owner adds
+  it. Any other refusal prints as Pomb words it.
+- A 503 `busy` is retried twice after a 2 second nap.
 - A local board refuses it.
 
 ### delete

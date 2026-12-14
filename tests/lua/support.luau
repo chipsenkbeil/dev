@@ -1490,6 +1490,23 @@ local function pomb_routes_at(root, ids, att_step, sub_step)
         )
     end
     add("*/attachments", attachments)
+    if has("replace_body") and att_step <= busy then
+        add(
+            "*/attachments/*/file",
+            '{"code":"busy","message":"the server is busy"}',
+            503,
+            "PUT",
+            { advance = "att" }
+        )
+    elseif has("replace_body") then
+        add(
+            "*/attachments/*/file",
+            control("replace_body"),
+            tonumber((control("replace_status"))) or 200,
+            "PUT",
+            { advance = "att" }
+        )
+    end
     local file_status = tonumber((control("file_status"))) or 200
     add(
         "*/attachments/*/file",

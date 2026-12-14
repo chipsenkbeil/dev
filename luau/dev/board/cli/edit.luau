@@ -653,6 +653,48 @@ function M.detach(backend: core.Backend, _opts: command.Opts, args: command.Args
     return { output = "detached " .. match.id:sub(1, core.MIN_PREFIX) .. " " .. match.name }
 end
 
+---Replace the bytes of a card's file, keeping its id and name.
+---@param backend the board
+---@param _opts the flags, which `replace` has none of
+---@param args the named arguments, `card`, `attachment` and `file`
+---@return result the confirmation
+function M.replace(backend: core.Backend, _opts: command.Opts, args: command.Args): Result
+    local word, wanted = shape.text(args.card), shape.text(args.attachment)
+    local file = shape.text(args.file)
+    if word == nil or wanted == nil or file == nil then
+        return usage("Needs a card, an attachment id and a file.")
+    end
+    if not fs.is_file(file) then
+        return failure(`The path {file} is not a file.`)
+    end
+    local card, err = find_card(backend, word)
+    if not card then
+        return err or failure(nil)
+    end
+    local held, message = backend:attachments(card.id)
+    if not held then
+        return failure(message)
+    end
+    local matches: { core.Attachment } = {}
+    for _, attachment in ipairs(held) do
+        if attachment.id:sub(1, #wanted) == wanted then
+            matches[#matches + 1] = attachment
+        end
+    end
+    if #matches == 0 then
+        return failure(`The card holds no attachment with the id {wanted}.`)
+    end
+    if #matches > 1 then
+        return failure(`{wanted} matches more than one attachment.`)
+    end
+    local made
+    made, message = backend:replace(card.id, matches[1].id, file)
+    if not made then
+        return failure(message)
+    end
+    return { output = `replaced {made.id:sub(1, core.MIN_PREFIX)} {made.name}` }
+end
+
 ---Download a file of a card to a folder.
 ---@param backend the board
 ---@param opts the flags, `out`

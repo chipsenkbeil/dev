@@ -16,6 +16,7 @@ local requests = board_sandbox_support.requests
 local sandbox = board_sandbox_support.sandbox
 local dev = board_sandbox_support.dev
 local read = board_sandbox_support.read
+local block_with = board_sandbox_support.block_with
 local occurrences = board_sandbox_support.occurrences
 local shell = board_sandbox_support.shell
 local with_security = board_sandbox_support.with_security
@@ -540,6 +541,154 @@ test("detach removes an attachment by id prefix and reports a missing permission
     out, code = dev(root, home, { "board", "detach", "11111111-a", "ffff" })
     eq(code, 1)
     ok(out:find("holds no attachment with the id ffff.", 1, true), out)
+end)
+
+test("replace sends the file's raw bytes to the attachment and keeps its id and name", function()
+    -- Hold a card that has old.png and a file with the new bytes
+    local root, home = sandbox()
+    local dir = attach_files(root)
+    assert(fs.write(dir .. "/redacted.png", "redacted bytes"))
+    assert(
+        fs.write(
+            root .. "/replace_body",
+            '{"id":"abcdef12-0000-4000-8000-000000000001","name":"old.png","mime":"image/png",'
+                .. '"size":14,"uploaded_by":"x","created_at":"2026-12-10T10:00:00Z"}'
+        )
+    )
+
+    -- Replace the attachment by id prefix with that file
+    local out, code =
+        dev(root, home, { "board", "replace", "11111111-a", "abcd", dir .. "/redacted.png" })
+
+    -- Expect the id prefix and the kept name printed
+    eq(code, 0, out)
+    eq(out, "replaced abcdef12 old.png\n")
+
+    -- Expect one PUT of the raw bytes to that attachment's file
+    local sent = block_with(requests(root), "PUT ") or ""
+    ok(
+        sent:find(
+            "/api/tasks/" .. ID_A .. "/attachments/abcdef12-0000-4000-8000-000000000001/file",
+            1,
+            true
+        ),
+        sent
+    )
+    ok(sent:find("body=redacted bytes", 1, true), sent)
+    ok(sent:lower():find("content-type: application/octet-stream", 1, true), sent)
+    ok(not sent:lower():find("multipart", 1, true), sent)
+    eq(post_count(requests(root)), 0)
+end)
+
+test("replace names the missing attachments.replace permission on a 403", function()
+    -- Make Pomb deny the permission
+    local root, home = sandbox()
+    local dir = attach_files(root)
+    assert(
+        fs.write(
+            root .. "/replace_body",
+            '{"code":"permission_denied","permission":"attachments.replace","message":"no"}'
+        )
+    )
+    assert(fs.write(root .. "/replace_status", "403"))
+
+    -- Replace the attachment
+    local file = dir .. "/new.png"
+    local out, code = dev(root, home, { "board", "replace", "11111111-a", "abcd", file })
+
+    -- Expect a line naming the permission and the Admin preset
+    eq(code, 1, out)
+    ok(out:find("lacks Pomb's attachments.replace permission", 1, true), out)
+    ok(out:find("only the Admin preset holds", 1, true), out)
+end)
+
+test("replace leaves a 403 for another permission in Pomb's own words", function()
+    -- Make Pomb deny a different permission
+    local root, home = sandbox()
+    local dir = attach_files(root)
+    assert(
+        fs.write(
+            root .. "/replace_body",
+            '{"code":"permission_denied","permission":"tasks.edit","message":"no"}'
+        )
+    )
+    assert(fs.write(root .. "/replace_status", "403"))
+
+    -- Replace the attachment
+    local file = dir .. "/new.png"
+    local out, code = dev(root, home, { "board", "replace", "11111111-a", "abcd", file })
+
+    -- Expect no claim about the Admin preset
+    eq(code, 1, out)
+    ok(out:find("tasks.edit", 1, true), out)
+    eq(out:find("Admin preset", 1, true), nil, out)
+end)
+
+test("replace retries a busy answer after a nap and then replaces", function()
+    -- Make Pomb answer busy once
+    local root, home = sandbox()
+    local dir = attach_files(root)
+    assert(
+        fs.write(
+            root .. "/replace_body",
+            '{"id":"abcdef12-0000-4000-8000-000000000001","name":"old.png","size":1}'
+        )
+    )
+    assert(fs.write(root .. "/busy", "1"))
+
+    -- Replace the attachment
+    local out, code =
+        dev(root, home, { "board", "replace", "11111111-a", "abcd", dir .. "/new.png" })
+
+    -- Expect the replace on the second try
+    eq(code, 0, out)
+    eq(out, "replaced abcdef12 old.png\n")
+    eq(occurrences(requests(root), "PUT /"), 2)
+end)
+
+test("replace refuses an answer that lacks the attachment's id, name or size", function()
+    -- Make Pomb answer without a size
+    local root, home = sandbox()
+    local dir = attach_files(root)
+    assert(
+        fs.write(
+            root .. "/replace_body",
+            '{"id":"abcdef12-0000-4000-8000-000000000001","name":"old.png"}'
+        )
+    )
+
+    -- Replace the attachment
+    local out, code =
+        dev(root, home, { "board", "replace", "11111111-a", "abcd", dir .. "/new.png" })
+
+    -- Expect a refusal that says dev cannot read the answer
+    eq(code, 1, out)
+    ok(out:find("dev cannot read", 1, true), out)
+end)
+
+test("replace refuses an unknown attachment, an ambiguous one and a missing file", function()
+    -- Hold a card with two attachments that share an id prefix
+    local root, home = sandbox()
+    local dir = attach_files(root)
+    local second = ',{"id":"abcdef12-0000-4000-8000-000000000009","name":"two.png","size":1}]'
+    assert(fs.write(root .. "/attachments.json", (ATTACHED:gsub("%]$", second))))
+
+    -- Name an id the card does not hold
+    local file = dir .. "/new.png"
+    local out, code = dev(root, home, { "board", "replace", "11111111-a", "ffff", file })
+    eq(code, 1, out)
+    ok(out:find("holds no attachment with the id ffff.", 1, true), out)
+
+    -- Name a prefix that two attachments share
+    out, code = dev(root, home, { "board", "replace", "11111111-a", "abcd", file })
+    eq(code, 1, out)
+    ok(out:find("matches more than one attachment.", 1, true), out)
+
+    -- Name a file that does not exist
+    out, code = dev(root, home, { "board", "replace", "11111111-a", "abcd", dir .. "/none.png" })
+    eq(code, 1, out)
+    ok(out:find("none.png is not a file.", 1, true), out)
+    eq(block_with(requests(root), "PUT "), nil)
 end)
 
 test("download saves the bytes under the name and prints the path", function()

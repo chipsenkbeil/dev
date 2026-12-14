@@ -125,6 +125,9 @@ local ROLES_PATH = "/api/v1/agent-roles/standard"
 local CARD_LOCKED = "card_locked"
 local LINKS_DELETE = "links.delete"
 local SUBTASKS_DELETE = "subtasks.delete"
+local ATTACHMENTS_REPLACE = "attachments.replace"
+local NEEDS_ADMIN_REPLACE = "Pomb refused the replace. The token lacks Pomb's attachments.replace "
+    .. "permission, which only the Admin preset holds unless the owner adds it."
 local ROLES_GRANT = "roles.grant"
 local ROLES_UNREADABLE = "roles.unreadable"
 local SEATS_MANAGE = "seats.manage"
@@ -488,7 +491,7 @@ end
 ---@private
 ---@param method the HTTP method
 ---@param path the path under the server's URL
----@param body the JSON body
+---@param body the JSON body, or the raw bytes to send as `application/octet-stream`
 ---@param fence the owner fence to send as `If-Owner-Fence`
 ---@param seconds the whole request's time limit, 30 when nil
 ---@param file a file to send as the `file` part of a multipart body, in place of a JSON body
@@ -501,7 +504,7 @@ function Backend.__request(
     self: Backend,
     method: string,
     path: string,
-    body: Doc?,
+    body: (Doc | string)?,
     fence: number?,
     seconds: number?,
     file: string?,
@@ -547,17 +550,25 @@ function Backend.__request(
     -- A missing token returns before here, which the analyzer cannot follow
     local bearer = secret :: string
     local headers: { [string]: string } = { Authorization = "Bearer " .. bearer }
-    if not file then
+    if type(body) == "string" then
+        headers["Content-Type"] = "application/octet-stream"
+    elseif not file then
         headers["Content-Type"] = "application/json"
     end
     if fence then
         headers["If-Owner-Fence"] = string.format("%d", fence)
     end
+    local payload: string?
+    if type(body) == "string" then
+        payload = body
+    elseif body then
+        payload = assert(json.encode(body))
+    end
     local answer, _, kind = http.request({
         method = method,
         url = self.__opts.url .. path,
         headers = headers,
-        body = body and assert(json.encode(body)) or nil,
+        body = payload,
         file = file,
         timeout = seconds or REQUEST_SECONDS,
         connect_timeout = CONNECT_SECONDS,
@@ -2988,6 +2999,7 @@ end
 ---@param path the path under the server's URL
 ---@param file a file to send as the multipart body
 ---@param save a file to write the answer body to
+---@param bytes raw bytes to send as the body
 ---@return the decoded answer
 ---@return why the call failed
 ---@return the HTTP status when pomb refused the call
@@ -2997,7 +3009,8 @@ function Backend.__patient(
     method: string,
     path: string,
     file: string?,
-    save: string?
+    save: string?,
+    bytes: string?
 ): (unknown?, string?, number?, unknown?)
     local busy_code = "busy"
     local busy_status = 503
@@ -3007,7 +3020,7 @@ function Backend.__patient(
     local doc, message, status, answer
     for tries = 1, busy_tries do
         doc, message, status, answer =
-            self:__request(method, path, nil, nil, upload_seconds, file, save)
+            self:__request(method, path, bytes, nil, upload_seconds, file, save)
         local busy = status == busy_status and shape.field(answer, "code") == busy_code
         if doc or not busy or tries == busy_tries then
             break
@@ -3066,6 +3079,39 @@ function Backend.attach(self: Backend, id: string, path: string): (core.Attachme
         return nil, why or "Pomb refused it."
     end
     local made = object(result.attachment)
+    if made == nil then
+        return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
+    end
+    local attachment_id, name = shape.text(made.id), shape.text(made.name)
+    local size = shape.number(made.size)
+    if attachment_id == nil or name == nil or size == nil then
+        return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
+    end
+    return { id = attachment_id, name = name, size = size }, nil
+end
+
+function Backend.replace(
+    self: Backend,
+    id: string,
+    attachment: string,
+    path: string
+): (core.Attachment?, string?)
+    local bytes, why = fs.read(path)
+    if not bytes then
+        return nil, why
+    end
+    local doc, message, status, answer =
+        self:__patient("PUT", `/api/tasks/{id}/attachments/{attachment}/file`, nil, nil, bytes)
+    if not doc then
+        local needs_admin = status == FORBIDDEN
+            and shape.field(answer, "code") == PERMISSION_DENIED
+            and shape.field(answer, "permission") == ATTACHMENTS_REPLACE
+        if needs_admin then
+            return nil, NEEDS_ADMIN_REPLACE
+        end
+        return nil, message
+    end
+    local made = object(doc)
     if made == nil then
         return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
     end

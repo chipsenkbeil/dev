@@ -6398,7 +6398,7 @@ test("a childless epic with 4 outcomes is refused entering Ready", function()
     ok(out:find("lacks 1 to 3 Done when outcomes for an epic, not 4", 1, true), out)
 end)
 
-test("attach, attachments and detach refuse plainly on a local board", function()
+test("every attachment verb refuses plainly on a local board", function()
     -- Add a card
     local root, home = local_board()
     local a = prefix_of((dev(root, home, {
@@ -6427,6 +6427,7 @@ test("attach, attachments and detach refuse plainly on a local board", function(
         { "board", "attachments", a },
         { "board", "detach", a, "abcd" },
         { "board", "download", a, "abcd" },
+        { "board", "replace", a, "abcd", file },
     }) do
         local out, code = dev(root, home, args)
         eq(code, 1, out)

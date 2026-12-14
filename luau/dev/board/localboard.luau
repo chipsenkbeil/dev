@@ -807,6 +807,15 @@ function Backend.attach(self: Backend, _id: string, _path: string): (core.Attach
     return nil, NO_ATTACHMENTS
 end
 
+function Backend.replace(
+    self: Backend,
+    _id: string,
+    _attachment: string,
+    _path: string
+): (core.Attachment?, string?)
+    return nil, NO_ATTACHMENTS
+end
+
 function Backend.detach(self: Backend, _id: string, _attachment: string): (boolean?, string?)
     return nil, NO_ATTACHMENTS
 end
