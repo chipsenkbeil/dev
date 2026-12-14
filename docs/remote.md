@@ -237,14 +237,16 @@ When ci cannot be asked, the refusal fails with ci's error and the hint
 
 ### The primary checkout refusal
 
-A `DEV_AGENT` whose role, the second part of its name, is `runner`,
+A `DEV_AGENT` whose role, the second part of its name, is `runner`, `coder`,
 `implementer`, `planner`, `reviewer` or `verifier` is a workspace role. Such an
 agent is refused when a mutating command runs with its root in the
 primary checkout, the folder a workspace or worktree belongs to.
 
 The refused commands are the ones that declare `requires: workspace`, in the
 spec or header, and the line of a command with subcommands
-covers its subcommands. Every other command passes.
+covers its subcommands. A command with a `patch` header is refused as well,
+whether or not it declares the word. Its patch edits the working copy it runs
+in, so the refusal comes before the ci job starts. Every other command passes.
 
 The lead role is refused only for the commands that declare `requires: lead`.
 Built in, those are `land`, `board land`, `abandon` and `fmt`, the commands a
@@ -265,9 +267,11 @@ list leaves out runs as before, and a value that is not a list of names ends
 dev with exit 1.
 
 The refusal exits 2, prints a line that names the command and `dev -C WS`, and
-runs nothing. A workspace or worktree root passes, whether dev started there or
-`-C` points at it. An unset or empty `DEV_AGENT` and a run inside a ci job or
-dev box are not refused.
+runs nothing. When the third part of `DEV_AGENT` names a workspace of the
+project, the line names that workspace's folder in place of `WS`. A workspace
+or worktree root passes, whether dev started there or `-C` points at it. An
+unset or empty `DEV_AGENT` and a run inside a ci job or dev box are not
+refused.
 
 ### The run label
 

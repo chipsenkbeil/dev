@@ -173,6 +173,7 @@ export type Spec = {
 
 local WORKSPACE_ROLES: { [string]: boolean } = {
     runner = true,
+    coder = true,
     implementer = true,
     planner = true,
     reviewer = true,

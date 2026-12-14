@@ -16,6 +16,7 @@ local spec = require("@dev/spec")
 local stack = require("@dev/stack")
 local vcs = require("@dev/vcs")
 local version = require("@dev/version")
+local ws = require("@dev/cmd/ws")
 
 local stderr = os.stderr
 local ROOT_REFUSAL = "As root, dev runs only `dev tools install` and `dev tools check`.\n"
@@ -169,7 +170,12 @@ local function requires_word(requires: { string }, wanted: string): boolean
     return false
 end
 
-local function refuse_agent_primary(project_root: string, words: { string }, requires: { string })
+local function refuse_agent_primary(
+    project_root: string,
+    words: { string },
+    requires: { string },
+    patched: boolean
+)
     local agent = os.getenv("DEV_AGENT") or ""
     if agent == "" then
         return
@@ -182,7 +188,7 @@ local function refuse_agent_primary(project_root: string, words: { string }, req
         guarded = requires_word(requires, "lead")
         who = "lead role"
     elseif role and command.WORKSPACE_ROLES[role] then
-        guarded = requires_word(requires, "workspace")
+        guarded = patched or requires_word(requires, "workspace")
         who = "workspace role " .. role
     end
     local listed = repo_guarded(project_root)
@@ -205,15 +211,9 @@ local function refuse_agent_primary(project_root: string, words: { string }, req
         reason = "the repo's `agent.primary_guarded` lists it, and DEV_AGENT never runs "
             .. "it in the primary checkout."
     end
-    stderr:write(
-        "dev ",
-        name,
-        ": ",
-        reason,
-        " Use `dev -C WS ",
-        name,
-        "` from your own workspace.\n"
-    )
+    local card = agent:match("^[^/]*/[^/]*/([^/]+)")
+    local folder = card and ws.path(project_root, card) or "WS"
+    stderr:write(`dev {name}: {reason} Use \`dev -C {folder} {name}\` from your own workspace.\n`)
     os.exit(2)
 end
 
@@ -760,7 +760,7 @@ function M.main(parsed: Globals): number?
         })
     end
     if not on_remote_host then
-        refuse_agent_primary(project_root, words, requires)
+        refuse_agent_primary(project_root, words, requires, patch_job ~= nil)
     end
     local script = row and row.script
     if not (row and script) then

@@ -260,8 +260,9 @@ The fields:
 - `remote = false`: the command never runs on a remote runner, whatever the
   remote default says. `--remote` with it exits 2.
 - `requires = { "workspace" }`: refuses the command in a primary checkout. It
-  holds only when `DEV_AGENT` names a workspace role (runner, implementer,
-  planner, reviewer or verifier) and the project is a jj or git checkout that
+  holds only when `DEV_AGENT` names a workspace role (runner, coder,
+  implementer, planner, reviewer or verifier) and the project is a jj or git
+  checkout that
   is the main one. A tempdir with no `.jj` or `.git` is never refused. A test
   that makes a checkout there leaves `DEV_AGENT` out of the environment it
   passes, or runs the command in a workspace made with `dev ws new`.

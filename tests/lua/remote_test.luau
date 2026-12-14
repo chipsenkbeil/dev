@@ -1262,6 +1262,114 @@ test("a patch command run remote applies the pulled patch and never runs the scr
     end
 end)
 
+local function commit_all(root)
+    for _, argv in ipairs({
+        { "git", "-C", root, "init", "-q" },
+        { "git", "-C", root, "add", "-A" },
+        {
+            "git",
+            "-C",
+            root,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "-m",
+            "x",
+        },
+    }) do
+        assert(os.run(argv) == 0, table.concat(argv, " "))
+    end
+end
+
+local ROLE = support.ROLE
+local RUNNER, CODER = "runner", "coder"
+local WORKSPACE_ROLES =
+    { RUNNER, CODER, ROLE.PLANNER, ROLE.IMPLEMENTER, ROLE.REVIEWER, ROLE.VERIFIER }
+
+test("a patch command is refused to a workspace role in the primary checkout before ci", function()
+    -- Hold a primary checkout and the workspace folder its agents would use
+    local root, base, env = patch_setup(PATCH_TEXT)
+    commit_all(root)
+    local folder = base .. "/wsroot/p/c"
+    assert(fs.mkdir(folder, { parents = true }))
+    env.DEV_WS_ROOT = base .. "/wsroot"
+
+    -- Refuse each workspace role, remote or not, and name the workspace to use
+    for _, role in ipairs(WORKSPACE_ROLES) do
+        env.DEV_AGENT = `repo/{role}/c`
+        for _, args in ipairs({ { "fmt" }, { "--remote", "fmt" } }) do
+            local out, code, log = dev(root, base, args, env)
+            eq(code, 2, out)
+            ok(
+                out:find(
+                    `DEV_AGENT is the workspace role {role}, which never runs it in the primary checkout.`,
+                    1,
+                    true
+                ),
+                out
+            )
+            ok(out:find(`dev -C {folder} fmt`, 1, true), out)
+            eq(log, "")
+            eq(fs.read(root .. "/a.txt"), "old\n")
+        end
+    end
+end)
+
+test(
+    "a refused patch command names WS when the agent has no card or its workspace is missing",
+    function()
+        -- Hold a primary checkout with no workspace folders
+        local root, base, env = patch_setup(PATCH_TEXT)
+        commit_all(root)
+        env.DEV_WS_ROOT = base .. "/wsroot"
+
+        -- Refuse an agent with no card and one whose card has no folder
+        for _, agent in ipairs({ `repo/{RUNNER}`, `repo/{RUNNER}/missing` }) do
+            env.DEV_AGENT = agent
+            local out, code, log = dev(root, base, { "fmt" }, env)
+            eq(code, 2, out)
+            ok(out:find("dev -C WS fmt", 1, true), out)
+            eq(log, "")
+        end
+    end
+)
+
+test(
+    "a patch command still applies its patch for the lead and for no agent in the primary",
+    function()
+        -- Hold a primary checkout
+        local root, base, env = patch_setup(PATCH_TEXT)
+        commit_all(root)
+
+        -- Apply the patch as the lead and with DEV_AGENT unset
+        for _, agent in ipairs({ `repo/{ROLE.LEAD}/c`, "" }) do
+            assert(fs.write(root .. "/a.txt", "old\n"))
+            env.DEV_AGENT = agent
+            local out, code = dev(root, base, { "--remote", "fmt" }, env)
+            eq(code, 0, out)
+            eq(fs.read(root .. "/a.txt"), "new\n")
+        end
+    end
+)
+
+test("a patch command still applies its patch to a workspace under a workspace role", function()
+    -- Add a workspace of the primary checkout
+    local root, base, env = patch_setup(PATCH_TEXT)
+    commit_all(root)
+    local workspace = base .. "/w"
+    assert(os.run({ "git", "-C", root, "worktree", "add", "-q", workspace }) == 0, "worktree add")
+
+    -- Apply the patch there as an implementer
+    env.DEV_AGENT = `repo/{ROLE.IMPLEMENTER}/c`
+    local out, code = dev(workspace, base, { "--remote", "fmt" }, env)
+    eq(code, 0, out)
+    eq(fs.read(workspace .. "/a.txt"), "new\n")
+    eq(fs.read(root .. "/a.txt"), "old\n")
+end)
+
 local WORDS_COMMAND = table.concat({
     "#!/usr/bin/env bash",
     "# Move one crate.",

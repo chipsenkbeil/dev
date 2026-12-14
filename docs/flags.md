@@ -165,7 +165,8 @@ A few fields change how dev calls a command:
 - `requires = { "workspace" }` refuses the command to a `DEV_AGENT` with a
   workspace role in the primary checkout, and `requires = { "lead" }` does
   the same for the lead role. `workspace` and `lead` are the only
-  preconditions dev knows.
+  preconditions dev knows. A command with a `patch` header is refused to a
+  workspace role in the primary checkout without declaring the word.
 - `fetch = { job, file }` runs the command here, and under the remote mode
   first builds `file` with the ci job `job` on this host's platform and hands
   the pulled path to the command in `DEV_FETCHED`. `dev help remote` has the
@@ -311,13 +312,14 @@ A run under `DEV_AGENT` of a command with a ci job that stays here is refused,
 whatever chose it. The exceptions are a command with a `# local` header and a
 run inside a ci job or a dev box. See the `remote` topic.
 
-A `DEV_AGENT` with a workspace role, `runner`, `implementer`, `planner`,
-`reviewer` or `verifier`, is also refused with exit 2 when a command that
-declares `requires: workspace` runs in the primary checkout, so `-C WS` must
-name a workspace or worktree. The lead role is refused the same way for
-`land`, `board land`, `abandon`, `clean`, `purge` and `fmt` only. The repo's
-`agent.primary_guarded` list in `.dev/config.toml` adds commands to that
-refusal for any set `DEV_AGENT`. The `remote` topic has the rule.
+A `DEV_AGENT` with a workspace role, `runner`, `coder`, `implementer`,
+`planner`, `reviewer` or `verifier`, is also refused with exit 2 when a command
+that declares `requires: workspace`, or has a `patch` header, runs in the
+primary checkout, so `-C WS` must name a workspace or worktree. The lead role
+is refused the same way for `land`, `board land`, `abandon`, `clean`, `purge`
+and `fmt` only. The repo's `agent.primary_guarded` list in `.dev/config.toml`
+adds commands to that refusal for any set `DEV_AGENT`. The `remote` topic has
+the rule.
 
 A command line with both `--local` and `--remote` exits 2 with this message:
 
