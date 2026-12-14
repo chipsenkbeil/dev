@@ -517,8 +517,9 @@ export type Backend = {
     read board_seats: (
         self: Receiver
     ) -> ({ { name: string, role: string? } }?, string?, number?),
-    ---the credential behind the token in use, never the token, or nil and a message
-    read whoami: ((self: Receiver) -> (Who?, string?))?,
+    ---the credential behind the token in use, never the token, or nil with a message and the
+    ---reason it was not read
+    read whoami: ((self: Receiver) -> (Who?, string?, WhoamiReason?))?,
     ---the permission catalog in Pomb's order, or nil and a message
     read permissions: ((self: Receiver) -> ({ Permission }?, string?))?,
     ---a role token issued as a child of the token in use, without the token itself, or nil and
@@ -1349,6 +1350,25 @@ local TransportReasons: {
     }
 M.TransportReason = TransportReasons
 
+export type WhoamiReason = "unreachable" | "refused" | "expired" | "unavailable" | "no_credential"
+
+---The fixed reasons a credential could not be read, beside the sentence that says why.
+local WhoamiReasons: {
+    UNREACHABLE: "unreachable",
+    REFUSED: "refused",
+    EXPIRED: "expired",
+    UNAVAILABLE: "unavailable",
+    NO_CREDENTIAL: "no_credential",
+} =
+    {
+        UNREACHABLE = "unreachable",
+        REFUSED = "refused",
+        EXPIRED = "expired",
+        UNAVAILABLE = "unavailable",
+        NO_CREDENTIAL = "no_credential",
+    }
+M.WhoamiReason = WhoamiReasons
+
 local UNAVAILABLE = "Board unavailable: "
 local BOARD_REFUSED = "Board refused: "
 local SERVER_ERROR = 500
@@ -1368,6 +1388,35 @@ end
 ---@return the code, 6 for resolve, 7 for connect, 28 for timeout, 35 for tls, else 1
 function M.curl_exit(kind: string?): number
     return kind and CURL_EXITS[kind] or CURL_OTHER
+end
+
+---Sort the failure of a credential read into the reason a caller acts on.
+---
+---Pomb is unreachable when the request never got an answer, and it refused when it answered that
+---the token may not do this. An answer that proves nothing about the token, such as a gateway
+---error, an unreadable page or a locked token store, is unavailable.
+---@param failure the failure `Backend:failure` returned for the sentence of the read
+---@return the reason
+function M.whoami_reason(failure: TransportFailure?): WhoamiReason
+    if type(failure) ~= "table" then
+        return WhoamiReasons.UNAVAILABLE
+    end
+    local Reason = TransportReasons
+    local reason = failure.reason
+    if reason == Reason.UNREACHABLE then
+        return WhoamiReasons.UNREACHABLE
+    elseif reason == Reason.EXPIRED then
+        return WhoamiReasons.EXPIRED
+    elseif reason == Reason.DENIED or reason == Reason.UNASSIGNED or reason == Reason.EXCEEDS then
+        return WhoamiReasons.REFUSED
+    elseif reason == Reason.REFUSED then
+        local detail: TransportDetail = failure.detail or {}
+        local status = detail.status
+        if status ~= nil and status < SERVER_ERROR then
+            return WhoamiReasons.REFUSED
+        end
+    end
+    return WhoamiReasons.UNAVAILABLE
 end
 
 ---Write why Pomb or its token could not be used, from the reason.

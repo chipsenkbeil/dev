@@ -3,6 +3,8 @@
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local fs = require("@dev/fs")
+local os = require("@dev/os")
+local support = require("./support")
 local board_support = require("./board_support")
 
 local ID_A = board_support.POMB_ID_A
@@ -182,6 +184,78 @@ test("doctor fails the token and passes the board when Pomb refuses the credenti
     ok(out:find("\nPASS board-reachable ", 1, true), out)
     ok(out:find("\nUNPROVEN token-scope ", 1, true), out)
     ok(not out:find(TOKEN, 1, true), "no token in the output")
+end)
+
+---Read the `STATUS id` of each line a doctor run printed.
+local function statuses_of(out)
+    local statuses = {}
+    for status, id in out:gmatch("(%u+) ([%w%-]+) ") do
+        statuses[#statuses + 1] = status .. " " .. id
+    end
+    return statuses
+end
+
+---Run doctor in the process with every refusal sentence of the board reworded.
+---@return the `STATUS id` of each line it printed, in order
+local function reworded_statuses(root, home)
+    local script = table.concat({
+        'local core = require("@dev/board/core")',
+        'core.transport_refusal = function() return "Reworded sentence." end',
+        'require("@dev/cmd/doctor").run({}, { root = require("@dev/os").getenv("ROOT") })',
+        "",
+    }, "\n")
+    local out = os.capture(support.eval(script), {
+        env = {
+            PATH = root .. "/bin:" .. os.getenv("PATH"),
+            HOME = home,
+            ROOT = root,
+            XDG_STATE_HOME = home .. "/state",
+            DEV_PASS_LOCK = home .. "/pass.lock",
+        },
+        stderr = "stdout",
+    })
+    return statuses_of(out)
+end
+
+test("doctor sorts a whoami failure by its reason, whatever its sentence says", function()
+    -- Fail the credential read two ways, the board down and the credential refused
+    local cases = {
+        {
+            stage = function(root)
+                assert(fs.write(root .. "/down", ""))
+            end,
+            expect = { "FAIL board-reachable", "UNPROVEN token-valid", "UNPROVEN token-scope" },
+        },
+        {
+            stage = function(root)
+                assert(fs.write(root .. "/who.json", '{"code":"not_found","message":"no such"}'))
+                assert(fs.write(root .. "/who_status", "404"))
+            end,
+            expect = { "PASS board-reachable", "FAIL token-valid", "UNPROVEN token-scope" },
+        },
+        {
+            stage = function(root)
+                assert(
+                    fs.write(root .. "/who.json", '{"code":"token_expired","message":"too old"}')
+                )
+                assert(fs.write(root .. "/who_status", "401"))
+            end,
+            expect = { "PASS board-reachable", "FAIL token-valid", "UNPROVEN token-scope" },
+        },
+    }
+    for _, case in ipairs(cases) do
+        local root, home = pomb()
+        tailscale(root, "Running")
+        case.stage(root)
+
+        -- Run doctor once as dev does, then in the process with every sentence reworded
+        local out = pomb_dev(root, home, { "doctor" })
+        local plain = statuses_of(out)
+        for _, line in ipairs(case.expect) do
+            ok(table.find(plain, line) ~= nil, out)
+        end
+        eq(reworded_statuses(root, home), plain, out)
+    end
 end)
 
 test("doctor claims no reach when the token store is locked", function()

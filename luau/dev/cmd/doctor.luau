@@ -1,5 +1,6 @@
 --!strict
 local board = require("@dev/board")
+local core = require("@dev/board/core")
 local command = require("@dev/command")
 local config = require("@dev/config")
 local dev_os = require("@dev/os")
@@ -45,9 +46,6 @@ local NOT_IN_PROFILE = "not in this profile"
 local NO_BOARD = "the project has no [board] section in .dev/config.toml"
 local NOT_OPENED = "The board did not open."
 local NOT_ANSWERED = "Pomb did not answer."
-local UNREACHABLE = "Cannot reach"
-local REFUSED = "Board refused: "
-local EXPIRED = "expired"
 local TAILNET_RUNNING = "Running"
 local NETWORK_ROWS = { "board-reachable", "token-valid", "token-scope" }
 
@@ -114,11 +112,12 @@ end
 
 ---Read the credential of a Pomb board and report the three rows it answers.
 ---
----Pomb is reachable only when it answered. A sentence that is neither a refusal nor an unreachable
----Pomb, such as a locked token store or a gateway error, proves nothing either way.
+---Pomb is reachable only when it answered. A failure that is neither a refusal nor an unreachable
+---Pomb, such as a locked token store or a gateway error, proves nothing either way. The reason
+---whoami returns sorts the failure, never the sentence beside it.
 ---@param found the board
 local function credential(found: board.Board): { Row }
-    local who, why = found:whoami()
+    local who, why, kind = found:whoami()
     if who then
         return {
             row(Status.PASS, "board-reachable", "Pomb answered."),
@@ -127,14 +126,14 @@ local function credential(found: board.Board): { Row }
         }
     end
     local reason = why or NOT_ANSWERED
-    if reason:find(UNREACHABLE, 1, true) then
+    if kind == core.WhoamiReason.UNREACHABLE then
         return {
             row(Status.FAIL, "board-reachable", reason),
             row(Status.UNPROVEN, "token-valid", NOT_ANSWERED),
             row(Status.UNPROVEN, "token-scope", NOT_ANSWERED),
         }
     end
-    if reason:sub(1, #REFUSED) == REFUSED or reason:find(EXPIRED, 1, true) then
+    if kind == core.WhoamiReason.REFUSED or kind == core.WhoamiReason.EXPIRED then
         return {
             row(Status.PASS, "board-reachable", "Pomb answered."),
             row(Status.FAIL, "token-valid", reason),

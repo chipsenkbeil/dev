@@ -56,6 +56,7 @@ export type SeatReason = core.SeatReason
 export type ReleaseReason = core.ReleaseReason
 export type FileReason = core.FileReason
 export type TransportReason = core.TransportReason
+export type WhoamiReason = core.WhoamiReason
 export type Stages = core.Stages
 export type Unplanned = core.Unplanned
 
@@ -119,9 +120,10 @@ end
 ---Read the credential the board is read with, never its token.
 ---@return the credential, nil when the board holds none or it could not be read
 ---@return why nothing was read
-function Board.whoami(self: Board): (pomb.Who?, string?)
+---@return the reason nothing was read, from a closed set
+function Board.whoami(self: Board): (pomb.Who?, string?, core.WhoamiReason?)
     if self.kind ~= core.Backend.POMB then
-        return nil, "This board holds no credential."
+        return nil, "This board holds no credential.", core.WhoamiReason.NO_CREDENTIAL
     end
     local reader: pomb.Backend = self.backend :: any
     return reader:whoami()

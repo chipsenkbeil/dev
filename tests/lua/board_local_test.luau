@@ -4259,7 +4259,7 @@ local PROBE = table.concat({
     "        end",
     "        local count, why = found:queued()",
     "        print(`queued {count} {why}`)",
-    "        local who, reason = found:whoami()",
+    "        local who, reason, kind = found:whoami()",
     "        if who then",
     '            local boards = if type(who.boards) == "table"',
     '                then table.concat(who.boards, ",")',
@@ -4267,6 +4267,7 @@ local PROBE = table.concat({
     "            print(`who {who.kind} {boards} {who.expires}`)",
     "        else",
     "            print(`nowho {reason}`)",
+    "            print(`kind {kind}`)",
     "        end",
     "        return 0",
     "    end,",
@@ -4334,6 +4335,7 @@ test("a local board answers queued 0 and no credential through the api", functio
     eq(code, 0, out)
     ok(out:find("queued 0 nil\n", 1, true), out)
     ok(out:find("nowho This board holds no credential.\n", 1, true), out)
+    ok(out:find("kind " .. board.WhoamiReason.NO_CREDENTIAL .. "\n", 1, true), out)
 end)
 
 test("a malformed queue answers nil and its sentence through the api and stays", function()

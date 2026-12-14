@@ -578,9 +578,11 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
   `done_column`, `queued` and `whoami`. `queued` counts the changes waiting in
   the board's offline queue, 0 on a local board, and answers nil and the
   queue's sentence for a malformed queue, which it leaves as it is. `whoami`
-  reads the credential in use, never its token, and answers nil and a sentence
-  on a local board. Reads through `@dev/board` never replay or drain the
-  queue, unlike the `dev board` commands. A card found on it has
+  reads the credential in use, never its token. On a failure it answers nil, a
+  sentence and a reason from `board.WhoamiReason` (`unreachable`, `refused`,
+  `expired`, `unavailable`, or `no_credential` on a local board), and a caller
+  sorts the failure by the reason. Reads through `@dev/board` never replay or
+  drain the queue, unlike the `dev board` commands. A card found on it has
   `land_problem`, `carry_proof`, `move_to`, `move_to_release` and
   `move_to_done`. `land_problem` returns why the card cannot land, from its
   column, claimant, outcomes, check and reviews, or nil, and lands nothing.

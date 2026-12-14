@@ -166,6 +166,71 @@ test("a pomb backend records why its latest request failed", function()
     )
 end)
 
+test("whoami names a closed reason beside the sentence of each failure", function()
+    local Reason = board.WhoamiReason
+    local function reason_of(mode, extra)
+        -- Make the server fail the way the mode says
+        local root, home = sandbox()
+        if mode == "refuse" then
+            refuse_connections(root)
+        elseif mode then
+            override(root, { { path = "*", status = mode.status, body = mode.body } })
+        end
+
+        -- Write a script that prints the reason and the sentence of a whoami
+        local script = string.format(
+            "local pomb = require('@dev/board/pomb'); local json = require('@dev/json'); "
+                .. "local b = assert(pomb.new({url = '%s', token = 'pass:secrets/worker/token/pomb', name = 'dotfiles'})); "
+                .. "local who, message, reason = b:whoami(); "
+                .. "print(json.encode({who = who ~= nil, message = message or false, reason = reason or false}))",
+            base_url(root)
+        )
+
+        -- Run it against the sandbox's stubs
+        local env = {
+            PATH = root .. "/bin:" .. os.getenv("PATH"),
+            HOME = home,
+            ROOT = root,
+            DEV_PASS_LOCK = root .. "/pass.lock",
+        }
+        for name, value in pairs(extra or {}) do
+            env[name] = value
+        end
+        local out, code = os.capture(support.eval(pomb_script(root, script)), {
+            env = env,
+            stderr = "stdout",
+        })
+        eq(code, 0, out)
+        return assert(json.decode(out), out)
+    end
+
+    -- Expect a reason for every kind of failure, and none on a read that worked
+    eq(reason_of("refuse").reason, Reason.UNREACHABLE)
+    eq(reason_of({ status = 502, body = "<html>bad gateway</html>" }).reason, Reason.UNAVAILABLE)
+    eq(reason_of({ status = 503, body = '{"message":"down"}' }).reason, Reason.UNAVAILABLE)
+    eq(reason_of({ status = 404, body = '{"message":"no"}' }).reason, Reason.REFUSED)
+    eq(reason_of({ status = 403, body = '{"message":"no"}' }).reason, Reason.REFUSED)
+    eq(
+        reason_of({ status = 403, body = '{"code":"permission_denied","permission":"x"}' }).reason,
+        Reason.REFUSED
+    )
+    eq(
+        reason_of({ status = 401, body = '{"code":"token_expired","message":"old"}' }).reason,
+        Reason.EXPIRED
+    )
+    eq(
+        reason_of(
+            { status = 401, body = '{"code":"unauthorized","message":"no"}' },
+            { DEV_BOARD_TOKEN = "pomb_ISSUEDtoken0123456789" }
+        ).reason,
+        Reason.REFUSED
+    )
+    eq(reason_of({ status = 200, body = "not json" }).reason, Reason.UNAVAILABLE)
+    local ok_read = reason_of({ status = 200, body = '{"kind":"token","name":"x"}' })
+    eq(ok_read.who, true)
+    eq(ok_read.reason, false)
+end)
+
 test("outcome posts a subtask and patches the Nth by its id", function()
     -- Add an outcome to a card with two
     local root, home = sandbox({ export = SUBTASKS_EXPORT })

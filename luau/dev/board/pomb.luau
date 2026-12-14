@@ -618,10 +618,13 @@ function Backend.__request(
             return self:__request(method, path, body, fence, seconds, file, save)
         end
     end
-    if status == UNAUTHORIZED and self.__issued then
-        local message = self.__issued
+    local refused_text = self.__issued
+    if status == UNAUTHORIZED and refused_text then
+        local message: string = refused_text
         if expired then
             message = self:__refuse(core.TransportReason.EXPIRED, { status = status })
+        else
+            self:__record(core.TransportReason.REFUSED, { status = status }, message)
         end
         return nil, message, status, doc
     end
@@ -811,14 +814,17 @@ export type Who = core.Who
 ---Read the credential behind the token in use from whoami.
 ---@return the credential, never its token, nil when nothing was read
 ---@return why nothing was read
-function Backend.whoami(self: Backend): (Who?, string?)
+---@return the reason nothing was read, from a closed set
+function Backend.whoami(self: Backend): (Who?, string?, core.WhoamiReason?)
     local reply, message = self:__request("GET", WHOAMI_PATH)
     if not reply then
-        return nil, message
+        return nil, message, core.whoami_reason(self:failure(message))
     end
     local doc = object(reply)
     if doc == nil then
-        return nil, core.transport_refusal(core.TransportReason.UNREADABLE)
+        return nil,
+            core.transport_refusal(core.TransportReason.UNREADABLE),
+            core.WhoamiReason.UNAVAILABLE
     end
     local boards: { string } = {}
     for _, entry in ipairs(shape.items(doc.boards)) do
@@ -850,6 +856,7 @@ function Backend.whoami(self: Backend): (Who?, string?)
         boards = if doc.boards == "all" then "all" else boards,
         permissions = names_of(doc.permissions),
     },
+        nil,
         nil
 end
 
