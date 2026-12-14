@@ -725,8 +725,11 @@ Every card in every column is fair game for an agent unless it is labelled
     column beside the others, and `dev board stale` lists a Waiting card by its
     age against the same `--days` limit as Backlog and Ready, with no limit of
     its own. A Waiting age or count limit stays unset.
-  - A stacked card whose blockers are in flight, in In Progress, Review or
-    Verify, stays in Ready (its blockers are on their way to Done).
+  - Pomb decides which blocked card stays in Ready, by the board's
+    `stacking_field`, never by the blocker's column. A card whose value in
+    that field holds the blocker's id (trimmed, and a prefix counts) is
+    stacked on it and stays in Ready. A board with no `stacking_field` keeps
+    no card in Ready. Only Done frees a Waiting card.
 - Ready: an agent can run it with no questions.
   - It has size 1 to 3, v4, 3 to 7 outcomes (1 to 3 for an epic) and a checks
     row, which `dev board` enforces, except for an epic with children. Each
@@ -3104,6 +3107,44 @@ ordinary token (Pomb asks only `tasks.edit` of it).
 `decided-by-agent` label, in any column, in board order. Each line holds the id
 prefix, column, size and name, aligned. It prints `No agent-decided cards.` when
 no card carries the label. It only reads the board.
+
+### migrate waiting
+
+`dev board migrate waiting` moves the Ready cards that wait on an open blocker
+into the Waiting column, once, when a board gets its Waiting stage.
+
+- A candidate is a Ready card with a `blocked_by` link to a card that is not
+  Done. Only Done frees a Waiting card, so a blocker in Release counts as open.
+  A blocker dev cannot read counts as open.
+- Pomb's stacking rule keeps a card in Ready. dev reads the board's
+  `stacking_field` from the board detail it already loads for the columns. When
+  the card's value in that field, trimmed, is a prefix of the blocker's id, the
+  card is stacked on that blocker and the blocker does not count. A board whose
+  detail has no `stacking_field` (the same as null) keeps no card in Ready. dev
+  never calls Pomb's config endpoint.
+- `--dry-run` lists every candidate with its id prefix, name and the blockers
+  that move it, and changes nothing. It prints
+  `No Ready card waits on an open blocker.` when none does.
+- Without `--dry-run` it writes a receipt, then moves each candidate to the top
+  of Waiting, last card first, so the cards keep their order. It prints the
+  moved cards and the receipt's path (`receipt PATH`). A run that finds no
+  candidate moves nothing and writes no receipt, so a second run is a no-op.
+- The receipt is a private JSON file under the board state directory, named for
+  the board and the time. It names the board, the Ready and Waiting columns and
+  each card with its lane and its zero-based place among the Ready cards of
+  that lane.
+- `--rollback RECEIPT` moves each card of the receipt that still sits in
+  Waiting back to Ready, first card first, each to its prior place. A card that
+  left Waiting is left where it is and named. A receipt from another board
+  exits 1 and moves nothing. `--dry-run` and `--rollback` together exit 2.
+- A board with no column of the `waiting` stage refuses the live run and
+  `--rollback`: it exits 1 with a sentence naming the missing stage and moves
+  nothing. `--dry-run` still lists the candidates.
+- A Pomb refusal in the middle of the moves exits 1 and names the cards moved
+  so far and the receipt. Running it again moves the rest.
+- The lead of the project that owns the board runs the live migration after
+  reading the dry run, and keeps the receipt until they have reported the
+  migration to the board's owner. Nothing else runs it against a live board.
 
 ### stale
 

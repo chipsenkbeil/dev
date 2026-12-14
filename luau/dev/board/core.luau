@@ -74,6 +74,9 @@ export type Card = {
     ---the sentence that names both prefixes when the card's checks sit under another one, nil
     ---otherwise
     prefix_mismatch: string?,
+    ---the card's value in the board's stacking field, nil when the board has none or the card
+    ---holds none
+    stacking: string?,
 }
 
 export type Outcome = {
@@ -282,6 +285,9 @@ export type Backend = {
     read done_columns: (self: Receiver) -> ({ string }?, string?),
     ---the name of the column that holds the waiting stage, nil when it has none
     read waiting_column: ((self: Receiver) -> string?)?,
+    ---the key of the card field that names the blocker a stacked card builds on, nil when the
+    ---board has none
+    read stacking_field: ((self: Receiver) -> string?)?,
     ---the `[board.columns]` map the runner resolves into `stages`
     column_map: { [string]: string }?,
     ---the project root the board's config lives under

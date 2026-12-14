@@ -601,6 +601,9 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
   result and the claim a `take` makes.
 - `@dev/board/audit`: the `board audit` subcommand, which lists the cards
   labelled `decided-by-agent`.
+- `@dev/board/migrate`: the `board migrate waiting` subcommand, which moves
+  the Ready cards that wait on an open blocker to Waiting and rolls the move
+  back from its receipt.
 - `@dev/board/wait`, `@dev/board/ship`, `@dev/board/stale`,
   `@dev/board/runcard`, `@dev/board/setup`: the `board wait`, `ship`, `stale`
   and `run` subcommands and the board setup helpers, split out of

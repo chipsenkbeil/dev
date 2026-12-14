@@ -215,6 +215,8 @@ type Detail = {
     columns: { Column },
     ---the lanes in board order
     swimlanes: { Lane },
+    ---the key of the card field that names a stacked card's blocker, nil when the board sends none
+    stacking_field: string?,
 }
 
 export type Failure = {
@@ -975,7 +977,13 @@ function Backend.__load(self: Backend): (boolean?, string?)
         end
     end
     self.__colors, self.__values, self.__ids = colors, values, ids
-    self.__detail = { id = shape.text(detail.id) or id, columns = columns, swimlanes = lanes }
+    local stacking = shape.text(present(detail.stacking_field))
+    self.__detail = {
+        id = shape.text(detail.id) or id,
+        columns = columns,
+        swimlanes = lanes,
+        stacking_field = if stacking ~= "" then stacking else nil,
+    }
     return true, nil
 end
 
@@ -1035,6 +1043,15 @@ function Backend.waiting_column(self: Backend): string?
         end
     end
     return nil
+end
+
+---Name the key of the card field that names a stacked card's blocker in the board already loaded.
+---
+---A board whose detail has no `stacking_field` key reads as one with none set.
+---@return the field's key, nil when the board has none or is not loaded
+function Backend.stacking_field(self: Backend): string?
+    local detail = self.__detail
+    return if detail then detail.stacking_field else nil
 end
 
 function Backend.__column_name(self: Backend, id: string?): string
@@ -1304,7 +1321,9 @@ function Backend.__card(self: Backend, task: Doc): core.Card
     local colors, values = self.__colors or {}, self.__values or {}
     local color_id = shape.text(present(task.color_id))
     local due_at = shape.text(task.due_at)
+    local stacking_key = self:stacking_field()
     return {
+        stacking = if stacking_key then shape.text(shape.field(task.fields, stacking_key)) else nil,
         epic = epic_counts(task),
         due = if due_at then due_at:match("^%d%d%d%d%-%d%d%-%d%d") else nil,
         kind = if task.kind == core.Kind.EPIC then core.Kind.EPIC else core.Kind.TASK,

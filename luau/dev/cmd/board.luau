@@ -9,6 +9,7 @@ local cycle = require("@dev/board/cli/cycle")
 local edit = require("@dev/board/cli/edit")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
+local migrate = require("@dev/board/migrate")
 local move = require("@dev/board/cli/move")
 local open = require("@dev/board/open")
 local os = require("@dev/os")
@@ -226,6 +227,7 @@ commands.permissions = session.permissions
 commands.column = session.column
 commands.stale = session.stale
 commands.audit = session.audit
+commands["migrate waiting"] = migrate.run
 
 commands.take = claim.take
 commands.release = claim.release
