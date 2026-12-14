@@ -988,6 +988,21 @@ test("answer names the command that finishes a failed description write", functi
     eq(posts_to_answer(root), 1)
 end)
 
+test("answer names the command that finishes a failed --unchanged decision note", function()
+    -- Make Pomb refuse the decision note after the answer
+    local root, home = bound_sandbox(support.UNCHANGED_HISTORY)
+    assert(fs.write(root .. "/ask_refusal", '{"message":"refused"}'))
+
+    -- Answer it with the reason
+    local out, code = dev(root, home, answer_with({ "--unchanged", "stands" }))
+
+    -- Check the exit, the stored answer, the finishing command and the single answer POST
+    eq(code, 1, out)
+    ok(out:find("The answer is stored", 1, true), out)
+    ok(out:find("dev board note 11111111 --kind decision TEXT", 1, true), out)
+    eq(posts_to_answer(root), 1)
+end)
+
 test("answer refuses --file before posting while another owner question is open", function()
     -- Seed two owner questions and answer only the second
     local root, home = two_menus()
