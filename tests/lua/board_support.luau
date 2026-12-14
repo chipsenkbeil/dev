@@ -640,25 +640,24 @@ local GATEWAY = "<html>bad gateway</html>"
 ---Make the server answer the way the old curl stub answered, from the control files in `root`.
 ---A `down` file points the config at a closed port, and a `gateway` file makes every answer a 502.
 ---A `who.json` file answers whoami.
+---An `unset_url` file leaves `url` out of the config while the server still runs.
 ---@param root the project root
 ---@param home the home directory
 function sync(root, home)
-    -- Point the user config at the server, or at a closed port when down
+    -- Point the user config at the server, at a closed port when down, or at nothing when unset
     local function control(name)
         return fs.read(root .. "/" .. name)
     end
     local server = SERVERS[root]
     local url = fs.exists(root .. "/down") and CLOSED_URL or server.url
-    assert(fs.write(
-        home .. "/.config/dev/config.toml",
-        table.concat({
-            "[board.pomb]",
-            'url = "' .. url .. '"',
-            'field_prefix = "runner"',
-            'token = "pass:secrets/worker/token/pomb"',
-            "",
-        }, "\n")
-    ))
+    local config = { "[board.pomb]" }
+    if not fs.exists(root .. "/unset_url") then
+        config[#config + 1] = `url = "{url}"`
+    end
+    config[#config + 1] = 'field_prefix = "runner"'
+    config[#config + 1] = 'token = "pass:secrets/worker/token/pomb"'
+    config[#config + 1] = ""
+    assert(fs.write(home .. "/.config/dev/config.toml", table.concat(config, "\n")))
 
     -- Define the routes the server answers with
     local function routes_for(export, with_dead)

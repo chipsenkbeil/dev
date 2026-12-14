@@ -297,11 +297,9 @@ test("doctor fails the queue on a malformed board under the bootstrap profile", 
 end)
 
 test("doctor fails the board when the Pomb url is unset and never prompts", function()
-    -- Make a Pomb project with no server, whose user config sets no url
-    local root, home = board_support.setup(
-        table.concat({ "[board]", 'backend = "pomb"', 'name = "dotfiles"', "" }, "\n")
-    )
-    assert(fs.write(home .. "/.config/dev/config.toml", '[board.pomb]\nfield_prefix = "runner"\n'))
+    -- Make a Pomb project with a running server, whose user config sets no url
+    local root, home = board_support.pomb()
+    assert(fs.write(root .. "/unset_url", ""))
     tailscale(root, "Running")
 
     -- Run doctor and expect the unset setting named and the other rows printed
@@ -312,6 +310,7 @@ test("doctor fails the board when the Pomb url is unset and never prompts", func
     ok(out:find("\nUNPROVEN token-valid ", 1, true), out)
     ok(out:find("\nUNPROVEN queue The board.pomb.url setting is not set", 1, true), out)
     eq(lines_with(out, "PASS board-reachable"), 0, out)
+    eq(board_support.requests(root), "", out)
 end)
 
 test("doctor skips the board rows for a project with no board", function()
