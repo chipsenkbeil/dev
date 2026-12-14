@@ -2307,10 +2307,22 @@ on the boards the token sees, the one inbox across boards.
 
 - It pages `GET /api/search?q=label:needs:human&limit=100` and follows
   `next_cursor` until the reply holds none, then reads each hit's task for its
-  epic name and `column_entered_at` (`created_at` when that is absent).
-- It prints one line per card: board, id prefix (8 characters), epic (`-` for
-  none) and name, aligned, the card that entered its column last first. With no
-  such card it prints `No cards.`
+  epic name and `column_entered_at` (`created_at` when that is absent). It also
+  reads the card's links and comments once each. It writes nothing.
+- It prints one line per card: board, id prefix (8 characters), `blocks N`,
+  the answer state, epic (`-` for none), name and the card's link, aligned. The
+  link is the page `dev board show` prints. With no such card it prints
+  `No cards.`
+- The order is the number of cards a card blocks, most first, then the time it
+  entered its column, oldest first (a card with no known entry last), then the
+  id. `N` counts the `blocks` links of the card, so a card whose links Pomb
+  will not read counts 0.
+- The answer state comes from one read of the card's comments:
+  - `owner commented`: the newest comment is the owner's and is not a structured
+    answer to a question.
+  - `partly answered`: one question on the card is answered and another is open.
+  - `unknown`: Pomb would not read the card's comments.
+  - `none`: no comment of the owner waits and no question is half answered.
 - A card whose task Pomb will not read is still listed, with `-` for its epic,
   and one more line `unreadable: <board>, <board>` names the boards the token
   could not read, in name order.

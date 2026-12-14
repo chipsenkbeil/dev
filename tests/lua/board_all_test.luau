@@ -68,8 +68,22 @@ local function sync(box)
 
     -- Answer each card from its file, or refuse it when it has none
     for _, id in ipairs(ids) do
-        routes[#routes + 1] = { path = "/api/tasks/" .. id .. "/comments", body = "[]" }
-        routes[#routes + 1] = { path = "/api/tasks/" .. id .. "/links", body = "[]" }
+        local comments = control("comments_" .. id .. ".json")
+        routes[#routes + 1] = comments == "forbidden"
+                and {
+                    path = "/api/tasks/" .. id .. "/comments",
+                    status = 403,
+                    body = '{"code":"forbidden","message":"the token cannot read this board"}',
+                }
+            or { path = "/api/tasks/" .. id .. "/comments", body = comments or "[]" }
+        local links = control("links_" .. id .. ".json") or "[]"
+        routes[#routes + 1] = links == "forbidden"
+                and {
+                    path = "/api/tasks/" .. id .. "/links",
+                    status = 403,
+                    body = '{"code":"forbidden","message":"the token cannot read this board"}',
+                }
+            or { path = "/api/tasks/" .. id .. "/links", body = links }
         local task = control("task_" .. id .. ".json")
         routes[#routes + 1] = task and { path = "/api/tasks/" .. id, body = task }
             or {
@@ -202,17 +216,69 @@ local function at(text, needle)
     return found
 end
 
-test("status --all lists cards of two boards newest first across pages", function()
-    -- Serve two boards' cards over two search pages
+local function link(kind)
+    return string.format(
+        '{"id":"l-%s","kind":"%s","target_id":"%s","board_id":"board-1"}',
+        kind,
+        kind,
+        uuid("x")
+    )
+end
+
+local function line_of(out, letter)
+    return out:match("[^\n]*" .. letter:rep(8) .. "[^\n]*")
+end
+
+---Check that a row holds a whole cell, so `blocks 2` never matches `blocks 20`.
+local function has_cell(row, cell)
+    ok((" " .. row .. " "):find(" " .. cell .. " ", 1, true), cell .. " is missing from " .. row)
+end
+
+local function list(items)
+    return "[" .. table.concat(items, ",") .. "]"
+end
+
+local function comment(id, actor, answered)
+    return string.format(
+        '{"id":"%s","actor_kind":"%s","created_at":"2026-11-04T10:00:00Z","body":"text",'
+            .. '"question":{"text":"Which?","choices":[],"answer":%s}}',
+        id,
+        actor,
+        answered and '{"choice":1,"quote":"one"}' or "null"
+    )
+end
+
+local function human_comment(id)
+    return string.format(
+        '{"id":"%s","actor_kind":"user","created_at":"2026-11-05T10:00:00Z","body":"hm"}',
+        id
+    )
+end
+
+local function question(id, answered)
+    return comment(id, "api_token", answered)
+end
+
+test("status --all lists cards of two boards by blocked count then oldest across pages", function()
+    -- Serve two boards' cards over two search pages, one card blocking two cards
     local box = sandbox({
         ["search1.json"] = page({
             hit("a", "dotfiles", "Oldest card"),
             hit("b", "other", "Newest card"),
         }, "c2"),
-        ["search2.json"] = page({ hit("c", "dotfiles", "Middle card") }),
+        ["search2.json"] = page({
+            hit("c", "dotfiles", "Middle card"),
+            hit("d", "dotfiles", "Blocking card"),
+        }),
         ["task_" .. uuid("a") .. ".json"] = task("a", "2026-11-01T10:00:00Z", "Big epic"),
         ["task_" .. uuid("b") .. ".json"] = task("b", "2026-11-03T10:00:00Z"),
         ["task_" .. uuid("c") .. ".json"] = task("c", "2026-11-02T10:00:00Z"),
+        ["task_" .. uuid("d") .. ".json"] = task("d", "2026-11-05T10:00:00Z"),
+        ["links_" .. uuid("d") .. ".json"] = list({
+            link("blocks"),
+            link("blocks"),
+            link("related"),
+        }),
     })
 
     -- List the cards of every board
@@ -220,9 +286,12 @@ test("status --all lists cards of two boards newest first across pages", functio
     eq(code, 0, out)
     ok(out:find("backend: pomb", 1, true), out)
 
-    -- Order the cards newest first and name their boards and epics
-    local newest, middle, oldest = at(out, "bbbbbbbb"), at(out, "cccccccc"), at(out, "aaaaaaaa")
-    ok(newest < middle and middle < oldest, out)
+    -- Put the card that blocks the most first, then the rest oldest first
+    local blocker, oldest = at(out, "dddddddd"), at(out, "aaaaaaaa")
+    local middle, newest = at(out, "cccccccc"), at(out, "bbbbbbbb")
+    ok(blocker < oldest and oldest < middle and middle < newest, out)
+    has_cell(line_of(out, "d"), "blocks 2")
+    has_cell(line_of(out, "a"), "blocks 0")
     at(out, "other")
     at(out, "Big epic")
     at(out, "Newest card")
@@ -232,6 +301,98 @@ test("status --all lists cards of two boards newest first across pages", functio
     local calls = box.server:requests()
     at(calls, "/api/search?q=label:needs:human&limit=100")
     at(calls, "cursor=c2")
+end)
+
+test("status --all breaks ties by oldest entry, unknown entry last, then id", function()
+    -- Serve two cards that entered together, an older one with refused links and one with no task
+    local box = sandbox({
+        ["search1.json"] = page({
+            hit("g", "dotfiles", "Second twin"),
+            hit("h", "dotfiles", "Unread card"),
+            hit("f", "dotfiles", "First twin"),
+            hit("i", "dotfiles", "Refused links"),
+        }),
+        ["task_" .. uuid("f") .. ".json"] = task("f", "2026-11-01T10:00:00Z"),
+        ["task_" .. uuid("g") .. ".json"] = task("g", "2026-11-01T10:00:00Z"),
+        ["task_" .. uuid("i") .. ".json"] = task("i", "2026-10-31T10:00:00Z"),
+        ["links_" .. uuid("i") .. ".json"] = "forbidden",
+    })
+
+    -- Count a card whose links Pomb refuses as blocking nothing
+    local out, code = dev(box, { "board", "status", "--all" })
+    eq(code, 0, out)
+    has_cell(line_of(out, "i"), "blocks 0")
+
+    -- Order by entry, the twins by id, and the card with no known entry last
+    local refused, first = at(out, "iiiiiiii"), at(out, "ffffffff")
+    local second, unread = at(out, "gggggggg"), at(out, "hhhhhhhh")
+    ok(refused < first and first < second and second < unread, out)
+end)
+
+test("status --all gives each card its page on the host", function()
+    -- Serve one card
+    local box = sandbox({
+        ["search1.json"] = page({ hit("a", "dotfiles", "Linked card") }),
+        ["task_" .. uuid("a") .. ".json"] = task("a", "2026-11-01T10:00:00Z"),
+    })
+
+    -- Print the card's page on the host after its name
+    local out, code = dev(box, { "board", "status", "--all" })
+    eq(code, 0, out)
+    at(line_of(out, "a"), box.server.url .. "/t/" .. uuid("a"))
+end)
+
+test("status --all names an owner comment and no state for a silent card", function()
+    -- Serve a card the owner commented on, one with no comments and one the owner answered
+    local box = sandbox({
+        ["search1.json"] = page({
+            hit("a", "dotfiles", "Spoken card"),
+            hit("b", "dotfiles", "Silent card"),
+            hit("c", "dotfiles", "Answered card"),
+        }),
+        ["task_" .. uuid("a") .. ".json"] = task("a", "2026-11-01T10:00:00Z"),
+        ["task_" .. uuid("b") .. ".json"] = task("b", "2026-11-02T10:00:00Z"),
+        ["task_" .. uuid("c") .. ".json"] = task("c", "2026-11-03T10:00:00Z"),
+        ["comments_" .. uuid("a") .. ".json"] = list({
+            question("q1", true),
+            human_comment("h1"),
+        }),
+        ["comments_" .. uuid("c") .. ".json"] = list({ comment("q3", "user", true) }),
+    })
+
+    -- Name the owner comment, no state for a silent card and none for a structured answer
+    local out, code = dev(box, { "board", "status", "--all" })
+    eq(code, 0, out)
+    has_cell(line_of(out, "a"), "owner commented")
+    has_cell(line_of(out, "b"), "none")
+    has_cell(line_of(out, "c"), "none")
+end)
+
+test("status --all names a partly answered card and an unreadable one unknown", function()
+    -- Serve a card with one answered and one open question, and one whose comments are refused
+    local box = sandbox({
+        ["search1.json"] = page({
+            hit("a", "dotfiles", "Half card"),
+            hit("b", "dotfiles", "Hidden comments"),
+            hit("c", "dotfiles", "Answered card"),
+        }),
+        ["task_" .. uuid("a") .. ".json"] = task("a", "2026-11-01T10:00:00Z"),
+        ["task_" .. uuid("b") .. ".json"] = task("b", "2026-11-02T10:00:00Z"),
+        ["task_" .. uuid("c") .. ".json"] = task("c", "2026-11-03T10:00:00Z"),
+        ["comments_" .. uuid("a") .. ".json"] = list({
+            question("q1", true),
+            question("q2", false),
+        }),
+        ["comments_" .. uuid("b") .. ".json"] = "forbidden",
+        ["comments_" .. uuid("c") .. ".json"] = list({ question("q3", true) }),
+    })
+
+    -- Show each state on its own row
+    local out, code = dev(box, { "board", "status", "--all" })
+    eq(code, 0, out)
+    has_cell(line_of(out, "a"), "partly answered")
+    has_cell(line_of(out, "b"), "unknown")
+    has_cell(line_of(out, "c"), "none")
 end)
 
 test("status --all names a board it cannot read and lists the rest", function()

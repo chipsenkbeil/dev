@@ -717,6 +717,12 @@ export type HumanCard = {
     name: string,
     ---when the card entered its column, as an RFC 3339 stamp, empty when unknown
     entered: string,
+    ---how many cards this card blocks
+    blocks: number,
+    ---the card's page on the host, as `show` prints it
+    link: string,
+    ---the answer state: `none`, `owner commented`, `partly answered` or `unknown`
+    state: string,
 }
 
 export type NoteOpts = {
@@ -1672,6 +1678,44 @@ function M.open_question(comments: { Comment }): Comment?
         end
     end
     return nil
+end
+
+---The answer states `needs_human` rows carry.
+M.AnswerState = {
+    NONE = "none",
+    OWNER_COMMENTED = "owner commented",
+    PARTLY_ANSWERED = "partly answered",
+    UNKNOWN = "unknown",
+}
+
+---Name how far the owner has answered a card's comments.
+---
+---One structured question answered while another is open is partly answered. Otherwise a newest
+---comment from the owner that is no answered question is an owner comment.
+---@param comments the card's comments, oldest first
+---@return the answer state
+function M.answer_state(comments: { Comment }): string
+    local answered, open = 0, 0
+    for _, comment in ipairs(comments) do
+        if comment.question then
+            if comment.question.answer then
+                answered += 1
+            else
+                open += 1
+            end
+        end
+    end
+    if answered > 0 and open > 0 then
+        return M.AnswerState.PARTLY_ANSWERED
+    end
+    local newest = comments[#comments]
+    if newest == nil or newest.actor ~= M.ACTOR.HUMAN then
+        return M.AnswerState.NONE
+    end
+    if newest.question and newest.question.answer then
+        return M.AnswerState.NONE
+    end
+    return M.AnswerState.OWNER_COMMENTED
 end
 
 ---Whether a card carries a label.

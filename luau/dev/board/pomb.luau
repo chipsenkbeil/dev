@@ -7,6 +7,7 @@ local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
 local http = require("@dev/http")
+local inbox = require("@dev/board/inbox")
 local json = require("@dev/json")
 local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
@@ -3320,73 +3321,24 @@ function Backend.family(self: Backend, id: string): (core.Family?, string?)
     return family, nil
 end
 
-local HUMAN_QUERY = "/api/search?q=label:needs:human&limit=100"
-local NO_EPIC = "-"
-
-local function epic_name(task: Doc): string
-    for _, key in ipairs({ "parent", "umbrella" }) do
-        local epic = task[key]
-        local named = object(epic)
-        if named and present(named.name) then
-            return tostring(named.name)
-        end
-        if type(epic) == "string" and epic ~= "" then
-            return epic
-        end
-    end
-    return NO_EPIC
-end
-
 function Backend.needs_human(self: Backend): ({ core.HumanCard }?, ({ string } | string)?)
-    local hits: { Doc } = {}
-    local cursor: string?
-    repeat
-        local page, message =
-            self:__object("GET", HUMAN_QUERY .. (if cursor then "&cursor=" .. cursor else ""))
-        if not page then
-            return nil, message
-        end
-        for _, hit in ipairs(rows(page.items)) do
-            hits[#hits + 1] = hit
-        end
-        cursor = shape.text(present(page.next_cursor))
-    until cursor == nil
-    local cards: { core.HumanCard } = {}
-    local unreadable: { string } = {}
-    local seen: { [string]: boolean } = {}
-    for _, hit in ipairs(hits) do
-        local board_name = shape.text(present(hit.board_name)) or "?"
-        local hit_id = shape.text(hit.task_id)
-        if hit_id == nil then
-            continue
-        end
-        local task = self:__object("GET", "/api/tasks/" .. hit_id)
-        local row: core.HumanCard = {
-            board = board_name,
-            id = hit_id,
-            name = shape.text(hit.name) or "",
-            epic = NO_EPIC,
-            entered = "",
-        }
-        if task then
-            row.epic = epic_name(task)
-            row.entered = shape.text(present(task.column_entered_at))
-                or shape.text(present(task.created_at))
-                or ""
-        elseif not seen[board_name] then
-            seen[board_name] = true
-            unreadable[#unreadable + 1] = board_name
-        end
-        cards[#cards + 1] = row
-    end
-    table.sort(cards, function(a: core.HumanCard, b: core.HumanCard): boolean
-        if a.entered ~= b.entered then
-            return a.entered > b.entered
-        end
-        return a.id < b.id
-    end)
-    table.sort(unreadable)
-    return cards, unreadable
+    return inbox.list({
+        object = function(path: string): (Doc?, string?)
+            local doc, message = self:__object("GET", path)
+            return doc, message
+        end,
+        rows = function(path: string): { Doc }?
+            local found = self:__rows("GET", path)
+            return found
+        end,
+        comments = function(id: string): { core.Comment }?
+            local found = self:comments(id)
+            return found
+        end,
+        url = function(id: string): string
+            return self:card_url(id)
+        end,
+    })
 end
 
 function Backend.boards(self: Backend): ({ string }?, string?)

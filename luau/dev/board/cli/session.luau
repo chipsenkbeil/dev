@@ -401,7 +401,15 @@ local function print_needs_human(found: open.Settings)
     else
         local cells: { { string } } = {}
         for i, row in ipairs(rows) do
-            cells[i] = { row.board, row.id:sub(1, core.MIN_PREFIX), row.epic, row.name }
+            cells[i] = {
+                row.board,
+                row.id:sub(1, core.MIN_PREFIX),
+                `blocks {row.blocks}`,
+                row.state,
+                row.epic,
+                row.name,
+                row.link,
+            }
         end
         command.say(table.concat(core.table_lines(cells), "\n"))
     end
