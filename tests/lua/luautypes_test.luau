@@ -289,12 +289,33 @@ test("the declarations accept and rewrite a folder an earlier release wrote", fu
     fs.remove(root, { recursive = true })
 end)
 
-test("the declarations hold a file for each native module", function()
-    local files = luautypes.files()
+---Name the native modules that a set of declaration files holds no file for.
+local function undeclared(files: { [string]: string }): { string }
+    local missing = {}
     for _, name in NATIVE do
-        ok(files[`{name}.luau`], `no declaration file for {name}`)
+        if not files[`{name}.luau`] then
+            missing[#missing + 1] = name
+        end
     end
+    return missing
+end
+
+test("the declarations hold a file for each native module", function()
+    eq(undeclared(luautypes.files()), {})
     eq(native_modules(), NATIVE)
+end)
+
+test("a native module with no declaration file is reported as undeclared", function()
+    -- Drop the declaration file of one native module from the written set
+    local files = {}
+    for path, text in luautypes.files() do
+        if path ~= "hash.luau" then
+            files[path] = text
+        end
+    end
+
+    -- Expect the dropped module and no other to be named
+    eq(undeclared(files), { "hash" })
 end)
 
 test("the declarations hold one LuaLS file for each dev module", function()
