@@ -135,13 +135,13 @@ end
 ---@param name the session's claimant name
 ---@param quoted the quoted lines of the orders
 ---@param deps the board commands and helpers the run calls
----@return the run's outcome, nil when the card was added and not found again
+---@return the run's outcome
 local function start_run(
     backend: core.Backend,
     name: string,
     quoted: { string },
     deps: Deps
-): Result?
+): Result
     local RUN_SIZE = "3"
     local RUN_CHECK = "dev board lint"
     local args = {
@@ -175,7 +175,7 @@ local function start_run(
     end
     local card, err = deps.find_card(backend, (added.output or ""):match("^added (%S+)"))
     if not card then
-        return err
+        return err or failure("The run card was not found again.")
     end
     local taken, fence = claim_card(backend, card, name)
     if not fence then
@@ -275,12 +275,12 @@ end
 ---@param backend the board
 ---@param opts the flags the spec parsed
 ---@param deps the board commands and helpers the run calls
----@return the run's outcome, nil when a started run card was not found again
-function M.run(backend: core.Backend, opts: Opts, deps: Deps): Result?
+---@return the run's outcome
+function M.run(backend: core.Backend, opts: Opts, deps: Deps): Result
     local RUN_USAGE = "Start one with `dev board run --orders TEXT`."
     local plan, refused = M.precheck(opts, deps.name_chars)
     if not plan then
-        return refused
+        return refused or failure("The run was refused.")
     end
     local name, ending = plan.name, plan.ending
     local cards, message = backend:cards()

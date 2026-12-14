@@ -477,8 +477,8 @@ end
 ---@param backend the board
 ---@param opts the parsed flags
 ---@param run runs one board subcommand
----@return the run's outcome, nil when a started run card was not found again
-function M.run(backend: core.Backend, opts: command.Opts, run: move.Runner): Result?
+---@return the run's outcome
+function M.run(backend: core.Backend, opts: command.Opts, run: move.Runner): Result
     return runcard.run(
         backend,
         { orders = shape.text(opts.orders), ["end"] = opts["end"] == true },

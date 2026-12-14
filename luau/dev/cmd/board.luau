@@ -229,7 +229,7 @@ commands.take = claim.take
 commands.release = claim.release
 
 function commands.run(backend: core.Backend, opts: command.Opts): Result
-    return assert(claim.run(backend, opts, dispatch), "The run card was not found again.")
+    return claim.run(backend, opts, dispatch)
 end
 
 M.take = claim.take_words
