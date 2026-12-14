@@ -1,27 +1,27 @@
---!nonstrict
--- Strict typing is adopted folder by folder.
-local core = require("@dev/board/core")
-local open = require("@dev/board/open")
-local setup = require("@dev/board/setup")
-local config = require("@dev/config")
-local os = require("@dev/os")
-local fs = require("@dev/fs")
-local guards = require("@dev/board/guards")
-local pomb = require("@dev/board/pomb")
-local queue = require("@dev/board/queue")
-local runcard = require("@dev/board/runcard")
-local store = require("@dev/board/store")
-local ui = require("@dev/ui")
-local command = require("@dev/command")
-local wait = require("@dev/board/wait")
+--!strict
 local claim = require("@dev/board/cli/claim")
+local cli_setup = require("@dev/board/cli/setup")
+local command = require("@dev/command")
 local common = require("@dev/board/cli/common")
+local config = require("@dev/config")
+local core = require("@dev/board/core")
 local cycle = require("@dev/board/cli/cycle")
 local edit = require("@dev/board/cli/edit")
+local fs = require("@dev/fs")
+local guards = require("@dev/board/guards")
 local move = require("@dev/board/cli/move")
+local open = require("@dev/board/open")
+local os = require("@dev/os")
+local pomb = require("@dev/board/pomb")
+local queue = require("@dev/board/queue")
 local read = require("@dev/board/cli/read")
+local runcard = require("@dev/board/runcard")
 local session = require("@dev/board/cli/session")
-local cli_setup = require("@dev/board/cli/setup")
+local setup = require("@dev/board/setup")
+local shape = require("@dev/shape")
+local trunk = require("@dev/board/trunk")
+local ui = require("@dev/ui")
+local wait = require("@dev/board/wait")
 local write = require("@dev/board/cli/write")
 
 local USAGE = guards.USAGE
@@ -31,11 +31,6 @@ local not_lead_message = common.not_lead_message
 local QUEUE_RULES = common.QUEUE_RULES
 local reparse = common.reparse
 local idempotent = common.idempotent
-local home_of = common.home_of
-local named_column = common.named_column
-local named_lane = common.named_lane
-local unready = common.unready
-local named_field_problem = common.named_field_problem
 
 local agent_name = guards.agent_name
 local index_of = require("@dev/text").index_of
@@ -48,9 +43,110 @@ local QUEUED_NOTICE = "queued: Pomb unreachable, will sync"
 
 export type Result = common.Result
 
+---The flags and arguments of a subcommand's words.
+type Parsed = {
+    ---the parsed flags
+    opts: command.Opts,
+    ---the parsed arguments
+    args: command.Args,
+    ---the words after `--`, nil when none were given
+    passthrough: { string }?,
+}
+
+---A subcommand that runs against a board, parsed.
+type Handler = (
+    backend: core.Backend,
+    opts: command.Opts,
+    args: command.Args,
+    now: number?,
+    screen: ui.Context?,
+    raw: cycle.Raw
+) -> Result
+
+---A subcommand that parses its own words.
+type Internal = (
+    backend: core.Backend,
+    argv: { string },
+    now: number?,
+    screen: ui.Context?
+) -> Result
+
 local M = {}
 
-local commands = {}
+local commands: { [string]: Handler } = {}
+
+local internal: { [string]: Internal } = {}
+
+---Parse the words of a subcommand.
+---@param sub the subcommand
+---@param argv the words after the subcommand
+---@return parsed the flags and arguments, nil when the words are wrong
+---@return failed the usage error, set when parsed is nil
+local function parse(sub: string, argv: { string }): (Parsed?, Result?)
+    local opts, rest, passthrough = reparse(sub, argv)
+    if not opts then
+        -- reparse puts the usage error in the second slot when it returns no flags
+        return nil, rest :: Result
+    else
+        -- reparse puts the parsed arguments in the second slot when it returns flags
+        return { opts = opts, args = rest :: command.Args, passthrough = passthrough }, nil
+    end
+end
+
+---Parse the words of a subcommand, or print the usage error and exit.
+---@param ctx the command context
+---@param sub the subcommand
+---@param argv the words after the subcommand
+---@return parsed the flags and arguments
+local function parse_or_usage(ctx: command.Ctx, sub: string, argv: { string }): Parsed
+    local parsed, failed = parse(sub, argv)
+    if not parsed then
+        return command.usage_error(ctx, assert(failed).message or "")
+    end
+    return parsed
+end
+
+---Run one board subcommand against a backend, parsing its words through the subcommand's spec.
+---@param sub the subcommand, such as `ls`, `move` or `outcome`
+---@param argv the words after the subcommand
+---@param backend the board
+---@param now the time in seconds since the epoch that `stale` counts from, the clock when nil
+---@param screen the terminal `ls` draws for, left nil for the plain lines
+---@return result the output, or a message and the exit code
+function M.run(
+    sub: string,
+    argv: { string },
+    backend: core.Backend,
+    now: number?,
+    screen: ui.Context?
+): Result
+    local finished = backend:done_columns() or {}
+    core.retarget(backend, backend.column_map, backend.root, finished)
+    if internal[sub] then
+        return internal[sub](backend, argv, now, screen)
+    end
+    local parsed, failed = parse(sub, argv)
+    if not parsed then
+        return assert(failed)
+    end
+    return commands[sub](
+        backend,
+        parsed.opts,
+        parsed.args,
+        now,
+        screen,
+        { passthrough = parsed.passthrough }
+    )
+end
+
+---Run one board subcommand with the clock and no screen.
+---@param sub the subcommand
+---@param argv the words after the subcommand
+---@param backend the board
+---@return result the output, or a message and the exit code
+local function dispatch(sub: string, argv: { string }, backend: core.Backend): Result
+    return M.run(sub, argv, backend)
+end
 
 commands.ls = read.ls
 commands.next = read.next
@@ -83,11 +179,9 @@ commands.limits = cli_setup.limits
 commands.links = cli_setup.links
 commands.lint = cli_setup.lint
 
-function commands.discard(backend, opts, args)
-    return move.discard(backend, opts, args, M.run)
+function commands.discard(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+    return move.discard(backend, opts, args, dispatch)
 end
-
-local internal = {}
 
 internal.discard_move = move.discard_move
 
@@ -111,8 +205,15 @@ commands.review = cycle.review
 commands.land = cycle.land
 commands.turn = cycle.turn
 
-function commands.ship(backend, opts, _, _, _, raw)
-    return cycle.ship(backend, opts, raw, M.run)
+function commands.ship(
+    backend: core.Backend,
+    opts: command.Opts,
+    _args: command.Args,
+    _now: number?,
+    _screen: ui.Context?,
+    raw: cycle.Raw
+): Result
+    return cycle.ship(backend, opts, raw, dispatch)
 end
 
 M.new_workspace = claim.new_workspace
@@ -127,71 +228,53 @@ commands.audit = session.audit
 commands.take = claim.take
 commands.release = claim.release
 
-function commands.run(backend, opts)
-    return claim.run(backend, opts, M.run)
+function commands.run(backend: core.Backend, opts: command.Opts): Result
+    return assert(claim.run(backend, opts, dispatch), "The run card was not found again.")
 end
 
 M.take = claim.take_words
 
----Run one board subcommand against a backend, parsing its words through the subcommand's spec.
----@param sub string the subcommand, such as `ls`, `move` or `outcome`
----@param argv string[] the words after the subcommand
----@param backend the board
----@param now integer? the time in seconds since the epoch that `stale` counts from, the clock when nil
----@param screen the terminal `ls` draws for, left nil for the plain lines
----@return the output, or a message and the exit code
-function M.run(sub, argv, backend, now, screen)
-    local finished = backend:done_columns() or {}
-    core.retarget(backend, backend.column_map, backend.root, finished)
-    if internal[sub] then
-        return internal[sub](backend, argv, now, screen)
-    end
-    local opts, args, passthrough = reparse(sub, argv)
-    if not opts then
-        return args
-    end
-    return commands[sub](
-        backend,
-        opts,
-        args,
-        now,
-        screen,
-        { argv = argv, passthrough = passthrough }
-    )
-end
-
 local settings = open.settings
 
-local function description_args(argv)
-    local opts, args = reparse("edit", argv)
-    if not opts then
-        return nil, args.message
+---Read the description of a card from `--file` or standard input.
+---@param argv the words after `edit`
+---@return words the words for `edit` that name the card and hold the description
+---@return message what is wrong with the words, set when words is nil
+local function description_args(argv: { string }): ({ string }?, string?)
+    local parsed, failed = parse("edit", argv)
+    if not parsed then
+        return nil, assert(failed).message
     end
-    if args.card == nil or args.text ~= nil then
+    local opts, args = parsed.opts, parsed.args
+    local card = shape.text(args.card)
+    if card == nil or args.text ~= nil then
         return nil, "Needs a card, and the description from --file PATH or standard input."
     end
-    local body_text, message
-    if opts.file then
-        body_text, message = fs.read(opts.file)
-        if not body_text then
-            return nil, "Cannot read " .. opts.file .. ": " .. tostring(message) .. "."
+    local body_text: string
+    local file = shape.text(opts.file)
+    if file then
+        local text, message = fs.read(file)
+        if not text then
+            return nil, `Cannot read {file}: {tostring(message)}.`
         end
+        body_text = text
     elseif os.isatty(0) then
         return nil, "Needs the description from --file PATH or standard input."
     else
-        body_text = os.stdin:read("*a")
+        body_text = os.stdin:read("*a") or ""
     end
     body_text = body_text:gsub("%s+$", "")
     if body_text == "" then
         return nil, "The new description is empty."
     end
-    if opts.board then
-        return { args.card, "--board", opts.board, body_text }
+    local board = shape.text(opts.board)
+    if board then
+        return { card, "--board", board, body_text }, nil
     end
-    return { args.card, body_text }
+    return { card, body_text }, nil
 end
 
-local function brief(entry)
+local function brief(entry: queue.Entry): string
     return entry.sub .. " " .. tostring(entry.args[1])
 end
 
@@ -202,11 +285,15 @@ end
 ---@param backend the Pomb board
 ---@param pending the board's queue
 ---@param say prints one line
----@return how many changes are still queued, nil when the queue could not be used
----@return why the queue could not be used, nil when it was used
----@return the kind of failure when the queue could not be loaded
-local function replay(backend, pending, say)
-    local drained, message, reason = pending:drain(function(entry)
+---@return left how many changes are still queued, nil when the queue could not be used
+---@return message why the queue could not be used, nil when it was used
+---@return reason the kind of failure when the queue could not be loaded
+local function replay(
+    backend: core.Backend,
+    pending: queue.Queue,
+    say: (line: string) -> ()
+): (number?, string?, queue.Reason?)
+    local drained, message, reason = pending:drain(function(entry: queue.Entry): queue.Replay
         if not QUEUE_RULES[entry.sub] or type(entry.args) ~= "table" then
             say("dropped " .. tostring(entry.sub) .. ": not a change dev queues")
             return queue.Replay.DONE
@@ -230,29 +317,33 @@ local function replay(backend, pending, say)
     return pending:count()
 end
 
-local function stderr_line(line)
+local function stderr_line(line: string)
     command.note(line)
 end
 
-local function stderr_news(line)
+local function stderr_news(line: string)
     if not line:find("^Pomb is still unreachable") then
         stderr_line(line)
     end
 end
 
-local function open_board(ctx)
+---Open the board and replay what queued while Pomb was unreachable.
+---@param ctx the command context
+---@return backend the board
+---@return pending the board's queue, nil on a local board
+local function open_board(ctx: command.Ctx): (core.Backend, queue.Queue?)
     local found = settings(ctx)
     local backend, message = open.open(found)
     if not backend then
-        command.die(message)
+        return command.die(message or ""), nil
     end
-    local pending
+    local pending: queue.Queue? = nil
     if found.backend == core.Backend.POMB then
         pending = queue.new(found.name)
         local waiting, why, reason = pending:count()
         if not waiting then
             stderr_line(
-                queue_unreadable(pending.path, reason, why) .. " The queue is left in place."
+                queue_unreadable(pending.path, reason, why or "") .. " The queue is left in place."
             )
         elseif waiting > 0 then
             replay(backend, pending, stderr_news)
@@ -261,16 +352,21 @@ local function open_board(ctx)
     return backend, pending
 end
 
-local function open_lead(ctx, action, permission)
+---Open the board with the lead's token, for the action named.
+---@param ctx the command context
+---@param action what the lead does with the token, nil for deleting a card
+---@param permission the permission the action needs, nil when it names none
+---@return backend the board
+local function open_lead(ctx: command.Ctx, action: string?, permission: string?): core.Backend
     if guards.delete_refusal() == guards.Refusal.NOT_LEAD then
-        command.die(not_lead_message(action))
+        return command.die(not_lead_message(action))
     end
     local found = settings(ctx)
     if found.backend ~= core.Backend.POMB then
-        command.die(NO_BIN)
+        return command.die(NO_BIN)
     end
     if config.user("board.pomb." .. LEAD_TOKEN_KEY) == nil then
-        command.die(
+        return command.die(
             "The `lead_token` setting of `[board.pomb]` is not set in `~/.config/dev/config.toml`."
                 .. (
                     permission
@@ -281,12 +377,12 @@ local function open_lead(ctx, action, permission)
     end
     local backend, message = open.open(found, { token_key = LEAD_TOKEN_KEY })
     if not backend then
-        command.die(message)
+        return command.die(message or "")
     end
     return backend
 end
 
-local CREDENTIALS = {
+local CREDENTIALS: { [string]: string } = {
     worker = "token",
     lead = LEAD_TOKEN_KEY,
     reviewer = REVIEWER_TOKEN_KEY,
@@ -298,12 +394,15 @@ local function unknown_credential(name: string): string
 end
 
 ---Open the board with the token one setting names, whatever the agent is called.
-local function open_credential(ctx, key: string): core.Backend
+---@param ctx the command context
+---@param key the `[board.pomb]` setting that names the token
+---@return backend the board
+local function open_credential(ctx: command.Ctx, key: string): core.Backend
     if key == LEAD_TOKEN_KEY then
         return open_lead(ctx, "shows the lead credential")
     end
     if config.user("board.pomb." .. key) == nil then
-        command.die(
+        return command.die(
             "The `"
                 .. key
                 .. "` setting of `[board.pomb]` is not set in `~/.config/dev/config.toml`."
@@ -311,7 +410,7 @@ local function open_credential(ctx, key: string): core.Backend
     end
     local backend, message = open.open(settings(ctx), { token_key = key, named = true })
     if not backend then
-        command.die(message)
+        return command.die(message or "")
     end
     return backend
 end
@@ -320,15 +419,14 @@ end
 ---@param ctx the command context
 ---@param found the board settings
 ---@param board_opener opens the board when a card is to be filed
-function M.say_trunk(ctx: command.Ctx, found: any, board_opener: () -> (any, string?))
-    local line = require("@dev/board/trunk").report(
-        ctx.root,
-        found.name,
-        board_opener,
-        function(on, argv)
-            return M.run("add", argv, on)
-        end
-    )
+function M.say_trunk(
+    ctx: command.Ctx,
+    found: open.Settings,
+    board_opener: () -> (core.Backend?, string?)
+)
+    local line = trunk.report(ctx.root, found.name, board_opener, function(on, argv)
+        return M.run("add", argv, on)
+    end)
     if line then
         command.say(line)
     end
@@ -337,7 +435,7 @@ end
 M.wait = wait.wait
 
 ---What the session handlers need from this dispatcher to open a board and report the trunk.
-local OPENERS = {
+local OPENERS: session.Openers = {
     open_board = open_board,
     open_lead = open_lead,
     replay = replay,
@@ -347,28 +445,36 @@ local OPENERS = {
 }
 
 ---Bind a session handler to the openers the dispatcher holds.
-local function with_openers(handler)
-    return function(ctx, opts, args)
+local function with_openers(
+    handler: (
+        ctx: command.Ctx,
+        opts: command.Opts,
+        args: command.Args,
+        openers: session.Openers
+    ) -> number
+): (ctx: command.Ctx, opts: command.Opts, args: command.Args) -> number
+    return function(ctx: command.Ctx, opts: command.Opts, args: command.Args): number
         return handler(ctx, opts, args, OPENERS)
     end
 end
 
-local OWN_HANDLERS = {
-    ["init"] = claim.init,
-    ["token mint"] = with_openers(session.token_mint),
-    ["token revoke"] = with_openers(session.token_revoke),
-    ["seat reset"] = with_openers(session.seat_reset),
-    ["seat ls"] = with_openers(session.seat_ls),
-    ["status"] = with_openers(session.status),
-    ["wait"] = with_openers(session.wait),
-    ["sync"] = with_openers(session.sync),
-}
+local OWN_HANDLERS: { [string]: (ctx: command.Ctx, opts: command.Opts, args: command.Args) -> number } =
+    {
+        ["init"] = claim.init,
+        ["token mint"] = with_openers(session.token_mint),
+        ["token revoke"] = with_openers(session.token_revoke),
+        ["seat reset"] = with_openers(session.seat_reset),
+        ["seat ls"] = with_openers(session.seat_ls),
+        ["status"] = with_openers(session.status),
+        ["wait"] = with_openers(session.wait),
+        ["sync"] = with_openers(session.sync),
+    }
 
 ---The words of a subcommand with the environment's ticker added to an outcome tick.
----@param argv string[] the words after `outcome`
----@param opts table<string, any> the parsed flags
----@return string[] argv the words, with `--as NAME` when a tick named no one and DEV_AGENT is set
-local function env_ticker(argv, opts)
+---@param argv the words after `outcome`
+---@param opts the parsed flags
+---@return words the words, with `--as NAME` when a tick named no one and DEV_AGENT is set
+local function env_ticker(argv: { string }, opts: command.Opts): { string }
     if opts.tick == nil or opts.as ~= nil then
         return argv
     end
@@ -376,7 +482,7 @@ local function env_ticker(argv, opts)
     if not name then
         return argv
     end
-    local with = {}
+    local with: { string } = {}
     for index, word in ipairs(argv) do
         with[index] = word
     end
@@ -385,53 +491,61 @@ local function env_ticker(argv, opts)
     return with
 end
 
-local LEAD_TOKEN_READS = {
+local LEAD_TOKEN_READS: { [string]: string } = {
     answer = "answers",
     questions = "lists questions",
 }
 
 ---Choose the backend a subcommand runs against, the lead's for the ones that need its token.
----@param sub string the subcommand
+---@param sub the subcommand
 ---@param ctx the command context
----@param opts table<string, any> the parsed flags
----@param argv string[] the words after the subcommand
----@return the board the subcommand runs against
----@return the queue of changes to replay, nil on the lead's board
-local function backend_for(sub, ctx, opts, argv)
-    local lead_agent = function()
+---@param opts the parsed flags
+---@param argv the words after the subcommand
+---@return backend the board the subcommand runs against
+---@return pending the queue of changes to replay, nil on the lead's board
+local function backend_for(
+    sub: string,
+    ctx: command.Ctx,
+    opts: command.Opts,
+    argv: { string }
+): (core.Backend, queue.Queue?)
+    local lead_agent = function(): boolean
         return guards.is_lead(os.getenv("DEV_AGENT") or "", false)
     end
-    local verb = LEAD_TOKEN_READS[sub]
-    if sub == "note" and opts.kind ~= nil and opts.kind:lower() == core.NoteKind.DECISION then
+    local verb: string? = LEAD_TOKEN_READS[sub]
+    local kind = shape.text(opts.kind)
+    if sub == "note" and kind ~= nil and kind:lower() == core.NoteKind.DECISION then
         verb = "sends a decision note"
     end
-    local pomb_board = function()
+    local pomb_board = function(): boolean
         return settings(ctx).backend == core.Backend.POMB
     end
+    local credential = shape.text(opts.credential)
     if sub == "delete" then
-        return open_lead(ctx)
+        return open_lead(ctx), nil
     elseif verb and pomb_board() and lead_agent() then
         if config.user("board.pomb." .. LEAD_TOKEN_KEY) == nil then
-            command.die(
+            return command.die(
                 `A lead {verb} with the lead token. Set \`lead_token\` in \`[board.pomb]\` in \`~/.config/dev/config.toml\`.`
-            )
+            ),
+                nil
         end
-        return open_lead(ctx, verb)
+        return open_lead(ctx, verb), nil
     elseif sub == "outcome" and opts.delete ~= nil and pomb_board() then
-        return open_lead(ctx, "deletes an outcome", "subtasks.delete")
+        return open_lead(ctx, "deletes an outcome", "subtasks.delete"), nil
     elseif sub == "limits" and opts.set ~= nil and pomb_board() then
-        return open_lead(ctx, "sets a limit", "columns.edit")
+        return open_lead(ctx, "sets a limit", "columns.edit"), nil
     elseif sub == "limits" and opts.mode ~= nil and pomb_board() then
-        return open_lead(ctx, "sets a limit mode", "columns.edit")
+        return open_lead(ctx, "sets a limit mode", "columns.edit"), nil
     elseif sub == "column" and pomb_board() then
-        return open_lead(ctx, "sets a column flag", "columns.edit")
-    elseif sub == "whoami" and opts.credential ~= nil then
-        local key = CREDENTIALS[opts.credential]
+        return open_lead(ctx, "sets a column flag", "columns.edit"), nil
+    elseif sub == "whoami" and credential ~= nil then
+        local key = CREDENTIALS[credential]
         if key == nil then
-            command.usage_error(ctx, unknown_credential(opts.credential))
+            return command.usage_error(ctx, unknown_credential(credential)), nil
         end
         if pomb_board() then
-            return open_credential(ctx, key)
+            return open_credential(ctx, key), nil
         end
     end
     local backend, pending = open_board(ctx)
@@ -444,13 +558,13 @@ local function backend_for(sub, ctx, opts, argv)
 end
 
 ---Run one board subcommand for the command line: open the board, run it and print the result.
----@param sub string the subcommand, `ls` or `token mint`
+---@param sub the subcommand, `ls` or `token mint`
 ---@param ctx the command context, whose `argv` holds the words after the subcommand
----@return integer code the exit code
-function M.invoke(sub, ctx)
+---@return code the exit code
+function M.invoke(sub: string, ctx: command.Ctx): number
     local argv = ctx.argv
     if sub == "ship" and ctx.dashed and #(ctx.passthrough or {}) == 0 then
-        command.usage_error(ctx, "Needs a command after --.")
+        return command.usage_error(ctx, "Needs a command after --.")
     end
     if sub == "ship" and ctx.passthrough and #ctx.passthrough > 0 and not index_of(argv, "--") then
         argv = { table.unpack(argv) }
@@ -459,44 +573,42 @@ function M.invoke(sub, ctx)
             argv[#argv + 1] = word
         end
     end
-    local opts, args = reparse(sub, argv)
-    if not opts then
-        command.usage_error(ctx, args.message)
-    end
+    local parsed = parse_or_usage(ctx, sub, argv)
+    local opts = parsed.opts
     local own = OWN_HANDLERS[sub]
     if own then
-        return own(ctx, opts, args)
+        return own(ctx, opts, parsed.args)
     end
     if sub == "run" and opts.orders ~= nil and not opts["end"] then
-        local _, refused = runcard.precheck(opts, setup.NAME_CHARS)
+        local _, refused = runcard.precheck({ orders = shape.text(opts.orders) }, setup.NAME_CHARS)
         if refused then
             if refused.code == USAGE then
-                command.usage_error(ctx, refused.message)
+                return command.usage_error(ctx, refused.message or "")
             end
-            command.note(refused.message)
+            command.note(refused.message or "")
             return refused.code or FAILURE
         end
-        setup.ensure_board(ctx, function(making)
+        setup.ensure_board(ctx, function(making: command.Ctx): number
             local init_opts = reparse("init", making.argv)
             return claim.init(making, init_opts or {})
         end)
     end
     if sub == "edit" then
-        local why
-        argv, why = description_args(argv)
-        if not argv then
-            command.usage_error(ctx, why)
+        local described, why = description_args(argv)
+        if not described then
+            return command.usage_error(ctx, why or "")
         end
-        opts, args = reparse(sub, argv)
+        argv = described
+        opts = parse_or_usage(ctx, sub, argv).opts
     end
     if sub == "outcome" then
         argv = env_ticker(argv, opts)
-        opts, args = reparse(sub, argv)
+        opts = parse_or_usage(ctx, sub, argv).opts
     end
     if sub == "lint" then
         local strict = config.get(ctx.root, "board.lint.strict")
         if strict ~= nil and type(strict) ~= "boolean" then
-            command.die("The `strict` setting of `[board.lint]` must be true or false.")
+            return command.die("The `strict` setting of `[board.lint]` must be true or false.")
         end
         if strict and not opts.strict then
             argv = { "--strict", table.unpack(argv) }
@@ -528,10 +640,10 @@ function M.invoke(sub, ctx)
             for _, entry in ipairs(queued) do
                 local ok, why, reason = pending:push(entry.sub, entry.args)
                 if not ok then
-                    command.die(
+                    return command.die(
                         result.message
                             .. " The change could not be queued. "
-                            .. queue_unreadable(pending.path, reason, why)
+                            .. queue_unreadable(pending.path, reason, why or "")
                     )
                 end
             end
@@ -539,15 +651,15 @@ function M.invoke(sub, ctx)
             return 0
         end
         if result.code == USAGE then
-            command.usage_error(ctx, result.message)
+            return command.usage_error(ctx, result.message)
         end
         command.note(result.message)
         return result.code or FAILURE
     end
     if result.page then
-        ui.page(result.output .. "\n")
+        ui.page((result.output or "") .. "\n")
     else
-        command.say(result.output)
+        command.say(result.output or "")
     end
     os.stdout:flush()
     for _, line in ipairs(result.warnings or {}) do
@@ -555,7 +667,7 @@ function M.invoke(sub, ctx)
     end
     if sub == "next" then
         M.say_trunk(ctx, settings(ctx), function()
-            return backend
+            return backend, nil
         end)
     end
     return result.code or 0
