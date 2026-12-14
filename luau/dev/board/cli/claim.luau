@@ -661,6 +661,7 @@ function M.init(ctx: command.Ctx, init_opts: command.Opts): number
     -- Lay the board out and say what changed
     local changes, why, init_reason = initboard.run(layout_of(backend), name, command.say, {
         stages = backend.stages,
+        waiting = true,
         limit_stages = limit_stages,
         lanes = setup.config_lanes(ctx),
         warn_first_lane = true,

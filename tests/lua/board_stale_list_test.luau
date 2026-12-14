@@ -669,6 +669,27 @@ test("stale planner rows leave out a run card and keep a free one", function()
     ok(not result.output:find("Card 2", 1, true), result.output)
 end)
 
+test("stale lists a card in the Waiting column by age against the shared limit", function()
+    -- Age two Waiting cards and a Ready card, one of them under the limit
+    local cards, times = aged({ "Parked", "Parked", support.COLUMN_NAME.READY }, { 2, 4, 3 })
+
+    -- Find the column by the board's waiting stage and list the cards at the limit or past it
+    local backend = fake(cards, times)
+    function backend.waiting_column()
+        return "Parked"
+    end
+    eq(
+        cmd_board.run("stale", { "--days", "3" }, backend, NOW).output,
+        "00000002  Parked  4d  unsized  Card 2\n00000003  Ready   3d  unsized  Card 3"
+    )
+
+    -- Leave the column unlisted on a board with no waiting stage
+    eq(
+        cmd_board.run("stale", { "--days", "3" }, fake(cards, times), NOW).output,
+        "00000003  Ready  3d  unsized  Card 3"
+    )
+end)
+
 test("stale refuses when the blockers of a lead card cannot be read", function()
     local backend = held_leads()
     backend.blocked_error = "pomb is down"

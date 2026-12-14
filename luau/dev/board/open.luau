@@ -141,7 +141,7 @@ function M.column_map(root: string): { [string]: string }
     local columns: { [string]: string } = {}
     for _, stage in ipairs(core.STAGES) do
         local name = config.get(root, "board.columns." .. stage)
-        if type(name) == "string" then
+        if type(name) == "string" and stage ~= core.WAITING_STAGE then
             columns[stage] = name
         end
     end

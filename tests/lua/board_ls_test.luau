@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
+local open = require("@dev/board/open")
 local ui = require("@dev/ui")
 local support = require("./support")
 local board_support = require("./board_support")
@@ -54,6 +55,54 @@ test("stages take the mapped names, the stage words and the finished columns", f
     })
     eq(board.stages(nil, { "Old", "Shipped" }):done_column(), "Old")
     eq(board.stages():done_column(), support.COLUMN_NAME.DONE)
+end)
+
+test("stages hold the waiting column left of Ready only when the board has one", function()
+    -- Leave Stages.waiting nil when the board has no such column
+    local plain = board.stages()
+    eq(plain.waiting, nil)
+    eq(plain:column(board.WAITING_STAGE), nil)
+    eq(plain.stale[board.DEFAULT_NAMES.waiting], nil)
+
+    -- Name the column the board's stage found, whatever it is called
+    local stages = board.stages(nil, nil, "Parked")
+    eq(stages.waiting, "Parked")
+    eq(stages:column(board.WAITING_STAGE), "Parked")
+    eq(stages:column("PARKED"), "Parked")
+    eq(stages.list, {
+        support.COLUMN_NAME.ICEBOX,
+        support.COLUMN_NAME.BACKLOG,
+        "Parked",
+        support.COLUMN_NAME.READY,
+        support.COLUMN_NAME.PROGRESS,
+        support.COLUMN_NAME.REVIEW,
+        support.COLUMN_NAME.VERIFY,
+        support.COLUMN_NAME.RELEASE,
+        support.COLUMN_NAME.BLOCKED,
+        support.COLUMN_NAME.DONE,
+    })
+    ok(stages.stale["Parked"])
+
+    -- Take no column named Waiting for the stage when the board holds no waiting stage
+    eq(board.stages({ [board.WAITING_STAGE] = board.DEFAULT_NAMES.waiting }).waiting, nil)
+end)
+
+test("a waiting key in [board.columns] is ignored and never collides with a stage", function()
+    -- Read a column map that names the Waiting stage and Ready
+    local root = support.sandbox({
+        [".dev/config.toml"] = table.concat({
+            "[board.columns]",
+            'waiting = "Parked"',
+            'ready = "Next"',
+            "",
+        }, "\n"),
+    }, {})
+    local map = open.column_map(root)
+    eq(map, { ready = "Next" })
+    eq(board.stages(map).waiting, nil)
+
+    -- Let a stage take the default name of the Waiting column without a collision
+    eq(board.column_collision({ blocked = board.DEFAULT_NAMES.waiting }), nil)
 end)
 
 test("a renamed board runs through the column map", function()
@@ -178,9 +227,9 @@ test("ls filters by column and label", function()
     eq(result.output, "No cards.")
 end)
 
-local function coloured(cards, args)
+local function coloured(cards, args, backend)
     local screen = ui.context({ color = true, interactive = true, width = 100 })
-    return cmd_board.run("ls", args or {}, fake(cards), nil, screen)
+    return cmd_board.run("ls", args or {}, backend or fake(cards), nil, screen)
 end
 
 local function strip(output)
@@ -205,6 +254,23 @@ local function progress_sample()
     cards[2].claimant = nil
     return cards
 end
+
+test("ls counts the Waiting column beside the others and a board with none shows none", function()
+    -- Hold one card in the Waiting column and one in Ready
+    local cards = sample()
+    cards[2].column = "Parked"
+    cards[2].claimant = nil
+    local backend = fake(cards)
+    function backend.waiting_column()
+        return "Parked"
+    end
+    local lines = split(strip(coloured(cards, {}, backend).output))
+    eq(lines[1], "2 cards · 1 parked · 1 ready")
+
+    -- Count no column the board's stages do not name
+    lines = split(strip(coloured(cards).output))
+    eq(lines[1], "2 cards · 1 ready")
+end)
 
 test("ls on a colour terminal draws the summary, legend, dots and meter", function()
     -- Render the board on a colour terminal

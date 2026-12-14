@@ -123,7 +123,11 @@ function M.config_limit_stages(ctx: command.Ctx): { string }?
 
     -- A decoded config list holds anything, and each item is checked as it is read
     for _, stage in ipairs(stages :: { unknown }) do
-        if type(stage) == "string" and known[stage] then
+        if stage == core.WAITING_STAGE then
+            command.die(
+                "The stage `waiting` in the `stages` setting of `[board.limits]` has no limit in `.dev/config.toml`."
+            )
+        elseif type(stage) == "string" and known[stage] then
             seen[stage] = true
             words[#words + 1] = stage
         else

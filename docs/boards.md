@@ -413,7 +413,8 @@ the change lines that another tool may read. The warnings are the `Kept
 column`, `Kept card` and `wears the disabled colour` lines, the two lines that
 leave the agent roles (`not checked` and `left for --admin`), the line that
 leaves the default seats, the line that leaves the colours enabled and the
-line that names an unlisted first lane.
+line that names an unlisted first lane and the line that says Pomb has no
+Waiting stage yet.
 
 ```
 dev board init
@@ -438,6 +439,12 @@ What it lays out:
     moves resolve. One line per column, such as `set the in_progress stage on
     In Progress`. A column that already holds a stage, even another one, keeps
     it. A local board has no stages and says nothing.
+  - On a Pomb board, it adds a Waiting column left of Ready and gives it the
+    stage `waiting` through `PATCH /api/columns/{id}`, once, found by that
+    stage and never by name (an unstaged column named Waiting gets the stage).
+    A Pomb that answers 400 to the `waiting` stage leaves the other columns as
+    they are, warns in one line that it has no Waiting stage yet, and exits as
+    usual. Run it again once Pomb is updated.
   - A rerun changes nothing.
   - A column it does not know stays, comes after Done and is reported as
     `Kept column "X", which is not part of the standard board.`
@@ -688,8 +695,10 @@ command refuses such a config and names both stages and the column. The `done`
 name is left out of the comparison.
 
 A column argument is a column's name in any case, a finished column's name or a
-stage word: `icebox`, `backlog`, `ready`, `progress`, `review`, `verify`,
-`release`, `blocked` or `done`.
+stage word: `icebox`, `backlog`, `waiting`, `ready`, `progress`, `review`,
+`verify`, `release`, `blocked` or `done`. The stage word `waiting` names the
+board's Waiting column when it has one, whatever that column is called, and has
+no `[board.columns]` entry.
 
 `dev board init` lays out the mapped names, with the mapped `done` (else Done)
 marked finished. The rules in this guide say Ready, Blocked and the rest for the
@@ -707,6 +716,16 @@ Every card in every column is fair game for an agent unless it is labelled
     re-sizes the card if needed (splitting a red card, which may become an
     epic over its children).
   - The planner then moves it to Ready.
+- Waiting: a planned card whose blockers are not done yet. Pomb promotes it to
+  the bottom of Ready when its last blocker clears.
+  - dev finds the column by its Pomb stage, `waiting`, and never by its name,
+    so a board with no such column has no Waiting and behaves as before.
+  - `dev board next` never returns a Waiting card. `dev board ls` counts the
+    column beside the others, and `dev board stale` lists a Waiting card by its
+    age against the same `--days` limit as Backlog and Ready, with no limit of
+    its own. A Waiting age or count limit stays unset.
+  - A stacked card whose blockers are in flight, in In Progress, Review or
+    Verify, stays in Ready (its blockers are on their way to Done).
 - Ready: an agent can run it with no questions.
   - It has size 1 to 3, v4, 3 to 7 outcomes (1 to 3 for an epic) and a checks
     row, which `dev board` enforces, except for an epic with children. Each

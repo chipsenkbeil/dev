@@ -2,8 +2,9 @@
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
+local board = require("@dev/board")
 local box = require("@dev/cmd/box")
-local board = require("@dev/cmd/board")
+local cmd_board = require("@dev/cmd/board")
 local fs = require("@dev/fs")
 local pomb = require("@dev/board/pomb")
 local support = require("./support")
@@ -23,9 +24,9 @@ local NOW = board_support.NOW
 local aged = board_support.aged
 
 test("next shows the top card or says none", function()
-    local result = board.run("next", {}, fake(sample()))
+    local result = cmd_board.run("next", {}, fake(sample()))
     eq(result.output, "11111111  Ready  1 Pomodoro  docs  Write docs  0 comments, 0 the owner's")
-    result = board.run("next", {}, fake({}))
+    result = cmd_board.run("next", {}, fake({}))
     eq(result.output, "No ready cards.")
 end)
 
@@ -76,7 +77,7 @@ local function hosted(backend)
 end
 
 test("next prints the card link on a board with a host", function()
-    local result = board.run("next", {}, hosted(fake(sample())))
+    local result = cmd_board.run("next", {}, hosted(fake(sample())))
     eq(
         result.output,
         table.concat({
@@ -89,7 +90,7 @@ test("next prints the card link on a board with a host", function()
 end)
 
 test("show prints the card link under the card line", function()
-    local result = board.run("show", { "11111111-b" }, hosted(fake(sample())))
+    local result = cmd_board.run("show", { "11111111-b" }, hosted(fake(sample())))
     eq(
         result.output,
         "11111111  "
@@ -102,7 +103,7 @@ end)
 
 test("add prints the new card link and --id-only prints the id alone", function()
     local args = new_card_args()
-    local result = board.run("add", args, hosted(fake(sample())))
+    local result = cmd_board.run("add", args, hosted(fake(sample())))
     eq(
         result.output,
         "added cccccccc "
@@ -111,15 +112,15 @@ test("add prints the new card link and --id-only prints the id alone", function(
             .. ID_C
     )
     args[#args + 1] = "--id-only"
-    result = board.run("add", args, hosted(fake(sample())))
+    result = cmd_board.run("add", args, hosted(fake(sample())))
     eq(result.output, ID_C)
 end)
 
 test("a board with no host prints no link", function()
     local backend = fake(sample())
     local added = "added cccccccc " .. support.COLUMN_NAME.BACKLOG
-    eq(board.run("add", new_card_args(), backend).output, added)
-    eq(board.run("next", {}, backend).output:find("link:", 1, true), nil)
+    eq(cmd_board.run("add", new_card_args(), backend).output, added)
+    eq(cmd_board.run("next", {}, backend).output:find("link:", 1, true), nil)
 end)
 
 test("pomb blocked skips the excepted blocker and counts every other open one", function()
@@ -198,31 +199,31 @@ test("next counts the comments of the card and how many are the owner's", functi
     }
 
     -- Count both comments and the owner's
-    local result = board.run("next", {}, backend)
+    local result = cmd_board.run("next", {}, backend)
     eq(result.output, "11111111  Ready  1 Pomodoro  docs  Write docs  2 comments, 1 the owner's")
 
     -- Count a single comment in the singular
     backend.listed = { backend.listed[2] }
-    result = board.run("next", {}, backend)
+    result = cmd_board.run("next", {}, backend)
     eq(result.output, "11111111  Ready  1 Pomodoro  docs  Write docs  1 comment, 1 the owner's")
 
     -- Refuse when the comments cannot be read
     function backend:comments()
         return nil, "no comments for you"
     end
-    result = board.run("next", {}, backend)
+    result = cmd_board.run("next", {}, backend)
     eq(result.code, 1)
     eq(result.message, "No comments for you.")
 end)
 
 test("next --column takes Backlog or Icebox and refuses other columns", function()
     local backend = fake(sample())
-    eq(board.run("next", { "--column", support.Column.BACKLOG }, backend).message, nil)
-    eq(board.run("next", { "--column", support.Column.DONE }, backend).code, 2)
-    eq(board.run("next", { "--column" }, backend).code, 2)
-    eq(board.run("next", { "extra" }, backend).code, 2)
+    eq(cmd_board.run("next", { "--column", support.Column.BACKLOG }, backend).message, nil)
+    eq(cmd_board.run("next", { "--column", support.Column.DONE }, backend).code, 2)
+    eq(cmd_board.run("next", { "--column" }, backend).code, 2)
+    eq(cmd_board.run("next", { "extra" }, backend).code, 2)
     eq(
-        board.run("next", { "--column", support.Column.BACKLOG }, fake({})).output,
+        cmd_board.run("next", { "--column", support.Column.BACKLOG }, fake({})).output,
         "No cards in Backlog."
     )
 end)
@@ -234,11 +235,87 @@ test("next --column takes the Review, Verify and Release stage columns", functio
         support.COLUMN_NAME.RELEASE,
     }) do
         local backend = fake({})
-        local result = board.run("next", { "--column", column:lower() }, backend)
+        local result = cmd_board.run("next", { "--column", column:lower() }, backend)
         eq(result.output, "No cards in " .. column .. ".")
         eq(backend.calls[#backend.calls], { "next", column, nil })
     end
-    eq(board.run("next", { "--column", support.Column.PROGRESS }, fake({})).code, 2)
+    eq(cmd_board.run("next", { "--column", support.Column.PROGRESS }, fake({})).code, 2)
+end)
+
+test("next on a board with a Waiting column asks for Ready and refuses Waiting", function()
+    -- Give the board a Waiting column and take the top card
+    local backend = fake({})
+    function backend.waiting_column()
+        return "Parked"
+    end
+    eq(cmd_board.run("next", {}, backend).output, "No ready cards.")
+    eq(backend.calls[#backend.calls], { "next", support.COLUMN_NAME.READY, nil })
+
+    -- Refuse to take the Waiting column by name or by stage word
+    local count = #backend.calls
+    eq(cmd_board.run("next", { "--column", board.WAITING_STAGE }, backend).code, 2)
+    eq(cmd_board.run("next", { "--column", "parked" }, backend).code, 2)
+    eq(#backend.calls, count)
+end)
+
+local function staged_pomb(columns)
+    local backend = assert(pomb.new({
+        url = "https://pomb.example/",
+        token = "pass:secrets/worker/token/pomb",
+        name = "dotfiles",
+    }))
+    function backend:__request(_, path)
+        if path == "/api/boards" then
+            return { { id = "board-1", name = "dotfiles" } }
+        elseif path == "/api/boards/board-1" then
+            return { id = "board-1", columns = columns, swimlanes = {} }
+        end
+        return {}
+    end
+    return backend
+end
+
+test("pomb finds the waiting column by its stage and never by its name", function()
+    -- Read a column called something else that holds the stage
+    local backend = staged_pomb({
+        { id = "col-w", name = "Parked", stage = board.WAITING_STAGE },
+        { id = "col-r", name = support.COLUMN_NAME.READY, stage = "ready" },
+    })
+    backend:done_columns()
+    eq(backend:waiting_column(), "Parked")
+
+    -- Leave it nil for a column only named Waiting and for a board with no stages
+    backend = staged_pomb({
+        { id = "col-w", name = board.DEFAULT_NAMES.waiting },
+        { id = "col-r", name = support.COLUMN_NAME.READY, stage = "ready" },
+    })
+    backend:done_columns()
+    eq(backend:waiting_column(), nil)
+end)
+
+test("pomb reads no board for the waiting column when none is loaded", function()
+    -- Fail every request, as an expired token does
+    local requests = 0
+    local backend = staged_pomb({})
+    function backend:__request()
+        requests += 1
+        return nil, "expired"
+    end
+    backend:done_columns()
+    local count = requests
+
+    -- Expect no second read after the failed load
+    eq(backend:waiting_column(), nil)
+    eq(requests, count)
+end)
+
+test("a retargeted pomb board carries its waiting column into the stages", function()
+    local backend = staged_pomb({
+        { id = "col-w", name = "Parked", stage = board.WAITING_STAGE },
+        { id = "col-d", name = support.COLUMN_NAME.DONE, is_done = true },
+    })
+    board.retarget(backend, nil, nil, backend:done_columns() or {})
+    eq(backend.stages.waiting, "Parked")
 end)
 
 test("audit lists the cards labelled decided-by-agent and no other", function()
@@ -251,7 +328,7 @@ test("audit lists the cards labelled decided-by-agent and no other", function()
     cards[3].size = "2 Pomodori"
 
     -- List the agent-decided cards
-    local result = board.run("audit", {}, fake(cards, times), NOW)
+    local result = cmd_board.run("audit", {}, fake(cards, times), NOW)
 
     -- Expect only the labelled cards, in board order
     eq(result.output, "00000001  Ready  unsized     Card 1\n00000003  Ready  2 Pomodori  Card 3")
@@ -259,7 +336,7 @@ end)
 
 test("audit says so when no card is labelled decided-by-agent", function()
     local cards, times = aged({ support.COLUMN_NAME.READY }, { 1 })
-    eq(board.run("audit", {}, fake(cards, times), NOW).output, "No agent-decided cards.")
+    eq(cmd_board.run("audit", {}, fake(cards, times), NOW).output, "No agent-decided cards.")
 end)
 
 test("stale counts whole days, so 6 days is fresh and 7 is stale", function()
@@ -271,7 +348,7 @@ test("stale counts whole days, so 6 days is fresh and 7 is stale", function()
     cards[2].size = "2 Pomodori"
 
     -- List the stale cards
-    local result = board.run("stale", {}, fake(cards, times), NOW)
+    local result = cmd_board.run("stale", {}, fake(cards, times), NOW)
 
     -- Expect only the cards of 7 days and more, oldest first
     eq(
@@ -283,7 +360,7 @@ end)
 test("stale counts a card entered just under the limit as fresh", function()
     local cards, times = aged({ support.COLUMN_NAME.READY }, { 7 })
     times[cards[1].id] = os.date("!%Y-%m-%dT%H:%M:%SZ", NOW - 7 * box.SECONDS_PER_DAY + 1)
-    eq(board.run("stale", {}, fake(cards, times), NOW).output, "No stale cards.")
+    eq(cmd_board.run("stale", {}, fake(cards, times), NOW).output, "No stale cards.")
 end)
 
 test("next files one Ready card for a failed trunk run and never a second", function()

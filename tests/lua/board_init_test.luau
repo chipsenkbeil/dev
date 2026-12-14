@@ -25,6 +25,9 @@ local STANDARD = {
     support.COLUMN_NAME.DONE,
 }
 
+local WAITING = board.DEFAULT_NAMES.waiting
+local WAITING_STAGE = board.WAITING_STAGE
+local STAGE_LINE = "set the " .. WAITING_STAGE .. " stage on " .. WAITING
 local THREE_STAGES = { "progress", "review", "verify" }
 local UNCHANGED_LINE = "agent roles unchanged"
 local FOLLOWS_STANDARD = "Board demo already follows the standard. Nothing changed."
@@ -333,7 +336,7 @@ local function names(columns)
     return out
 end
 
-local function run(layout, limit_stages)
+local function run(layout, limit_stages, waiting)
     local lines, warnings, warned = {}, {}, {}
     local changes, message, reason = initboard.run(layout, "demo", function(line)
         if line ~= UNCHANGED_LINE then
@@ -341,6 +344,7 @@ local function run(layout, limit_stages)
         end
     end, {
         limit_stages = limit_stages,
+        waiting = waiting,
         warn = function(line, _, warning_reason)
             warnings[#warnings + 1] = line
             warned[#warned + 1] = warning_reason
@@ -514,6 +518,127 @@ test("a second run changes nothing and says nothing", function()
     eq(changes, 0)
     eq(lines, {})
     eq(#layout.state.writes, writes)
+end)
+
+local function column_named(layout, name)
+    for _, column in ipairs(layout.state.columns) do
+        if column.name == name then
+            return column
+        end
+    end
+end
+
+test("init adds the Waiting column left of Ready, staged, and a rerun is silent", function()
+    -- Run init with the Waiting column wanted on a board that has none
+    local layout = fake_layout({ exists = false })
+    local changes, message, lines = run(layout, nil, true)
+    eq(message, nil)
+
+    -- Check the column sits between Backlog and Ready and holds the stage
+    eq(names(layout.state.columns), {
+        support.COLUMN_NAME.ICEBOX,
+        support.COLUMN_NAME.BACKLOG,
+        WAITING,
+        support.COLUMN_NAME.READY,
+        support.COLUMN_NAME.PROGRESS,
+        support.COLUMN_NAME.REVIEW,
+        support.COLUMN_NAME.VERIFY,
+        support.COLUMN_NAME.RELEASE,
+        support.COLUMN_NAME.BLOCKED,
+        support.COLUMN_NAME.DONE,
+    })
+    eq(column_named(layout, WAITING).stage, WAITING_STAGE)
+    ok(table.find(lines, "added column " .. WAITING), table.concat(lines, "\n"))
+    ok(table.find(lines, STAGE_LINE), table.concat(lines, "\n"))
+    eq(changes, #lines)
+
+    -- Run init again and check it changes, says and writes nothing
+    local writes = #layout.state.writes
+    changes, message, lines = run(layout, nil, true)
+    eq(message, nil)
+    eq(changes, 0)
+    eq(lines, {})
+    eq(#layout.state.writes, writes)
+end)
+
+test("init finds a column holding the waiting stage by the stage and adds none", function()
+    -- Give a column another name but the waiting stage
+    local layout = fake_layout({ exists = false })
+    run(layout, nil, true)
+    column_named(layout, WAITING).name = "Parked"
+
+    -- Run init and check it adds no column and writes no stage
+    local writes = #layout.state.writes
+    local changes, message, lines = run(layout, nil, true)
+    eq(message, nil)
+    eq(changes, 0)
+    eq(lines, {})
+    eq(#layout.state.writes, writes)
+    eq(layout.state.columns[3].name, "Parked")
+end)
+
+test("init gives an unstaged column named Waiting the stage instead of adding another", function()
+    -- Strip the stage the first run set
+    local layout = fake_layout({ exists = false })
+    run(layout, nil, true)
+    column_named(layout, WAITING).stage = nil
+
+    -- Run init and check the same column gains the stage
+    local changes, message, lines = run(layout, nil, true)
+    eq(message, nil)
+    eq(changes, 1)
+    eq(lines, { STAGE_LINE })
+    eq(column_named(layout, WAITING).stage, WAITING_STAGE)
+    eq(#names(layout.state.columns), 10)
+end)
+
+test("init without the Waiting option adds no Waiting column", function()
+    local layout = fake_layout({ exists = false })
+    run(layout)
+    eq(column_named(layout, WAITING), nil)
+end)
+
+test("init on a Pomb that refuses the waiting stage warns once and keeps its other work", function()
+    -- Answer 400 to the waiting stage and nothing else
+    local layout = fake_layout({ exists = false })
+    local set_stage = layout.set_stage
+    function layout:set_stage(id, stage)
+        if stage == WAITING_STAGE then
+            return nil, "Board refused: Pomb answered 400. unknown stage"
+        end
+        return set_stage(self, id, stage)
+    end
+
+    -- Run init and check it ends clean with one warning and every other column in place
+    local changes, message, _, warnings, reason = run(layout, nil, true)
+    eq(message, nil)
+    eq(reason, nil)
+    ok(changes > 0)
+    eq(#warnings, 1)
+    ok(warnings[1]:find("no Waiting stage yet", 1, true), warnings[1])
+    eq(#names(layout.state.columns), 10)
+    eq(column_named(layout, WAITING).stage, nil)
+    eq(column_named(layout, support.COLUMN_NAME.READY).stage, "ready")
+
+    -- Run init again and check it adds no second column and warns once more
+    local again, again_message, _, again_warnings = run(layout, nil, true)
+    eq(again_message, nil)
+    eq(again, 0)
+    eq(#again_warnings, 1)
+    eq(#names(layout.state.columns), 10)
+end)
+
+test("init on a refusal of the waiting stage that is not a 400 stops with the message", function()
+    local layout = fake_layout({ exists = false })
+    function layout:set_stage(_, stage)
+        if stage == WAITING_STAGE then
+            return nil, "Board unavailable: Pomb answered 500."
+        end
+        return true, nil, true
+    end
+    local changes, message = run(layout, nil, true)
+    eq(changes, nil)
+    eq(message, "Board unavailable: Pomb answered 500.")
 end)
 
 test("a new board leaves the three standard labels highlighted in their colours", function()
@@ -825,6 +950,7 @@ local GROUPS = '"limit_groups":[{"id":"g1",'
     .. '"column_ids":["col-InProgress","col-Review"],'
     .. '"limit":4,"limit_unit":"count","count":0}]'
 local STAGE_OF = {
+    [WAITING] = WAITING_STAGE,
     [support.COLUMN_NAME.READY] = "ready",
     [support.COLUMN_NAME.PROGRESS] = "in_progress",
     [support.COLUMN_NAME.IN_REVIEW] = "review",
@@ -848,6 +974,9 @@ end
 local function detail(mode)
     local parts = {}
     for _, name in ipairs(STANDARD) do
+        if name == support.COLUMN_NAME.READY then
+            parts[#parts + 1] = column_json(WAITING)
+        end
         parts[#parts + 1] = column_json(name)
     end
     return DETAIL
@@ -1001,6 +1130,13 @@ local function routes_for(root, created, poll, stages)
     local standard_status, standard_body = status_line(control("roles.json") or "200|{}")
     routes[#routes + 1] =
         { path = "/api/v1/agent-roles/standard", status = standard_status, body = standard_body }
+    local waiting_status, waiting_body = failing("waiting.fail", 200, '{"ok":true}')
+    routes[#routes + 1] = {
+        method = "PATCH",
+        path = "/api/columns/" .. support.column_id(WAITING),
+        status = waiting_status,
+        body = waiting_body,
+    }
     routes[#routes + 1] = { path = "*", body = '{"ok":true}' }
     return routes
 end
@@ -1653,6 +1789,7 @@ test("init sends the changes an old board needs as the API's own calls", functio
     local last = DETAIL
     local ordered = {
         support.COLUMN_NAME.BACKLOG,
+        WAITING,
         support.COLUMN_NAME.READY,
         support.COLUMN_NAME.PROGRESS,
         support.COLUMN_NAME.REVIEW,
@@ -1821,6 +1958,7 @@ test("init renames a legacy review column to Review through the column update", 
     for _, name in ipairs({
         support.COLUMN_NAME.ICEBOX,
         support.COLUMN_NAME.BACKLOG,
+        WAITING,
         support.COLUMN_NAME.READY,
         support.COLUMN_NAME.PROGRESS,
         support.COLUMN_NAME.IN_REVIEW,
@@ -2556,8 +2694,9 @@ test("init sets the five stages on columns that hold none and says each", functi
         ok(out:find("set the " .. call.stage .. " stage on " .. call.column .. "\n", 1, true), out)
     end
 
-    -- Check one write per stage went out
-    eq(writes(root), #STAGE_CALLS)
+    -- Check one write per stage went out, the Waiting column's among them
+    ok(out:find(STAGE_LINE .. "\n", 1, true), out)
+    eq(writes(root), #STAGE_CALLS + 1)
 end)
 
 test("init locks outcomes on the working and stage columns and says each", function()
@@ -2650,6 +2789,55 @@ test("init sets the stage of the columns that hold none and then says nothing", 
     local again, _, said = run(layout)
     eq(again, 0)
     eq(said, {})
+end)
+
+local WAITING_ID = support.column_id(WAITING)
+local WAITING_STAGE_PATCH = '--data-raw {"stage":"'
+    .. WAITING_STAGE
+    .. '"} https://pomb.example/api/columns/'
+    .. WAITING_ID
+
+local function unstaged_waiting()
+    local at = assert(detail():find('"id":"' .. WAITING_ID .. '"', 1, true))
+    local head, tail = detail():sub(1, at), detail():sub(at + 1)
+    return head .. tail:gsub('("stage":)"' .. WAITING_STAGE .. '"', "%1null", 1)
+end
+
+test("init sets the waiting stage on a Waiting column that holds none and says it", function()
+    -- Strip the waiting stage from the board detail
+    local root, home, tmp = sandbox()
+    assert(fs.write(root .. "/detail.json", unstaged_waiting()))
+
+    -- Run init and check it sent the one stage write and reported it
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    eq(code, 0, out)
+    ok(calls_of(root):find(WAITING_STAGE_PATCH, 1, true), calls_of(root))
+    ok(out:find(STAGE_LINE .. "\n", 1, true), out)
+    eq(writes(root), 1)
+end)
+
+test("init sends no waiting stage write to a board whose Waiting column holds it", function()
+    local root, home, tmp = sandbox()
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    eq(code, 0, out)
+    eq(calls_of(root):find(WAITING_ID, 1, true), nil)
+    eq(writes(root), 0)
+end)
+
+test("init on a Pomb that refuses the waiting stage warns once and exits 0", function()
+    -- Answer 400 to the waiting stage write of a board that holds no such stage yet
+    local root, home, tmp = sandbox()
+    assert(fs.write(root .. "/detail.json", unstaged_waiting()))
+    assert(fs.write(root .. "/waiting.fail", '400|{"message":"unknown stage"}'))
+
+    -- Run init and check the stage was tried, one line says Pomb lacks it and the run is clean
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    eq(code, 0, out)
+    ok(calls_of(root):find(WAITING_STAGE_PATCH, 1, true), calls_of(root))
+    local _, said = out:gsub("has no Waiting stage yet", "")
+    eq(said, 1, out)
+    ok(out:find("already follows the standard", 1, true), out)
+    eq(writes(root), 1)
 end)
 
 local function limit_posts(root)
@@ -3209,6 +3397,20 @@ test("init refuses board.limits stages that name an unknown stage word", functio
         ),
         out
     )
+    eq(writes(root), 0)
+end)
+
+test("init refuses board.limits stages that name the waiting stage, which has no limit", function()
+    -- Name the waiting stage beside progress
+    local root, home, tmp = sandbox({
+        project = limits_project('["progress", "' .. WAITING_STAGE .. '"]'),
+    })
+
+    -- Run init and check it refuses before any write and says the stage has no limit
+    local out, code = dev(root, home, tmp, { "board", "init" })
+    eq(code, 1, out)
+    ok(out:find("The stage `waiting` in the `stages` setting", 1, true), out)
+    ok(out:find("has no limit in `.dev/config.toml`", 1, true), out)
     eq(writes(root), 0)
 end)
 

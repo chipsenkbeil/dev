@@ -139,6 +139,8 @@ export type BoardColumn = {
     name: string,
     ---whether a card in it counts as finished, nil in a file written by hand
     is_done: boolean?,
+    ---the stage word Pomb holds on the column, nil when it holds none
+    stage: string?,
 }
 
 export type BoardLane = {
@@ -278,6 +280,8 @@ export type Backend = {
     read card_url: ((self: Receiver, id: string) -> string)?,
     ---the names of the columns marked finished, in board order, or nil and a message
     read done_columns: (self: Receiver) -> ({ string }?, string?),
+    ---the name of the column that holds the waiting stage, nil when it has none
+    read waiting_column: ((self: Receiver) -> string?)?,
     ---the `[board.columns]` map the runner resolves into `stages`
     column_map: { [string]: string }?,
     ---the project root the board's config lives under
@@ -1896,12 +1900,26 @@ function M.fits(card: Card, limit: number?): boolean
 end
 
 ---The stages a column map names, in board order.
-M.STAGES = { "icebox", "backlog", "ready", "progress", "review", "verify", "release", "blocked" }
+M.STAGES = {
+    "icebox",
+    "backlog",
+    "waiting",
+    "ready",
+    "progress",
+    "review",
+    "verify",
+    "release",
+    "blocked",
+}
+
+---The stage word Pomb holds on the column that waits for blockers, which dev finds by it.
+M.WAITING_STAGE = "waiting"
 
 ---The name each stage has when the config map does not rename it.
 local DEFAULT_NAMES: { [string]: string } = {
     icebox = "Icebox",
     backlog = "Backlog",
+    waiting = "Waiting",
     ready = "Ready",
     progress = "In Progress",
     review = "Review",
@@ -1917,6 +1935,8 @@ type StagesFields = {
     icebox: string,
     ---the column of new cards, which planners size and split
     backlog: string,
+    ---the column of cards that wait for their blockers, nil when the board has none
+    waiting: string?,
     ---the column a worker takes cards from
     ready: string,
     ---the column of cards being worked, where a move keeps a claim's loop alive
@@ -1947,12 +1967,19 @@ export type Stages = typeof(setmetatable({} :: StagesFields, Stages))
 ---Resolve the column set of one command run.
 ---@param map the `[board.columns]` table, keyed by stage
 ---@param finished the names of the columns the backend marks finished
+---@param waiting the name of the column that holds the waiting stage, nil when the board has none
 ---@return the resolved column set
-function M.stages(map: { read [string]: unknown }?, finished: { string }?): Stages
+function M.stages(map: { read [string]: unknown }?, finished: { string }?, waiting: string?): Stages
     local mapped = map or {}
     local names: { [string]: string } = {}
     local list: { string } = {}
     for _, stage in ipairs(M.STAGES) do
+        if stage == M.WAITING_STAGE then
+            if waiting then
+                list[#list + 1] = waiting
+            end
+            continue
+        end
         local name = mapped[stage]
         names[stage] = if type(name) == "string" and name ~= "" then name else DEFAULT_NAMES[stage]
         list[#list + 1] = names[stage]
@@ -1960,6 +1987,7 @@ function M.stages(map: { read [string]: unknown }?, finished: { string }?): Stag
     local fields: StagesFields = {
         icebox = names.icebox,
         backlog = names.backlog,
+        waiting = waiting,
         ready = names.ready,
         progress = names.progress,
         review = names.review,
@@ -1982,6 +2010,9 @@ function M.stages(map: { read [string]: unknown }?, finished: { string }?): Stag
         [fields.review] = true,
         [fields.verify] = true,
     }
+    if waiting then
+        fields.stale[waiting] = true
+    end
     return setmetatable(fields, Stages)
 end
 
@@ -1992,6 +2023,9 @@ function M.column_collision(map: { read [string]: unknown }?): string?
     local mapped = map or {}
     local owner: { [string]: string } = {}
     for _, stage in ipairs(M.STAGES) do
+        if stage == M.WAITING_STAGE then
+            continue
+        end
         local given = mapped[stage]
         local name = if type(given) == "string" and given ~= "" then given else DEFAULT_NAMES[stage]
         local key = name:lower()
@@ -2021,7 +2055,9 @@ function M.retarget(
     finished: { string }?
 )
     backend.column_map = columns
-    backend.stages = M.stages(columns, finished)
+    local find = backend.waiting_column
+    local waiting = if find then find(backend) else nil
+    backend.stages = M.stages(columns, finished, waiting)
     backend.root = root
 end
 
@@ -2035,9 +2071,10 @@ end
 ---@return the column's name, or nil when it is not one of the board's
 function Stages.column(self: Stages, word: string): string?
     local lowered = word:lower():gsub("%s+", " ")
-    local named: { [string]: string } = {
+    local named: { [string]: string? } = {
         icebox = self.icebox,
         backlog = self.backlog,
+        waiting = self.waiting,
         ready = self.ready,
         progress = self.progress,
         review = self.review,

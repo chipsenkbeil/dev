@@ -939,7 +939,13 @@ function Backend.__load(self: Backend): (boolean?, string?)
     for _, row in ipairs(rows(detail.columns)) do
         local column_id, name = shape.text(row.id), shape.text(row.name)
         if column_id and name then
-            columns[#columns + 1] = { id = column_id, name = name, is_done = row.is_done == true }
+            local stage = shape.text(row.stage)
+            columns[#columns + 1] = {
+                id = column_id,
+                name = name,
+                is_done = row.is_done == true,
+                stage = if stage ~= "" then stage else nil,
+            }
         end
     end
     local lanes: { Lane } = {}
@@ -995,6 +1001,21 @@ function Backend.done_columns(self: Backend): ({ string }?, string?)
         end
     end
     return names, nil
+end
+
+---Name the column that holds the waiting stage in the board already loaded, found by that stage
+---and never by its name.
+---@return the column's name, nil when the board has none or is not loaded
+function Backend.waiting_column(self: Backend): string?
+    if not self.__detail then
+        return nil
+    end
+    for _, column in ipairs(detail_of(self).columns) do
+        if column.stage == core.WAITING_STAGE then
+            return column.name
+        end
+    end
+    return nil
 end
 
 function Backend.__column_name(self: Backend, id: string?): string

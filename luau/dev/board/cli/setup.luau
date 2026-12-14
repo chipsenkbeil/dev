@@ -409,7 +409,7 @@ function M.lint(backend: core.Backend, opts: command.Opts, args: command.Args): 
     end
     local waiting: string?
     for _, column in ipairs(columns) do
-        if column.stage == "waiting" then
+        if column.stage == core.WAITING_STAGE then
             waiting = column.name
         end
     end

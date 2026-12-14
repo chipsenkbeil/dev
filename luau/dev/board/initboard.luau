@@ -65,6 +65,8 @@ type State = {
     changes: number,
     ---the column set to lay out
     stages: core.Stages,
+    ---whether the board keeps the Waiting column
+    waiting: boolean,
     ---the stage words whose columns the limit group holds
     limit_stages: { string },
     ---the lanes the board config lists
@@ -152,6 +154,84 @@ local function by_name(columns: { core.LayoutColumn }): { [string]: core.LayoutC
         found[key] = found[key] or column
     end
     return found
+end
+
+local NO_WAITING_STAGE =
+    "This Pomb has no Waiting stage yet, so the Waiting column has none. Run `dev board init` again after Pomb is updated."
+
+---Find the column that holds the waiting stage, else an unstaged column named Waiting.
+---@param columns the board's columns
+---@return the column, nil when the board has neither
+local function find_waiting(columns: { core.LayoutColumn }): core.LayoutColumn?
+    local unstaged: core.LayoutColumn? = nil
+    for _, column in ipairs(columns) do
+        if column.stage == core.WAITING_STAGE then
+            return column
+        end
+        if column.stage == nil and column.name:lower() == core.DEFAULT_NAMES.waiting:lower() then
+            unstaged = unstaged or column
+        end
+    end
+    return unstaged
+end
+
+---Make the Waiting column and give it the waiting stage, each only when it is missing.
+---
+---A Pomb that refuses the stage with a 400 leaves the column as it is and gets one warning.
+---@param layout the board to lay out
+---@param state the run's state
+---@param say prints one line
+---@return the Waiting column, nil when the board has none
+---@return why the step failed
+local function waiting_step(
+    layout: core.Layout,
+    state: State,
+    say: Say
+): (core.LayoutColumn?, string?)
+    -- Add the column when the board has none and read it back for its id
+    local column = find_waiting(state.columns)
+    if column == nil then
+        local name = core.DEFAULT_NAMES.waiting
+        local ok, message = layout:add_column(name, false)
+        if not ok then
+            return nil, message
+        end
+        say(`added column {name}`)
+        state.changes = state.changes + 1
+        local fresh
+        fresh, message = layout:read()
+        if not fresh then
+            return nil, message
+        end
+        state.columns = fresh.columns
+        column = find_waiting(state.columns)
+    end
+    if column == nil then
+        return nil, "The board still has no Waiting column after adding it."
+    end
+
+    -- Give the column the waiting stage, and warn once when Pomb refuses it with a 400
+    if column.stage ~= core.WAITING_STAGE then
+        local ok, message, changed = layout:set_stage(column.id, core.WAITING_STAGE)
+        if not ok then
+            local failure = layout:failure(message)
+            if
+                failure
+                and failure.reason == core.TransportReason.REFUSED
+                and failure.detail
+                and failure.detail.status == 400
+            then
+                state.warn(NO_WAITING_STAGE)
+                return column, nil
+            end
+            return nil, message
+        end
+        if changed then
+            say(`set the {core.WAITING_STAGE} stage on {column.name}`)
+            state.changes = state.changes + 1
+        end
+    end
+    return column, nil
 end
 
 local function columns_step(layout: core.Layout, state: State, say: Say): (boolean?, string?)
@@ -253,10 +333,23 @@ local function columns_step(layout: core.Layout, state: State, say: Say): (boole
             end
         end
     end
+    local waiting: core.LayoutColumn? = nil
+    if state.waiting then
+        local why
+        waiting, why = waiting_step(layout, state, say)
+        if why then
+            return nil, why
+        end
+        present = by_name(state.columns)
+    end
     local want: { core.LayoutColumn } = {}
     local used: { [string]: boolean } = {}
     for _, name in ipairs(standard) do
         local column = present[name:lower()]
+        if waiting and name == stages.ready then
+            want[#want + 1] = waiting
+            used[waiting.id] = true
+        end
         want[#want + 1] = column
         used[column.id] = true
     end
@@ -737,6 +830,8 @@ end
 export type RunOpts = {
     ---the column set to lay out, the standard names when nil
     stages: core.Stages?,
+    ---whether to lay out the Waiting column, false when nil
+    waiting: boolean?,
     ---the stage words whose columns the limit group holds, progress and review when nil
     limit_stages: { string }?,
     ---the lanes the board config lists, an empty list when nil
@@ -796,6 +891,7 @@ function M.run(
     local state: State = {
         changes = changes,
         stages = given.stages or core.stages(),
+        waiting = given.waiting or false,
         limit_stages = given.limit_stages or DEFAULT_LIMIT_STAGES,
         wanted_lanes = given.lanes or {},
         warn_first_lane = given.warn_first_lane or false,
