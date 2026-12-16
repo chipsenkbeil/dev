@@ -12,6 +12,7 @@ local DETAIL = board_sandbox_support.DETAIL
 local PLANNED_EXPORT = board_sandbox_support.PLANNED_EXPORT
 local TASK = board_sandbox_support.TASK
 local override = board_sandbox_support.override
+local restart_server = board_sandbox_support.restart_server
 local requests = board_sandbox_support.requests
 local link_a = board_sandbox_support.link_a
 local block_with = board_sandbox_support.block_with
@@ -19,6 +20,10 @@ local queue_file = board_sandbox_support.queue_file
 local sandbox = board_sandbox_support.sandbox
 local dev = board_sandbox_support.dev
 local SUBTASKS_EXPORT = board_sandbox_support.SUBTASKS_EXPORT
+
+local function queue_left(home)
+    return fs.read(queue_file(home)) or ""
+end
 
 test("discard queues each step it could not take, move first, in order, once", function()
     -- Let the card lookup through and fail every later task write
@@ -65,6 +70,63 @@ test("discard warns and exits 0 when the note is refused after the move", functi
     ok(out:find("discarded 11111111", 1, true), out)
     ok(requests(root):find("/move", 1, true), requests(root))
     ok(not fs.exists(queue_file(home)), "queued a step")
+end)
+
+test("discard queues the label and the note when Pomb is unreachable after the move", function()
+    -- Seed a Pomb that drops every label write after the move went through
+    local root, home = sandbox({ export = SUBTASKS_EXPORT })
+    override(root, { prepend = { { method = "PATCH", path = "*/api/tasks/*", status = -1 } } })
+
+    -- Discard the card with a reason
+    local out, code = dev(root, home, { "board", "discard", "11111111", "--reason", "Dropped" })
+
+    -- Check the card moved and the label and the note were queued without the move
+    eq(code, 0, out)
+    eq(out, "queued: Pomb unreachable, will sync\n")
+    ok(requests(root):find("/move", 1, true), requests(root))
+    local queued = assert(fs.read(queue_file(home)))
+    eq(queued:find('"discard_move"', 1, true), nil)
+    local label = assert(queued:find('"label"', 1, true), queued)
+    ok(queued:find('"note"', label, true), queued)
+
+    -- Bring Pomb back and check the sync replays both
+    override(root, nil)
+    restart_server(root, home)
+    out, code = dev(root, home, { "board", "sync" })
+    eq(code, 0, out)
+    ok(out:find("synced label 11111111", 1, true), out)
+    ok(out:find("synced note 11111111", 1, true), out)
+    ok(requests(root):find("PATCH /api/tasks/", 1, true), requests(root))
+    ok(requests(root):find("Dropped", 1, true), requests(root))
+    eq(queue_left(home), "")
+end)
+
+test("discard queues only the note when Pomb is unreachable for the note write", function()
+    -- Seed a Pomb that drops every comment write after the move went through
+    local root, home = sandbox({ export = SUBTASKS_EXPORT })
+    override(root, { prepend = { { method = "POST", path = "*/comments", status = -1 } } })
+
+    -- Discard the card with a reason
+    local out, code = dev(root, home, { "board", "discard", "11111111", "--reason", "Dropped" })
+
+    -- Check the card moved and only the note was queued
+    eq(code, 0, out)
+    eq(out, "queued: Pomb unreachable, will sync\n")
+    ok(requests(root):find("/move", 1, true), requests(root))
+    local queued = assert(fs.read(queue_file(home)))
+    eq(queued:find('"discard_move"', 1, true), nil)
+    eq(queued:find('"label"', 1, true), nil)
+    ok(queued:find('"note"', 1, true), queued)
+
+    -- Bring Pomb back and check the sync replays the note
+    override(root, nil)
+    restart_server(root, home)
+    out, code = dev(root, home, { "board", "sync" })
+    eq(code, 0, out)
+    ok(out:find("synced note 11111111", 1, true), out)
+    ok(requests(root):find("POST /api/tasks/", 1, true), requests(root))
+    ok(requests(root):find("Dropped", 1, true), requests(root))
+    eq(queue_left(home), "")
 end)
 
 test("move to Done on a Pomb board names the open outcomes, and discard still closes it", function()

@@ -10,6 +10,7 @@ local gates = require("@dev/board/cli/gates")
 local guards = require("@dev/board/guards")
 local land = require("@dev/board/land")
 local os = require("@dev/os")
+local pomb = require("@dev/board/pomb")
 local read = require("@dev/board/cli/read")
 local runner = require("@dev/board/runner")
 local shape = require("@dev/shape")
@@ -1061,7 +1062,8 @@ end
 ---Close a card as dropped: the move to Done, the label, then the reason as a decision note.
 ---
 ---Each step is a command of its own. A refused move queues the steps left.
----A refused label or note after the move warns.
+---A label or note that fails because Pomb is unreachable after the move queues itself and the
+---steps behind it. A refused one warns.
 ---@param backend the board
 ---@param opts the parsed flags
 ---@param args the parsed card
@@ -1130,7 +1132,21 @@ function M.discard(
     local warnings: { string } = {}
     for i, step in ipairs(steps) do
         local result = run(step.sub, step.args, home)
-        if result.message and i > 1 then
+        local unreachable = i > 1
+            and not elsewhere
+            and result.message ~= nil
+            and home.failure ~= nil
+            and pomb.unreachable(
+                home:failure(result.message),
+                common.idempotent(step.sub, step.args)
+            )
+        if unreachable then
+            local left: { guards.Step } = {}
+            for j = i, #steps do
+                left[#left + 1] = steps[j]
+            end
+            return { message = result.message, code = result.code, queue = left }
+        elseif result.message and i > 1 then
             warnings[#warnings + 1] =
                 `Moved, but the {step.sub} was not written. {text.sentence(result.message)}`
         elseif result.message then

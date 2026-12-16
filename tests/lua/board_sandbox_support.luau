@@ -170,6 +170,16 @@ local function refuse_connections(root)
     os.nap(0.2)
 end
 
+---Start a fresh server for a sandbox whose first one stopped listening, and point the config at it.
+local function restart_server(root, home)
+    local config = home .. "/.config/dev/config.toml"
+    local old = SERVERS[root].url
+    SERVERS[root] = support.fake_http({})
+    local text = assert(fs.read(config))
+    local at = assert(text:find(old, 1, true))
+    assert(fs.write(config, text:sub(1, at - 1) .. SERVERS[root].url .. text:sub(at + #old)))
+end
+
 local function sync(root)
     support.pomb_plan_sync(SERVERS[root], root, IDS, OVERRIDES[root])
 end
@@ -853,6 +863,7 @@ return {
     WORKING_EXPORT = WORKING_EXPORT,
     TASK = TASK,
     refuse_connections = refuse_connections,
+    restart_server = restart_server,
     override = override,
     requests = requests,
     link_a = link_a,
