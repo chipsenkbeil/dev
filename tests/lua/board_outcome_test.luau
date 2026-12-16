@@ -621,23 +621,135 @@ test("outcome --tick by an agent on a needs:human card exits 1 and ticks nothing
     eq(backend.calls[1][1], "set_outcome")
 end)
 
-test("outcome --tick by an agent on a local-action card exits 1 even with a reason", function()
+test("outcome --tick by an agent on a local-action card exits 1 without a quote", function()
     -- Give a green card two outcomes and the local-action value
     local card = colored("green")
     card.outcomes = outcomes(2)
     card.action = board.HUMAN_ACTIONS[2]
     local backend = fake({ card })
 
-    -- Tick as an agent with a reason
-    local result = cmd_board.run(
-        "outcome",
-        { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier", "--reason", "checked it" },
-        backend
+    -- Tick as an agent with a reason only, with no quote, and with a blank quote
+    local forms = {
+        { "--reason", "checked it" },
+        {},
+        { "--quote", "  " },
+        { "--reason", "checked it", "--quote", "" },
+    }
+    for _, extra in ipairs(forms) do
+        local args = { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier" }
+        table.move(extra, 1, #extra, #args + 1, args)
+        local result = cmd_board.run("outcome", args, backend)
+
+        -- Expect a refusal that names the value and --quote, and no write
+        eq(result.code, 1, table.concat(extra, " "))
+        ok(result.message:find(card.action, 1, true), result.message)
+        ok(result.message:find("--quote", 1, true), result.message)
+        eq(#backend.calls, 0)
+    end
+end)
+
+test("outcome --tick by an agent on a local-action card with a quote ticks and notes it", function()
+    -- Give a green card two outcomes and the local-action value
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    card.action = board.HUMAN_ACTIONS[2]
+    local backend = fake({ card })
+
+    -- Tick with the owner's quote and expect the tick, its record and the decision note
+    local result = cmd_board.run("outcome", {
+        "cccccccc",
+        "--tick",
+        "2",
+        "--as",
+        "dotfiles/verifier",
+        "--quote",
+        "close it, Chip",
+    }, backend)
+    eq(result.code, nil)
+    eq(backend.calls[1][1], "set_outcome")
+    eq(backend.calls[2][3], "dev-tick: by=dotfiles/verifier outcome=2")
+    eq(backend.calls[3], {
+        "note",
+        ID_C,
+        "dotfiles/verifier ticked outcome 2. Owner's instruction: close it, Chip",
+        { kind = board.NoteKind.DECISION },
+    })
+
+    -- Take the quote when DEV_AGENT names the agent
+    backend = fake({ card })
+    board_support.as_agent("dotfiles/verifier", function()
+        result = cmd_board.run(
+            "outcome",
+            { "cccccccc", "--tick", "1", "--quote", "close it, Chip" },
+            backend
+        )
+    end)
+    eq(result.code, nil)
+    eq(
+        backend.calls[#backend.calls][3],
+        "dotfiles/verifier ticked outcome 1. Owner's instruction: close it, Chip"
     )
 
-    -- Expect a refusal that names the value, and no write
+    -- Put the quote and not the reason in the note when both are given
+    backend = fake({ card })
+    result = cmd_board.run("outcome", {
+        "cccccccc",
+        "--tick",
+        "2",
+        "--as",
+        "dotfiles/verifier",
+        "--reason",
+        "looked fine",
+        "--quote",
+        "close it, Chip",
+    }, backend)
+    eq(result.code, nil)
+    eq(
+        backend.calls[3][3],
+        "dotfiles/verifier ticked outcome 2. Owner's instruction: close it, Chip"
+    )
+
+    -- Let the owner tick at a terminal with a quote and write no note
+    backend = fake({ card })
+    result = cmd_board.run("outcome", { "cccccccc", "--tick", "2", "--quote", "close it" }, backend)
+    eq(result.code, nil)
+    eq(#backend.calls, 1)
+    eq(backend.calls[1][1], "set_outcome")
+
+    -- Say the tick went through when the decision note fails
+    backend = fake({ card })
+    function backend:note(_id, text)
+        if text:find("Owner's instruction", 1, true) then
+            return nil, "Pomb answered 500."
+        end
+        return true
+    end
+    result = cmd_board.run("outcome", {
+        "cccccccc",
+        "--tick",
+        "2",
+        "--as",
+        "dotfiles/verifier",
+        "--quote",
+        "close it, Chip",
+    }, backend)
     eq(result.code, 1)
-    ok(result.message:find(card.action, 1, true), result.message)
+    ok(result.message:find("was ticked, but its note failed", 1, true), result.message)
+    ok(result.message:find("Owner's instruction: close it, Chip", 1, true), result.message)
+
+    -- Keep refusing a needs:human card even with a quote
+    card.labels = { board.NEEDS_HUMAN }
+    backend = fake({ card })
+    result = cmd_board.run("outcome", {
+        "cccccccc",
+        "--tick",
+        "2",
+        "--as",
+        "dotfiles/verifier",
+        "--quote",
+        "close it, Chip",
+    }, backend)
+    eq(result.code, 1)
     eq(#backend.calls, 0)
 end)
 
@@ -660,6 +772,15 @@ test("outcome --tick on a decision or verification card needs a reason from an a
         result = cmd_board.run(
             "outcome",
             { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier", "--reason", "  " },
+            backend
+        )
+        eq(result.code, 2, action)
+        eq(#backend.calls, 0)
+
+        -- Refuse a quote that stands in for the reason
+        result = cmd_board.run(
+            "outcome",
+            { "cccccccc", "--tick", "2", "--as", "dotfiles/verifier", "--quote", "Chip agreed" },
             backend
         )
         eq(result.code, 2, action)

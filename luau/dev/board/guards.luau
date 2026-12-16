@@ -585,12 +585,14 @@ end
 ---@param card the card
 ---@param flag the ticker name given with the flag
 ---@param reason the reason given with the flag
+---@param quote the owner's instruction given with the flag
 ---@return err the refusal, nil when the tick may go on
----@return agent the agent's name, set when the card's action needs a reason noted
+---@return agent the agent's name, set when the card's action needs a note
 local function human_tick_refused(
     card: core.Card,
     flag: string?,
-    reason: string?
+    reason: string?,
+    quote: string?
 ): (Result?, string?)
     local agent = agent_name(flag)
     if not agent then
@@ -608,10 +610,13 @@ local function human_tick_refused(
         return nil, nil
     end
     if action == "local-action" then
-        return failure(
-            `Card {prefix} has the action {action}, so only the owner ticks its outcomes. An agent cannot tick them.`
-        ),
-            nil
+        if not quote or not quote:find("%S") then
+            return failure(
+                `Card {prefix} has the action {action}, so an agent ticks its outcomes only with \`--tick N --quote TEXT\` holding the owner's instruction.`
+            ),
+                nil
+        end
+        return nil, agent
     end
     if not reason or not reason:find("%S") then
         return usage(

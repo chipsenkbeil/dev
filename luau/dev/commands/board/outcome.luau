@@ -11,6 +11,11 @@ return command({
         { name = "untick", kind = "string", help = "Untick outcome N" },
         { name = "delete", kind = "string", help = "Delete outcome N, with --reason" },
         { name = "reason", kind = "string", help = "Why it is reworded, deleted or ticked" },
+        {
+            name = "quote",
+            kind = "string",
+            help = "The owner's instruction for a local-action tick",
+        },
         { name = "convert", kind = "boolean", help = "Turn the Done when checklist into outcomes" },
         { name = "as", kind = "string", help = "The name that ticks, unticks or converts" },
     },

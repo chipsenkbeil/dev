@@ -1436,19 +1436,27 @@ ignored there. `--untick` takes no name and stays open to anyone.
 A tick by a named agent, with `--as` or `DEV_AGENT`, is refused on a card that
 needs a human:
 
-- A card labelled `needs:human` or whose `<prefix>.action` field holds
-  `local-action` is exit 1 with nothing written, even with `--reason`. Only the
-  owner ticks it, in Pomb.
+- A card labelled `needs:human` is exit 1 with nothing written, even with
+  `--reason`. Only the owner ticks it, in Pomb.
+- A card whose `<prefix>.action` field holds `local-action` is exit 1 with
+  nothing written unless the tick carries `--quote TEXT` with the owner's
+  instruction. An agent ticks it only with that quoted instruction. `--reason`
+  alone is still refused, and a missing or blank `--quote` is exit 1 naming the
+  flag. With it the tick goes through and a decision note follows the tick
+  record, reading `NAME ticked outcome N. Owner's instruction: TEXT`.
 - A card whose `<prefix>.action` holds `decision` or `verification` needs
   `--reason TEXT`, and a tick without it is exit 2 with nothing written. With it
   the tick goes through and a decision note follows the tick record, reading
   `NAME ticked outcome N. Reason: TEXT`.
 - A tick with no name (the owner at a terminal) and a card with no action value
-  and no label behave as before, and `--reason` is ignored there.
+  and no label behave as before, and `--reason` and `--quote` are ignored
+  there.
 
-The local board holds the same rule. `--convert` applies the first two rules to
-a ticked item, and a card with a `decision` or `verification` action refuses it
-for an agent, so tick those outcomes one at a time with `--tick N --reason`.
+The local board holds the same rule. `--convert` refuses a ticked item for an
+agent on a `needs:human` card and on a card with a `local-action`, `decision`
+or `verification` action, so tick those outcomes one at a time with
+`--tick N --quote` or `--tick N --reason`. A `--quote` never stands in for the
+`--reason` of a `decision` or `verification` card.
 
 `--as` is read only after `--tick`, `--delete` and `--convert`. On the other
 forms it is ordinary text, so `--untick N --as X` is exit 2 for its extra words.

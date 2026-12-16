@@ -1088,7 +1088,12 @@ function M.outcome(backend: core.Backend, opts: command.Opts, args: command.Args
         end
     elseif mode == OutcomeMode.TICK then
         local refused: Result? = nil
-        refused, noted_by = guards.human_tick_refused(card, ticker_flag, shape.text(opts.reason))
+        refused, noted_by = guards.human_tick_refused(
+            card,
+            ticker_flag,
+            shape.text(opts.reason),
+            shape.text(opts.quote)
+        )
         if refused then
             return refused
         end
@@ -1160,14 +1165,15 @@ function M.outcome(backend: core.Backend, opts: command.Opts, args: command.Args
         end
     end
     if mode == OutcomeMode.TICK and noted_by then
-        local body = `{noted_by} ticked outcome {number}. Reason: {shape.text(opts.reason)}`
+        local quoted = card.action == "local-action"
+        local words = if quoted then shape.text(opts.quote) else shape.text(opts.reason)
+        local label = if quoted then "Owner's instruction" else "Reason"
+        local body = `{noted_by} ticked outcome {number}. {label}: {words}`
         ok, message = backend:note(card.id, body, fence, { kind = core.NoteKind.DECISION })
         if not ok then
             return unqueued(
                 failure(
-                    `Outcome {prefix} {number} was ticked, but its reason note failed. {message} Its reason was "{shape.text(
-                        opts.reason
-                    )}".`
+                    `Outcome {prefix} {number} was ticked, but its note failed. {message} The note read "{body}".`
                 )
             )
         end
