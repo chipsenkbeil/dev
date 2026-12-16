@@ -201,11 +201,34 @@ function M.unanswered(backend: core.Backend, opts: command.Opts): Result
     }
 end
 
----List the cards that carry the decided-by-agent label.
+---List the cards that carry the decided-by-agent label, or with `--ticks` the ticks a lead made.
 ---@param backend the board
----@return result the table of cards
-function M.audit(backend: core.Backend): Result
-    local report = audit.audit(backend)
+---@param opts the flags, `ticks` and `since`
+---@param _args the named arguments, which `audit` has none of
+---@param now the time in seconds since the epoch that `--since` counts back from, the clock when nil
+---@return result the table of cards or ticks
+function M.audit(
+    backend: core.Backend,
+    opts: command.Opts,
+    _args: command.Args,
+    now: number?
+): Result
+    local since = shape.text(opts.since)
+    if opts.ticks ~= true then
+        if since then
+            return usage("The --since flag needs --ticks.")
+        end
+        local report = audit.audit(backend)
+        return { output = report.output, message = report.message, code = report.code }
+    end
+    local days: number? = nil
+    if since then
+        days = if since:find("^%d+$") then tonumber(since) else nil
+        if not days or days < 1 then
+            return usage(`The --since flag needs a whole number of days, 1 or more: {since}.`)
+        end
+    end
+    local report = audit.ticks(backend, days, now)
     return { output = report.output, message = report.message, code = report.code }
 end
 

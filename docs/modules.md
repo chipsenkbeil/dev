@@ -600,7 +600,7 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
 - `@dev/board/runner`: a runner's size limit and refusals, the full-column
   result and the claim a `take` makes.
 - `@dev/board/audit`: the `board audit` subcommand, which lists the cards
-  labelled `decided-by-agent`.
+  labelled `decided-by-agent`, and with `--ticks` the ticks a lead made.
 - `@dev/board/unanswered`: the `board unanswered` subcommand, which lists the
   cards with an outside comment that no later comment answers.
 - `@dev/board/migrate`: the `board migrate waiting` subcommand, which moves

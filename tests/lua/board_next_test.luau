@@ -339,6 +339,206 @@ test("audit says so when no card is labelled decided-by-agent", function()
     eq(cmd_board.run("audit", {}, fake(cards, times), NOW).output, "No agent-decided cards.")
 end)
 
+local function tick_record(name, number, at)
+    return { id = "c" .. at, who = "api", at = at, body = `dev-tick: by={name} outcome={number}` }
+end
+
+local function reason_note(name, number, at, reason)
+    return {
+        id = "n" .. at,
+        who = "api",
+        at = at,
+        body = `{name} ticked outcome {number}. Reason: {reason}`,
+        kind = "decision",
+    }
+end
+
+local function ticked_board(listed)
+    local cards, times = aged({ support.COLUMN_NAME.READY, support.COLUMN_NAME.DONE }, { 1, 1 })
+    cards[1].action = "decision"
+    local backend = fake(cards, times)
+    function backend:comments(id)
+        if listed == false then
+            return nil, "Pomb refused"
+        end
+        return listed[id:sub(1, 8)] or {}
+    end
+    return backend
+end
+
+test("audit --ticks pairs a lead's tick on a decision card with its reason note", function()
+    -- Seed a lead tick with its reason note on an unlabelled card whose action is decision
+    local backend = ticked_board({
+        ["00000001"] = {
+            tick_record("dev/lead", 1, "2026-10-25T09:30:12Z"),
+            reason_note("dev/lead", 1, "2026-10-25T09:30:13Z", "checked\nby hand"),
+        },
+    })
+
+    -- List the ticks
+    local result = cmd_board.run("audit", { "--ticks" }, backend, NOW)
+
+    -- Expect the card's prefix, column, number, ticker, UTC minute and the one-line reason
+    eq(result.output, "00000001  Ready  1  dev/lead  2026-10-25 09:30  checked by hand")
+end)
+
+test("audit --ticks pairs a reason with the latest record of its outcome only", function()
+    -- Seed a first tick of outcome 1 with no reason, then a second one with its note
+    local backend = ticked_board({
+        ["00000001"] = {
+            tick_record("dev/lead", 1, "2026-10-25T09:00:00Z"),
+            tick_record("dev/lead", 1, "2026-10-25T09:30:12Z"),
+            reason_note("dev/lead", 1, "2026-10-25T09:30:13Z", "second time"),
+        },
+    })
+
+    -- List the ticks
+    local result = cmd_board.run("audit", { "--ticks" }, backend, NOW)
+
+    -- Expect the reason on the second row and none on the first
+    eq(
+        result.output,
+        table.concat({
+            "00000001  Ready  1  dev/lead  2026-10-25 09:00  no reason",
+            "00000001  Ready  1  dev/lead  2026-10-25 09:30  second time",
+        }, "\n")
+    )
+end)
+
+test("audit --ticks gives a second note of one outcome its own row", function()
+    -- Seed one record with two reason notes for the same outcome
+    local backend = ticked_board({
+        ["00000001"] = {
+            tick_record("dev/lead", 1, "2026-10-25T09:30:12Z"),
+            reason_note("dev/lead", 1, "2026-10-25T09:30:13Z", "first"),
+            reason_note("dev/lead", 1, "2026-10-26T10:00:00Z", "second"),
+        },
+    })
+
+    -- List the ticks
+    local result = cmd_board.run("audit", { "--ticks" }, backend, NOW)
+
+    -- Expect the first note on the record and the second on a row of its own
+    eq(
+        result.output,
+        table.concat({
+            "00000001  Ready  1  dev/lead  2026-10-25 09:30  first",
+            "00000001  Ready  1  dev/lead  2026-10-26 10:00  second",
+        }, "\n")
+    )
+end)
+
+test("audit --ticks reads the owner's instruction of a local-action tick as its reason", function()
+    -- Seed a lead tick followed by the note that quotes the owner
+    local backend = ticked_board({
+        ["00000001"] = {
+            tick_record("dev/lead", 3, "2026-10-25T09:30:12Z"),
+            {
+                id = "n1",
+                who = "api",
+                at = "2026-10-25T09:30:13Z",
+                body = "dev/lead ticked outcome 3. Owner's instruction: do it\nnow",
+                kind = "decision",
+            },
+        },
+    })
+
+    -- List the ticks
+    local result = cmd_board.run("audit", { "--ticks" }, backend, NOW)
+
+    -- Expect the quoted words as the reason
+    eq(result.output, "00000001  Ready  3  dev/lead  2026-10-25 09:30  do it now")
+end)
+
+test("audit --ticks lists a lead's reason note that has no tick record", function()
+    -- Seed the note a tick by DEV_AGENT alone writes on an unclaimed decision card
+    local backend = ticked_board({
+        ["00000001"] = { reason_note("dev/lead", 2, "2026-10-26T07:15:40Z", "owner agreed") },
+    })
+
+    -- List the ticks
+    local result = cmd_board.run("audit", { "--ticks" }, backend, NOW)
+
+    -- Expect one row at the note's time with its reason
+    eq(result.output, "00000001  Ready  2  dev/lead  2026-10-26 07:15  owner agreed")
+end)
+
+test("audit --ticks prints no reason, skips a verifier and reads only its own note", function()
+    -- Seed a lead tick, a verifier's note for the same outcome and a verifier tick
+    local backend = ticked_board({
+        ["00000001"] = {
+            tick_record("dev/lead", 4, "2026-10-25T09:30:12Z"),
+            reason_note("dev/verifier/x", 4, "2026-10-25T09:30:13Z", "for four"),
+            tick_record("dev/verifier/x", 2, "2026-10-25T10:00:00Z"),
+        },
+        ["00000002"] = { tick_record("dev/lead/run", 3, "2026-10-26T18:05:00Z") },
+    })
+
+    -- List the ticks
+    local result = cmd_board.run("audit", { "--ticks" }, backend, NOW)
+
+    -- Expect two lead rows, oldest first, with no reason and no verifier row
+    eq(
+        result.output,
+        table.concat({
+            "00000001  Ready  4  dev/lead      2026-10-25 09:30  no reason",
+            "00000002  Done   3  dev/lead/run  2026-10-26 18:05  no reason",
+        }, "\n")
+    )
+end)
+
+test("audit --ticks --since leaves out ticks older than the days", function()
+    -- Seed a tick 26 days old, one exactly 7 days old and one 2 days old
+    local backend = ticked_board({
+        ["00000001"] = {
+            tick_record("dev/lead", 1, "2026-10-01T08:00:00Z"),
+            tick_record("dev/lead", 3, "2026-10-20T12:00:00Z"),
+            tick_record("dev/lead", 2, "2026-10-25T09:30:12Z"),
+        },
+    })
+
+    -- List the ticks of the last 7 days, then of every day
+    local week = cmd_board.run("audit", { "--ticks", "--since", "7" }, backend, NOW)
+    local all = cmd_board.run("audit", { "--ticks" }, backend, NOW)
+
+    -- Expect the 7-day tick kept and the 26-day tick only in the unbounded list
+    eq(
+        week.output,
+        table.concat({
+            "00000001  Ready  3  dev/lead  2026-10-20 12:00  no reason",
+            "00000001  Ready  2  dev/lead  2026-10-25 09:30  no reason",
+        }, "\n")
+    )
+    eq(
+        all.output,
+        table.concat({
+            "00000001  Ready  1  dev/lead  2026-10-01 08:00  no reason",
+            "00000001  Ready  3  dev/lead  2026-10-20 12:00  no reason",
+            "00000001  Ready  2  dev/lead  2026-10-25 09:30  no reason",
+        }, "\n")
+    )
+    eq(cmd_board.run("audit", { "--ticks", "--since", "1" }, backend, NOW).output, "No lead ticks.")
+end)
+
+test("audit refuses --since without --ticks, a bad day count and an unreadable card", function()
+    -- Run the three bad forms
+    local backend = ticked_board({})
+    local alone = cmd_board.run("audit", { "--since", "7" }, backend, NOW)
+    local zero = cmd_board.run("audit", { "--ticks", "--since", "0" }, backend, NOW)
+    local word = cmd_board.run("audit", { "--ticks", "--since", "abc" }, backend, NOW)
+    local unread = cmd_board.run("audit", { "--ticks" }, ticked_board(false), NOW)
+
+    -- Expect the usage exit for the first two and a failure for the read
+    eq(alone.code, 2)
+    ok(alone.message:find("needs --ticks", 1, true), alone.message)
+    eq(zero.code, 2)
+    ok(zero.message:find("whole number of days", 1, true), zero.message)
+    eq(word.code, 2)
+    ok(word.message:find("whole number of days", 1, true), word.message)
+    eq(unread.code, 1)
+    ok(unread.message:find("Pomb refused", 1, true), unread.message)
+end)
+
 test("stale counts whole days, so 6 days is fresh and 7 is stale", function()
     -- Age three Ready cards to 6, 7 and 30 days
     local cards, times = aged(

@@ -3149,10 +3149,35 @@ ordinary token (Pomb asks only `tasks.edit` of it).
 
 ### audit
 
-`dev board audit` takes no flags and lists every card carrying the
-`decided-by-agent` label, in any column, in board order. Each line holds the id
-prefix, column, size and name, aligned. It prints `No agent-decided cards.` when
-no card carries the label. It only reads the board.
+`dev board audit` lists every card carrying the `decided-by-agent` label, in
+any column, in board order. Each line holds the id prefix, column, size and
+name, aligned. It prints `No agent-decided cards.` when no card carries the
+label. It only reads the board.
+
+`dev board audit --ticks` lists the ticks of the leads instead, on cards in any
+column and with or without the label.
+
+- A tick counts when its `dev-tick: by=NAME outcome=N` record names a lead,
+  by the same test the guards use: a role segment of `lead`. A tick by a
+  verifier or any other name is left out.
+- Each line holds the card's id prefix, its column, the outcome number, the
+  ticker, the record's time in UTC to the minute and the reason, aligned, oldest
+  first.
+- The reason is the one the tick's decision note holds. That note reads
+  `NAME ticked outcome N. Reason: TEXT` and follows the record, or
+  `NAME ticked outcome N. Owner's instruction: TEXT` on a card whose action is
+  `local-action`. The note joins the latest record of the same name and outcome
+  that has no reason yet, and its words print on one line.
+- A lead's reason note with no record before it is listed as a tick of its own,
+  at the note's time. That covers a tick by `DEV_AGENT` alone on an unclaimed
+  card, which writes the note and no record.
+- A tick with no such note prints `no reason`, as a tick with no `--reason`
+  does.
+- `--since DAYS` lists only the ticks written in the last DAYS days. It takes a
+  whole number of 1 or more, as `stale --days` does, and is exit 2 without
+  `--ticks`.
+- It prints `No lead ticks.` when none is listed, and exits 1 when a card's
+  comments cannot be read.
 
 ### migrate waiting
 
