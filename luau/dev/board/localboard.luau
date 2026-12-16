@@ -2,9 +2,12 @@
 local core = require("@dev/board/core")
 local claims = require("@dev/board/claims")
 local json = require("@dev/json")
+local review = require("@dev/board/review")
 local store = require("@dev/board/store")
 
 local SECONDS_PER_MINUTE = 60
+
+local SEAT_ROLE = review.SEAT_ROLE
 local COMMENT_ACTOR = core.ACTOR.AGENT
 local COMMENT_KIND = core.ACTOR.AGENT
 local NOT_YOURS = "That comment is not yours to change."
@@ -118,6 +121,8 @@ type CardRow = {
     claim: Claim?,
     ---the newest fence handed out for it
     last_fence: number?,
+    ---its reviewer seats in the order they were added
+    seats: { core.Seat }?,
 }
 
 type Doc = {
@@ -318,6 +323,14 @@ local function is_claim(value: unknown): boolean
         and type(row.expires_at) == "string"
 end
 
+local function is_seat(row: Fields): boolean
+    return type(row.name) == "string"
+        and typed(row.holder, "string")
+        and typed(row.role, "string")
+        and typed(row.verdict, "string")
+        and typed(row.revision, "string")
+end
+
 local function is_card(row: Fields): boolean
     return type(row.id) == "string"
         and type(row.name) == "string"
@@ -338,6 +351,7 @@ local function is_card(row: Fields): boolean
         and are_rows(row.outcomes, is_outcome)
         and are_rows(row.comments, is_comment)
         and are_rows(row.links, is_link)
+        and are_rows(row.seats, is_seat)
         and is_claim(row.claim)
 end
 
@@ -1027,6 +1041,92 @@ function Backend.board_seats(
     return {}, nil, nil
 end
 
+function Backend.seats(self: core.Receiver, id: string): ({ core.Seat }?, string?)
+    local board: Backend = self
+    local doc, message = board:__read()
+    if not doc then
+        return nil, message
+    end
+    local card = find_by_id(doc.cards, id)
+    if not card then
+        return nil, `The board has no card {id}.`
+    end
+    local seats: { core.Seat } = {}
+    for _, seat in ipairs(card.seats or {}) do
+        seats[#seats + 1] = {
+            name = seat.name,
+            holder = seat.holder,
+            role = seat.role,
+            verdict = seat.verdict,
+            revision = seat.revision,
+        }
+    end
+    return seats, nil
+end
+
+function Backend.seat_verdict(
+    self: core.Receiver,
+    id: string,
+    seat: string,
+    name: string,
+    verdict: string,
+    revision: string
+): (boolean?, string?, core.SeatReason?)
+    local board: Backend = self
+    local done, message = board:__update(function(doc: Doc): (boolean?, string?)
+        local card = find_by_id(doc.cards, id)
+        if not card then
+            return nil, `The board has no card {id}.`
+        end
+        local seats = card.seats or {}
+        local answered: core.Seat = {
+            name = seat,
+            holder = name,
+            role = SEAT_ROLE,
+            verdict = verdict,
+            revision = revision,
+        }
+        local place = #seats + 1
+        for index, found in ipairs(seats) do
+            if found.name == seat then
+                place = index
+                answered.role = found.role
+            end
+        end
+        seats[place] = answered
+        card.seats = seats
+        return true, nil
+    end)
+    return done, message, nil
+end
+
+function Backend.reset_seat(
+    self: core.Receiver,
+    id: string,
+    seat: string
+): (boolean?, string?, string?, core.Seat?)
+    local board: Backend = self
+    local previous: core.Seat?
+    local done, message = board:__update(function(doc: Doc): (boolean?, string?)
+        local card = find_by_id(doc.cards, id)
+        if not card then
+            return nil, `The board has no card {id}.`
+        end
+        local kept: { core.Seat } = {}
+        for _, found in ipairs(card.seats or {}) do
+            if found.name == seat then
+                previous = found
+            else
+                kept[#kept + 1] = found
+            end
+        end
+        kept[#kept + 1] = { name = seat, role = SEAT_ROLE }
+        card.seats = kept
+        return true, nil
+    end)
+    return done, message, nil, previous
+end
+
 function Backend.has_field(self: Backend, _key: string): (boolean?, string?)
     return true, nil
 end
@@ -1678,6 +1778,19 @@ function Backend.claim(
         local size = card_view(doc, card).size
         local _, minutes = claims.cap(size)
         local seconds = opts.lease and opts.ttl or minutes * SECONDS_PER_MINUTE
+        if not held and not opts.lease then
+            local seats = card.seats or {}
+            for _, name in ipairs(review.SEATS) do
+                local present = false
+                for _, seat in ipairs(seats) do
+                    present = present or seat.name == name
+                end
+                if not present then
+                    seats[#seats + 1] = { name = name, role = SEAT_ROLE }
+                end
+            end
+            card.seats = seats
+        end
         card.last_fence = taken
         card.claim = {
             claimant = claimant,

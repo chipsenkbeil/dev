@@ -420,7 +420,7 @@ export type Backend = {
     ) -> ({ { minutes: number, role: string? } }?, string?),
     ---the seat named SEAT taken by NAME and answered with `approved` or `changes_needed` at the
     ---revision, or nil, Pomb's refusal and `no_seat` when the card has no such seat and the token
-    ---cannot add it, nil on a board with no seats
+    ---cannot add it. The field is nil on a backend that keeps no seats
     read seat_verdict: ((
         self: Receiver,
         id: string,
@@ -431,12 +431,12 @@ export type Backend = {
     ) -> (boolean?, string?, SeatReason?))?,
     ---the seats the card holds, each with its name, holder, role, verdict and revision, a nil
     ---verdict and revision before an answer, an empty list for a card with no seats, or nil and
-    ---why the read failed. The field is optional: it is nil on a board with no seats
+    ---why the read failed. The field is optional: it is nil on a backend that keeps no seats
     read seats: ((self: Receiver, id: string) -> ({ Seat }?, string?))?,
     ---the seat SEAT dropped and added back open, with the seat it held before as the fourth value
     ---(nil when the card had none), or nil, Pomb's refusal and `seats.manage` when Pomb refused
-    ---the drop or the add for that permission. The field is optional: it is nil on a board with
-    ---no seats
+    ---the drop or the add for that permission. The field is optional: it is nil on a backend that
+    ---keeps no seats
     read reset_seat: ((
         self: Receiver,
         id: string,

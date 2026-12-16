@@ -46,6 +46,9 @@ local SEATS: { string } = {
 ---The seats a card holds, one per review kind and one per kind a recheck covers.
 M.SEATS = SEATS
 
+---The role a local board gives each seat it adds.
+M.SEAT_ROLE = "reviewer"
+
 export type Verdict = "clean" | "minor" | "needs-work"
 
 ---The names of the verdicts `review --verdict` accepts.

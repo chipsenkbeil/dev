@@ -5914,6 +5914,13 @@ if has_jj then
         assert(fs.write(project.root .. "/shared.txt", opts.final_shared), "write failed")
         trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
+
+        -- Answer the seats at the first commit when its patch is the one that lands
+        if opts.final_shared == LAST_EDIT then
+            for _, kind in ipairs(review.REQUIRED_KINDS) do
+                must(record_review(project, id, { kind = kind, rev = older }))
+            end
+        end
         return id, older, newer
     end
 
@@ -5963,6 +5970,9 @@ if has_jj then
         assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
         trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
+
+        -- Review the commit that lands, since a seat holds only its newest answer
+        approve_reviews(project, id)
 
         -- Land it through the stub
         local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
@@ -6376,6 +6386,45 @@ if has_jj then
         ok(code == 0, out)
         local list = comments(project.home)
         carried_note(list[#list].body, at_check)
+    end)
+
+    test("land refuses a seat that approved another patch until a recheck covers it", function()
+        -- Review a commit, then check a later commit with another patch
+        local project = jj_project()
+        local id = new_card(project)
+        to_verify(project, id)
+        tick_all(project, id)
+        approve_reviews(project, id)
+        local reviewed_at = head(project.root)
+        assert(fs.write(project.root .. "/other.txt", "other\n"), "write failed")
+        must(dev(project, { "board", "check", id }))
+
+        -- Move trunk and rebase onto it
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Refuse for the seat that approved the earlier commit
+        local short = reviewed_at:sub(1, 12)
+        local refusals = {}
+        for _, kind in ipairs(review.REQUIRED_KINDS) do
+            local seat = review.seat(kind)
+            refusals[#refusals + 1] =
+                `The reviewer seat {seat} approved commit {short}, not the commit`
+        end
+        refused(project, id, refusals)
+
+        -- Recheck both kinds at the landing commit and land
+        for _, of in ipairs(review.REQUIRED_KINDS) do
+            must(
+                record_review(
+                    project,
+                    id,
+                    { kind = review.Kind.RECHECK, of = of, by = "re-" .. of }
+                )
+            )
+        end
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
     end)
 
     test("land refuses a check with no reviews across a changed patch", function()

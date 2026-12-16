@@ -346,8 +346,9 @@ token of its own.
   /api/tasks/ID`, and returns a list of `{name, holder, role, verdict,
   revision}`. A seat that has not answered has no verdict and no
   revision, and a task with no `seats` key gives an empty list. A failed read
-  returns nil and the reason. A local board has no seats and leaves the field
-  unset.
+  returns nil and the reason. A local board keeps each card's seats in its
+  board file, so the same read returns them there: a claim adds the default
+  seats open, and a review answers its seat with the verdict and the commit.
 
 ## Which token each tool holds
 
@@ -506,7 +507,7 @@ What it lays out:
     the run.
   - The claim-time seat add stays for cards made before the default seats
     existed.
-  - A local board has no seats, so it says nothing.
+  - A local board has no board-level seats, so `init` says nothing.
 - role refusals: a refusal reads the token's `role_name` from
   `GET /api/v1/auth/whoami`, once, and only then.
   - A `permission_denied` 403 and an `exceeds_grant` 403 name the refused
@@ -3398,7 +3399,8 @@ The layout, top to bottom:
   `changes_needed`) and `<commit>` is the commit that verdict names. A missing
   value is written `-`, so a seat nobody has answered reads
   `- style - - -`. A repo script reads the lines with the pattern
-  `^%- (%S+) (%S+) (%S+) (%S+)$`. A local board keeps no seats and prints none.
+  `^%- (%S+) (%S+) (%S+) (%S+)$`. A local board prints the seats of a card it
+  claimed, and none for a card nobody claimed.
 - A blank line and the comments as `notes` lists them, from
   `GET /api/tasks/{id}/comments`, with every line of each body in full and the
   later lines indented under the first.
@@ -3909,7 +3911,8 @@ recorded at an earlier commit whose patch is identical to the landing commit's
 counts the same, and the newest recheck of a kind across those commits decides.
 A minor or needs-work recheck, a recheck of the other kind, a recheck at a
 commit with a different patch and a seat that asks for changes at the landing
-commit do not meet it. The local board has no seats and keeps only the comment.
+commit do not meet it. The local board keeps seats in its board file and
+judges them the same way.
 A recheck seat of any kind that answered an earlier commit is met
 the same way, by a clean recheck of its own kind at the landing commit or an
 identical earlier one. A card made from a board whose default seats still hold
@@ -4243,8 +4246,8 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   board has a `test` seat. It reads `GET /api/boards/ID/seats` with the work
   token, which needs only `boards.read`, and prints `No seats.` for a board
   that holds none. `--board B` reads the named Pomb board from any repo, as
-  `add` and `show` do. A local board has no seats, so it exits 1. `init`
-  reads the same seats before it adds the missing ones.
+  `add` and `show` do. A local board has no board-level seats, so it exits 1.
+  `init` reads the same seats before it adds the missing ones.
 - `dev board seat reset CARD SEAT` frees a seat that another credential holds,
   so the next review takes it. A review refused with `seat_held` names this
   command. The reset reads the seat, drops it with `DELETE` on
@@ -4260,7 +4263,8 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   without that permission is refused with the permission named. A refusal
   after the drop leaves the seat missing, and the next review adds it back.
   SEAT is a seat name such as `code`, `style`, `test` or `recheck-code`. It is
-  for a Pomb board, and a local board has no seats.
+  for a Pomb board, and a local board has no seat holders to free, so it
+  exits 1.
 - The newest `dev-check:` record with `mode=run` at the landing commit has a
   `pass` for every checks row, in the card's row order. A `mode=expect-fail`
   record never counts, even when it does not parse, and neither does a

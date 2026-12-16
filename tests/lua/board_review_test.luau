@@ -140,6 +140,96 @@ test("review records the kind, the name and the commit in git", function()
     eq(comments(home)[1].kind, "status")
 end)
 
+test("review on a local board answers the seat and a later review replaces it", function()
+    -- Claim a card in a git repo
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    must(dev(root, home, { "board", "take", id, "--as", "r/one" }))
+    local CODE_SEAT = review.seat(review.Kind.CODE)
+    local RECHECK_SEAT = review.seat(review.Kind.RECHECK, review.Kind.CODE)
+    local function seat_named(name)
+        local doc = assert(json.decode(assert(fs.read(support.board_file(home, "mine")))))
+        for _, seat in ipairs(doc.cards[1].seats) do
+            if seat.name == name then
+                return seat
+            end
+        end
+    end
+    local function code_seat()
+        return seat_named(CODE_SEAT)
+    end
+    eq(code_seat(), { name = CODE_SEAT, role = review.SEAT_ROLE })
+
+    -- Ask for changes at the head commit
+    local function record(rev, verdict, kind, of)
+        local args = {
+            "board",
+            "review",
+            id,
+            "--kind",
+            kind or review.Kind.CODE,
+            "--by",
+            "rev1",
+            "--rev",
+            rev,
+            "--verdict",
+            verdict,
+        }
+        if of then
+            table.insert(args, "--of")
+            table.insert(args, of)
+        end
+        return dev(root, home, args)
+    end
+    local out, code = record("HEAD", review.Verdict.MINOR)
+    eq(code, 0, out)
+    eq(code_seat(), {
+        name = CODE_SEAT,
+        holder = "rev1",
+        role = review.SEAT_ROLE,
+        verdict = review.SEAT_VERDICTS[review.Verdict.MINOR],
+        revision = head,
+    })
+
+    -- Approve a new commit and expect the answer replaced
+    must(os.run({
+        "git",
+        "-C",
+        root,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "next",
+    }, { stdout = "null" }))
+    local newer = os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):gsub("\n$", "")
+    out, code = record("HEAD", review.Verdict.CLEAN)
+    eq(code, 0, out)
+    eq(code_seat(), {
+        name = CODE_SEAT,
+        holder = "rev1",
+        role = review.SEAT_ROLE,
+        verdict = review.SEAT_VERDICTS[review.Verdict.CLEAN],
+        revision = newer,
+    })
+
+    -- Record a recheck of the code seat and expect its own seat answered, not the code seat
+    out, code = record("HEAD", review.Verdict.NEEDS_WORK, review.Kind.RECHECK, review.Kind.CODE)
+    eq(code, 0, out)
+    eq(seat_named(RECHECK_SEAT), {
+        name = RECHECK_SEAT,
+        holder = "rev1",
+        role = review.SEAT_ROLE,
+        verdict = review.SEAT_VERDICTS[review.Verdict.NEEDS_WORK],
+        revision = newer,
+    })
+    eq(code_seat().verdict, review.SEAT_VERDICTS[review.Verdict.CLEAN])
+end)
+
 test("review in git ignores an expect-fail check record from a jj change", function()
     -- Make a card in a git repo and review it once
     local root, home = git_root()

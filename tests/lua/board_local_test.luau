@@ -6,6 +6,7 @@ local dev_os = require("@dev/os")
 local runtime = require("@dev/runtime")
 local board = require("@dev/board")
 local localboard = require("@dev/board/localboard")
+local review = require("@dev/board/review")
 local store = require("@dev/board/store")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
@@ -6797,4 +6798,185 @@ test("an epic closes while its outcomes are open", function()
     eq(code, 0, out)
     out, code = dev(root, home, { "board", "move", epic, Column.DONE })
     eq(code, 0, out)
+end)
+
+local SEAT_ROLE = review.SEAT_ROLE
+local CODE_SEAT = review.seat(review.Kind.CODE)
+local STYLE_SEAT = review.seat(review.Kind.STYLE)
+local APPROVED = review.SeatVerdict.APPROVED
+local CHANGES_NEEDED = review.SeatVerdict.CHANGES_NEEDED
+
+local function open_seats(names)
+    local seats = {}
+    for _, name in ipairs(names) do
+        seats[#seats + 1] = { name = name, role = SEAT_ROLE }
+    end
+    return seats
+end
+
+test("a claim on a local board adds the default seats open and a lease adds none", function()
+    -- Add two cards and read the seats of the first before any claim
+    local _, home = local_board()
+    local backend = localboard.new({ name = "mine", path = file_of(home), private = true })
+    local card = assert(backend:add("held", support.COLUMN_NAME.ICEBOX, {}))
+    local leased = assert(backend:add("leased", support.COLUMN_NAME.ICEBOX, {}))
+    eq(backend:seats(card.id), {})
+
+    -- Claim one card and lease the other
+    local fence = assert(backend:claim(card.id, "r/one", {}))
+    assert(backend:claim(leased.id, "r/one", { lease = true, ttl = 60 }))
+
+    -- Expect the default seats open on the claimed card, and none on the leased one
+    eq(backend:seats(card.id), open_seats(review.SEATS))
+    eq(backend:seats(leased.id), {})
+
+    -- Renew the claim and expect no seat added twice
+    assert(backend:claim(card.id, "r/one", { fence = fence }))
+    eq(backend:seats(card.id), open_seats(review.SEATS))
+end)
+
+test("a claim keeps an answered seat and adds only the default seats the card lacks", function()
+    -- Hand a card one answered seat in its board file
+    local _, home = local_board()
+    local backend = localboard.new({ name = "mine", path = file_of(home), private = true })
+    local card = assert(backend:add("held", support.COLUMN_NAME.ICEBOX, {}))
+    local doc = document(file_of(home))
+    local answered = {
+        name = CODE_SEAT,
+        holder = "r/rev",
+        role = SEAT_ROLE,
+        verdict = APPROVED,
+        revision = "aaa",
+    }
+    card_named(doc, "held").seats = { answered }
+    assert(fs.write(file_of(home), assert(json.encode(doc))))
+
+    -- Claim it and expect the answer first, then every other default seat open
+    assert(backend:claim(card.id, "r/one", {}))
+    local seats = assert(backend:seats(card.id))
+    eq(seats[1], answered)
+    eq(#seats, #review.SEATS)
+    eq(seats[2], { name = review.SEATS[2], role = SEAT_ROLE })
+end)
+
+test("a board file with a malformed seat row is refused", function()
+    -- Give a card a seat with no name
+    local _, home = local_board()
+    local backend = localboard.new({ name = "mine", path = file_of(home), private = true })
+    local card = assert(backend:add("held", support.COLUMN_NAME.ICEBOX, {}))
+    local doc = document(file_of(home))
+    card_named(doc, "held").seats = { { name = 1 } }
+    assert(fs.write(file_of(home), assert(json.encode(doc))))
+
+    -- Expect the read to say it is not a board file
+    local seats, why = backend:seats(card.id)
+    eq(seats, nil)
+    ok(why:find("is not a board file", 1, true), why)
+end)
+
+test("a seat answer on a local board is kept, replaced and reset open", function()
+    -- Claim a card
+    local _, home = local_board()
+    local backend = localboard.new({ name = "mine", path = file_of(home), private = true })
+    local card = assert(backend:add("held", support.COLUMN_NAME.ICEBOX, {}))
+    assert(backend:claim(card.id, "r/one", {}))
+
+    -- Answer the code seat, then answer it again at a new revision
+    eq({ backend:seat_verdict(card.id, CODE_SEAT, "r/rev", CHANGES_NEEDED, "aaa") }, { true })
+    eq({ backend:seat_verdict(card.id, CODE_SEAT, "r/rev", APPROVED, "bbb") }, { true })
+    local seats = assert(backend:seats(card.id))
+    eq(seats[1], {
+        name = CODE_SEAT,
+        holder = "r/rev",
+        role = SEAT_ROLE,
+        verdict = APPROVED,
+        revision = "bbb",
+    })
+    eq(#seats, #review.SEATS)
+
+    -- Answer a seat the card lacks and expect it added
+    eq({ backend:seat_verdict(card.id, "extra", "r/rev", APPROVED, "bbb") }, { true })
+    eq(assert(backend:seats(card.id))[#review.SEATS + 1].name, "extra")
+
+    -- Reset the code seat and expect the previous one back and a seat open at the end
+    local done, message, missing, previous = backend:reset_seat(card.id, CODE_SEAT)
+    eq({ done, message, missing }, { true, nil, nil })
+    eq(previous.verdict, APPROVED)
+    local after = assert(backend:seats(card.id))
+    eq(after[#after], { name = CODE_SEAT, role = SEAT_ROLE })
+
+    -- Reset a seat the card lacks and expect no previous seat
+    done, _, _, previous = backend:reset_seat(card.id, "nothing")
+    eq({ done, previous }, { true, nil })
+end)
+
+test("the seat reads and writes refuse a card the board lacks and change nothing", function()
+    -- Keep the board file as it is
+    local _, home = local_board()
+    local backend = localboard.new({ name = "mine", path = file_of(home), private = true })
+    local before = assert(fs.read(file_of(home)))
+
+    -- Expect each seat call to name the missing card
+    local none, why = backend:seats("no-such-card")
+    eq(none, nil)
+    ok(why:find("no card", 1, true), why)
+    local done
+    done, why = backend:seat_verdict("no-such-card", CODE_SEAT, "r/rev", APPROVED, "aaa")
+    eq(done, nil)
+    ok(why:find("no card", 1, true), why)
+    done, why = backend:reset_seat("no-such-card", CODE_SEAT)
+    eq(done, nil)
+    ok(why:find("no card", 1, true), why)
+    eq(assert(fs.read(file_of(home))), before)
+end)
+
+local SEAT_PROBE = table.concat({
+    'local command = require("@dev/command")',
+    'local board = require("@dev/board")',
+    "return command({",
+    '    summary = "Read the seats of a card the way a land check does",',
+    '    args = { { name = "card", required = true } },',
+    "    run = function(_, args, ctx)",
+    "        local found = assert(board.find({ root = ctx.root }))",
+    "        local card = assert(found:find_card(args.card))",
+    "        for _, seat in ipairs(assert(found.backend:seats(card.card.id))) do",
+    "            print(`seat {seat.name} {seat.holder} {seat.verdict} {seat.revision}`)",
+    "        end",
+    "        return 0",
+    "    end,",
+    "})",
+    "",
+}, "\n")
+
+test("show prints the seats of a local card and board.find reads them", function()
+    -- Claim a card and answer its code seat
+    local root, home = local_board()
+    local id = planned_in(root, home, "Alpha", Column.READY)
+    local out, code = dev(root, home, { "board", "take", id, "--as", "r/one" })
+    eq(code, 0, out)
+    local backend = localboard.new({ name = "mine", path = file_of(home), private = true })
+    local full = card_named(document(file_of(home)), "Alpha").id
+    eq({ backend:seat_verdict(full, CODE_SEAT, "r/rev", APPROVED, "abc123") }, { true })
+
+    -- Expect show to print the seats block
+    out, code = dev(root, home, { "board", "show", id })
+    eq(code, 0, out)
+    ok(
+        out:find(`seats:\n- {CODE_SEAT} r/rev {APPROVED} abc123\n- {STYLE_SEAT} - - -\n`, 1, true),
+        out
+    )
+
+    -- Read the same seats through board.find and the backend
+    assert(fs.mkdir(root .. "/.dev/commands", { parents = true }))
+    assert(fs.write(root .. "/.dev/commands/seatprobe.luau", SEAT_PROBE))
+    out, code = dev(root, home, { "seatprobe", id })
+    eq(code, 0, out)
+    ok(
+        out:find(
+            `seat {CODE_SEAT} r/rev {APPROVED} abc123\nseat {STYLE_SEAT} nil nil nil\n`,
+            1,
+            true
+        ),
+        out
+    )
 end)
