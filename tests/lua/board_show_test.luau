@@ -4,9 +4,11 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
+local review = require("@dev/board/review")
 local support = require("./support")
 local board_support = require("./board_support")
 local ID_A = board_support.ID_A
+local ID_B = board_support.ID_B
 local ID_C = board_support.ID_C
 local V2 = board_support.V2
 local fake = board_support.fake
@@ -71,6 +73,75 @@ test("show prints the card line, its description and its comments", function()
     -- Refuse a missing card and an unknown card
     eq(cmd_board.run("show", {}, backend).code, 2)
     eq(cmd_board.run("show", { "deadbeef" }, backend).code, 1)
+end)
+
+test("show prints one fixed line per seat with a dash for each missing value", function()
+    -- Give the card a decided seat, an unanswered one and a holder with a space in it
+    local backend = fake(sample())
+    backend.seats = function(_, id)
+        eq(id, ID_B)
+        return {
+            {
+                name = review.Kind.CODE,
+                holder = "dev/worker/1",
+                verdict = review.SeatVerdict.APPROVED,
+                revision = "abc",
+            },
+            { name = review.Kind.STYLE },
+            {
+                name = review.Kind.TEST,
+                holder = "member u-7",
+                verdict = review.SeatVerdict.CHANGES_NEEDED,
+                revision = "def",
+            },
+        }
+    end
+
+    -- Expect the seats block between the description and the comments
+    local output = cmd_board.run("show", { "11111111-b" }, backend).output
+    eq(
+        output,
+        table.concat({
+            "11111111  Backlog  unsized  -  Fix lint",
+            "",
+            "no description",
+            "",
+            "seats:",
+            "- code dev/worker/1 approved abc",
+            "- style - - -",
+            "- test member_u-7 changes_needed def",
+            "",
+            "no comments",
+        }, "\n")
+    )
+end)
+
+test("show prints no seats section for a backend with no seats or a card with none", function()
+    -- Show a card on a backend that has no seats method
+    local backend = fake(sample())
+    eq(backend.seats, nil)
+    local output = cmd_board.run("show", { "11111111-b" }, backend).output
+    ok(not output:find("seats:", 1, true), output)
+
+    -- Show a card whose backend answers an empty list
+    backend.seats = function()
+        return {}
+    end
+    output = cmd_board.run("show", { "11111111-b" }, backend).output
+    ok(not output:find("seats:", 1, true), output)
+end)
+
+test("show fails with the reason when the seats cannot be read", function()
+    -- Make the seat read fail
+    local backend = fake(sample())
+    backend.seats = function()
+        return nil, "pomb is down"
+    end
+
+    -- Expect a failure that carries the reason
+    local result = cmd_board.run("show", { "11111111-b" }, backend)
+    eq(result.code, 1)
+    eq(result.message, "Pomb is down.")
 end)
 
 test("show lists an open ask's choices and marks the recommended one", function()

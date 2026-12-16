@@ -571,6 +571,33 @@ local function kin_lines(family: core.Family): string
     return lines
 end
 
+---Write the seats block of a card, empty for a backend with no seats or a card holding none.
+---@param backend the board
+---@param id the card's id
+---@return block the `seats:` heading and one line per seat, then a blank line
+---@return failure why the read failed
+local function seat_block(backend: core.Backend, id: string): (string?, string?)
+    if type(backend.seats) ~= "function" then
+        return "", nil
+    end
+    local seats, message = backend:seats(id)
+    if not seats then
+        return nil, message or "The card's seats could not be read."
+    end
+    if #seats == 0 then
+        return "", nil
+    end
+    local lines = { "seats:" }
+    for _, seat in ipairs(seats) do
+        local fields = { seat.name, seat.holder or "-", seat.verdict or "-", seat.revision or "-" }
+        for index, field in ipairs(fields) do
+            fields[index] = if field == "" then "-" else field:gsub("%s+", "_")
+        end
+        lines[#lines + 1] = `- {table.concat(fields, " ")}`
+    end
+    return `{table.concat(lines, "\n")}\n\n`, nil
+end
+
 ---Format a card as `show` prints it, with every comment in full.
 ---@param backend the board
 ---@param card the card
@@ -624,8 +651,12 @@ function M.card_view(backend: core.Backend, card: core.Card): (string?, Result?)
             blocks = `{blocks}{field}:\n- {table.concat(names, "\n- ")}\n\n`
         end
     end
+    local seats, seats_message = seat_block(backend, card.id)
+    if not seats then
+        return nil, failure(seats_message)
+    end
     local comments = comment_lines(list, { whole = true, checks = card.checks })
-    return `{card_line(card)}{link_suffix(backend, card)}\n{kin}\n{description}\n\n{outcomes}{blocks}{comments}`,
+    return `{card_line(card)}{link_suffix(backend, card)}\n{kin}\n{description}\n\n{outcomes}{blocks}{seats}{comments}`,
         nil
 end
 

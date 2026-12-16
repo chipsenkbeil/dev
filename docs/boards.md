@@ -3346,6 +3346,15 @@ The layout, top to bottom:
   the card has any.
 - The same for `allow:`, `tests:` and `files:` with one `- <word or name>` line
   each (the `runner.allow`, `runner.tests` and `runner.files` fields).
+- `seats:` and one `- <name> <holder> <state> <commit>` line per seat, then a
+  blank line, when the backend keeps seats and the card holds any. The four
+  fields are separated by one space each, and a field with a space in it
+  has each run of spaces written as `_`. `<holder>` is the credential that
+  holds the seat, `<state>` is the seat's verdict (`approved` or
+  `changes_needed`) and `<commit>` is the commit that verdict names. A missing
+  value is written `-`, so a seat nobody has answered reads
+  `- style - - -`. A repo script reads the lines with the pattern
+  `^%- (%S+) (%S+) (%S+) (%S+)$`. A local board keeps no seats and prints none.
 - A blank line and the comments as `notes` lists them, from
   `GET /api/tasks/{id}/comments`, with every line of each body in full and the
   later lines indented under the first.
