@@ -216,6 +216,11 @@ which reads each file's `--!strict` or `--!nonstrict` line and the project's
 `.dev/lint-ignore` stays out. The `dev` alias of the `.luaurc` gives the files
 their declarations of the dev modules (`dev help porting`).
 
+A user command type-checks non-strict unless it opens with a mode line such as
+`--!strict`, so a file with no mode line gets the loose check. dev's own
+modules under `luau/dev` are all strict, and `dev lint` in the dev repo fails a
+module whose first line is not `--!strict`.
+
 luau-lsp prints its findings as `FILE(LINE,COL): TypeError: MESSAGE`. dev
 passes them through without luau-lsp's own log lines, and exits with
 luau-lsp's code, 1 when a file has a type error. A project with no `.luau`

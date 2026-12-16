@@ -110,6 +110,24 @@ assert_eq "a [[ ]] assertion ending in || false passes" "$rc" "0" "$out"
 assert_not_contains "a [[ ]] inside a command string passes" "$out" "tests/bare.bats"
 rm "$TMP/tests/bare.bats"
 
+mkdir -p "$TMP/luau/dev/cmd"
+printf 'return {}\n' >"$TMP/luau/dev/cmd/deep.luau"
+printf -- '--!nonstrict\n-- loose\nreturn {}\n' >"$TMP/luau/dev/loose.luau"
+printf 'return {}\n' >"$TMP/luau/dev/bare.luau"
+printf -- '--!strict\nreturn {}\n' >"$TMP/luau/dev/tight.luau"
+out="$(lint)"
+rc=$?
+assert_eq "a dev module without --!strict exits non-zero" "$((rc != 0))" "1"
+assert_contains "a --!nonstrict dev module is named" "$out" "luau/dev/loose.luau:1: a dev module opens with --!strict"
+assert_contains "a dev module with no mode line is named" "$out" "luau/dev/bare.luau:1: a dev module opens with --!strict"
+assert_contains "a dev module in a subfolder is named" "$out" "luau/dev/cmd/deep.luau:1: a dev module opens with --!strict"
+assert_not_contains "a --!strict dev module passes" "$out" "luau/dev/tight.luau:1: a dev module opens"
+rm "$TMP/luau/dev/loose.luau" "$TMP/luau/dev/bare.luau" "$TMP/luau/dev/cmd/deep.luau"
+out="$(lint)"
+rc=$?
+assert_eq "a tree of strict dev modules exits 0" "$rc" "0" "$out"
+rm -r "$TMP/luau"
+
 if command -v luau-analyze >/dev/null 2>&1; then
     mkdir -p "$TMP/tests/lua"
     printf 'local unused = 1\nreturn arg\n' >"$TMP/tests/lua/ok.luau"

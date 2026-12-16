@@ -128,6 +128,21 @@ local function check_lua(lint: Lint, root: string)
     end
 end
 
+---Fail a dev module whose first line is not the strict mode line.
+---@param lint the lint run
+---@param root the project root
+local function check_strict_modules(lint: Lint, root: string)
+    lint:step("strict modules")
+    for _, file in ipairs(checks.find(root, { "luau/dev" }, { "*.luau" })) do
+        if checks.first_line(root, file) ~= "--!strict" then
+            lint:fail(
+                "strict modules",
+                `{file}:1: a dev module opens with --!strict, add it as the first line`
+            )
+        end
+    end
+end
+
 ---Fail when the default build's dependency tree holds a crate only a feature may pull in.
 ---@param lint the lint run
 ---@param root the project root
@@ -159,4 +174,5 @@ return function(lint: Lint, ctx: Ctx)
     check_bats(lint, root)
     check_docs(lint, root)
     check_lua(lint, root)
+    check_strict_modules(lint, root)
 end
