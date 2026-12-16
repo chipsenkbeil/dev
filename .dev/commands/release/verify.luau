@@ -10,6 +10,23 @@ local function bare(tag)
     return (tag:gsub("^v", ""))
 end
 
+-- Run the old binary's upgrade pinned to TAG with only the older dev's own helpers
+local function upgraded(binary, dir, tag)
+    local repo = os.getenv("GITHUB_REPOSITORY")
+    if repo == nil or repo == "" then
+        repo = releasefile.REPO
+    end
+    local pinned = { DEV_RELEASE_API = `https://api.github.com/repos/{repo}/releases/tags/{tag}` }
+    local out, code = os.capture(
+        { binary, "upgrade" },
+        { stderr = "stdout", cwd = dir, env = pinned }
+    )
+    if code ~= 0 then
+        command.die(`The binary did not run upgrade: {out}`)
+    end
+    return (out:gsub("%s+$", ""))
+end
+
 local function upgrade_from(from, tag)
     -- Skip tags that upgrade never installs
     if bare(tag):find("-", 1, true) then
@@ -41,8 +58,7 @@ local function upgrade_from(from, tag)
     if start ~= "dev " .. from then
         command.die("The binary prints " .. start .. " from --version, not dev " .. from .. ".")
     end
-    local pinned = { DEV_RELEASE_API = releasefile.tag_api_url(tag) }
-    command.say(releasefile.run_binary(binary, { "upgrade" }, "upgrade", dir, pinned))
+    command.say(upgraded(binary, dir, tag))
     local printed = releasefile.run_binary(binary, { "--version" }, "--version", dir)
     if printed ~= "dev " .. tag then
         command.die(

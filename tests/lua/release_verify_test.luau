@@ -183,6 +183,46 @@ test("verify refuses an upgrade that leaves a binary that is not the tag", funct
     )
 end)
 
+local REQUIRE_RELEASEFILE = 'local releasefile = require("@dev/releasefile")'
+
+-- The exports and run_binary arguments of dev v0.1.57's releasefile module
+local V0_1_57_SURFACE = table.concat({
+    'local real = require("@dev/releasefile")',
+    "local releasefile = {}",
+    'for _, name in ipairs({ "EXECUTABLE_MODE", "REPO", "api_url" }) do',
+    "    releasefile[name] = real[name]",
+    "end",
+    'for _, name in ipairs({ "asset_name", "download", "make_runnable" }) do',
+    "    releasefile[name] = real[name]",
+    "end",
+    "function releasefile.run_binary(binary, argv, what, cwd, extra)",
+    '    assert(extra == nil, "run_binary takes four arguments in v0.1.57")',
+    "    return real.run_binary(binary, argv, what, cwd)",
+    "end",
+}, "\n")
+
+local function older_dev_project()
+    local path = ".dev/commands/release/verify.luau"
+    local source = assert(fs.read(REPO .. "/" .. path))
+    local from, to = source:find(REQUIRE_RELEASEFILE, 1, true)
+    assert(from, "verify.luau no longer requires @dev/releasefile")
+    local older = source:sub(1, from - 1) .. V0_1_57_SURFACE .. source:sub(to + 1)
+    return support.sandbox({
+        [".dev/commands/release/DESCRIPTION"] = assert(
+            fs.read(REPO .. "/.dev/commands/release/DESCRIPTION")
+        ),
+        [path] = older,
+    }, {})
+end
+
+test("verify runs its upgrade against only what dev v0.1.57's releasefile has", function()
+    local root = older_dev_project()
+    local out, code = upgrade(root, upgradable(root, NEW, "v0.1.3"), NEW, OLD)
+    eq(code, 0, out)
+    ok(out:find("upgraded " .. OLD .. " to dev " .. NEW, 1, true), out)
+    eq(fs.read(root .. "/api"), PINNED_API .. NEW .. "\n")
+end)
+
 test("verify help no longer says the tag must be the latest", function()
     local out, code = support.dev(project(), { "release", "verify", "--help" }, {})
     eq(code, 0, out)
