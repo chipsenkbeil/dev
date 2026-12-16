@@ -20,8 +20,8 @@ local sandbox = board_sandbox_support.sandbox
 local dev = board_sandbox_support.dev
 local SUBTASKS_EXPORT = board_sandbox_support.SUBTASKS_EXPORT
 
-test("discard queues each step it could not take, in order, once", function()
-    -- Let the comment through and fail every later task write
+test("discard queues each step it could not take, move first, in order, once", function()
+    -- Let the card lookup through and fail every later task write
     local root, home = sandbox({ export = SUBTASKS_EXPORT })
     override(root, {
         steps = {
@@ -41,42 +41,30 @@ test("discard queues each step it could not take, in order, once", function()
 
     -- Check each step that failed was queued in order
     local queued = assert(fs.read(queue_file(home)))
-    local note = assert(queued:find('"note"', 1, true), queued)
-    local label = assert(queued:find('"label"', note, true), queued)
-    local move = assert(queued:find('"discard_move"', label, true), queued)
-    ok(queued:find('"Dropped"', 1, true) and move > label, queued)
+    local move = assert(queued:find('"discard_move"', 1, true), queued)
+    local label = assert(queued:find('"label"', move, true), queued)
+    local note = assert(queued:find('"note"', label, true), queued)
+    ok(queued:find('"Dropped"', label, true) < note, queued)
 end)
 
-test("discard does not queue the note again once it has been posted", function()
-    -- Let the comment through and fail every later task write
+test("discard warns and exits 0 when the note is refused after the move", function()
+    -- Seed a Pomb that refuses every comment write
     local root, home = sandbox({ export = SUBTASKS_EXPORT })
     override(root, {
-        steps = {
-            {
-                advance = function(route)
-                    return route.path == "*/comments"
-                end,
-            },
-            {
-                transform = function(route)
-                    if route.path:find("/api/tasks/", 1, true) or route.path == "*" then
-                        route.status = 502
-                    end
-                    return route
-                end,
-            },
+        prepend = {
+            { method = "POST", path = "*/comments", status = 400, body = '{"message":"row cap"}' },
         },
     })
 
-    -- Discard the card
+    -- Discard the card with a reason
     local out, code = dev(root, home, { "board", "discard", "11111111", "--reason", "Dropped" })
-    eq(code, 0)
-    eq(out, "queued: Pomb unreachable, will sync\n")
 
-    -- Check the posted note was not queued again
-    local queued = assert(fs.read(queue_file(home)))
-    ok(not queued:find('"note"', 1, true), queued)
-    ok(queued:find('"label"', 1, true) < queued:find('"discard_move"', 1, true), queued)
+    -- Check the card moved, the warning names the note and nothing was queued
+    eq(code, 0, out)
+    ok(out:find("Moved, but the note was not written.", 1, true), out)
+    ok(out:find("discarded 11111111", 1, true), out)
+    ok(requests(root):find("/move", 1, true), requests(root))
+    ok(not fs.exists(queue_file(home)), "queued a step")
 end)
 
 test("move to Done on a Pomb board names the open outcomes, and discard still closes it", function()

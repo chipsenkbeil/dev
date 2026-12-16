@@ -288,23 +288,23 @@ test("rename of a card on an unreadable board still fails with exit 1", function
     eq(result.message, "Board unavailable.")
 end)
 
-test("discard posts the reason, labels the card and moves it to Done", function()
+test("discard moves the card to Done, labels it and posts the reason", function()
     local backend = fake(sample())
     local result = cmd_board.run("discard", { "11111111-a", "--reason", "Not needed" }, backend)
     eq(result.output, "discarded 11111111")
-    eq(backend.calls[1], { "note", ID_A, "Not needed", { kind = "decision" } })
+    eq(backend.calls[1], { "move", ID_A, support.COLUMN_NAME.DONE })
     eq(backend.calls[2][1], "set_labels")
     ok(table.concat(backend.calls[2][3], ","):find("discarded", 1, true) ~= nil)
-    eq(backend.calls[3], { "move", ID_A, support.COLUMN_NAME.DONE })
+    eq(backend.calls[3], { "note", ID_A, "Not needed", { kind = "decision" } })
     eq(#backend.calls, 3)
 end)
 
-test("discard without a reason only labels and moves, and refuses a blank one", function()
+test("discard without a reason only moves and labels, and refuses a blank one", function()
     local backend = fake(sample())
     local result = cmd_board.run("discard", { "11111111-a" }, backend)
     eq(result.output, "discarded 11111111")
     eq(#backend.calls, 2)
-    eq(backend.calls[2], { "move", ID_A, support.COLUMN_NAME.DONE })
+    eq(backend.calls[1], { "move", ID_A, support.COLUMN_NAME.DONE })
     eq(cmd_board.run("discard", { "11111111-a", "--reason", " " }, backend).code, 2)
     eq(cmd_board.run("discard", {}, backend).code, 2)
     eq(cmd_board.run("discard", { "deadbeef" }, backend).code, 1)
@@ -339,20 +339,20 @@ test("discard --board discards the card on the named board", function()
         backend
     )
 
-    -- Write the note, the label and the move on the sibling, in that order
+    -- Write the move, the label and the note on the sibling, in that order
     eq(result.output, "discarded 11111111")
     eq(backend.calls, { { "other_board", "ci" } })
+    eq(sibling.calls[#sibling.calls - 2], { "move", ID_A, support.COLUMN_NAME.DONE })
     eq(sibling.calls[#sibling.calls - 1][1], "set_labels")
-    eq(sibling.calls[#sibling.calls - 2], { "note", ID_A, "Duplicate", { kind = "decision" } })
-    eq(sibling.calls[#sibling.calls], { "move", ID_A, support.COLUMN_NAME.DONE })
+    eq(sibling.calls[#sibling.calls], { "note", ID_A, "Duplicate", { kind = "decision" } })
 end)
 
 test("discard --board queues no step a failed write leaves", function()
-    -- Give the board a sibling whose label write fails
+    -- Give the board a sibling whose move fails
     local backend = fake(sample())
     local sibling = fake(sample())
     backend.sibling = sibling
-    function sibling:set_labels()
+    function sibling:move()
         return false, "boom"
     end
 
@@ -364,6 +364,31 @@ test("discard --board queues no step a failed write leaves", function()
     eq(result.unqueued, true)
     eq(result.queue, nil)
     eq(backend.calls, { { "other_board", "ci" } })
+end)
+
+test("discard --board warns and queues nothing when the label is refused after the move", function()
+    -- Give the board a sibling whose label write fails
+    local backend = fake(sample())
+    local sibling = fake(sample())
+    backend.sibling = sibling
+    function sibling:set_labels()
+        return false, "boom"
+    end
+
+    -- Discard a card on it with a reason
+    local result = cmd_board.run(
+        "discard",
+        { "11111111-a", "--board", "ci", "--reason", "Duplicate" },
+        backend
+    )
+
+    -- Succeed with a warning, and still write the move and then the note
+    eq(result.code, nil)
+    eq(result.output, "discarded 11111111")
+    eq(result.warnings, { "Moved, but the label was not written. Boom." })
+    eq(result.queue, nil)
+    eq(sibling.calls[#sibling.calls - 1], { "move", ID_A, support.COLUMN_NAME.DONE })
+    eq(sibling.calls[#sibling.calls], { "note", ID_A, "Duplicate", { kind = "decision" } })
 end)
 
 test("discard --board refuses a board that is not there", function()

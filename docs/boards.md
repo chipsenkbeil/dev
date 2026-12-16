@@ -5474,12 +5474,17 @@ discard takes BOARD:PREFIX in place of --board.
 
 The steps, in order:
 
-1. With `--reason`, a decision note with TEXT (`note --kind decision`).
+1. The move to Done (`discard_move`, the move without the outcome check).
 2. The label `discarded` (`label`).
-3. The move to Done (`discard_move`, the move without the outcome check).
+3. With `--reason`, a decision note with TEXT (`note --kind decision`).
 
 The rules:
 
+- The move comes first, so a card that sits at Pomb's row cap is already in
+  Done, where Pomb keeps a reserve for the label and the note. A refused label
+  or note after the move prints `Moved, but the label was not written.` or
+  `Moved, but the note was not written.` with the reason, and exits 0. A
+  refused move fails and writes nothing.
 - Each step is the command of the same name, so its checks and its claim
   handling apply. The move skips the outcome check, and a dropped card is not
   done.

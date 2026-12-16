@@ -88,7 +88,7 @@ test("discard closes a card with unticked outcomes", function()
 
     -- Close it into Done
     eq(result.output, "discarded 11111111")
-    eq(backend.calls[#backend.calls], { "move", ID_A, support.COLUMN_NAME.DONE })
+    eq(backend.calls[#backend.calls - 2], { "move", ID_A, support.COLUMN_NAME.DONE })
 end)
 
 test("checks replaces the rows with one row per command", function()

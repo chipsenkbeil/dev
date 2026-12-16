@@ -1058,9 +1058,10 @@ function M.order(backend: core.Backend, opts: command.Opts, args: command.Args):
     return { output = table.concat(rows, "\n") }
 end
 
----Close a card as dropped: the reason as a decision note, the label, then the move to Done.
+---Close a card as dropped: the move to Done, the label, then the reason as a decision note.
 ---
----Each step is a command of its own, so when Pomb cannot take a step the steps left are queued.
+---Each step is a command of its own. A refused move queues the steps left.
+---A refused label or note after the move warns.
 ---@param backend the board
 ---@param opts the parsed flags
 ---@param args the parsed card
@@ -1120,16 +1121,19 @@ function M.discard(
         )
     end
     local steps: { guards.Step } = {}
+    steps[#steps + 1] = { sub = "discard_move", args = { word, stages:done_column() } }
+    steps[#steps + 1] = { sub = "label", args = { word, core.DISCARDED } }
     if reason then
         steps[#steps + 1] =
             { sub = "note", args = { word, KIND_FLAG, core.NoteKind.DECISION, reason } }
     end
-    steps[#steps + 1] = { sub = "label", args = { word, core.DISCARDED } }
-    steps[#steps + 1] = { sub = "discard_move", args = { word, stages:done_column() } }
     local warnings: { string } = {}
     for i, step in ipairs(steps) do
         local result = run(step.sub, step.args, home)
-        if result.message then
+        if result.message and i > 1 then
+            warnings[#warnings + 1] =
+                `Moved, but the {step.sub} was not written. {text.sentence(result.message)}`
+        elseif result.message then
             local left: { guards.Step } = {}
             for j = i, #steps do
                 left[#left + 1] = steps[j]

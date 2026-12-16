@@ -534,8 +534,8 @@ test("discard with a reason drops an unplanned Icebox card", function()
     -- Discard it with a reason and move it to Done
     local result = board.run("discard", { "cccccccc", "--reason", "Dropped" }, backend)
     eq(result.output, "discarded cccccccc")
-    eq(backend.calls[#backend.calls][1], "move")
-    eq(backend.calls[#backend.calls][3], support.COLUMN_NAME.DONE)
+    eq(backend.calls[#backend.calls - 2][1], "move")
+    eq(backend.calls[#backend.calls - 2][3], support.COLUMN_NAME.DONE)
 end)
 
 test("move to Done refuses outcomes dev cannot read", function()

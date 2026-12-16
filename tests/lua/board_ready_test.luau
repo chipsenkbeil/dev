@@ -103,7 +103,7 @@ test("discard drops a card with an empty section or a misplaced line", function(
         local result = cmd_board.run("discard", { "cccccccc" }, backend)
         eq(result.message, nil)
         eq(result.output, "discarded cccccccc")
-        eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.DONE })
+        eq(backend.calls[#backend.calls - 1], { "move", ID_C, support.COLUMN_NAME.DONE })
     end
 end)
 

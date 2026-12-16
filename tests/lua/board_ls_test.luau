@@ -148,18 +148,18 @@ test("ls hides every finished column and discard picks the mapped one, else the 
 
     -- Discard into the first finished column
     cmd_board.run("discard", { "11111111-a" }, backend)
-    eq(backend.calls[#backend.calls], { "move", ID_A, support.COLUMN_NAME.DONE })
+    eq(backend.calls[#backend.calls - 1], { "move", ID_A, support.COLUMN_NAME.DONE })
 
     -- Discard into the mapped finished column ahead of the first one
     backend = fake(sample(), nil, { "Archive", support.COLUMN_NAME.DONE })
     backend.column_map = { done = support.COLUMN_NAME.DONE }
     cmd_board.run("discard", { "11111111-a" }, backend)
-    eq(backend.calls[#backend.calls], { "move", ID_A, support.COLUMN_NAME.DONE })
+    eq(backend.calls[#backend.calls - 1], { "move", ID_A, support.COLUMN_NAME.DONE })
 
     -- Fall back to the first finished column when none is mapped
     backend = fake(sample(), nil, { "Archive", support.COLUMN_NAME.DONE })
     cmd_board.run("discard", { "11111111-a" }, backend)
-    eq(backend.calls[#backend.calls], { "move", ID_A, "Archive" })
+    eq(backend.calls[#backend.calls - 1], { "move", ID_A, "Archive" })
 end)
 
 test("resolve takes a unique prefix of at least 8 characters", function()
