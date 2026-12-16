@@ -4377,28 +4377,49 @@ function Backend.add_card_field(self: Backend, name: string): (boolean?, string?
     return true, nil
 end
 
-function Backend.add_highlights(
-    self: Backend,
-    wanted: { core.Highlight }
-): ({ string } | false | nil, string?)
+function Backend.__label_settings(self: Backend): (Doc?, string?, string?)
     local id, message = self:__board_id()
     if not id then
-        return nil, message
+        return nil, message, nil
     end
     local path = "/api/boards/" .. id .. "/label-settings"
     local current
     current, message = self:__object("GET", path)
     if not current then
-        return nil, message or "Pomb sent label settings that dev cannot read."
+        return nil, message or "Pomb sent label settings that dev cannot read.", nil
     end
-    local highlights: { Doc } = rows(current.highlights)
+    return current, nil, path
+end
+
+local function held_labels(current: Doc): { [string]: boolean }
     local held: { [string]: boolean } = {}
-    for _, highlight in ipairs(highlights) do
+    for _, highlight in ipairs(rows(current.highlights)) do
         local label = shape.text(highlight.label)
         if label then
             held[label] = true
         end
     end
+    return held
+end
+
+function Backend.highlights(self: Backend): ({ [string]: boolean }?, string?)
+    local current, message = self:__label_settings()
+    if not current then
+        return nil, message
+    end
+    return held_labels(current), nil
+end
+
+function Backend.add_highlights(
+    self: Backend,
+    wanted: { core.Highlight }
+): ({ string } | false | nil, string?)
+    local current, message, path = self:__label_settings()
+    if not current or not path then
+        return nil, message
+    end
+    local highlights: { Doc } = rows(current.highlights)
+    local held = held_labels(current)
     local added: { string } = {}
     for _, highlight in ipairs(wanted) do
         if not held[highlight.label] then
@@ -4421,10 +4442,15 @@ function Backend.add_highlights(
     return added, nil
 end
 
-function Backend.__roles_granted(self: Backend, board_id: string): (boolean, string?)
-    local reply, message = self:__request("GET", ROLES_LIST_PATH)
+function Backend.roles_held(self: Backend): ({ [string]: boolean }?, string?)
+    local board_id, message = self:__board_id()
+    if not board_id then
+        return nil, message
+    end
+    local reply
+    reply, message = self:__request("GET", ROLES_LIST_PATH)
     if type(reply) ~= "table" then
-        return false, message or "Pomb sent a roles list dev cannot read."
+        return nil, message or "Pomb sent a roles list dev cannot read."
     end
     local held: { [string]: boolean } = {}
     for _, row in ipairs(rows(reply)) do
@@ -4434,6 +4460,14 @@ function Backend.__roles_granted(self: Backend, board_id: string): (boolean, str
                 held[standard] = true
             end
         end
+    end
+    return held, nil
+end
+
+function Backend.__roles_granted(self: Backend): (boolean, string?)
+    local held, message = self:roles_held()
+    if not held then
+        return false, message
     end
     for _, key in ipairs(M.STANDARD_ROLE_KEYS) do
         if not held[key] then
@@ -4448,7 +4482,7 @@ function Backend.add_roles(self: Backend): (({ string } | false)?, string?, stri
     if not id then
         return nil, message, nil
     end
-    local granted, unread = self:__roles_granted(id)
+    local granted, unread = self:__roles_granted()
     if granted then
         return {}, nil, nil
     end

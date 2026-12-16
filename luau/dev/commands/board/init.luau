@@ -12,6 +12,11 @@ return command({
             kind = "boolean",
             help = "Sign in as an admin instead of using the lead token",
         },
+        {
+            name = "dry-run",
+            kind = "boolean",
+            help = "List the changes without writing them, reading with the lead token",
+        },
     },
     run = function(_opts, _args, ctx)
         return require("@dev/cmd/board").invoke("init", ctx)

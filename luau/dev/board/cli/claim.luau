@@ -9,6 +9,7 @@ local device = require("@dev/board/device")
 local gates = require("@dev/board/cli/gates")
 local guards = require("@dev/board/guards")
 local initboard = require("@dev/board/initboard")
+local preview = require("@dev/board/preview")
 local move = require("@dev/board/cli/move")
 local open = require("@dev/board/open")
 local pomb = require("@dev/board/pomb")
@@ -33,6 +34,8 @@ local stages_of = common.stages_of
 local ON_FLAG = gates.ON_FLAG
 
 local ADMIN_SCOPE = "admin"
+local DRY_ADMIN =
+    "Dry run: reading with the lead token and signing in as no admin. A step the lead token cannot read is named below."
 local CLIENT_CHARS = 80
 local FROM_FLAG = "--from"
 
@@ -531,22 +534,28 @@ end
 ---@param name the board's name
 ---@param changes how many changes were made
 ---@param done whether every step ran, false when one was left undone
+---@param dry whether the run wrote nothing
 ---@return the line to print
-local function changes_line(name: string, changes: number, done: boolean): string
+local function changes_line(name: string, changes: number, done: boolean, dry: boolean): string
     if changes == 0 and done then
         return `Board {name} already follows the standard. Nothing changed.`
     end
-    return `board {name}: {text.count(changes, "change")}`
+    local line = `board {name}: {text.count(changes, "change")}`
+    return if dry then `{line} (dry run, nothing written)` else line
 end
 
 ---Bring a local board to the standard.
 ---@param ctx the command context
 ---@param name the `--name` flag, nil when none was given
 ---@param admin whether `--admin` was given
+---@param dry whether `--dry-run` was given
 ---@return code the exit code
-local function init_local(ctx: command.Ctx, name: string?, admin: boolean): number
+local function init_local(ctx: command.Ctx, name: string?, admin: boolean, dry: boolean): number
     if admin then
         command.usage_error(ctx, "--admin applies to a Pomb board, not a local one")
+    end
+    if dry then
+        command.usage_error(ctx, "--dry-run applies to a Pomb board, not a local one")
     end
     local found = open.settings(ctx)
     if name and name ~= found.name then
@@ -566,7 +575,7 @@ local function init_local(ctx: command.Ctx, name: string?, admin: boolean): numb
     if not changes then
         return command.die(init_refusal(why or "", reason))
     end
-    command.say(changes_line(found.name, changes, true))
+    command.say(changes_line(found.name, changes, true, false))
     return 0
 end
 
@@ -603,44 +612,53 @@ end
 
 ---Make or bring a board to the standard, for `dev board init`.
 ---@param ctx the command context
----@param init_opts the parsed flags, `name` and `admin`
+---@param init_opts the parsed flags, `name`, `admin` and `dry_run`
 ---@return code the exit code
 function M.init(ctx: command.Ctx, init_opts: command.Opts): number
     -- Read the flags and hand a local board to its own layout
     local admin = init_opts.admin == true
+    local dry = init_opts.dry_run == true
     local flags: { [string]: string } = {}
     local flag_name = shape.text(init_opts.name)
     if flag_name then
         flags["--name"] = flag_name
     end
     if config.get(ctx.root, "board.backend") == core.Backend.LOCAL then
-        return init_local(ctx, flag_name, admin)
+        return init_local(ctx, flag_name, admin, dry)
     end
 
-    -- Open the board with the lead's token, or sign in as an admin
+    -- Open the board with the lead's token, or sign in as an admin, and never sign in on a dry run
     local limit_stages = setup.config_limit_stages(ctx)
-    if not admin and guards.delete_refusal() == guards.Refusal.NOT_LEAD then
+    local with_lead = dry or not admin
+    if with_lead and guards.delete_refusal() == guards.Refusal.NOT_LEAD then
         command.die(common.not_lead_message("initializes a board"))
     end
     local name, missing = setup.board_name(ctx, flags)
     local url = shape.text(config.user("board.pomb.url"))
     local token = shape.text(config.user("board.pomb.lead_token"))
-    if not admin and token == nil then
+    if with_lead and token == nil then
         command.die(
             "The `lead_token` setting of `[board.pomb]` is not set in `~/.config/dev/config.toml`. "
-                .. "Set it to `pass:<entry>` or run with `--admin`."
+                .. (
+                    if dry
+                        then "Set it to `pass:<entry>`, since a dry run signs in nowhere."
+                        else "Set it to `pass:<entry>` or run with `--admin`."
+                )
         )
     end
     if url == nil then
         return command.die(open.POMB_REFUSALS[pomb.Reason.BAD_URL])
     end
-    local pomb_opts: pomb.Opts = { url = url, token = token, name = name, lead = not admin }
+    local pomb_opts: pomb.Opts = { url = url, token = token, name = name, lead = with_lead }
     local backend, refused = pomb.new(pomb_opts)
     if not backend then
         return command.die(open.POMB_REFUSALS[refused or pomb.Reason.BAD_URL])
     end
     backend.stages = core.stages(open.column_map(ctx.root))
-    if admin then
+    if dry and admin then
+        command.note(DRY_ADMIN)
+    end
+    if admin and not dry then
         local client = `dev-board-init@{setup.host()}`
         local secret, sign_in_reason, detail = device.pair({
             url = pomb_opts.url,
@@ -659,25 +677,29 @@ function M.init(ctx: command.Ctx, init_opts: command.Opts): number
     end
 
     -- Lay the board out and say what changed
-    local changes, why, init_reason = initboard.run(layout_of(backend), name, command.say, {
+    local layout = if dry then preview.wrap(backend) else layout_of(backend)
+    local changes, why, init_reason = initboard.run(layout, name, command.say, {
         stages = backend.stages,
         waiting = true,
         limit_stages = limit_stages,
         lanes = setup.config_lanes(ctx),
         warn_first_lane = true,
+        dry = dry,
         warn = init_warning,
     })
     if not changes then
         return command.die(init_refusal(why or "", init_reason))
     end
-    if missing then
+    if missing and dry then
+        command.say("would write [board] to .dev/config.toml")
+    elseif missing then
         local written, failed = setup.write_section(ctx.root, name)
         if not written then
             command.die(`Cannot write {ctx.root}/.dev/config.toml. {text.sentence(failed or "")}`)
         end
         command.say("wrote [board] to .dev/config.toml")
     end
-    command.say(changes_line(name, changes, init_reason == nil))
+    command.say(changes_line(name, changes, init_reason == nil, dry))
     if init_reason then
         command.die(init_refusal("Some steps were left undone", init_reason))
     end

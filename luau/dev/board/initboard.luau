@@ -49,6 +49,13 @@ M.Reason = { NEEDS_ADMIN = "needs_admin" }
 export type Warning = "roles_unreadable"
 M.Warning = { ROLES_UNREADABLE = "roles_unreadable" }
 
+---What a layout names as the permission or read a step lacks, in the third value of a call.
+M.Missing = {
+    ROLES_UNREADABLE = "roles.unreadable",
+    ROLES_GRANT = "roles.grant",
+    SEATS_MANAGE = "seats.manage",
+}
+
 local DEFAULT_VALUE = "white"
 local LIMIT_GROUP_CARDS = 4
 
@@ -155,6 +162,9 @@ local function by_name(columns: { core.LayoutColumn }): { [string]: core.LayoutC
     end
     return found
 end
+
+local NOT_PREVIEWED =
+    "The board does not exist yet, so the steps after making it are not previewed."
 
 local NO_WAITING_STAGE =
     "This Pomb has no Waiting stage yet, so the Waiting column has none. Run `dev board init` again after Pomb is updated."
@@ -391,11 +401,11 @@ local function roles_step(layout: core.Layout, state: State, say: Say): (boolean
     local ROLES_UNCHANGED = "agent roles unchanged"
     local created, message, missing = layout:add_roles()
     if created == nil then
-        if missing == "roles.unreadable" then
+        if missing == M.Missing.ROLES_UNREADABLE then
             state.warn(M.Warning.ROLES_UNREADABLE, message)
             return true, nil
         end
-        if missing == "roles.grant" then
+        if missing == M.Missing.ROLES_GRANT then
             state.warn("The agent roles are left for `dev board init --admin`.")
             return true, nil
         end
@@ -416,7 +426,7 @@ end
 local function seats_step(layout: core.Layout, state: State, say: Say): (boolean?, string?)
     local added, message, missing = layout:add_seats(M.SEATS)
     if added == nil then
-        if missing == "seats.manage" then
+        if missing == M.Missing.SEATS_MANAGE then
             state.warn("The default seats are left for `dev board init --admin`.")
             return true, nil
         end
@@ -838,6 +848,8 @@ export type RunOpts = {
     lanes: { string }?,
     ---whether to warn when the first lane is unlisted, false when nil
     warn_first_lane: boolean?,
+    ---whether the layout writes nothing, which ends the run after it says a missing board is made
+    dry: boolean?,
     ---prints one warning, where `line` is a `Warning` with its `detail`, or a sentence, and
     ---`reason` is set when the token may not change the board; standard error when nil
     warn: ((line: string, detail: string?, reason: Reason?) -> ())?,
@@ -865,6 +877,12 @@ function M.run(
         return stop(layout, message)
     end
     local changes = 0
+    if not found and given.dry then
+        say(`created board {name}`)
+        local warn = given.warn or command.note
+        warn(NOT_PREVIEWED)
+        return 1, nil, nil
+    end
     if not found then
         local ok: boolean?
         local template: string?

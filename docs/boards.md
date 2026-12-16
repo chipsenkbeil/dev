@@ -422,7 +422,24 @@ Waiting stage yet.
 dev board init
 dev board init --name ci
 dev board init --admin
+dev board init --dry-run
 ```
+
+`--dry-run` previews the run on a Pomb board. It reads the board as a real
+run does and prints the same change lines and warnings, then `board X: N
+changes (dry run, nothing written)`, or the nothing-changed line when the board
+follows the standard. It sends no POST, PUT or PATCH. A local board refuses it.
+
+- It reads with the configured `lead_token` and never signs in, so it can run
+  before an admin sign-in is approved. `--admin` with `--dry-run` signs in
+  nowhere either, and prints a line saying so.
+- A write cannot fail in a dry run, so it cannot say that the lead token would
+  be refused one. It names only the steps whose reads the lead token cannot
+  make, such as the agent roles list, as `left for --admin`.
+- A column the run would add joins the later steps, so the lines for its stage
+  and lock appear as in a real run.
+- A board that does not exist yet gets the `created board` line and a warning
+  that the later steps are not previewed.
 
 What it lays out:
 
@@ -2427,7 +2444,8 @@ second limit, and dev holds no credential for them.
 
 ### init
 
-`dev board init [--name N] [--admin]` brings the board to the standard.
+`dev board init [--name N] [--admin] [--dry-run]` brings the board to the
+standard, or with `--dry-run` lists the changes and writes none.
 
 - It prints one line per change (below).
 

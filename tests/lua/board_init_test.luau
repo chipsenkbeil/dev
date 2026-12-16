@@ -1783,8 +1783,8 @@ test("init posts only the card fields a Pomb board lacks", function()
     eq(writes(root), 3)
 end)
 
-test("init sends the changes an old board needs as the API's own calls", function()
-    -- Lay out an old board with a stock palette and one card to rename
+---Lay out an old board with a stock palette and one card to rename.
+local function old_board()
     local root, home, tmp = sandbox()
     local last = DETAIL
     local ordered = {
@@ -1821,10 +1821,16 @@ test("init sends the changes an old board needs as the API's own calls", functio
         column_id = READY_COLUMN,
         color_id = "yellow-id",
     }) .. "," .. turn_row(support.COLUMN_NAME.ICEBOX) .. "]}"))
+    return root, home, tmp
+end
 
-    -- Run init and check the calls it sent
+test("init sends the changes an old board needs as the API's own calls", function()
+    -- Lay out an old board and run init
+    local root, home, tmp = old_board()
     local out, code = dev(root, home, tmp, { "board", "init" })
     eq(code, 0)
+
+    -- Check the calls it sent
     local calls = calls_of(root)
     ok(calls:find("-X POST", 1, true), calls)
     ok(
@@ -3756,4 +3762,170 @@ test("init refuses a lane name that is empty", function()
     eq(code, 1, out)
     ok(out:find(LANES_DIE, 1, true), out)
     eq(writes(root), 0)
+end)
+
+local DRY_SUFFIX = " (dry run, nothing written)"
+
+---List every request the server got that is not a GET, one line each.
+local function mutations(root)
+    local found = {}
+    for line in SERVERS[root]:requests():gmatch("[^\n]+") do
+        local method = line:match("^(%u+) %S+ body=")
+        if method and method ~= "GET" then
+            found[#found + 1] = line
+        end
+    end
+    return found
+end
+
+test("init --dry-run prints the lines a real run prints and sends no write", function()
+    -- Dry run an old board that needs many changes
+    local root, home, tmp = old_board()
+    assert(fs.write(root .. "/rolelist.json", granted_roles()))
+    local dry, dry_code = dev(root, home, tmp, { "board", "init", "--dry-run" })
+    eq(dry_code, 0, dry)
+    eq(mutations(root), {})
+
+    -- Check the lines it printed are the ones a real run prints
+    ok(dry:find(`moved column {support.COLUMN_NAME.ICEBOX} to position 0\n`, 1, true), dry)
+    ok(dry:find(DRY_SUFFIX .. "\n", 1, true), dry)
+    local real, real_code = dev(root, home, tmp, { "board", "init" })
+    eq(real_code, 0, real)
+    ok(#mutations(root) > 0)
+    eq((dry:gsub(DRY_SUFFIX:gsub("%p", "%%%0"), "")), real)
+end)
+
+test("init --dry-run on a board at the standard says nothing changed and writes nothing", function()
+    -- Dry run a board that already follows the standard
+    local root, home, tmp = sandbox({ rolelist = granted_roles() })
+    local out, code = dev(root, home, tmp, { "board", "init", "--dry-run" })
+
+    -- Check the nothing-changed line and no write
+    eq(code, 0, out)
+    eq(out, STANDARD_OUT)
+    eq(mutations(root), {})
+end)
+
+test("init --dry-run carries the columns it would add into the later steps", function()
+    -- Dry run a board that has a Backlog column and nothing else
+    local root, home, tmp = sandbox()
+    assert(
+        fs.write(
+            root .. "/detail.json",
+            '{"id":"board-1","name":"demo","swimlanes":[],'
+                .. '"columns":[{"id":"col-Backlog","name":"Backlog","is_done":false}]}'
+        )
+    )
+    local out, code = dev(root, home, tmp, { "board", "init", "--dry-run" })
+
+    -- Check each column is added and none is missing afterwards
+    eq(code, 0, out)
+    local names = support.COLUMN_NAME
+    ok(out:find(`added column {names.ICEBOX}\n`, 1, true), out)
+    ok(out:find(`added column {names.DONE}\n`, 1, true), out)
+    ok(
+        out:find(`marked {names.BLOCKED} as the column of cards waiting on an answer\n`, 1, true),
+        out
+    )
+    eq(out:find("still has no", 1, true), nil, out)
+    eq(mutations(root), {})
+end)
+
+test("init --dry-run shows a renamed column to the steps after it", function()
+    -- Dry run a board that holds In Review and lacks Waiting
+    local root, home, tmp = sandbox({ rolelist = granted_roles() })
+    local parts = {}
+    for _, name in ipairs(STANDARD) do
+        if name == support.COLUMN_NAME.REVIEW then
+            name = support.COLUMN_NAME.IN_REVIEW
+        end
+        parts[#parts + 1] = column_json(name)
+    end
+    assert(fs.write(root .. "/detail.json", DETAIL .. table.concat(parts, ",") .. "]}"))
+    local out, code = dev(root, home, tmp, { "board", "init", "--dry-run" })
+
+    -- Check the rename and the added Waiting column both show, and nothing fails
+    eq(code, 0, out)
+    local names = support.COLUMN_NAME
+    ok(out:find(`renamed column {names.IN_REVIEW} to {names.REVIEW}\n`, 1, true), out)
+    ok(out:find(`added column {WAITING}\n`, 1, true), out)
+    eq(out:find("still has no", 1, true), nil, out)
+    eq(mutations(root), {})
+end)
+
+test("init --dry-run warns and goes on when the roles list is unreadable", function()
+    -- Make the roles list answer 500
+    local root, home, tmp = sandbox()
+    assert(fs.write(root .. "/rolelist.fail", '500|{"message":"boom"}'))
+    local out, code = dev(root, home, tmp, { "board", "init", "--dry-run" })
+
+    -- Check the warning, the exit code and that nothing was written
+    eq(code, 0, out)
+    ok(out:find("Agent roles were not checked. The roles list could not be read.", 1, true), out)
+    eq(mutations(root), {})
+end)
+
+test("init --dry-run --admin reads with the lead token and signs in nowhere", function()
+    -- Dry run with --admin
+    local root, home, tmp = sandbox({ rolelist = granted_roles() })
+    local out, code = dev(root, home, tmp, { "board", "init", "--admin", "--dry-run" })
+
+    -- Check it says so, never opens a sign-in and sends the lead token
+    eq(code, 0, out)
+    ok(out:find("Dry run: reading with the lead token and signing in as no admin.", 1, true), out)
+    eq(polls_of(root), 0)
+    eq(SERVERS[root]:requests():find("/api/v1/auth/device", 1, true), nil)
+    eq(stdin_of(root), 'header = "Authorization: Bearer ' .. TOKEN .. '"\n')
+    eq(mutations(root), {})
+end)
+
+test("init --dry-run needs the lead token even with --admin", function()
+    -- Dry run with no lead token configured
+    local root, home, tmp = sandbox({
+        user = table.concat({ "[board.pomb]", 'url = "http://127.0.0.1:1"', "" }, "\n"),
+    })
+    local out, code = dev(root, home, tmp, { "board", "init", "--admin", "--dry-run" })
+
+    -- Check it names the setting and sends nothing
+    eq(code, 1, out)
+    ok(out:find("`lead_token` setting of `[board.pomb]` is not set", 1, true), out)
+    ok(out:find("a dry run signs in nowhere", 1, true), out)
+    eq(mutations(root), {})
+end)
+
+test("init --dry-run on a missing board says it is made and previews no more", function()
+    -- Dry run on a Pomb that lists no board
+    local root, home, tmp = sandbox()
+    assert(fs.write(root .. "/boards.json", "[]"))
+    local out, code = dev(root, home, tmp, { "board", "init", "--dry-run" })
+
+    -- Check the made-board line, the note and no write
+    eq(code, 0, out)
+    ok(out:find("created board demo\n", 1, true), out)
+    ok(out:find("so the steps after making it are not previewed.", 1, true), out)
+    ok(out:find("board demo: 1 change" .. DRY_SUFFIX .. "\n", 1, true), out)
+    eq(mutations(root), {})
+end)
+
+test("init --dry-run names the roles the board lacks", function()
+    -- Dry run with one role off the board
+    local root, home, tmp = sandbox({ rolelist = granted_roles("verifier") })
+    local out, code = dev(root, home, tmp, { "board", "init", "--dry-run" })
+
+    -- Check it names that role and sends no roles post
+    eq(code, 0, out)
+    ok(out:find("created agent roles verifier\n", 1, true), out)
+    eq(mutations(root), {})
+end)
+
+test("init --dry-run is refused on a local board", function()
+    -- Run it on a local board
+    local root, home, tmp = sandbox({
+        project = table.concat({ "[board]", 'backend = "local"', 'name = "demo"', "" }, "\n"),
+    })
+    local out, code = dev(root, home, tmp, { "board", "init", "--dry-run" })
+
+    -- Check the usage error
+    eq(code, 2, out)
+    ok(out:find("--dry-run applies to a Pomb board, not a local one", 1, true), out)
 end)
