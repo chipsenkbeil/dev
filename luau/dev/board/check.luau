@@ -1797,16 +1797,40 @@ local function document_field(doc: unknown, field: string): string?
     return nil
 end
 
----Read the git tree id a run is held to, which is the source tree a staged run declares.
+---Read the git tree id a run is held to, which is the source tree a staged run declares when its
+---row may stage.
 ---@param doc the run's document
----@return tree the source tree when the run names one, else its tree, nil when it names neither
+---@param staging whether the row is listed in `board.check.source_tree_rows`
+---@return tree the declared source tree of a staging row, else the run's tree, nil for neither
 ---@return source whether the id is the declared source tree
-local function document_tree(doc: unknown): (string?, boolean)
+local function document_tree(doc: unknown, staging: boolean): (string?, boolean)
     local source = document_field(doc, "source_tree")
-    if source then
+    if source and staging then
         return source, true
     end
     return document_field(doc, "tree"), false
+end
+
+---Tell whether a row's words begin with the words of a listed staging row.
+---
+---The match is by whole words, so `dev oracle` lists `dev oracle check x` and not `dev oraclex`.
+---@param argv the row's words
+---@param listed the listed rows' words, from `M.argv`
+---@return staging whether the row may stage
+function M.staging_row(argv: { string }, listed: { { string } }): boolean
+    for _, words in ipairs(listed) do
+        local match = #words <= #argv
+        for i = 1, #words do
+            if not match or argv[i] ~= words[i] then
+                match = false
+                break
+            end
+        end
+        if match then
+            return true
+        end
+    end
+    return false
 end
 
 ---Find the run whose passed result a job of a run took.
@@ -1838,13 +1862,17 @@ export type HoldOpts = {
     expected: string?,
     ---whether the rows are meant to fail, which only notes a mismatch
     expect_fail: boolean,
+    ---the words of each row listed in `board.check.source_tree_rows`, whose run may declare a
+    ---source tree
+    staging: { { string } },
 }
 
 ---Read the tree and reused run of each row ci run and hold a passed row to the checked tree.
 ---
 ---A row whose run, or whose reused job's run, tested another tree fails with both trees named.
----A run that declares a source tree is held to that tree instead of its own. A run with no tree is
----kept with no comparison and a note says so. Each row is read once.
+---A run of a listed staging row that declares a source tree is held to that tree instead of its
+---own, and a run of any other row that declares one fails. A run with no tree is kept with no
+---comparison and a note says so. Each row is read once.
 ---@param opts the rows and the checked commit's tree
 ---@return notes the sentences to print after the rows, in place order
 function M.hold_trees(opts: HoldOpts): { string }
@@ -1864,9 +1892,12 @@ function M.hold_trees(opts: HoldOpts): { string }
         if row and not row.held and row.run_id ~= NO_RUN and row.result ~= M.Result.NOT_RUN then
             row.held = true
             local doc = read(row.run_id)
+            local staging = M.staging_row(opts.argvs[place], opts.staging)
+            local words = table.concat(opts.argvs[place], " ")
+            local declared = if doc then document_field(doc, "source_tree") else nil
             local tree, staged = nil, false
             if doc then
-                tree, staged = document_tree(doc)
+                tree, staged = document_tree(doc, staging)
             end
             local job = M.job_row(opts.argvs[place], opts.own)
             row.tree = tree
@@ -1879,6 +1910,9 @@ function M.hold_trees(opts: HoldOpts): { string }
                         place,
                         row.run_id
                     )
+                elseif declared and not staging then
+                    problem =
+                        `The ci run {row.run_id} declares source tree {short(declared)}, but row {words} is not listed in board.check.source_tree_rows.`
                 elseif not tree then
                     notes[#notes + 1] = string.format(
                         "Row %d: ci run %s names no tree, so it was recorded with no tree comparison.",
@@ -1903,10 +1937,18 @@ function M.hold_trees(opts: HoldOpts): { string }
                 if row.reused and not problem and opts.expected then
                     local source = read(row.reused)
                     local reused_tree, reused_staged = nil, false
+                    local reused_declared = if source
+                        then document_field(source, "source_tree")
+                        else nil
                     if source then
-                        reused_tree, reused_staged = document_tree(source)
+                        reused_tree, reused_staged = document_tree(source, staging)
                     end
-                    if not reused_tree then
+                    if reused_declared and not staging then
+                        problem =
+                            `The ci run {row.run_id} took its result from run {row.reused}, which declares source tree {short(
+                                reused_declared
+                            )}, but row {words} is not listed in board.check.source_tree_rows.`
+                    elseif not reused_tree then
                         notes[#notes + 1] = string.format(
                             "Row %d: the reused run %s names no tree, so it was recorded with no tree comparison.",
                             place,

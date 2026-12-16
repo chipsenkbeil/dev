@@ -2072,6 +2072,8 @@ type GroupCheckOpts = {
     touch: string?,
     ---the value of `narrow` under `[board.check]`, as TOML text, unset when nil
     narrow: string?,
+    ---the value of `source_tree_rows` under `[board.check]`, as TOML text, unset when nil
+    source_rows: string?,
     ---the shell a fake `dev` runs for a row that runs on its own, which notes its call in the
     ---ci log
     own: string?,
@@ -2095,14 +2097,21 @@ local function group_check(opts)
     for path, text in pairs(opts.files or {}) do
         files[path] = text
     end
-    if opts.narrow then
+    if opts.narrow or opts.source_rows then
+        local settings = {}
+        if opts.narrow then
+            settings[#settings + 1] = "narrow = " .. opts.narrow
+        end
+        if opts.source_rows then
+            settings[#settings + 1] = "source_tree_rows = " .. opts.source_rows
+        end
         files[".dev/config.toml"] = table.concat({
             "[board]",
             'backend = "local"',
             'name = "mine"',
             "",
             "[board.check]",
-            "narrow = " .. opts.narrow,
+            table.concat(settings, "\n"),
             "",
         }, "\n")
     end
@@ -2413,12 +2422,15 @@ test("a reused run that names no tree is recorded with no comparison and says so
     ok(out:find("the reused run 5ea111 names no tree", 1, true), out)
 end)
 
+local STAGING = '["dev --remote lint", "dev --remote test"]'
+
 test("a run whose source tree is the checked tree passes despite its own tree", function()
     local out, code, body, _, _, _, tree = group_check({
         jobs = PASSED,
         run = group_run(0),
         tree = OTHER_TREE,
         source_tree = true,
+        source_rows = STAGING,
     })
     eq(code, 0, out)
     eq(check.parse(body).rows[1].result, "pass")
@@ -2431,6 +2443,7 @@ test("a run whose source tree differs fails naming the run, both trees and sourc
         run = group_run(0),
         tree = true,
         source_tree = OTHER_TREE,
+        source_rows = STAGING,
     })
     eq(code, 1, out)
     ok(
@@ -2451,6 +2464,7 @@ test("a reused run is held to its source tree when it names one", function()
         tree = true,
         reused_tree = OTHER_TREE,
         reused_source_tree = true,
+        source_rows = STAGING,
     })
     eq(code, 0, out)
 
@@ -2460,12 +2474,93 @@ test("a reused run is held to its source tree when it names one", function()
         tree = true,
         reused_tree = true,
         reused_source_tree = OTHER_TREE,
+        source_rows = STAGING,
     })
     eq(code, 1, out)
     ok(
         out:find("took its result from run 5ea111, which tested source tree aaaaaaaaaaaa", 1, true),
         out
     )
+end)
+
+test(
+    "a run that declares a source tree on a row the setting does not list fails the row",
+    function()
+        local out, code, body = group_check({
+            jobs = PASSED,
+            run = group_run(0),
+            tree = true,
+            source_tree = true,
+        })
+        eq(code, 1, out)
+        ok(out:find("The ci run 8cb600 declares source tree", 1, true), out)
+        ok(
+            out:find(
+                "but row dev --remote lint is not listed in board.check.source_tree_rows.",
+                1,
+                true
+            ),
+            out
+        )
+        eq(check.parse(body).rows[1].result, "fail")
+    end
+)
+
+test("a source tree on an unlisted row is only printed under expect-fail", function()
+    local out, _, body = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        tree = true,
+        source_tree = true,
+        attach = "8cb600",
+        expect_fail = true,
+    })
+    ok(out:find("Row 1: The ci run 8cb600 declares source tree", 1, true), out)
+    eq(check.parse(body).rows[1].result, "pass")
+end)
+
+test("a reused run that declares a source tree under an unlisted row fails the row", function()
+    local out, code = group_check({
+        jobs = REUSED_LINT,
+        run = group_run(0),
+        tree = true,
+        reused_tree = true,
+        reused_source_tree = true,
+    })
+    eq(code, 1, out)
+    ok(out:find("took its result from run 5ea111, which declares source tree", 1, true), out)
+    ok(out:find("is not listed in board.check.source_tree_rows.", 1, true), out)
+end)
+
+test("a source_tree_rows setting that is no list of rows is refused before any row runs", function()
+    for _, setting in ipairs({ '"dev regress"', '[""]', "[1]" }) do
+        local out, code, _, log = group_check({
+            jobs = PASSED,
+            run = group_run(0),
+            tree = true,
+            source_rows = setting,
+        })
+        eq(code, 1, out)
+        ok(out:find("board.check.source_tree_rows", 1, true), out)
+        eq(log, "")
+    end
+end)
+
+test("an entry of source_tree_rows lists every row that begins with its words", function()
+    local function listed(row, entries)
+        local words = {}
+        for _, entry in ipairs(entries) do
+            words[#words + 1] = check.argv(entry)
+        end
+        return check.staging_row(check.argv(row), words)
+    end
+    eq(listed("dev oracle check a", { "dev oracle check" }), true)
+    eq(listed("dev oracle check", { "dev oracle check" }), true)
+    eq(listed("! dev  oracle   check a", { "dev oracle check" }), true)
+    eq(listed("dev oracle check a", { "!  dev   oracle check" }), true)
+    eq(listed("dev oraclex check a", { "dev oracle" }), false)
+    eq(listed("dev oracle", { "dev oracle check" }), false)
+    eq(listed("dev --remote lint", {}), false)
 end)
 
 test("a run whose source tree is not a tree id is compared by its own tree", function()

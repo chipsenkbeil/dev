@@ -391,6 +391,34 @@ local function mac_only_files(root: string): { [string]: boolean }
     return listed
 end
 
+---Read the rows the project lets stage a copy of the tree.
+---
+---A `source_tree_rows` that is not a list of non-blank command rows ends the process with exit 1.
+---@param root the project root
+---@return listed the words of each listed row, empty when none is set
+local function source_tree_rows(root: string): { { string } }
+    local key = "board.check.source_tree_rows"
+    local value = config.get(root, key)
+    local listed: { { string } } = {}
+    if value == nil then
+        return listed
+    end
+    local items = shape.items(value)
+    local bad = type(value) ~= "table" or (#items == 0 and next(value) ~= nil)
+    for _, row in ipairs(if bad then {} else items) do
+        local argv = if type(row) == "string" then check.argv(row) else nil
+        if argv then
+            listed[#listed + 1] = argv
+        else
+            bad = true
+        end
+    end
+    if bad then
+        command.die(`The \`{key}\` setting must be a list of command rows.`)
+    end
+    return listed
+end
+
 ---Tell whether the card already holds a record with the same commit, change, mode and sum.
 ---@param backend the board backend
 ---@param id the card id
@@ -758,6 +786,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
         env[check.TREE_ENV] = expected
     end
     local listed = mac_only_files(root_of(backend))
+    local staging = source_tree_rows(root_of(backend))
     local mac: { [number]: boolean } = {}
     for i, argv in ipairs(argvs) do
         if not flags.run and check.mac_only(argv, listed, own) then
@@ -952,6 +981,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
                 own = own,
                 expected = expected,
                 expect_fail = flags.expect_fail,
+                staging = staging,
             }))
         do
             tree_notes[#tree_notes + 1] = found

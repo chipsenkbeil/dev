@@ -1871,6 +1871,20 @@ neither passed nor failed. A `mac_only` that is not a list of file paths makes
 mac_only = ["tests/lua/mac_only_test.luau"]
 ```
 
+The table also takes a `source_tree_rows` list of the rows that may stage their
+own tree. An entry lists every row whose words begin with the entry's words, so
+the entry `dev board` lists the row `dev board check CARD` for every CARD. The
+match is by whole words, so an entry never lists a row that merely starts with
+the same letters. A leading `! ` and extra spaces do not matter. Only a
+listed row is compared by its run's `source_tree`, as the tree comparison below
+describes. A `source_tree_rows` that is not a list of command rows makes `dev
+board check` exit 1 and name `board.check.source_tree_rows`:
+
+```toml
+[board.check]
+source_tree_rows = ["dev regress", "dev oracle check"]
+```
+
 `dev board check` and the `dev board land` recheck narrow a plain
 `dev --remote test` row, one with no words after it, to the suites that cover
 the working-copy change. This is the selection rule:
@@ -3542,10 +3556,16 @@ a failure.
 
 A run that stages its own tree, as a row does that copies the project and edits
 the copy before it runs ci, declares the tree it was staged from as
-`source_tree` in its document. `check` then compares that tree in place of
-`tree`, for the run and for a reused run alike, and a mismatch reads `tested
-source tree A`. A run with no `source_tree`, or a null one, is compared by its
-`tree` as above. Every row runs with `DEV_CHECK_TREE` set to the full git tree
+`source_tree` in its document. For a row the `source_tree_rows` setting lists,
+`check` compares that tree in place of `tree`, for the run and for a reused run
+alike, and a mismatch reads `tested source tree A`. A run that declares a
+`source_tree` under a row the setting does not list fails the row with `The ci
+run RUN declares source tree A, but row ROW is not listed in
+board.check.source_tree_rows.`, and for a reused run with `took its result from
+run ID, which declares source tree A, but row ROW is not listed in
+board.check.source_tree_rows.` Under `--expect-fail` the sentence is only
+printed. A run with no `source_tree`, or a null one, is compared by its `tree`
+as above. Every row runs with `DEV_CHECK_TREE` set to the full git tree
 id of the commit the check records, which a staging row passes to `ci run
 --source-tree`.
 
