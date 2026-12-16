@@ -1328,6 +1328,7 @@ test("notes, note --edit and note --delete reach pomb's comment routes", functio
         out,
         table.concat({
             "aaaaaaaa  worker  -  -  2026-10-27 09:30  first",
+            (" "):rep(42) .. "line",
             "dddddddd  human   -  x  2026-10-27 10:00  mine? no",
             "",
         }, "\n")

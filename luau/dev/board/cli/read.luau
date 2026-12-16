@@ -501,7 +501,7 @@ function M.notes(backend: core.Backend, _opts: command.Opts, args: command.Args)
     if not list then
         return failure(message)
     end
-    return { output = comment_lines(list, { checks = card.checks }) }
+    return { output = comment_lines(list, { whole = true, checks = card.checks }) }
 end
 
 ---Print a card's history.

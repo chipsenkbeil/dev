@@ -52,14 +52,15 @@ test("note accepts a short body of ids and paths", function()
     eq(result.output, "noted cccccccc")
 end)
 
-test("notes lists each comment with its id prefix, writer, time and first line", function()
-    -- List the comments with the first line of each body
+test("notes lists each comment with its id prefix, writer, time and whole body", function()
+    -- List the comments with the later lines of a body indented and a one-line body alone
     local backend = with_comments()
     local result = board.run("notes", { "cccccccc" }, backend)
     eq(
         result.output,
         table.concat({
             "aaaaaaaa  worker  decision  reviewer  2026-10-27 09:30  first line",
+            (" "):rep(BODY_COLUMN) .. "second",
             "bbbbbbbb  human   -         -         2026-10-27 10:00  ok",
         }, "\n")
     )
@@ -72,7 +73,7 @@ test("notes lists each comment with its id prefix, writer, time and first line",
     eq(board.run("notes", { "deadbeef" }, backend).code, 1)
 end)
 
-test("show indents the rest of a multi-line body under its body, notes keeps one line", function()
+test("show and notes indent the rest of a multi-line body under its body", function()
     -- Give a card two comments with multi-line bodies
     local backend = fake(sample())
     backend.listed = {
@@ -104,12 +105,15 @@ test("show indents the rest of a multi-line body under its body, notes keeps one
         }, "\n")
     )
 
-    -- Keep one line per comment in the notes listing
+    -- Print the same indented lines in the notes listing
     eq(
         board.run("notes", { "cccccccc" }, backend).output,
         table.concat({
             "aaaaaaaa  worker  decision  reviewer  2026-10-27 09:30  1. first",
+            "",
+            (" "):rep(BODY_COLUMN) .. "2. second",
             "bbbbbbbb  human   -         -         2026-10-27 10:00  ok",
+            (" "):rep(BODY_COLUMN) .. "more",
         }, "\n")
     )
 end)

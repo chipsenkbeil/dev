@@ -1354,8 +1354,8 @@ note replays with both.
 - its kind
 - its role label (`-` when it has none)
 - the time in UTC
-- the first line of the body (`show` prints the rest of a multi-line body,
-  `notes` does not)
+- the first line of the body, with the rest of a multi-line body indented under
+  it, as `show` prints it
 
 `note CARD --edit COMMENT TEXT` replaces the text of one of your own comments
 and `note CARD --delete COMMENT` removes it. `COMMENT` is an id prefix of at
@@ -3352,6 +3352,8 @@ on another board of the same Pomb server.
   name (else the actor kind), the comment's kind (`-` for none), its role label
   (`-` for none, and Pomb's default `api-token` counts as none), the time to
   the minute in UTC and the first line of the body.
+- The later lines of a multi-line body, and the menu of an open question,
+  follow indented under the body column, as `show` prints them.
 - It prints `no comments` when there are none.
 
 ### history

@@ -201,7 +201,7 @@ test("show lists an open ask's choices and marks the recommended one", function(
     ok(not result.output:find("1. yes", 1, true), result.output)
 end)
 
-test("notes prints an answered question's choice and quote and an open one's not", function()
+test("notes prints an answered question's choice and quote and an open one's menu", function()
     -- Give a card an answered question and an open one
     local backend = fake(sample())
     local choices = {
@@ -231,16 +231,18 @@ test("notes prints an answered question's choice and quote and an open one's not
         },
     }
 
-    -- Expect notes to show the answer under the first question and nothing under the open one
+    -- Expect notes to show the answer under the first question and the menu under the open one
     local lines = {}
     for line in cmd_board.run("notes", { "cccccccc" }, backend).output:gmatch("[^\n]+") do
         lines[#lines + 1] = line:match("^%s*(.-)$")
     end
-    eq(#lines, 4)
+    eq(#lines, 6)
     ok(lines[1]:find("Which way?", 1, true), lines[1])
     eq(lines[2], "answered: 2. right (" .. support.COLUMN_NAME.BACKLOG .. ")")
     eq(lines[3], "quote: go right")
     ok(lines[4]:find("And now?", 1, true), lines[4])
+    eq(lines[5], "1. left (" .. support.COLUMN_NAME.READY .. ")")
+    eq(lines[6], "2. right (" .. support.COLUMN_NAME.BACKLOG .. ")")
 
     -- Expect show to keep the open question's menu and show the answer too
     local shown = cmd_board.run("show", { "cccccccc" }, backend).output
