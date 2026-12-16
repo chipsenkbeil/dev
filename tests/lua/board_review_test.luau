@@ -784,6 +784,49 @@ test("review refuses a fourth new commit after three rounds with findings", func
     eq(#comments(home), 3)
 end)
 
+test("review takes a fourth new commit after three rounds with only style findings", function()
+    -- Review three commits with a style review finding, then a style recheck finding
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    local ids = commit_ids(root, head, 4)
+    for index = 1, 2 do
+        local out, code = review_commit(root, home, id, ids[index], "style")
+        eq(code, 0, out)
+    end
+    local out, code = review_commit(root, home, id, ids[3], "code", nil, "clean")
+    eq(code, 0, out)
+    out, code = review_commit(root, home, id, ids[3], "recheck", "style", "minor")
+    eq(code, 0, out)
+
+    -- Record the fourth commit, since no round holds a code or test finding
+    out, code = review_commit(root, home, id, ids[4], "code")
+    eq(code, 0, out)
+    eq(#comments(home), 5)
+end)
+
+test("review refuses a fourth commit after three rounds with a code or test finding", function()
+    -- Review three commits with a minor test, a test recheck and a code recheck finding
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    local ids = commit_ids(root, head, 4)
+    local out, code = review_commit(root, home, id, ids[1], "test", nil, "minor")
+    eq(code, 0, out)
+    out, code = review_commit(root, home, id, ids[2], "test", nil, "clean")
+    eq(code, 0, out)
+    out, code = review_commit(root, home, id, ids[2], "recheck", "test", "minor")
+    eq(code, 0, out)
+    out, code = review_commit(root, home, id, ids[3], "style", nil, "clean")
+    eq(code, 0, out)
+    out, code = review_commit(root, home, id, ids[3], "recheck", "code", "needs-work")
+    eq(code, 0, out)
+
+    -- Refuse the fourth and record nothing
+    out, code = review_commit(root, home, id, ids[4], "code")
+    eq(code, 1, out)
+    ok(out:find("findings in 3 review rounds", 1, true), out)
+    eq(#comments(home), 5)
+end)
+
 test("review takes a round cap of 5 from the project config", function()
     -- Raise the cap to 5 and review five commits
     local root, home, head = git_root()

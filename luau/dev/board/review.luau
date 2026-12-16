@@ -223,11 +223,12 @@ end
 ---Count the review rounds of a card that count toward its cap, and say whether a commit is in one.
 ---
 ---A review round is the set of reviews recorded at one commit, and a recheck joins the round of the
----commit it names. A round counts only when some review in it has the verdict minor or needs-work,
----so a round where every review is clean never counts.
+---commit it names. A round counts only when a code or test review, or a recheck of code or test, in
+---it has the verdict minor or needs-work, so a round where every review is clean, or where only a
+---style review or style recheck is not, never counts.
 ---@param comments the card's comments
 ---@param commit the commit a new review names
----@return counted the number of rounds with a finding
+---@return counted the number of rounds with a code or test finding
 ---@return joined true when a review at the commit is already recorded
 function M.standing(comments: { core.Comment }, commit: string): (number, boolean)
     local found: { [string]: boolean } = {}
@@ -236,7 +237,10 @@ function M.standing(comments: { core.Comment }, commit: string): (number, boolea
         local record = M.parse(comment.body)
         if record then
             found[record.commit] = found[record.commit] or false
-            if record.verdict == M.Verdict.MINOR or record.verdict == M.Verdict.NEEDS_WORK then
+            local seat = if record.kind == "recheck" then record.of else record.kind
+            local finding = record.verdict == M.Verdict.MINOR
+                or record.verdict == M.Verdict.NEEDS_WORK
+            if finding and seat ~= "style" then
                 found[record.commit] = true
             end
             joined = joined or record.commit == commit

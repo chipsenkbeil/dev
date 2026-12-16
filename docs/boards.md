@@ -3987,9 +3987,13 @@ A recheck record carries `of=code`, `of=style` or `of=test` between
 `change=` and `verdict=`. No other kind has it.
 
 A review round is the set of reviews recorded at one commit. A recheck joins
-the round of the commit it names. A round counts toward the cap only when some
-review in it has the verdict `minor` or `needs-work`, so a round where every
-review is `clean`, such as a re-review after a rebase, never counts. The
+the round of the commit it names. A round counts toward the cap only when a
+`code` or `test` review, or an `--of code` or `--of test` recheck, in it has the
+verdict `minor` or `needs-work`. A round where every review is `clean`, such as
+a re-review after a rebase, never counts, and neither does a round whose only
+findings are `style` reviews or `--of style` rechecks. Land still reads every
+kind, so a style finding blocks it as before (the owner's answer on the ci
+cards f43ac322 and aebbf117). The
 `round_cap` setting under `[board.review]` is a whole number from 1 up, and it
 is 3 when unset. `review` refuses a review at a commit that holds no review yet
 when the card already has `round_cap` counted rounds. It exits 1, records
