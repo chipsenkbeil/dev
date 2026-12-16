@@ -5294,9 +5294,9 @@ Whose comment:
 ### move
 
 `dev board move CARD COLUMN [--lane L] [--max-size N] [--to-board NAME]
-[--wait SECONDS]` moves the card to the top of the column and prints `moved <id
-prefix> to <column>`. CARD may be `BOARD:PREFIX` for a card of another board of
-the same Pomb server, and the move acts on that board.
+[--wait SECONDS] [--no-change]` moves the card to the top of the column and
+prints `moved <id prefix> to <column>`. CARD may be `BOARD:PREFIX` for a card
+of another board of the same Pomb server, and the move acts on that board.
 
 - The card keeps its swimlane. `--lane L` moves it to that lane too, and puts it
   at the top of the column in that lane. Pomb counts a position within one
@@ -5402,11 +5402,18 @@ The refusals run in this order:
   workspace, removes that workspace the way the land cleanup does, and prints
   its lines after the move line. A move from any other folder removes nothing.
   The move writes the done note `Closed with no change.` too.
-- A card that lands nothing closes by one route: `dev board label CARD
-  +no-change`, then the move into Done. A move into Release or Done of a card
-  without the label whose working copy is empty is refused with ``The
-  working-copy commit is empty. There is no change to land.`` followed by a
-  sentence that names that route.
+- A card that lands nothing closes by one of two routes: `dev board label CARD
+  +no-change`, then the move into Done, or `dev board move CARD done
+  --no-change`. The flag takes the no-change route for a card that lacks the
+  label: the same guards run, the card moves into Done first, then the move
+  writes the label and the done note. That order matters for a Pomb task at
+  its size cap, which Pomb lets grow only once it sits in a done column. A
+  label that fails after the move warns and skips the note, and one that fails
+  because Pomb is unreachable queues the label and the note for `dev board
+  sync`. A refused label leaves the workspace in place. A move into Release or
+  Done of a card without the label whose working copy is empty is refused with
+  ``The working-copy commit is empty. There is no change to land.`` followed by
+  a sentence that names the label route.
 - A move into Review is refused unless the card is in In Progress under a claim
   or comes back from Verify, and a move into Verify is always refused. A card
   outside Review reads ``Card <id prefix> cannot move to <column> from

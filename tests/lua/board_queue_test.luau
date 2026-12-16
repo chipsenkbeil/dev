@@ -129,6 +129,101 @@ test("discard queues only the note when Pomb is unreachable for the note write",
     eq(queue_left(home), "")
 end)
 
+local TICKED_EXPORT = (SUBTASKS_EXPORT:gsub('"done":%a+', '"done":true'))
+
+test(
+    "a no-change close of a card Pomb refuses to label moves first, then labels and notes",
+    function()
+        -- Seed a Pomb that refuses every label write until the card has moved
+        local root, home = sandbox({ export = TICKED_EXPORT })
+        override(root, {
+            steps = {
+                {
+                    prepend = {
+                        { method = "POST", path = "*/move", body = '{"ok":true}', advance = true },
+                        {
+                            method = "PATCH",
+                            path = "*/api/tasks/*",
+                            status = 409,
+                            body = '{"message":"at most 1048576 bytes in one task"}',
+                        },
+                    },
+                },
+                {},
+            },
+        })
+
+        -- Close the card as no-change
+        local out, code = dev(root, home, { "board", "move", "11111111", "done", "--no-change" })
+
+        -- Check the move went first, then the label, then the done note
+        eq(code, 0, out)
+        ok(out:find("moved 11111111 to Done", 1, true), out)
+        ok(not out:find("was not written", 1, true), out)
+        local sent = requests(root)
+        local move = assert(sent:find("/move", 1, true), sent)
+        local label = assert(sent:find("PATCH /api/tasks/", move, true), sent)
+        ok(sent:find("Closed with no change", label, true), sent)
+        ok(not fs.exists(queue_file(home)), "queued a step")
+    end
+)
+
+test(
+    "a no-change close queues the label and the note when Pomb is unreachable after the move",
+    function()
+        -- Seed a Pomb that drops every label write
+        local root, home = sandbox({ export = TICKED_EXPORT })
+        override(root, { prepend = { { method = "PATCH", path = "*/api/tasks/*", status = -1 } } })
+
+        -- Close the card as no-change
+        local out, code = dev(root, home, { "board", "move", "11111111", "done", "--no-change" })
+
+        -- Check the card moved and the label and the note were queued without the move
+        eq(code, 0, out)
+        eq(out, "queued: Pomb unreachable, will sync\n")
+        ok(requests(root):find("/move", 1, true), requests(root))
+        local queued = assert(fs.read(queue_file(home)))
+        eq(queued:find('"move"', 1, true), nil)
+        local label = assert(queued:find('"label"', 1, true), queued)
+        ok(queued:find('"note"', label, true), queued)
+
+        -- Bring Pomb back and check the sync replays both
+        override(root, nil)
+        restart_server(root, home)
+        out, code = dev(root, home, { "board", "sync" })
+        eq(code, 0, out)
+        ok(out:find("synced label 11111111", 1, true), out)
+        ok(out:find("synced note 11111111", 1, true), out)
+        ok(requests(root):find("Closed with no change", 1, true), requests(root))
+        eq(queue_left(home), "")
+    end
+)
+
+test("a no-change close queues only the note when Pomb drops the note after the label", function()
+    -- Seed a Pomb that drops every comment write
+    local root, home = sandbox({ export = TICKED_EXPORT })
+    override(root, { prepend = { { method = "POST", path = "*/comments", status = -1 } } })
+
+    -- Close the card as no-change
+    local out, code = dev(root, home, { "board", "move", "11111111", "done", "--no-change" })
+
+    -- Check the label went out and only the note was queued
+    eq(code, 0, out)
+    eq(out, "queued: Pomb unreachable, will sync\n")
+    ok(requests(root):find("PATCH /api/tasks/", 1, true), requests(root))
+    local queued = assert(fs.read(queue_file(home)))
+    eq(queued:find('"label"', 1, true), nil)
+    ok(queued:find('"note"', 1, true), queued)
+
+    -- Bring Pomb back and check the sync replays the note
+    override(root, nil)
+    restart_server(root, home)
+    out, code = dev(root, home, { "board", "sync" })
+    eq(code, 0, out)
+    ok(out:find("synced note 11111111", 1, true), out)
+    eq(queue_left(home), "")
+end)
+
 test("move to Done on a Pomb board names the open outcomes, and discard still closes it", function()
     -- Seed a card with an unticked outcome
     local root, home = sandbox({ export = SUBTASKS_EXPORT })

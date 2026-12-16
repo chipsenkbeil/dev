@@ -10,6 +10,11 @@ return command({
         { name = "lane", kind = "string", help = "Put the card in this lane" },
         { name = "max-size", kind = "string", help = "Refuse a card larger than this size" },
         {
+            name = "no-change",
+            kind = "boolean",
+            help = "Close the card into Done as no-change, labelling it after the move",
+        },
+        {
             name = "to-board",
             kind = "string",
             help = "Move the card to a column of this other board",

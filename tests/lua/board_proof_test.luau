@@ -530,6 +530,94 @@ test("a no-change card moved to Done writes the closed note after the move", fun
     eq(calls[#calls - 1], { "move", ID_C, support.COLUMN_NAME.DONE })
 end)
 
+local function no_change_flag_move(backend, extra)
+    local opts = {
+        state = function()
+            return nil, "The working-copy commit is empty. There is no change to land."
+        end,
+        workspace_problem = function()
+            return nil
+        end,
+        clean_up = function()
+            return "\nThe workspace is gone."
+        end,
+    }
+    for key, value in pairs(extra or {}) do
+        opts[key] = value
+    end
+    return cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.DONE, "--no-change" }, opts)
+end
+
+test("a --no-change move of an unlabelled card moves, labels, notes and cleans up", function()
+    local backend = proof_backend({ ticked = true, labels = { "docs" } })
+    backend.root = "/w/cccccccc"
+    local result = no_change_flag_move(backend)
+    eq(result.code, nil, result.message)
+    eq(result.output, "moved cccccccc to Done\nThe workspace is gone.")
+    local calls = backend.calls
+    eq(calls[#calls][1], "note")
+    ok(calls[#calls][3]:find("Closed with no change", 1, true))
+    eq(calls[#calls - 1][1], "set_labels")
+    eq(calls[#calls - 1][3], { "docs", board.NO_CHANGE })
+    eq(calls[#calls - 2], { "move", ID_C, support.COLUMN_NAME.DONE })
+end)
+
+test("a --no-change move that cannot write the label still moves and skips the note", function()
+    local backend = proof_backend({ ticked = true })
+    backend.root = "/w/cccccccc"
+    function backend:set_labels(id, labels)
+        backend.calls[#backend.calls + 1] = { "set_labels", id, labels }
+        return false, "Pomb answered 409: at most 1048576 bytes in one task"
+    end
+    local result = no_change_flag_move(backend, {
+        clean_up = function()
+            error("a workspace was removed")
+        end,
+        workspace_work = function()
+            return nil
+        end,
+    })
+    eq(result.code, nil, result.message)
+    eq(result.output, "moved cccccccc to Done")
+    local calls = backend.calls
+    eq(calls[#calls][1], "set_labels")
+    for _, call in ipairs(calls) do
+        ok(call[1] ~= "note", "the card was noted")
+    end
+end)
+
+test("a --no-change move of a card that holds the label writes no second label", function()
+    local backend = proof_backend({ ticked = true, labels = { board.NO_CHANGE } })
+    local result = no_change_flag_move(backend)
+    eq(result.code, nil, result.message)
+    for _, call in ipairs(backend.calls) do
+        ok(call[1] ~= "set_labels", "the label was written twice")
+    end
+end)
+
+test("a --no-change move into a column other than Done is refused", function()
+    local backend = proof_backend({ ticked = true })
+    local result =
+        cmd_board.move(backend, { "cccccccc", support.COLUMN_NAME.READY, "--no-change" }, nil)
+    ok(
+        result.message:find("The --no-change flag goes with a move into Done.", 1, true),
+        result.message
+    )
+    for _, call in ipairs(backend.calls) do
+        ok(call[1] ~= "move" and call[1] ~= "set_labels", "the card moved or was labelled")
+    end
+end)
+
+test("a --no-change move still needs every outcome ticked and moves nothing", function()
+    local backend = proof_backend({})
+    local result = no_change_flag_move(backend)
+    eq(result.code, 1)
+    ok(result.message:find("1 of 1 outcomes are unticked", 1, true), result.message)
+    for _, call in ipairs(backend.calls) do
+        ok(call[1] ~= "move" and call[1] ~= "set_labels", "the card moved or was labelled")
+    end
+end)
+
 test("a card labelled no-change is still proven for a move into Release", function()
     local backend = proof_backend({ labels = { board.NO_CHANGE } })
     local opts = {

@@ -465,6 +465,9 @@ local function move_once(
     end
     local done_column = stages:done_column()
     local to_done = column == done_column and not dropping
+    if flags.no_change == true and not to_done then
+        return usage("The --no-change flag goes with a move into Done.")
+    end
     local card, found = find_card(backend, card_word)
     if not card then
         return unqueued_when(to_done, found or failure(nil))
@@ -494,15 +497,20 @@ local function move_once(
             return unqueued_when(to_done, refused)
         end
     end
+    local label_after = to_done
+        and card.column ~= column
+        and flags.no_change == true
+        and not core.labelled(card, core.NO_CHANGE)
+        and not (landed or dropping)
     local proving = (column == stages.release or to_done)
         and card.column ~= stages.release
         and card.kind ~= core.Kind.EPIC
         and not (landed or dropping)
         and not core.labelled(card, core.TRUNK_BLOCKER)
-        and not (to_done and core.labelled(card, core.NO_CHANGE))
+        and not (to_done and (label_after or core.labelled(card, core.NO_CHANGE)))
     local no_change_close = to_done
         and card.column ~= column
-        and core.labelled(card, core.NO_CHANGE)
+        and (label_after or core.labelled(card, core.NO_CHANGE))
         and not (landed or dropping)
     if no_change_close then
         local refused = guards.no_change_check_refusal(backend, card, column)
@@ -701,15 +709,66 @@ local function move_once(
             end
         end
     end
-    if no_change_close then
-        local noted, why = backend:note(
-            card.id,
-            "Closed with no change. The card carries the no-change label.",
-            held and held.fence,
-            { kind = core.NoteKind.DONE }
-        )
+    local done_text = "Closed with no change. The card carries the no-change label."
+    local label_held = true
+    local queue_left: Result?
+    if label_after then
+        local labels = table.clone(card.labels)
+        labels[#labels + 1] = core.NO_CHANGE
+        local short_id = card.id:sub(1, core.MIN_PREFIX)
+        local label_args = { short_id, core.NO_CHANGE }
+        local done_args = { short_id, KIND_FLAG, core.NoteKind.DONE, done_text }
+        local labelled_ok, label_why = backend:set_labels(card.id, labels, held and held.fence)
+        if labelled_ok then
+            card.labels = labels
+        else
+            label_held = false
+            local why = label_why or ""
+            if
+                backend.failure ~= nil
+                and pomb.unreachable(backend:failure(why), common.idempotent("label", label_args))
+            then
+                local pending: Result = {
+                    message = why,
+                    queue = {
+                        { sub = "label", args = label_args },
+                        { sub = "note", args = done_args },
+                    },
+                }
+                queue_left = pending
+            else
+                command.note(
+                    `Moved, but the label was not written. {text.sentence(why)} Run \`dev board label {short_id} {core.NO_CHANGE}\` to add it.`
+                )
+            end
+        end
+    end
+    if no_change_close and label_held then
+        local noted, why =
+            backend:note(card.id, done_text, held and held.fence, { kind = core.NoteKind.DONE })
         if not noted then
-            command.note(`Moved, but the done note was not written. {text.sentence(why or "")}`)
+            local short_id = card.id:sub(1, core.MIN_PREFIX)
+            if
+                label_after
+                and backend.failure ~= nil
+                and pomb.unreachable(
+                    backend:failure(why or ""),
+                    common.idempotent("note", { short_id })
+                )
+            then
+                local pending: Result = {
+                    message = why,
+                    queue = {
+                        {
+                            sub = "note",
+                            args = { short_id, KIND_FLAG, core.NoteKind.DONE, done_text },
+                        },
+                    },
+                }
+                queue_left = pending
+            else
+                command.note(`Moved, but the done note was not written. {text.sentence(why or "")}`)
+            end
         end
     end
     local clock_lost: string?
@@ -744,6 +803,9 @@ local function move_once(
     end
     if carry_failed then
         return failure(carry_failed)
+    end
+    if queue_left then
+        return queue_left
     end
     local short = card.id:sub(1, core.MIN_PREFIX)
     local output = `moved {short} to {column}`
@@ -787,8 +849,15 @@ local function move_across(
     if not card_word or not column_words then
         return usage("Needs a card and a column.")
     end
-    if flags.lane ~= nil or flags.wait ~= nil or flags.max_size ~= nil then
-        return usage(`The --to-board flag cannot go with --lane, --wait or {runner.FLAG}.`)
+    if
+        flags.lane ~= nil
+        or flags.wait ~= nil
+        or flags.max_size ~= nil
+        or flags.no_change == true
+    then
+        return usage(
+            `The --to-board flag cannot go with --lane, --wait, --no-change or {runner.FLAG}.`
+        )
     end
     local card, err = find_card(backend, card_word)
     if not card then
