@@ -4117,6 +4117,37 @@ test("status syncs a waiting queue and reports what is left", function()
     )
 end)
 
+test("status sends a waiting write to Pomb and prints no queued line once it is gone", function()
+    -- Queue a note while Pomb is down
+    local root, home = pomb()
+    assert(fs.write(root .. "/down", ""))
+    pomb_dev(root, home, { "board", "note", ID_A:sub(1, 8), "waiting" })
+
+    -- Bring Pomb back and read the status
+    assert(fs.remove(root .. "/down"))
+    local out, code = pomb_dev(root, home, { "board", "status" })
+
+    -- Expect the note sent, the queue emptied and no count left
+    eq(code, 0, out)
+    ok(out:find("synced note aaaaaaaa", 1, true), out)
+    eq(out:find("queued:", 1, true), nil, out)
+    ok(calls(root):find("POST [^\n]*/comments\n"), calls(root))
+    eq(fs.exists(queue_path(home)), false)
+end)
+
+test("status with an empty queue and no --all makes no Pomb request", function()
+    -- Leave an empty queue file behind
+    local root, home = pomb()
+    assert(fs.mkdir(home .. "/state/dev/boards", { parents = true }))
+    assert(fs.write(queue_path(home), "[]\n"))
+
+    -- Read the status and expect no request
+    local out, code = pomb_dev(root, home, { "board", "status" })
+    eq(code, 0, out)
+    eq(out, `backend: pomb\nboard: dotfiles\npomb: {root}/bin/pomb\n`)
+    eq(calls(root), "")
+end)
+
 local function bad_queue(text)
     local root, home = pomb()
     assert(fs.mkdir(home .. "/state/dev/boards", { parents = true }))

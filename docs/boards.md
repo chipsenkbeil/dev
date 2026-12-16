@@ -2293,8 +2293,10 @@ It is machine-local. `--remote` refuses it, as does the root refusal.
 
 ### status
 
-`dev board status` prints the board the config names, with no board network
-unless `--all` is given.
+`dev board status` prints the board the config names. It makes no board network
+call unless `--all` is given or, on a Pomb board, the offline queue holds
+writes. It then replays them, as every other Pomb command does, and prints
+`queued: N` when some stay queued.
 
 - It prints `backend: pomb` and `board: <name>` from the config.
 - On a Pomb board it then prints `pomb: PATH` with the path of the `pomb`
