@@ -41,7 +41,8 @@ local function upgrade_from(from, tag)
     if start ~= "dev " .. from then
         command.die("The binary prints " .. start .. " from --version, not dev " .. from .. ".")
     end
-    command.say(releasefile.run_binary(binary, { "upgrade" }, "upgrade", dir))
+    local pinned = { DEV_RELEASE_API = releasefile.tag_api_url(tag) }
+    command.say(releasefile.run_binary(binary, { "upgrade" }, "upgrade", dir, pinned))
     local printed = releasefile.run_binary(binary, { "--version" }, "--version", dir)
     if printed ~= "dev " .. tag then
         command.die(
@@ -100,9 +101,10 @@ return command({
         "`chipsenkbeil/dev`, and `DEV_RELEASE_URL` replaces the base URL of the ",
         "folder that holds the assets.",
         "- `--upgrade-from FROM` then downloads release FROM into its own folder ",
-        "and runs its `upgrade`, after which `--version` must print `dev TAG`. ",
-        "`upgrade` installs the latest release, so TAG must be the latest. It ",
-        "skips the step, and says so, when TAG is a pre-release or FROM is not older than TAG.",
+        "and runs its `upgrade` with `DEV_RELEASE_API` set to the call that names ",
+        "TAG, so a newer release changes nothing. `--version` must then print ",
+        "`dev TAG`. It skips the step, and says so, when TAG is a pre-release or ",
+        "FROM is not older than TAG.",
         "",
         "```",
         "dev release verify v0.1.0-pre.9",

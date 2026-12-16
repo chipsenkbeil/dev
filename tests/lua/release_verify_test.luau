@@ -102,17 +102,26 @@ local function asset(tag)
     return NAME:gsub(TAG:gsub("%p", "%%%0"), tag)
 end
 
-local function upgradable(root, after)
+local PINNED_API = "https://api.github.com/repos/someone/thing/releases/tags/"
+
+local function upgradable(root, after, latest)
+    local state = root .. "/upgraded"
     local old = table.concat({
         "#!/bin/sh",
         'echo "$*" >> ' .. root .. "/run.log",
         'case "$1" in',
-        "    upgrade) touch " .. root .. "/upgraded ;;",
+        "    upgrade)",
+        '        case "$DEV_RELEASE_API" in',
+        "            " .. PINNED_API .. NEW .. ") echo 'dev " .. after .. "' > " .. state .. " ;;",
+        "            *) echo 'dev " .. (latest or after) .. "' > " .. state .. " ;;",
+        "        esac",
+        '        echo "$DEV_RELEASE_API" > ' .. root .. "/api",
+        "        ;;",
         "    --version) if [ -f "
             .. root
-            .. "/upgraded ]; then echo 'dev "
-            .. after
-            .. "'; else echo 'dev "
+            .. "/upgraded ]; then cat "
+            .. root
+            .. "/upgraded; else echo 'dev "
             .. OLD
             .. "'; fi ;;",
         "esac",
@@ -140,9 +149,17 @@ local function upgrade(root, server, tag, from)
     return support.dev(
         root,
         { "release", "verify", tag, "--upgrade-from", from },
-        { env = { DEV_RELEASE_URL = server.url .. "/dl" } }
+        { env = { DEV_RELEASE_URL = server.url .. "/dl", GITHUB_REPOSITORY = "someone/thing" } }
     )
 end
+
+test("verify upgrades to the tag when a newer release exists", function()
+    local root = project()
+    local out, code = upgrade(root, upgradable(root, NEW, "v0.1.3"), NEW, OLD)
+    eq(code, 0, out)
+    ok(out:find("upgraded " .. OLD .. " to dev " .. NEW, 1, true), out)
+    eq(fs.read(root .. "/api"), PINNED_API .. NEW .. "\n")
+end)
 
 test("verify runs the older release's upgrade and checks --version prints the tag", function()
     local root = project()
@@ -164,6 +181,13 @@ test("verify refuses an upgrade that leaves a binary that is not the tag", funct
         ),
         out
     )
+end)
+
+test("verify help no longer says the tag must be the latest", function()
+    local out, code = support.dev(project(), { "release", "verify", "--help" }, {})
+    eq(code, 0, out)
+    ok(out:find("--upgrade-from", 1, true), out)
+    ok(not out:find("must be the latest", 1, true), out)
 end)
 
 test("verify skips the upgrade when no release before the tag has it", function()

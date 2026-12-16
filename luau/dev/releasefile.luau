@@ -65,6 +65,13 @@ function M.api_url()
     return set("DEV_RELEASE_API") or `https://api.github.com/repos/{repo()}/releases/latest`
 end
 
+---Give the address of the API call that names the release `tag`.
+---@param tag the release tag
+---@return the GitHub call for that tag, which holds the same `tag_name` field as the latest call
+function M.tag_api_url(tag: string): string
+    return `https://api.github.com/repos/{repo()}/releases/tags/{tag}`
+end
+
 ---Name the asset of a release that this machine runs.
 ---@param tag the release tag
 ---@return the asset's file name
@@ -114,9 +121,19 @@ end
 ---@param argv its arguments
 ---@param what the step's name for the message
 ---@param cwd the folder to run it in
+---@param env variables to set over dev's own
 ---@return the output without trailing white space
-function M.run_binary(binary: string, argv: { string }, what: string, cwd: string?): string
-    local out, code = os.capture({ binary, table.unpack(argv) }, { stderr = "stdout", cwd = cwd })
+function M.run_binary(
+    binary: string,
+    argv: { string },
+    what: string,
+    cwd: string?,
+    env: { [string]: number | string }?
+): string
+    local out, code = os.capture(
+        { binary, table.unpack(argv) },
+        { stderr = "stdout", cwd = cwd, env = env }
+    )
     if code ~= 0 then
         command.die(`The binary did not run {what}: {out}`)
     end
