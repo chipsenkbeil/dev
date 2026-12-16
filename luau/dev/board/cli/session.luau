@@ -12,6 +12,7 @@ local setup = require("@dev/board/cli/setup")
 local shape = require("@dev/shape")
 local stale = require("@dev/board/stale")
 local tokenfile = require("@dev/board/tokenfile")
+local unanswered = require("@dev/board/unanswered")
 local wait = require("@dev/board/wait")
 
 ---The subcommands of the lead and the session: column flags, stale cards, the audit, the
@@ -184,6 +185,20 @@ function M.stale(
     now: number?
 ): Result
     return stale.stale(backend, opts, now)
+end
+
+---List the cards holding an outside comment that no later comment answers.
+---@param backend the board
+---@param opts the flags, `all_boards` and `json`
+---@return result the rows and the warnings
+function M.unanswered(backend: core.Backend, opts: command.Opts): Result
+    local report = unanswered.unanswered(backend, opts)
+    return {
+        output = report.output,
+        message = report.message,
+        code = report.code,
+        warnings = report.warnings,
+    }
 end
 
 ---List the cards that carry the decided-by-agent label.

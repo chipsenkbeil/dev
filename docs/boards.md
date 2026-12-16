@@ -3242,6 +3242,43 @@ Exit codes:
 - A `--days` or `--icebox-days` that is not a whole number of 1 or more is
   exit 2.
 
+### unanswered
+
+`dev board unanswered [--all-boards] [--json]` lists the cards that hold a
+comment from outside the build loop that no later comment answers. It reads
+every card's comments and writes nothing.
+
+A comment is outside when either holds:
+
+- its actor is a human account (`actor` is `human`), whatever its kind
+- its kind is not one dev writes itself. Dev writes `agent` (a plain note),
+  `decision`, `question`, `blocked`, `status` and `done`, so a kind such as
+  `muse-review` is outside.
+
+A comment with no kind from an agent account is dev's, and so is every
+`dev-claim:`, `dev-review:` and `dev-check:` line.
+
+An outside comment is answered when a later comment on the same card holds its
+id, whole or as its first 8 characters (case ignored). The later comment can
+be of any kind and by anyone. A comment that names its own id, or one that
+comes before it, answers nothing. The command cannot tell a reply from a bare
+mention, so a runner's reply cites the id it answers.
+
+Every column counts, Done and Release included.
+
+- `--all-boards` reads this board first, then every board the token sees
+  (`backend:boards()`) in name order, each opened through `other_board`.
+- It prints one line per card: board, id prefix (8 characters), column and the
+  unanswered comment ids (8 characters each, oldest first, comma-separated),
+  aligned. With no such card it prints `No unanswered comments.`
+- `--json` prints one array instead, compact, with an object per card holding
+  `board`, `card`, `column` and `comments`, all full ids. With no such card it
+  prints `[]`.
+- A card whose comments cannot be read, or another board that cannot be
+  opened or read, is a `Could not ...` line on standard error and the rest
+  still prints.
+- It exits 0 unless the board itself cannot be read (1).
+
 ### lint
 
 `dev board lint [CARD] [--strict] [--open] [--rule NAME]...` reads every card

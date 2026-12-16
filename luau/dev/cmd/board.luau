@@ -227,6 +227,7 @@ commands.permissions = session.permissions
 commands.column = session.column
 commands.stale = session.stale
 commands.audit = session.audit
+commands.unanswered = session.unanswered
 commands["migrate waiting"] = migrate.run
 
 commands.take = claim.take
