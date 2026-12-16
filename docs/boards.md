@@ -1465,9 +1465,12 @@ needs a human:
   `--reason TEXT`, and a tick without it is exit 2 with nothing written. With it
   the tick goes through and a decision note follows the tick record, reading
   `NAME ticked outcome N. Reason: TEXT`.
-- A tick with no name (the owner at a terminal) and a card with no action value
-  and no label behave as before, and `--reason` and `--quote` are ignored
-  there.
+- A tick by a named agent on any other card needs no reason. When it carries
+  `--reason TEXT`, the same decision note follows the tick record, reading
+  `NAME ticked outcome N. Reason: TEXT`, so `--reason` is recorded on every
+  card. Without it no note is written.
+- A tick with no name (the owner at a terminal) writes no note, and `--reason`
+  and `--quote` are ignored there.
 
 The local board holds the same rule. `--convert` refuses a ticked item for an
 agent on a `needs:human` card and on a card with a `local-action`, `decision`

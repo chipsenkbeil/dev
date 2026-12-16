@@ -829,6 +829,53 @@ test("outcome --tick on a decision or verification card needs a reason from an a
     end
 end)
 
+test("outcome --tick by an agent on a card with no human action records a given reason", function()
+    -- Give a green card two outcomes, with no action and with another action value
+    for _, action in ipairs({ false, "build" }) do
+        local card = colored("green")
+        card.outcomes = outcomes(2)
+        card.action = action or nil
+        local backend = fake({ card })
+
+        -- Tick with a reason and expect the tick, its record and the decision note
+        local result = cmd_board.run(
+            "outcome",
+            { "cccccccc", "--tick", "2", "--as", "dotfiles/lead", "--reason", "tests green" },
+            backend
+        )
+        eq(result.code, nil, tostring(action))
+        eq(backend.calls[1][1], "set_outcome")
+        eq(backend.calls[2][3], "dev-tick: by=dotfiles/lead outcome=2")
+        eq(backend.calls[3], {
+            "note",
+            ID_C,
+            "dotfiles/lead ticked outcome 2. Reason: tests green",
+            { kind = board.NoteKind.DECISION },
+        })
+
+        -- Write no decision note when the tick has no reason or a blank one
+        for _, extra in ipairs({ {}, { "--reason", "  " } }) do
+            backend = fake({ card })
+            local args = { "cccccccc", "--tick", "1", "--as", "dotfiles/lead" }
+            table.move(extra, 1, #extra, #args + 1, args)
+            result = cmd_board.run("outcome", args, backend)
+            eq(result.code, nil, tostring(action))
+            eq(#backend.calls, 2)
+            eq(backend.calls[2][3], "dev-tick: by=dotfiles/lead outcome=1")
+        end
+
+        -- Write no note for the owner at a terminal, even with a reason
+        backend = fake({ card })
+        result = cmd_board.run(
+            "outcome",
+            { "cccccccc", "--tick", "1", "--reason", "tests green" },
+            backend
+        )
+        eq(result.code, nil, tostring(action))
+        eq(#backend.calls, 1)
+    end
+end)
+
 ---The backend calls that write an outcome, its note or its description
 local WRITES = { add_outcome = true, set_outcome = true, note = true, set_description = true }
 
@@ -861,7 +908,7 @@ test("outcome --convert by an agent on a card only a human can act on is refused
     end
 end)
 
-test("outcome --tick on a card with no action behaves the same with or without a reason", function()
+test("outcome --tick on a card with no action writes a decision note only with a reason", function()
     -- Give a green card two outcomes and no action
     local card = colored("green")
     card.outcomes = outcomes(2)
@@ -876,7 +923,7 @@ test("outcome --tick on a card with no action behaves the same with or without a
     eq(result.code, nil)
     eq(#backend.calls, 2)
 
-    -- Tick with a reason and expect the same two writes and no decision note
+    -- Tick with a reason and expect a third write, the decision note
     backend = fake({ card })
     result = cmd_board.run(
         "outcome",
@@ -884,8 +931,9 @@ test("outcome --tick on a card with no action behaves the same with or without a
         backend
     )
     eq(result.code, nil)
-    eq(#backend.calls, 2)
+    eq(#backend.calls, 3)
     eq(backend.calls[2][4], { kind = board.NoteKind.STATUS })
+    eq(backend.calls[3][3], "dotfiles/verifier ticked outcome 1. Reason: fine")
 
     -- Tick with an action value no human gate knows and expect the same
     card.action = "other"
