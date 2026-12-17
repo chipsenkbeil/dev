@@ -5510,6 +5510,57 @@ if has_jj then
         eq(column_of(project.home), board.DEFAULT_NAMES.verify)
     end)
 
+    local NAMED_ROW = "dev --remote test -- tests/y_test.lua"
+
+    local function named_recheck(log_line)
+        -- Set a named recheck row whose fake ci run prints the given test log
+        local project = recheck_project(NAMED_ROW)
+        local stubs = support.tempdir()
+        local fakes = {
+            dev = { "#!/bin/sh", "echo run 075b00", "" },
+            ci = {
+                "#!/bin/sh",
+                'case "$*" in',
+                `*logs*) echo "{log_line}" ;;`,
+                [[*ps*) echo '{"status":"passed","jobs":[{"name":"test","state":"passed"}]}' ;;]],
+                "*) exit 1 ;;",
+                "esac",
+                "",
+            },
+        }
+        for name, lines in pairs(fakes) do
+            assert(fs.write(`{stubs}/{name}`, table.concat(lines, "\n")), "write failed")
+            must(dev_os.run({ "chmod", "755", `{stubs}/{name}` }))
+        end
+
+        -- Move trunk so the recheck rows run, then land
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+        local path = `{stubs}:{project.root}/bin:{dev_os.getenv("PATH")}`
+        local out, code = dev(
+            project,
+            { "board", "land", id },
+            { LAND_TRUNK = LAND_TRUNK_KEEP, PATH = path }
+        )
+        return out, code, project
+    end
+
+    test("a recheck row that names a test its own run log lacks refuses the land", function()
+        local out, code, project = named_recheck("PASS tests/x_test.lua")
+        eq(code, 1, out)
+        ok(out:find("recheck row failed. Nothing was pushed.", 1, true), out)
+        ok(out:find("no result line names tests/y_test.lua", 1, true), out)
+        eq(fs.read(project.log), nil)
+        eq(column_of(project.home), board.DEFAULT_NAMES.verify)
+    end)
+
+    test("a recheck row that names a test its own run log holds lands", function()
+        local out, code, project = named_recheck("PASS tests/y_test.lua")
+        eq(code, 0, out)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
+
     test("a failed recheck puts a hold back to its own lease", function()
         -- Hold the turn, then land onto a moved trunk with a failing recheck row
         local project = recheck_project("false")

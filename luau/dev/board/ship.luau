@@ -134,7 +134,7 @@ local function ship_ran(
     local rows: { check.Row } = {}
     for i, one in ipairs(runs) do
         command.note(string.format("Running row %d of %d with `%s`.", i, #runs, one.run))
-        rows[i] = check.run({
+        rows[i] = check.judge_named(check.run({
             root = pin.root,
             run = one.run,
             argv = one.argv,
@@ -144,7 +144,7 @@ local function ship_ran(
                 [remote.PRIORITY_ENV] = "1",
                 [REV_ENV] = pin.commit,
             },
-        })
+        }))
         if rows[i].result ~= check.Result.PASS then
             local lines = wiring.check_lines(rows)
             if not is_release(one.argv) then

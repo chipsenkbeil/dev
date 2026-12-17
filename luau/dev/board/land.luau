@@ -2340,7 +2340,7 @@ local function run_rows(
         opts.note(
             string.format("%s row %d of %d with `%s`%s.", label.verb, i, #argvs, rows[i], narrowing)
         )
-        local ran = check.run({
+        local ran = check.judge_named(check.run({
             root = opts.root,
             run = rows[i],
             argv = narrowed,
@@ -2350,7 +2350,7 @@ local function run_rows(
                 [remote.CARD_ENV] = opts.card,
                 [remote.PRIORITY_ENV] = "1",
             },
-        })
+        }))
         if ran.result ~= check.Result.PASS then
             return string.format(
                 "%s The %s row failed. Nothing was pushed.\n%s\n%s",

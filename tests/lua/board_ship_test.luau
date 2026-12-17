@@ -1721,6 +1721,9 @@ if os.which("jj") then
             "ps)",
             '    cat "$LOGS/ps.json"',
             "    ;;",
+            "logs)",
+            '    cat "$LOGS/testlog" 2>/dev/null',
+            "    ;;",
             "cp)",
             '    [ ! -f "$LOGS/failcp" ] || exit 1',
             '    mkdir -p "$3/${2##*/}"',
@@ -1914,6 +1917,43 @@ if os.which("jj") then
         eq(code, 0, out)
         ok(not (fs.read(`{logs}/ci`) or ""):find("run platforms", 1, true), "the pipeline ran")
         ok(not fs.exists(`{logs}/publish`), "the release was published")
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
+    end)
+
+    local NAMED_RELEASE = table.concat({
+        "",
+        "[board.release]",
+        'checks = ["echo v1.2.3", "dev --remote test -- tests/y_test.lua"]',
+        'pipeline = "platforms"',
+        "",
+    }, "\n")
+
+    local function ship_named(test_log)
+        -- Give the named row a fake dev that starts ci run abc123, whose test log is given
+        local root, home, logs = releasing(NAMED_RELEASE, ARTIFACTS)
+        local stub = table.concat({ "#!/bin/sh", 'echo "run abc123"', "" }, "\n")
+        assert(fs.write(`{root}/bin/dev`, stub), "write failed")
+        must(os.run({ "chmod", "755", `{root}/bin/dev` }))
+        assert(fs.write(`{logs}/testlog`, table.concat({ test_log, "" }, "\n")), "write failed")
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs)
+        return out, code, home, id, logs
+    end
+
+    test("ship refuses a named row whose own run log names no such test", function()
+        local out, code, home, id, logs = ship_named("PASS tests/x_test.lua")
+        eq(code, 1, out)
+        local named = "The release command `dev --remote test -- tests/y_test.lua` failed"
+        ok(out:find(named, 1, true), out)
+        ok(out:find("no result line names tests/y_test.lua", 1, true), out)
+        ok(not fs.exists(`{logs}/publish`), "the release was published")
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("ship goes on past a named row whose own run log names the test", function()
+        local out, code, home, id = ship_named("PASS tests/y_test.lua")
+        eq(code, 0, out)
         eq((state(home, id)), support.COLUMN_NAME.DONE)
     end)
 
