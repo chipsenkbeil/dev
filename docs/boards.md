@@ -2410,6 +2410,20 @@ second limit, and dev holds no credential for them.
 - The verdict skips every run whose `follow` is not null, which is a bisect
   probe or a rerun that ci started for another run. Such a run is never the
   newest run and never the last green run.
+- The verdict skips a failed run whose failed jobs all failed at placement,
+  which says nothing about its commit. For each failed run it would take as
+  the newest, dev runs `ci -C ROOT ps RUN --json` and reads each
+  job. A job counts as a placement refusal when its `state` is `failed`, its
+  `started_at` is null and its `cause` is `cannot_run`, `machine_down`,
+  `hub_upgraded`, `queue_timed_out`, `left_queue` or `agent_unavailable`. One
+  failed job that started or has another cause, or a record dev cannot read,
+  keeps the run red. The newest older run that ran takes the skipped run's
+  place. A pipeline with no run that ran reads unknown, which files no card and
+  refuses nothing. The same skip applies to the release check of `ship` and to
+  `freeze_on_red`, which read the same runs.
+- Each skipped run is named with `PIPELINE: run RUN skipped, no failed job
+  started (CAUSE), so it reads unknown`. The verdict prints the line after its
+  usual output, and `ship` and `land` print it on standard error.
 - When dev files the card, it runs `ci -C ROOT ps RUN --json` for the failed
   run. The card's Problem names the first bad commit when `first_bad` is set,
   and the reason when `no_first_bad` is set. While the bisect still runs, or
@@ -4665,7 +4679,9 @@ The settings:
   red trunk is fixed forward and lands go on. A card labelled `trunk-blocker`
   is no refusal. `land` reads the key as trunk holds it, then from the user
   config, so the landing change cannot set it, and a trunk or ci it cannot
-  read leaves the landing open. This repo leaves it unset.
+  read leaves the landing open. A run skipped for failing at placement (see
+  the trunk verdict) is named on standard error and counts as no run. This
+  repo leaves it unset.
 - `board.land.command` names the repo's own land command, as the words to type.
   When it is a non-empty string, `dev board land` and `dev land`
   refuse before any turn, push or move and print that command, to keep a
@@ -5045,6 +5061,10 @@ The trigger check:
   that `dev board status` filed for it, or says there is no red card yet.
 - A trigger pipeline with no run at or before the commit does not block the
   ship, and neither does a green or interrupted one.
+- A run whose failed jobs all failed at placement is skipped, as the trunk
+  verdict describes, and the newest older run that ran counts in its place. A
+  pipeline with no such run does not block the ship. `ship` prints a line on
+  standard error for each skipped run, naming its pipeline, id and cause.
 - When ci cannot be reached or its output cannot be read, `ship` prints one
   line saying so and goes on.
 

@@ -2403,6 +2403,7 @@ if has_jj then
         'case "$*" in',
         '*"run --list"*) [ ! -e "$dir/down" ] || exit 1; cat "$dir/pipelines.json" ;;',
         '*"--pipeline platforms"*) cat "$dir/runs.json" ;;',
+        '*"ps r7 --json"*) cat "$dir/run.json" || exit 1 ;;',
         '*"ps -a"*) echo \'{"runs":[]}\' ;;',
         "esac",
         "",
@@ -2562,6 +2563,51 @@ if has_jj then
                 "Trunk is red and `freeze_on_red` is set",
                 "platforms pipeline's run r7 failed at " .. trunk:sub(1, 8) .. ", card " .. red,
             })
+        end)
+    end)
+
+    local REFUSED_JOB = support.CI_JOB.REFUSED
+    local FAILED_JOB = support.CI_JOB.FAILED
+
+    local function set_jobs(stubs, jobs)
+        local record = `\{"run":"r7","status":"failed","jobs":[{jobs}]}`
+        assert(fs.write(stubs .. "/run.json", record), "write failed")
+    end
+
+    test("with freeze_on_red, land skips a run that failed at placement and says so", function()
+        with_trigger_ci(nil, function(stubs)
+            -- Refuse the newest run at placement
+            local project = jj_project(FREEZE_SETTING)
+            set_runs(stubs, project, "failed")
+            set_jobs(stubs, REFUSED_JOB)
+            local id = verified_card(project)
+
+            -- Expect the land to go on and the output to name the skipped run and its cause
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+            ok(
+                out:find(
+                    "platforms: run r7 skipped, no failed job started (cannot_run), "
+                        .. "so it reads unknown",
+                    1,
+                    true
+                ),
+                out
+            )
+        end)
+    end)
+
+    test("with freeze_on_red, land refuses a run with a real failure beside a refusal", function()
+        with_trigger_ci(nil, function(stubs)
+            local project = jj_project(FREEZE_SETTING)
+            set_runs(stubs, project, "failed")
+            set_jobs(stubs, REFUSED_JOB .. "," .. FAILED_JOB)
+            local id = verified_card(project)
+            refused(project, id, { "Trunk is red and `freeze_on_red` is set" })
         end)
     end)
 

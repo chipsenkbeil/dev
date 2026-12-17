@@ -2,6 +2,7 @@
 local config = require("@dev/config")
 local core = require("@dev/board/core")
 local land = require("@dev/board/land")
+local command = require("@dev/command")
 local os = require("@dev/os")
 local json = require("@dev/json")
 
@@ -25,6 +26,15 @@ local EXEMPT_LABEL = "platform-only"
 local FREEZE_KEY = "board.trunk.freeze_on_red"
 local CULPRIT_MARK = "The ci bisect"
 local LATE_PREFIX = "Late answer from ci."
+local JOB_FAILED = "failed"
+local PLACEMENT_CAUSES: { [string]: boolean } = {
+    cannot_run = true,
+    machine_down = true,
+    hub_upgraded = true,
+    queue_timed_out = true,
+    left_queue = true,
+    agent_unavailable = true,
+}
 
 ---One pipeline as `ci run --list --all --json` prints it, with `name`, `pipeline` and `on`.
 type Pipeline = {
@@ -46,6 +56,16 @@ export type Run = {
     status: string?,
     ---when the run began, in seconds since the epoch, nil when ci does not say
     created_at: number?,
+}
+
+---A run that no verdict counts because ci could place none of its failed jobs.
+export type Skip = {
+    ---the pipeline's declared name
+    pipeline: string,
+    ---the skipped run's id
+    run: string,
+    ---the causes ci recorded on the failed jobs, comma-separated
+    cause: string,
 }
 
 ---One trigger pipeline with its newest run and the newest green run before it.
@@ -346,34 +366,116 @@ local function culprit(root: string, run: string): string?
     return nil
 end
 
+---Name why a failed run says nothing about its commit, when ci could place none of its failed jobs.
+---
+---A job counts only when it failed with a placement cause and never started. A run with one other
+---failed job, one that started, or a record dev cannot read gives no cause.
+---@param root the project root
+---@param run the failed run's id
+---@return cause the failed jobs' causes, comma-separated, nil when the run failed for real
+local function placement_cause(root: string, run: string): string?
+    local out, code =
+        os.capture_timed({ CI_COMMAND, "-C", root, "ps", run, "--json" }, READ_SECONDS)
+    local doc: unknown = if code == 0 then json.decode(out) else nil
+    local record = fields(doc)
+    local jobs = if record then items(record.jobs) else nil
+    if jobs == nil then
+        return nil
+    end
+    local causes: { string } = {}
+    for _, job in ipairs(jobs) do
+        local entry = fields(job)
+        if entry and entry.state == JOB_FAILED then
+            local cause = json.present(entry.cause)
+            if
+                type(cause) ~= "string"
+                or not PLACEMENT_CAUSES[cause]
+                or json.present(entry.started_at) ~= nil
+            then
+                return nil
+            end
+            if not table.find(causes, cause) then
+                causes[#causes + 1] = cause
+            end
+        end
+    end
+    if #causes == 0 then
+        return nil
+    end
+    return table.concat(causes, ", ")
+end
+
+---Find the newest wanted run of a pipeline that ran, and the newer wanted runs skipped on the way.
+---@param root the project root
+---@param pipeline the pipeline's declared name
+---@param runs the pipeline's runs, newest first
+---@param wanted says whether a run is a candidate at all
+---@return at the index of the run that ran, nil when every candidate was skipped
+---@return skips each failed candidate that never placed a job, newest first
+local function newest_ran(
+    root: string,
+    pipeline: string,
+    runs: { Run },
+    wanted: (run: Run) -> boolean
+): (number?, { Skip })
+    local skips: { Skip } = {}
+    for i, run in ipairs(runs) do
+        if wanted(run) then
+            local cause = if run.status == M.FAILED then placement_cause(root, run.run) else nil
+            if cause == nil then
+                return i, skips
+            end
+            skips[#skips + 1] = { pipeline = pipeline, run = run.run, cause = cause }
+        end
+    end
+    return nil, skips
+end
+
+---Say which run a verdict skipped and why.
+---@param skip the skipped run
+---@return line the pipeline, the run id and the cause, as one sentence
+function M.skip_line(skip: Skip): string
+    return `{skip.pipeline}: run {skip.run} skipped, no failed job started ({skip.cause}), `
+        .. "so it reads unknown"
+end
+
 ---Read the newest run of every trigger pipeline and the green run before it.
 ---
----A pipeline with no run is left out. Each reading names its run id and commit.
+---A pipeline with no run is left out. Each reading names its run id and commit. A failed run whose
+---failed jobs all failed at placement is skipped, and the newest run that ran takes its place.
 ---@param root the project root
 ---@param repo the repo name ci knows the runs by
 ---@return readings each trigger pipeline's newest run, in pipeline name order
 ---@return readable false when ci could not be reached or its output not read
-function M.read(root: string, repo: string): ({ Reading }, boolean)
+---@return skips each run skipped for failing at placement, in pipeline name order
+function M.read(root: string, repo: string): ({ Reading }, boolean, { Skip })
     -- Treat a machine without the runner as a repo with no trigger pipeline
     if not os.which(CI_COMMAND) then
-        return {}, true
+        return {}, true, {}
     end
 
     -- Read each trigger pipeline's runs
     local names, readable = M.pipelines(root)
     if not readable then
-        return {}, false
+        return {}, false, {}
     end
     local readings: { Reading } = {}
+    local skipped: { Skip } = {}
     for _, pipeline in ipairs(names) do
         local runs, read = runs_of(root, repo, pipeline)
         if not read then
-            return {}, false
+            return {}, false, {}
         end
-        local run = runs[1]
-        if run then
+
+        -- Take the newest run that ran, then the newest passed run before it
+        local at, skips = newest_ran(root, pipeline, runs, function()
+            return true
+        end)
+        table.move(skips, 1, #skips, #skipped + 1, skipped)
+        local run = if at then runs[at] else nil
+        if at and run then
             local green: Run? = nil
-            for i = 2, #runs do
+            for i = at + 1, #runs do
                 local older = runs[i]
                 if older.status == M.PASSED then
                     green = older
@@ -383,43 +485,48 @@ function M.read(root: string, repo: string): ({ Reading }, boolean)
             readings[#readings + 1] = { pipeline = pipeline, run = run, green = green }
         end
     end
-    return readings, true
+    return readings, true, skipped
 end
 
 ---Read each trigger pipeline's newest run at or before a commit.
 ---
 ---A pipeline with no run at or before the commit is left out. A run whose commit the repo does
----not hold counts as later.
+---not hold counts as later. A failed run whose failed jobs all failed at placement is skipped,
+---and the newest older run that ran takes its place.
 ---@param root the project root
 ---@param repo the repo name ci knows the runs by
 ---@param commit the commit the runs must precede or equal
 ---@return readings each pipeline's `pipeline` and its `run`, in pipeline name order
 ---@return readable false when ci could not be reached or its output not read
-function M.newest_at(root: string, repo: string, commit: string): ({ Reading }, boolean)
+---@return skips each run skipped for failing at placement, in pipeline name order
+function M.newest_at(root: string, repo: string, commit: string): ({ Reading }, boolean, { Skip })
     -- Treat a machine without the runner as a repo with no trigger pipeline
     if not os.which(CI_COMMAND) then
-        return {}, true
+        return {}, true, {}
     end
 
-    -- Keep the first run of each pipeline whose commit the given commit holds
+    -- Keep the first run of each pipeline whose commit the given commit holds and that ran
     local names, readable = M.pipelines(root)
     if not readable then
-        return {}, false
+        return {}, false, {}
     end
     local readings: { Reading } = {}
+    local skipped: { Skip } = {}
     for _, pipeline in ipairs(names) do
         local runs, read = runs_of(root, repo, pipeline)
         if not read then
-            return {}, false
+            return {}, false, {}
         end
-        for _, run in ipairs(runs) do
-            if land.holds(root, run.commit, commit) then
-                readings[#readings + 1] = { pipeline = pipeline, run = run }
-                break
-            end
+        local at, skips = newest_ran(root, pipeline, runs, function(run)
+            return land.holds(root, run.commit, commit)
+        end)
+        table.move(skips, 1, #skips, #skipped + 1, skipped)
+        local run = if at then runs[at] else nil
+        if run then
+            readings[#readings + 1] = { pipeline = pipeline, run = run }
         end
     end
-    return readings, true
+    return readings, true, skipped
 end
 
 ---Find the card a failed run already has.
@@ -441,7 +548,8 @@ end
 ---Only `[board.trunk] freeze_on_red = true` as trunk holds it turns it on, so the landing change
 ---cannot set it. Each trigger pipeline's newest run counts, and a newer green run lifts the stop.
 ---A card with the `trunk-blocker` label, the red card that fixes or reverts the run, may land.
----A trunk or ci that cannot be read gives no problem.
+---A run skipped for failing at placement is named on standard error and reads as no run. A trunk
+---or ci that cannot be read gives no problem.
 ---@param root the project root
 ---@param repo the repo name ci knows the runs by
 ---@param backend the board, to find the card filed for the red run
@@ -463,7 +571,16 @@ function M.freeze_problem(
 
     -- Read each trigger pipeline's newest run at or before trunk, and stop at the first red one
     local tip = land.fetched_commit(root, land.TRUNK_REVSET)
-    local readings: { Reading } = if tip then (M.newest_at(root, repo, tip)) else {}
+    local readings: { Reading } = {}
+    if tip then
+        local read, readable, skipped = M.newest_at(root, repo, tip)
+        readings = read
+        if readable then
+            for _, skip in ipairs(skipped) do
+                command.note(M.skip_line(skip))
+            end
+        end
+    end
     local red: Reading? = nil
     for _, reading in ipairs(readings) do
         if reading.run.status == M.FAILED then
@@ -771,7 +888,7 @@ function M.report(
     holds: Holds?
 ): string?
     -- Say nothing unless some pipeline's newest run failed
-    local readings, readable = M.read(root, repo)
+    local readings, readable, skipped = M.read(root, repo)
     if not readable then
         return UNKNOWN_LINE
     end
@@ -781,8 +898,12 @@ function M.report(
             red[#red + 1] = reading
         end
     end
+    local skip_lines: { string } = {}
+    for i, skip in ipairs(skipped) do
+        skip_lines[i] = M.skip_line(skip)
+    end
     if #red == 0 then
-        return nil
+        return if #skip_lines > 0 then table.concat(skip_lines, "\n") else nil
     end
 
     -- List the board's cards
@@ -796,6 +917,7 @@ function M.report(
         for _, reading in ipairs(red) do
             lines[#lines + 1] = `{head_line(reading)}, no card filed: {why or UNREADABLE_BOARD}`
         end
+        table.move(skip_lines, 1, #skip_lines, #lines + 1, lines)
         return table.concat(lines, "\n")
     end
 
@@ -812,6 +934,7 @@ function M.report(
     for _, reading in ipairs(red) do
         lines[#lines + 1] = report_red(filing, reading)
     end
+    table.move(skip_lines, 1, #skip_lines, #lines + 1, lines)
     return table.concat(lines, "\n")
 end
 

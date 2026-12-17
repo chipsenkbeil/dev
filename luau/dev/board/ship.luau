@@ -522,10 +522,13 @@ export type Opts = {
 ---@return refusal nil when no such run is red
 local function trigger_refusal(backend: core.Backend, repo: string, commit: string): guards.Result?
     -- Read the newest run of each trigger pipeline at or before the commit
-    local readings, readable = trunk.newest_at(assert(backend.root), repo, commit)
+    local readings, readable, skipped = trunk.newest_at(assert(backend.root), repo, commit)
     if not readable then
         command.note("Trigger runs could not be read from ci, so the ship did not check them.")
         return nil
+    end
+    for _, skip in ipairs(skipped) do
+        command.note(trunk.skip_line(skip))
     end
 
     -- Collect the runs that failed

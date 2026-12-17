@@ -293,7 +293,7 @@ if os.which("jj") then
 
     ---Put a stub ci first on PATH that lists the given trigger pipelines and their runs.
     ---@param root the project root
-    ---@param pipelines the trigger pipelines and the runs the stub lists for each
+    ---@param pipelines the trigger pipelines and their runs, a run's jobs held as JSON
     ---@return env the variables that point dev at the stub's files
     local function trigger_ci(root, pipelines)
         local dir = support.tempdir()
@@ -314,6 +314,16 @@ if os.which("jj") then
                 )
             end
             assert(fs.write(`{dir}/{pipeline.name}.json`, `\{"runs":[{table.concat(runs, ",")}]}`))
+            for _, run in ipairs(pipeline.runs) do
+                if run.jobs then
+                    assert(
+                        fs.write(
+                            `{dir}/run_{run.run}.json`,
+                            `\{"run":"{run.run}","status":"{run.status}","jobs":[{run.jobs}]}`
+                        )
+                    )
+                end
+            end
         end
         listed[#listed + 1] = ""
         assert(fs.write(`{dir}/pipelines`, table.concat(listed, "\n")))
@@ -323,6 +333,16 @@ if os.which("jj") then
             'case "$*" in',
             '*"run --list"*)',
             '    cat "$CI_DIR/pipelines"',
+            "    exit 0",
+            "    ;;",
+            '*" ps -a "*)',
+            "    ;;",
+            '*" ps "*)',
+            '    for arg in "$@"; do',
+            '        [ "$last" = ps ] && run=$arg',
+            "        last=$arg",
+            "    done",
+            '    cat "$CI_DIR/run_$run.json" 2>/dev/null || exit 1',
             "    exit 0",
             "    ;;",
             "esac",
@@ -399,6 +419,94 @@ if os.which("jj") then
         local out, code = dev(root, home, { "board", "ship" }, ci)
         eq(code, 1, out)
         ok(out:find("no red card yet", 1, true), out)
+    end)
+
+    local PASSED_JOB = support.CI_JOB.PASSED
+    local REFUSED_JOB = support.CI_JOB.REFUSED
+    local FAILED_JOB = support.CI_JOB.FAILED
+
+    test("ship falls back past a run that failed at placement and says which", function()
+        -- Refuse the newest run at placement with a green run behind it
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local trunk = trunk_commit(root)
+        local ci = trigger_ci(root, {
+            {
+                name = "trunk",
+                runs = {
+                    {
+                        run = "r2",
+                        commit = trunk,
+                        status = "failed",
+                        jobs = PASSED_JOB .. "," .. REFUSED_JOB,
+                    },
+                    { run = "r1", commit = trunk, status = "passed" },
+                },
+            },
+        })
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+
+        -- Expect the ship to run, and the output to name the skipped run and its cause
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+        eq(code, 0, out)
+        ok(
+            out:find(
+                "trunk: run r2 skipped, no failed job started (cannot_run), so it reads unknown",
+                1,
+                true
+            ),
+            out
+        )
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
+    end)
+
+    test("ship proceeds when no run of a pipeline ran at its commit", function()
+        -- Refuse the pipeline's only run at placement
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local trunk = trunk_commit(root)
+        local ci = trigger_ci(root, {
+            {
+                name = "trunk",
+                runs = { { run = "r1", commit = trunk, status = "failed", jobs = REFUSED_JOB } },
+            },
+        })
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+
+        -- Expect the ship to run with no refusal and the skipped run named
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+        eq(code, 0, out)
+        ok(out:find("trunk: run r1 skipped", 1, true), out)
+        eq(out:find("Trunk is red", 1, true), nil)
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
+    end)
+
+    test("ship refuses a run with one real failure beside a placement refusal", function()
+        -- Fail one job for real in the same run that has a placement refusal
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local trunk = trunk_commit(root)
+        local ci = trigger_ci(root, {
+            {
+                name = "trunk",
+                runs = {
+                    {
+                        run = "r1",
+                        commit = trunk,
+                        status = "failed",
+                        jobs = REFUSED_JOB .. "," .. FAILED_JOB,
+                    },
+                },
+            },
+        })
+
+        -- Expect the refusal to name the run
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+        eq(code, 1, out)
+        ok(out:find("trunk run r1 failed at " .. trunk:sub(1, 8), 1, true), out)
+        eq(out:find("skipped", 1, true), nil)
     end)
 
     test("ship proceeds when every trigger run at or before its commit is green", function()

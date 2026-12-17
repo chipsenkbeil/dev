@@ -605,6 +605,18 @@ local function record_file(root, run, fields)
     assert(fs.write(`{root}/ci_run_{run}.json`, `\{"run":"{run}","status":"failed",{fields}}`))
 end
 
+---Count the times ci was asked for a run's record, which the placement check always reads once.
+local function record_reads(root, run)
+    local calls = board_sandbox_support.read(root, "ci_calls")
+    local text = `ps {run} --json`
+    local count, at = 0, 1
+    while calls:find(text, at, true) do
+        count += 1
+        at = calls:find(text, at, true) + 1
+    end
+    return count
+end
+
 test("trunk report names the first bad commit that ci's record carries", function()
     -- Fail the newest run and give its record a first bad commit
     local root = board_sandbox_support.sandbox()
@@ -704,6 +716,151 @@ test("trunk report starts the range at a green run that follows no other", funct
     ok(problem:find("The last green run was g1 at aaaaaaaa", 1, true), problem)
 end)
 
+local PASSED_JOB = support.CI_JOB.PASSED
+local REFUSED_JOB = support.CI_JOB.REFUSED
+local FAILED_JOB = support.CI_JOB.FAILED
+local STARTED_REFUSED_JOB = support.CI_JOB.STARTED_REFUSED
+
+---Write the record of a failed run whose jobs are the given ones.
+local function jobs_file(root, run, jobs)
+    record_file(root, run, `"follow":null,"jobs":[{table.concat(jobs, ",")}]`)
+end
+
+test("trunk report skips a run whose failed jobs all failed at placement", function()
+    -- Fail the newest run at placement beside a passed job, with a green run behind it
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "g1", commit = GREEN, status = "passed" },
+    })
+    jobs_file(root, "r2", { PASSED_JOB, REFUSED_JOB })
+    local board = fake_board({})
+
+    -- Expect the run named with its cause, and no card filed
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+    eq(line, "trunk: run r2 skipped, no failed job started (cannot_run), so it reads unknown")
+    eq(board.added, {})
+end)
+
+test("trunk report falls back to the newest run that ran", function()
+    -- Refuse the newest run at placement and fail the one behind it for real
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r3", commit = RED, status = "failed" },
+        { run = "r2", commit = MID, status = "failed" },
+        { run = "g1", commit = GREEN, status = "passed" },
+    })
+    jobs_file(root, "r3", { REFUSED_JOB })
+    jobs_file(root, "r2", { FAILED_JOB })
+    local board = fake_board({})
+
+    -- Expect the older failure to be the verdict, with the skipped run named after it
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+    eq(
+        line,
+        "trunk: run r2 failed at dddddddd, card card-1\n"
+            .. "trunk: run r3 skipped, no failed job started (cannot_run), so it reads unknown"
+    )
+    eq(board.added[1][1], "trunk run r2 failed at dddddddd")
+end)
+
+test("trunk report reads a pipeline as unknown when no run of it ran", function()
+    -- Refuse every run the pipeline has at placement
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = MID, status = "failed" },
+    })
+    jobs_file(root, "r2", { REFUSED_JOB })
+    jobs_file(root, "r1", { REFUSED_JOB })
+    local board = fake_board({})
+
+    -- Expect both runs named, and no card filed
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+    eq(
+        line,
+        "trunk: run r2 skipped, no failed job started (cannot_run), so it reads unknown\n"
+            .. "trunk: run r1 skipped, no failed job started (cannot_run), so it reads unknown"
+    )
+    eq(board.added, {})
+end)
+
+test("trunk report keeps a run red when one failed job started or failed for real", function()
+    -- Fail a job for real beside a placement refusal
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
+    jobs_file(root, "r2", { REFUSED_JOB, FAILED_JOB })
+    local board = fake_board({})
+    eq(
+        trunk_report(root, board.open, board.add, held_by_range),
+        "trunk: run r2 failed at bbbbbbbb, card card-1"
+    )
+
+    -- Expect the same when the refused job carries a start time
+    jobs_file(root, "r2", { STARTED_REFUSED_JOB })
+    board = fake_board({})
+    eq(
+        trunk_report(root, board.open, board.add, held_by_range),
+        "trunk: run r2 failed at bbbbbbbb, card card-1"
+    )
+end)
+
+test("trunk report skips a run for each cause ci gives a job it could not place", function()
+    for _, cause in ipairs({
+        "cannot_run",
+        "machine_down",
+        "hub_upgraded",
+        "queue_timed_out",
+        "left_queue",
+        "agent_unavailable",
+    }) do
+        -- Fail the only run at placement with the cause
+        local root = board_sandbox_support.sandbox()
+        runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
+        jobs_file(root, "r2", { support.unstarted_job(cause) })
+        local board = fake_board({})
+
+        -- Expect the run skipped with that cause and no card filed
+        local line = trunk_report(root, board.open, board.add, held_by_range)
+        eq(line, `trunk: run r2 skipped, no failed job started ({cause}), so it reads unknown`)
+        eq(board.added, {})
+    end
+end)
+
+test("trunk report keeps a run red when an unstarted job failed for another cause", function()
+    -- Fail a job that never started with a cause that is no placement refusal
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
+    jobs_file(root, "r2", { support.unstarted_job("job_timed_out") })
+    local board = fake_board({})
+
+    -- Expect the run to stay red
+    eq(
+        trunk_report(root, board.open, board.add, held_by_range),
+        "trunk: run r2 failed at bbbbbbbb, card card-1"
+    )
+end)
+
+test("trunk report keeps a run red when its record has no failed job or cannot be read", function()
+    -- Record a failed run whose jobs all passed
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r2", commit = RED, status = "failed" } })
+    jobs_file(root, "r2", { PASSED_JOB })
+    local board = fake_board({})
+    eq(
+        trunk_report(root, board.open, board.add, held_by_range),
+        "trunk: run r2 failed at bbbbbbbb, card card-1"
+    )
+
+    -- Expect the same when ci has no record to print
+    assert(fs.remove(`{root}/ci_run_r2.json`))
+    board = fake_board({})
+    eq(
+        trunk_report(root, board.open, board.add, held_by_range),
+        "trunk: run r2 failed at bbbbbbbb, card card-1"
+    )
+end)
+
 ---The card a failed run r2 already has, with the fields a test sets.
 local function red_card(fields)
     local card = {
@@ -727,10 +884,10 @@ test("trunk report reads no record for a card that already names a culprit", fun
     })
     trunk_report(root, board.open, board.add, held_by_range)
 
-    -- Expect no card filed, no note and no read of the run's record
+    -- Expect no card filed, no note and no read of the run's record beyond the placement check
     eq(board.added, {})
     eq(board.noted, {})
-    eq(board_sandbox_support.read(root, "ci_calls"):find("ps r2 --json", 1, true), nil)
+    eq(record_reads(root, "r2"), 1)
 end)
 
 test("trunk report notes the first bad commit on a card filed before ci had it", function()
@@ -783,8 +940,7 @@ local function late_run(fields)
     record_file(root, "r2", `"follow":null,"first_bad":"{MID}","no_first_bad":null`)
     local board = fake_board({ red_card(fields) })
     trunk_report(root, board.open, board.add, held_by_range)
-    local read = board_sandbox_support.read(root, "ci_calls"):find("ps r2 --json", 1, true)
-    return board, read ~= nil
+    return board, record_reads(root, "r2") > 1
 end
 
 test("trunk report adds no second note to a card that already got the late note", function()

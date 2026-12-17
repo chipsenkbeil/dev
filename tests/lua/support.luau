@@ -952,6 +952,23 @@ M.Column = {
     VERIFY = "verify",
 }
 
+---Make the JSON of a failed job in `ci ps RUN --json` that no machine ever started.
+---@param cause the job's `cause`
+---@return json the job's record
+function M.unstarted_job(cause: string): string
+    return `\{"job":"verify:macos:5","state":"failed","machine":null,"cause":"{cause}",`
+        .. '"started_at":null,"steps":[]}'
+end
+
+---The JSON of jobs in `ci ps RUN --json`, as a real run records them.
+M.CI_JOB = {
+    PASSED = '{"job":"verify:linux:1","state":"passed","cause":null,"started_at":1000}',
+    REFUSED = M.unstarted_job("cannot_run"),
+    FAILED = '{"job":"verify:linux:2","state":"failed","cause":null,"started_at":1001}',
+    STARTED_REFUSED = '{"job":"verify:macos:6","state":"failed","cause":"cannot_run",'
+        .. '"started_at":1002}',
+}
+
 ---The Pomb display name of a column, by constant.
 M.COLUMN_NAME = {
     BACKLOG = "Backlog",
