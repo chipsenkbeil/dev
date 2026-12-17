@@ -53,6 +53,7 @@ function M.row_seconds(root: string): number
 end
 
 local SHELL_CHARS = "[|&;<>()$`\\\"'*?!\n]"
+local PATTERN_SHELL_CHARS = "[&;<>`\"'!\n]"
 local NEGATED = "^%s*!%s+(.*)$"
 local RG_COMMAND = "rg"
 local RG_USAGE_EXIT = 2
@@ -98,6 +99,14 @@ local RG_VALUE_FLAGS: { [string]: boolean } = {
 ---The rg flags that supply the pattern
 local RG_PATTERN_FLAGS: { [string]: boolean } =
     { ["-e"] = true, ["-f"] = true, ["--regexp"] = true, ["--file"] = true }
+---The rg flags whose value word is a regex or a glob
+local RG_PATTERN_WORD_FLAGS: { [string]: boolean } = {
+    ["-e"] = true,
+    ["--regexp"] = true,
+    ["-g"] = true,
+    ["--glob"] = true,
+    ["--iglob"] = true,
+}
 local JJ_TEMPLATE = 'commit_id ++ " " ++ change_id ++ " " ++ if(conflict, "conflict", "clean")'
 local JJ_EMPTY_TEMPLATE = 'if(empty, "empty", "full") ++ " " ++ parents.map(|parent| parent.change_id()'
     .. ' ++ if(parent.immutable(), ":immutable", "")).join(" ")'
@@ -289,18 +298,77 @@ local function bare_name(row: string): string?
     )
 end
 
+---Walk an rg row's words and tell its pattern words from its paths.
+---@param words the row's words, rg first
+---@return paths the positional words that follow the pattern
+---@return patterns the indices of the words rg reads as a regex or a glob
+local function rg_words(words: { string }): ({ string }, { [number]: boolean })
+    local paths: { string } = {}
+    local patterns: { [number]: boolean } = {}
+    local patterned, positional = false, false
+    local i = 2
+    while i <= #words do
+        local word = words[i]
+        if word == "--" and not positional then
+            positional = true
+        elseif not positional and RG_VALUE_FLAGS[word] then
+            patterned = patterned or RG_PATTERN_FLAGS[word] == true
+            if RG_PATTERN_WORD_FLAGS[word] then
+                patterns[i + 1] = true
+            end
+            i += 1
+        elseif positional or word:sub(1, 1) ~= "-" then
+            if patterned then
+                paths[#paths + 1] = word
+            else
+                patterned = true
+                patterns[i] = true
+            end
+        end
+        i += 1
+    end
+    return paths, patterns
+end
+
+---Find the first character in a row that only a shell reads.
+---
+---An rg row lets its pattern words and glob values hold the regex and glob characters, which rg
+---reads itself, apart from a lone `|`.
+---@param row the row without its leading `! `
+---@return char the character, nil when the row holds none
+local function shell_char(row: string): string?
+    local words = split_words(row)
+    if words[1] ~= RG_COMMAND then
+        return (row:match(SHELL_CHARS))
+    end
+    if row:find("\n", 1, true) then
+        return "\n"
+    end
+    local _, patterns = rg_words(words)
+    for i, word in ipairs(words) do
+        local bad = if patterns[i]
+            then (if word == "|" then word else word:match(PATTERN_SHELL_CHARS))
+            else word:match(SHELL_CHARS)
+        if bad then
+            return bad
+        end
+    end
+    return nil
+end
+
 ---Say why a checks row is not a plain command.
 ---
 ---A row is a command and never shell text, so a character the shell would act on is refused, and
 ---so is a first word that is a dotted run such as `dev.--remote.lint`, which is a row written with
----dots for spaces. A `dev --remote test` or `dev --remote lint` row with a word before the double
----dash is refused, so a test name must come after the dash. A leading `! ` marks a negated row and
----is allowed.
+---dots for spaces. An rg row may hold regex and glob characters in its pattern and glob words,
+---which reach rg as one word. A `dev --remote test` or `dev --remote lint` row with a word before
+---the double dash is refused, so a test name must come after the dash. A leading `! ` marks a
+---negated row and is allowed.
 ---@param row the row as the card holds it
 ---@return message why the row is refused, nil when it is a plain command
 function M.refusal(row: string): string?
     row = row:match(NEGATED) or row
-    local bad = row:match(SHELL_CHARS)
+    local bad = shell_char(row)
     if bad then
         local hint = if bad == "*" or bad == "?" then GLOB_HINT else ""
         return string.format(
@@ -319,31 +387,6 @@ function M.refusal(row: string): string?
         )
     end
     return bare_name(row)
-end
-
----List the paths an rg row names after its pattern.
----@param words the row's words, rg first
----@return paths the positional words that follow the pattern
-local function rg_paths(words: { string }): { string }
-    local paths, patterned, positional = {}, false, false
-    local i = 2
-    while i <= #words do
-        local word = words[i]
-        if word == "--" and not positional then
-            positional = true
-        elseif not positional and RG_VALUE_FLAGS[word] then
-            patterned = patterned or RG_PATTERN_FLAGS[word] == true
-            i = i + 1
-        elseif positional or word:sub(1, 1) ~= "-" then
-            if patterned then
-                paths[#paths + 1] = word
-            else
-                patterned = true
-            end
-        end
-        i = i + 1
-    end
-    return paths
 end
 
 ---List the paths a `dev test` row gives after its double dash, the words with a slash.
@@ -411,7 +454,8 @@ function M.unrunnable(row: string, root: string): string?
     if first ~= RG_COMMAND then
         return nil
     end
-    for _, path in ipairs(rg_paths(words)) do
+    local paths = rg_words(words)
+    for _, path in ipairs(paths) do
         local full = path:sub(1, 1) == "/" and path or fs.join(root, path)
         if not fs.exists(full) then
             local hint = if path:find("[{%[]") then GLOB_HINT else ""

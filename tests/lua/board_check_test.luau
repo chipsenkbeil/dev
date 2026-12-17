@@ -239,13 +239,75 @@ test("checks refuses a row with a shell character", function()
         "!",
         "\n",
     }) do
-        local row = "rg a" .. char .. "b"
+        local row = "grep a" .. char .. "b"
         ok(check.refusal(row):find("only a shell reads", 1, true), row)
         eq(check.argv(row), nil, row)
     end
     eq(check.refusal("! rg -q a b"), nil)
     eq(check.argv("! rg -q a b"), { "rg", "-q", "a", "b" })
-    ok(check.refusal("! rg a|b"), "a negated row keeps the refusal")
+    ok(check.refusal("! grep a|b"), "a negated row keeps the refusal")
+    ok(check.refusal("grep -n a*b file"), "a non-rg row with a star keeps the refusal")
+    ok(check.refusal("grep -n a*b file"):find("rg -g", 1, true), "and its hint")
+end)
+
+test("an rg row lets regex and glob characters through in its pattern and glob words", function()
+    for _, row in ipairs({
+        "rg -n foo.*bar file.txt",
+        "rg -nx ^a$ file.txt",
+        "rg -n colou?r file.txt",
+        "rg -n (a|b)+ file.txt",
+        "rg -n a|b file.txt",
+        "rg -n a\\.b file.txt",
+        "rg -n -- a|b file.txt",
+        "rg -n -e ^a$ -e (b|c) file.txt",
+        "rg --regexp a* file.txt",
+        "rg -g *.lua word dir",
+        "rg --glob *.lua --iglob *.md word dir",
+        "! rg -n ^a.*$ file.txt",
+    }) do
+        eq(check.refusal(row), nil, row)
+        ok(check.argv(row), row)
+    end
+end)
+
+test("an rg pattern with regex characters reaches rg as one word", function()
+    local root = support.tempdir()
+    assert(fs.write(root .. "/a.txt", "foo\nbar\n"))
+    eq(check.argv("rg -c ^(foo|bar)$ a.txt"), { "rg", "-c", "^(foo|bar)$", "a.txt" })
+    eq(check.argv("rg -g *.txt o+ ."), { "rg", "-g", "*.txt", "o+", "." })
+    local function ran(row)
+        local argv = assert(check.argv(row))
+        return check.run({ root = root, run = row, argv = argv, seconds = 30 }).result
+    end
+    eq(ran("rg -c ^(foo|bar)$ a.txt"), "pass")
+    eq(ran("rg -c ^(foo|baz)$x a.txt"), "fail")
+    eq(ran("rg -g *.txt -c foo ."), "pass")
+end)
+
+test("an rg row still refuses a lone bar, shell characters and a glob in a path", function()
+    for _, row in ipairs({
+        "rg |",
+        "rg -n a | head",
+        "rg -n a; true",
+        "rg -n a&b file",
+        "rg -n a<b file",
+        "rg -n a>b file",
+        "rg -n a`b file",
+        'rg -n a"b file',
+        "rg -n a'b file",
+        "rg -n a!b file",
+        "rg -n a\nb file",
+        "rg -n word src/*.lua",
+        "rg -n word src/$X",
+        "rg -f p* file",
+        "rg --color nev*r word file",
+        "rg -n -e a b|c file",
+    }) do
+        local why = check.refusal(row)
+        ok(why and why:find("only a shell reads", 1, true), row)
+        eq(check.argv(row), nil, row)
+    end
+    ok(check.refusal("rg -n word src/*.lua"):find("rg -g", 1, true))
 end)
 
 test("checks refuses a dotted first word", function()

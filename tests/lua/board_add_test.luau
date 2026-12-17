@@ -13,7 +13,7 @@ local fake = board_support.fake
 local sample = board_support.sample
 
 test("add --checks refuses the rows checks refuses and writes nothing", function()
-    for _, row in ipairs({ "rg 'a' f", "rg a.*b f", "dev.--remote.lint" }) do
+    for _, row in ipairs({ "rg 'a' f", "grep a.*b f", "dev.--remote.lint" }) do
         local backend = fake(sample())
         local result = board.run(
             "add",

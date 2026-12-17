@@ -1283,7 +1283,9 @@ Both `checks` and `add --checks` apply the write-time refusal of
 `dev board check` to every row. A row is a usage error (exit 2) naming the row,
 and nothing is written, when it:
 
-- holds a shell character (a quote, a backslash, `*`, `|` and the rest)
+- holds a shell character (a quote, a backslash, `*`, `|` and the rest), apart
+  from the regex and glob characters an rg row may hold in its pattern and glob
+  words
 - starts with a dotted run such as `dev.--remote.lint`
 - passes a word to `dev --remote test` or `dev --remote lint` before the double
   dash
@@ -3678,6 +3680,12 @@ How a row runs:
   `| & ; < > ( ) $`, a backtick, a backslash, a quote, `*`, `?`, `!` or a line
   break, or starts with a dotted run such as `dev.--remote.lint`, or passes a
   word to `dev --remote test` or `dev --remote lint` before the double dash.
+- An rg row has one exception. Its pattern word and the value of `-e`,
+  `--regexp`, `-g`, `--glob` or `--iglob` may hold `*`, `?`, `$`, `( )`, `|`
+  and a backslash, which rg reads as regex or glob syntax. Each reaches rg as
+  one word, with no shell. A lone `|` word is still refused, as are `& ; < >`,
+  a backtick, `!`, a quote and a line break in any word, and any shell
+  character in a path word or a non-rg row.
 - `dev board checks` and `add --checks` also refuse a row whose command is not
   on PATH, and an rg row whose words after its pattern are not paths that exist
   in the workspace. A pattern with a space leaves a word that rg reads as a

@@ -101,7 +101,7 @@ test("checks replaces the rows with one row per command", function()
 end)
 
 test("checks refuses the rows add --checks refuses and writes nothing", function()
-    for _, row in ipairs({ "rg 'a' f", "rg a.*b f", "dev.--remote.lint", "rg a|b" }) do
+    for _, row in ipairs({ "rg 'a' f", "grep a.*b f", "dev.--remote.lint", "grep a|b" }) do
         local backend = fake(sample())
         local result = board.run("checks", { "11111111-a", "dev lint", row }, backend)
         eq(result.code, 2)
