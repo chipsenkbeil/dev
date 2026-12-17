@@ -413,6 +413,56 @@ local function leave_workspace(
     return `\nKept the workspace {held.path}. {why}`
 end
 
+---Read the commit another card landed, for a card whose change sits in that commit.
+---
+---The other card must sit in Release or Done, and its newest land note must name a commit that
+---trunk holds.
+---@param backend the board
+---@param card the card being moved
+---@param word the id prefix or name of the other card
+---@param opts `holds` reads the ancestry, `land.holds` when nil
+---@return commit the commit the other card landed, nil when refused
+---@return other the other card's short id, set with the commit
+---@return refusal the failure, nil when the other card qualifies
+local function landed_with(
+    backend: core.Backend,
+    card: core.Card,
+    word: string,
+    opts: MoveOpts?
+): (string?, string?, Result?)
+    local stages = stages_of(backend)
+    local short = card.id:sub(1, core.MIN_PREFIX)
+    local other, refused = find_card(backend, word)
+    if not other then
+        return nil, nil, refused or failure(nil)
+    end
+    local named = other.id:sub(1, core.MIN_PREFIX)
+    local head = `Card {short} cannot be landed with {named}.`
+    if other.id == card.id then
+        return nil, nil, failure(`Card {short} cannot be landed with itself.`)
+    end
+    local done_column = stages:done_column()
+    if other.column ~= stages.release and other.column ~= done_column then
+        return nil,
+            nil,
+            failure(`{head} {named} is in {other.column}, not {stages.release} or {done_column}.`)
+    end
+    local comments, why = backend:comments(other.id)
+    if not comments then
+        return nil, nil, failure(why)
+    end
+    local commit = land.landed_commit(comments)
+    if not commit then
+        return nil, nil, failure(`{head} Its newest land note names no commit.`)
+    end
+    if not guards.landed_on_trunk(backend, other, opts) then
+        return nil,
+            nil,
+            failure(`{head} Trunk does not hold its landed commit {land.short(commit)}.`)
+    end
+    return commit, named, nil
+end
+
 ---Move a card to a column, checking its outcomes first when the column is Done.
 ---@param backend the board
 ---@param flags the parsed flags of the move
@@ -468,6 +518,15 @@ local function move_once(
     if flags.no_change == true and not to_done then
         return usage("The --no-change flag goes with a move into Done.")
     end
+    local partner_word = shape.text(flags.landed_with)
+    if partner_word then
+        if dropping or not (to_done or column == stages.release) then
+            return usage("The --landed-with flag goes with a move into Release or Done.")
+        end
+        if flags.no_change == true then
+            return usage("The --landed-with flag cannot go with --no-change.")
+        end
+    end
     local card, found = find_card(backend, card_word)
     if not card then
         return unqueued_when(to_done, found or failure(nil))
@@ -497,6 +556,19 @@ local function move_once(
             return unqueued_when(to_done, refused)
         end
     end
+    local partner_commit: string?
+    local partner_short: string?
+    if partner_word then
+        local commit, named, refused = landed_with(backend, card, partner_word, opts)
+        if not commit then
+            return unqueued_when(to_done, refused or failure(nil))
+        end
+        partner_commit, partner_short = commit, named
+        local open = guards.done_refusal(card, column)
+        if open then
+            return unqueued_when(to_done, open)
+        end
+    end
     local label_after = to_done
         and card.column ~= column
         and flags.no_change == true
@@ -508,6 +580,7 @@ local function move_once(
         and not (landed or dropping)
         and not core.labelled(card, core.TRUNK_BLOCKER)
         and not (to_done and (label_after or core.labelled(card, core.NO_CHANGE)))
+        and not partner_commit
     local no_change_close = to_done
         and card.column ~= column
         and (label_after or core.labelled(card, core.NO_CHANGE))
@@ -743,6 +816,15 @@ local function move_once(
             end
         end
     end
+    if partner_commit and partner_short and card.column ~= column then
+        local landed_text =
+            `Landed commit {partner_commit} on trunk, in the commit of card {partner_short}.`
+        local noted, why =
+            backend:note(card.id, landed_text, held and held.fence, { kind = core.NoteKind.DONE })
+        if not noted then
+            command.note(`Moved, but the done note was not written. {text.sentence(why or "")}`)
+        end
+    end
     if no_change_close and label_held then
         local noted, why =
             backend:note(card.id, done_text, held and held.fence, { kind = core.NoteKind.DONE })
@@ -854,9 +936,10 @@ local function move_across(
         or flags.wait ~= nil
         or flags.max_size ~= nil
         or flags.no_change == true
+        or flags.landed_with ~= nil
     then
         return usage(
-            `The --to-board flag cannot go with --lane, --wait, --no-change or {runner.FLAG}.`
+            `The --to-board flag cannot go with --lane, --wait, --no-change, --landed-with or {runner.FLAG}.`
         )
     end
     local card, err = find_card(backend, card_word)

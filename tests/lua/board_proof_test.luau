@@ -688,6 +688,164 @@ test("a card labelled no-change still needs every outcome ticked", function()
     ok(result.message:find("1 of 1 outcomes are unticked", 1, true), result.message)
 end)
 
+local PARTNER_NOTE = "Landed commit abcdef1234 on trunk, run by x."
+
+local function partner_backend(parts)
+    local backend = proof_backend({ ticked = parts.ticked ~= false })
+    local other = colored("green")
+    other.id = board_support.ID_D
+    other.column = parts.column or support.COLUMN_NAME.RELEASE
+    other.done = other.column == support.COLUMN_NAME.DONE
+    table.insert(backend:cards(), other)
+    function backend:comments(id)
+        backend.calls[#backend.calls + 1] = { "comments", id }
+        if id == board_support.ID_D and parts.landed ~= false then
+            return { { body = PARTNER_NOTE } }
+        end
+        return {}
+    end
+    return backend
+end
+
+local function partner_move(backend, args, holds)
+    local words = { "cccccccc", support.COLUMN_NAME.RELEASE, "--landed-with", "dddddddd" }
+    for key, value in pairs(args or {}) do
+        words[key] = value
+    end
+    local opts = {
+        holds = holds or trunk_holds,
+        state = function()
+            return nil, "The working-copy commit is empty. There is no change to land."
+        end,
+        workspace_work = function()
+            return nil
+        end,
+    }
+    return cmd_board.move(backend, words, opts)
+end
+
+local function moved(backend)
+    for _, call in ipairs(backend.calls) do
+        if call[1] == "move" or call[1] == "note" then
+            return true
+        end
+    end
+    return false
+end
+
+for _, column in ipairs({ support.COLUMN_NAME.RELEASE, support.COLUMN_NAME.DONE }) do
+    test(`a --landed-with move into {column} notes the other card's commit`, function()
+        local backend = partner_backend({})
+        local asked
+        local result = partner_move(backend, { [2] = column }, function(_, commit, rev)
+            asked = { commit = commit, rev = rev }
+            return true
+        end)
+        eq(result.code, nil, result.message)
+        eq(result.output, `moved cccccccc to {column}`)
+        eq(asked, { commit = "abcdef1234", rev = "trunk()" })
+        local calls = backend.calls
+        eq(calls[#calls][1], "note")
+        eq(calls[#calls][2], ID_C)
+        eq(calls[#calls][3], "Landed commit abcdef1234 on trunk, in the commit of card dddddddd.")
+        eq(calls[#calls][4].kind, board.NoteKind.DONE)
+        eq(calls[#calls - 1], { "move", ID_C, column })
+    end)
+end
+
+test("a --landed-with move accepts another card that is already in Done", function()
+    local backend = partner_backend({ column = support.COLUMN_NAME.DONE })
+    local result = partner_move(backend)
+    eq(result.code, nil, result.message)
+end)
+
+test("a --landed-with move is refused when the other card is not in Release or Done", function()
+    local backend = partner_backend({ column = support.COLUMN_NAME.VERIFY })
+    local result = partner_move(backend)
+    eq(result.code, 1)
+    ok(result.message:find("dddddddd is in Verify, not Release or Done.", 1, true), result.message)
+    ok(not moved(backend), "the card moved or was noted")
+end)
+
+test("a --landed-with move is refused when trunk lacks the other card's commit", function()
+    local backend = partner_backend({})
+    local result = partner_move(backend, nil, trunk_lacks)
+    eq(result.code, 1)
+    ok(
+        result.message:find("Trunk does not hold its landed commit abcdef1234.", 1, true),
+        result.message
+    )
+    ok(not moved(backend), "the card moved or was noted")
+end)
+
+test("a --landed-with move is refused when the other card has no land note", function()
+    local backend = partner_backend({ landed = false })
+    local result = partner_move(backend)
+    eq(result.code, 1)
+    ok(result.message:find("names no commit", 1, true), result.message)
+    ok(not moved(backend), "the card moved or was noted")
+end)
+
+test("a --landed-with move is refused when the card names itself", function()
+    local backend = partner_backend({})
+    local result = partner_move(backend, { [4] = "cccccccc" })
+    eq(result.code, 1)
+    ok(result.message:find("cannot be landed with itself", 1, true), result.message)
+    ok(not moved(backend), "the card moved or was noted")
+end)
+
+test("a --landed-with move still needs every outcome ticked", function()
+    local backend = partner_backend({ ticked = false })
+    local result = partner_move(backend)
+    eq(result.code, 1)
+    ok(result.message:find("1 of 1 outcomes are unticked", 1, true), result.message)
+    ok(not moved(backend), "the card moved or was noted")
+end)
+
+test("a --landed-with move into a column other than Release or Done is a usage error", function()
+    local backend = partner_backend({})
+    local result = partner_move(backend, { [2] = support.COLUMN_NAME.READY })
+    eq(result.code, 2)
+    ok(
+        result.message:find(
+            "The --landed-with flag goes with a move into Release or Done.",
+            1,
+            true
+        ),
+        result.message
+    )
+    ok(not moved(backend), "the card moved or was noted")
+end)
+
+test("a --landed-with move cannot go with --no-change", function()
+    local backend = partner_backend({})
+    local words =
+        { "cccccccc", support.COLUMN_NAME.DONE, "--landed-with", "dddddddd", "--no-change" }
+    local result = cmd_board.move(backend, words, nil)
+    eq(result.code, 2)
+    ok(
+        result.message:find("The --landed-with flag cannot go with --no-change.", 1, true),
+        result.message
+    )
+    ok(not moved(backend), "the card moved or was noted")
+end)
+
+test("a --landed-with move cannot go with --to-board", function()
+    local backend = partner_backend({})
+    local words = {
+        "cccccccc",
+        support.COLUMN_NAME.DONE,
+        "--landed-with",
+        "dddddddd",
+        "--to-board",
+        "other",
+    }
+    local result = cmd_board.move(backend, words, nil)
+    eq(result.code, 2)
+    ok(result.message:find("--landed-with", 1, true), result.message)
+    ok(not moved(backend), "the card moved or was noted")
+end)
+
 test("a card in Release moves to Done without a new proof", function()
     local backend = proof_backend({ ticked = true, column = support.COLUMN_NAME.RELEASE })
     local result = proof_move(backend, support.COLUMN_NAME.DONE)

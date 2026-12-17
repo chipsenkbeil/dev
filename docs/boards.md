@@ -5368,9 +5368,10 @@ Whose comment:
 ### move
 
 `dev board move CARD COLUMN [--lane L] [--max-size N] [--to-board NAME]
-[--wait SECONDS] [--no-change]` moves the card to the top of the column and
-prints `moved <id prefix> to <column>`. CARD may be `BOARD:PREFIX` for a card
-of another board of the same Pomb server, and the move acts on that board.
+[--wait SECONDS] [--no-change] [--landed-with CARD]` moves the card to the top
+of the column and prints `moved <id prefix> to <column>`. CARD may be
+`BOARD:PREFIX` for a card of another board of the same Pomb server, and the
+move acts on that board.
 
 - The card keeps its swimlane. `--lane L` moves it to that lane too, and puts it
   at the top of the column in that lane. Pomb counts a position within one
@@ -5488,6 +5489,19 @@ The refusals run in this order:
   Done of a card without the label whose working copy is empty is refused with
   ``The working-copy commit is empty. There is no change to land.`` followed by
   a sentence that names the label route.
+- A card whose change sits in another card's landed commit is not a no-change
+  card, and `dev board move CARD release --landed-with OTHER` (or `done`)
+  closes it. `land` moves only the card it ran for, so the
+  second card of a shared commit has an empty working copy and no land note.
+  The flag takes the commit from OTHER's newest land note and refuses, exit 1
+  and nothing written, unless OTHER is another card in Release or Done and
+  trunk holds that commit. It skips the proof of the working copy, which the
+  empty copy cannot give, and the card still needs every outcome ticked. After
+  the move it writes the done note `Landed commit <commit> on trunk, in the
+  commit of card <OTHER>.`, which `ship` reads like a land note, so the card
+  ships with the release that carries OTHER's commit. The flag goes with a move
+  into Release or Done only, and not with `--no-change` or `--to-board`, which
+  exit 2.
 - A move into Review is refused unless the card is in In Progress under a claim
   or comes back from Verify, and a move into Verify is always refused. A card
   outside Review reads ``Card <id prefix> cannot move to <column> from

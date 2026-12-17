@@ -8,6 +8,11 @@ return command({
     flags = {
         { name = "board", kind = "string", help = "The board the card is on" },
         { name = "lane", kind = "string", help = "Put the card in this lane" },
+        {
+            name = "landed-with",
+            kind = "string",
+            help = "Close the card as landed in the commit of this other card, into Release or Done",
+        },
         { name = "max-size", kind = "string", help = "Refuse a card larger than this size" },
         {
             name = "no-change",

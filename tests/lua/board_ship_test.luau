@@ -242,6 +242,42 @@ if os.which("jj") then
         ok(out:find(open:sub(1, 4), 1, true), out)
     end)
 
+    test("ship counts a card moved with --landed-with in the release of the other card", function()
+        -- Start a project with a landed card in Release and a card in Verify with no land note
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local first = release_card(root, home, "First", { "It works" })
+        tick(root, home, first)
+        local second = release_card(root, home, "Second", { "It works" }, false)
+        support.place(support.board_file(home, BOARD), second, support.COLUMN_NAME.VERIFY)
+        tick(root, home, second)
+
+        -- Move the second card into Release as landed with the first
+        local trunk = trunk_commit(root)
+        local moved, moved_code =
+            dev(root, home, { "board", "move", second, "release", "--landed-with", first })
+        eq(moved_code, 0, moved)
+        local column, comments = state(home, second)
+        eq(column, support.COLUMN_NAME.RELEASE)
+        local notes = done_notes(comments)
+        eq(#notes, 1)
+        ok(
+            notes[1]:find("^Landed commit " .. trunk .. " on trunk, in the commit of card "),
+            notes[1]
+        )
+        ok(notes[1]:find(first:sub(1, board.MIN_PREFIX), 1, true), notes[1])
+
+        -- Ship the board and check both cards moved to Done with the release's commit
+        local out, code = dev(root, home, { "board", "ship" })
+        eq(code, 0, out)
+        ok(out:find("shipped 2 cards", 1, true), out)
+        local shipped, shipped_comments = state(home, second)
+        eq(shipped, support.COLUMN_NAME.DONE)
+        local shipped_notes = done_notes(shipped_comments)
+        eq(#shipped_notes, 2)
+        ok(shipped_notes[2]:find(trunk:sub(1, 12), 1, true), shipped_notes[2])
+    end)
+
     test("ship lists a card moved with no done note and exits 1", function()
         -- Start a project with a ticked card in Release
         local root, home = project()
