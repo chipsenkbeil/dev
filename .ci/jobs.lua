@@ -112,6 +112,23 @@ return {
                 ci.artifact(ci.capture("pwd") .. "/fmt.patch")
             end,
         },
+        docs = {
+            name = "Run dev docs on ${target}",
+            run = function()
+                prepare()
+                ci.sh(CARGO .. "cargo build --locked", { name = "build" })
+                ci.sh(
+                    "git init -q && git add -A"
+                        .. " && git -c user.name=ci -c user.email=ci@localhost commit -q -m tree"
+                        .. " && "
+                        .. CARGO
+                        .. "./target/debug/dev docs </dev/null && git add -A"
+                        .. " && git diff --cached > docs.patch",
+                    { name = "docs" }
+                )
+                ci.artifact(ci.capture("pwd") .. "/docs.patch")
+            end,
+        },
         stylua = {
             name = "Format the Luau on ${target}",
             run = function()

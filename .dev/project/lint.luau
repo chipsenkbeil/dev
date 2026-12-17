@@ -77,7 +77,7 @@ local function check_docs(lint: Lint, root: string)
     lint:step("doc width")
     local synced = synced_files(root)
     for _, file in ipairs(checks.doc_files(root)) do
-        if synced[file] then
+        if synced[file] or file:find("^docs/commands/") then
             continue
         end
         for _, number in ipairs(checks.long_lines(read(root, file), DOC_COLUMNS)) do

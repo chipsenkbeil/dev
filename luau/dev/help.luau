@@ -1,6 +1,7 @@
 --!strict
 local command = require("@dev/command")
 local os = require("@dev/os")
+local fs = require("@dev/fs")
 local follow = require("@dev/cmd/follow")
 local markdown = require("@dev/ui/markdown")
 local project = require("@dev/project")
@@ -16,6 +17,7 @@ local ui = require("@dev/ui")
 local Style = ui.Style
 local NAME = "^[A-Za-z0-9_-]+$"
 local GROUPS = { "Check your work", "Share it", "Set up a machine or project", "Boxes" }
+local PAGES_DIR = "docs/commands"
 local HIDDEN = "Hidden"
 local OVERRIDE = "(override)"
 ---The built-in commands whose help lists the commands they run.
@@ -65,6 +67,13 @@ export type CommandOpts = {
     words: { string },
     ---true for the usage and flags `dev <command> -h` shows
     short: boolean?,
+}
+
+type Page = {
+    ---the command's name
+    name: string,
+    ---the markdown page
+    text: string,
 }
 
 type ParentOpts = {
@@ -474,6 +483,31 @@ local function spec_of(reg: registry.Registry, row: registry.Row): HelpSpec
     }
 end
 
+local function flag_entries(spec: HelpSpec): { { string } }
+    local entries: { { string } } = {}
+    for _, flag in ipairs(spec.flags) do
+        local notes = notes_text({
+            required = flag.required,
+            repeatable = flag.repeatable,
+            default = flag.default,
+            choices = flag.choices,
+        })
+        entries[#entries + 1] = { flag_label(flag), (flag.help or "") .. notes }
+    end
+    return entries
+end
+
+local function arg_entries(spec: HelpSpec): { { string } }
+    local entries: { { string } } = {}
+    for _, arg in ipairs(spec.args) do
+        entries[#entries + 1] = {
+            arg_label(arg),
+            (arg.help or "") .. notes_text({ required = arg.required, list = arg.list }),
+        }
+    end
+    return entries
+end
+
 local function entry_line(entry: { string }, width: number): string
     if entry[2] == "" then
         return `  {entry[1]}\n`
@@ -544,16 +578,7 @@ local function command_text(
         .. "\n"
     if #spec.flags > 0 then
         out[#out + 1] = "\n" .. ui.paint(c, "flags", Style.BOLD) .. "\n"
-        local entries: { { string } } = {}
-        for _, flag in ipairs(spec.flags) do
-            local notes = notes_text({
-                required = flag.required,
-                repeatable = flag.repeatable,
-                default = flag.default,
-                choices = flag.choices,
-            })
-            entries[#entries + 1] = { flag_label(flag), (flag.help or "") .. notes }
-        end
+        local entries = flag_entries(spec)
         local width = pad_all(entries)
         for _, entry in ipairs(entries) do
             if short then
@@ -565,13 +590,7 @@ local function command_text(
     end
     if not short and #spec.args > 0 then
         out[#out + 1] = "\n" .. ui.paint(c, "arguments", Style.BOLD) .. "\n"
-        local entries: { { string } } = {}
-        for _, arg in ipairs(spec.args) do
-            entries[#entries + 1] = {
-                arg_label(arg),
-                (arg.help or "") .. notes_text({ required = arg.required, list = arg.list }),
-            }
-        end
+        local entries = arg_entries(spec)
         local width = pad_all(entries)
         for _, entry in ipairs(entries) do
             out[#out + 1] = entry_line(entry, width)
@@ -605,6 +624,131 @@ local function command_text(
         out[#out + 1] = "  " .. flag[1] .. string.rep(" ", width - #flag[1] + 2) .. flag[2] .. "\n"
     end
     return table.concat(out)
+end
+
+local function markdown_entries(out: { string }, label: string, entries: { { string } })
+    out[#out + 1] = `**{label}**\n\n`
+    for _, entry in ipairs(entries) do
+        local detail = entry[2]:gsub("^%s+", "")
+        local joiner = if detail:sub(1, 1) == "(" then " " else ": "
+        out[#out + 1] = `- \`{entry[1]}\`{if detail == "" then "" else joiner .. detail}\n`
+    end
+    out[#out + 1] = "\n"
+end
+
+local function markdown_section(
+    reg: registry.Registry,
+    row: registry.Row,
+    level: number,
+    out: { string }
+)
+    out[#out + 1] = `{string.rep("#", level)} dev {row.name}\n\n{row.desc}\n\n`
+    if row.parent then
+        for _, sub in ipairs(reg:subs(row.words)) do
+            markdown_section(reg, sub, level + 1, out)
+        end
+        return
+    end
+    local spec = spec_of(reg, row)
+    if spec.runs_local then
+        out[#out + 1] = "Runs here under the remote default, see `dev help remote`.\n\n"
+    end
+    out[#out + 1] = `**Usage**\n\n\`\`\`\n{usage_line(row.name, spec)}\n\`\`\`\n\n`
+    if #spec.flags > 0 then
+        markdown_entries(out, "Flags", flag_entries(spec))
+    end
+    if #spec.args > 0 then
+        markdown_entries(out, "Arguments", arg_entries(spec))
+    end
+    local long = spec.long
+    if long and long ~= "" then
+        out[#out + 1] = long:gsub("\n+$", "") .. "\n\n"
+    end
+    local see_also = spec.see_also
+    if see_also and #see_also > 0 then
+        local pages: { string } = {}
+        for _, page in ipairs(see_also) do
+            pages[#pages + 1] = `\`dev help {page}\``
+        end
+        out[#out + 1] = `See {table.concat(pages, ", ")}.\n\n`
+    end
+end
+
+---Return one command's help as a markdown page.
+---
+---A parent command's page holds a section for each visible subcommand, nested ones included.
+---@param reg the registry that answers for the command
+---@param words the command's words
+---@return page the markdown, nil for an unknown or hidden command
+function M.markdown(reg: registry.Registry, words: { string }): string?
+    local row = reg:find(words)
+    if not row or row.hidden then
+        return nil
+    end
+    local out: { string } = {}
+    markdown_section(reg, row, 1, out)
+    return (table.concat(out):gsub("\n+$", "\n"))
+end
+
+---Return the markdown page of every visible built-in command.
+---@param reg the project's registry, whose project and global layers are left out
+---@return pages the command's name and its page, in name order
+function M.markdown_pages(reg: registry.Registry): { Page }
+    local builtin = reg:view(registry.Source.BUILTIN)
+    local pages: { Page } = {}
+    for _, row in ipairs(builtin:commands()) do
+        local page = M.markdown(builtin, row.words)
+        if page then
+            pages[#pages + 1] = { name = row.name, text = page }
+        end
+    end
+    table.sort(pages, function(a: Page, b: Page)
+        return a.name < b.name
+    end)
+    return pages
+end
+
+---Compare the pages in a project's `docs/commands` folder with rendered ones.
+---
+---A page that differs or has no command is stale. With `apply` set it also writes each differing
+---page and deletes each page that has no command.
+---@param root the project root
+---@param pages the rendered pages from `markdown_pages`
+---@param apply whether to write the differing pages and delete the leftover ones
+---@return files the stale pages as paths under the root, the rendered ones first
+function M.sync_pages(root: string, pages: { Page }, apply: boolean): { string }
+    local dir = fs.join(root, PAGES_DIR)
+    if apply then
+        local made, why = fs.mkdir(dir, { parents = true })
+        if not made then
+            command.die(`Cannot make {PAGES_DIR}. {why}`)
+        end
+    end
+    local stale: { string } = {}
+    local wanted: { [string]: boolean } = {}
+    for _, page in ipairs(pages) do
+        local file = `{page.name}.md`
+        wanted[file] = true
+        local path = fs.join(dir, file)
+        if fs.read(path) ~= page.text then
+            stale[#stale + 1] = `{PAGES_DIR}/{file}`
+            if apply then
+                local ok, why = fs.write(path, page.text)
+                if not ok then
+                    command.die(`Cannot write {PAGES_DIR}/{file}. {why}`)
+                end
+            end
+        end
+    end
+    for _, file in ipairs(fs.list(dir) or {}) do
+        if file:find("%.md$") and not wanted[file] then
+            stale[#stale + 1] = `{PAGES_DIR}/{file}`
+            if apply then
+                fs.remove(fs.join(dir, file))
+            end
+        end
+    end
+    return stale
 end
 
 ---Print the details of one command or subcommand.

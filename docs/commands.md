@@ -22,6 +22,9 @@ dev help -a
 dev help lint
 ```
 
+Each built-in command's help is also a markdown page in `docs/commands/`,
+which `dev docs` writes from the specs in dev's own repo.
+
 ## The .dev folder
 
 A project's `.dev/` holds these and nothing else dev reads:

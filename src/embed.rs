@@ -19,10 +19,17 @@ static LUALS: Dir<'static> = include_dir!("$OUT_DIR/luals");
 /// The set is read from the sync's own copies at build time, the same list the lint skips.
 const SYNCED_DOCS: &str = env!("DEV_SYNCED_DOCS");
 
-/// Returns whether `docs/<name>` is a page the lint sync manages.
+/// The folder of `docs` that holds the generated command reference pages, which are not help
+/// topics.
+const COMMAND_PAGES: &str = "commands";
+
+/// Returns whether `docs/<name>` is a page the lint sync manages, or the command reference folder
+/// or a file inside it.
 #[must_use]
-fn is_synced_doc(top: &str, name: &str) -> bool {
-    top == "docs" && SYNCED_DOCS.split(',').any(|page| page == name)
+fn is_hidden_doc(top: &str, name: &str) -> bool {
+    top == "docs"
+        && (SYNCED_DOCS.split(',').any(|page| page == name)
+            || name.split('/').next() == Some(COMMAND_PAGES))
 }
 
 /// Returns the embedded folder a top-level name such as `luau` stands for.
@@ -37,7 +44,7 @@ fn root(name: &str) -> Option<&'static Dir<'static>> {
 #[must_use]
 pub fn file(path: &str) -> Option<&'static [u8]> {
     let (top, rest) = path.split_once('/')?;
-    if is_synced_doc(top, rest) {
+    if is_hidden_doc(top, rest) {
         return None;
     }
     root(top)?.get_file(rest).map(|file| file.contents())
@@ -49,7 +56,12 @@ pub fn file(path: &str) -> Option<&'static [u8]> {
 pub fn entries(path: &str) -> Option<Vec<String>> {
     let path = path.trim_end_matches('/');
     let dir = match path.split_once('/') {
-        Some((top, rest)) => root(top)?.get_dir(rest)?,
+        Some((top, rest)) => {
+            if is_hidden_doc(top, rest) {
+                return None;
+            }
+            root(top)?.get_dir(rest)?
+        }
         None => root(path)?,
     };
     let top = path.split_once('/').map_or(path, |(top, _)| top);
@@ -58,7 +70,7 @@ pub fn entries(path: &str) -> Option<Vec<String>> {
         .iter()
         .filter_map(|entry| entry.path().file_name())
         .map(|name| name.to_string_lossy().into_owned())
-        .filter(|name| !is_synced_doc(top, name))
+        .filter(|name| !is_hidden_doc(top, name))
         .collect();
     names.sort();
     Some(names)
@@ -106,6 +118,17 @@ mod tests {
         for page in SYNCED_DOCS.split(',') {
             assert!(!names.contains(&page.to_owned()), "{names:?}");
         }
+    }
+
+    #[test]
+    fn docs_should_hide_the_command_reference_pages() {
+        assert!(DOCS.get_file("commands/lint.md").is_some());
+        assert!(file("docs/commands/lint.md").is_none());
+        assert!(entries("docs/commands").is_none());
+        let names = entries("docs").unwrap();
+        assert!(!names.contains(&"commands".to_owned()), "{names:?}");
+        assert!(names.contains(&"commands.md".to_owned()), "{names:?}");
+        assert!(file("docs/commands.md").is_some());
     }
 
     #[test]

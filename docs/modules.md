@@ -1037,8 +1037,8 @@ fails when a listed module or function goes away.
 - `@dev/fs`: `basename`, `dirname`, `exists`, `is_dir`, `is_exec`, `is_file`,
   `is_link`, `join`, `list`, `mkdir`, `mktemp`, `read`, `readlink`, `realpath`,
   `remove`, `symlink`, `write`.
-- `@dev/help`: `bad_argument`, `overview_text`, `page`, `topic_text`,
-  `usage_error`.
+- `@dev/help`: `bad_argument`, `markdown_pages`, `overview_text`, `page`,
+  `sync_pages`, `topic_text`, `usage_error`.
 - `@dev/host`: `arch`, `kernel`.
 - `@dev/json`: `decode`, `encode`.
 - `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `dev_alias`,
