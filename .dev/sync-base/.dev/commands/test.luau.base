@@ -9,11 +9,11 @@ nextest skips doctests, so they get their own step. Arguments go to nextest (`de
 module`), and doctests run only when there are none. A run with a filter word (one that does not
 start with `-` and is not the value of a nextest flag such as `-j 1`) in a project with a
 `.dev/project/test.luau` accepts a nextest run that finds no tests, so words that match only project
-suites do not fail nextest, but it fails unless the project module selected a suite. nextest filters
-by test name, so to narrow a run to one file's tests, name a test (`dev test -- lintset::`) or give
-a suite path (`dev test -- tests/lua/vcs_test.luau`). A run with no filter word still fails when
-nextest finds no tests. nextest runs with `INSTA_UPDATE=new`, so a failed run prints the path and
-text of each pending `.snap.new` file.]]
+suites do not fail nextest, but it fails unless the project module selected a suite. The filter
+works on nextest test names, so to narrow a run to one file's tests, name a test (`dev test --
+lintset::`) or give a suite path (`dev test -- tests/lua/vcs_test.luau`). A run with no filter word
+still fails when nextest finds no tests. nextest runs with `INSTA_UPDATE=new`, so a failed run
+prints the path and text of each pending `.snap.new` file.]]
 
 local NO_TESTS_RUN = 4
 
