@@ -6,7 +6,7 @@ local lintset = require("@dev/lintset")
 local M = {}
 
 local BINARY = "luau-lsp"
-local INSTALL = "`dev tools install luau-lsp`"
+local INSTALL = "Install it with `dev tools install luau-lsp`."
 
 ---Say whether a line is luau-lsp's own log noise and no finding.
 local function is_log(line: string): boolean

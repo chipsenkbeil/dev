@@ -370,7 +370,7 @@ if ! PATH=/usr/bin:/bin command -v cargo >/dev/null 2>&1; then
     rm "$rust/.dev/commands/lint.sh"
     out="$(cd "$rust" && env PATH=/usr/bin:/bin "$DEV" lint 2>&1)"
     assert_eq "missing cargo exits 1" "$?" "1"
-    assert_contains "missing cargo prints one install hint" "$out" "Tool cargo not found. Install it with"
+    assert_contains "missing cargo prints one install hint" "$out" "Tool cargo not found. Install rustup and put it on PATH."
 fi
 
 wtmain="$(project wtmain)"

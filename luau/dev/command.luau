@@ -272,7 +272,7 @@ function M.vcs_sentence(err: string, root: string): string
         return "Neither .jj nor .git found in " .. root .. "."
     end
     if err == vcs.Reason.NO_JJ then
-        return "The tool jj was not found. Install it with `brew install jj`."
+        return "The tool jj was not found. Install jj and put it on PATH."
     end
     return text.sentence(err)
 end
@@ -303,10 +303,10 @@ end
 
 ---Exit 1 with one line when `binary` is not on PATH.
 ---@param binary the program the command needs
----@param install how to install it, as the warning shows
-function M.need(binary: string, install: string)
+---@param hint the sentence that says how to get it, as the warning shows
+function M.need(binary: string, hint: string)
     if not os.which(binary) then
-        M.note("Tool " .. binary .. " not found. Install it with " .. install .. ".")
+        M.note("Tool " .. binary .. " not found. " .. hint)
         os.exit(1)
     end
 end

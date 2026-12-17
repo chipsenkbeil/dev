@@ -55,7 +55,7 @@ type Step = {
     argv: { string }?,
     ---the folder to run in
     cwd: string?,
-    ---the binaries the step needs, each as the binary and how to install it
+    ---the binaries the step needs, each as the binary and the sentence that says how to get it
     needs: { { string } }?,
     ---a check that must pass before the step runs
     probe: Probe?,
@@ -80,8 +80,8 @@ local only_flag: command.Flag = {
 }
 M.only_flag = only_flag
 
-local CARGO = { "cargo", "brew install rustup" }
-local MAKE = { "make", "xcode-select --install" }
+local CARGO = { "cargo", "Install rustup and put it on PATH." }
+local MAKE = { "make", "Install it with xcode-select --install." }
 
 local function concat<T>(base: { T }, extra: { T }): { T }
     local out: { T } = {}
@@ -237,7 +237,7 @@ local function dev_steps(root: string, command_name: string): { Step }
         local list = file:find("%.luau$") and luau or lua
         list[#list + 1] = file
     end
-    local stylua = { "stylua", "brew install stylua" }
+    local stylua = { "stylua", "Install stylua and put it on PATH." }
     if command_name == Command.FMT then
         return { { argv = concat({ "stylua" }, files), cwd = root, needs = { stylua } } }
     end
@@ -248,14 +248,14 @@ local function dev_steps(root: string, command_name: string): { Step }
         steps[#steps + 1] = {
             argv = concat({ "luau-analyze" }, luau),
             cwd = root,
-            needs = { { "luau-analyze", "brew install luau" } },
+            needs = { { "luau-analyze", "Install luau and put it on PATH." } },
         }
     end
     if #lua > 0 then
         steps[#steps + 1] = {
             argv = concat({ "selene" }, lua),
             cwd = root,
-            needs = { { "selene", "brew install selene" } },
+            needs = { { "selene", "Install selene and put it on PATH." } },
         }
     end
     steps[#steps + 1] = {
@@ -276,7 +276,7 @@ local function stylua_steps(root: string, args: { string }): ({ Step }?, string?
     for _, file in ipairs(files) do
         argv[#argv + 1] = file
     end
-    return { { argv = argv, needs = { { "stylua", "brew install stylua" } } } }, nil
+    return { { argv = argv, needs = { { "stylua", "Install stylua and put it on PATH." } } } }, nil
 end
 
 local function steps_of(...: Step): { Step }
@@ -311,7 +311,7 @@ local function rust_steps(
             steps[#steps + 1] = {
                 argv = { "ast-grep", "scan", "--globs", "!target/**" },
                 cwd = root,
-                needs = { { "ast-grep", "brew install ast-grep" } },
+                needs = { { "ast-grep", "Install ast-grep and put it on PATH." } },
             }
         end
     elseif command_name == Command.FMT then
@@ -353,7 +353,7 @@ local function love2d_steps(
 ): ({ Step }?, string?)
     if command_name == Command.RUN then
         local argv = concat({ "love", root }, args)
-        return { { argv = argv, needs = { { "love", "brew install --cask love" } } } }, nil
+        return { { argv = argv, needs = { { "love", "Install love and put it on PATH." } } } }, nil
     elseif command_name == Command.TEST or command_name == Command.LINT then
         return make_steps(root, command_name, args)
     elseif command_name == Command.FMT then
@@ -376,7 +376,8 @@ local function godot_steps(
 ): ({ Step }?, string?)
     if command_name == Command.RUN then
         local argv = concat({ "godot", "--path", root }, args)
-        return { { argv = argv, needs = { { "godot", "brew install --cask godot" } } } }, nil
+        return { { argv = argv, needs = { { "godot", "Install godot and put it on PATH." } } } },
+            nil
     end
     return nil, nil
 end
@@ -393,7 +394,10 @@ local function node_steps(
     if #args > 0 then
         argv[#argv + 1] = "--"
     end
-    return { { argv = concat(argv, args), needs = { { "npm", "brew install node" } } } }, nil
+    return {
+        { argv = concat(argv, args), needs = { { "npm", "Install node and put npm on PATH." } } },
+    },
+        nil
 end
 
 local PLANS: { [string]: Planner } = {

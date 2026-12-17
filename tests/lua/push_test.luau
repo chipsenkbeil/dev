@@ -61,7 +61,7 @@ test("push.commands names a missing jj", function()
         return which(tool)
     end
     local ok, err = pcall(function()
-        eq(push.commands(root), { "The tool jj was not found. Install it with `brew install jj`." })
+        eq(push.commands(root), { "The tool jj was not found. Install jj and put it on PATH." })
     end)
     os.which = which
     fs.remove(root, { recursive = true })

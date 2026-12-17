@@ -14,7 +14,7 @@ return function(ctx: command.Ctx): number?
     if #files == 0 then
         return 0
     end
-    command.need("stylua", "brew install stylua")
+    command.need("stylua", "Install stylua and put it on PATH.")
     local prefix = { "stylua", "--config-path", "stylua.toml" }
     return os.run(checks.with_files(prefix, files), { cwd = ctx.root })
 end

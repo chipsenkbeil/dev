@@ -17,7 +17,7 @@ end
 
 local function gh_ready()
     if not os.which("gh") then
-        command.die("The gh client is not on PATH. Install it with brew install gh.")
+        command.die("The gh client is not on PATH. Install gh and put it on PATH.")
     end
 end
 

@@ -100,7 +100,7 @@ return command({
         if not remote.is_remote_host() then
             command.die("Soak loads its host. Run it on ci with `dev --remote soak`.")
         end
-        command.need("bats", "pacman -S bats")
+        command.need("bats", "Install bats and put it on PATH.")
 
         local failed = 0
         for _, case in ipairs(CASES) do

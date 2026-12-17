@@ -103,7 +103,7 @@ function Session.platform(self: Session, arches: { [string]: string }): (string,
     local system = host.kernel()
     local os_name = OS_NAMES[system]
     if not os_name then
-        self:die("unsupported OS " .. system .. "; use brew on macOS or the AUR on Arch")
+        self:die(`Unsupported OS {system}.`)
     end
     local machine = host.arch()
     local arch = ARCH_NAMES[machine]

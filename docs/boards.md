@@ -664,16 +664,17 @@ Open https://pomb.example.com/device to approve the admin sign-in.
 The code is ABCD-EFGH.
 ```
 
-Run it once on each existing board, from that board's repository. The four
+Run it once on each existing board, from that board's repository, where
+`$PROJECTS_DIR` is the folder that holds your checkouts. The four
 without a `[board]` section get one from `--name`, an uncommitted change to
 `.dev/config.toml` that you commit with the rest of that repository's work:
 
 ```
-cd ~/src/myproject && dev board init --admin
-cd ~/src/ci && dev board init --admin --name ci
-cd ~/projects/hosts && dev board init --admin --name hosts
-cd ~/projects/pomb && dev board init --admin --name pomb
-cd ~/projects/runner && dev board init --admin --name runner
+cd $PROJECTS_DIR/myproject && dev board init --admin
+cd $PROJECTS_DIR/ci && dev board init --admin --name ci
+cd $PROJECTS_DIR/hosts && dev board init --admin --name hosts
+cd $PROJECTS_DIR/pomb && dev board init --admin --name pomb
+cd $PROJECTS_DIR/runner && dev board init --admin --name runner
 ```
 
 ## Columns, cards and sizes

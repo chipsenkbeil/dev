@@ -343,7 +343,7 @@ local function remote_names(run: Run): { string }
         return {}
     end
     if backend == vcs.JJ then
-        command.need("jj", "brew install jj")
+        command.need("jj", "Install jj and put it on PATH.")
     end
     return vcs.remotes(run.root, backend)
 end

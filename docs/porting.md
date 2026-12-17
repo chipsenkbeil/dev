@@ -80,8 +80,8 @@ built-in `os`, which binds it as `dev_os`.
 - `command.die(msg)`: print `msg` and exit 1
 - `command.show(ctx, argv)`: print `+ <argv>` on standard error when
   `ctx.verbose` is 1 or more
-- `command.need(binary, install)`: exit 1 with one warning when `binary` is
-  not on `PATH`
+- `command.need(binary, hint)`: exit 1 with one warning when `binary` is not
+  on `PATH`, where `hint` is the sentence that says how to get it
 
 An unknown flag or argument, a missing required argument and a flag without
 its value are refused by the spec before `run`. The refusal replaces any

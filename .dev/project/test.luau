@@ -41,7 +41,7 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
     if #words > 0 and #paths == 0 then
         return 0, false
     end
-    command.need("bats", "brew install bats-core")
+    command.need("bats", "Install bats and put it on PATH.")
 
     -- Keep the tallies the summary and the rerun hint read
     local root = ctx.root

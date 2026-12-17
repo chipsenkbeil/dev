@@ -25,9 +25,9 @@ type LintMethods = {
     ---run a command in the project root and record a failure without stopping
     check: (self: Lint, name: string, argv: { string }) -> (),
     ---skip a check whose tool is missing, or fail it under CI
-    missing: (self: Lint, binary: string, install: string, name: string) -> (),
+    missing: (self: Lint, binary: string, hint: string, name: string) -> (),
     ---say whether a tool exists, and report it as missing when it does not
-    have: (self: Lint, binary: string, install: string, name: string?) -> boolean,
+    have: (self: Lint, binary: string, hint: string, name: string?) -> boolean,
     ---list the project files that match the globs
     files: (self: Lint, globs: { string }, opts: { hidden: boolean? }?) -> { string },
     ---type-check the `.luau` files with luau-analyze
@@ -891,13 +891,13 @@ end
 
 ---Skip the check with a note that its tool is missing, or fail it under CI, which never skips one.
 ---@param binary the missing tool
----@param install how to install it
+---@param hint the sentence that says how to get it
 ---@param name the check it would have run
-function LintImpl.missing(self: Lint, binary: string, install: string, name: string)
+function LintImpl.missing(self: Lint, binary: string, hint: string, name: string)
     local ci = os.getenv("CI")
     local strict = ci ~= nil and ci ~= ""
     local outcome = if strict then "cannot run. CI never skips a check." else "is skipped."
-    local text = `Tool {binary} not found. The {name} check {outcome} Install it with {install}.`
+    local text = `Tool {binary} not found. The {name} check {outcome} {hint}`
     if strict then
         self:fail(name, text)
         return
@@ -907,13 +907,13 @@ end
 
 ---Say whether a tool exists, and report it as missing when it does not.
 ---@param binary the tool
----@param install how to install it
+---@param hint the sentence that says how to get it
 ---@param name the check it serves, the binary when nil
-function LintImpl.have(self: Lint, binary: string, install: string, name: string?): boolean
+function LintImpl.have(self: Lint, binary: string, hint: string, name: string?): boolean
     if os.which(binary) then
         return true
     end
-    self:missing(binary, install, name or binary)
+    self:missing(binary, hint, name or binary)
     return false
 end
 
@@ -1212,7 +1212,7 @@ end
 ---@param files paths of `.lua` and `.luau` files
 function LintImpl.luau_analyze(self: Lint, files: { string })
     local _, luau = M.split_lua(files)
-    if #luau == 0 or not self:have("luau-analyze", "brew install luau") then
+    if #luau == 0 or not self:have("luau-analyze", "Install luau and put it on PATH.") then
         return
     end
     self:step("luau-analyze")

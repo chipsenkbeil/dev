@@ -26,8 +26,9 @@ local function read(root: string, file: string): string
 end
 
 local function check_shell(lint: Lint, root: string)
-    local shfmt = lint:have("shfmt", "brew install shfmt", "shfmt")
-    local shellcheck = lint:have("shellcheck", "brew install shellcheck", "shellcheck")
+    local shfmt = lint:have("shfmt", "Install shfmt and put it on PATH.", "shfmt")
+    local shellcheck =
+        lint:have("shellcheck", "Install shellcheck and put it on PATH.", "shellcheck")
     for _, file in ipairs(checks.shell_files(root)) do
         local head = checks.first_line(root, file)
         if head:find("zsh", 1, true) then
@@ -92,7 +93,7 @@ local function check_lua(lint: Lint, root: string)
     -- Check the Luau outside .dev and .ci, which the template never reads
     local files = checks.lua_files(root)
     local extra = outside_dev(files)
-    if #extra > 0 and lint:have("stylua", "brew install stylua") then
+    if #extra > 0 and lint:have("stylua", "Install stylua and put it on PATH.") then
         lint:check(
             "stylua",
             lintset.with_files({ "stylua", "--check", "--config-path", "stylua.toml" }, extra)
@@ -103,11 +104,11 @@ local function check_lua(lint: Lint, root: string)
     -- Lint the ci pipelines, which are Lua that selene and ast-grep read and the template skips
     local ci_files = checks.ci_files(root)
     if #ci_files > 0 then
-        if lint:have("selene", "brew install selene") then
+        if lint:have("selene", "Install selene and put it on PATH.") then
             local prefix = { "selene", "--no-exclude", "--config", "selene.toml" }
             lint:check("selene", lintset.with_files(prefix, ci_files))
         end
-        if lint:have("ast-grep", "brew install ast-grep", "ast-grep lua") then
+        if lint:have("ast-grep", "Install ast-grep and put it on PATH.", "ast-grep lua") then
             lint:check(
                 "ast-grep lua",
                 lintset.with_files({ "ast-grep", "scan", "--config", "sgconfig.yml" }, ci_files)
