@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
+local leadlog = require("@dev/board/leadlog")
 local review = require("@dev/board/review")
 local tokenfile = require("@dev/board/tokenfile")
 local dev_os = require("@dev/os")
@@ -16,6 +17,7 @@ local RAW = "pomb_ROLEtoken0123456789"
 local STANDING = "pomb_STANDINGtoken0123456789"
 local VERIFIER_STANDING = "pomb_VERIFIERSTANDINGtoken0123"
 local ENV_TOKEN = "pomb_ENVtoken0123456789"
+local LOG_ID = "99999999-1111-4111-8111-111111111111"
 local NAME = "dotfiles/implementer/72f0e012/1"
 local EXPIRES = 4102444800
 local ROLES = '[{"id":"role-impl","name":"implementer"},{"id":"role-rev","name":"reviewer"}]'
@@ -107,10 +109,21 @@ local function sync(root, swap_to)
         },
         { "/api/v1/auth/whoami", '{"role_name":null}' },
         { "/api/v1/agent-roles", control("roles.json") or "[]" },
+        {
+            "/api/boards/board-1/tasks",
+            control("tasks.json") or '{"items":[],"next_cursor":null}',
+        },
+    }
+    routes[#routes + 1] = {
+        path = "/api/tasks/" .. LOG_ID .. "/comments",
+        status = control("log_refusal") and 500 or 200,
+        body = control("log_refusal") and '{"message":"no comments"}' or "{}",
     }
     for _, entry in ipairs(plain) do
         routes[#routes + 1] = { path = entry[1], body = entry[2] }
     end
+    routes[#routes + 1] =
+        { method = "POST", path = "/api/tasks", body = '{"id":"' .. LOG_ID .. '"}' }
 
     -- Answer anything else with an empty object and install the routes
     routes[#routes + 1] = { path = "*", body = "{}" }
@@ -753,6 +766,120 @@ test("token-revoke-none exits 0 for an unknown or already revoked name", functio
     ok(code == 0, out)
     eq(out, "Nothing was left to revoke for " .. NAME .. ".\n")
     eq(#token_files(home .. "/state/dev/tokens"), 0)
+end)
+
+local LEAD_NAME = "dotfiles/lead/1"
+
+local function log_made(root)
+    return requests(root):find("POST /api/tasks body=", 1, true)
+end
+
+local function log_noted(root)
+    return requests(root):find("/api/tasks/" .. LOG_ID .. "/comments body=", 1, true)
+end
+
+---The request line that starts at a place in the request log, with its body.
+local function line_at(root, place)
+    return requests(root):match("[^\n]*", place)
+end
+
+test("token mint and revoke make the lead log in Done on first use and note each line", function()
+    -- Mint as the lead and expect the card made in Done, then one note with the line
+    local root, home = minted()
+    local out, code = mint(root, home, { agent = LEAD_NAME })
+    eq(code, 0, out)
+    local made, noted = log_made(root), log_noted(root)
+    ok(made and noted and made < noted, requests(root))
+    local creation = line_at(root, made)
+    ok(creation:find('"column_id":"c2"', 1, true), creation)
+    ok(creation:find('"labels":["' .. leadlog.LABEL .. '"]', 1, true), creation)
+    ok(creation:find('"name":"' .. leadlog.NAME .. '"', 1, true), creation)
+    local note = line_at(root, noted)
+    ok(note:find(" " .. LEAD_NAME .. " token mint --role implementer --as " .. NAME, 1, true), note)
+    ok(note:find("%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ " .. LEAD_NAME), note)
+    eq(requests(root):find(RAW, 1, true), nil, requests(root))
+
+    -- Revoke as the lead and expect a line for the revoke
+    root, home = minted()
+    listed(root, NAME)
+    out, code = revoke(root, home, { agent = LEAD_NAME })
+    eq(code, 0, out)
+    note = line_at(root, assert(log_noted(root), requests(root)))
+    ok(note:find(" " .. LEAD_NAME .. " token revoke --as " .. NAME, 1, true), note)
+end)
+
+test("token mint logs its --hours and --renew flags", function()
+    local root, home = minted()
+    assert(
+        fs.write(root .. "/list.json", '[{"id":"tok-other","name":"dotfiles/reviewer/other/1"}]')
+    )
+    local out, code = dev(root, home, {
+        "board",
+        "token",
+        "mint",
+        "--role",
+        "implementer",
+        "--as",
+        NAME,
+        "--hours",
+        "3",
+        "--renew",
+    }, { agent = LEAD_NAME })
+    eq(code, 0, out)
+    local note = line_at(root, assert(log_noted(root), requests(root)))
+    ok(
+        note:find("token mint --role implementer --as " .. NAME .. " --hours 3 --renew", 1, true),
+        note
+    )
+end)
+
+test("a token mint whose log line fails has already issued the token and exits 1", function()
+    -- Have the lead log refuse its note
+    local root, home = minted()
+    assert(fs.write(root .. "/log_refusal", "x"))
+    local out, code = mint(root, home, { agent = LEAD_NAME })
+
+    -- Expect the child token issued, the failure named and exit 1
+    eq(code, 1, out)
+    ok(out:find("The command succeeded, but its lead log line was not written", 1, true), out)
+    ok(requests(root):find("POST /api/v1/auth/tokens/children", 1, true), requests(root))
+end)
+
+test("token mint finds the lead log by its label and only adds a note", function()
+    -- List a lead log card in Done
+    local root, home = minted()
+    local task = support.pomb_export_task({
+        id = LOG_ID,
+        name = leadlog.NAME,
+        column_id = "c2",
+        labels = { leadlog.LABEL },
+    })
+    assert(fs.write(root .. "/tasks.json", '{"items":[' .. task .. '],"next_cursor":null}'))
+    local out, code = mint(root, home, { agent = LEAD_NAME })
+    eq(code, 0, out)
+
+    -- Expect no new card and a note on the found one
+    eq(log_made(root), nil, requests(root))
+    ok(log_noted(root), requests(root))
+end)
+
+test("a token mint or revoke that fails writes no lead log line", function()
+    -- Refuse the mint and the revoke
+    local root, home = minted()
+    assert(fs.write(root .. "/children_status", "409"))
+    assert(fs.write(root .. "/children.json", '{"message":"taken"}'))
+    local out, code = mint(root, home, { agent = LEAD_NAME })
+    eq(code, 1, out)
+    assert(fs.remove(root .. "/children_status"))
+    listed(root, NAME)
+    assert(fs.write(root .. "/revoke_status", "403"))
+    assert(fs.write(root .. "/revoke.json", '{"code":"permission_denied","message":"no"}'))
+    out, code = revoke(root, home, { agent = LEAD_NAME })
+    eq(code, 1, out)
+
+    -- Expect no card made and no note written
+    eq(log_made(root), nil, requests(root))
+    eq(log_noted(root), nil, requests(root))
 end)
 
 local NEW = "pomb_NEWROLEtoken0123456789"

@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
+local leadlog = require("@dev/board/leadlog")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
@@ -79,6 +80,8 @@ local function executable(path, body)
 end
 
 local SERVERS = {}
+local LOG_ID = "99999999-1111-4111-8111-111111111111"
+local LOG_TASK = '{"id":"' .. LOG_ID .. '"}'
 
 ---Make the server answer the way the old curl stub answered, from the control files in the box.
 local function sync(box)
@@ -126,6 +129,20 @@ local function sync(box)
         do
             routes[#routes + 1] = route
         end
+
+        -- Answer the lead log card's creation and its notes
+        routes[#routes + 1] = { method = "POST", path = "/api/tasks", body = LOG_TASK }
+        routes[#routes + 1] = {
+            path = "/api/tasks/" .. LOG_ID .. "/comments",
+            status = control("log_refusal") and 500 or 200,
+            body = control("log_refusal") and '{"message":"no comments"}' or "{}",
+        }
+        routes[#routes + 1] = {
+            path = "/api/columns/" .. ID.REVIEW,
+            status = control("column_refusal") and 403 or 200,
+            body = control("column_refusal") and '{"message":"columns.edit is required"}'
+                or '{"ok":true}',
+        }
 
         -- End with a catch-all route
         routes[#routes + 1] = { path = "*", body = '{"ok":true}' }
@@ -788,6 +805,121 @@ test("column under a lead name sends the lead token to the column", function()
     ok(entry_of(box, "PATCH").text:find(LEAD_SECRET, 1, true), requests(box))
 end)
 
+---The lead-only commands whose line the lead log holds, with the line each one writes
+local LOGGED = {
+    { { "limits", "--set", "6" }, "limits --set 6" },
+    { { "limits", "--mode", "refuse" }, "limits --mode refuse" },
+    { { "column", NAME.REVIEW, "--blocked", "on" }, "column " .. NAME.REVIEW .. " --blocked on" },
+}
+
+local function has_log_write(box)
+    local sent = requests(box)
+    return sent:find("POST /api/tasks body=", 1, true) ~= nil
+        or sent:find("/comments body=", 1, true) ~= nil
+end
+
+---The request line that starts at a place in the request log, with its body.
+local function line_at(sent, place)
+    return sent:match("[^\n]*", place)
+end
+
+test("each lead-only command makes the lead log in Done on first use and notes it", function()
+    for _, case in ipairs(LOGGED) do
+        -- Run the command as the lead on a board with no lead log
+        local box = sandbox({
+            project = POMB,
+            detail = detail({}, { groups = GROUP .. UNITS }),
+            export = export({}),
+        })
+        local words = { "board" }
+        table.move(case[1], 1, #case[1], 2, words)
+        local out, code = dev(box, words, LEAD)
+        eq(code, 0, out)
+
+        -- Expect the card made in Done under its label, then one note with the line
+        local sent = requests(box)
+        local made = assert(sent:find("POST /api/tasks body=", 1, true), sent)
+        local creation = line_at(sent, made)
+        ok(creation:find('"column_id":"' .. ID.DONE .. '"', 1, true), creation)
+        ok(creation:find('"labels":["' .. leadlog.LABEL .. '"]', 1, true), creation)
+        ok(creation:find('"name":"' .. leadlog.NAME .. '"', 1, true), creation)
+        local noted = assert(sent:find("/api/tasks/" .. LOG_ID .. "/comments body=", 1, true), sent)
+        ok(noted > made, sent)
+        local note = line_at(sent, noted)
+        ok(note:find(" " .. LEAD .. " " .. case[2], 1, true), note)
+        ok(note:find("%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ " .. LEAD), note)
+        ok(note:find('"kind":"status"', 1, true), note)
+    end
+end)
+
+test("a lead-only command whose log line fails has already run and exits 1", function()
+    -- Have the lead log refuse its note
+    local box = sandbox({
+        project = POMB,
+        detail = detail({}, { groups = GROUP .. UNITS }),
+        export = export({}),
+    })
+    assert(fs.write(box.root .. "/log_refusal", "x"))
+
+    -- Set the limit as the lead
+    local out, code = dev(box, { "board", "limits", "--set", "6" }, LEAD)
+
+    -- Expect the limit patch sent, the failure named and exit 1
+    eq(code, 1, out)
+    ok(out:find("The command succeeded, but its lead log line was not written", 1, true), out)
+    ok(requests(box):find("PATCH /api/boards/board-1/limit-groups/g1", 1, true), requests(box))
+end)
+
+test("a lead-only command finds the lead log by its label and only adds a note", function()
+    -- Open a board that already holds a lead log card in Done
+    local box = sandbox({
+        project = POMB,
+        detail = detail({}, { groups = GROUP .. UNITS }),
+        export = export({ { "f", ID.DONE, TASK, { leadlog.LABEL } } }),
+    })
+
+    -- Run a command as the lead
+    local out, code = dev(box, { "board", "limits", "--set", "6" }, LEAD)
+    eq(code, 0, out)
+
+    -- Expect no new card and one note on the found card
+    local sent = requests(box)
+    eq(sent:find("POST /api/tasks body=", 1, true), nil, sent)
+    ok(sent:find("/api/tasks/" .. uuid("f") .. "/comments body=", 1, true), sent)
+    ok(sent:find(" " .. LEAD .. " limits --set 6", 1, true), sent)
+end)
+
+test("a lead-only command that fails or is refused writes no lead log line", function()
+    -- Have Pomb refuse the limit and the mode
+    local box = sandbox({
+        project = POMB,
+        detail = detail({}, { groups = GROUP .. UNITS }),
+        export = export({}),
+    })
+    assert(fs.write(box.root .. "/limit_refusal", "x"))
+    assert(fs.write(box.root .. "/mode_refusal", "x"))
+    assert(fs.write(box.root .. "/column_refusal", "x"))
+    for _, words in ipairs({
+        { "board", "limits", "--set", "6" },
+        { "board", "limits", "--mode", "refuse" },
+        { "board", "column", NAME.REVIEW, "--blocked", "on" },
+        { "board", "limits", "--set", "x" },
+        { "board", "column", "Nope", "--blocked", "on" },
+        { "board", "column", NAME.REVIEW, "--blocked", "maybe" },
+    }) do
+        local out, code = dev(box, words, LEAD)
+        ok(code ~= 0, out)
+    end
+
+    -- Expect no card made and no note written
+    eq(has_log_write(box), false, requests(box))
+
+    -- Refuse the command before any request for a caller that is not the lead
+    local out, code = dev(box, { "board", "limits", "--set", "6" }, NEW)
+    eq(code, 1, out)
+    eq(has_log_write(box), false, requests(box))
+end)
+
 test("limits without --set under a lead name sends the worker token", function()
     -- Open a board with a limit group
     local box = sandbox({
@@ -796,9 +928,10 @@ test("limits without --set under a lead name sends the worker token", function()
         export = export({}),
     })
 
-    -- Print the limits as the lead
+    -- Print the limits as the lead and expect no lead log line for a read
     local out, code = dev(box, { "board", "limits" }, LEAD)
     eq(code, 0, out)
+    eq(has_log_write(box), false, requests(box))
 
     -- Expect the worker token on the wire and the lead token nowhere
     local sent = requests(box)
@@ -837,6 +970,7 @@ test("limits --set refuses a local board with a sentence", function()
     -- Expect a refusal that says a local board has no group
     eq(code, 1, out)
     ok(out:find("A local board has no limit group to set.", 1, true), out)
+    eq(has_log_write(box), false, requests(box))
 end)
 
 test("limits reads a missing limit_mode as warn and a refuse as refuse", function()

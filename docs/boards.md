@@ -311,6 +311,24 @@ left to revoke for NAME.` and deletes a stale file for NAME.
 When Pomb refuses the revoke, dev prints the reason, exits 1 and keeps the
 file.
 
+### The lead log: lead-log
+
+Four lead-only commands have no card to note on: `dev board token mint`,
+`dev board token revoke`, `dev board limits` with `--set` or `--mode`, and
+`dev board column`. Each leaves its record on one card labelled `lead-log`,
+named `Lead log`, which sits in Done. The first logged action makes the card
+there, and every later one finds it by the label.
+
+Once the command has succeeded, it adds one `status` note to that card. The
+note is the time in UTC, `DEV_AGENT`, then the command and its arguments, for
+example `2026-12-17T08:30:00Z dev/lead token revoke --as dev/runner/ab3c98b8`.
+A command that fails or is refused writes no line, but a revoke that finds
+nothing left to revoke succeeds and writes one. When the line itself cannot
+be written, the command has already taken effect, so it prints why and exits 1.
+
+The log is on the Pomb board only, as the four commands are. A local board
+refuses them before anything runs.
+
 ### Reviewer tokens: token-reviewer
 
 Pomb refuses a seat to a caller whose credential equals the card's live

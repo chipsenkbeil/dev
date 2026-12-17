@@ -562,6 +562,18 @@ local function backend_for(
     return backend, pending
 end
 
+---The lead log line of a subcommand that opens the lead credential and changes the board.
+---@param sub the subcommand
+---@param opts the parsed flags
+---@param argv the words after the subcommand
+---@return action the command and its arguments, nil when the subcommand is not logged
+local function lead_action(sub: string, opts: command.Opts, argv: { string }): string?
+    if sub == "column" or (sub == "limits" and (opts.set ~= nil or opts.mode ~= nil)) then
+        return `{sub} {table.concat(argv, " ")}`
+    end
+    return nil
+end
+
 ---Run one board subcommand for the command line: open the board, run it and print the result.
 ---@param sub the subcommand, `ls` or `token mint`
 ---@param ctx the command context, whose `argv` holds the words after the subcommand
@@ -669,6 +681,13 @@ function M.invoke(sub: string, ctx: command.Ctx): number
     os.stdout:flush()
     for _, line in ipairs(result.warnings or {}) do
         stderr_line(line)
+    end
+    local logged = lead_action(sub, opts, argv)
+    if logged and (result.code or 0) == 0 and settings(ctx).backend == core.Backend.POMB then
+        local code = session.logged(backend, logged)
+        if code ~= 0 then
+            return code
+        end
     end
     if sub == "next" then
         M.say_trunk(ctx, settings(ctx), function()

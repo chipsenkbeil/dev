@@ -4,6 +4,7 @@ local command = require("@dev/command")
 local common = require("@dev/board/cli/common")
 local core = require("@dev/board/core")
 local guards = require("@dev/board/guards")
+local leadlog = require("@dev/board/leadlog")
 local open = require("@dev/board/open")
 local pomb = require("@dev/board/pomb")
 local pombcli = require("@dev/board/pombcli")
@@ -232,6 +233,18 @@ function M.audit(
     return { output = report.output, message = report.message, code = report.code }
 end
 
+---Write the lead log line of a lead-only action that succeeded, failing when it is not written.
+---@param backend the board, opened with the lead's token
+---@param action the command and its arguments
+---@return code 0 once the line is written, else 1
+function M.logged(backend: core.Backend, action: string): number
+    local why = leadlog.record(backend, action)
+    if why then
+        return command.die(`The command succeeded, but its lead log line was not written: {why}`)
+    end
+    return 0
+end
+
 ---Issue a role token as a child of the lead's token.
 ---@param ctx the command context
 ---@param opts the flags, `role`, `as`, `hours` and `renew`
@@ -277,7 +290,14 @@ function M.token_mint(
             stamp
         )
     )
-    return 0
+    local action = `token mint --role {role} --as {name}`
+    if hours then
+        action ..= ` --hours {hours}`
+    end
+    if opts.renew == true then
+        action ..= " --renew"
+    end
+    return M.logged(backend, action)
 end
 
 ---Delete a role token.
@@ -310,7 +330,7 @@ function M.token_revoke(
             then `Revoked the role token of {name}`
             else `Nothing was left to revoke for {name}.`
     )
-    return 0
+    return M.logged(backend, `token revoke --as {name}`)
 end
 
 ---Open a seat of a card again, and note who held it.
