@@ -1994,6 +1994,7 @@ end)
 
 local PASSED =
     '{"name":"lint","state":"passed","exit_code":0,"started_at":1796182084,"elapsed_secs":100},{"name":"test","state":"passed","exit_code":0,"started_at":1796182084,"elapsed_secs":100}'
+local A_PASSED = 'echo "PASS tests/a_test.lua"'
 local WIDE_PIPELINE = '{"name":"lint"},{"name":"test"},{"name":"docs"}'
 local TEST_FAILED =
     '{"name":"lint","state":"passed","exit_code":0},{"name":"test","state":"failed","exit_code":3}'
@@ -2741,6 +2742,7 @@ test("the words after the double dash of a test row reach the one ci run", funct
         jobs = PASSED,
         run = group_run(0),
         rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
+        logs = A_PASSED,
     })
     eq(code, 0, out)
     ok(log:find("-- tests/a_test.lua", 1, true), log)
@@ -2754,6 +2756,7 @@ test(
             run = group_run(0),
             pipeline = WIDE_PIPELINE,
             rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
+            logs = A_PASSED,
         })
         eq(code, 0, out)
         eq(select(2, log:gsub("mine/check/", "")), 1, log)
@@ -3014,6 +3017,119 @@ test("a folded row that runs on its own records its own failure", function()
     ok(log:find("dev --remote test -- tests/y_test.lua", 1, true), log)
     eq(check.parse(body).rows[3].result, "pass")
     eq(check.parse(body).rows[4].result, "fail")
+end)
+
+local OWN_RUN = 'echo "run 075b00"; exit 0'
+
+test("a named row whose own run log names no such test is an error", function()
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = FOLD_ONE_NAMED,
+        own = OWN_RUN,
+    })
+    eq(code, 1, out)
+    ok(log:find("logs 075b00 --job test", 1, true), log)
+    local rows = check.parse(body).rows
+    eq(rows[3].result, "pass")
+    eq(rows[4].result, "error")
+    eq(rows[4].run_id, "075b00")
+    ok(rows[4].reason:find("no result line names tests/y_test.lua", 1, true), body)
+end)
+
+test("a named row whose own run log names it still passes", function()
+    local out, code, body = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = FOLD_ONE_NAMED .. '; [ "$2" = 075b00 ] && echo "PASS tests/y_test.lua"',
+        own = OWN_RUN,
+    })
+    eq(code, 0, out)
+    eq(check.parse(body).rows[4], { result = "pass", run_id = "075b00" })
+end)
+
+test("a named row's own run under expect-fail counts as the expected failure", function()
+    local out, _, body = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = FOLD_ONE_NAMED,
+        own = OWN_RUN,
+        expect_fail = true,
+    })
+    local rows = check.parse(body).rows
+    eq(rows[4].result, "fail", out)
+    eq(rows[4].run_id, "075b00")
+    ok(rows[4].reason:find("no result line names tests/y_test.lua", 1, true), body)
+end)
+
+test("a named row that shares a run with lint is an error when the log names no test", function()
+    local out, code, body = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        rows = { "dev --remote lint", "dev --remote test -- tests/y_test.lua" },
+        logs = FOLD_ONE_NAMED,
+    })
+    eq(code, 1, out)
+    local rows = check.parse(body).rows
+    eq(rows[1].result, "pass")
+    eq(rows[2].result, "error")
+    ok(rows[2].reason:find("no result line names tests/y_test.lua", 1, true), body)
+end)
+
+local LONE_ROW = { "dev --remote test -- tests/y_test.lua" }
+
+test("a lone named row run in series under expect-fail records the expected failure", function()
+    local out, _, body = group_check({
+        jobs = PASSED,
+        rows = LONE_ROW,
+        logs = FOLD_ONE_NAMED,
+        own = OWN_RUN,
+        expect_fail = true,
+    })
+    local rows = check.parse(body).rows
+    eq(rows[1].result, "fail", out)
+    eq(rows[1].run_id, "075b00")
+    ok(rows[1].reason:find("no result line names tests/y_test.lua", 1, true), body)
+end)
+
+test("a named row reads the log of the run its test job reused", function()
+    local reused = '{"name":"lint","state":"passed","exit_code":0},'
+        .. '{"name":"test","state":"passed","exit_code":0,"reused_from":"5ea111"}'
+    local _, _, body, log = group_check({
+        jobs = reused,
+        rows = LONE_ROW,
+        logs = '[ "$2" = 5ea111 ] && echo "PASS tests/y_test.lua" || echo "PASS tests/x_test.lua"',
+        own = OWN_RUN,
+        expect_fail = true,
+    })
+    ok(log:find("logs 5ea111 --job test", 1, true), log)
+    eq(check.parse(body).rows[1].result, "pass")
+end)
+
+test("a named row whose own run log is empty is an error", function()
+    local _, _, body = group_check({
+        jobs = PASSED,
+        rows = LONE_ROW,
+        logs = "",
+        own = OWN_RUN,
+    })
+    local row = check.parse(body).rows[1]
+    eq(row.result, "error")
+    ok(row.reason:find("075b00 is empty", 1, true), body)
+end)
+
+test("a named row that printed no run id keeps its exit-code result", function()
+    local _, _, body = group_check({
+        jobs = PASSED,
+        rows = LONE_ROW,
+        logs = FOLD_ONE_NAMED,
+        own = "exit 0",
+        expect_fail = true,
+    })
+    eq(check.parse(body).rows[1], { result = "pass", run_id = "-" })
 end)
 
 test("a folded row that a log line names starts no run of its own", function()
@@ -3405,6 +3521,7 @@ test("check --run --expect-fail exits 1 when the run rows passed", function()
         attach = "8cb600",
         expect_fail = true,
         rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
+        logs = A_PASSED,
     })
     eq(code, 1, out)
     ok(out:find("the passing ones prove nothing", 1, true), out)
@@ -3499,6 +3616,7 @@ test("check --run records a one-row card from a run that has ended", function()
         jobs = PASSED,
         attach = "8cb600",
         rows = { "dev --remote test -- tests/a_test.lua" },
+        logs = A_PASSED,
     })
     eq(code, 0, out)
     ok(log:find("watch 8cb600 --watch", 1, true), log)
@@ -3707,7 +3825,8 @@ test("check --run --row fills a row past a two-row partial record of a three-row
             "dev --remote test",
             "dev --remote test -- tests/a_test.lua",
         },
-        again = { jobs = PASSED, attach = "8cb600", row = "3" },
+        logs = A_PASSED,
+        again = { jobs = PASSED, attach = "8cb600", row = "3", logs = A_PASSED },
     })
     ok(not out:find("holds other checks rows", 1, true), out)
     eq(code, 0, out)
@@ -4842,6 +4961,8 @@ type DetachCheckOpts = {
     timeout: string?,
     ---whether the check passes `--expect-fail`
     expect_fail: boolean?,
+    ---the shell the fake `ci logs` runs, printing a line with no result when nil
+    logs: string?,
     ---the shell the fake `dev --remote --detach lint` runs, printing the id when nil
     lint_start: string?,
     ---the shell the fake `dev --remote --detach test` runs, printing the id when nil
@@ -4879,7 +5000,7 @@ local function detach_check(opts)
             .. code
             .. [[,"started_at":1796182084,"elapsed_secs":100}]}' ;;]],
         "    esac ;;",
-        'logs) echo "logs $*" >> "$CI_LOG"; echo "output of $4" ;;',
+        'logs) echo "logs $*" >> "$CI_LOG"; ' .. (opts.logs or 'echo "output of $4"') .. " ;;",
         "esac",
         "",
     }, "\n")
@@ -5004,11 +5125,23 @@ end)
 test("a named row runs on its own without a plain test row", function()
     local out, code, body, log = detach_check({
         rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
+        logs = A_PASSED,
     })
     eq(code, 0, out)
     ok(log:find("dev --remote --detach test -- tests/a_test.lua", 1, true), log)
-    ok(not log:find("logs ", 1, true), log)
+    ok(log:find("logs 1f2e3d --job test", 1, true), log)
     eq(#check.parse(body).rows, 2)
+end)
+
+test("a named row that runs on its own is an error when its log names no such test", function()
+    local out, code, body = detach_check({
+        rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
+    })
+    eq(code, 1, out)
+    local rows = check.parse(body).rows
+    eq(rows[2].result, "error")
+    eq(rows[2].run_id, "1f2e3d")
+    ok(rows[2].reason:find("no result line names tests/a_test.lua", 1, true), body)
 end)
 
 test("a named row runs on its own when the plain test row has no ci run id", function()

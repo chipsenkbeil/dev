@@ -217,6 +217,8 @@ export type Row = {
     ---whether a folded row's words named no line of the test log, so the row still needs its own
     ---run
     unread: boolean?,
+    ---whether the test log already judged the row
+    judged: boolean?,
 }
 
 ---The test from `runs_own` that says whether a command starts a ci run of its own.
@@ -1466,6 +1468,87 @@ local function unclaimed_failures(
     return names
 end
 
+---Read the test job's log of a run, from the run whose result the job reused.
+---@param run_id the ci run id
+---@param reused the run whose passed result the job took, nil when it ran itself
+---@return log the log, empty when it cannot be read
+local function test_log(run_id: string, reused: string?): string
+    local argv = { CI_COMMAND, "logs", reused or run_id, "--job", STANDARD_TEST }
+    return (os.capture_timed(argv, LOGS_SECONDS, { merge = true }))
+end
+
+---Strip the leading `./` and the trailing slashes of the words a test row names.
+local function plain_words(words: { string }): { string }
+    local plain: { string } = {}
+    for i, word in ipairs(words) do
+        local stripped = word:gsub("^%./+", ""):gsub("/+$", "")
+        plain[i] = stripped ~= "" and stripped or word
+    end
+    return plain
+end
+
+---Read the words a `dev --remote test -- WORDS` row names.
+---@param argv the row's words, without a leading `! `
+---@return words the names, files or directories, nil for any other row
+local function named_words(argv: { string }): { string }?
+    local job, words = M.job_row(argv)
+    if job ~= STANDARD_TEST or not words or #words == 0 then
+        return nil
+    end
+    for _, word in ipairs(words) do
+        if word:sub(1, 1) == "-" then
+            return nil
+        end
+    end
+    return words
+end
+
+---Judge a passed row that names tests by its own test log, whatever the run's exit code was.
+---
+---A test runner whose name filter matches nothing can exit 0, so a row that ran its own ci run
+---fails here when no result line names a word it holds. Under `--expect-fail` that is the expected
+---failure, and in a run it is an error. A row that did not pass, a negated row and a row a log
+---already judged keep their result.
+---@param row the finished row
+---@param expect_fail whether the run is meant to show the row failing
+---@return the same row, with its result changed when the log names no word
+function M.judge_named(row: Row, expect_fail: boolean?): Row
+    -- Skip a row the log cannot judge
+    local argv = M.argv(row.run)
+    local words = argv and named_words(argv)
+    if
+        not words
+        or row.result ~= M.Result.PASS
+        or row.run_id == NO_RUN
+        or row.judged
+        or row.skipped
+        or row.run:match(NEGATED)
+    then
+        return row
+    end
+
+    -- Read the log of the run that ran the tests
+    local results = job_results(row.run_id)
+    local test_job = results and results[STANDARD_TEST]
+    local log = test_log(row.run_id, test_job and test_job.reused or nil)
+
+    -- Judge the log against the words the row names
+    local result, reason, unread = M.Result.ERROR, nil, true
+    if log:match("%S") then
+        result, reason, unread = M.named_result(log, plain_words(words), expect_fail)
+    else
+        reason = "the test log of ci run " .. row.run_id .. " is empty"
+    end
+
+    -- Record a failure on the row
+    row.judged = true
+    if result ~= M.Result.PASS then
+        row.result, row.code, row.reason, row.unread = result, 1, reason, unread
+        row.tail = reason or ""
+    end
+    return row
+end
+
 ---Say whether ci reports a run as passed.
 function M.run_passed(run_id: string): boolean
     return run_status(run_id) == PASSED_STATE
@@ -1509,8 +1592,7 @@ function M.folded(host: Row, guests: { Guest }, expect_fail: boolean?): { Row }
         end
     end
     if not timed_out and not broken then
-        local argv = { CI_COMMAND, "logs", log_run, "--job", STANDARD_TEST }
-        log = os.capture_timed(argv, LOGS_SECONDS, { merge = true })
+        log = test_log(log_run)
     end
     local rows: { Row } = {}
     for k, guest in ipairs(guests) do
@@ -1518,13 +1600,8 @@ function M.folded(host: Row, guests: { Guest }, expect_fail: boolean?): { Row }
         if broken then
             result, reason = expect_fail and M.Result.ERROR or M.Result.FAIL, broken
         elseif not timed_out then
-            local words: { string } = {}
-            for i, word in ipairs(guest.words) do
-                local plain = word:gsub("^%./+", ""):gsub("/+$", "")
-                words[i] = plain ~= "" and plain or word
-            end
             if log:match("%S") then
-                result, reason, unread = M.named_result(log, words, expect_fail)
+                result, reason, unread = M.named_result(log, plain_words(guest.words), expect_fail)
             else
                 result, reason =
                     M.Result.ERROR, "the test log of ci run " .. host.run_id .. " is empty"
@@ -1545,6 +1622,7 @@ function M.folded(host: Row, guests: { Guest }, expect_fail: boolean?): { Row }
             tail = "",
             reason = reason,
             unread = unread,
+            judged = true,
         }
     end
     return rows

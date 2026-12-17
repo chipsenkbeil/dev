@@ -3995,6 +3995,10 @@ Which rows an `--expect-fail` baseline runs:
 - A card whose rows are all standard runs every row.
 - The kept test row carries the named test rows in its one run, and a named
   test its log does not list counts as failed.
+- A named test row with no plain test row to ride on, or whose host log did
+  not list it, runs its own ci run and reads its own test log the same way. A
+  row fails when no test of a name it holds ran, whatever the exit code was:
+  `error` in a run, and the expected failure under `--expect-fail`.
 - The baseline leaves rows out only on a commit that has a trunk proof. The
   proof is a card in Release whose `Landed commit` note names the commit the
   working copy sits on. `land` passed that card's checks before it landed.

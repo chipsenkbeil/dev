@@ -670,17 +670,20 @@ local function settle_guests(settle: SettleGuestsOpts): number?
     local function run_alone(place: number): boolean
         renew_check_claims(opts, flags.seconds)
         command.note(string.format("running %d of %d: %s", place, #argvs, commands[place]))
-        rows[place] = check.run({
-            root = root_of(backend),
-            run = commands[place],
-            argv = argvs[place],
-            seconds = flags.seconds,
-            expect_fail = flags.expect_fail,
-            env = settle.env,
-            on_run_id = function(run_id)
-                command.note(string.format("row %d run %s", place, run_id))
-            end,
-        })
+        rows[place] = check.judge_named(
+            check.run({
+                root = root_of(backend),
+                run = commands[place],
+                argv = argvs[place],
+                seconds = flags.seconds,
+                expect_fail = flags.expect_fail,
+                env = settle.env,
+                on_run_id = function(run_id)
+                    command.note(string.format("row %d run %s", place, run_id))
+                end,
+            }),
+            flags.expect_fail
+        )
         return rows[place].refused ~= nil
     end
 
@@ -1045,23 +1048,26 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
                 renew_check_claims(opts, flags.seconds)
                 local done = run_shared(opts, plan, env)
                 for _, entry in ipairs(plan.rows) do
-                    rows[entry.index] = done[entry.index]
+                    rows[entry.index] = check.judge_named(done[entry.index], flags.expect_fail)
                 end
             end
         elseif not rows[i] and not pending[i] then
             renew_check_claims(opts, flags.seconds)
             command.note(string.format("running %d of %d: %s", i, #argvs, commands[i]))
-            rows[i] = check.run({
-                root = root_of(backend),
-                run = commands[i],
-                argv = argv,
-                seconds = flags.seconds,
-                expect_fail = flags.expect_fail,
-                env = env,
-                on_run_id = function(run_id)
-                    command.note(string.format("row %d run %s", i, run_id))
-                end,
-            })
+            rows[i] = check.judge_named(
+                check.run({
+                    root = root_of(backend),
+                    run = commands[i],
+                    argv = argv,
+                    seconds = flags.seconds,
+                    expect_fail = flags.expect_fail,
+                    env = env,
+                    on_run_id = function(run_id)
+                        command.note(string.format("row %d run %s", i, run_id))
+                    end,
+                }),
+                flags.expect_fail
+            )
         end
         if rows[i] and rows[i].refused then
             return failure(
@@ -1090,12 +1096,15 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
         renew_check_claims(opts, flags.seconds)
         command.note(string.format("waiting on row %d of %d, ci run %s", i, #argvs, pending[i]))
         local job = check.job_row(argvs[i], own)
-        rows[i] = check.run_group({
-            root = root_of(backend),
-            plan = { rows = { { index = i, job = job, run = commands[i] } }, args = {} },
-            seconds = flags.seconds,
-            attach = pending[i],
-        })[1]
+        rows[i] = check.judge_named(
+            check.run_group({
+                root = root_of(backend),
+                plan = { rows = { { index = i, job = job, run = commands[i] } }, args = {} },
+                seconds = flags.seconds,
+                attach = pending[i],
+            })[1],
+            flags.expect_fail
+        )
         command.note(string.format("row %d of %d ended: %s", i, #argvs, rows[i].result))
         if k < #waiting then
             posted = post_partial(opts, rows, commands, posted, hold)
