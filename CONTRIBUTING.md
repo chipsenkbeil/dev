@@ -217,9 +217,11 @@ tag. `dev help boards` holds the flow under ship, The release pipeline.
 
 Before the release is announced, check the binary on every fleet platform with
 the command below. Its matrix in `.ci/verify.lua` holds Linux x86_64, FreeBSD
-x86_64, Windows x86_64, macOS x86_64 and macOS aarch64, each on a neutral
-target alias. Each job runs `dev release verify` with the dev that ci puts first
-on `PATH` for a tree that holds `.dev/commands`.
+x86_64, Windows x86_64 and macOS x86_64, each on a neutral target alias. The
+release still builds and publishes the aarch64 macOS binary, which no verify
+job runs while ci has no Apple Silicon machine. Each job runs
+`dev release verify` with the dev that ci puts first on `PATH` for a tree that
+holds `.dev/commands`.
 
 ```
 ci run .ci/verify.lua --local -- vX.Y.Z

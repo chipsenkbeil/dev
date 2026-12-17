@@ -28,7 +28,6 @@ return {
                 { target = "freebsd", arch = "x86_64" },
                 { target = "windows", arch = "x86_64" },
                 { target = "macos", arch = "x86_64" },
-                { target = "macos", arch = "aarch64" },
             },
             run = function()
                 if #ci.args ~= 1 then
