@@ -394,8 +394,10 @@ test("a permission_denied with no board says the token lacks it everywhere", fun
     local root, home = sandbox()
     answering(
         root,
-        [[*) printf '{"code":"permission_denied","permission":"tasks.edit","message":"m","board_id":null}\n403' ;;
-]]
+        table.concat({
+            [[*) printf '{"code":"permission_denied","permission":"tasks.edit","message":"m","board_id":null}\n403' ;;]],
+            "",
+        }, "\n")
     )
 
     -- List the board and check the refusal text
@@ -413,8 +415,10 @@ test("a permission_denied with a board says the board is not assigned", function
     local root, home = sandbox()
     answering(
         root,
-        [[*) printf '{"code":"permission_denied","permission":"tasks.edit","message":"m","board_id":"board-9"}\n403' ;;
-]]
+        table.concat({
+            [[*) printf '{"code":"permission_denied","permission":"tasks.edit","message":"m","board_id":"board-9"}\n403' ;;]],
+            "",
+        }, "\n")
     )
 
     -- List the board and check the refusal text

@@ -13,27 +13,28 @@ local support = require("./support")
 local REPO = os.capture({ "pwd" }):gsub("\n$", "")
 local PAGES = "docs/commands"
 
-local GREET = [[
-return require("@dev/command")({
-    summary = "Say hello.",
-    runs_local = true,
-    flags = {
-        { name = "loud", short = "l", help = "Shout it." },
-        { name = "times", kind = "number", default = 1, help = "How often." },
-        { name = "tag", kind = "string", repeatable = true, help = "A tag." },
-        { name = "mood", kind = "string", choices = { "glad", "sad" }, required = true },
-    },
-    args = {
-        { name = "who", required = true, help = "Who to greet." },
-        { name = "more", list = true },
-    },
-    long = "Greets *someone*.\n\n- a `raw` list\n",
-    see_also = { "flags", "remote" },
-    run = function()
-        return 0
-    end,
-})
-]]
+local GREET = table.concat({
+    [[return require("@dev/command")({]],
+    [[    summary = "Say hello.",]],
+    [[    runs_local = true,]],
+    [[    flags = {]],
+    [[        { name = "loud", short = "l", help = "Shout it." },]],
+    [[        { name = "times", kind = "number", default = 1, help = "How often." },]],
+    [[        { name = "tag", kind = "string", repeatable = true, help = "A tag." },]],
+    [[        { name = "mood", kind = "string", choices = { "glad", "sad" }, required = true },]],
+    [[    },]],
+    [[    args = {]],
+    [[        { name = "who", required = true, help = "Who to greet." },]],
+    [[        { name = "more", list = true },]],
+    [[    },]],
+    [[    long = "Greets *someone*.\n\n- a `raw` list\n",]],
+    [[    see_also = { "flags", "remote" },]],
+    [[    run = function()]],
+    [[        return 0]],
+    [[    end,]],
+    [[})]],
+    "",
+}, "\n")
 
 local function command_source(summary, extra)
     local head = 'return require("@dev/command")({ summary = "%s", %s '

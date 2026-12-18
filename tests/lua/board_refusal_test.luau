@@ -117,8 +117,10 @@ test("role-refusal-expired says the role token expired and to mint it again", fu
     local root, home = sandbox()
     answering(
         root,
-        [[*) printf '{"code":"token_expired","message":"whatever"}\n401' ;;
-]]
+        table.concat({
+            [[*) printf '{"code":"token_expired","message":"whatever"}\n401' ;;]],
+            "",
+        }, "\n")
     )
 
     -- List the board and check the refusal text
@@ -132,8 +134,10 @@ test("an insufficient_scope 403 still reports the server's message", function()
     local root, home = sandbox()
     answering(
         root,
-        [[*) printf '{"code":"insufficient_scope","message":"insufficient token scope: needs admin"}\n403' ;;
-]]
+        table.concat({
+            [[*) printf '{"code":"insufficient_scope","message":"insufficient token scope: needs admin"}\n403' ;;]],
+            "",
+        }, "\n")
     )
 
     -- List the board and check the server's message is reported
