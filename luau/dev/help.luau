@@ -467,13 +467,17 @@ local function usage_line(name: string, spec: HelpSpec): string
     return table.concat(parts, " ")
 end
 
-local function spec_of(reg: registry.Registry, row: registry.Row): HelpSpec
+local function load_spec(reg: registry.Registry, row: registry.Row): (command.Spec?, string?)
     local ok, loaded, why = pcall(reg.spec, reg, row)
     local spec: command.Spec? = if ok then loaded else nil
     local reason = if ok then why else loaded
-    if not spec and reason then
-        command.note(`The spec of {row.name} does not load. {text.sentence(tostring(reason))}`)
+    if spec or not reason then
+        return spec, nil
     end
+    return nil, `The spec of {row.name} does not load. {text.sentence(tostring(reason))}`
+end
+
+local function help_spec(spec: command.Spec?): HelpSpec
     return {
         flags = if spec then spec.flags or {} else {},
         args = if spec then spec.args or {} else {},
@@ -481,6 +485,14 @@ local function spec_of(reg: registry.Registry, row: registry.Row): HelpSpec
         long = if spec then spec.long else nil,
         see_also = if spec then spec.see_also else nil,
     }
+end
+
+local function spec_of(reg: registry.Registry, row: registry.Row): HelpSpec
+    local spec, problem = load_spec(reg, row)
+    if problem then
+        command.note(problem)
+    end
+    return help_spec(spec)
 end
 
 local function flag_entries(spec: HelpSpec): { { string } }
@@ -641,15 +653,22 @@ local function markdown_section(
     row: registry.Row,
     level: number,
     out: { string }
-)
+): string?
     out[#out + 1] = `{string.rep("#", level)} dev {row.name}\n\n{row.desc}\n\n`
     if row.parent then
         for _, sub in ipairs(reg:subs(row.words)) do
-            markdown_section(reg, sub, level + 1, out)
+            local failed = markdown_section(reg, sub, level + 1, out)
+            if failed then
+                return failed
+            end
         end
-        return
+        return nil
     end
-    local spec = spec_of(reg, row)
+    local loaded, problem = load_spec(reg, row)
+    if not loaded then
+        return problem or `The spec of {row.name} does not load.`
+    end
+    local spec = help_spec(loaded)
     if spec.runs_local then
         out[#out + 1] = "Runs here under the remote default, see `dev help remote`.\n\n"
     end
@@ -672,6 +691,7 @@ local function markdown_section(
         end
         out[#out + 1] = `See {table.concat(pages, ", ")}.\n\n`
     end
+    return nil
 end
 
 ---Return one command's help as a markdown page.
@@ -679,25 +699,35 @@ end
 ---A parent command's page holds a section for each visible subcommand, nested ones included.
 ---@param reg the registry that answers for the command
 ---@param words the command's words
----@return page the markdown, nil for an unknown or hidden command
-function M.markdown(reg: registry.Registry, words: { string }): string?
+---@return page the markdown, nil for an unknown or hidden command and for a spec that fails to load
+---@return reason why a spec failed to load, nil when the page is made or the command has none
+function M.markdown(reg: registry.Registry, words: { string }): (string?, string?)
     local row = reg:find(words)
     if not row or row.hidden then
-        return nil
+        return nil, nil
     end
     local out: { string } = {}
-    markdown_section(reg, row, 1, out)
-    return (table.concat(out):gsub("\n+$", "\n"))
+    local failed = markdown_section(reg, row, 1, out)
+    if failed then
+        return nil, failed
+    end
+    return (table.concat(out):gsub("\n+$", "\n")), nil
 end
 
 ---Return the markdown page of every visible built-in command.
+---
+---A command whose spec, or a subcommand's, fails to load stops the run with its name and the
+---failure, so no page is written for it.
 ---@param reg the project's registry, whose project and global layers are left out
 ---@return pages the command's name and its page, in name order
 function M.markdown_pages(reg: registry.Registry): { Page }
     local builtin = reg:view(registry.Source.BUILTIN)
     local pages: { Page } = {}
     for _, row in ipairs(builtin:commands()) do
-        local page = M.markdown(builtin, row.words)
+        local page, why = M.markdown(builtin, row.words)
+        if why then
+            command.die(`Cannot render the page of dev {row.name}. {why}`)
+        end
         if page then
             pages[#pages + 1] = { name = row.name, text = page }
         end
@@ -711,7 +741,7 @@ end
 ---Compare the pages in a project's `docs/commands` folder with rendered ones.
 ---
 ---A page that differs or has no command is stale. With `apply` set it also writes each differing
----page and deletes each page that has no command.
+---page and deletes each page that has no command. A page it cannot write or delete stops the run.
 ---@param root the project root
 ---@param pages the rendered pages from `markdown_pages`
 ---@param apply whether to write the differing pages and delete the leftover ones
@@ -744,7 +774,10 @@ function M.sync_pages(root: string, pages: { Page }, apply: boolean): { string }
         if file:find("%.md$") and not wanted[file] then
             stale[#stale + 1] = `{PAGES_DIR}/{file}`
             if apply then
-                fs.remove(fs.join(dir, file))
+                local removed, why = fs.remove(fs.join(dir, file))
+                if not removed then
+                    command.die(`Cannot delete {PAGES_DIR}/{file}. {why}`)
+                end
             end
         end
     end

@@ -2,6 +2,7 @@
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
+local command = require("@dev/command")
 local fs = require("@dev/fs")
 local help = require("@dev/help")
 local os = require("@dev/os")
@@ -39,7 +40,7 @@ local function command_source(summary, extra)
     return string.format(head, summary, extra or "") .. "run = function() return 0 end })\n"
 end
 
-local function fixture()
+local function fixture(extra)
     local root = support.tempdir()
     local files = {
         ["greet.luau"] = GREET,
@@ -51,6 +52,9 @@ local function fixture()
         ["grp/two.luau"] = command_source("The second.", "hidden = true,"),
         ["grp/deep/three.luau"] = command_source("The third."),
     }
+    for name, source in pairs(extra or {}) do
+        files[name] = source
+    end
     for name, source in pairs(files) do
         local path = `{root}/.dev/commands/{name}`
         assert(fs.mkdir(fs.dirname(path), { parents = true }))
@@ -116,6 +120,56 @@ test("a hidden or unknown command has no page", function()
     eq(help.markdown(reg, { "nosuch" }), nil)
 end)
 
+test("a page is nil with the reason when a spec fails to load", function()
+    local reg = fixture({
+        ["broken.luau"] = 'error("spec exploded")\n',
+        ["grp/bad.luau"] = 'error("sub exploded")\n',
+    })
+    local page, why = help.markdown(reg, { "broken" })
+    eq(page, nil)
+    ok(why:find("The spec of broken does not load.", 1, true), why)
+    ok(why:find("xploded", 1, true), why)
+    local parent, parent_why = help.markdown(reg, { "grp" })
+    eq(parent, nil)
+    ok(parent_why:find("The spec of grp bad does not load.", 1, true), parent_why)
+    ok(parent_why:find("xploded", 1, true), parent_why)
+end)
+
+local function dying(body)
+    local original = command.die
+    command.die = function(msg)
+        error(msg, 0)
+    end
+    local passed, err = pcall(body)
+    command.die = original
+    return passed, err
+end
+
+local function failing_spec(words)
+    local reg = fixture()
+    local row = assert(reg:view(registry.Source.BUILTIN):find(words))
+    reg.specs[row.script] = false
+    reg.reasons[row.script] = "boom"
+    return reg
+end
+
+test("the pages stop and name the command when a built-in spec fails to load", function()
+    local cases = {
+        { words = { "lint" }, message = "Cannot render the page of dev lint. The spec of lint" },
+        {
+            words = { "ws", "new" },
+            message = "Cannot render the page of dev ws. The spec of ws new",
+        },
+    }
+    for _, case in ipairs(cases) do
+        local passed, err = dying(function()
+            return help.markdown_pages(failing_spec(case.words))
+        end)
+        eq(passed, false, case.message)
+        ok(tostring(err):find(case.message .. " does not load. Boom.", 1, true), tostring(err))
+    end
+end)
+
 test("the pages cover the visible built-in commands and leave out the project layer", function()
     local pages = help.markdown_pages(fixture())
     local by_name = {}
@@ -167,6 +221,19 @@ test("applying the pages writes the changed ones and deletes the leftover ones",
     eq(fs.read(`{root}/{PAGES}/c.md`), "# dev c\n")
     ok(not fs.is_file(`{root}/{PAGES}/gone.md`), "gone.md was kept")
     eq(help.sync_pages(root, PAGE_SET, true), {})
+end)
+
+test("applying stops and names the page when a leftover page cannot be deleted", function()
+    local root = stale_root()
+    assert(fs.remove(`{root}/{PAGES}/gone.md`))
+    assert(fs.mkdir(`{root}/{PAGES}/gone.md`))
+    assert(fs.write(`{root}/{PAGES}/gone.md/inner`, "x"))
+    local passed, err = dying(function()
+        return help.sync_pages(root, PAGE_SET, true)
+    end)
+    eq(passed, false)
+    ok(tostring(err):find(`Cannot delete {PAGES}/gone.md.`, 1, true), tostring(err))
+    ok(fs.is_dir(`{root}/{PAGES}/gone.md`), "the leftover was removed")
 end)
 
 test("the committed pages match what the specs render", function()
