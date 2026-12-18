@@ -2594,8 +2594,10 @@ line.
 
 - It prints one `key: value` line each for `name`, `kind`, `scope`, `role`,
   `preset`, `label`, `issuer`, `expires` (UTC, `never` when the credential does
-  not expire), `boards` (`all`, or the board names), `permissions` and
+  not expire), `boards` (`all`, or the board names), `permissions`, `all` and
   `setting`.
+- The `all` line reads `all: yes` for a credential that holds Pomb's all grant
+  and `all: no` for one that does not, or whose reply has no `all` field.
 - The `setting` line names where the credential came from: `token`,
   `reviewer_token`, `verifier_token` or `lead_token` (the `[board.pomb]`
   settings), `DEV_BOARD_TOKEN` for an issued token, or `role token file` for

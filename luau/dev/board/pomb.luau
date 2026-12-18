@@ -869,6 +869,7 @@ function Backend.whoami(self: Backend): (Who?, string?, core.WhoamiReason?)
         expires = tonumber(doc.expires_at),
         boards = if doc.boards == "all" then "all" else boards,
         permissions = names_of(doc.permissions),
+        all = doc.all == true,
     },
         nil,
         nil

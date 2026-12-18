@@ -170,6 +170,24 @@ test("whoami-silent prints the boards and permissions and never the token", func
     eq(out:find(WORKER, 1, true), nil, out)
 end)
 
+test("whoami-all prints yes for a reply with all true", function()
+    local who = PLAIN_WHO:gsub('"boards":"all"', '"all":true,"boards":"all"')
+    local root, home = sandbox(who)
+    local out, code = whoami(root, home)
+    ok(code == 0, out)
+    ok(out:find("\npermissions: cards.read\nall: yes\nsetting:", 1, true), out)
+end)
+
+test("whoami-all prints no for a reply with all false or with no all field", function()
+    local explicit = PLAIN_WHO:gsub('"boards":"all"', '"all":false,"boards":"all"')
+    for _, who in ipairs({ explicit, PLAIN_WHO, ROLE_WHO }) do
+        local root, home = sandbox(who)
+        local out, code = whoami(root, home)
+        ok(code == 0, out)
+        ok(out:find("\nall: no\nsetting:", 1, true), out)
+    end
+end)
+
 test("whoami-drift prints the permissions beyond and lacking as the last line", function()
     local root, home = sandbox(ROLE_WHO)
     local out, code = whoami(root, home)

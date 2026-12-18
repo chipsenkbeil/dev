@@ -92,6 +92,7 @@ function M.whoami(backend: core.Backend): Result
         `expires: {expires}`,
         `boards: {name_list(who.boards)}`,
         `permissions: {name_list(who.permissions)}`,
+        `all: {if who.all then "yes" else "no"}`,
         `setting: {who.setting}`,
     }
     local drift: { string } = {}

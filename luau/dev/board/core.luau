@@ -869,6 +869,8 @@ export type Who = {
     boards: { string } | string,
     ---the permissions the credential holds
     permissions: { string },
+    ---whether the credential holds the all grant
+    all: boolean,
     ---where the credential came from, a `[board.pomb]` setting or an issued token
     setting: string,
     ---how far the permissions moved from the role's template
