@@ -889,6 +889,27 @@ test("split_lua gives selene the .lua files and luau-analyze the .luau files", f
     eq(luau, { "b.luau", "e/f.luau" })
 end)
 
+test("test_filters returns no filter for no words or for flags alone", function()
+    eq(lintset.test_filters({}), {})
+    eq(lintset.test_filters({ "--no-fail-fast", "-v" }), {})
+end)
+
+test("test_filters skips the value word of a flag that takes one", function()
+    eq(lintset.test_filters({ "-j", "1" }), {})
+    eq(lintset.test_filters({ "--test-threads", "2", "--color", "never" }), {})
+end)
+
+test("test_filters keeps a filter that follows a value flag", function()
+    eq(lintset.test_filters({ "-j", "1", "module" }), { "module" })
+end)
+
+test("test_filters keeps several filters in order around a value flag", function()
+    eq(
+        lintset.test_filters({ "alpha", "-E", "kind(lib)", "beta", "--no-fail-fast", "gamma" }),
+        { "alpha", "beta", "gamma" }
+    )
+end)
+
 test("stanza headers flags the unheaded stanza of a three-stanza function", function()
     local mixed = table.concat({
         "local function f()",

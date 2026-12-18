@@ -873,8 +873,11 @@ of `fallback` when `text` has none, and nil when neither has one.
   `new(ctx)` returns a `Lint` that runs the checks, and `spacing`, `runs`,
   `unheaded`, `periods`, `fix_periods`, `fix_comment_periods`, `summaries`,
   `fix_summaries`, `fix_summary_periods`, `with_files`, `analyze_findings`,
-  `split_lua` and `dev_alias` are the helpers. A repo requires it in place of a
-  copy under `.dev/lib` (`dev help porting`).
+  `split_lua`, `test_filters` and `dev_alias` are the helpers. A repo requires
+  it in place of a copy under `.dev/lib` (`dev help porting`).
+  `test_filters(words)` returns the words of a `dev test` argument list that
+  are test-name filters: every word that is not a flag and not the value of a
+  flag that takes a separate value, in order.
   `summaries(text)` returns the line numbers of the one-line doc summaries
   that lack a closing period. A summary is the first `---` line of a block
   that sits directly above a `function`, `local function`, `type`,
@@ -1044,7 +1047,7 @@ fails when a listed module or function goes away.
 - `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `dev_alias`,
   `fix_comment_periods`, `fix_periods`, `fix_summaries`, `fix_summary_periods`,
   `new`, `periods`, `project_module`, `runs`, `spacing`, `split_lua`,
-  `summaries`, `unheaded`, `width`, `with_files`.
+  `summaries`, `test_filters`, `unheaded`, `width`, `with_files`.
 - `@dev/os`: `capture`, `capture_input`, `capture_timed`, `command`, `exec`,
   `getenv`, `getpid`, `getuid`, `isatty`, `name`, `nap`, `on_exit`, `quote`,
   `run`, `which`.

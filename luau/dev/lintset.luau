@@ -1081,6 +1081,90 @@ function M.split_lua(files: { string }): ({ string }, { string })
     return lua, luau
 end
 
+---Flags of `dev test` that take a separate value word
+local VALUE_FLAGS: { [string]: boolean } = {}
+for _, flag in ipairs({
+    "-p",
+    "--package",
+    "--exclude",
+    "--bin",
+    "--example",
+    "--test",
+    "--bench",
+    "-F",
+    "--features",
+    "--build-jobs",
+    "--cargo-profile",
+    "--target",
+    "--target-dir",
+    "--manifest-path",
+    "--cargo-message-format",
+    "--config",
+    "-Z",
+    "--color",
+    "-R",
+    "--rerun",
+    "--run-ignored",
+    "--partition",
+    "-E",
+    "--filterset",
+    "--filter-expr",
+    "--run-id",
+    "-j",
+    "--test-threads",
+    "--jobs",
+    "--retries",
+    "--flaky-result",
+    "--max-fail",
+    "--debugger",
+    "--tracer",
+    "--no-tests",
+    "--stress-count",
+    "--stress-duration",
+    "--failure-output",
+    "--success-output",
+    "--status-level",
+    "--final-status-level",
+    "--show-progress",
+    "--max-progress-running",
+    "--message-format",
+    "--message-format-version",
+    "--archive-file",
+    "--archive-format",
+    "--extract-to",
+    "--cargo-metadata",
+    "--workspace-remap",
+    "--binaries-metadata",
+    "--target-dir-remap",
+    "--build-dir-remap",
+    "--config-file",
+    "--user-config-file",
+    "--tool-config-file",
+    "-P",
+    "--profile",
+}) do
+    VALUE_FLAGS[flag] = true
+end
+
+---Pick the test-name filters out of a `dev test` argument list, the one split a project's test
+---module and the test template share.
+---@param words the words after `dev test`
+---@return the words that are not flags and not the value of a flag that takes one, in order
+function M.test_filters(words: { string }): { string }
+    local filters: { string } = {}
+    local skip = false
+    for _, word in ipairs(words) do
+        if skip then
+            skip = false
+        elseif word:sub(1, 1) ~= "-" then
+            filters[#filters + 1] = word
+        else
+            skip = VALUE_FLAGS[word] == true
+        end
+    end
+    return filters
+end
+
 local function binds_alias_require(text: string, name: string): boolean
     for _, line in ipairs(lines_of(text)) do
         if line:match(`^%s*local%s+{name}%s*=%s*require%s*%(%s*["']@`) then
