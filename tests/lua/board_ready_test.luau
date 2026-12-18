@@ -623,6 +623,45 @@ test("move to Ready refuses an outcome that names no deciding check", function()
     eq(result.code, nil)
 end)
 
+test("unnamed_checks accepts one period after an ending and reads the last check tag", function()
+    -- Hold two checks rows
+    local checks = { "dev --remote test", "dev --remote lint" }
+    local open = board.CHECK_OPEN
+
+    -- Accept one period after a check ending and after a judgement ending
+    eq(core.unnamed_checks({ `A works {open}remote test).` }, checks), {})
+    eq(core.unnamed_checks({ `B reads well {board.JUDGEMENT}.` }, checks), {})
+    eq(core.unnamed_checks({ `C works {open}remote test).  ` }, checks), {})
+
+    -- Take the row from the last tag when the text quotes the tag earlier
+    local named = `D quotes {open}ROW) then {open}remote lint)`
+    eq(core.unnamed_checks({ named }, checks), {})
+    local quoted = `E quotes {open}remote test) then {open}nothing)`
+    eq(core.unnamed_checks({ quoted }, checks), { quoted })
+
+    -- Refuse a second period, other trailing punctuation and a blank row
+    local twice = `F works {open}remote test)..`
+    local semicolon = `G works {open}remote test);`
+    local blank = `H blank {open}  ).`
+    eq(core.unnamed_checks({ twice, semicolon, blank }, checks), { twice, semicolon, blank })
+end)
+
+test("move to Ready accepts an outcome that ends its check tag with a period", function()
+    -- Plan a card whose outcomes end with a period after each kind of ending
+    local card = planned()
+    local open = board.CHECK_OPEN
+    card.checks = { "dev --remote test" }
+    card.outcomes = {
+        { id = "s1", name = `A works {open}remote test).`, done = false },
+        { id = "s2", name = `B reads well {board.JUDGEMENT}.`, done = false },
+        { id = "s3", name = `C quotes {open}ROW) then {open}remote test).`, done = false },
+    }
+
+    -- Move the card to Ready
+    local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card }))
+    eq(result.code, nil)
+end)
+
 test("move to Ready lets a card with children in without a checks row", function()
     -- Plan a card with finished children and no checks row
     local card = planned()

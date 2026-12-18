@@ -2771,16 +2771,26 @@ end
 ---List the outcomes that name no deciding check.
 ---
 ---An outcome names one by ending with `CHECK_OPEN`, a ROW and a closing parenthesis, where ROW is
----a non-blank substring of one of the checks rows, or with `JUDGEMENT`.
+---a non-blank substring of one of the checks rows, or with `JUDGEMENT`. One
+---period after either ending is allowed, and the ROW starts at the last `CHECK_OPEN`.
 ---@param outcomes the names of the card's outcomes
 ---@param checks the card's checks rows
 ---@return the names of the outcomes with neither ending, or a ROW no row holds
 function M.unnamed_checks(outcomes: { string }, checks: { string }): { string }
     local unnamed: { string } = {}
-    local pattern = M.CHECK_OPEN:gsub("%p", "%%%0") .. "(.+)%)$"
     for _, outcome in ipairs(outcomes) do
-        local name = outcome:gsub("%s+$", "")
-        local row = name:match(pattern)
+        local name = outcome:gsub("%s+$", ""):gsub("%.$", "")
+        local start = 0
+        local from = 1
+        while true do
+            local found = name:find(M.CHECK_OPEN, from, true)
+            if not found then
+                break
+            end
+            start = found + #M.CHECK_OPEN
+            from = found + 1
+        end
+        local row = start > 0 and name:match("^(.+)%)$", start)
         row = row and row:match("^%s*(.-)%s*$")
         local named = name:sub(-#M.JUDGEMENT) == M.JUDGEMENT
         for _, check in ipairs(checks) do
