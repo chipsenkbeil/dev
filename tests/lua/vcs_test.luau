@@ -15,19 +15,6 @@ local function project(...)
     return root
 end
 
-local function with_jj(opts, body)
-    local which = os.which
-    os.which = function(tool)
-        if tool == "jj" then
-            return opts.installed and "/bin/jj" or nil
-        end
-        return which(tool)
-    end
-    local ok, err = pcall(body)
-    os.which = which
-    assert(ok, err)
-end
-
 test("vcs backend returns a reason for a folder with neither", function()
     local root = project()
     local backend, err = vcs.backend(root)
@@ -38,7 +25,7 @@ end)
 
 test("a colocated repo without jj uses git", function()
     local root = project(".jj", ".git")
-    with_jj({ installed = false }, function()
+    support.with_tools({ jj = false }, function()
         eq(vcs.backend(root), vcs.GIT)
         eq(vcs.require(root), vcs.GIT)
     end)
@@ -47,7 +34,7 @@ end)
 
 test("a colocated repo with jj uses jj", function()
     local root = project(".jj", ".git")
-    with_jj({ installed = true }, function()
+    support.with_tools({ jj = "/bin/jj" }, function()
         eq(vcs.backend(root), vcs.JJ)
         eq(vcs.require(root), vcs.JJ)
     end)
@@ -56,7 +43,7 @@ end)
 
 test("a jj only repo without jj needs jj", function()
     local root = project(".jj")
-    with_jj({ installed = false }, function()
+    support.with_tools({ jj = false }, function()
         local backend, err = vcs.require(root)
         eq(backend, nil)
         eq(err, vcs.Reason.NO_JJ)
@@ -108,7 +95,7 @@ end)
 test("vcs.files lists a colocated repo with git when jj is absent", function()
     local root = git_repo()
     assert(fs.mkdir(root .. "/.jj"))
-    with_jj({ installed = false }, function()
+    support.with_tools({ jj = false }, function()
         local backend = vcs.require(root)
         eq(backend, vcs.GIT)
         eq(vcs.files(root, backend), "a.txt\0")
@@ -117,7 +104,7 @@ test("vcs.files lists a colocated repo with git when jj is absent", function()
 end)
 
 test("vcs.files lists a jj repo with jj installed", function()
-    if not os.which("jj") then
+    if not support.has_tool("jj") then
         print("skip - jj is not installed")
         return
     end

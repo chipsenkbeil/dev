@@ -544,6 +544,29 @@ function M.with_vars(vars, run)
     assert(passed, err)
 end
 
+---Run `run` with `os.which` answering the named tools, then put the lookup back.
+---@param tools a path for a present tool and false for a missing one, by name
+---@param run the body to run
+function M.with_tools(tools, run)
+    local previous = os.which
+    os.which = function(tool)
+        local answer = tools[tool]
+        if answer == nil then
+            return previous(tool)
+        end
+        return answer or nil
+    end
+    local passed, err = pcall(run)
+    os.which = previous
+    assert(passed, err)
+end
+
+---Report whether a tool is on PATH.
+---@param tool the tool name
+function M.has_tool(tool)
+    return os.which(tool) ~= nil
+end
+
 ---Make an empty bare git repository to push to.
 ---@return the repository directory
 function M.bare_remote()

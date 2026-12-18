@@ -53,19 +53,10 @@ end)
 test("push.commands names a missing jj", function()
     local root = assert(fs.realpath(support.tempdir()))
     assert(fs.mkdir(root .. "/.jj"))
-    local which = os.which
-    os.which = function(tool)
-        if tool == "jj" then
-            return nil
-        end
-        return which(tool)
-    end
-    local ok, err = pcall(function()
+    support.with_tools({ jj = false }, function()
         eq(push.commands(root), { "The tool jj was not found. Install jj and put it on PATH." })
     end)
-    os.which = which
     fs.remove(root, { recursive = true })
-    assert(ok, err)
 end)
 
 test("push refuses a detached head with two sentences", function()
@@ -218,7 +209,7 @@ local function jj_tag_push(message)
     return out, code, remote, root, sha
 end
 
-if os.which("jj") then
+if support.has_tool("jj") then
     test("push tag works in a jj repo", function()
         local out, code, remote, root, sha = jj_tag_push("one")
         eq(code, 0, out)
