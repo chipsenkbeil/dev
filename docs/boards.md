@@ -4570,16 +4570,13 @@ Rotating the turn card:
 - Rotation moves the card to Done, adds a fresh landing turn card and posts the
   live asks onto it again in their order, with their end times. An ask that ran
   out or was answered is not carried.
-- A move to Done adds a history event, so Pomb refuses it with `limit reached`
-  on a card already past the byte limit. Rotation never bins the card, to leave
+- Pomb stores a move into Done even on a card already past the byte limit, and
+  drops the history event it cannot fit. Rotation never bins the card, to leave
   the loss of a card that Pomb purges after 30 days to the owner.
-  `take` and `ask` answer `The landing turn card ID is full and Pomb refuses to
-  move it. Rename it to have dev make a fresh one.` and the card stays. Once the
-  owner renames it, the next call makes a fresh card.
 - Rotation re-reads the card first and leaves it when another agent has taken
   it meanwhile.
-- Any other move failure answers `The full landing turn card could not be
-  retired.` and the card stays.
+- Any move failure, `limit reached` included, answers `The full landing turn
+  card could not be retired.` and the card stays.
 - `land` asks once before it polls, and every poll runs `take`, so a card that
   fills while a waiter waits rotates on the next poll.
 

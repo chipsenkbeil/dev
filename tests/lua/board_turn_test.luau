@@ -905,7 +905,7 @@ test("rotation keeps the line of askers", function()
     eq(assert(turn.take(backend, "gamma", "cccc3333")).holder, "gamma")
 end)
 
-test("a card past the byte limit rotates", function()
+test("a full card whose move is refused with limit reached stays", function()
     -- Release the turn and fill its card
     local backend = backend_at(board_home())
     local first = assert(turn.take(backend, "alpha", "aaaa1111"))
@@ -922,11 +922,11 @@ test("a card past the byte limit rotates", function()
         return true
     end
 
-    -- Refuse the next asker with a way out and leave the card as it was
+    -- Answer with the general sentence, no advice to rename, and leave the card as it was
     local refused, message = turn.take(backend, "beta", "bbbb2222")
     eq(refused, nil)
-    ok(message:find(first.card:sub(1, 8), 1, true), message)
-    ok(message:find("Rename it to have dev make a fresh one.", 1, true), message)
+    ok(message:find("The full landing turn card could not be retired.", 1, true), message)
+    ok(not message:lower():find("renam", 1, true), message)
     eq(binned, false)
     eq(open_turn_card(backend).id, first.card)
 end)

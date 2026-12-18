@@ -372,14 +372,6 @@ local function rotate(
     end
     local done = assert(backend.stages):done_column()
     local moved, message, reason = backend:move(card.id, done)
-    if not moved and (message or ""):find("limit reached", 1, true) then
-        return nil,
-            string.format(
-                "The landing turn card %s is full and Pomb refuses to move it. "
-                    .. "Rename it to have dev make a fresh one.",
-                card.id:sub(1, 8)
-            )
-    end
     if not moved then
         return nil,
             "The full landing turn card could not be retired." .. sentence_after(
