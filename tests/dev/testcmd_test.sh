@@ -271,7 +271,7 @@ WORDS=(nomatch)
 out="$(real_dev FAKE_NEXTEST_EXIT=4)"
 rc=$?
 assert_eq "a filter that selects no nextest test and no suite exits 1" "$rc" "1"
-assert_eq "an empty filter ends on the line that says nothing matched" "${out##*$'\n'}" "The filter matched nothing: nextest filters by test name, so name a test or give a suite path."
+assert_eq "an empty filter ends on the line that says nothing matched" "${out##*$'\n'}" "The filter matched nothing. nextest filters by test name, so name a test or give a suite path."
 
 WORDS=(tests/a/pass_test.sh)
 out="$(real_dev FAKE_NEXTEST_EXIT=4)"
