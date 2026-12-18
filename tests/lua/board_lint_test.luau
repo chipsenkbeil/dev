@@ -494,7 +494,7 @@ local function required_cards()
             checks = { "dev --remote lint", "dev --remote test -- tests/lua/board_test.lua" },
         }),
         card(3, NAME.REVIEW, { outcomes = outcomes(3), checks = { "dev --remote lint" } }),
-        card(4, NAME.BACKLOG, { outcomes = outcomes(3), checks = { "dev test" } }),
+        card(4, NAME.BACKLOG, { outcomes = outcomes(3), checks = {} }),
         card(5, NAME.REVIEW, { outcomes = outcomes(3), checks = { "dev test" } }),
     }
 end
@@ -573,7 +573,7 @@ local function bare_cards()
             checks = { "dev --remote lint", "dev --remote test" },
         }),
         card(3, NAME.REVIEW, { outcomes = outcomes(3), checks = { "dev --remote lint" } }),
-        card(4, NAME.BACKLOG, { outcomes = outcomes(3), checks = { "dev test" } }),
+        card(4, NAME.BACKLOG, { outcomes = outcomes(3), checks = {} }),
         card(5, NAME.REVIEW, { outcomes = outcomes(3), checks = { "dev --remote lint" } }),
     }
 end
@@ -583,6 +583,50 @@ test("lint reports an open card missing a bare row", function()
     eq(findings(result.output), {
         "00000001 Ready checks lack the bare row: dev --remote test",
         "00000005 Review checks lack the bare row: dev --remote test",
+    })
+    eq(result.code, 1)
+end)
+
+local PLANNING_CONFIG = table.concat({
+    "[board.lint]",
+    'required = ["dev --remote lint", "dev --remote test"]',
+    'bare_rows = ["dev --remote test"]',
+    "",
+}, "\n")
+
+local function backlog_cards()
+    return {
+        card(1, NAME.BACKLOG, {
+            outcomes = outcomes(3),
+            checks = { "dev --remote lint", "dev --remote test -- tests/lua/board_test.lua" },
+        }),
+        card(2, NAME.BACKLOG, {
+            outcomes = outcomes(3),
+            checks = { "dev --remote lint", "dev --remote test" },
+        }),
+        card(3, NAME.BACKLOG, { outcomes = outcomes(3), checks = {} }),
+        card(4, NAME.BACKLOG, {
+            outcomes = outcomes(3),
+            checks = { "dev --remote lint" },
+            labels = { board.NO_CHANGE },
+        }),
+        card(5, NAME.BACKLOG, { outcomes = outcomes(3), checks = { "dev --remote lint" } }),
+    }
+end
+
+test("lint holds a Backlog card with checks to the bare and required rows", function()
+    -- Lint a Backlog board under both settings
+    local cards = backlog_cards()
+    local fake = backend(cards)
+    fake.root = support.sandbox({ [".dev/config.toml"] = PLANNING_CONFIG }, {})
+    local result = cmd_board.run("lint", {}, fake)
+
+    -- Expect a named test row to meet the required rows but not the bare row
+    eq(findings(result.output), {
+        "00000001 Backlog checks lack the bare row: dev --remote test",
+        "00000004 Backlog checks lack the bare row: dev --remote test",
+        "00000005 Backlog checks lack the required row: dev --remote test",
+        "00000005 Backlog checks lack the bare row: dev --remote test",
     })
     eq(result.code, 1)
 end)

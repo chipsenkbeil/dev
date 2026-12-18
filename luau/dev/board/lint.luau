@@ -335,12 +335,13 @@ function M.card(card: core.Card, opts: Opts): ({ Finding }?, string?, { [number]
             and #card.checks > 0
             and not card.outcomes_unreadable
             and card.kind ~= core.Kind.EPIC
-        local lacks_required = worked
+        local planned = worked or column == stages.backlog
+        local lacks_required = planned
             and #card.checks > 0
             and #(opts.required or {}) > 0
             and card.kind ~= core.Kind.EPIC
             and not core.labelled(card, core.NO_CHANGE)
-        local lacks_bare = worked
+        local lacks_bare = planned
             and #card.checks > 0
             and #(opts.bare or {}) > 0
             and card.kind ~= core.Kind.EPIC
