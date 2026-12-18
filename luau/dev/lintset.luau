@@ -1319,6 +1319,10 @@ function LintImpl.luau_analyze(self: Lint, files: { string })
     end
 end
 
+local function in_dev_dirs(file: string): boolean
+    return file:find("^%.dev/") ~= nil or file:find("^%.ci/") ~= nil
+end
+
 ---List the Lua files under the project's `.dev` and `.ci` directories, and no other Lua.
 ---
 ---The list holds them whether or not hidden paths are skipped, and `.dev/lint-ignore` still leaves
@@ -1328,18 +1332,24 @@ function LintImpl.dev_lua(self: Lint): { string }
     local files: { string } = {}
     local listed: { string } = self:files({ "*.lua", "*.luau" }, { hidden = true })
     for _, file in ipairs(listed) do
-        if file:find("^%.dev/") or file:find("^%.ci/") then
+        if in_dev_dirs(file) then
             files[#files + 1] = file
         end
     end
     return files
 end
 
----List every Lua file the lint and fmt commands check: the visible Lua, then the `.dev`
----and `.ci` Lua.
+---List every Lua file the lint and fmt commands check once: the Lua outside `.dev` and `.ci`,
+---then the `.dev` and `.ci` Lua, whether or not hidden paths are skipped.
 ---@return paths relative to the root
 function LintImpl.all_lua(self: Lint): { string }
-    local files: { string } = self:files({ "*.lua", "*.luau" })
+    local files: { string } = {}
+    local listed: { string } = self:files({ "*.lua", "*.luau" })
+    for _, file in ipairs(listed) do
+        if not in_dev_dirs(file) then
+            files[#files + 1] = file
+        end
+    end
     local dev_files: { string } = self:dev_lua()
     for _, file in ipairs(dev_files) do
         files[#files + 1] = file

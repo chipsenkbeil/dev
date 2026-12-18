@@ -654,6 +654,54 @@ test("dev_lua lists the Lua under .dev and .ci with skip_hidden set", function()
     fs.remove(root, { recursive = true })
 end)
 
+local function all_lua_fixture(): string
+    local root = support.tempdir()
+    for _, dir in ipairs({ ".dev", ".ci", ".claude", "src" }) do
+        assert(fs.mkdir(root .. "/" .. dir, { parents = true }), "mkdir failed")
+    end
+    assert(fs.write(root .. "/.dev/a.lua", ""), "fixture setup failed")
+    assert(fs.write(root .. "/.ci/b.luau", ""), "fixture setup failed")
+    assert(fs.write(root .. "/.claude/c.lua", ""), "fixture setup failed")
+    assert(fs.write(root .. "/src/d.lua", ""), "fixture setup failed")
+    assert(os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
+    return root
+end
+
+test("all_lua lists each .dev, .ci and visible file once with skip_hidden false", function()
+    -- List the Lua of a tree with .dev, .ci, another hidden folder and a visible folder
+    local root = all_lua_fixture()
+    local lint = lint_for(root)
+    lint.skip_hidden = false
+    local files = lint:all_lua()
+    fs.remove(root, { recursive = true })
+
+    -- Expect the files outside .dev and .ci first, then the .dev and .ci files, each once
+    local outside = { files[1], files[2] }
+    table.sort(outside)
+    local inside = { files[3], files[4] }
+    table.sort(inside)
+    eq(#files, 4)
+    eq(outside, { ".claude/c.lua", "src/d.lua" })
+    eq(inside, { ".ci/b.luau", ".dev/a.lua" })
+end)
+
+test("all_lua lists each .dev, .ci and visible file once with skip_hidden true", function()
+    -- List the Lua of the same tree with hidden folders skipped
+    local root = all_lua_fixture()
+    local lint = lint_for(root)
+    lint.skip_hidden = true
+    local files = lint:all_lua()
+    fs.remove(root, { recursive = true })
+
+    -- Expect the visible file first, then the .dev and .ci files, each once
+    local inside = { files[2], files[3] }
+    table.sort(inside)
+    eq(#files, 3)
+    eq(files[1], "src/d.lua")
+    eq(inside, { ".ci/b.luau", ".dev/a.lua" })
+    eq(lint.skip_hidden, true)
+end)
+
 test("files lists hidden paths with the hidden option when skip_hidden is set", function()
     -- Make a git work tree with one hidden and one visible file
     local root = support.tempdir()
