@@ -2595,6 +2595,57 @@ test("a reused run that declares a source tree under an unlisted row fails the r
     ok(out:find("is not listed in board.check.source_tree_rows.", 1, true), out)
 end)
 
+test("the unlisted-row refusal names the card's row when narrowing appended suites", function()
+    -- Check a narrowed test row that source_tree_rows leaves out
+    local out, code = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        tree = true,
+        source_tree = true,
+        source_rows = '["dev --remote lint"]',
+        touch = "tests/b_test.lua",
+    })
+
+    -- Expect the card's row without the suite narrowing added
+    eq(code, 1, out)
+    ok(
+        out:find(
+            "but row dev --remote test is not listed in board.check.source_tree_rows.",
+            1,
+            true
+        ),
+        out
+    )
+    ok(not out:find("tests/b_test.lua is not listed", 1, true), out)
+end)
+
+test("the reused-run refusal names the card's row when narrowing appended suites", function()
+    -- Check a narrowed test row whose reused run declares a source tree
+    local out, code = group_check({
+        jobs = '{"name":"lint","state":"passed","exit_code":0},'
+            .. '{"name":"test","state":"passed","exit_code":0,"reused_from":"5ea111"}',
+        run = group_run(0),
+        tree = true,
+        reused_tree = true,
+        reused_source_tree = true,
+        source_rows = '["dev --remote lint"]',
+        touch = "tests/b_test.lua",
+    })
+
+    -- Expect the card's row without the suite narrowing added
+    eq(code, 1, out)
+    ok(out:find("took its result from run 5ea111, which declares source tree", 1, true), out)
+    ok(
+        out:find(
+            ", but row dev --remote test is not listed in board.check.source_tree_rows.",
+            1,
+            true
+        ),
+        out
+    )
+    ok(not out:find("tests/b_test.lua is not listed", 1, true), out)
+end)
+
 test("a source_tree_rows setting that is no list of rows is refused before any row runs", function()
     for _, setting in ipairs({ '"dev regress"', '[""]', "[1]" }) do
         local out, code, _, log = group_check({

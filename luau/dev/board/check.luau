@@ -2015,7 +2015,6 @@ function M.hold_trees(opts: HoldOpts): { string }
             row.held = true
             local doc = read(row.run_id)
             local staging = M.staging_row(opts.argvs[place], opts.staging)
-            local words = table.concat(opts.argvs[place], " ")
             local declared = if doc then document_field(doc, "source_tree") else nil
             local tree, staged = nil, false
             if doc then
@@ -2034,7 +2033,7 @@ function M.hold_trees(opts: HoldOpts): { string }
                     )
                 elseif declared and not staging then
                     problem =
-                        `The ci run {row.run_id} declares source tree {short(declared)}, but row {words} is not listed in board.check.source_tree_rows.`
+                        `The ci run {row.run_id} declares source tree {short(declared)}, but row {row.run} is not listed in board.check.source_tree_rows.`
                 elseif not tree then
                     notes[#notes + 1] = string.format(
                         "Row %d: ci run %s names no tree, so it was recorded with no tree comparison.",
@@ -2069,7 +2068,7 @@ function M.hold_trees(opts: HoldOpts): { string }
                         problem =
                             `The ci run {row.run_id} took its result from run {row.reused}, which declares source tree {short(
                                 reused_declared
-                            )}, but row {words} is not listed in board.check.source_tree_rows.`
+                            )}, but row {row.run} is not listed in board.check.source_tree_rows.`
                     elseif not reused_tree then
                         notes[#notes + 1] = string.format(
                             "Row %d: the reused run %s names no tree, so it was recorded with no tree comparison.",
