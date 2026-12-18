@@ -5,7 +5,7 @@ local fs = require("@dev/fs")
 local lintset = require("@dev/lintset")
 
 local LONG = [[
-nextest skips doctests, so they get their own step. Arguments go to nextest (`dev test -- -j 1
+Nextest skips doctests, so they get their own step. Arguments go to nextest (`dev test -- -j 1
 module`), and doctests run only when there are none. A filter word is one that does not start with
 `-` and is not the value of a nextest flag such as `-j 1`. A run with a filter word in a project
 with a `.dev/project/test.luau` accepts a nextest run that finds no tests. Words that match only
@@ -14,7 +14,7 @@ selected a suite. A module that returns no second value leaves a filtered run wi
 passing, and a module that returns `false` makes it fail. The filter works on nextest test names,
 so to narrow a run to one file's tests, name a test (`dev test -- lintset::`) or give a suite path
 (`dev test -- tests/lua/vcs_test.luau`). A run with no filter word still fails when nextest finds
-no tests. nextest runs with `INSTA_UPDATE=new`, so a failed run prints the path and text of each
+no tests. Nextest runs with `INSTA_UPDATE=new`, so a failed run prints the path and text of each
 pending `.snap.new` file.]]
 
 local NO_TESTS_RUN = 4
@@ -93,7 +93,7 @@ return command({
             code = project_code or 0
             if nextest_empty and selected == false then
                 command.say(
-                    "The filter matched nothing. nextest filters by test name, so name a test or give a suite path."
+                    "The filter matched nothing. Nextest filters by test name, so name a test or give a suite path."
                 )
                 code = 1
             end
