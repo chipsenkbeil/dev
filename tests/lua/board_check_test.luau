@@ -2029,7 +2029,8 @@ local function group_ci(opts, head, checked_tree)
     if source_tree then
         tree_field = tree_field .. string.format('"source_tree":"%s",', source_tree)
     end
-    local ps = opts.unreadable and "exit 1"
+    local ps = opts.ps
+        or opts.unreadable and "exit 1"
         or string.format(
             [[echo '{"status":"%s","source":"local@%s",%s"jobs":[%s]}']],
             status,
@@ -2096,6 +2097,8 @@ type GroupCheckOpts = {
     pipeline: string?,
     ---whether `ci ps` fails
     unreadable: boolean?,
+    ---the shell the fake `ci ps` runs in place of its jobs
+    ps: string?,
     ---the shell the fake `ci run` runs
     run: string?,
     ---the card's checks, a lint row and a test row when nil
@@ -3446,6 +3449,93 @@ test("a zero-exit shared run records error for every row when ci cannot list the
     ok(body:find("1 error 8cb600", 1, true), body)
     ok(body:find("2 error 8cb600", 1, true), body)
     ok(out:find("The ci run 8cb600: its jobs could not be read.", 1, true), out)
+end)
+
+test("a jobs read that fails says ci's last stderr line in the row's reason and tail", function()
+    -- Fail the jobs read with an ssh refusal after a banner line
+    local ssh = "Permission denied (publickey)."
+    local ps = 'echo "connecting" >&2; echo "' .. ssh .. '" >&2; exit 255'
+
+    -- Check a card whose shared run exits zero
+    local out, code, body = group_check({ ps = ps, run = group_run(0) })
+
+    -- Expect the reason on both rows and at the head of the tail
+    eq(code, 1, out)
+    local why = "The ci run 8cb600: its jobs could not be read. The ci ps call exited 255: " .. ssh
+    ok(body:find("1 error 8cb600\n  " .. why, 1, true), body)
+    ok(body:find("2 error 8cb600\n  " .. why, 1, true), body)
+    ok(out:find(why .. "\n", 1, true), out)
+    ok(not body:find("connecting", 1, true), body)
+end)
+
+test("a jobs read that fails with nothing on stderr says so", function()
+    local out, code = group_check({ ps = "exit 3", run = group_run(0) })
+    eq(code, 1, out)
+    local why = "its jobs could not be read. The ci ps call exited 3 and printed nothing"
+    ok(out:find(why, 1, true), out)
+end)
+
+test("a jobs read that fails with a line without a period ends it with one", function()
+    local out, code = group_check({
+        ps = 'echo "connection refused" >&2; exit 255',
+        run = group_run(0),
+    })
+    eq(code, 1, out)
+    ok(out:find("The ci ps call exited 255: connection refused.\n", 1, true), out)
+end)
+
+test("a jobs read that is not JSON says so in the row's reason", function()
+    local out, code, body = group_check({ ps = "echo 'no json here'", run = group_run(0) })
+    eq(code, 1, out)
+    local why = "its jobs could not be read. The ci ps call printed output that is not JSON."
+    ok(body:find(why, 1, true), body)
+    ok(out:find(why, 1, true), out)
+end)
+
+test("a jobs read with no jobs list says so in the row's reason", function()
+    local out, code, body = group_check({ ps = [[echo '{"status":"passed"}']], run = group_run(0) })
+    eq(code, 1, out)
+    local why = "its jobs could not be read. The ci ps call printed a document with no jobs list."
+    ok(body:find(why, 1, true), body)
+    ok(out:find(why, 1, true), out)
+end)
+
+test("a folded guest reads the same when the jobs read fails with a stderr line", function()
+    local out, code, body, log = group_check({
+        ps = 'echo "Permission denied (publickey)." >&2; exit 255',
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = FOLD_PASSED,
+    })
+    eq(code, 1, out)
+    local rows = check.parse(body).rows
+    eq(rows[3].result, "fail", body)
+    eq(rows[3].reason, "The ci run 8cb600 was unread, not passed.")
+    ok(not log:find("logs 8cb600", 1, true), log)
+end)
+
+test("a named row's own run reads the same when its second jobs read fails", function()
+    -- Answer the first jobs read and fail every later one with a stderr line
+    local ps = table.concat({
+        'if [ -f "$CI_LOG.seen" ]; then echo "Permission denied (publickey)." >&2; exit 255; fi',
+        'touch "$CI_LOG.seen"',
+        'echo \'{"status":"passed","jobs":[{"name":"lint","state":"passed","exit_code":0},'
+            .. '{"name":"test","state":"passed","exit_code":0,"reused_from":"5ea111"}]}\'',
+    }, "; ")
+
+    -- Check a named row that runs on its own
+    local _, _, body, log = group_check({
+        ps = ps,
+        rows = LONE_ROW,
+        logs = '[ "$2" = 5ea111 ] && echo "PASS tests/y_test.lua" || echo "PASS tests/x_test.lua"',
+        own = OWN_RUN,
+        expect_fail = true,
+    })
+
+    -- Expect the log of the row's own run, since the reused run could not be read
+    ok(log:find("logs 075b00 --job test", 1, true), log)
+    ok(not log:find("5ea111", 1, true), log)
+    eq(check.parse(body).rows[1].result, "fail")
 end)
 
 test("a shared run the hub refused records nothing and names its first row", function()

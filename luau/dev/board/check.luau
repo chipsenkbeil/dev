@@ -1420,12 +1420,36 @@ export type JobResult = {
 ---Read how each job of a ci run ended, and the state ci reports for the whole run.
 ---
 ---The jobs come back by job name, or nil when ci cannot say. The state is nil when ci names none.
-local function job_results(run_id: string): ({ [string]: JobResult }?, string?)
-    local out, code = os.capture_timed({ CI_COMMAND, "ps", run_id, "--json" }, STATE_SECONDS)
-    local doc = code == 0 and json.decode(out) or nil
+---When the jobs are nil, a third value says why: ci's exit code with the last line of its standard
+---error, output that is not JSON, or a document with no jobs list.
+local function job_results(run_id: string): ({ [string]: JobResult }?, string?, string?)
+    local errfile = fs.mktemp({ prefix = "ci-ps-stderr" })
+    local out, code = os.capture_timed(
+        { CI_COMMAND, "ps", run_id, "--json" },
+        STATE_SECONDS,
+        { stderr = errfile }
+    )
+    local err = ""
+    if errfile then
+        err = fs.read(errfile) or ""
+        fs.remove(errfile)
+    end
+    if code ~= 0 then
+        local line = last_line(err)
+        if not line then
+            return nil, nil, `The ci ps call exited {code} and printed nothing on standard error.`
+        end
+        return nil,
+            nil,
+            `The ci ps call exited {code}: {line}{if line:sub(-1) == "." then "" else "."}`
+    end
+    local doc = json.decode(out)
+    if doc == nil then
+        return nil, nil, "The ci ps call printed output that is not JSON."
+    end
     local listed = shape.field(doc, "jobs")
     if type(listed) ~= "table" then
-        return nil, nil
+        return nil, nil, "The ci ps call printed a document with no jobs list."
     end
     local results: { [string]: JobResult } = {}
     for _, entry in ipairs(shape.items(listed)) do
@@ -1450,7 +1474,7 @@ local function job_results(run_id: string): ({ [string]: JobResult }?, string?)
         end
     end
     local status = shape.field(doc, "status")
-    return results, if type(status) == "string" then status else nil
+    return results, if type(status) == "string" then status else nil, nil
 end
 
 ---Name the jobs of a run that failed and that no row claims, sorted.
@@ -1807,8 +1831,9 @@ function M.run_group(opts: RunGroupOpts): { Row }
     end
     local results: { [string]: JobResult }?
     local status: string?
+    local unread: string?
     if run_id and not timed_out then
-        results, status = job_results(run_id)
+        results, status, unread = job_results(run_id)
     end
     local whole_state = "unread"
     if status then
@@ -1863,6 +1888,10 @@ function M.run_group(opts: RunGroupOpts): { Row }
         elseif code == 0 and not (found and found.passed) and not ended then
             row.result, row.code = M.Result.ERROR, 1
             local what = "its jobs could not be read."
+            if unread then
+                what = what .. " " .. unread
+                row.reason = `The ci run {run_id or NO_RUN}: {what}`
+            end
             if found and not entry.job then
                 what = `the run was {found.state}, not passed.`
             elseif found then
@@ -1882,7 +1911,7 @@ function M.run_group(opts: RunGroupOpts): { Row }
             if #stray > 0 then
                 what = `job {table.concat(stray, ", ")} failed and no row names it.`
             else
-                what = string.format("the run was %s, not passed.", status or "in no known state")
+                what = `the run was {status or "in no known state"}, not passed.`
             end
             row.tail = string.format(
                 "The ci run %s failed: %s\n%s",
