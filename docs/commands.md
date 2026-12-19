@@ -119,11 +119,14 @@ match in this order wins:
 1. `Cargo.toml`: rust
 2. `main.lua` and `conf.lua` together: love2d
 3. `project.godot`: godot
-4. `package.json`: node
-5. a `.lua` file at most four levels below the root (`find -maxdepth 4`, so a
+4. a `.lua` file at most four levels below the root (`find -maxdepth 4`, so a
    file in a folder three levels down counts and one in a fourth-level folder
    does not), skipping hidden folders, `node_modules` and `target`: lua
+5. `package.json`: node
 6. `Makefile`: make
+
+A `package.json` beside a Lua file reads as lua, so a Lua repo with a tooling
+`package.json` keeps its lua type.
 
 A project that matches none is undetected. Every built-in then prints `There
 is no built-in COMMAND for an undetected project.` and exits 1. A type with no

@@ -577,15 +577,15 @@ test("detect_type follows the existing order", function()
     assert(fs.write(root .. "/Makefile", ""))
     eq(project.detect_type(root), "make")
 
-    -- Detect lua once a nested Lua file appears
-    scripted(root, "src/deep/x.lua", "", "644")
-    eq(project.detect_type(root), "lua")
-
-    -- Detect node over lua once package.json appears
+    -- Detect node over make once package.json appears alone
     assert(fs.write(root .. "/package.json", "{}"))
     eq(project.detect_type(root), "node")
 
-    -- Detect godot over node once project.godot appears
+    -- Detect lua over node once a nested Lua file appears beside package.json
+    scripted(root, "src/deep/x.lua", "", "644")
+    eq(project.detect_type(root), "lua")
+
+    -- Detect godot over lua once project.godot appears
     assert(fs.write(root .. "/project.godot", ""))
     eq(project.detect_type(root), "godot")
 

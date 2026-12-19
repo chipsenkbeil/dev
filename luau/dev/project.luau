@@ -141,7 +141,7 @@ local function has_lua_file(root: string): boolean
     return found ~= nil and #found > 0
 end
 
----Name the project's language by the files in its root.
+---Name the project's language by the files in its root, with a Lua file ahead of package.json.
 ---@param root project root
 ---@return nil when no file points to a type
 function M.detect_type(root: string): Kind?
@@ -151,10 +151,10 @@ function M.detect_type(root: string): Kind?
         return Kind.LOVE2D
     elseif fs.is_file(root .. "/project.godot") then
         return Kind.GODOT
-    elseif fs.is_file(root .. "/package.json") then
-        return Kind.NODE
     elseif has_lua_file(root) then
         return Kind.LUA
+    elseif fs.is_file(root .. "/package.json") then
+        return Kind.NODE
     elseif fs.is_file(root .. "/Makefile") then
         return Kind.MAKE
     end
