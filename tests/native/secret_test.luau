@@ -47,6 +47,29 @@ check("get names a variable whose value is not UTF-8 and never shows the value",
     assert(not string.find(out, "tail", 1, true), out)
 end)
 
+-- Run a probe in a child dev with a session bus address that holds no bus
+if os.name() == "Linux" then
+    check("keychain names the missing Secret Service and never shows a D-Bus error or the value", function()
+        local dir = testenv.tempdir()
+        local probe = here .. "/fixtures/secret_keychain.luau"
+        local out, code, err = testenv.command(
+            dir,
+            { "-l", probe, "keychain:dev-test/none", VALUE },
+            { clean_env = true, env = { DBUS_SESSION_BUS_ADDRESS = `unix:path={dir}/no-bus` } }
+        )
+        assert(code == 0, err)
+        local lines = string.split(out, "\n")
+        for index = 1, 2 do
+            assert(string.find(lines[index], "true", 1, true), out)
+            assert(string.find(lines[index], "Secret Service", 1, true), out)
+            assert(string.find(lines[index], "keychain:dev-test/none", 1, true), out)
+        end
+        assert(not string.find(out, "no-bus", 1, true), out)
+        assert(not string.find(out, "org.freedesktop", 1, true), out)
+        assert(not string.find(out, VALUE, 1, true), out)
+    end)
+end
+
 check("get names the four prefixes for an unknown one", function()
     local value, reason = secret.get("vault:thing")
     assert(value == nil)

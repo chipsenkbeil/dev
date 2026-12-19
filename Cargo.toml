@@ -48,6 +48,7 @@ globset = "0.4"
 ignore = "0.4"
 include_dir = "0.7"
 jiff = "0.2"
+keyring-core = "1.1"
 mlua = { version = "0.12", features = ["luau"] }
 nucleo-matcher = { version = "0.3", default-features = false, features = ["unicode-casefold", "unicode-normalization"] }
 pulldown-cmark = { version = "0.13", default-features = false }
@@ -68,6 +69,12 @@ webpki-roots = "1"
 which = "8"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus-secret-service-keyring-store = { version = "1.1", features = ["crypto-rust", "vendored"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
+
 [target.'cfg(unix)'.dependencies]
 crossterm = { version = "0.29", features = ["use-dev-tty"] }
 rustix = { version = "1", features = ["fs", "net", "process", "stdio", "termios"] }
@@ -75,6 +82,7 @@ signal-hook = { version = "0.3", features = ["extended-siginfo"] }
 
 [target.'cfg(windows)'.dependencies]
 getrandom = "0.4"
+windows-native-keyring-store = { version = "1.1", default-features = false }
 
 [build-dependencies]
 full_moon = { version = "3", features = ["luau"] }

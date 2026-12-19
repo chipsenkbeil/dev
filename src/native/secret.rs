@@ -44,6 +44,8 @@ enum Backend<'a> {
     Env(&'a str),
     /// An entry in the age store, named by the rest of the reference.
     Age(&'a str),
+    /// An entry in the platform's native store, named by a service and an account.
+    Keychain { service: &'a str, account: &'a str },
 }
 
 /// Words the failure for a reference with no usable prefix, without echoing the reference.
@@ -61,9 +63,136 @@ fn backend(reference: &str) -> Result<Backend<'_>, String> {
     match prefix {
         "env" => Ok(Backend::Env(rest)),
         "age" => Ok(Backend::Age(rest)),
-        "pass" | "keychain" => Err(format!("the {prefix}: backend is not available yet")),
+        "keychain" => keychain_parts(rest),
+        "pass" => Err("the pass: backend is not available yet".to_owned()),
         _ => Err(unknown_prefix()),
     }
+}
+
+/// Splits the rest of a `keychain:` reference on its first `/` into a service and an account.
+fn keychain_parts(rest: &str) -> Result<Backend<'_>, String> {
+    match rest.split_once('/') {
+        Some((service, account)) if !service.is_empty() && !account.is_empty() => {
+            Ok(Backend::Keychain { service, account })
+        }
+        _ => Err(
+            "the keychain: reference must be keychain:SERVICE/ACCOUNT with neither part empty"
+                .to_owned(),
+        ),
+    }
+}
+
+/// The name of the store this platform keeps `keychain:` entries in.
+#[cfg(target_os = "macos")]
+const STORE_NAME: &str = "macOS Keychain";
+
+/// The name of the store this platform keeps `keychain:` entries in.
+#[cfg(windows)]
+const STORE_NAME: &str = "Windows Credential Manager";
+
+/// The name of the store this platform keeps `keychain:` entries in.
+#[cfg(target_os = "linux")]
+const STORE_NAME: &str = "Secret Service";
+
+/// The name of the store this platform keeps `keychain:` entries in.
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+const STORE_NAME: &str = "native store";
+
+/// A credential store, or the reason it could not be opened.
+type StoreResult = keyring_core::Result<std::sync::Arc<keyring_core::CredentialStore>>;
+
+/// Opens the platform's native credential store.
+#[cfg(target_os = "macos")]
+fn native_store() -> StoreResult {
+    let store: std::sync::Arc<keyring_core::CredentialStore> =
+        apple_native_keyring_store::keychain::Store::new()?;
+    Ok(store)
+}
+
+/// Opens the platform's native credential store.
+#[cfg(windows)]
+fn native_store() -> StoreResult {
+    let store: std::sync::Arc<keyring_core::CredentialStore> =
+        windows_native_keyring_store::Store::new()?;
+    Ok(store)
+}
+
+/// Opens the platform's native credential store.
+#[cfg(target_os = "linux")]
+fn native_store() -> StoreResult {
+    let store: std::sync::Arc<keyring_core::CredentialStore> =
+        dbus_secret_service_keyring_store::Store::new()?;
+    Ok(store)
+}
+
+/// Opens the platform's native credential store.
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+fn native_store() -> StoreResult {
+    Err(keyring_core::Error::NotSupportedByStore(
+        "no native store on this platform".to_owned(),
+    ))
+}
+
+/// Words a failure of the native store as one sentence, never holding the secret or the store's
+/// own error text.
+fn keychain_reason(error: &keyring_core::Error, reference: &str) -> String {
+    use keyring_core::Error;
+    match error {
+        Error::NoEntry => format!("the {reference} entry does not exist in the {STORE_NAME}"),
+        Error::NoStorageAccess(_) => format!(
+            "the {STORE_NAME} is locked or refused access, so the keychain: backend cannot reach {reference}"
+        ),
+        Error::PlatformFailure(_) => {
+            format!(
+                "the keychain: backend cannot reach the {STORE_NAME}, so it cannot serve {reference}"
+            )
+        }
+        Error::NotSupportedByStore(_) => {
+            "the keychain: backend is not available on this platform".to_owned()
+        }
+        Error::BadEncoding(_) => format!("the secret in {reference} is not UTF-8"),
+        Error::TooLong(attribute, limit) => {
+            format!(
+                "the {attribute} of {reference} is longer than the {STORE_NAME} allows, {limit}"
+            )
+        }
+        Error::Ambiguous(_) => format!("more than one {STORE_NAME} entry matches {reference}"),
+        _ => format!("the {STORE_NAME} cannot serve {reference}"),
+    }
+}
+
+/// Opens the entry of `service` and `account` in `store`, which is the native store or its failure.
+fn keychain_entry(
+    store: StoreResult,
+    service: &str,
+    account: &str,
+    reference: &str,
+) -> Result<keyring_core::Entry, String> {
+    let store = store.map_err(|error| keychain_reason(&error, reference))?;
+    keyring_core::Entry::new_in_store(&store, service, account)
+        .map_err(|error| keychain_reason(&error, reference))
+}
+
+/// Reads the entry of `service` and `account` from `store`.
+fn keychain_get(store: StoreResult, service: &str, account: &str) -> Result<String, String> {
+    let reference = format!("keychain:{service}/{account}");
+    keychain_entry(store, service, account, &reference)?
+        .get_password()
+        .map_err(|error| keychain_reason(&error, &reference))
+}
+
+/// Writes `value` to the entry of `service` and `account` in `store`.
+fn keychain_set(
+    store: StoreResult,
+    service: &str,
+    account: &str,
+    value: &str,
+) -> Result<bool, String> {
+    let reference = format!("keychain:{service}/{account}");
+    keychain_entry(store, service, account, &reference)?
+        .set_password(value)
+        .map_err(|error| keychain_reason(&error, &reference))?;
+    Ok(true)
 }
 
 /// Reads the environment variable `name`.
@@ -312,14 +441,18 @@ fn resolve(reference: &str) -> Result<String, String> {
     match backend(reference)? {
         Backend::Env(name) => env_get(name),
         Backend::Age(name) => age_get(&age_root()?, name),
+        Backend::Keychain { service, account } => keychain_get(native_store(), service, account),
     }
 }
 
-/// Stores `value` under `reference`, which only the age: backend allows.
+/// Stores `value` under `reference`, which the age: and keychain: backends allow.
 fn store(reference: &str, value: &str) -> Result<bool, String> {
     match backend(reference)? {
         Backend::Env(_) => Err("the env: backend cannot store a secret".to_owned()),
         Backend::Age(name) => age_set(&age_root()?, name, value),
+        Backend::Keychain { service, account } => {
+            keychain_set(native_store(), service, account, value)
+        }
     }
 }
 
@@ -381,13 +514,112 @@ mod tests {
     }
 
     #[test]
-    fn resolve_should_report_the_other_stores_as_unavailable() {
-        for prefix in ["pass", "keychain"] {
-            let reason = resolve(&format!("{prefix}:x")).unwrap_err();
-            assert!(
-                reason.contains(&format!("the {prefix}: backend is not available yet")),
-                "{reason}"
-            );
+    fn resolve_should_report_the_pass_store_as_unavailable() {
+        let reason = resolve("pass:x").unwrap_err();
+        assert!(
+            reason.contains("the pass: backend is not available yet"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn backend_should_split_a_keychain_reference_on_its_first_slash() {
+        assert!(matches!(
+            backend("keychain:dev/token/pomb"),
+            Ok(Backend::Keychain {
+                service: "dev",
+                account: "token/pomb"
+            })
+        ));
+    }
+
+    #[test]
+    fn resolve_should_refuse_a_keychain_reference_with_an_empty_part() {
+        for reference in [
+            "keychain:",
+            "keychain:svc",
+            "keychain:/acct",
+            "keychain:svc/",
+        ] {
+            let reason = resolve(reference).unwrap_err();
+            assert!(reason.contains("keychain:SERVICE/ACCOUNT"), "{reason}");
+            let reason = store(reference, SECRET).unwrap_err();
+            assert!(reason.contains("keychain:SERVICE/ACCOUNT"), "{reason}");
+        }
+    }
+
+    fn mock_store() -> std::sync::Arc<keyring_core::CredentialStore> {
+        keyring_core::mock::Store::new().unwrap()
+    }
+
+    #[test]
+    fn keychain_set_should_round_trip_a_value_through_keychain_get() {
+        let store = mock_store();
+        assert!(keychain_set(Ok(store.clone()), "dev", "token", SECRET).unwrap());
+        assert_eq!(keychain_get(Ok(store), "dev", "token").unwrap(), SECRET);
+    }
+
+    #[test]
+    fn keychain_get_should_keep_the_service_and_account_apart() {
+        let store = mock_store();
+        keychain_set(Ok(store.clone()), "svc", "acct", SECRET).unwrap();
+        let reason = keychain_get(Ok(store), "acct", "svc").unwrap_err();
+        assert!(reason.contains("keychain:acct/svc"), "{reason}");
+        assert!(!reason.contains(SECRET), "{reason}");
+    }
+
+    #[test]
+    fn keychain_get_should_name_the_reference_of_an_entry_the_store_lacks() {
+        let reason = keychain_get(Ok(mock_store()), "svc", "acct").unwrap_err();
+        assert!(reason.contains("keychain:svc/acct"), "{reason}");
+        assert!(reason.contains("does not exist"), "{reason}");
+    }
+
+    #[test]
+    fn keychain_get_should_name_the_store_when_it_cannot_be_opened() {
+        let failure = keyring_core::Error::PlatformFailure("org.freedesktop.DBus.Error".into());
+        let reason = keychain_get(Err(failure), "svc", "acct").unwrap_err();
+        assert!(reason.contains(STORE_NAME), "{reason}");
+        assert!(reason.contains("keychain:svc/acct"), "{reason}");
+        assert!(!reason.contains("org.freedesktop"), "{reason}");
+    }
+
+    #[test]
+    fn keychain_set_should_not_hold_the_value_in_its_reason() {
+        let failure = keyring_core::Error::NoStorageAccess(SECRET.into());
+        let reason = keychain_set(Err(failure), "svc", "acct", SECRET).unwrap_err();
+        assert!(!reason.contains(SECRET), "{reason}");
+    }
+
+    #[test]
+    fn keychain_reason_should_name_the_reference_of_a_missing_entry() {
+        let reason = keychain_reason(&keyring_core::Error::NoEntry, "keychain:svc/acct");
+        assert!(reason.contains("keychain:svc/acct"), "{reason}");
+        assert!(reason.contains("does not exist"), "{reason}");
+    }
+
+    #[test]
+    fn keychain_reason_should_name_the_store_when_it_is_unreachable() {
+        let failure = keyring_core::Error::PlatformFailure("org.freedesktop.DBus.Error".into());
+        let reason = keychain_reason(&failure, "keychain:svc/acct");
+        assert!(reason.contains(STORE_NAME), "{reason}");
+        assert!(!reason.contains("org.freedesktop"), "{reason}");
+    }
+
+    #[test]
+    fn keychain_reason_should_never_hold_the_secret_value() {
+        let errors = [
+            keyring_core::Error::BadEncoding(SECRET.as_bytes().to_vec()),
+            keyring_core::Error::PlatformFailure(SECRET.into()),
+            keyring_core::Error::NoStorageAccess(SECRET.into()),
+            keyring_core::Error::Invalid("password".to_owned(), SECRET.to_owned()),
+            keyring_core::Error::TooLong("service".to_owned(), 8),
+            keyring_core::Error::Ambiguous(Vec::new()),
+            keyring_core::Error::NotSupportedByStore(SECRET.to_owned()),
+        ];
+        for error in errors {
+            let reason = keychain_reason(&error, "keychain:svc/acct");
+            assert!(!reason.contains(SECRET), "{reason}");
         }
     }
 

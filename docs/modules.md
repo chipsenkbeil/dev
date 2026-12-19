@@ -220,8 +220,16 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   group or others can read, naming its mode, and a `NAME` that is empty,
   absolute or holds a `..` segment. A missing entry returns a reason that
   names it.
-- `pass:` and `keychain:` return a reason that the backend is not available
-  yet.
+- `keychain:SERVICE/ACCOUNT` keeps the secret in the store the platform comes
+  with, split on the first `/`, and refuses an empty `SERVICE` or `ACCOUNT`.
+  macOS uses the Keychain, Windows the Credential Manager, and Linux the
+  Secret Service on the session bus. Any other platform, FreeBSD included,
+  returns a reason that the backend is not available there. `get` returns
+  `nil` and a reason that names the reference for a missing entry. When the
+  store cannot be reached, such as on Linux with no session bus or no Secret
+  Service on it, the reason is a sentence that names the store, not the
+  system's own error.
+- `pass:` returns a reason that the backend is not available yet.
 - A reason never holds a secret value or the text of a reference with an
   unknown prefix.
 
