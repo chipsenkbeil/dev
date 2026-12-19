@@ -2486,6 +2486,15 @@ second limit, and dev holds no credential for them.
   finished after the green run began are read. Each run of the verdict links
   every card in the range that the red card does not block yet, and a link that
   failed does not stop the ones after it.
+- Each newest run that failed, or that passed after an earlier green run, also
+  adds one status note to every card in its range, found as above. The note is
+  one line, `dev-trunk: pipeline=NAME run=RUN from=GREEN to=COMMIT
+  verdict=failed|passed`, with the full commit ids. For a passed run the range
+  starts at the previous green run. A card that already holds a note for the
+  same pipeline and run gets no second one, so a rerun writes nothing new. A
+  range that cannot be read (the pipeline has no green run among the 50, or
+  the run's commit is not in the local repo) gets no notes. No command
+  refuses a note that starts with `dev-trunk:`, so only a verdict writes one.
 - Both print `PIPELINE: run RUN failed at SHA, card ID` after their usual
   output, one line per failed pipeline in name order, the same lines each time
   the runs stay the newest. A link that failed adds `, card ID was not linked:

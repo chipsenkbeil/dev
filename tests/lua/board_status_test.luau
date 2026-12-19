@@ -448,7 +448,14 @@ local function fake_board(cards, links)
         board.read[#board.read + 1] = id
         for _, card in ipairs(cards) do
             if card.id == id and card.landed then
-                return { { body = `Landed commit {card.landed} (change x) on trunk, run by n.` } }
+                local landed = `Landed commit {card.landed} (change x) on trunk, run by n.`
+                local list = { { body = landed } }
+                for _, note in ipairs(board.noted) do
+                    if note.id == id then
+                        list[#list + 1] = { body = note.text }
+                    end
+                end
+                return list
             end
             if card.id == id and card.notes_fail then
                 return nil, "The board could not be read."
@@ -1303,6 +1310,144 @@ test("trunk report reads a Done card that has no dwell entry", function()
     -- Expect the card read and linked
     trunk_report(root, board.open, board.add, held_by_range)
     eq(board.linked, { { "aaaaaaaa-1", core.LinkKind.BLOCKED_BY, "card-1" } })
+end)
+
+---Make the board of a range with one landed card inside it, one before it and one waiting.
+local function ranged_board()
+    local done, release = support.COLUMN_NAME.DONE, support.COLUMN_NAME.RELEASE
+    return fake_board({
+        { id = "aaaaaaaa-1", name = "In range", column = done, done = true, landed = IN_RANGE },
+        { id = "bbbbbbbb-2", name = "Before", column = done, done = true, landed = BEFORE },
+        { id = "cccccccc-3", name = "Waiting", column = release, landed = IN_RANGE },
+    })
+end
+
+test("trunk report notes a failed run's verdict once on each card in its range", function()
+    -- Fail the newest run, with a green run before it
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local board = ranged_board()
+    trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect one note naming the pipeline, run, range and verdict on each card in the range only
+    local text = `dev-trunk: pipeline=trunk run=r2 from={GREEN} to={RED} verdict=failed`
+    eq(board.noted, {
+        { id = "aaaaaaaa-1", text = text, kind = core.NoteKind.STATUS },
+        { id = "cccccccc-3", text = text, kind = core.NoteKind.STATUS },
+    })
+
+    -- Expect a second verdict on the same runs to write nothing new
+    trunk_report(root, board.open, board.add, held_by_range)
+    eq(#board.noted, 2)
+end)
+
+test("trunk report notes a passed run's verdict from the green run before it", function()
+    -- Pass the newest run, with an older green run and a failed run between them
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r3", commit = RED, status = "passed" },
+        { run = "r2", commit = MID, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local board = ranged_board()
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect the note on the cards in the range, no card filed and nothing to print
+    local text = `dev-trunk: pipeline=trunk run=r3 from={GREEN} to={RED} verdict=passed`
+    eq(board.noted, {
+        { id = "aaaaaaaa-1", text = text, kind = core.NoteKind.STATUS },
+        { id = "cccccccc-3", text = text, kind = core.NoteKind.STATUS },
+    })
+    eq(line, nil)
+    eq(board.added, {})
+    eq(board.linked, {})
+
+    -- Expect a rerun to write nothing new
+    trunk_report(root, board.open, board.add, held_by_range)
+    eq(#board.noted, 2)
+end)
+
+test("trunk report notes a later run on a card that holds the note of an earlier one", function()
+    -- Give the card the note of run r2, then pass a newer run r3 over the same range
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r3", commit = RED, status = "passed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local board = ranged_board()
+    local earlier = `dev-trunk: pipeline=trunk run=r2 from={GREEN} to={MID} verdict=failed`
+    board.noted[1] = { id = "aaaaaaaa-1", text = earlier }
+    trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect the new run noted on both cards
+    eq(#board.noted, 3)
+    eq(board.noted[2].id, "aaaaaaaa-1")
+    ok(board.noted[2].text:find("run=r3 ", 1, true), board.noted[2].text)
+    eq(board.noted[3].id, "cccccccc-3")
+    ok(board.noted[3].text:find("run=r3 ", 1, true), board.noted[3].text)
+end)
+
+test("trunk report notes the cards after one whose note the board refused", function()
+    -- Refuse the note of the first card in the range
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local board = ranged_board()
+    local backend = board.open()
+    local note = backend.note
+    function backend.note(self, id, text, fence, opts)
+        if id == "aaaaaaaa-1" then
+            return nil, "refused"
+        end
+        return note(self, id, text, fence, opts)
+    end
+    trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect the second card noted
+    eq(#board.noted, 1)
+    eq(board.noted[1].id, "cccccccc-3")
+end)
+
+test("trunk report notes no verdict when no green run starts the range", function()
+    -- Pass and fail pipelines that have no earlier green run
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(
+        `{root}/ci_pipelines`,
+        table.concat({
+            pipeline_json("soak", { nightly = true }),
+            pipeline_json("trunk", { trunk = true }),
+            "",
+        }, "\n")
+    ))
+    runs_file(root, "soak", { { run = "s1", commit = RED, status = "passed" } })
+    runs_file(root, "trunk", { { run = "t1", commit = RED, status = "failed" } })
+    local board = ranged_board()
+    trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect no note
+    eq(board.noted, {})
+end)
+
+test("trunk report notes no verdict when the run's commit is not in the local repo", function()
+    -- Hold nothing, as a checkout that never fetched the commit does
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "passed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local board = ranged_board()
+    trunk_report(root, board.open, board.add, function()
+        return false
+    end)
+
+    -- Expect no note and no board read
+    eq(board.noted, {})
+    eq(board.read, {})
 end)
 
 test("trunk report files a card for the red pipeline and none for the green one", function()

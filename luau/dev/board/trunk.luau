@@ -25,6 +25,7 @@ local UNKNOWN_LINE = "trunk: verdict unknown, ci could not be read"
 local UNREADABLE_BOARD = "the board could not be read"
 local EXEMPT_LABEL = "platform-only"
 local FREEZE_KEY = "board.trunk.freeze_on_red"
+local VERDICT_PREFIX = "dev-trunk:"
 local CULPRIT_MARK = "The ci bisect"
 local LATE_PREFIX = "Late answer from ci."
 local JOB_FAILED = "failed"
@@ -99,6 +100,8 @@ type Found = {
     id: string,
     ---the card's title
     name: string,
+    ---the card's comments, as read to find its land note
+    comments: { core.Comment },
 }
 
 local function fields(value: unknown): { [string]: unknown }?
@@ -722,11 +725,12 @@ local function range_cards(filing: Filing, reading: Reading): ({ Found }, RangeS
             local comments = backend:comments(card.id)
             local landed = comments and land.landed_commit(comments)
             if
-                landed
+                comments
+                and landed
                 and holds(root, landed, reading.run.commit)
                 and not holds(root, landed, green.commit)
             then
-                found[#found + 1] = { id = card.id, name = card.name }
+                found[#found + 1] = { id = card.id, name = card.name, comments = comments }
             end
         end
     end
@@ -903,11 +907,42 @@ local function add_late_culprit(filing: Filing, id: string, reading: Reading)
     end
 end
 
+---Note a run's verdict on every card in its range that has no note for the run yet.
+---
+---The note is one `dev-trunk:` line that names the pipeline, the run, the range and the verdict. A
+---range that could not be read has no cards, so it gets no note. A card whose note for the run
+---exists is left alone, and a note the board refuses does not stop the cards after it.
+---@param backend the board
+---@param reading the run's reading, passed or failed
+---@param found the cards landed in the range
+local function note_verdict(backend: core.Backend, reading: Reading, found: { Found })
+    local green = reading.green
+    if not green then
+        return
+    end
+    local run = reading.run
+    local head = `{VERDICT_PREFIX} pipeline={reading.pipeline} run={run.run} `
+    local body = `{head}from={green.commit} to={run.commit} verdict={assert(run.status)}`
+    for _, card in ipairs(found) do
+        local noted = false
+        for _, comment in ipairs(card.comments) do
+            if comment.body:sub(1, #head) == head then
+                noted = true
+                break
+            end
+        end
+        if not noted then
+            backend:note(card.id, body, nil, { kind = core.NoteKind.STATUS })
+        end
+    end
+end
+
 ---Report one failed run, filing its card and linking the cards in its range.
 ---@param filing the board and what it needs
 ---@param reading the failed run's reading
 ---@return line the line to print
-local function report_red(filing: Filing, reading: Reading): string
+---@return found the cards landed in the range
+local function report_red(filing: Filing, reading: Reading): (string, { Found })
     -- Find the card the run already has
     local backend = filing.backend
     local head = head_line(reading)
@@ -926,7 +961,7 @@ local function report_red(filing: Filing, reading: Reading): string
         local argv = card_argv(reading, filing.stages.ready, found, state, named)
         local result = filing.add(backend, argv)
         if result.message then
-            return `{head}, no card filed: {result.message}`
+            return `{head}, no card filed: {result.message}`, found
         end
         id = assert(result.output)
     end
@@ -937,10 +972,13 @@ local function report_red(filing: Filing, reading: Reading): string
     if problem then
         line ..= `, {problem}`
     end
-    return line
+    return line, found
 end
 
 ---Report every trigger pipeline's newest run, filing a card for each that failed.
+---
+---Each run that passed after an earlier green run, and each that failed, also gets its verdict
+---noted once on every card in its range.
 ---@param root the project root
 ---@param repo the repo name ci knows the runs by
 ---@param open opens the board when a card is to be filed
@@ -960,16 +998,21 @@ function M.report(
         return UNKNOWN_LINE
     end
     local red: { Reading } = {}
+    local verdicts: { Reading } = {}
     for _, reading in ipairs(readings) do
-        if reading.run.status == M.FAILED then
+        local status = reading.run.status
+        if status == M.FAILED then
             red[#red + 1] = reading
+            verdicts[#verdicts + 1] = reading
+        elseif status == M.PASSED and reading.green then
+            verdicts[#verdicts + 1] = reading
         end
     end
     local skip_lines: { string } = {}
     for i, skip in ipairs(skipped) do
         skip_lines[i] = M.skip_line(skip)
     end
-    if #red == 0 then
+    if #verdicts == 0 then
         return if #skip_lines > 0 then table.concat(skip_lines, "\n") else nil
     end
 
@@ -985,10 +1028,10 @@ function M.report(
             lines[#lines + 1] = `{head_line(reading)}, no card filed: {why or UNREADABLE_BOARD}`
         end
         table.move(skip_lines, 1, #skip_lines, #lines + 1, lines)
-        return table.concat(lines, "\n")
+        return if #lines > 0 then table.concat(lines, "\n") else nil
     end
 
-    -- File and link each red run's card
+    -- File and link each red run's card, and note each verdict on the cards in its range
     local stages = backend.stages or core.stages(backend.column_map, backend:done_columns() or {})
     local filing: Filing = {
         backend = backend,
@@ -998,11 +1041,19 @@ function M.report(
         add = add,
         holds = holds or land.holds,
     }
-    for _, reading in ipairs(red) do
-        lines[#lines + 1] = report_red(filing, reading)
+    for _, reading in ipairs(verdicts) do
+        local found: { Found }
+        if reading.run.status == M.FAILED then
+            local line
+            line, found = report_red(filing, reading)
+            lines[#lines + 1] = line
+        else
+            found = range_cards(filing, reading)
+        end
+        note_verdict(backend, reading, found)
     end
     table.move(skip_lines, 1, #skip_lines, #lines + 1, lines)
-    return table.concat(lines, "\n")
+    return if #lines > 0 then table.concat(lines, "\n") else nil
 end
 
 return M
