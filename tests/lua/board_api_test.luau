@@ -354,6 +354,41 @@ test("column sets the blocked flag of the named column", function()
     eq(backend.patches, { { support.COLUMN_NAME.BLOCKED, { is_blocked = true } } })
 end)
 
+test("column sets and clears the gate-pending flag of the named column", function()
+    -- Turn the flag on and then off and check each patch
+    local backend = column_backend()
+    local release = support.COLUMN_NAME.RELEASE
+    local result = cmd_board.run("column", { release, "--gate-pending", "on" }, backend)
+    eq(result.code, nil, result.output)
+    result = cmd_board.run("column", { release, "--gate-pending", "off" }, backend)
+    eq(result.code, nil, result.output)
+    eq(backend.patches, {
+        { support.COLUMN_NAME.RELEASE, { gate_pending = true } },
+        { support.COLUMN_NAME.RELEASE, { gate_pending = false } },
+    })
+end)
+
+test("column refuses a gate-pending value other than on or off", function()
+    -- Pass a value that is neither and check the usage sentence and that nothing was sent
+    local backend = column_backend()
+    local result =
+        cmd_board.run("column", { support.COLUMN_NAME.RELEASE, "--gate-pending", "yes" }, backend)
+    eq(result.code, 2)
+    ok(result.message:find("The --gate-pending flag takes on or off.", 1, true), result.message)
+    eq(backend.patches, {})
+end)
+
+test("column with no flag names all three flags", function()
+    local backend = column_backend()
+    local result = cmd_board.run("column", { support.COLUMN_NAME.RELEASE }, backend)
+    eq(result.code, 2)
+    ok(
+        result.message:find("Needs --clears-blockers, --blocked or --gate-pending.", 1, true),
+        result.message
+    )
+    eq(backend.patches, {})
+end)
+
 test("column sends the flags to Pomb as a PATCH of the column id", function()
     -- A Pomb backend that holds one column and records the request it would send
     local backend = assert(pomb.new({ url = "https://pomb.example", name = "mine", token = "t" }))

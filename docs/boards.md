@@ -809,7 +809,8 @@ Every card in every column is fair game for an agent unless it is labelled
     column where a card waits for its trunk runs. Pomb sends the flag on each
     column of `GET /api/boards/ID`. dev reads it as the board's Release
     stage, whatever the column is called, and a board with no flagged column
-    keeps the name lookup. The board's lead sets the flag, never dev.
+    keeps the name lookup. The board's lead sets the flag with
+    `dev board column NAME --gate-pending on`.
   - With a flagged column, `land` moves every landed card into it whether or
     not `[board.land] deploys` is set, and the done note says the card waits
     in it for its trunk runs.
@@ -2684,12 +2685,15 @@ this project's board.
 
 ### column
 
-`dev board column NAME [--clears-blockers on|off] [--blocked on|off]` sets the
-flags of the column named NAME on this project's Pomb board. It matches the
-name in any case and sends `PATCH /api/columns/{id}` with the named flags as
-booleans.
+`dev board column NAME [--clears-blockers on|off] [--blocked on|off]
+[--gate-pending on|off]` sets the flags of the column named NAME on this
+project's Pomb board. It matches the name in any case and sends
+`PATCH /api/columns/{id}` with the named flags as booleans.
 
 - A flag takes `on` or `off`, and any other value is exit 2.
+- `--gate-pending on` flags the column that holds landed cards for their trunk
+  runs. At most one column holds it, and Pomb clears it on every other column
+  in the same write. The `gate_pending` column rules sit under `land`.
 - A call with no flag, or with no column name, is exit 2.
 - A name the board does not hold is exit 1 and says so.
 - A local board has no such flags and refuses with exit 1.

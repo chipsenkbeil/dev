@@ -4,10 +4,11 @@ local command = require("@dev/command")
 return command({
     group = "Share it",
     remote = false,
-    summary = "Set the clears-blockers or blocked flag of a Pomb column",
+    summary = "Set the clears-blockers, blocked or gate-pending flag of a Pomb column",
     flags = {
         { name = "clears-blockers", kind = "string", help = "on or off" },
         { name = "blocked", kind = "string", help = "on or off" },
+        { name = "gate-pending", kind = "string", help = "on or off" },
     },
     args = {
         { name = "name", help = "The column", complete = "board-column" },

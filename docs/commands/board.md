@@ -197,7 +197,7 @@ dev board checks [card] [rows...]
 
 ## dev board column
 
-Set the clears-blockers or blocked flag of a Pomb column
+Set the clears-blockers, blocked or gate-pending flag of a Pomb column
 
 **Usage**
 
@@ -209,6 +209,7 @@ dev board column [flags] [name]
 
 - `--clears-blockers <string>`: on or off
 - `--blocked <string>`: on or off
+- `--gate-pending <string>`: on or off
 
 **Arguments**
 

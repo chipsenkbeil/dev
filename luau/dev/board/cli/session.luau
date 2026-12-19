@@ -27,6 +27,7 @@ local queue_unreadable = common.queue_unreadable
 local SEAT_NAME_PATTERN = "^[%w_-]+$"
 local CLEARS_BLOCKERS_FLAG = "--clears-blockers"
 local BLOCKED_FLAG = "--blocked"
+local GATE_PENDING_FLAG = "--gate-pending"
 
 type Result = common.Result
 
@@ -34,6 +35,7 @@ type Result = common.Result
 local COLUMN_SWITCHES: { [string]: string } = {
     clears_blockers = "clears_blockers",
     blocked = "is_blocked",
+    gate_pending = "gate_pending",
 }
 
 ---What a handler needs from the dispatcher to open a board and reach what it replays and reports.
@@ -131,7 +133,7 @@ end
 
 ---Set the flags of a column.
 ---@param backend the board
----@param opts the flags, `clears_blockers` and `blocked`
+---@param opts the flags, `clears_blockers`, `blocked` and `gate_pending`
 ---@param args the named arguments, `name`
 ---@return result the confirmation
 function M.column(backend: core.Backend, opts: command.Opts, args: command.Args): Result
@@ -151,7 +153,7 @@ function M.column(backend: core.Backend, opts: command.Opts, args: command.Args)
         end
     end
     if next(fields) == nil then
-        return usage(`Needs {CLEARS_BLOCKERS_FLAG} or {BLOCKED_FLAG}.`)
+        return usage(`Needs {CLEARS_BLOCKERS_FLAG}, {BLOCKED_FLAG} or {GATE_PENDING_FLAG}.`)
     end
     local rows, message = backend:columns()
     if not rows then
