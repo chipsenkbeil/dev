@@ -2121,10 +2121,8 @@ local function land_held(opts: LandHeldOpts): clock.Result
         deploys = land.deploys(land.touched(root_of(backend), state.commit), shape.words(deployed))
     end
     local stages = stages_of(backend)
-    local target = deploys and stages.release or stages:done_column()
-    if deploys then
-        done_note = done_note .. " It waits in " .. target .. " for the deploy."
-    end
+    local target = if deploys or stages.gate then stages.release else stages:done_column()
+    done_note ..= land.waiting_text(target, stages.gate ~= nil, deploys)
     local noted: boolean?
     noted, message =
         backend:note(card.id, done_note, held and held.fence, { kind = core.NoteKind.DONE })
@@ -2315,10 +2313,8 @@ local function settle(opts: SettleOpts): clock.Result?
         deploys = land.deploys(land.touched(root_of(backend), on_trunk), shape.words(deployed))
     end
     local stages = stages_of(backend)
-    local target = deploys and stages.release or stages:done_column()
-    if deploys then
-        done_note = done_note .. " It waits in " .. target .. " for the deploy."
-    end
+    local target = if deploys or stages.gate then stages.release else stages:done_column()
+    done_note ..= land.waiting_text(target, stages.gate ~= nil, deploys)
     local held = claims.read(card.id)
     local noted, message =
         backend:note(card.id, done_note, held and held.fence, { kind = core.NoteKind.DONE })

@@ -133,6 +133,9 @@ export type ColumnRow = {
     ---whether the board refuses outcome changes on a card in it, nil when the backend sends no
     ---such key and always nil on a local board
     outcomes_locked: boolean?,
+    ---whether it is the landed column, where a card waits for its trunk runs, nil when the backend
+    ---sends no such key
+    gate_pending: boolean?,
 }
 
 export type BoardColumn = {
@@ -142,6 +145,9 @@ export type BoardColumn = {
     name: string,
     ---whether a card in it counts as finished, nil in a file written by hand
     is_done: boolean?,
+    ---whether it is the landed column, where a card waits for its trunk runs, nil in a file
+    ---written by hand
+    gate_pending: boolean?,
     ---the stage word Pomb holds on the column, nil when it holds none
     stage: string?,
 }
@@ -285,6 +291,8 @@ export type Backend = {
     read done_columns: (self: Receiver) -> ({ string }?, string?),
     ---the name of the column that holds the waiting stage, nil when it has none
     read waiting_column: ((self: Receiver) -> string?)?,
+    ---the name of the column flagged gate pending, nil when it has none
+    read gate_column: ((self: Receiver) -> string?)?,
     ---the key of the card field that names the blocker a stacked card builds on, nil when the
     ---board has none
     read stacking_field: ((self: Receiver) -> string?)?,
@@ -2058,8 +2066,12 @@ type StagesFields = {
     review: string,
     ---the column of cards waiting for a verifier
     verify: string,
-    ---the column of cards on main, not yet deployed or installed
+    ---the column of cards on main, not yet deployed or installed, which is the gate column when
+    ---the board flags one
     release: string,
+    ---the column flagged gate pending, where a landed card waits for its trunk runs, nil when the
+    ---board flags none
+    gate: string?,
     ---the column of cards that wait on the owner
     blocked: string,
     ---the mapped column of finished cards, nil when the config names none
@@ -2081,8 +2093,14 @@ export type Stages = typeof(setmetatable({} :: StagesFields, Stages))
 ---@param map the `[board.columns]` table, keyed by stage
 ---@param finished the names of the columns the backend marks finished
 ---@param waiting the name of the column that holds the waiting stage, nil when the board has none
+---@param gate the name of the column flagged gate pending, which becomes the release column
 ---@return the resolved column set
-function M.stages(map: { read [string]: unknown }?, finished: { string }?, waiting: string?): Stages
+function M.stages(
+    map: { read [string]: unknown }?,
+    finished: { string }?,
+    waiting: string?,
+    gate: string?
+): Stages
     local mapped = map or {}
     local names: { [string]: string } = {}
     local list: { string } = {}
@@ -2095,6 +2113,9 @@ function M.stages(map: { read [string]: unknown }?, finished: { string }?, waiti
         end
         local name = mapped[stage]
         names[stage] = if type(name) == "string" and name ~= "" then name else DEFAULT_NAMES[stage]
+        if stage == "release" and gate and gate ~= "" then
+            names[stage] = gate
+        end
         list[#list + 1] = names[stage]
     end
     local fields: StagesFields = {
@@ -2106,6 +2127,7 @@ function M.stages(map: { read [string]: unknown }?, finished: { string }?, waiti
         review = names.review,
         verify = names.verify,
         release = names.release,
+        gate = if gate and gate ~= "" then gate else nil,
         blocked = names.blocked,
         finished = finished or {},
         list = list,
@@ -2170,8 +2192,16 @@ function M.retarget(
     backend.column_map = columns
     local find = backend.waiting_column
     local waiting = if find then find(backend) else nil
-    backend.stages = M.stages(columns, finished, waiting)
+    backend.stages = M.stages(columns, finished, waiting, M.gate_of(backend))
     backend.root = root
+end
+
+---Name the column a backend flags gate pending in the board it has already read.
+---@param backend the backend to ask
+---@return the column's name, nil when the board flags none or the backend cannot tell
+function M.gate_of(backend: Backend): string?
+    local find = backend.gate_column
+    return if find then find(backend) else nil
 end
 
 ---The column `discard` moves a card to: the mapped done column, else the first finished one.

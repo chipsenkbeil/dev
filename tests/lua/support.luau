@@ -463,6 +463,20 @@ function M.place(path, id, column)
     assert(fs.write(path, json.encode(doc)))
 end
 
+---Flag a column of a local board file `gate_pending`, the landed column that waits for trunk runs.
+---@param path the local board file
+---@param column the column display name, one of `COLUMN_NAME`
+function M.flag_gate(path, column)
+    local doc = assert(json.decode(assert(fs.read(path))))
+    local found = false
+    for _, row in ipairs(doc.columns) do
+        row.gate_pending = row.name == column
+        found = found or row.gate_pending
+    end
+    assert(found, "no column " .. column)
+    assert(fs.write(path, json.encode(doc)))
+end
+
 ---Make a temporary directory.
 ---@return the new directory
 function M.tempdir()

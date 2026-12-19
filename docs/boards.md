@@ -805,6 +805,26 @@ Every card in every column is fair game for an agent unless it is labelled
     rows once and moves every card with all outcomes ticked to Done.
   - `dev board move CARD done` moves one card and refuses while an outcome is
     unticked.
+  - A Pomb board may flag one column `gate_pending` (Pomb 309), the landed
+    column where a card waits for its trunk runs. Pomb sends the flag on each
+    column of `GET /api/boards/ID`. dev reads it as the board's Release
+    stage, whatever the column is called, and a board with no flagged column
+    keeps the name lookup. The board's lead sets the flag, never dev.
+  - With a flagged column, `land` moves every landed card into it whether or
+    not `[board.land] deploys` is set, and the done note says the card waits
+    in it for its trunk runs.
+  - A card leaves the flagged column for Done only once a green run of every
+    pipeline whose `on` table sets `trunk` holds its landed commit. A run holds
+    the commit when it tested that commit or a later one. `nightly` pipelines
+    and runs that follow another run or came from a local check never count,
+    and a repo with no trunk pipeline waits for nothing.
+  - `dev board move CARD done` and `dev board ship` both apply that rule. The
+    move refuses and names the pipeline with no green run, and ship keeps the
+    card in the column, on its stay lines, and moves the rest of the batch.
+  - A card with no landed commit in its notes, and a ci that cannot be read,
+    keep the card too. The reason names the landed commit or ci, and the card
+    can still move later. dev reads the local repo, so fetch trunk first
+    when a run's commit is newer than the checkout.
   - A card in Review, Verify or Release with no claim waits for that stage's
     role. A claim means the role is working it.
 - Blocked: waiting on an answer.
@@ -4267,7 +4287,9 @@ In order, it:
   record through the guarded push `dev push` uses
 - writes a `done` note
 - moves the card to Release when `[board.land] deploys` is true and to Done
-  otherwise
+  otherwise. A board with a column flagged `gate_pending` takes every landed
+  card into that column instead, deploys or not, and the card leaves it for
+  Done once a green run of each trunk pipeline holds its landed commit
 - ends any claim still on the card, and a landed card carries no owner
 - gives the turn back and cleans up
 
@@ -4664,9 +4686,10 @@ parent must be the current trunk.
 The settings:
 
 - `deploys = true` under `[board.land]` makes `land` move the card to Release,
-  where it waits until it is live. Without it `land` moves the card to Done.
-  This repo sets it. The primary checkout then follows trunk at `ship` or at a
-  lead's `dev follow`, never at `land`.
+  where it waits until it is live. Without it `land` moves the card to Done,
+  unless the board flags a `gate_pending` column, which takes every landed
+  card. This repo sets it. The primary checkout then follows trunk at `ship`
+  or at a lead's `dev follow`, never at `land`.
 - `require_change_run = true` under `[board.land]` makes a Gerrit `land` refuse
   a change run still going and a rebased commit with no run. It is off by
   default, and then only a failed run refuses, and a commit with no run passes

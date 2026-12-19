@@ -293,6 +293,7 @@ end
 ---@param commit the full commit the revset names
 ---@param deps the board commands the batch calls
 ---@param released the tag and ci run of the release the ship published, nil when none
+---@param repo the repo name ci knows the runs by
 ---@return lines what moved and what stayed
 ---@return ok false when a note or a move failed
 local function ship_batch(
@@ -301,7 +302,8 @@ local function ship_batch(
     rev: string,
     commit: string,
     deps: Deps,
-    released: release.Released?
+    released: release.Released?,
+    repo: string
 ): ({ string }, boolean)
     local stages = assert(backend.stages)
     local name = rev == Ship.DEFAULT_REV and "trunk" or rev
@@ -320,6 +322,9 @@ local function ship_batch(
         local reason, landed, reverted = Ship.reason(backend, card, commit, name)
         if landed then
             landed_commits[#landed_commits + 1] = landed
+        end
+        if not reason and not reverted and stages.gate and card.column == stages.gate then
+            reason = guards.gate_reason(assert(backend.root), repo, landed)
         end
         if reason then
             kept[#kept + 1] = "  " .. short .. " " .. card.name .. ": " .. reason
@@ -628,7 +633,7 @@ function M.ship(backend: core.Backend, opts: Opts, deps: Deps): guards.Result
             waiting[#waiting + 1] = card
         end
     end
-    local lines, ok = ship_batch(backend, waiting, rev, commit, deps, released)
+    local lines, ok = ship_batch(backend, waiting, rev, commit, deps, released, opts.repo)
     if released then
         table.insert(lines, 1, released.text)
     end

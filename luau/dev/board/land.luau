@@ -2541,6 +2541,22 @@ function M.unreadable_note(change: string, name: string, commit: string): string
     return `Landed change {change}, run by {name}. Trunk could not be read after the land, so {commit} is the commit from before it and may differ from the one on trunk.`
 end
 
+---Say in the done note what a landed card waits for in its column.
+---@param column the column the card moves to
+---@param gated whether the column is the one flagged gate pending
+---@param deploys whether the landed change deploys
+---@return text the sentence with its leading space, empty when the card goes to Done
+function M.waiting_text(column: string, gated: boolean, deploys: boolean): string
+    if gated then
+        local tail = if deploys then " and the deploy" else ""
+        return ` It waits in {column} for its trunk runs{tail}.`
+    end
+    if deploys then
+        return ` It waits in {column} for the deploy.`
+    end
+    return ""
+end
+
 ---Read the commit a card's newest land note names.
 ---@param comments the card's comments, oldest first
 ---@return commit the commit id, nil when the newest land note names none or there is none

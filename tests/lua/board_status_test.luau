@@ -554,6 +554,93 @@ test("trunk report reads each pipeline that runs on trunk or nightly and no othe
     eq(calls:find("--pipeline macos", 1, true), nil)
 end)
 
+---Read the pipelines with no green run that holds RED, against the stub ci of a sandbox.
+local function uncovered(root, holds)
+    local waiting, readable
+    support.with_env("ROOT", root, function()
+        support.with_env("PATH", `{root}/bin:{os.getenv("PATH")}`, function()
+            waiting, readable = trunk.uncovered(root, "mine", RED, holds)
+        end)
+    end)
+    return waiting, readable
+end
+
+test("trunk uncovered names each trunk pipeline with no green run holding the commit", function()
+    -- List one pipeline for each trigger and give each a passed run of a commit that holds RED
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(
+        `{root}/ci_pipelines`,
+        table.concat({
+            pipeline_json("jobs", { change = true }),
+            pipeline_json("soak", { nightly = true }),
+            pipeline_json("alpha", { trunk = true }),
+            pipeline_json("beta", { trunk = true }),
+            pipeline_json("gamma", { trunk = true }),
+            "",
+        }, "\n")
+    ))
+    runs_file(root, "alpha", { { run = "a1", commit = GREEN, status = "passed" } })
+    runs_file(root, "beta", { { run = "b1", commit = BEFORE, status = "passed" } })
+    runs_file(root, "gamma", { { run = "g1", commit = GREEN, status = "failed" } })
+
+    -- Expect only the trunk pipelines with no passed run that holds RED, in name order
+    local holds = function(_, commit, rev)
+        return commit == RED and (rev == GREEN or rev == RED)
+    end
+    local waiting, readable = uncovered(root, holds)
+    eq(readable, true)
+    eq(waiting, { "beta", "gamma" })
+    local calls = board_sandbox_support.read(root, "ci_calls")
+    eq(calls:find("--pipeline soak", 1, true), nil)
+    eq(calls:find("--pipeline jobs", 1, true), nil)
+end)
+
+test("trunk uncovered ignores a green run that follows another and a local one", function()
+    -- Pass a rerun and a local run of a commit that holds RED
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(`{root}/ci_pipelines`, pipeline_json("trunk", { trunk = true }) .. "\n"))
+    runs_file(root, "trunk", {
+        { run = "r2", commit = GREEN, status = "passed", follow = '"r1"' },
+        { run = "r3", commit = nil, status = "passed", source = "local" },
+    })
+
+    -- Expect the pipeline to wait
+    local waiting, readable = uncovered(root, function()
+        return true
+    end)
+    eq(readable, true)
+    eq(waiting, { "trunk" })
+end)
+
+test("trunk uncovered waits for nothing in a repo with no trunk pipeline", function()
+    -- List a nightly pipeline only
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(`{root}/ci_pipelines`, pipeline_json("soak", { nightly = true }) .. "\n"))
+    local waiting, readable = uncovered(root, function()
+        return true
+    end)
+    eq(readable, true)
+    eq(waiting, {})
+end)
+
+test("trunk uncovered reads as unreadable when ci is down or missing", function()
+    -- Make ci fail
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(`{root}/ci_down`, ""))
+    local waiting, readable = uncovered(root, function()
+        return true
+    end)
+    eq(readable, false)
+    eq(waiting, {})
+
+    -- Leave ci off the path
+    local bare
+    support.with_env("PATH", "/nonexistent", function()
+        bare = { trunk.uncovered(root, "mine", RED) }
+    end)
+    eq(bare[2], false)
+end)
+
 test("trunk report files one Ready card with the run, the range and the cards", function()
     -- Fail the newest run, with an interrupted run between it and the last green one
     local root = board_sandbox_support.sandbox()

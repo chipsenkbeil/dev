@@ -276,7 +276,10 @@ local function are_rows(value: unknown, check: (row: Fields) -> boolean): boolea
 end
 
 local function is_column(row: Fields): boolean
-    return type(row.id) == "string" and type(row.name) == "string" and typed(row.is_done, "boolean")
+    return type(row.id) == "string"
+        and type(row.name) == "string"
+        and typed(row.is_done, "boolean")
+        and typed(row.gate_pending, "boolean")
 end
 
 local function is_lane(row: Fields): boolean
@@ -953,6 +956,19 @@ function Backend.columns(self: Backend, name: string?): ({ core.ColumnRow }?, st
         rows[#rows + 1] = { name = column.name, is_done = column.is_done }
     end
     return rows, nil
+end
+
+function Backend.gate_column(self: core.Receiver): string?
+    local doc: Doc? = self:__read()
+    if not doc then
+        return nil
+    end
+    for _, column in ipairs(doc.columns) do
+        if column.gate_pending == true then
+            return column.name
+        end
+    end
+    return nil
 end
 
 function Backend.other_board(self: Backend, name: string): (core.Backend?, string?)

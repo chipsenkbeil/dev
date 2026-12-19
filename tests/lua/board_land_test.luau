@@ -3230,6 +3230,64 @@ if has_jj then
         eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
     end)
 
+    test("land moves a card into the gate column when the project does not deploy", function()
+        -- Verify a card on a board that flags Release gate pending, in a project that never deploys
+        local project = jj_project()
+        local id = verified_card(project)
+        support.flag_gate(support.board_file(project.home, "mine"), support.COLUMN_NAME.RELEASE)
+
+        -- Land it through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        ok(out:find("and moved it to Release", 1, true), out)
+
+        -- Leave a done note that waits for the trunk runs and not for a deploy
+        local list = comments(project.home, id)
+        eq(list[#list].kind, KIND_DONE)
+        ok(list[#list].body:find("waits in Release for its trunk runs.", 1, true), list[#list].body)
+        eq(list[#list].body:find("deploy", 1, true), nil)
+        eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("land moves a card touching only unlisted paths into the gate pending column", function()
+        -- Verify a card in a project that deploys only some paths, on a board with a gate column
+        local project = jj_project(table.concat({
+            "",
+            "[board.land]",
+            "deploys = true",
+            'deployed = ["lib/**"]',
+            "",
+        }, "\n"))
+        local id = verified_card(project)
+        support.flag_gate(support.board_file(project.home, "mine"), support.COLUMN_NAME.RELEASE)
+
+        -- Land it through the stub, which no deploy path touches
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+
+        -- Expect the gate column and a note that names no deploy
+        local list = comments(project.home, id)
+        ok(list[#list].body:find("waits in Release for its trunk runs.", 1, true), list[#list].body)
+        eq(list[#list].body:find("deploy", 1, true), nil)
+        eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("land names the trunk runs and the deploy when the gate column deploys", function()
+        -- Verify a card in a project that deploys, on a board with a gate column
+        local project = jj_project(DEPLOYS_CONFIG)
+        local id = verified_card(project)
+        support.flag_gate(support.board_file(project.home, "mine"), support.COLUMN_NAME.RELEASE)
+
+        -- Land it through the stub
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+
+        -- Expect the note to name both waits
+        local list = comments(project.home, id)
+        ok(list[#list].body:find("for its trunk runs and the deploy.", 1, true), list[#list].body)
+        eq(column_of(project.home, id), support.COLUMN_NAME.RELEASE)
+    end)
+
     test("land moves a card touching only unlisted paths to Done when it deploys", function()
         -- Verify a card in a project that deploys only some paths
         local project = jj_project(table.concat({

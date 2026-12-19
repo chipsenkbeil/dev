@@ -318,6 +318,60 @@ test("a retargeted pomb board carries its waiting column into the stages", funct
     eq(backend.stages.waiting, "Parked")
 end)
 
+test("pomb finds the gate column by the gate_pending flag and never by its name", function()
+    -- Read the flag Pomb sends on a column called something else
+    local backend = staged_pomb({
+        { id = "col-g", name = "Landed", gate_pending = true },
+        { id = "col-r", name = support.COLUMN_NAME.RELEASE, gate_pending = false },
+    })
+    backend:done_columns()
+    eq(backend:gate_column(), "Landed")
+
+    -- Leave it nil for a board that flags none, and for a key Pomb does not send
+    backend = staged_pomb({
+        { id = "col-r", name = support.COLUMN_NAME.RELEASE, gate_pending = false },
+        { id = "col-o", name = "Old" },
+    })
+    backend:done_columns()
+    eq(backend:gate_column(), nil)
+end)
+
+test("pomb reads no board for the gate column when none is loaded", function()
+    -- Fail every request, as an expired token does
+    local requests = 0
+    local backend = staged_pomb({})
+    function backend:__request()
+        requests += 1
+        return nil, "expired"
+    end
+    backend:done_columns()
+    local count = requests
+
+    -- Expect no second read after the failed load
+    eq(backend:gate_column(), nil)
+    eq(requests, count)
+end)
+
+test("a retargeted pomb board takes its gate column as the release stage", function()
+    local backend = staged_pomb({
+        { id = "col-g", name = "Landed", gate_pending = true },
+        { id = "col-d", name = support.COLUMN_NAME.DONE, is_done = true },
+    })
+    board.retarget(backend, nil, nil, backend:done_columns() or {})
+    eq(backend.stages.gate, "Landed")
+    eq(backend.stages.release, "Landed")
+end)
+
+test("pomb columns carry the gate_pending flag of each column", function()
+    local backend = staged_pomb({
+        { id = "col-g", name = "Landed", gate_pending = true },
+        { id = "col-r", name = support.COLUMN_NAME.READY },
+    })
+    local rows = assert(backend:columns())
+    eq(rows[1].gate_pending, true)
+    eq(rows[2].gate_pending, false)
+end)
+
 test("audit lists the cards labelled decided-by-agent and no other", function()
     -- Label two of three cards
     local cards, times = aged(

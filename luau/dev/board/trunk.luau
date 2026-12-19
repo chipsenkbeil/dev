@@ -538,6 +538,64 @@ function M.newest_at(root: string, repo: string, commit: string): ({ Reading }, 
     return readings, true, skipped
 end
 
+---Name each pipeline that runs on a trunk move and has no green run holding a commit.
+---
+---A run counts when it passed and its commit holds the given one, so a green run of a later trunk
+---commit covers it. Only the `trunk` trigger counts, never `nightly`. A repo with no such pipeline
+---has nothing to wait for. A machine without the runner reads as ci that cannot be reached, which
+---keeps a card that can still move later.
+---@param root the project root
+---@param repo the repo name ci knows the runs by
+---@param commit the landed commit the runs must hold
+---@param holds reads the ancestry, `land.holds` when nil
+---@return waiting the pipelines with no green run that holds the commit, in name order
+---@return readable false when ci could not be reached or its output not read
+function M.uncovered(
+    root: string,
+    repo: string,
+    commit: string,
+    holds: Holds?
+): ({ string }, boolean)
+    -- Stop when ci is not installed
+    local ancestor = holds or land.holds
+    if not os.which(CI_COMMAND) then
+        return {}, false
+    end
+
+    -- List the pipelines that run on a trunk move
+    local docs, readable = listed(root)
+    if not readable then
+        return {}, false
+    end
+    local names: { string } = {}
+    for _, doc in ipairs(docs) do
+        if triggers(doc, "trunk") then
+            names[#names + 1] = doc.name
+        end
+    end
+    table.sort(names)
+
+    -- Keep each pipeline whose runs hold no passed run that holds the commit
+    local waiting: { string } = {}
+    for _, pipeline in ipairs(names) do
+        local runs, read = runs_of(root, repo, pipeline)
+        if not read then
+            return {}, false
+        end
+        local covered = false
+        for _, run in ipairs(runs) do
+            if run.status == M.PASSED and ancestor(root, commit, run.commit) then
+                covered = true
+                break
+            end
+        end
+        if not covered then
+            waiting[#waiting + 1] = pipeline
+        end
+    end
+    return waiting, true
+end
+
 ---Find the card a failed run already has.
 ---@param cards the board's cards
 ---@param reading the failed run's reading

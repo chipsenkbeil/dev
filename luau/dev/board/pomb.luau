@@ -966,6 +966,7 @@ function Backend.__load(self: Backend): (boolean?, string?)
                 id = column_id,
                 name = name,
                 is_done = row.is_done == true,
+                gate_pending = row.gate_pending == true,
                 stage = if stage ~= "" then stage else nil,
             }
         end
@@ -1040,6 +1041,21 @@ function Backend.waiting_column(self: Backend): string?
     end
     for _, column in ipairs(detail_of(self).columns) do
         if column.stage == core.WAITING_STAGE then
+            return column.name
+        end
+    end
+    return nil
+end
+
+---Name the column flagged `gate_pending` in the board already loaded, which Pomb allows on one
+---column at most.
+---@return the column's name, nil when the board flags none or is not loaded
+function Backend.gate_column(self: Backend): string?
+    if not self.__detail then
+        return nil
+    end
+    for _, column in ipairs(detail_of(self).columns) do
+        if column.gate_pending == true then
             return column.name
         end
     end
@@ -1699,7 +1715,8 @@ function Backend.__blocked(
                     return nil, why
                 end
                 target = home:card(link.id)
-                stages = core.stages(self.column_map, home:done_columns() or {})
+                local finished = home:done_columns() or {}
+                stages = core.stages(self.column_map, finished, nil, core.gate_of(home))
             else
                 local cards, message = self:cards()
                 if not cards then
@@ -3401,6 +3418,7 @@ function Backend.columns(self: Backend, name: string?): ({ core.ColumnRow }?, st
             name = column_name,
             is_done = column.is_done == true,
             clears_blockers = column.clears_blockers == true,
+            gate_pending = column.gate_pending == true,
             is_blocked = column.is_blocked == true,
             stage = if stage ~= "" then stage else nil,
             wip_limit = shape.number(column.wip_limit),

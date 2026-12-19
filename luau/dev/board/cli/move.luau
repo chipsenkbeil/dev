@@ -4,6 +4,7 @@ local claims = require("@dev/board/claims")
 local clock = require("@dev/board/clock")
 local command = require("@dev/command")
 local common = require("@dev/board/cli/common")
+local config = require("@dev/config")
 local core = require("@dev/board/core")
 local fs = require("@dev/fs")
 local gates = require("@dev/board/cli/gates")
@@ -61,6 +62,9 @@ export type MoveOpts = {
     state: ((root: string) -> (check.State?, string?))?,
     ---says whether trunk holds a card's landed commit, `land.holds` when nil
     holds: trunk.Holds?,
+    ---reads the trunk pipelines with no green run holding a landed commit, `trunk.uncovered` when
+    ---nil
+    uncovered: guards.Uncovered?,
     ---says why the working copy is not the card's own workspace, `land.workspace_problem` when nil
     workspace_problem: ((root: string, short: string) -> string?)?,
     ---removes the card's workspace after a no-change move into Done, or a move out of In
@@ -463,6 +467,44 @@ local function landed_with(
     return commit, named, nil
 end
 
+---Refuse the move of a card out of the gate column while a trunk pipeline has no green run that
+---holds its landed commit.
+---@param backend the board
+---@param card the card being moved
+---@param column the column it moves to
+---@param commit the commit the card landed in with its partner, nil to read its own land note
+---@param opts `uncovered` reads the pipelines with no covering run
+---@return refusal the failure, nil when the card may leave
+local function gate_refusal(
+    backend: core.Backend,
+    card: core.Card,
+    column: string,
+    commit: string?,
+    opts: MoveOpts?
+): Result?
+    local root = backend.root
+    if not root then
+        return nil
+    end
+    local landed = commit
+    if not landed then
+        local comments, why = backend:comments(card.id)
+        if not comments then
+            return failure(why)
+        end
+        landed = land.landed_commit(comments)
+    end
+    local repo = shape.text(config.get(root, "board.name")) or fs.basename(root)
+    local reason = guards.gate_reason(root, repo, landed, opts and opts.uncovered)
+    if not reason then
+        return nil
+    end
+    return failure(
+        `Card {card.id:sub(1, core.MIN_PREFIX)} stays in {card.column} and cannot move to {column}. `
+            .. reason
+    )
+end
+
 ---Move a card to a column, checking its outcomes first when the column is Done.
 ---@param backend the board
 ---@param flags the parsed flags of the move
@@ -589,6 +631,12 @@ local function move_once(
         local refused = guards.no_change_check_refusal(backend, card, column)
         if refused then
             return refused
+        end
+    end
+    if to_done and stages.gate and card.column == stages.gate then
+        local refused = gate_refusal(backend, card, column, partner_commit, opts)
+        if refused then
+            return unqueued_when(to_done, refused)
         end
     end
     if proving and guards.landed_on_trunk(backend, card, opts) then
@@ -1050,7 +1098,8 @@ end
 ---@param opts how to sleep and tell time
 ---@return result the result of the last try
 function M.move_words(backend: core.Backend, args: { string }, opts: MoveOpts?): Result
-    backend.stages = backend.stages or core.stages(backend.column_map, backend:done_columns() or {})
+    backend.stages = backend.stages
+        or core.stages(backend.column_map, backend:done_columns() or {}, nil, core.gate_of(backend))
     return move_card(backend, args, opts)
 end
 

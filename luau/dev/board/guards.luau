@@ -781,7 +781,41 @@ local function landed_on_trunk(
     return (holds or land.holds)(root, commit, vcs.backend(root) == vcs.GIT and "HEAD" or "trunk()")
 end
 
+---Read the trunk pipelines with no green run that holds a commit.
+export type Uncovered = (root: string, repo: string, commit: string) -> ({ string }, boolean)
+
+---Say why a card in the gate column cannot leave it for Done yet.
+---
+---The card leaves once a green run of every pipeline that runs on a trunk move holds its landed
+---commit. A card with no landed commit, or a ci that cannot be read, stays too.
+---@param root the project root
+---@param repo the repo name ci knows the runs by
+---@param landed the card's landed commit, nil when its notes name none
+---@param uncovered reads the pipelines with no covering run, `trunk.uncovered` when nil
+---@return reason why the card stays, nil when every trunk pipeline covers its commit
+local function gate_reason(
+    root: string,
+    repo: string,
+    landed: string?,
+    uncovered: Uncovered?
+): string?
+    if not landed then
+        return "It has no landed commit in its notes, so no trunk run can cover it."
+    end
+    local waiting, readable = (uncovered or trunk.uncovered)(root, repo, landed)
+    if not readable then
+        return "The ci runs could not be read, so its trunk runs are unknown."
+    end
+    if #waiting == 0 then
+        return nil
+    end
+    local noun = if #waiting == 1 then "the trunk pipeline" else "the trunk pipelines"
+    return `No green run of {noun} {table.concat(waiting, ", ")} holds its landed commit `
+        .. `{land.short(landed)} yet.`
+end
+
 M.landed_on_trunk = landed_on_trunk
+M.gate_reason = gate_reason
 M.workspace_refusal = workspace_refusal
 M.other_home = other_home
 M.on_board = on_board

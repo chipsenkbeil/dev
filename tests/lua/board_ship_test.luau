@@ -610,6 +610,230 @@ if os.which("jj") then
         eq((state(home, id)), support.COLUMN_NAME.DONE)
     end)
 
+    ---Make a project whose Release column is flagged gate pending, with a ticked card landed in it.
+    ---@param runs the runs of the one trunk pipeline, a function of the base commit
+    ---@return root the project root
+    ---@return home the home that holds the board
+    ---@return id the card's id
+    ---@return ci the variables that point dev at the stub ci
+    ---@return base the commit the card landed in
+    local function gated_card(runs)
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        support.flag_gate(support.board_file(home, BOARD), support.COLUMN_NAME.RELEASE)
+        local base = trunk_commit(root)
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local ci = trigger_ci(root, { { name = "trunk", runs = runs(base) } })
+        return root, home, id, ci, base
+    end
+
+    test("move to Done keeps a gate card no trunk run covers and names the pipeline", function()
+        -- Give the trunk pipeline no run at all
+        local root, home, id, ci = gated_card(function()
+            return {}
+        end)
+
+        -- Expect the refusal to name the pipeline and the card to stay
+        local out, code = dev(root, home, { "board", "move", id, "done" }, ci)
+        eq(code, 1, out)
+        ok(out:find("stays in Release and cannot move to Done.", 1, true), out)
+        ok(out:find("No green run of the trunk pipeline trunk holds its landed", 1, true), out)
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("move to Done keeps a gate column card whose only trunk run failed", function()
+        -- Fail the one run, which tested the landed commit
+        local root, home, id, ci = gated_card(function(base)
+            return { { run = "r1", commit = base, status = "failed" } }
+        end)
+
+        -- Expect the card to stay
+        local out, code = dev(root, home, { "board", "move", id, "done" }, ci)
+        eq(code, 1, out)
+        ok(out:find("No green run of the trunk pipeline trunk", 1, true), out)
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("move to Done keeps a gate card whose green run is older than its commit", function()
+        -- Pass a run that tested the commit before the landed one
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        support.flag_gate(support.board_file(home, BOARD), support.COLUMN_NAME.RELEASE)
+        local older = trunk_commit(root)
+        push_commit(root, "later")
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local ci = trigger_ci(root, {
+            { name = "trunk", runs = { { run = "r1", commit = older, status = "passed" } } },
+        })
+
+        -- Expect the card to stay
+        local out, code = dev(root, home, { "board", "move", id, "done" }, ci)
+        eq(code, 1, out)
+        ok(out:find("No green run of the trunk pipeline trunk", 1, true), out)
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("move to Done passes a gate card a green run of its trunk pipeline holds", function()
+        -- Pass a run of the landed commit
+        local root, home, id, ci = gated_card(function(base)
+            return { { run = "r1", commit = base, status = "passed" } }
+        end)
+
+        -- Expect the card to move
+        local out, code = dev(root, home, { "board", "move", id, "done" }, ci)
+        eq(code, 0, out)
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
+    end)
+
+    test("move to Done passes a gate column card a green run of a later commit holds", function()
+        -- Pass a run of a commit pushed after the card landed
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        support.flag_gate(support.board_file(home, BOARD), support.COLUMN_NAME.RELEASE)
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local later = push_commit(root, "later")
+        local ci = trigger_ci(root, {
+            { name = "trunk", runs = { { run = "r1", commit = later, status = "passed" } } },
+        })
+
+        -- Expect the card to move
+        local out, code = dev(root, home, { "board", "move", id, "done" }, ci)
+        eq(code, 0, out)
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
+    end)
+
+    test("move to Done keeps a gate card when one of two trunk pipelines is not green", function()
+        -- Pass one pipeline and give the other no run
+        local root, home, id = gated_card(function()
+            return {}
+        end)
+        local base = trunk_commit(root)
+        local ci = trigger_ci(root, {
+            { name = "alpha", runs = { { run = "a1", commit = base, status = "passed" } } },
+            { name = "beta", runs = {} },
+        })
+
+        -- Expect the refusal to name only the pipeline that has not passed
+        local out, code = dev(root, home, { "board", "move", id, "done" }, ci)
+        eq(code, 1, out)
+        ok(out:find("No green run of the trunk pipeline beta holds", 1, true), out)
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("move to Done passes a gate column card when the repo has no trunk pipeline", function()
+        -- List no pipeline at all
+        local root, home, id = gated_card(function()
+            return {}
+        end)
+        local ci = trigger_ci(root, {})
+
+        -- Expect the card to move
+        local out, code = dev(root, home, { "board", "move", id, "done" }, ci)
+        eq(code, 0, out)
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
+    end)
+
+    test("move to Done keeps a gate column card and names ci when ci cannot be read", function()
+        -- Make the stub ci fail
+        local root, home, id, ci = gated_card(function(base)
+            return { { run = "r1", commit = base, status = "passed" } }
+        end)
+        assert(fs.write(`{ci.CI_DIR}/down`, ""))
+
+        -- Expect the card to stay with a reason that names ci
+        local out, code = dev(root, home, { "board", "move", id, "done" }, ci)
+        eq(code, 1, out)
+        ok(out:find("The ci runs could not be read, so its trunk runs are unknown.", 1, true), out)
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("move to Done with --no-change keeps a gate card no trunk run covers", function()
+        -- Give the trunk pipeline no run at all
+        local root, home, id, ci = gated_card(function()
+            return {}
+        end)
+
+        -- Expect the flag to open no way past the trunk runs
+        local out, code = dev(root, home, { "board", "move", id, "done", "--no-change" }, ci)
+        eq(code, 1, out)
+        ok(out:find("stays in Release and cannot move to Done.", 1, true), out)
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("discard moves a gate card no trunk run covers to Done", function()
+        -- Give the trunk pipeline no run at all
+        local root, home, id, ci = gated_card(function()
+            return {}
+        end)
+
+        -- Expect the drop to go through with no landed commit needed
+        local out, code = dev(root, home, { "board", "discard", id, "--reason", "dropped" }, ci)
+        eq(code, 0, out)
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
+    end)
+
+    test("move to Done keeps a gate column card with no landed commit in its notes", function()
+        -- Place a ticked card in the gate column with no land note
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        support.flag_gate(support.board_file(home, BOARD), support.COLUMN_NAME.RELEASE)
+        local id = release_card(root, home, "First", { "It works" }, false)
+        tick(root, home, id)
+        local ci = trigger_ci(root, {})
+
+        -- Expect the card to stay
+        local out, code = dev(root, home, { "board", "move", id, "done" }, ci)
+        eq(code, 1, out)
+        ok(out:find("It has no landed commit in its notes", 1, true), out)
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("ship keeps the cards no trunk run covers and moves the rest", function()
+        -- Land one card at the base and one later, and pass a run of the base only
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        support.flag_gate(support.board_file(home, BOARD), support.COLUMN_NAME.RELEASE)
+        local base = trunk_commit(root)
+        local covered = release_card(root, home, "Covered", { "It works" })
+        tick(root, home, covered)
+        push_commit(root, "later")
+        local waiting = release_card(root, home, "Waiting", { "It works" })
+        tick(root, home, waiting)
+        local ci = trigger_ci(root, {
+            { name = "trunk", runs = { { run = "r1", commit = base, status = "passed" } } },
+        })
+
+        -- Ship the board
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+
+        -- Expect the ship to succeed, to move the covered card and to name the pipeline
+        eq(code, 0, out)
+        eq((state(home, covered)), support.COLUMN_NAME.DONE)
+        eq((state(home, waiting)), support.COLUMN_NAME.RELEASE)
+        ok(out:find("shipped 1 card", 1, true), out)
+        ok(out:find("These cards stay in Release:", 1, true), out)
+        ok(out:find("No green run of the trunk pipeline trunk holds its landed", 1, true), out)
+    end)
+
+    test("ship keeps a gate column card and names ci when ci cannot be read", function()
+        -- Make the stub ci fail
+        local root, home, id, ci = gated_card(function(base)
+            return { { run = "r1", commit = base, status = "passed" } }
+        end)
+        assert(fs.write(`{ci.CI_DIR}/down`, ""))
+
+        -- Ship the board
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+
+        -- Expect the ship to go on, keep the card and name ci
+        eq(code, 0, out)
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+        ok(out:find("The ci runs could not be read, so its trunk runs are unknown.", 1, true), out)
+    end)
+
     local function push_file(root, path, text)
         local dir = fs.dirname(root .. "/" .. path)
         assert(fs.mkdir(dir, { parents = true }), "mkdir failed")

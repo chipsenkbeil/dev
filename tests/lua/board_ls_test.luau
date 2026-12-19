@@ -87,6 +87,30 @@ test("stages hold the waiting column left of Ready only when the board has one",
     eq(board.stages({ [board.WAITING_STAGE] = board.DEFAULT_NAMES.waiting }).waiting, nil)
 end)
 
+test("the gate column becomes the release stage whatever the config names it", function()
+    -- Leave Stages.gate nil and the release name alone when the board flags none
+    local plain = board.stages({ release = "Shipped" })
+    eq(plain.gate, nil)
+    eq(plain.release, "Shipped")
+
+    -- Name the flagged column as the release stage and keep its place in the list
+    local stages = board.stages({ release = "Shipped" }, nil, nil, "Landed")
+    eq(stages.gate, "Landed")
+    eq(stages.release, "Landed")
+    eq(stages:column(board.DEFAULT_NAMES.release:lower()), "Landed")
+    eq(stages.list, {
+        support.COLUMN_NAME.ICEBOX,
+        support.COLUMN_NAME.BACKLOG,
+        support.COLUMN_NAME.READY,
+        support.COLUMN_NAME.PROGRESS,
+        support.COLUMN_NAME.REVIEW,
+        support.COLUMN_NAME.VERIFY,
+        "Landed",
+        support.COLUMN_NAME.BLOCKED,
+        support.COLUMN_NAME.DONE,
+    })
+end)
+
 test("a waiting key in [board.columns] is ignored and never collides with a stage", function()
     -- Read a column map that names the Waiting stage and Ready
     local root = support.sandbox({
