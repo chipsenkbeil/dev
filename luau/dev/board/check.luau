@@ -718,7 +718,7 @@ end
 ---Read what a test log says of the tests a row names.
 ---@param log the test job's log
 ---@param words the test names, suite files or directories the row names
----@param expect_fail whether the run is meant to show the row failing
+---@param expect_fail whether the run is meant to show failure, so every word needs a failed line
 ---@return result one of `Result`
 ---@return reason what the log lacked or the first line that failed
 ---@return unread true when no result line names a word and none failed
@@ -748,28 +748,37 @@ function M.named_result(
     -- Find every result line that names each word
     local absent: string? = nil
     local failure: string? = nil
+    local unproven: string? = nil
     for _, word in ipairs(words) do
         local found = false
+        local word_failed = false
         for _, entry in ipairs(results) do
             if line_names(entry.names, word) then
                 found = true
-                if not entry.passed and not failure then
-                    failure = entry.line:match("^%s*(.-)%s*$")
+                if not entry.passed then
+                    word_failed = true
+                    if not failure then
+                        failure = entry.line:match("^%s*(.-)%s*$")
+                    end
                 end
             end
         end
         if not found and not absent then
             absent = word
+        elseif found and not word_failed and not unproven then
+            unproven = word
         end
     end
 
-    -- Report a failed line before a word the log never names
+    -- Report a failed line before a word the log never names, except under expect-fail
+    if absent and (expect_fail or not failure) then
+        return M.Result.ERROR, "no result line names " .. absent, true
+    end
+    if expect_fail and unproven then
+        return M.Result.PASS, "no failed result line names " .. unproven, nil
+    end
     if failure then
         return M.Result.FAIL, failure, nil
-    end
-    if absent then
-        local result = expect_fail and M.Result.FAIL or M.Result.ERROR
-        return result, "no result line names " .. absent, true
     end
     return M.Result.PASS, nil, nil
 end
@@ -1527,22 +1536,27 @@ local function named_words(argv: { string }): { string }?
     return words
 end
 
----Judge a passed row that names tests by its own test log, whatever the run's exit code was.
+---Judge a row that names tests by its own test log, whatever the run's exit code was.
 ---
----A test runner whose name filter matches nothing can exit 0, so a row that ran its own ci run
----fails here when no result line names a word it holds. Under `--expect-fail` that is the expected
----failure, and in a run it is an error. A row that did not pass, a negated row and a row a log
----already judged keep their result.
+---A test runner whose name filter matches nothing can exit 0 or 1, so a row that ran its own ci
+---run is an error when no result line names a word it holds, in a run and under `--expect-fail`.
+---In a run only a passed row is read. Under `--expect-fail` a passed or failed row is read, and it
+---counts as the expected failure only when every word has a failed result line of its own. A word
+---with only passing lines makes the row a pass, and a word with no line, or a log that cannot be
+---read, makes it an error. A timed out row, a negated row and a row a log already judged keep their
+---result.
 ---@param row the finished row
 ---@param expect_fail whether the run is meant to show the row failing
----@return the same row, with its result changed when the log names no word
+---@return the same row, with its result changed when the log does not bear it out
 function M.judge_named(row: Row, expect_fail: boolean?): Row
     -- Skip a row the log cannot judge
     local argv = M.argv(row.run)
     local words = argv and named_words(argv)
+    local readable = row.result == M.Result.PASS
+        or (expect_fail == true and row.result == M.Result.FAIL)
     if
         not words
-        or row.result ~= M.Result.PASS
+        or not readable
         or row.run_id == NO_RUN
         or row.judged
         or row.skipped
@@ -1564,10 +1578,11 @@ function M.judge_named(row: Row, expect_fail: boolean?): Row
         reason = "the test log of ci run " .. row.run_id .. " is empty"
     end
 
-    -- Record a failure on the row
+    -- Record what the log says on the row
     row.judged = true
-    if result ~= M.Result.PASS then
-        row.result, row.code, row.reason, row.unread = result, 1, reason, unread
+    if result ~= row.result or (result == M.Result.PASS and reason) then
+        row.result, row.reason, row.unread = result, reason, unread
+        row.code = result == M.Result.PASS and 0 or 1
         row.tail = reason or ""
     end
     return row

@@ -4016,7 +4016,9 @@ The result and the exit code:
   proves nothing (exit 1, still recorded), and so does a run where no row
   failed. A row that ends as `error` fails the run
   the same way (its failure shows nothing about the code). A row that
-  exits 1 or any other code after it started is still the expected failure.
+  exits 1 or any other code after it started is still the expected failure,
+  except a row that names tests: it needs a failed result line in its test
+  log for every name (see the named rows below).
 
 Which rows an `--expect-fail` baseline runs:
 
@@ -4028,11 +4030,17 @@ Which rows an `--expect-fail` baseline runs:
   `dev --remote test` row with words after the double dash.
 - A card whose rows are all standard runs every row.
 - The kept test row carries the named test rows in its one run, and a named
-  test its log does not list counts as failed.
+  test its log does not list is an `error`.
 - A named test row with no plain test row to ride on, or whose host log did
-  not list it, runs its own ci run and reads its own test log the same way. A
-  row fails when no test of a name it holds ran, whatever the exit code was:
-  `error` in a run, and the expected failure under `--expect-fail`.
+  not list it, runs its own ci run and reads its own test log the same way.
+  A row is an `error` when no test of a name it holds ran, whatever the exit
+  code was, in a run and under `--expect-fail`.
+- Under `--expect-fail` a named test row is the expected failure only when
+  its test log holds a failed result line of its own for every name the row
+  holds, whatever the exit code was. A name the log never names, and an empty
+  or unreadable log, are each an `error` that names the name or the ci run. A
+  name whose lines all pass makes the row a `pass` that names it, which proves
+  nothing.
 - The baseline leaves rows out only on a commit that has a trunk proof. The
   proof is a card in Release whose `Landed commit` note names the commit the
   working copy sits on. `land` passed that card's checks before it landed.

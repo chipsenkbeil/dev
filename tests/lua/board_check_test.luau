@@ -3104,7 +3104,7 @@ test("a named row whose own run log names it still passes", function()
     eq(check.parse(body).rows[4], { result = "pass", run_id = "075b00" })
 end)
 
-test("a named row's own run under expect-fail counts as the expected failure", function()
+test("a named row's own run under expect-fail is an error when the log never names it", function()
     local out, _, body = group_check({
         jobs = PASSED,
         run = group_run(0),
@@ -3114,7 +3114,7 @@ test("a named row's own run under expect-fail counts as the expected failure", f
         expect_fail = true,
     })
     local rows = check.parse(body).rows
-    eq(rows[4].result, "fail", out)
+    eq(rows[4].result, "error", out)
     eq(rows[4].run_id, "075b00")
     ok(rows[4].reason:find("no result line names tests/y_test.lua", 1, true), body)
 end)
@@ -3135,7 +3135,9 @@ end)
 
 local LONE_ROW = { "dev --remote test -- tests/y_test.lua" }
 
-test("a lone named row run in series under expect-fail records the expected failure", function()
+local OWN_RUN_FAILED = 'echo "run 075b00"; exit 1'
+
+test("an expect-fail named row that exits 0 is an error when the log lacks it", function()
     local out, _, body = group_check({
         jobs = PASSED,
         rows = LONE_ROW,
@@ -3144,9 +3146,132 @@ test("a lone named row run in series under expect-fail records the expected fail
         expect_fail = true,
     })
     local rows = check.parse(body).rows
-    eq(rows[1].result, "fail", out)
+    eq(rows[1].result, "error", out)
     eq(rows[1].run_id, "075b00")
     ok(rows[1].reason:find("no result line names tests/y_test.lua", 1, true), body)
+end)
+
+test("an expect-fail named row that exits 1 is an error when the log lacks it", function()
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        rows = LONE_ROW,
+        logs = FOLD_ONE_NAMED,
+        own = OWN_RUN_FAILED,
+        expect_fail = true,
+    })
+    eq(code, 1, out)
+    ok(log:find("logs 075b00 --job test", 1, true), log)
+    local rows = check.parse(body).rows
+    eq(rows[1].result, "error", out)
+    ok(rows[1].reason:find("no result line names tests/y_test.lua", 1, true), body)
+end)
+
+test("an expect-fail named row that exits 1 is red when the log shows it failing", function()
+    local out, code, body = group_check({
+        jobs = PASSED,
+        rows = LONE_ROW,
+        logs = 'echo "FAIL tests/y_test.lua"',
+        own = OWN_RUN_FAILED,
+        expect_fail = true,
+    })
+    eq(code, 0, out)
+    local rows = check.parse(body).rows
+    eq(rows[1].result, "fail", out)
+    eq(rows[1].run_id, "075b00")
+end)
+
+test("an expect-fail row of two names is an error when the log lacks one", function()
+    local out, _, body = group_check({
+        jobs = PASSED,
+        rows = { "dev --remote test -- tests/x_test.lua tests/y_test.lua" },
+        logs = 'echo "FAIL tests/y_test.lua"',
+        own = OWN_RUN_FAILED,
+        expect_fail = true,
+    })
+    local row = check.parse(body).rows[1]
+    eq(row.result, "error", out)
+    ok(row.reason:find("no result line names tests/x_test.lua", 1, true), body)
+end)
+
+test("an expect-fail named row that exits 1 is a pass when the log shows it passing", function()
+    local out, code, body = group_check({
+        jobs = PASSED,
+        rows = LONE_ROW,
+        logs = 'echo "PASS tests/y_test.lua"',
+        own = OWN_RUN_FAILED,
+        expect_fail = true,
+    })
+    eq(code, 1, out)
+    local row = check.parse(body).rows[1]
+    eq(row.result, "pass", out)
+    ok(row.reason:find("no failed result line names tests/y_test.lua", 1, true), body)
+end)
+
+test("an expect-fail row of two names is a pass when one name only passes", function()
+    local out, code, body = group_check({
+        jobs = PASSED,
+        rows = { "dev --remote test -- tests/x_test.lua tests/y_test.lua" },
+        logs = 'echo "FAIL tests/y_test.lua"; echo "PASS tests/x_test.lua"',
+        own = OWN_RUN_FAILED,
+        expect_fail = true,
+    })
+    eq(code, 1, out)
+    local row = check.parse(body).rows[1]
+    eq(row.result, "pass", out)
+    ok(row.reason:find("no failed result line names tests/x_test.lua", 1, true), body)
+end)
+
+test(
+    "an expect-fail row of two names is an error when one name is absent and one passes",
+    function()
+        local out, _, body = group_check({
+            jobs = PASSED,
+            rows = { "dev --remote test -- tests/x_test.lua tests/y_test.lua" },
+            logs = 'echo "PASS tests/y_test.lua"',
+            own = OWN_RUN_FAILED,
+            expect_fail = true,
+        })
+        local row = check.parse(body).rows[1]
+        eq(row.result, "error", out)
+        ok(row.reason:find("no result line names tests/x_test.lua", 1, true), body)
+    end
+)
+
+test("an expect-fail row of two names is red when each name fails", function()
+    local out, code, body = group_check({
+        jobs = PASSED,
+        rows = { "dev --remote test -- tests/x_test.lua tests/y_test.lua" },
+        logs = 'echo "FAIL tests/y_test.lua"; echo "FAIL tests/x_test.lua"',
+        own = OWN_RUN_FAILED,
+        expect_fail = true,
+    })
+    eq(code, 0, out)
+    eq(check.parse(body).rows[1].result, "fail", out)
+end)
+
+test("a lone named row that exits 1 under expect-fail is an error when its log is empty", function()
+    local out, _, body = group_check({
+        jobs = PASSED,
+        rows = LONE_ROW,
+        logs = "",
+        own = OWN_RUN_FAILED,
+        expect_fail = true,
+    })
+    local row = check.parse(body).rows[1]
+    eq(row.result, "error", out)
+    ok(row.reason:find("075b00 is empty", 1, true), body)
+end)
+
+test("a lone named row that exits 1 in a run keeps its failure without a log read", function()
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        rows = LONE_ROW,
+        logs = FOLD_ONE_NAMED,
+        own = OWN_RUN_FAILED,
+    })
+    eq(code, 1, out)
+    ok(not log:find("logs 075b00", 1, true), log)
+    eq(check.parse(body).rows[1].result, "fail")
 end)
 
 test("a named row reads the log of the run its test job reused", function()
@@ -3535,7 +3660,7 @@ test("a named row's own run reads the same when its second jobs read fails", fun
     -- Expect the log of the row's own run, since the reused run could not be read
     ok(log:find("logs 075b00 --job test", 1, true), log)
     ok(not log:find("5ea111", 1, true), log)
-    eq(check.parse(body).rows[1].result, "fail")
+    eq(check.parse(body).rows[1].result, "error")
 end)
 
 test("a shared run the hub refused records nothing and names its first row", function()
@@ -3650,6 +3775,7 @@ test("check --run --expect-fail records the run rows as expect-fail", function()
         attach = "8cb600",
         expect_fail = true,
         rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
+        logs = 'echo "FAIL tests/a_test.lua"',
     })
     eq(code, 0, out)
     ok(body:find("mode=expect-fail", 1, true), body)
@@ -3729,13 +3855,23 @@ test("an expect-fail named row starts no ci run of its own", function()
     eq(#check.parse(body).rows, 3, body)
 end)
 
-test("an expect-fail named row missing from the log records fail", function()
+test("an expect-fail named row missing from the log records error", function()
     local out, code, body = baseline_check('echo "PASS tests/a_test.lua"')
+    eq(code, 1, out)
+    local rows = check.parse(body).rows
+    eq(rows[2].result, "error", body)
+    eq(rows[3].result, "error", body)
+    eq(rows[3].run_id, "8cb600", body)
+    ok(rows[3].reason:find("no result line names tests/y_test.lua", 1, true), body)
+end)
+
+test("an expect-fail named row the log shows failing still records fail", function()
+    local failing = 'echo "FAIL tests/x_test.lua"; echo "FAIL tests/y_test.lua"'
+    local out, code, body = baseline_check(failing)
     eq(code, 0, out)
     local rows = check.parse(body).rows
     eq(rows[2].result, "fail", body)
     eq(rows[3].result, "fail", body)
-    eq(rows[3].run_id, "8cb600", body)
 end)
 
 test("an expect-fail named row that trunk passes still proves nothing", function()
@@ -3745,11 +3881,13 @@ test("an expect-fail named row that trunk passes still proves nothing", function
     ok(out:find("the passing ones prove nothing", 1, true), out)
 end)
 
-test("an expect-fail named row with an empty test log runs on its own", function()
+test("an expect-fail named row with an empty test log is an error", function()
     local out, code, body, log = baseline_check("true")
-    eq(code, 0, out)
+    eq(code, 1, out)
     ok(log:find("dev --remote test -- tests/x_test.lua", 1, true), log)
-    ok(check.parse(body).rows[2].result ~= "error", body)
+    local row = check.parse(body).rows[2]
+    eq(row.result, "error", body)
+    ok(row.reason:find("8cb600 is empty", 1, true), body)
 end)
 
 test("check --run records a one-row card from a run that has ended", function()
@@ -5590,9 +5728,9 @@ test("a named test missing from the log is an error", function()
     eq(result, check.Result.ERROR)
     eq(reason:find("tests/lua/zzz_test.lua", 1, true) ~= nil, true)
 
-    -- Read it as a failure when the rows are expected to fail
+    -- Read it as an error too when the rows are expected to fail
     result, reason = check.named_result(DEV_LOG, missing, true)
-    eq(result, check.Result.FAIL)
+    eq(result, check.Result.ERROR)
     eq(reason:find("tests/lua/zzz_test.lua", 1, true) ~= nil, true)
 
     -- Read an empty log as an error
@@ -5601,6 +5739,16 @@ test("a named test missing from the log is an error", function()
     -- Let a failing suite win over a missing one
     local both = { "tests/lua/c_test.lua", "tests/lua/zzz_test.lua" }
     eq((check.named_result(DEV_LOG, both)), check.Result.FAIL)
+
+    -- Let a missing suite win over a failing one when the rows are expected to fail
+    eq((check.named_result(DEV_LOG, both, true)), check.Result.ERROR)
+
+    -- Read a suite that only passes beside a failing one as a pass under expect-fail
+    local mixed = { "tests/lua/a_test.lua", "tests/lua/c_test.lua" }
+    result, reason = check.named_result(DEV_LOG, mixed, true)
+    eq(result, check.Result.PASS)
+    eq(reason:find("tests/lua/a_test.lua", 1, true) ~= nil, true)
+    eq((check.named_result(DEV_LOG, mixed)), check.Result.FAIL)
 
     -- Read a log of header lines alone as an error
     local header = table.concat({ "running tests", "> tests/lua/a_test.lua" }, "\n")
