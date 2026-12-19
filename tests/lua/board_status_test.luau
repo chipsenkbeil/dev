@@ -410,7 +410,9 @@ end
 local function runs_file(root, pipeline, runs)
     local items = {}
     for i, run in ipairs(runs) do
-        items[i] = `\{"run":"{run.run}","commit":"{run.commit}","pipeline":"{pipeline}",`
+        local commit = if run.commit then `"{run.commit}"` else "null"
+        items[i] = `\{"run":"{run.run}","commit":{commit},"pipeline":"{pipeline}",`
+            .. `"source":"{run.source or "pushed@abcdef012345"}","trigger":"trunk",`
             .. `"status":"{run.status}","follow":{run.follow or "null"},`
             .. `"created_at":{run.created_at or 1000}}`
     end
@@ -693,6 +695,60 @@ test("trunk report takes a pipeline's newest run from the runs that follow no ot
     board = fake_board({})
     eq(trunk_report(root, board.open, board.add, held_by_range), nil)
     eq(board.added, {})
+end)
+
+test("trunk report skips local runs listed ahead of a pushed run", function()
+    -- List a clean and a dirty local run, as a check row and `dev --remote` leave them
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "l2", status = "failed", source = "local(dirty)@4a0e7bdf16a7" },
+        { run = "l1", status = "passed", source = "local@80db27e19c7b" },
+        { run = "r2", commit = RED, status = "failed" },
+    })
+
+    -- Expect the pushed run to be the verdict
+    local board = fake_board({})
+    local line = trunk_report(root, board.open, board.add, held_by_range)
+    eq(line, "trunk: run r2 failed at bbbbbbbb, card card-1")
+
+    -- Pass the pushed run and expect no verdict to report
+    runs_file(root, "trunk", {
+        { run = "l2", status = "failed", source = "local(dirty)@4a0e7bdf16a7" },
+        { run = "g1", commit = GREEN, status = "passed" },
+    })
+    board = fake_board({})
+    eq(trunk_report(root, board.open, board.add, held_by_range), nil)
+    eq(board.added, {})
+end)
+
+test("trunk report gives no verdict for a list of only local runs", function()
+    -- List local runs alone
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "l2", status = "failed", source = "local(dirty)@4a0e7bdf16a7" },
+        { run = "l1", status = "passed", source = "local@80db27e19c7b" },
+    })
+
+    -- Expect no verdict and no unreadable line
+    local board = fake_board({})
+    eq(trunk_report(root, board.open, board.add, held_by_range), nil)
+    eq(board.added, {})
+end)
+
+test("trunk report reads a pushed run with no commit as unreadable", function()
+    -- List a pushed run that lacks its commit ahead of a passed one
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "p2", status = "failed", source = "pushed@abcdef012345" },
+        { run = "g1", commit = GREEN, status = "passed" },
+    })
+
+    -- Expect the unreadable line, and the same for a run with no source at all
+    local board = fake_board({})
+    local unknown = "trunk: verdict unknown, ci could not be read"
+    eq(trunk_report(root, board.open, board.add, held_by_range), unknown)
+    assert(fs.write(root .. "/ci_trunk.json", '{"runs":[{"run":"p2","status":"failed"}]}'))
+    eq(trunk_report(root, board.open, board.add, held_by_range), unknown)
 end)
 
 test("trunk report starts the range at a green run that follows no other", function()

@@ -2470,6 +2470,9 @@ second limit, and dev holds no credential for them.
   output, one line per failed pipeline in name order, the same lines each time
   the runs stay the newest. A link that failed adds `, card ID was not linked:
   REASON` to its line.
+- A local run, from a check row or `dev --remote`, never counts as a newest or
+  green run. ci lists it with a null commit and a source that starts `local`.
+  A pushed run with no commit still makes the list unreadable.
 - When a newest run passed, is still going or was interrupted, no pipeline runs
   on a trigger, or ci is not installed on the machine, they print nothing.
 - When ci cannot be reached, exits non-zero or prints what dev cannot read,

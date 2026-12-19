@@ -12,6 +12,7 @@ local M = {}
 local CI_COMMAND = "ci"
 local READ_SECONDS = 20
 local RUN_LIMIT = 50
+local LOCAL_SOURCE = "local"
 local SHORT_COMMIT_CHARS = 8
 local DONE_SLACK_SECONDS = 3600
 local CARD_SIZE = "2"
@@ -279,14 +280,22 @@ end
 ---Keep the runs that count toward a pipeline's verdict.
 ---
 ---A run that follows another, a bisect probe or a rerun, tests an older commit for ci and is
----never the pipeline's newest verdict or its last green run.
+---never the pipeline's newest verdict or its last green run. A local run, from a check row or
+---`dev --remote`, tests a working tree and not a pushed commit: ci lists it with a null `commit`
+---and a `source` that starts `local`, so it never counts either. A pushed run with no commit stays
+---in the list, where it makes the list unreadable.
 ---@param runs the runs ci listed, newest first
----@return kept the runs whose `follow` is null or missing, in the same order
+---@return kept the runs that follow no other and are not local, in the same order
 local function verdict_runs(runs: { unknown }): { unknown }
     local kept: { unknown } = {}
     for _, run in ipairs(runs) do
         local record = fields(run)
-        if record == nil or json.present(record.follow) == nil then
+        local source = if record then record.source else nil
+        local is_local = record ~= nil
+            and json.present(record.commit) == nil
+            and type(source) == "string"
+            and source:sub(1, #LOCAL_SOURCE) == LOCAL_SOURCE
+        if not is_local and (record == nil or json.present(record.follow) == nil) then
             kept[#kept + 1] = run
         end
     end
