@@ -109,6 +109,11 @@ fn found() -> mlua::Result<Dirs> {
     locate().map_err(|reason| mlua::Error::runtime(format!("cannot find the folders: {reason}")))
 }
 
+/// Finds the data folder for Rust callers, by the same rule `dev.dirs.data` answers with.
+pub(crate) fn data_dir() -> Result<PathBuf, String> {
+    locate().map(|dirs| dirs.data)
+}
+
 native_fn! {
     /// Returns the home folder.
     ///

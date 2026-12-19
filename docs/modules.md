@@ -206,10 +206,21 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `get(ref)` returns the secret a reference names, or `nil, reason`.
 - `set(ref, value)` stores a secret, or returns `nil, reason`.
 - A reference is `PREFIX:REST`, and the prefix names the store: `pass:`,
-  `keychain:`, `age:` or `env:`. Only `env:NAME` works so far. It reads the
-  variable `NAME`, and `set` refuses on it. A variable set to a value that is
-  not UTF-8 returns a reason that names `NAME` and says so, never the value.
-  The other three prefixes return a reason that the backend is not available
+  `keychain:`, `age:` or `env:`. `env:NAME` reads the variable `NAME`, and
+  `set` refuses on it. A variable set to a value that is not UTF-8 returns a
+  reason that names `NAME` and says so, never the value.
+- `age:NAME` keeps one file per entry in a store that dev owns and lays out
+  like passage, under the data folder `dev.dirs.data` returns:
+  `secret/store/NAME.age`, where `NAME` may hold `/` folders, and
+  `secret/identities`, an x25519 identity file the age tool can read. `set`
+  encrypts to the recipients in the nearest `.age-recipients` file, from the
+  entry's folder up to `secret/store`, and to the identity's own recipient when
+  there is none. The first `set` creates the identity file with mode 0600 and
+  the folders with mode 0700. `get` and `set` refuse an identity file that
+  group or others can read, naming its mode, and a `NAME` that is empty,
+  absolute or holds a `..` segment. A missing entry returns a reason that
+  names it.
+- `pass:` and `keychain:` return a reason that the backend is not available
   yet.
 - A reason never holds a secret value or the text of a reference with an
   unknown prefix.
