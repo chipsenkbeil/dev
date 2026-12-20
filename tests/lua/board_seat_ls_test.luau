@@ -50,9 +50,9 @@ local function sandbox(backend)
         }, "\n")
     ))
 
-    -- Stub the keychain and the pass helper
+    -- Stub the keychain and gpg
     executable(root .. "/bin/security", table.concat({ "#!/bin/sh", "exit 1", "" }, "\n"))
-    executable(root .. "/bin/pass", table.concat({ "#!/bin/sh", `echo "{WORKER}"`, "" }, "\n"))
+    support.gpg_stub(root, `echo "{WORKER}"`)
     return root, home
 end
 

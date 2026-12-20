@@ -1226,13 +1226,11 @@ local function sandbox(opts)
             "",
         }, "\n")
     )
-    executable(
-        root .. "/bin/pass",
+    support.gpg_stub(
+        root,
         table.concat({
-            "#!/bin/sh",
-            'printf "pass %s\\n" "$*" >>"$ROOT/calls"',
+            'printf "gpg %s\\n" "$*" >>"$ROOT/calls"',
             'echo "' .. TOKEN .. '"',
-            "",
         }, "\n")
     )
     executable(`{root}/bin/pomb`, "#!/bin/sh\nexit 0\n")
@@ -1332,7 +1330,7 @@ test("init on a board already at the standard says so and writes nothing", funct
     eq(writes(root), 0)
 
     -- Check the lead token came from pass and rode the request
-    ok(read(root, "calls"):find("pass show secrets/lead/token/pomb", 1, true))
+    ok(read(root, "calls"):find("gpg read secrets/lead/token/pomb", 1, true))
     eq(stdin_of(root), 'header = "Authorization: Bearer ' .. TOKEN .. '"\n')
 end)
 
@@ -1356,6 +1354,24 @@ test("init refuses a name that is not a lead", function()
     -- Check the run refuses and sends no call
     eq(code, 1)
     ok(out:find("Only the lead initializes a board.", 1, true), out)
+    eq(calls_of(root), "")
+end)
+
+test("init with a lead_token that is not a reference names lead_token", function()
+    -- Set a lead_token with none of the four prefixes
+    local root, home, tmp = sandbox({
+        user = table.concat({
+            "[board.pomb]",
+            'url = "https://pomb.example"',
+            'lead_token = "op:vault/x"',
+            "",
+        }, "\n"),
+    })
+    local out, code = dev(root, home, tmp, { "board", "init" })
+
+    -- Check the sentence names the setting that is wrong and no call went out
+    eq(code, 1, out)
+    ok(out:find("Set [board.pomb] lead_token in ~/.config/dev/config.toml", 1, true), out)
     eq(calls_of(root), "")
 end)
 
@@ -1390,7 +1406,7 @@ test("init --admin pairs through pending, slow_down and success", function()
     local calls = calls_of(root)
     ok(calls:find('"client_name":"dev-board-init@', 1, true), calls)
     ok(calls:find('"scopes":["admin"]', 1, true), calls)
-    eq(calls:find("pass show", 1, true), nil)
+    eq(calls:find("gpg read", 1, true), nil)
     eq(stdin_of(root), 'header = "Authorization: Bearer ' .. ADMIN_TOKEN .. '"\n')
 end)
 

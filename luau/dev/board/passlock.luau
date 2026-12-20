@@ -2,15 +2,14 @@
 local command = require("@dev/command")
 local lock = require("@dev/lock")
 local os = require("@dev/os")
+local secret = require("@dev/secret")
 local keychain = require("@dev/board/keychain")
 
 local PASS_SECONDS = 10
 local WAIT_SECONDS = 120
 local TIMED_OUT = 124
 local FAILED = 1
-local GPG_OPTS = "--pinentry-mode error --batch"
 local TOKEN_PATTERN = "^[%w%._~%+/=-]+$"
-local CHILD_UNSET = { "BASH_ENV", "ENV", "PS4", "VERBOSE" }
 
 ---Read a Pomb token from the password store without a prompt, one process at a time.
 ---
@@ -46,15 +45,11 @@ local function read_locked(entry: string): (string?, number, string?)
     if token then
         return token, 0, M.Source.KEYCHAIN
     end
-    local out, code = os.capture_timed(
-        { "pass", "show", entry },
-        PASS_SECONDS,
-        { env = { PASSWORD_STORE_GPG_OPTS = GPG_OPTS }, unset = CHILD_UNSET, stderr = "null" }
-    )
-    if code ~= 0 then
-        return nil, code, nil
+    local value, reason = secret.get("pass:" .. entry, { prompt = false, timeout = PASS_SECONDS })
+    if not value then
+        return nil, FAILED, reason
     end
-    token = out:match("^[^\n]*") or ""
+    token = value
     keychain.put(entry, token)
     return token, 0, M.Source.PASS
 end
@@ -68,9 +63,9 @@ end
 ---The lock is `DEV_PASS_LOCK`, else `/tmp/dev-pass-UID.lock`, and the wait for it is
 ---`DEV_PASS_LOCK_SECS` seconds, else 120.
 ---@param entry the `pass` entry
----@return the first line `pass` printed or the cached token, nil on failure
----@return code 0 on success, 124 when the lock wait or `pass` ran out of time, 1 when the lock could not be taken, else the code of `pass`
----@return where the token came from, or the lower layer's message when the lock could not be taken, nil when the lock timed out or `pass` failed
+---@return the first line of the entry or the cached token, nil on failure
+---@return code 0 on success, 124 when the lock wait ran out of time, 1 when the lock could not be taken or the store could not be read
+---@return where the token came from, or why the read failed, nil when the lock timed out
 function M.read(entry: string): (string?, number, string?)
     local token = cached(entry)
     if token then
@@ -83,7 +78,8 @@ function M.read(entry: string): (string?, number, string?)
         if os.monotonic() - started >= wait then
             return nil, TIMED_OUT, nil
         end
-        return nil, FAILED, tostring(message)
+        local why = tostring(message):gsub("%.$", "")
+        return nil, FAILED, `Cannot lock {lock_path()}: {why}.`
     end
     local ran, found, code, source = pcall(read_locked, entry)
     handle:release()
@@ -101,7 +97,7 @@ function M.main(entry: string): number
     local token, code, source = M.read(entry)
     if not token then
         if source then
-            command.note("Cannot lock " .. lock_path() .. ": " .. (source:gsub("%.$", "")) .. ".")
+            command.note(source)
         end
         return code
     end

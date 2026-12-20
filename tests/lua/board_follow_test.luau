@@ -385,14 +385,21 @@ test("transport_refusal writes one sentence per transport reason", function()
         "Pomb locked this card: comments, moves, edits, reorders and resizes are refused "
             .. "until the owner answers and the label that locks it is removed."
     )
-    eq(board.transport_refusal(Reason.PASS_TIMEOUT), prefix .. "Pass timed out.")
+    eq(board.transport_refusal(Reason.PASS_TIMEOUT), prefix .. "The password store timed out.")
     eq(
         board.transport_refusal(Reason.PASS_ENTRY, { entry = "pomb/x" }),
-        prefix .. "Pass is locked or has no entry pomb/x."
+        prefix .. "The password store is locked or has no entry pomb/x."
     )
     eq(
         board.transport_refusal(Reason.PASS_EMPTY),
-        prefix .. "Pass gave a token that is empty or not plain text."
+        prefix .. "The token is empty or not plain text."
+    )
+    eq(
+        board.transport_refusal(
+            Reason.SECRET,
+            { reference = "env:POMB_TOKEN", message = "variable POMB_TOKEN is not set" }
+        ),
+        prefix .. "Cannot read the Pomb token from env:POMB_TOKEN: variable POMB_TOKEN is not set."
     )
 end)
 

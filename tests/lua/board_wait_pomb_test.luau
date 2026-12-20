@@ -47,6 +47,7 @@ local function waiting(root, home, call, status)
             ROOT = root,
             WAIT_STATUS = status,
             DEV_PASS_LOCK = root .. "/pass.lock",
+            PASSWORD_STORE_DIR = root .. "/store",
         },
         stderr = "stdout",
     })
@@ -255,6 +256,7 @@ local function rate_limited(limited, hint, body)
             HOME = home,
             ROOT = root,
             DEV_PASS_LOCK = root .. "/pass.lock",
+            PASSWORD_STORE_DIR = root .. "/store",
         },
         stderr = "stdout",
     })

@@ -6,7 +6,6 @@ local board = require("@dev/board")
 local core = require("@dev/board/core")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
-local os = require("@dev/os")
 local support = require("./support")
 
 local TOKEN = "pomb_SECRETtoken0123456789"
@@ -223,8 +222,7 @@ local function sandbox(opts)
     ))
     assert(fs.write(root .. "/detail.json", detail(opts)))
     assert(fs.write(root .. "/export.json", export()))
-    assert(fs.write(root .. "/bin/pass", '#!/bin/sh\necho "' .. TOKEN .. '"\n'))
-    assert(os.run({ "chmod", "755", root .. "/bin/pass" }) == 0, "chmod failed")
+    support.gpg_stub(root, 'echo "' .. TOKEN .. '"')
     return root, home
 end
 

@@ -24,7 +24,7 @@ local keepalive = board_sandbox_support.keepalive
 
 local OLD_TOKEN = "pomb_OLDtoken9876543210"
 
-test("the token is not in the environment pass is started with", function()
+test("the token is not in the environment gpg is started with", function()
     local root, home = sandbox()
     dev(root, home, { "board", "ls" })
     eq(read(root, "env"):find(TOKEN, 1, true), nil)
@@ -34,28 +34,26 @@ test("a locked store fails at once and no request is sent", function()
     local root, home = sandbox({ locked = true })
     local out, code = dev(root, home, { "board", "ls" })
     eq(code, 1)
-    ok(out:find("Board unavailable: Pass is locked", 1, true), out)
+    ok(out:find("Board unavailable: The password store is locked", 1, true), out)
     eq(requests(root), "")
 end)
 
 local function pass_stub(root, lock)
-    executable(
-        root .. "/bin/pass",
+    support.gpg_stub(
+        root,
         table.concat({
-            "#!/bin/sh",
             'echo "start $$ held=$(flock -n "'
                 .. lock
                 .. '" true && echo 0 || echo 1)" >>"$ROOT/events"',
             "sleep 1",
             'echo "end $$" >>"$ROOT/events"',
             'echo "' .. TOKEN .. '"',
-            "",
         }, "\n")
     )
 end
 
 test("concurrent pass reads queue on one lock and none times out", function()
-    -- Stub a slow pass that logs when it starts and ends
+    -- Stub a slow gpg that logs when it starts and ends
     local root = sandbox()
     local lock = root .. "/pass.lock"
     pass_stub(root, lock)
@@ -80,7 +78,7 @@ local HOLD_THEN_KILL = "( flock 9; exec /bin/sleep 20 ) 9>%s & holder=$!; /bin/s
     .. "kill $holder; wait $holder 2>/dev/null; "
 
 test("readers queued after a killed holder never overlap", function()
-    -- Stub a slow pass that logs when it starts and ends
+    -- Stub a slow gpg that logs when it starts and ends
     local root = sandbox()
     local lock = root .. "/pass.lock"
     pass_stub(root, lock)
@@ -107,7 +105,7 @@ test("readers queued after a killed holder never overlap", function()
 end)
 
 test("a lock held by a live process times out with 124", function()
-    -- Stub a slow pass
+    -- Stub a slow gpg
     local root = sandbox()
     local lock = root .. "/pass.lock"
     pass_stub(root, lock)
@@ -146,14 +144,15 @@ test("a process reads each pass entry once", function()
             HOME = home,
             ROOT = root,
             DEV_PASS_LOCK = root .. "/pass.lock",
+            PASSWORD_STORE_DIR = root .. "/store",
         },
         stderr = "stdout",
     })
 
-    -- Expect one pass call
+    -- Expect one gpg call
     eq(code, 0, out)
     eq(out, "true\n")
-    eq(select(2, read(root, "calls"):gsub("pass show", "")), 1)
+    eq(select(2, read(root, "calls"):gsub("gpg read", "")), 1)
 end)
 
 local function passlock_once(root, entry)
@@ -177,7 +176,7 @@ test("a pass read is stored in the Keychain and the next read skips pass", funct
     -- Read again and expect the Keychain to answer without pass
     out = passlock_once(root)
     eq(out, TOKEN .. "\nkeychain\ncode=0\n")
-    eq(occurrences(read(root, "calls"), "pass show"), 1)
+    eq(occurrences(read(root, "calls"), "gpg read"), 1)
 end)
 
 test("the token is in no argument list handed to security", function()
@@ -224,7 +223,7 @@ test("a failing Keychain falls back to pass and never fails the read", function(
     )
     eq(passlock_once(root), TOKEN .. "\ncode=0\n")
     eq(passlock_once(root), TOKEN .. "\ncode=0\n")
-    eq(occurrences(read(root, "calls"), "pass show"), 2)
+    eq(occurrences(read(root, "calls"), "gpg read"), 2)
 end)
 
 test("a Keychain item that is not plain text is ignored", function()
@@ -232,7 +231,7 @@ test("a Keychain item that is not plain text is ignored", function()
     with_security(root)
     assert(fs.write(root .. "/kc", "bad token; evil\n"))
     eq(passlock_once(root), TOKEN .. "\ncode=0\n")
-    eq(occurrences(read(root, "calls"), "pass show"), 1)
+    eq(occurrences(read(root, "calls"), "gpg read"), 1)
 end)
 
 test("a read that finds the Keychain filled after the lock releases the lock", function()
@@ -252,7 +251,7 @@ test("a read that finds the Keychain filled after the lock releases the lock", f
 
     -- Read and expect the Keychain to answer without pass
     eq(passlock_once(root), TOKEN .. "\nkeychain\ncode=0\n")
-    eq(occurrences(read(root, "calls"), "pass show"), 0)
+    eq(occurrences(read(root, "calls"), "gpg read"), 0)
 
     -- Expect the lock released
     eq(shell(root, root .. "/pass.lock", "flock -n $DEV_PASS_LOCK true; echo code=$?"), "code=0\n")
@@ -306,7 +305,7 @@ test("a cached token Pomb refuses is dropped and read again from pass once", fun
 
     -- Expect one fresh pass read and the new token cached
     eq(code, 0, out)
-    eq(occurrences(read(root, "calls"), "pass show"), 1)
+    eq(occurrences(read(root, "calls"), "gpg read"), 1)
     ok(read(root, "seccalls"):find("delete-generic-password", 1, true), read(root, "seccalls"))
     eq(read(root, "kc"), TOKEN .. "\n")
 end)
@@ -324,7 +323,7 @@ test("a cached token Pomb refuses stays reported when the delete fails", functio
     -- Expect the refusal reported and no pass read
     eq(code, 1)
     ok(out:find("Pomb answered 401", 1, true), out)
-    eq(occurrences(read(root, "calls"), "pass show"), 0)
+    eq(occurrences(read(root, "calls"), "gpg read"), 0)
 end)
 
 test("a token read fresh from pass that Pomb refuses is not retried", function()
@@ -339,7 +338,7 @@ test("a token read fresh from pass that Pomb refuses is not retried", function()
     -- Expect the refusal reported and one pass read
     eq(code, 1)
     ok(out:find("Pomb answered 401", 1, true), out)
-    eq(occurrences(read(root, "calls"), "pass show"), 1)
+    eq(occurrences(read(root, "calls"), "gpg read"), 1)
 end)
 
 test("the keep-alive loop drops a refused cached token", function()
@@ -355,7 +354,7 @@ test("the keep-alive loop drops a refused cached token", function()
 
     -- Expect the cached token dropped and one fresh pass read
     ok(read(root, "seccalls"):find("delete-generic-password", 1, true), read(root, "seccalls"))
-    eq(occurrences(read(root, "calls"), "pass show"), 1)
+    eq(occurrences(read(root, "calls"), "gpg read"), 1)
 end)
 
 local function gateway_failures(count, status)
@@ -488,7 +487,7 @@ test("the keep-alive loop leaves no sleep running after a TERM", function()
 end)
 
 test("the keep-alive loop reads the token under the same lock", function()
-    -- Stub a slow pass and leave a fenced state file
+    -- Stub a slow gpg and leave a fenced state file
     local root = sandbox()
     local lock = root .. "/pass.lock"
     pass_stub(root, lock)
@@ -502,7 +501,7 @@ test("the keep-alive loop reads the token under the same lock", function()
 end)
 
 test("the keep-alive loop ends after its ticks and removes its state", function()
-    -- Stub a slow pass and leave a fenced state file
+    -- Stub a slow gpg and leave a fenced state file
     local root = sandbox()
     local lock = root .. "/pass.lock"
     pass_stub(root, lock)
@@ -517,16 +516,9 @@ test("the keep-alive loop ends after its ticks and removes its state", function(
 end)
 
 test("a token that is not plain text is refused without echoing it", function()
-    -- Stub a pass that prints a token with a quote and a semicolon
+    -- Stub a gpg that prints a token with a quote and a semicolon
     local root, home = sandbox()
-    executable(
-        root .. "/bin/pass",
-        table.concat({
-            "#!/bin/sh",
-            [[echo 'bad token"; evil']],
-            "",
-        }, "\n")
-    )
+    support.gpg_stub(root, [[echo 'bad token"; evil']])
 
     -- Run ls
     local out, code = dev(root, home, { "board", "ls" })
@@ -568,7 +560,7 @@ test("a missing user url or token reference is a plain error", function()
     eq(code, 1)
     ok(out:find("`[board.pomb]`", 1, true), out)
 
-    -- Refuse a token that is not a pass reference
+    -- Refuse a token that has none of the four prefixes
     root, home = sandbox({
         user = table.concat({
             "[board.pomb]",
@@ -579,9 +571,190 @@ test("a missing user url or token reference is a plain error", function()
     })
     out, code = dev(root, home, { "board", "ls" })
     eq(code, 1)
-    ok(out:find("pass:<entry>", 1, true), out)
+    ok(out:find("[board.pomb] token", 1, true), out)
+    ok(out:find("pass:, keychain:, age: or env:", 1, true), out)
 
-    -- Expect no pass call and no request
+    -- Expect no gpg call and no request
     eq(read(root, "calls"), "")
     eq(requests(root), "")
+end)
+
+test("an env reference authenticates the board and never reads the store", function()
+    -- Point the token at an environment variable the board command runs with
+    local root, home = sandbox({
+        user = table.concat({
+            "[board.pomb]",
+            'url = "https://pomb.example"',
+            'field_prefix = "runner"',
+            'token = "env:POMB_TEST_TOKEN"',
+            "",
+        }, "\n"),
+    })
+    local out, code = dev(root, home, { "board", "ls" }, { env = { POMB_TEST_TOKEN = TOKEN } })
+
+    -- Expect the server to have been sent the token and no gpg call
+    eq(code, 0, out)
+    ok(requests(root):find("Bearer " .. TOKEN, 1, true), requests(root))
+    eq(read(root, "calls"), "")
+end)
+
+test("an env reference to an unset variable names itself and is not unreachable", function()
+    -- Point the token at a variable nobody sets
+    local root, home = sandbox({
+        user = table.concat({
+            "[board.pomb]",
+            'url = "https://pomb.example"',
+            'token = "env:POMB_TEST_UNSET"',
+            "",
+        }, "\n"),
+    })
+    local out, code = dev(root, home, { "board", "ls" })
+
+    -- Expect the sentence and no request
+    eq(code, 1)
+    local sentence = "Board unavailable: Cannot read the Pomb token from env:POMB_TEST_UNSET: "
+        .. "environment variable POMB_TEST_UNSET is not set."
+    ok(out:find(sentence, 1, true), out)
+    eq(requests(root), "")
+end)
+
+local function env_user(reference)
+    return table.concat({
+        "[board.pomb]",
+        'url = "https://pomb.example"',
+        'field_prefix = "runner"',
+        'token = "' .. reference .. '"',
+        "",
+    }, "\n")
+end
+
+test("a keychain or age reference that cannot be read gets the same sentence", function()
+    for _, reference in ipairs({ "keychain:pomb-test-missing", "age:/nonexistent/pomb.age" }) do
+        -- Point the token at a reference that holds nothing here
+        local root, home = sandbox({ user = env_user(reference) })
+        local out, code = dev(root, home, { "board", "ls" })
+
+        -- Expect the sentence naming the reference, and no request
+        eq(code, 1, out)
+        ok(
+            out:find("Board unavailable: Cannot read the Pomb token from " .. reference, 1, true),
+            out
+        )
+        eq(requests(root), "")
+    end
+end)
+
+test("an env token that is not plain text is refused without echoing it", function()
+    for _, value in ipairs({ 'bad token"; evil', "" }) do
+        -- Hand the board a token with a quote and a semicolon, then an empty one
+        local root, home = sandbox({ user = env_user("env:POMB_TEST_TOKEN") })
+        local out, code = dev(root, home, { "board", "ls" }, { env = { POMB_TEST_TOKEN = value } })
+
+        -- Expect a refusal that does not echo the token and sends no request
+        eq(code, 1, out)
+        eq(out:find("evil", 1, true), nil)
+        eq(requests(root), "")
+    end
+end)
+
+test("a process reads each env reference once", function()
+    -- Write a script that reads the reference, changes the variable, and reads it again
+    local root, home = sandbox()
+    local script = "local os = require('@dev/os'); local pomb = require('@dev/board/pomb'); "
+        .. "os.setenv('POMB_TEST_TOKEN', 'pomb_FIRSTtoken0123456789'); "
+        .. "local a = pomb.token('env:POMB_TEST_TOKEN'); "
+        .. "os.setenv('POMB_TEST_TOKEN', 'pomb_SECONDtoken0123456789'); "
+        .. "local b = pomb.token('env:POMB_TEST_TOKEN'); "
+        .. "print(a, b)"
+    local out, code = os.capture(support.eval(pomb_script(root, script)), {
+        env = {
+            PATH = root .. "/bin:" .. os.getenv("PATH"),
+            HOME = home,
+            ROOT = root,
+            DEV_PASS_LOCK = root .. "/pass.lock",
+            PASSWORD_STORE_DIR = root .. "/store",
+        },
+        stderr = "stdout",
+    })
+
+    -- Expect the first value both times
+    eq(code, 0, out)
+    eq(out, "pomb_FIRSTtoken0123456789\tpomb_FIRSTtoken0123456789\n")
+end)
+
+test("take with an env token claims the card", function()
+    -- Point the token at an env variable and take a planned card
+    local root, home = sandbox({
+        user = env_user("env:POMB_TEST_TOKEN"),
+        export = board_sandbox_support.PLANNED_EXPORT,
+    })
+    local out, code = dev(
+        root,
+        home,
+        { "board", "take", "11111111-a" },
+        { env = { POMB_TEST_TOKEN = TOKEN } }
+    )
+
+    -- Expect the claim to stand, with the env token as the bearer
+    eq(code, 0, out)
+    ok(out:find("took 11111111", 1, true), out)
+    ok(requests(root):find("Bearer " .. TOKEN, 1, true), requests(root))
+end)
+
+test("a keep-alive tick renews with an env token and never reads the store", function()
+    -- Leave a fenced state file and give the loop an env reference
+    local root = sandbox()
+    assert(fs.write(root .. "/state", "fence=7\n"))
+    local script = keepalive(root, 2, 0, nil, '"$POMB_TEST_REFERENCE"')
+
+    -- Run the loop for two ticks
+    shell(root, root .. "/pass.lock", script, "600", {
+        POMB_TEST_TOKEN = TOKEN,
+        POMB_TEST_REFERENCE = "env:POMB_TEST_TOKEN",
+    })
+
+    -- Expect two renewals sent with the token and no gpg call
+    eq(occurrences(requests(root), "/owner/renew"), 2)
+    ok(requests(root):find("Bearer " .. TOKEN, 1, true), requests(root))
+    eq(read(root, "calls"), "")
+end)
+
+test("a lead_token that is not a reference names lead_token", function()
+    -- Set a bad lead_token beside a good token and run a lead command
+    local root, home = sandbox({
+        user = table.concat({
+            "[board.pomb]",
+            'url = "https://pomb.example"',
+            'token = "pass:secrets/worker/token/pomb"',
+            'lead_token = "op:vault/x"',
+            "",
+        }, "\n"),
+    })
+    local out, code = dev(
+        root,
+        home,
+        { "board", "delete", "11111111-a", "--reason", "x" },
+        { agent = "dotfiles/lead" }
+    )
+
+    -- Expect the sentence to name lead_token and no request
+    eq(code, 1, out)
+    ok(out:find("Set [board.pomb] lead_token in ~/.config/dev/config.toml", 1, true), out)
+    eq(requests(root), "")
+end)
+
+test("a gpg that hangs is killed after 10 seconds and the read fails with code 1", function()
+    -- Stub a gpg that never answers
+    local root = sandbox()
+    support.gpg_stub(root, "exec /bin/sleep 60")
+
+    -- Read the entry and time it
+    local started = os.monotonic()
+    local out = passlock_once(root)
+    local elapsed = os.monotonic() - started
+
+    -- Expect the bound, gpg's kill reason and the failure code
+    ok(out:find("gpg did not finish within 10 seconds", 1, true), out)
+    ok(out:find("code=1", 1, true), out)
+    ok(elapsed >= 9 and elapsed < 30, tostring(elapsed))
 end)

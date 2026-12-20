@@ -680,6 +680,48 @@ function M.fake_ci(root)
     assert(os.run({ "chmod", "755", root .. "/bin/ci" }) == 0, "chmod failed")
 end
 
+local PASS_ENTRIES = {
+    "secrets/worker/token/pomb",
+    "secrets/lead/token/pomb",
+    "secrets/reviewer/token/pomb",
+    "secrets/verifier/token/pomb",
+    "Agents/x",
+    "Agents/y",
+}
+
+---Stub `gpg` in a sandbox's `bin` and lay an empty entry file for each entry the board tests read.
+---
+---dev.secret reads the store in `PASSWORD_STORE_DIR`, which `M.dev` points at `store` under root,
+---and runs the `gpg` on the PATH on an entry file that exists. The stub runs `body` with its
+---arguments set to `read ENTRY`, where ENTRY is the entry gpg was asked to decrypt, and the
+---arguments gpg got in `$args`.
+---@param root the project's real path from `sandbox`
+---@param body the shell lines after the shebang, which print the token and may log the call
+---@param extra more entries to lay a file for
+function M.gpg_stub(root, body, extra)
+    local store = root .. "/store"
+    local entries = table.clone(PASS_ENTRIES)
+    local more = extra or {}
+    table.move(more, 1, #more, #entries + 1, entries)
+    for _, entry in ipairs(entries) do
+        local file = store .. "/" .. entry .. ".gpg"
+        assert(fs.mkdir(fs.dirname(file), { parents = true }))
+        assert(fs.write(file, ""))
+    end
+    local script = table.concat({
+        "#!/bin/sh",
+        "for last; do :; done",
+        'entry=${last#"$PASSWORD_STORE_DIR/"}',
+        "entry=${entry%.gpg}",
+        'args="$*"',
+        'set -- read "$entry"',
+        body,
+        "",
+    }, "\n")
+    assert(fs.write(root .. "/bin/gpg", script))
+    assert(os.run({ "chmod", "755", root .. "/bin/gpg" }) == 0, "chmod failed")
+end
+
 export type DevOpts = {
     ---where to run, the project root when nil
     cwd: string?,
@@ -700,6 +742,7 @@ local function invocation(root, args, opts)
     local env = {
         DEV_SELF = runtime.exe,
         DEV_BOARD_TOKEN = "",
+        PASSWORD_STORE_DIR = root .. "/store",
         PATH = root .. "/bin:" .. os.getenv("PATH"),
         XDG_CONFIG_HOME = M.tempdir(),
     }

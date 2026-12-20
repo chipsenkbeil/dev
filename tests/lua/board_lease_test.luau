@@ -63,6 +63,7 @@ local function claimants_at(root, home, now)
             HOME = home,
             ROOT = root,
             DEV_PASS_LOCK = root .. "/pass.lock",
+            PASSWORD_STORE_DIR = root .. "/store",
         },
         stderr = "stdout",
     })
@@ -106,6 +107,7 @@ local function card_read(root, home, id)
             HOME = home,
             ROOT = root,
             DEV_PASS_LOCK = root .. "/pass.lock",
+            PASSWORD_STORE_DIR = root .. "/store",
         },
         stderr = "stdout",
     })

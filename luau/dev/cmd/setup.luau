@@ -378,9 +378,6 @@ local function init_board_hint(run: Run)
     if type(url) ~= "string" or url == "" or type(ref) ~= "string" or ref == "" then
         return
     end
-    if not os.which("pass") then
-        return
-    end
     local token: string? = pomb.token(ref)
     if not token then
         return
@@ -396,7 +393,7 @@ local function init_board_hint(run: Run)
             run,
             "Pomb refused the worker token, so the board check was skipped. "
                 .. "A dev board command replaces a stale Keychain token, "
-                .. "but a revoked token needs a new one in pass."
+                .. "but a revoked token needs a new one in its store."
         )
         return
     end

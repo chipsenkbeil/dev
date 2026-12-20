@@ -2061,7 +2061,7 @@ local function seat_reset_cli(
     local agent = opts and opts.agent or "dev/lead"
     local with_lead = not opts or opts.lead_token ~= false
 
-    -- Point a project and a home at the fake Pomb with a stubbed pass helper
+    -- Point a project and a home at the fake Pomb with a stubbed gpg
     assert(
         fs.write(
             root .. "/.dev/config.toml",
@@ -2080,21 +2080,17 @@ local function seat_reset_cli(
             "",
         }, "\n")
     ))
-    local pass_script = table.concat({
-        "#!/bin/sh",
-        'case "$*" in',
-        `  *lead*) echo "{SEAT_LEAD_TOKEN}" ;;`,
-        `  *) echo "{SEAT_TOKEN}" ;;`,
-        "esac",
-        "",
-    }, "\n")
-    for name, body in pairs({
-        security = table.concat({ "#!/bin/sh", "exit 1", "" }, "\n"),
-        pass = pass_script,
-    }) do
-        assert(fs.write(root .. "/bin/" .. name, body))
-        assert(os.run({ "chmod", "755", root .. "/bin/" .. name }) == 0, "chmod failed")
-    end
+    support.gpg_stub(
+        root,
+        table.concat({
+            'case "$*" in',
+            `  *lead*) echo "{SEAT_LEAD_TOKEN}" ;;`,
+            `  *) echo "{SEAT_TOKEN}" ;;`,
+            "esac",
+        }, "\n")
+    )
+    assert(fs.write(root .. "/bin/security", table.concat({ "#!/bin/sh", "exit 1", "" }, "\n")))
+    assert(os.run({ "chmod", "755", root .. "/bin/security" }) == 0, "chmod failed")
 
     -- Run the command as an agent with no leftover token state
     support.pomb_sync(root)
@@ -2106,6 +2102,7 @@ local function seat_reset_cli(
             CI = "",
             DEV_AGENT = agent,
             DEV_PASS_LOCK = root .. "/pass.lock",
+            PASSWORD_STORE_DIR = root .. "/store",
         },
     })
 end

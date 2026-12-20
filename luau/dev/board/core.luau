@@ -246,6 +246,8 @@ export type TransportDetail = {
     action: string?,
     ---the Pass entry
     entry: string?,
+    ---the token reference that could not be read
+    reference: string?,
     ---the name of the column, lane, colour or board
     name: string?,
     ---the boards the token is assigned to
@@ -1314,6 +1316,7 @@ export type TransportReason =
     | "pass_timeout"
     | "pass_entry"
     | "pass_empty"
+    | "secret"
     | "no_column"
     | "no_lane"
     | "no_colour"
@@ -1340,6 +1343,7 @@ local TransportReasons: {
     PASS_TIMEOUT: "pass_timeout",
     PASS_ENTRY: "pass_entry",
     PASS_EMPTY: "pass_empty",
+    SECRET: "secret",
     NO_COLUMN: "no_column",
     NO_LANE: "no_lane",
     NO_COLOUR: "no_colour",
@@ -1365,6 +1369,7 @@ local TransportReasons: {
         PASS_TIMEOUT = "pass_timeout",
         PASS_ENTRY = "pass_entry",
         PASS_EMPTY = "pass_empty",
+        SECRET = "secret",
         NO_COLUMN = "no_column",
         NO_LANE = "no_lane",
         NO_COLOUR = "no_colour",
@@ -1494,11 +1499,17 @@ function M.transport_refusal(reason: TransportReason, detail: TransportDetail?):
     elseif reason == Reason.LOCKED then
         return with_cause("Pomb locked this card", named.message or LOCKED_DEFAULT)
     elseif reason == Reason.PASS_TIMEOUT then
-        return UNAVAILABLE .. "Pass timed out."
+        return UNAVAILABLE .. "The password store timed out."
     elseif reason == Reason.PASS_ENTRY then
-        return UNAVAILABLE .. "Pass is locked or has no entry " .. required(named.entry) .. "."
+        return UNAVAILABLE
+            .. "The password store is locked or has no entry "
+            .. required(named.entry)
+            .. "."
     elseif reason == Reason.PASS_EMPTY then
-        return UNAVAILABLE .. "Pass gave a token that is empty or not plain text."
+        return UNAVAILABLE .. "The token is empty or not plain text."
+    elseif reason == Reason.SECRET then
+        local source = `Cannot read the Pomb token from {required(named.reference)}`
+        return UNAVAILABLE .. with_cause(source, named.message)
     elseif reason == Reason.NO_COLUMN then
         return UNAVAILABLE .. "The board has no " .. required(named.name) .. " column."
     elseif reason == Reason.NO_LANE then

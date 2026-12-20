@@ -62,8 +62,8 @@ test("delete notes the reason, then moves the card to the bin with the lead toke
     ok(sent:find("DELETE /api/tasks/" .. ID_A .. " ", 1, true), sent)
 
     -- Expect the lead token to be the only one read
-    ok(calls:find("pass show secrets/lead/token/pomb", 1, true), calls)
-    eq(calls:find("pass show secrets/worker", 1, true), nil)
+    ok(calls:find("gpg read secrets/lead/token/pomb", 1, true), calls)
+    eq(calls:find("gpg read secrets/worker", 1, true), nil)
     ok(sent:find("the lead deletes this card, reason: duplicate", 1, true), sent)
 end)
 
@@ -319,7 +319,7 @@ test("restore reads the bin and posts the restore with the ordinary token", func
     ok(sent:find("/api/boards/board-1/bin", 1, true), sent)
     ok(sent:find("POST /", 1, true), sent)
     ok(sent:find("/api/bin/" .. ID_A .. "/restore", 1, true), sent)
-    ok(read(root, "calls"):find("pass show secrets/worker/token/pomb", 1, true))
+    ok(read(root, "calls"):find("gpg read secrets/worker/token/pomb", 1, true))
 end)
 
 test("restore on a local board says it has no bin", function()

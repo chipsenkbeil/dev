@@ -5,6 +5,7 @@ local http = require("@dev/http")
 local gateway = require("@dev/board/gateway")
 local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
+local secretref = require("@dev/board/secretref")
 
 local FAILED_SUFFIX = ".failed"
 local CONNECT_SECONDS = 10
@@ -29,8 +30,8 @@ export type Args = {
     ticks: number,
     ---the server's base URL
     url: string,
-    ---the `pass` entry of the token
-    entry: string,
+    ---the reference of the token, `pass:<entry>`, `keychain:`, `age:` or `env:`
+    reference: string,
     ---the seconds between two renewals
     tick: number,
     ---the holder's name
@@ -79,7 +80,11 @@ local function read_token(args: Args): (string?, string?)
     if args.tokenfile and args.tokenfile ~= "" and fs.is_file(args.tokenfile) then
         return filed(args.tokenfile), nil
     end
-    local token, _, source = passlock.read(args.entry)
+    local entry = args.reference:match("^pass:(.+)$")
+    if not entry then
+        return (secretref.read(args.reference)), nil
+    end
+    local token, _, source = passlock.read(entry)
     return token, source
 end
 
@@ -140,7 +145,7 @@ function M.run(args: Args): number
                     break
                 end
                 healed = true
-                if keychain.drop(args.entry) ~= 0 then
+                if keychain.drop(args.reference:sub(#"pass:" + 1)) ~= 0 then
                     break
                 end
             elseif status and status >= CLIENT_LOW and status <= CLIENT_HIGH then

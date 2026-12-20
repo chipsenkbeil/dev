@@ -211,6 +211,7 @@ local function reworded_statuses(root, home)
             ROOT = root,
             XDG_STATE_HOME = home .. "/state",
             DEV_PASS_LOCK = home .. "/pass.lock",
+            PASSWORD_STORE_DIR = root .. "/store",
         },
         stderr = "stdout",
     })

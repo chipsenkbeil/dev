@@ -126,56 +126,72 @@ having no checks rows.
 
 ## The token
 
-`token` names a `pass` entry. dev runs `pass show` under a 10 second timeout
-with `PASSWORD_STORE_GPG_OPTS="--pinentry-mode error --batch"`. A locked
-store fails at once with `Board unavailable: Pass is locked or has no entry
-...` instead of waiting on a prompt.
+`[board.pomb] token` in the user file is a reference that starts with `pass:`,
+`keychain:`, `age:` or `env:`, as `dev.secret` reads them (`dev help modules`).
+A missing token, or one with none of those prefixes, stops the command with
+`Set [board.pomb] token in ~/.config/dev/config.toml to a reference that starts
+with pass:, keychain:, age: or env:.`
+
+A `pass:` reference is read through `dev.secret`, which decrypts the entry with
+`gpg` and never runs the `pass` script. The read has no prompt and a 10 second
+bound, so a locked store fails at once with `Board unavailable: The password
+store is locked or has no entry ...` instead of waiting on a pinentry.
+
+A `keychain:`, `age:` or `env:` reference is read once per process, with no
+prompt, and skips the lock and the Keychain cache below. A read that fails says
+`Board unavailable: Cannot read the Pomb token from REF: REASON.` A bad
+reference never heals by waiting, so a write is never queued for it.
 
 The three board helpers, `passlock`, `keychain` and `keepalive`, are Luau
 modules of `dev.board`, and `dev __board NAME` is their hidden entry point.
+The keep-alive loop of a claim takes the token reference as its argument. It
+reads a `pass:` token through `passlock` and any other reference through
+`dev.secret`, with no prompt.
 
-`dev __board passlock` runs `pass` under one kernel file lock on
+`dev __board passlock` reads a `pass:` entry under one kernel file lock on
 `/tmp/dev-pass-<uid>.lock`, taken with `flock` or, where that is missing,
 `lockf` (macOS). Concurrent dev calls and keep-alive ticks queue instead of
 crowding the hardware key.
 
 - wait: up to 2 minutes for the lock, then it exits 124 like a timeout.
   `DEV_PASS_LOCK_SECS` changes the bound.
+- read: a store that cannot be read, or a `gpg` that outlives 10 seconds,
+  exits 1 with the reason on standard error.
 - dead holder: the kernel frees the lock when its holder dies, so nothing
   takes it over.
 - reads: a dev process reads each entry once, while the keep-alive loop reads
   it on every tick.
 
-On a machine with `/usr/bin/security` (macOS), the Keychain answers before
-`pass`. `dev __board keychain` keeps the token as a generic password named
-`dev-pomb-token:<entry>`, one item per `pass` entry.
+On a machine with `/usr/bin/security` (macOS), the Keychain answers a `pass:`
+reference before the password store. `dev __board keychain` keeps the token as
+a generic password named `dev-pomb-token:<entry>`, one item per `pass:` entry.
 
 `dev __board passlock` reads the Keychain first, with no lock and no hardware
-key. On a
-miss it reads `pass` under the lock and stores the token.
+key. On a miss it reads the entry under the lock and stores the token.
 
 The item is created through `security -i`, which takes the command on
 standard input to keep the token out of every argument list. It is created
 with `-T /usr/bin/security` to make reading it raise no prompt.
 
 Every Keychain call runs under a 3 second timeout. Any failure, a locked
-keychain included, falls through to `pass`. A machine without `security`
-reads `pass` alone.
+keychain included, falls through to the password store. A machine without
+`security` reads the store alone.
 
 When Pomb answers 401 to a token from the Keychain, dev deletes the item,
-reads `pass` once and repeats the request once, to replace a rotated token.
+reads the store once and repeats the request once, to replace a rotated token.
 A delete that fails ends the retry, and the 401 is reported. The keep-alive
 loop does the same on a tick.
 
 `DEV_BOARD_TOKEN` carries a role token a lead issued. When it is set and not
-empty, dev board sends it in place of the `pass` entry and reads neither
-`pass` nor the Keychain. The keep-alive loop does the same on a tick.
+empty, dev board sends it in place of the configured `token` and reads neither
+the password store nor the Keychain. The keep-alive loop does the same on a
+tick.
 
 When `DEV_BOARD_TOKEN` is unset or empty, dev reads the token file for the
-current `DEV_AGENT`, then `pass` as above.
+current `DEV_AGENT`, then the configured `token` as above.
 
 A 401 under either role token is refused, with no retry and no fallback to
-the `pass` token. The refusal says:
+the configured `token`. The refusal says:
 
 - `The issued token in DEV_BOARD_TOKEN was refused by Pomb.` for the variable.
 - `The role token file for DEV_AGENT was refused by Pomb.` for the file.
@@ -261,9 +277,9 @@ reads the file once more:
 - another token: it retries the request once with it.
 - the same token: it fails with the expired message and makes no second try.
 
-A token from `DEV_BOARD_TOKEN` or from `pass` is never retried this way, and
-an expired one fails with the expired message as before. A runner cannot mint
-for itself, and dispatch's own re-mint is a separate matter.
+A token from `DEV_BOARD_TOKEN` or from the configured `token` is never retried
+this way, and an expired one fails with the expired message as before. A runner
+cannot mint for itself, and dispatch's own re-mint is a separate matter.
 
 `dev board status` warns a lead who mints by hand. When a token file expires
 within the hour or has expired, it prints a tokens: line with both counts, and
@@ -2053,8 +2069,10 @@ A local board works as follows:
 ## When Pomb is unreachable
 
 On a Pomb board, a write that cannot reach Pomb, or cannot read the token
-(`pass` is locked), goes into a queue. The queued commands are `add`, `move`,
-`note`, `size`, `label`, `link`, `edit` and `outcome`. `check` is never queued.
+(the password store is locked), goes into a queue. The queued commands are
+`add`, `move`, `note`, `size`, `label`, `link`, `edit` and `outcome`. `check` is
+never queued. Waiting does not mend a token reference that cannot be read from
+`keychain:`, `age:` or `env:`, so a write for it is never queued.
 
 A timeout or a gateway error may come after Pomb applied the change. For those,
 only a command that is safe to repeat is queued:
@@ -2176,9 +2194,9 @@ waiting.
 sat in Blocked or Icebox when it started has left it. It then prints
 `Events were trimmed. Check the board.` after the lines it holds.
 
-An unreachable Pomb (no route, a locked `pass`, a gateway error) is retried
-after a pause that doubles from 30 seconds to 5 minutes and starts over after a
-good read. After ten failures in a row `wait` exits 1 with the message.
+An unreachable Pomb (no route, a locked password store, a gateway error) is
+retried after a pause that doubles from 30 seconds to 5 minutes and starts over
+after a good read. After ten failures in a row `wait` exits 1 with the message.
 
 Pomb allows 4 open waits per token and every session shares one, so a fifth
 session gets a 429 with the code `too_many_waits`. That is never a failure.
@@ -2363,8 +2381,8 @@ The loop's state is a file named for the card in `$XDG_STATE_HOME/dev/board/`,
 or `~/.local/state/dev/board/`, with the card, the fence and the loop's pid at
 mode 600. It never holds the token.
 
-The loop reads the token for each renewal, from the Keychain or else `pass`, and
-hands it to curl on standard input to keep it out of every argument list,
+The loop reads the token for each renewal, from the Keychain or else the store,
+and hands it to curl on standard input to keep it out of every argument list,
 environment variable, file or output. While you hold a card, `move` and `note`
 send its owner fence, and `ls` shows each live owner's holder in a column before
 the name.
@@ -6037,9 +6055,10 @@ or any directory below it means that checkout's `.dev/config.toml` has no
 project, or that project has no `[board]` section.
 
 The Pomb server and the token reference come from `[board.pomb]` (`url`,
-`token = "pass:<entry>"` and `lead_token = "pass:<entry>"`) in the user file
-`~/.config/dev/config.toml` alone, read with `config.user`. A project file
-cannot name another server for the token to go to.
+`token` and `lead_token`, each a `pass:`, `keychain:`, `age:` or `env:`
+reference) in the user file `~/.config/dev/config.toml` alone, read with
+`config.user`. A project file cannot name another server for the token to go
+to.
 
 ### The keep-alive loop
 
@@ -6063,8 +6082,9 @@ Every 5 minutes (`sleep` with the tick in seconds as its seventh argument)
 the loop does these in order:
 
 1. It checks that the state file still holds its fence.
-2. It reads the token through the same `dev __board passlock` as
-   `dev.board.pomb`, Keychain first. A token that cannot be read, or has a
+2. It reads a `pass:` token through the same `dev __board passlock` as
+   `dev.board.pomb`, Keychain first, and a `keychain:`, `age:` or `env:`
+   token through `dev.secret`. A token that cannot be read, or has a
    character outside `A-Za-z0-9._~+/=-`, skips that renewal and counts as a
    tick.
 3. It sends `POST /api/tasks/{id}/owner/renew` with
@@ -6090,7 +6110,7 @@ up to 3 times in its tick, after a wait of 2 and then 4 seconds that never
 exceeds the tick. Each answer that is not 2xx, and each missing answer, adds a
 line of the epoch second and the status (`none` for no answer) to
 `<card id>.failed` beside the state file. A tick whose tries all fail still
-counts, and a network failure, a 5xx or a failed `pass` read (a locked store)
+counts, and a network failure, a 5xx or a failed store read (a locked store)
 keeps the loop going until the cap. A move made outside `dev board move` does
 not stop it.
 
@@ -6259,8 +6279,8 @@ Queued commands:
   `link`, `edit`, `rename` and `outcome` on a Pomb board queue themselves when
   Pomb could not be asked. That is `dev.board.pomb.unreachable`, which reads
   the reason the backend recorded for its latest failed request, never the
-  wording of the message: `pass` timed out or is locked, or curl could not
-  resolve or connect (exit 5, 6 or 7).
+  wording of the message: the password store timed out or is locked, or curl
+  could not resolve or connect (exit 5, 6 or 7).
 - `move`, `size`, `label`, `link`, `edit`, `rename` and `outcome` with
   `--tick` or `--untick` are safe to apply twice. For them a curl timeout, a
   502, 503 or 504, or an answer that is not JSON also queues.
@@ -6564,19 +6584,24 @@ unavailable: Pomb has no board named X.`
 ### Reading the token
 
 On a miss in the Keychain, `dev __board passlock` reads the token with
-`timeout 10 pass show <entry>`.
+`dev.secret.get("pass:<entry>", { prompt = false, timeout = 10 })`.
 
-- environment: `PASSWORD_STORE_GPG_OPTS="--pinentry-mode error --batch"`.
-- stdin: none, so a locked store fails at once with
-  `Board unavailable: Pass is locked or has no entry <entry>.` A timeout says
-  `Board unavailable: Pass timed out.`
+- gpg: it runs with `--pinentry-mode error` and no stdin, so a locked store
+  fails at once with
+  `Board unavailable: The password store is locked or has no entry <entry>.`
+  A gpg still running after 10 seconds is killed and fails the same way.
+- a lock wait that runs out says `Board unavailable: The password store timed
+  out.`
+- a `keychain:`, `age:` or `env:` token is read with
+  `dev.secret.get(ref, { prompt = false })` and a failed read says
+  `Board unavailable: Cannot read the Pomb token from <ref>: <reason>.`
 - a token with any character outside `A-Za-z0-9._~+/=-` is refused without
-  being shown.
+  being shown, as `Board unavailable: The token is empty or not plain text.`
 
 The token reaches curl only as the config line `header = "Authorization:
 Bearer ..."` on standard input (`curl -K -`, through `dev.os.capture_input`).
 It is in no argument list, no environment variable, no file and no message.
-`BASH_ENV`, `ENV`, `PS4` and `VERBOSE` are unset for `pass` and curl, so `-vv`
-never traces them.
+`BASH_ENV`, `ENV`, `PS4` and `VERBOSE` are unset for curl, so `-vv` never
+traces them.
 
 The response is read from a temporary file that `capture_input` removes.

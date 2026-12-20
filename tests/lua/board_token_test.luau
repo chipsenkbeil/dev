@@ -163,11 +163,10 @@ local function sandbox()
 
     -- Stub the credential helpers so each role finds its own standing token
     executable(root .. "/bin/security", table.concat({ "#!/bin/sh", "exit 1", "" }, "\n"))
-    executable(
-        root .. "/bin/pass",
+    support.gpg_stub(
+        root,
         table.concat({
-            "#!/bin/sh",
-            'printf "pass %s\\n" "$*" >>"$ROOT/calls"',
+            'printf "gpg %s\\n" "$*" >>"$ROOT/calls"',
             'case "$*" in *lead*) echo "'
                 .. LEAD
                 .. '" ;; *reviewer*) echo "'
@@ -177,7 +176,6 @@ local function sandbox()
                 .. '" ;; *) echo "'
                 .. WORKER
                 .. '" ;; esac',
-            "",
         }, "\n")
     )
     return root, home
@@ -621,14 +619,14 @@ test("token-lookup-order reads DEV_BOARD_TOKEN, then the file for DEV_AGENT, the
     ok(code == 0, out)
     ok(last(root):find("Bearer " .. ENV_TOKEN, 1, true), requests(root))
     eq(requests(root):find(RAW, 1, true), nil)
-    eq(occurrences(read(root, "calls"), "pass show"), 0)
+    eq(occurrences(read(root, "calls"), "gpg read"), 0)
 
     -- Read the agent's own file when there is no environment token
     assert(fs.write(SERVERS[root].log, ""))
     out, code = dev(root, home, { "board", "boards" }, { agent = NAME })
     ok(code == 0, out)
     ok(last(root):find("Bearer " .. RAW, 1, true), requests(root))
-    eq(occurrences(read(root, "calls"), "pass show"), 0)
+    eq(occurrences(read(root, "calls"), "gpg read"), 0)
 
     -- Fall back to the worker token for an agent with no file
     assert(fs.write(SERVERS[root].log, ""))
@@ -652,7 +650,7 @@ test("token-lookup-refused never retries a refused file token with pass", functi
     local out, code = dev(root, home, { "board", "boards" }, { agent = NAME })
     ok(code == 1, out)
     ok(out:find("role token file for DEV_AGENT was refused", 1, true), out)
-    eq(occurrences(read(root, "calls"), "pass show"), 0)
+    eq(occurrences(read(root, "calls"), "gpg read"), 0)
     eq(out:find(RAW, 1, true), nil, out)
     eq(read(root, "calls"):find(RAW, 1, true), nil)
     eq(targets(root):find(RAW, 1, true), nil)
@@ -664,7 +662,7 @@ test("token-lookup-refused never retries a refused file token with pass", functi
     out, code = dev(root, home, { "board", "boards" }, { agent = NAME })
     ok(code == 1, out)
     ok(out:find("expired", 1, true), out)
-    eq(occurrences(read(root, "calls"), "pass show"), 0)
+    eq(occurrences(read(root, "calls"), "gpg read"), 0)
 end)
 
 test("token-dir-relative writes the token file under the state home", function()

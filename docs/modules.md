@@ -651,8 +651,11 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
 - `@dev/board/wiring`: the flag parsing and rows behind `board check`, and the
   landing problems, turn wait and held landing behind `board land`.
 - `@dev/board/pomb`: that interface over curl. The token comes from
-  `DEV_BOARD_TOKEN`, then the file for `DEV_AGENT`, then `pass`, and goes to
-  curl on standard input.
+  `DEV_BOARD_TOKEN`, then the file for `DEV_AGENT`, then the `[board.pomb]
+  token` reference read through `dev.secret`, and goes to curl on standard
+  input.
+- `@dev/board/secretref`: the board token read from a `keychain:`, `age:` or
+  `env:` reference through `dev.secret`, kept once per reference.
 - `@dev/board/tokenfile`: the role token files `dev board token mint` writes.
   It holds the directory, the name by a hash of the agent, the 0600 write,
   the read, the delete and the sweep of expired files.

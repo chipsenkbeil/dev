@@ -58,6 +58,7 @@ test("pomb refusals are full sentences", function()
             HOME = home,
             ROOT = root,
             DEV_PASS_LOCK = root .. "/pass.lock",
+            PASSWORD_STORE_DIR = root .. "/store",
         },
         stderr = "stdout",
     })
@@ -97,6 +98,7 @@ test("unreachable classifies each recorded reason", function()
         { reason = Reason.DENIED, detail = { status = 403 } },
         { reason = Reason.EXPIRED, detail = { status = 401 } },
         { reason = Reason.PASS_EMPTY, detail = {} },
+        { reason = Reason.SECRET, detail = { reference = "env:POMB_TOKEN", message = "unset" } },
     }
     for _, failure in ipairs(always) do
         eq(pomb.unreachable(failure, false), true, failure.reason)
@@ -142,6 +144,7 @@ test("a pomb backend records why its latest request failed", function()
                 HOME = home,
                 ROOT = root,
                 DEV_PASS_LOCK = root .. "/pass.lock",
+                PASSWORD_STORE_DIR = root .. "/store",
             },
             stderr = "stdout",
         })
@@ -192,6 +195,7 @@ test("whoami names a closed reason beside the sentence of each failure", functio
             HOME = home,
             ROOT = root,
             DEV_PASS_LOCK = root .. "/pass.lock",
+            PASSWORD_STORE_DIR = root .. "/store",
         }
         for name, value in pairs(extra or {}) do
             env[name] = value

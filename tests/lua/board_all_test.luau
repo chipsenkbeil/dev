@@ -109,11 +109,7 @@ local function sync(box)
     routes[#routes + 1] = { path = "*", body = '{"ok":true}' }
     box.server:set(routes)
 end
-local PASS = table.concat({
-    "#!/bin/sh",
-    string.format('echo "%s"', TOKEN),
-    "",
-}, "\n")
+local PASS = string.format('echo "%s"', TOKEN)
 
 local function executable(path, body)
     assert(fs.write(path, body))
@@ -179,9 +175,9 @@ local function sandbox(files)
         assert(fs.write(root .. "/" .. name, body))
     end
 
-    -- Stub the keychain and the pass helper
+    -- Stub the keychain and gpg
     executable(root .. "/bin/security", table.concat({ "#!/bin/sh", "exit 1", "" }, "\n"))
-    executable(root .. "/bin/pass", PASS)
+    support.gpg_stub(root, PASS)
     return { root = root, home = home, server = server }
 end
 

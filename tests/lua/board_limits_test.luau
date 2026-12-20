@@ -64,15 +64,8 @@ local COLUMNS = {
     { ID.DONE, NAME.DONE },
 }
 
-local PASS = string.format(
-    table.concat({
-        "#!/bin/sh",
-        'case "$*" in *lead*) echo "%s" ;; *) echo "%s" ;; esac',
-        "",
-    }, "\n"),
-    LEAD_SECRET,
-    TOKEN
-)
+local PASS =
+    string.format('case "$*" in *lead*) echo "%s" ;; *) echo "%s" ;; esac', LEAD_SECRET, TOKEN)
 
 local function executable(path, body)
     assert(fs.write(path, body))
@@ -287,7 +280,7 @@ local function sandbox(opts)
             "",
         }, "\n")
     )
-    executable(root .. "/bin/pass", PASS)
+    support.gpg_stub(root, PASS)
     return { root = root, home = home }
 end
 

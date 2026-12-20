@@ -267,11 +267,11 @@ test("ls lists the cards in column order through pass and http", function()
         }, "\n")
     )
 
-    -- Expect the token read through pass and the Ready list fetched over http
+    -- Expect the token read through gpg without a prompt and the Ready list fetched over http
     local calls = read(root, "calls")
     ok(
         calls:find(
-            "pass show secrets/worker/token/pomb opts=--pinentry-mode error --batch",
+            "gpg read secrets/worker/token/pomb args=--batch --quiet --pinentry-mode error --decrypt",
             1,
             true
         ),

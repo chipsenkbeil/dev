@@ -13,6 +13,7 @@ local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
 local review = require("@dev/board/review")
 local runtime = require("@dev/runtime")
+local secretref = require("@dev/board/secretref")
 local shape = require("@dev/shape")
 local store = require("@dev/board/store")
 local tokenfile = require("@dev/board/tokenfile")
@@ -104,7 +105,8 @@ local TOP = 0
 local COMMENT_KIND = core.ACTOR.AGENT
 local DEFAULT_AUTHOR = "api-token"
 local ACTORS: { [string]: string } = { user = core.ACTOR.HUMAN, api_token = core.ACTOR.AGENT }
-local BAD_REF = "The token must be pass:<entry> in [board.pomb] of ~/.config/dev/config.toml."
+local BAD_REF = "Set [board.pomb] %s in ~/.config/dev/config.toml to a reference that starts with"
+    .. " pass:, keychain:, age: or env:."
 local TEMPLATE = "agent project"
 local UTC_STAMP = "!%Y-%m-%dT%H:%M:%S"
 local STAMP_CHARS = 19
@@ -174,7 +176,7 @@ local CARD_FIELDS: { [string]: CardField } = {
 
 ---Pomb over its HTTP API, through `dev.http`.
 ---
----The token comes from `pass` and goes only in the Authorization header, so it
+---The token comes from a secret store and goes only in the Authorization header, so it
 ---is in no argument list, no environment variable, no file and no output.
 local M = {}
 
@@ -192,7 +194,7 @@ M.Reason = Reasons
 export type Opts = {
     ---the server's base URL
     url: string,
-    ---`pass:<entry>`, where the token is kept, unneeded when `authorize` gives one
+    ---a `pass:`, `keychain:`, `age:` or `env:` reference, unneeded when `authorize` gives a token
     token: string?,
     ---the board's name
     name: string,
@@ -334,7 +336,7 @@ local COMMENT_ADDED = "comment_added"
 ---Tell whether a failure means Pomb could not be asked, as opposed to Pomb
 ---refusing the request.
 ---
----A request that never left the machine is unreachable: a `pass` that is locked
+---A request that never left the machine is unreachable: a password store that is locked
 ---or slow, or a request that could not resolve or connect (curl exit 5, 6 or 7). A
 ---timeout, a gateway error and a page that is not JSON may have followed an
 ---applied change, so they count only for a change that is safe to apply twice.
@@ -409,20 +411,25 @@ local function issued(): (string?, string?)
     return value, nil
 end
 
----Read the worker token from the Keychain or `pass`, without a prompt.
+---Read the worker token from a `pass:`, `keychain:`, `age:` or `env:` reference, without a prompt.
 ---
----A locked store fails at once instead of waiting for a pinentry. On a machine
----with `security`, the Keychain answers first and `pass` runs only on a miss.
----Reads queue on one lock shared by every process, and a process reads each
----entry once.
----@param ref `pass:<entry>`
+---A locked password store fails at once instead of waiting for a pinentry. For a `pass:`
+---reference on a machine with `security`, the Keychain answers first and the store is read only
+---on a miss. Those reads queue on one lock shared by every process, and a process reads each
+---reference once.
+---@param ref the reference, such as `pass:<entry>`
+---@param setting the `[board.pomb]` setting the reference came from, `token` when nil
 ---@return the token
 ---@return why it could not be read
 ---@return the reason and detail, nil when the reference is bad
-function M.token(ref: string?): (string?, string?, TokenFailure?)
+function M.token(ref: string?, setting: string?): (string?, string?, TokenFailure?)
+    local other = secretref.of(ref)
+    if other then
+        return secretref.read(other)
+    end
     local entry = entry_of(ref)
     if not entry then
-        return nil, BAD_REF, nil
+        return nil, BAD_REF:format(setting or "token"), nil
     end
     if tokens[entry] then
         return tokens[entry], nil, nil
@@ -449,8 +456,8 @@ function M.token(ref: string?): (string?, string?, TokenFailure?)
     return token, nil, nil
 end
 
----Forget a token that came from the Keychain, to send the next read to `pass`.
----@param ref `pass:<entry>`
+---Forget a token that came from the Keychain, to send the next read to the password store.
+---@param ref the `pass:<entry>` reference, the only one the Keychain holds
 ---@return whether the cached item was deleted and the token forgotten
 local function forget(ref: string?): boolean
     local entry = entry_of(ref)
@@ -538,7 +545,7 @@ function Backend.__request(
             self.__filed = token ~= nil
         end
         if not token then
-            token, message, why = M.token(self.__opts.token)
+            token, message, why = M.token(self.__opts.token, self.__opts.setting)
         end
         if not token then
             if why then
@@ -3885,9 +3892,9 @@ function Backend.keepalive(
     state: string,
     name: string
 ): (number?, string?)
-    local entry = entry_of(self.__opts.token)
-    if not entry then
-        return nil, BAD_REF
+    local reference = self.__opts.token
+    if not reference or not (entry_of(reference) or secretref.of(reference)) then
+        return nil, BAD_REF:format(self.__opts.setting or "token")
     end
     local proc = dev_os.spawn({
         runtime.exe,
@@ -3898,7 +3905,7 @@ function Backend.keepalive(
         string.format("%d", fence),
         string.format("%d", ticks),
         self.__opts.url,
-        entry,
+        reference,
         string.format("%d", claims.TICK_SECONDS),
         name,
         string.format("%d", claims.TTL_SECONDS),
@@ -4101,7 +4108,7 @@ function Backend.revoke(self: Backend, name: string): ({ revoked: boolean }?, st
     return { revoked = revoked }, nil, nil
 end
 
----Use a token already in hand instead of reading one with `pass`.
+---Use a token already in hand instead of reading one from its reference.
 ---@param secret the token, held in memory only
 function Backend.authorize(self: Backend, secret: string)
     self.__secret = secret

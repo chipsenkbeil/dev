@@ -649,7 +649,13 @@ function M.init(ctx: command.Ctx, init_opts: command.Opts): number
     if url == nil then
         return command.die(open.POMB_REFUSALS[pomb.Reason.BAD_URL])
     end
-    local pomb_opts: pomb.Opts = { url = url, token = token, name = name, lead = with_lead }
+    local pomb_opts: pomb.Opts = {
+        url = url,
+        token = token,
+        name = name,
+        lead = with_lead,
+        setting = open.LEAD_TOKEN_KEY,
+    }
     local backend, refused = pomb.new(pomb_opts)
     if not backend then
         return command.die(open.POMB_REFUSALS[refused or pomb.Reason.BAD_URL])

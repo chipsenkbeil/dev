@@ -806,8 +806,8 @@ local function sent_bodies(root)
     return table.concat(lines, "\n") .. (#lines > 0 and "\n" or "")
 end
 
----Make a Pomb project with a fake server, a stub `pass` and a stub `pomb`.
----@param opts `locked` makes the stub `pass` refuse
+---Make a Pomb project with a fake server, a stub `gpg` and a stub `pomb`.
+---@param opts `locked` makes the stub `gpg` refuse
 ---@return the project root
 ---@return the home directory
 local function pomb(opts)
@@ -832,15 +832,8 @@ local function pomb(opts)
     -- Start a fake Pomb server for the project
     SERVERS[root] = support.fake_http({})
 
-    -- Stub the pass command so it hands out the token or stays locked
-    executable(
-        root .. "/bin/pass",
-        table.concat({
-            "#!/bin/sh",
-            opts.locked and "exit 1" or ('echo "' .. TOKEN .. '"'),
-            "",
-        }, "\n")
-    )
+    -- Stub gpg so it hands out the token or stays locked
+    support.gpg_stub(root, opts.locked and "exit 1" or ('echo "' .. TOKEN .. '"'))
 
     -- Stub the pomb binary, which status looks for
     executable(`{root}/bin/pomb`, "#!/bin/sh\nexit 0\n")

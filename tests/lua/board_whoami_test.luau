@@ -75,15 +75,12 @@ local function sandbox(who, settings)
     -- Have the server say who the token is
     assert(fs.write(root .. "/who.json", who))
 
-    -- Stub the keychain and the pass helper
+    -- Stub the keychain and gpg
     executable(root .. "/bin/security", table.concat({ "#!/bin/sh", "exit 1", "" }, "\n"))
-    executable(
-        root .. "/bin/pass",
-        table.concat({
-            "#!/bin/sh",
-            [[printf 'pomb_%stoken0123456789\n' "$(basename "$2")"]],
-            "",
-        }, "\n")
+    support.gpg_stub(
+        root,
+        [[printf 'pomb_%stoken0123456789\n' "$(basename "$2")"]],
+        { "secrets/reviewer_token", "secrets/verifier_token", "secrets/lead_token" }
     )
     return root, home
 end

@@ -302,7 +302,7 @@ local function sandbox(opts)
         assert(fs.write(root .. "/freeze", ""))
     end
 
-    -- Stub the security, sleep and pass commands
+    -- Stub the security, sleep and gpg commands, with a password store gpg reads
     executable(
         root .. "/bin/security",
         table.concat({
@@ -329,14 +329,12 @@ local function sandbox(opts)
             "",
         }, "\n")
     )
-    executable(
-        root .. "/bin/pass",
+    support.gpg_stub(
+        root,
         table.concat({
-            "#!/bin/sh",
-            'printf "pass %s opts=%s\\n" "$*" "$PASSWORD_STORE_GPG_OPTS" >>"$ROOT/calls"',
+            'printf "gpg %s args=%s\\n" "$*" "$args" >>"$ROOT/calls"',
             'env >"$ROOT/env"',
             opts.locked and "exit 1" or ('echo "' .. TOKEN .. '"'),
-            "",
         }, "\n")
     )
 
@@ -467,16 +465,18 @@ local function occurrences(text, word)
     return select(2, text:gsub(word, ""))
 end
 
-local function shell(root, lock, script, secs)
-    return os.capture({ "sh", "-c", script }, {
-        env = {
-            PATH = root .. "/bin:" .. os.getenv("PATH"),
-            ROOT = root,
-            DEV_PASS_LOCK = lock,
-            DEV_PASS_LOCK_SECS = secs or "60",
-        },
-        stderr = "stdout",
-    })
+local function shell(root, lock, script, secs, extra)
+    local env = {
+        PASSWORD_STORE_DIR = root .. "/store",
+        PATH = root .. "/bin:" .. os.getenv("PATH"),
+        ROOT = root,
+        DEV_PASS_LOCK = lock,
+        DEV_PASS_LOCK_SECS = secs or "60",
+    }
+    for name, value in pairs(extra or {}) do
+        env[name] = value
+    end
+    return os.capture({ "sh", "-c", script }, { env = env, stderr = "stdout" })
 end
 
 local SECURITY = table.concat({
@@ -505,7 +505,7 @@ local function with_security(root, body)
     executable(root .. "/bin/security", body or SECURITY)
 end
 
-local function keepalive(root, ticks, tick_time, tokenfile)
+local function keepalive(root, ticks, tick_time, tokenfile, reference)
     sync(root)
     return BOARD
         .. "keepalive "
@@ -514,7 +514,9 @@ local function keepalive(root, ticks, tick_time, tokenfile)
         .. ticks
         .. " "
         .. base_url(root)
-        .. " Agents/x "
+        .. " "
+        .. (reference or "pass:Agents/x")
+        .. " "
         .. tick_time
         .. " dotfiles/x 900"
         .. (tokenfile and " " .. tokenfile or "")
@@ -547,16 +549,14 @@ local WORK_SECRET = "pomb_WORKtoken0123456789"
 local LEAD_SECRET = "pomb_LEADtoken0123456789"
 
 local function two_tokens(root)
-    executable(
-        root .. "/bin/pass",
+    support.gpg_stub(
+        root,
         table.concat({
-            "#!/bin/sh",
-            'printf "pass %s\\n" "$*" >>"$ROOT/calls"',
+            'printf "gpg %s\\n" "$*" >>"$ROOT/calls"',
             'case "$*" in',
             "*lead*) echo " .. LEAD_SECRET .. " ;;",
             "*) echo " .. WORK_SECRET .. " ;;",
             "esac",
-            "",
         }, "\n")
     )
 end
@@ -676,6 +676,7 @@ local function export_fetches(root, home, steps)
     )
     local out, code = os.capture(support.eval(pomb_script(root, script)), {
         env = {
+            PASSWORD_STORE_DIR = root .. "/store",
             PATH = root .. "/bin:" .. os.getenv("PATH"),
             HOME = home,
             ROOT = root,

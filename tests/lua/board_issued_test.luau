@@ -51,7 +51,7 @@ test(
         -- Expect the token as the bearer and no secret store read
         eq(code, 0, out)
         ok(requests(root):find("Bearer " .. ISSUED, 1, true), requests(root))
-        eq(occurrences(read(root, "calls"), "pass show"), 0)
+        eq(occurrences(read(root, "calls"), "gpg read"), 0)
         eq(read(root, "seccalls"), "")
     end
 )
@@ -63,7 +63,7 @@ test("DEV_BOARD_TOKEN unset or empty reads pass as before", function()
 
     -- Expect the pass token as the bearer
     eq(code, 0, out)
-    eq(occurrences(read(root, "calls"), "pass show"), 1)
+    eq(occurrences(read(root, "calls"), "gpg read"), 1)
     ok(requests(root):find("Bearer " .. TOKEN, 1, true), requests(root))
 
     -- List the board with no issued token
@@ -72,7 +72,7 @@ test("DEV_BOARD_TOKEN unset or empty reads pass as before", function()
 
     -- Expect pass read once again
     eq(code, 0, out)
-    eq(occurrences(read(root, "calls"), "pass show"), 1)
+    eq(occurrences(read(root, "calls"), "gpg read"), 1)
 end)
 
 test(
@@ -89,7 +89,7 @@ test(
         -- Expect a failure that names the issued token and no fallback to pass
         eq(code, 1)
         ok(out:find("issued token", 1, true), out)
-        eq(occurrences(read(root, "calls"), "pass show"), 0)
+        eq(occurrences(read(root, "calls"), "gpg read"), 0)
     end
 )
 
@@ -110,7 +110,7 @@ test("DEV_BOARD_TOKEN refused with 401 on another board names the issued token",
     -- Expect a failure that names the issued token and no fallback to pass
     eq(code, 1)
     ok(out:find("issued token", 1, true), out)
-    eq(occurrences(read(root, "calls"), "pass show"), 0)
+    eq(occurrences(read(root, "calls"), "gpg read"), 0)
 end)
 
 test("DEV_BOARD_TOKEN never reaches the output, the arguments or the log", function()
@@ -137,7 +137,7 @@ test("the keep-alive loop under DEV_BOARD_TOKEN sends that token and never reads
 
     -- Expect the token as the bearer and no pass read
     ok(requests(root):find("Bearer " .. ISSUED, 1, true), requests(root))
-    eq(occurrences(read(root, "calls"), "pass show"), 0)
+    eq(occurrences(read(root, "calls"), "gpg read"), 0)
 end)
 
 local function keepalive_token_file(expires, env)
@@ -157,7 +157,7 @@ end
 test("keepalive-token-file sends the file token and never reads pass", function()
     local root = keepalive_token_file(0)
     ok(requests(root):find("Bearer pomb_FILEtoken0123456789", 1, true), requests(root))
-    eq(occurrences(read(root, "calls"), "pass show"), 0)
+    eq(occurrences(read(root, "calls"), "gpg read"), 0)
     root = keepalive_token_file(os.time() + 3600)
     ok(requests(root):find("Bearer pomb_FILEtoken0123456789", 1, true))
 end)
@@ -170,7 +170,7 @@ end)
 
 test("keepalive-token-file expired never falls back to pass", function()
     local root = keepalive_token_file(os.time() - 10)
-    eq(occurrences(read(root, "calls"), "pass show"), 0)
+    eq(occurrences(read(root, "calls"), "gpg read"), 0)
     eq(requests(root):find("Bearer", 1, true), nil)
     eq(requests(root), "")
 end)
