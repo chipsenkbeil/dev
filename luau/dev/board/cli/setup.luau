@@ -25,6 +25,7 @@ local WARNING_MARK = " (warning)"
 local DONE_MARK = " (done)"
 local CLEARS_BLOCKERS_MARK = " (clears blockers)"
 local BLOCKED_MARK = " (blocked)"
+local GATE_PENDING_MARK = " (gate pending)"
 
 type Result = common.Result
 
@@ -187,6 +188,7 @@ function M.columns(backend: core.Backend, _opts: command.Opts, args: command.Arg
             .. (if column.is_done then DONE_MARK else "")
             .. (if column.clears_blockers then CLEARS_BLOCKERS_MARK else "")
             .. (if column.is_blocked then BLOCKED_MARK else "")
+            .. (if column.gate_pending then GATE_PENDING_MARK else "")
     end
     return { output = table.concat(lines, "\n") }
 end

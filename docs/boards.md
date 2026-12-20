@@ -2676,7 +2676,8 @@ this project's board.
 
 - It prints one per line in board order, with ` (done)` after a column that
   finishes a card, then ` (clears blockers)` after one whose `clears_blockers`
-  flag is set, then ` (blocked)` after one whose `is_blocked` flag is set
+  flag is set, then ` (blocked)` after one whose `is_blocked` flag is set,
+  then ` (gate pending)` after the one whose `gate_pending` flag is set
   (`GET /api/boards/{id}`, `columns`).
 - A board the token does not see is exit 1 and says no board has that name.
 - A local board answers only for its own name and refuses any other with
@@ -2693,7 +2694,8 @@ project's Pomb board. It matches the name in any case and sends
 - A flag takes `on` or `off`, and any other value is exit 2.
 - `--gate-pending on` flags the column that holds landed cards for their trunk
   runs. At most one column holds it, and Pomb clears it on every other column
-  in the same write. The `gate_pending` column rules sit under `land`.
+  in the same write. The `gate_pending` column rules sit under `land`, and
+  `dev board columns` reads the flag back as ` (gate pending)`.
 - A call with no flag, or with no column name, is exit 2.
 - A name the board does not hold is exit 1 and says so.
 - A local board has no such flags and refuses with exit 1.

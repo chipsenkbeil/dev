@@ -173,6 +173,43 @@ test("columns marks a column that clears blockers or is blocked", function()
     )
 end)
 
+test("columns marks the gate pending column after the other marks", function()
+    -- Give a board with a plain, a gate pending and a blocked gate pending column
+    local root, home = sandbox()
+    assert(
+        fs.write(
+            root .. "/boards.json",
+            '[{"id":"board-1","name":"dotfiles","archived":false},'
+                .. '{"id":"board-2","name":"General","archived":false}]'
+        )
+    )
+    assert(
+        fs.write(
+            root .. "/general.json",
+            '{"id":"board-2","name":"General","swimlanes":[],"columns":['
+                .. '{"id":"c1","name":"Todo","gate_pending":false},'
+                .. '{"id":"c2","name":"Released","gate_pending":true},'
+                .. '{"id":"c3","name":"Stuck","is_blocked":true,"gate_pending":true},'
+                .. '{"id":"c4","name":"Finished","is_done":true,"clears_blockers":true,'
+                .. '"is_blocked":true,"gate_pending":true}]}'
+        )
+    )
+
+    -- Read its columns
+    local out, code = dev(root, home, { "board", "columns", "General" })
+    eq(code, 0, out)
+    eq(
+        out,
+        table.concat({
+            "Todo",
+            "Released (gate pending)",
+            "Stuck (blocked) (gate pending)",
+            "Finished (done) (clears blockers) (blocked) (gate pending)",
+            "",
+        }, "\n")
+    )
+end)
+
 test("the board name defaults to the project directory", function()
     local root, home = sandbox({
         project = table.concat({
