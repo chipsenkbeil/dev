@@ -203,7 +203,15 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 
 ### @dev/secret
 
-- `get(ref)` returns the secret a reference names, or `nil, reason`.
+- `get(ref, opts?)` returns the secret a reference names, or `nil, reason`.
+  `opts` is `{ prompt?, timeout? }`, which only a `pass:` reference reads. With
+  `prompt = false`, gpg runs with `--pinentry-mode error`, so a key whose
+  passphrase the agent lacks fails at once with gpg's own stderr as the reason.
+  `prompt` defaults to true. With `timeout = N`, a gpg still running after `N`
+  seconds is killed and the reason is `gpg did not finish within N seconds`.
+  `timeout` is a finite number, 0 or more, and defaults to no bound. A bad
+  `timeout` raises an argument error for every reference. The `env:`, `age:`
+  and `keychain:` references ignore both options.
 - `set(ref, value)` stores a secret, or returns `nil, reason`.
 - A reference is `PREFIX:REST`, and the prefix names the store: `pass:`,
   `keychain:`, `age:` or `env:`. `env:NAME` reads the variable `NAME`, and

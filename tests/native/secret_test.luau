@@ -78,6 +78,28 @@ check("get names the four prefixes for an unknown one", function()
     end
 end)
 
+check("get ignores prompt and timeout for an env reference", function()
+    os.setenv("DEV_SECRET_LUAU_TEST", VALUE)
+    local ok, value = pcall(secret.get, "env:DEV_SECRET_LUAU_TEST", { prompt = false, timeout = 0 })
+    os.setenv("DEV_SECRET_LUAU_TEST", nil)
+    assert(ok, value)
+    assert(value == VALUE)
+end)
+
+check("get raises an argument error for a bad timeout on any reference", function()
+    local expected = "timeout must be a number of seconds, 0 or more"
+    for _, timeout in { -1, 0 / 0, math.huge } do
+        local ok, err = pcall(secret.get, "env:DEV_SECRET_LUAU_UNSET", { timeout = timeout })
+        assert(not ok)
+        assert(string.find(tostring(err), expected, 1, true), err)
+    end
+end)
+
+check("get refuses a timeout that is not a number", function()
+    local ok = pcall(secret.get, "env:DEV_SECRET_LUAU_UNSET", { timeout = "x" })
+    assert(not ok)
+end)
+
 check("set refuses on env", function()
     local ok, reason = secret.set("env:DEV_SECRET_LUAU_TEST", VALUE)
     assert(ok == nil)

@@ -5,16 +5,17 @@
 
 use std::fmt::Display;
 use std::fs::{self, DirBuilder, Metadata, OpenOptions};
-use std::io::{self, Write as _};
+use std::io::{self, Read, Write as _};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
-use std::thread;
+use std::process::{Command, ExitStatus, Output, Stdio};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use age::x25519;
 use mlua::{Lua, Table};
 
 use crate::native::dirs;
-use crate::{native_fn, overlay};
+use crate::{Error, native_fn, native_struct, overlay};
 
 /// Name of this module under `dev`.
 pub const NAME: &str = "secret";
@@ -483,9 +484,91 @@ fn pass_root() -> Result<PathBuf, String> {
 /// Starts a `gpg` on the `PATH` that sees the overlay, so the program it starts never reads the
 /// `pass` script.
 fn gpg() -> Command {
-    let mut command = Command::new("gpg");
+    gpg_program("gpg")
+}
+
+/// Starts `program` as gpg, with the environment of the overlay.
+fn gpg_program(program: &str) -> Command {
+    let mut command = Command::new(program);
     overlay::apply(&mut command);
     command
+}
+
+/// How a `pass:` read treats a passphrase prompt and a gpg that does not finish.
+#[derive(Copy, Clone, Debug)]
+struct PassRead {
+    /// Whether gpg may ask for a passphrase.
+    prompt: bool,
+    /// How long gpg may run, forever when missing.
+    timeout: Option<Duration>,
+}
+
+impl Default for PassRead {
+    fn default() -> Self {
+        Self {
+            prompt: true,
+            timeout: None,
+        }
+    }
+}
+
+/// Reads everything a pipe holds on a thread, so a full pipe cannot stall the child.
+fn drain(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        pipe.read_to_end(&mut bytes).ok();
+        bytes
+    })
+}
+
+/// Milliseconds between exit checks of a bounded gpg.
+const POLL_INTERVAL_MILLIS: u64 = 10;
+
+/// Runs `command` to the end and collects its output, killing it after `limit` when one is given.
+fn run_bounded(mut command: Command, limit: Option<Duration>) -> Result<Output, String> {
+    // Run to the end when no limit is given
+    let Some(limit) = limit else {
+        return command.output().map_err(|error| gpg_start_reason(&error));
+    };
+
+    // Start the child and drain both pipes on threads
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| gpg_start_reason(&error))?;
+    let stdout = child.stdout.take().map(drain);
+    let stderr = child.stderr.take().map(drain);
+
+    // Poll for the exit, and kill the child at the deadline
+    let deadline = Instant::now().checked_add(limit);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if deadline.is_some_and(|deadline| Instant::now() >= deadline) => {
+                child.kill().ok();
+                child.wait().ok();
+                return Err(format!(
+                    "gpg did not finish within {} seconds",
+                    limit.as_secs_f64()
+                ));
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(POLL_INTERVAL_MILLIS)),
+            Err(error) => return Err(gpg_start_reason(&error)),
+        }
+    };
+
+    // Join the readers and build the output
+    let collect = |handle: Option<JoinHandle<Vec<u8>>>| {
+        handle
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default()
+    };
+    Ok(Output {
+        status,
+        stdout: collect(stdout),
+        stderr: collect(stderr),
+    })
 }
 
 /// Words a failure to start gpg.
@@ -513,8 +596,8 @@ fn pass_entry(root: &Path, name: &str) -> Result<PathBuf, String> {
 }
 
 /// Reads the first line of the entry `name` from the password store under `root`, decrypted by
-/// gpg.
-fn pass_get(root: &Path, name: &str) -> Result<String, String> {
+/// `program`, which is gpg outside a test.
+fn pass_get(program: &str, root: &Path, name: &str, read: PassRead) -> Result<String, String> {
     // Find the entry file
     let entry = pass_entry(root, name)?;
     match fs::metadata(&entry) {
@@ -526,12 +609,13 @@ fn pass_get(root: &Path, name: &str) -> Result<String, String> {
     }
 
     // Decrypt it with gpg
-    let output = gpg()
-        .args(["--batch", "--quiet", "--decrypt"])
-        .arg(&entry)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| gpg_start_reason(&error))?;
+    let mut command = gpg_program(program);
+    command.args(["--batch", "--quiet"]);
+    if !read.prompt {
+        command.args(["--pinentry-mode", "error"]);
+    }
+    command.arg("--decrypt").arg(&entry).stdin(Stdio::null());
+    let output = run_bounded(command, read.timeout)?;
     if !output.status.success() {
         return Err(gpg_failure(output.status, &output.stderr));
     }
@@ -633,12 +717,12 @@ fn pass_set(root: &Path, name: &str, value: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Resolves `reference` to its secret.
-fn resolve(reference: &str) -> Result<String, String> {
+/// Resolves `reference` to its secret, with `read` applied to a `pass:` reference only.
+fn resolve_with(reference: &str, read: PassRead) -> Result<String, String> {
     match backend(reference)? {
         Backend::Env(name) => env_get(name),
         Backend::Age(name) => age_get(&age_root()?, name),
-        Backend::Pass(name) => pass_get(&pass_root()?, name),
+        Backend::Pass(name) => pass_get("gpg", &pass_root()?, name, read),
         Backend::Keychain { service, account } => keychain_get(native_store(), service, account),
     }
 }
@@ -655,10 +739,54 @@ fn store(reference: &str, value: &str) -> Result<bool, String> {
     }
 }
 
+/// Resolves `reference` to its secret with the defaults of `get`.
+#[cfg(test)]
+fn resolve(reference: &str) -> Result<String, String> {
+    resolve_with(reference, PassRead::default())
+}
+
+/// Turns a timeout in seconds into a duration, refusing a negative or invalid one.
+fn limit_for(timeout: Option<f64>) -> Result<Option<Duration>, Error> {
+    match timeout {
+        None => Ok(None),
+        Some(seconds) => Duration::try_from_secs_f64(seconds).map(Some).map_err(|_| {
+            Error::Message(
+                "bad argument #2 to 'get' (timeout must be a number of seconds, 0 or more)"
+                    .to_owned(),
+            )
+        }),
+    }
+}
+
+native_struct! {
+    /// Options of `get`, which only a `pass:` reference reads.
+    pub struct GetOptions {
+        /// Whether gpg may ask for a passphrase, true when missing.
+        pub prompt: Option<bool>,
+        /// Seconds gpg may run before it is killed, forever when missing.
+        pub timeout: Option<f64>,
+    }
+}
+
+/// Reads the options of `get` into how a `pass:` read behaves.
+fn read_for(opts: Option<GetOptions>) -> Result<PassRead, Error> {
+    let (prompt, timeout) = opts.map_or((None, None), |opts| (opts.prompt, opts.timeout));
+    Ok(PassRead {
+        prompt: prompt.unwrap_or(true),
+        timeout: limit_for(timeout)?,
+    })
+}
+
 native_fn! {
-    /// Returns the secret a prefixed reference names, or `nil` and the reason.
-    pub fn get(_lua: &Lua, reference: String) -> mlua::Result<Result<String, String>> {
-        Ok(resolve(&reference))
+    /// Returns the secret a prefixed reference names, or `nil` and the reason. A `pass:` reference
+    /// reads the options `prompt` and `timeout`.
+    pub fn get(
+        _lua: &Lua,
+        reference: String,
+        opts: Option<GetOptions>,
+    ) -> mlua::Result<Result<String, String>> {
+        let read = read_for(opts)?;
+        Ok(resolve_with(&reference, read))
     }
 }
 
@@ -754,7 +882,7 @@ mod tests {
     #[test]
     fn pass_get_should_name_a_missing_entry() {
         let dir = TempDir::new().unwrap();
-        let reason = pass_get(dir.path(), "team/absent").unwrap_err();
+        let reason = pass_get("gpg", dir.path(), "team/absent", PassRead::default()).unwrap_err();
         assert_eq!(reason, "the pass: entry team/absent does not exist");
     }
 
@@ -765,7 +893,7 @@ mod tests {
         for name in ["", "/etc/passwd", "../outside", "a/../../b", "a//b", "a/"] {
             let reason = pass_set(dir.path(), name, SECRET).unwrap_err();
             assert!(reason.contains("relative path"), "{name}: {reason}");
-            let reason = pass_get(dir.path(), name).unwrap_err();
+            let reason = pass_get("gpg", dir.path(), name, PassRead::default()).unwrap_err();
             assert!(reason.contains("relative path"), "{name}: {reason}");
         }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
@@ -924,16 +1052,273 @@ mod tests {
         }
     }
 
-    impl Drop for Gpg {
-        fn drop(&mut self) {
+    impl Gpg {
+        /// Stops the agent of this home, which drops every passphrase it cached.
+        fn stop_agent(&self) {
             let mut kill = Command::new("gpgconf");
             kill.args(["--kill", "gpg-agent"]);
             overlay::apply(&mut kill);
             kill.status().ok();
+        }
+
+        /// Makes a key for `email` that a passphrase locks, and seals the entry `name` to it with
+        /// the agent stopped afterwards, so the passphrase is in no cache.
+        fn seal_locked(&self, name: &str, email: &str) {
+            self.run(&[
+                "--batch",
+                "--pinentry-mode",
+                "loopback",
+                "--passphrase",
+                "locked-passphrase",
+                "--quick-gen-key",
+                email,
+                "default",
+                "default",
+                "never",
+            ]);
+            let plain = self.store.path().join("plain.txt");
+            fs::write(&plain, SECRET).unwrap();
+            let entry = self.store.path().join(format!("{name}.gpg"));
+            self.run(&[
+                "--batch",
+                "--yes",
+                "--recipient",
+                email,
+                "--output",
+                entry.to_str().unwrap(),
+                "--encrypt",
+                plain.to_str().unwrap(),
+            ]);
+            fs::remove_file(plain).unwrap();
+            self.stop_agent();
+        }
+    }
+
+    impl Drop for Gpg {
+        fn drop(&mut self) {
+            self.stop_agent();
             fs::remove_dir_all(&self.home).ok();
             overlay::set("GNUPGHOME", None);
             overlay::set("PASSWORD_STORE_DIR", None);
         }
+    }
+
+    /// Makes a store holding the empty entry `token`, for a stand-in program that never reads it.
+    fn store_with_token() -> TempDir {
+        let store = TempDir::new().unwrap();
+        fs::write(store.path().join("token.gpg"), "").unwrap();
+        store
+    }
+
+    /// Writes an executable stand-in for gpg that runs the shell script `body`.
+    fn stand_in(dir: &TempDir, body: &str) -> String {
+        let script = dir.path().join("fake-gpg");
+        fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        script.to_str().unwrap().to_owned()
+    }
+
+    /// Holds the lock that keeps a process from forking while a stand-in script is open for write.
+    fn stand_in_lock() -> std::sync::MutexGuard<'static, ()> {
+        GPG_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Seconds a bounded read that stops at once may take, far above what it needs.
+    const AT_ONCE_LIMIT_SECS: u64 = 30;
+
+    #[test]
+    fn pass_get_should_pass_the_pinentry_error_mode_when_prompting_is_off() {
+        let _lock = stand_in_lock();
+        let (store, scripts) = (store_with_token(), TempDir::new().unwrap());
+        let args = scripts.path().join("args");
+        let program = stand_in(
+            &scripts,
+            &format!("echo \"$@\" > {}\necho {SECRET}", args.display()),
+        );
+        let read = PassRead {
+            prompt: false,
+            timeout: None,
+        };
+        assert_eq!(
+            pass_get(&program, store.path(), "token", read).unwrap(),
+            SECRET
+        );
+        let recorded = fs::read_to_string(args).unwrap();
+        assert!(recorded.contains("--pinentry-mode error"), "{recorded}");
+        assert!(recorded.contains("--batch"), "{recorded}");
+    }
+
+    #[test]
+    fn pass_get_should_leave_the_pinentry_mode_alone_by_default() {
+        let _lock = stand_in_lock();
+        let (store, scripts) = (store_with_token(), TempDir::new().unwrap());
+        let args = scripts.path().join("args");
+        let program = stand_in(
+            &scripts,
+            &format!("echo \"$@\" > {}\necho {SECRET}", args.display()),
+        );
+        pass_get(&program, store.path(), "token", PassRead::default()).unwrap();
+        let recorded = fs::read_to_string(args).unwrap();
+        assert!(!recorded.contains("--pinentry-mode"), "{recorded}");
+    }
+
+    #[test]
+    fn pass_get_should_kill_a_gpg_that_outlives_the_timeout_and_name_it() {
+        let _lock = stand_in_lock();
+        let (store, scripts) = (store_with_token(), TempDir::new().unwrap());
+        let program = stand_in(&scripts, "exec sleep 60");
+        let read = PassRead {
+            prompt: true,
+            timeout: Some(Duration::from_secs(1)),
+        };
+        let started = Instant::now();
+        let reason = pass_get(&program, store.path(), "token", read).unwrap_err();
+        assert_eq!(reason, "gpg did not finish within 1 seconds");
+        assert!(started.elapsed() < Duration::from_secs(AT_ONCE_LIMIT_SECS));
+    }
+
+    #[test]
+    fn pass_get_should_read_the_output_of_a_gpg_that_finishes_within_the_timeout() {
+        let _lock = stand_in_lock();
+        let (store, scripts) = (store_with_token(), TempDir::new().unwrap());
+        let program = stand_in(
+            &scripts,
+            concat!(
+                "head -c 500000 /dev/zero | tr '\\0' 'a'\n",
+                "echo\n",
+                "head -c 500000 /dev/zero | tr '\\0' 'b' >&2",
+            ),
+        );
+        let read = PassRead {
+            prompt: true,
+            timeout: Some(Duration::from_secs(60)),
+        };
+        let first = pass_get(&program, store.path(), "token", read).unwrap();
+        assert_eq!(first.len(), 500_000);
+    }
+
+    #[test]
+    fn pass_get_should_not_panic_for_a_timeout_past_the_clock() {
+        let _lock = stand_in_lock();
+        let (store, scripts) = (store_with_token(), TempDir::new().unwrap());
+        let program = stand_in(&scripts, &format!("echo {SECRET}"));
+        let read = PassRead {
+            prompt: true,
+            timeout: limit_for(Some(1e19)).unwrap(),
+        };
+        assert_eq!(
+            pass_get(&program, store.path(), "token", read).unwrap(),
+            SECRET
+        );
+    }
+
+    #[test]
+    fn pass_get_should_return_the_stderr_of_a_gpg_that_fails_within_the_timeout() {
+        let _lock = stand_in_lock();
+        let (store, scripts) = (store_with_token(), TempDir::new().unwrap());
+        let program = stand_in(&scripts, "echo 'gpg: no passphrase' >&2\nexit 2");
+        let read = PassRead {
+            prompt: false,
+            timeout: Some(Duration::from_secs(60)),
+        };
+        let reason = pass_get(&program, store.path(), "token", read).unwrap_err();
+        assert_eq!(reason, "gpg: no passphrase");
+    }
+
+    #[test]
+    fn limit_for_should_accept_no_timeout_and_zero_or_more_seconds() {
+        assert_eq!(limit_for(None).unwrap(), None);
+        assert_eq!(limit_for(Some(0.0)).unwrap(), Some(Duration::ZERO));
+        assert_eq!(
+            limit_for(Some(2.5)).unwrap(),
+            Some(Duration::from_millis(2500))
+        );
+    }
+
+    #[test]
+    fn limit_for_should_refuse_a_negative_or_invalid_timeout() {
+        for seconds in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300] {
+            let error = limit_for(Some(seconds)).unwrap_err().to_string();
+            assert!(error.contains("bad argument #2 to 'get'"), "{error}");
+            assert!(error.contains("0 or more"), "{error}");
+        }
+    }
+
+    #[test]
+    fn read_for_should_default_to_prompting_with_no_bound() {
+        for opts in [
+            None,
+            Some(GetOptions {
+                prompt: None,
+                timeout: None,
+            }),
+        ] {
+            let read = read_for(opts).unwrap();
+            assert!(read.prompt);
+            assert_eq!(read.timeout, None);
+        }
+    }
+
+    #[test]
+    fn read_for_should_carry_both_options() {
+        let read = read_for(Some(GetOptions {
+            prompt: Some(false),
+            timeout: Some(2.5),
+        }))
+        .unwrap();
+        assert!(!read.prompt);
+        assert_eq!(read.timeout, Some(Duration::from_millis(2500)));
+    }
+
+    #[test]
+    fn read_for_should_refuse_a_bad_timeout() {
+        let opts = GetOptions {
+            prompt: None,
+            timeout: Some(-1.0),
+        };
+        let error = read_for(Some(opts)).unwrap_err().to_string();
+        assert!(
+            error.contains("timeout must be a number of seconds"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn resolve_with_should_ignore_the_options_for_every_backend_but_pass() {
+        overlay::set("DEV_SECRET_TEST_OPTIONS", Some(SECRET));
+        let read = PassRead {
+            prompt: false,
+            timeout: Some(Duration::ZERO),
+        };
+        let from_env = resolve_with("env:DEV_SECRET_TEST_OPTIONS", read);
+        overlay::set("DEV_SECRET_TEST_OPTIONS", None);
+        assert_eq!(from_env.unwrap(), SECRET);
+        let reason = resolve_with("age:../outside", read).unwrap_err();
+        assert!(reason.contains("relative path"), "{reason}");
+        let reason = resolve_with("vault:x", read).unwrap_err();
+        assert!(reason.contains("pass:"), "{reason}");
+    }
+
+    #[test]
+    fn resolve_should_return_gpgs_stderr_at_once_for_a_locked_key_when_prompting_is_off() {
+        let gpg = Gpg::new();
+        gpg.seal_locked("locked", "dev-test-locked@example.invalid");
+        let read = PassRead {
+            prompt: false,
+            timeout: Some(Duration::from_secs(60)),
+        };
+        let started = Instant::now();
+        let reason = resolve_with("pass:locked", read).unwrap_err();
+        assert!(reason.starts_with("gpg:"), "{reason}");
+        assert!(reason.contains("decryption failed"), "{reason}");
+        assert!(started.elapsed() < Duration::from_secs(AT_ONCE_LIMIT_SECS));
     }
 
     #[test]
