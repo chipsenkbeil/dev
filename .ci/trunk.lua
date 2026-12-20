@@ -53,7 +53,7 @@ return {
         },
         test = {
             name = "test on ${target}",
-            matrix = { { target = "linux-rust" } },
+            matrix = { { target = "linux-rust", shape = "large" } },
             run = function()
                 prepare()
                 ci.sh(CARGO .. "cargo build --locked --bins --examples", { name = "build" })
