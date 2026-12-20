@@ -451,7 +451,7 @@ value in a project's `.dev/config.toml` leaves a key unset to the wizard.
 | Key | Needed | Answer |
 |---|---|---|
 | `board.pomb.url` | required | the Pomb URL |
-| `board.pomb.token` | required | a `pass:<entry>` reference, never the token |
+| `board.pomb.token` | required | a reference, or the token to store |
 | `gerrit.host` | optional | the Gerrit host name |
 | `board.pomb.field_prefix` | optional | the prefix of the board's custom field keys |
 | `gerrit.port` | optional | the Gerrit SSH port, a whole number from 1 to 65535 |
@@ -467,10 +467,18 @@ value in a project's `.dev/config.toml` leaves a key unset to the wizard.
 - With no terminal it asks nothing and writes nothing. It prints each key with
   `set`, `unset` or `unset, required`, and exits 1 when a required key is unset.
   A key with a default prints it, as `unset, default 3` for the round cap.
-- The token key holds only a `pass:<entry>` reference. The terminal does not
-  echo what is typed for it, and any other answer is refused with a sentence
-  that does not repeat the answer, and nothing is written for that key. The
-  wizard never runs `pass`, never reads a token and never prints one.
+- The token answer is a reference or the token itself. The terminal does not
+  echo what is typed for it. An answer that starts with `pass:`, `keychain:`,
+  `age:` or `env:` and has an entry after the colon is a reference, and it is
+  written as typed. A `pass:` or `age:` reference with an absolute entry or a
+  `..` segment is refused, as is a prefix with no entry. Any other answer is the
+  token. The wizard stores it with `dev.secret` at
+  `keychain:dev/board.pomb.token` first, and at `age:dev/board.pomb.token` when
+  the platform store takes nothing, and writes the reference that took it,
+  never the token. When both stores refuse, it prints
+  `Cannot store the token.` and what each store said, and asks again. A reason
+  that holds the token is withheld and named as withheld. No sentence it prints
+  repeats the answer.
 - The wizard does not ask for `github.owner`. Set it in the user file to name
   the owner in the remote that `dev init` prints, and `OWNER` is printed when
   it is unset.

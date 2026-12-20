@@ -94,7 +94,7 @@ local REQUIRED_SET = lines({
 
 local HOST_ONLY = lines({ "[gerrit]", 'host = "h"', "" })
 
-local function wizard(user, terminal, input)
+local function wizard(user, terminal, input, more)
     -- Make a project and a home, with the user config when given
     local root = support.sandbox({}, {})
     local home = support.tempdir()
@@ -105,18 +105,19 @@ local function wizard(user, terminal, input)
     end
 
     -- Run the wizard with the answers
-    local out, code = support.dev(root, { "config" }, {
-        input = input,
-        env = {
-            HOME = home,
-            NO_COLOR = "1",
-            FAKE_TTY = terminal and "1" or "0",
-            FAKE_DEV = "1",
-        },
-    })
+    local env = {
+        HOME = home,
+        NO_COLOR = "1",
+        FAKE_TTY = terminal and "1" or "0",
+        FAKE_DEV = "1",
+    }
+    for name, value in pairs(more or {}) do
+        env[name] = value
+    end
+    local out, code = support.dev(root, { "config" }, { input = input, env = env })
 
     -- Hand back what it printed and what it wrote
-    return out, code, fs.read(path)
+    return out, code, fs.read(path), home
 end
 
 test("dev config asks for each missing key on a terminal and appends the answers", function()
@@ -189,18 +190,149 @@ test(
     end
 )
 
-test("dev config refuses a token that is not a pass reference and writes nothing for it", function()
-    -- Answer the token with a raw value
-    local out, code, body = wizard(nil, true, lines({ "https://u", "raw-made-up-value", "" }))
-    eq(code, 1)
+local function no_bus(dir)
+    return { XDG_DATA_HOME = dir, DBUS_SESSION_BUS_ADDRESS = `unix:path={dir}/no-bus` }
+end
 
-    -- Refuse it without echoing it
-    ok(out:find("takes only a pass:<entry> reference", 1, true), out)
-    eq(out:find("raw-made-up-value", 1, true), nil)
+if os.name() == "Linux" then
+    test("dev config stores a token in the age store and writes only its reference", function()
+        -- Answer the token with a value on a host with no session bus
+        local data = support.tempdir()
+        local out, code, body = wizard(
+            nil,
+            true,
+            lines({ "https://u", "raw-made-up-value", "h", "", "", "", "" }),
+            no_bus(data)
+        )
+        eq(code, 0)
 
-    -- Write the url and no token
-    eq(assert(toml.parse(body)), { board = { pomb = { url = "https://u" } } })
-    eq(body:find("token", 1, true), nil)
+        -- Write the age reference and keep the value out of the output and the file
+        eq(assert(toml.parse(body)).board.pomb.token, "age:dev/board.pomb.token")
+        eq(out:find("raw-made-up-value", 1, true), nil)
+        eq(body:find("raw-made-up-value", 1, true), nil)
+
+        -- Read the token back through dev.secret
+        local script = "local v = require('@dev/secret').get('age:dev/board.pomb.token'); "
+            .. "require('@dev/os').stdout:write(tostring(v))"
+        local back = os.capture(support.eval(script), { env = { XDG_DATA_HOME = data } })
+        eq(back, "raw-made-up-value")
+    end)
+
+    test("dev config asks again when no store takes the token", function()
+        -- A data folder that is a file leaves the age store unusable, and no bus the keychain
+        local data = support.tempdir() .. "/blocked"
+        assert(fs.write(data, "x"))
+        local out, code, body = wizard(
+            nil,
+            true,
+            lines({ "https://u", "raw-made-up-value", "pass:ok/ref", "h", "", "", "", "" }),
+            no_bus(data)
+        )
+        eq(code, 0)
+
+        -- Say why without the value, and take the reference that came next
+        ok(out:find("Cannot store the token. The keychain refused it: ", 1, true), out)
+        ok(out:find(" The age store refused it: ", 1, true), out)
+        eq(out:find("raw-made-up-value", 1, true), nil)
+        eq(assert(toml.parse(body)).board.pomb.token, "pass:ok/ref")
+    end)
+end
+
+test("storing a token tries the keychain first and falls back to age", function()
+    -- Load the wizard's storing step
+    local config = require("@dev/cmd/config")
+
+    -- A keychain that takes the value is the only store asked
+    local calls = {}
+    local keychain = {
+        set = function(reference, value)
+            table.insert(calls, { reference, value })
+            return true
+        end,
+    }
+    eq(config.store_token("tok-en", keychain), "keychain:dev/board.pomb.token")
+    eq(calls, { { "keychain:dev/board.pomb.token", "tok-en" } })
+
+    -- A failing keychain sends the value to age
+    calls = {}
+    local broken = {
+        set = function(reference, value)
+            table.insert(calls, { reference, value })
+            if reference:find("^keychain:") then
+                return nil, "No Secret Service is reachable."
+            end
+            return true
+        end,
+    }
+    eq(config.store_token("tok-en", broken), "age:dev/board.pomb.token")
+    eq(#calls, 2)
+    eq(calls[2], { "age:dev/board.pomb.token", "tok-en" })
+end)
+
+test("storing a token names both reasons without the token when both stores fail", function()
+    local config = require("@dev/cmd/config")
+    local failing = {
+        set = function(reference)
+            return nil, reference:find("^keychain:") and "no bus." or "no folder"
+        end,
+    }
+    local reference, refusal = config.store_token("tok-en", failing)
+    eq(reference, nil)
+    eq(
+        refusal,
+        "Cannot store the token. The keychain refused it: No bus. The age store refused it: No folder."
+    )
+    eq(refusal:find("tok-en", 1, true), nil)
+end)
+
+test("storing a token withholds a store reason that holds the token", function()
+    -- Fail both stores with a reason that echoes the value they were given
+    local config = require("@dev/cmd/config")
+    local echoing = {
+        set = function(_, value)
+            return nil, `cannot keep {value} here`
+        end,
+    }
+    local reference, refusal = config.store_token("tok-en", echoing)
+
+    -- Print neither reason, and say why
+    eq(reference, nil)
+    eq(
+        refusal,
+        "Cannot store the token. "
+            .. "The keychain refused it, and its reason is withheld because it held the token. "
+            .. "The age store refused it, and its reason is withheld because it held the token."
+    )
+    eq(refusal:find("tok-en", 1, true), nil)
+end)
+
+test("dev config writes each reference prefix as typed and refuses a path out", function()
+    for _, reference in ipairs({ "pass:a/b", "keychain:svc/acct", "age:a/b", "env:POMB_TOKEN" }) do
+        local input = lines({ "https://u", reference, "h", "", "", "", "" })
+        local _, code, body = wizard(nil, true, input)
+        eq(code, 0)
+        eq(assert(toml.parse(body)).board.pomb.token, reference)
+    end
+
+    -- Refuse a path out of the store, an absolute entry and an empty one
+    local refusals = {
+        ["pass:../x"] = "The pass: reference names an entry in the store, not a path out.",
+        ["age:a/../x"] = "The age: reference names an entry in the store, not a path out.",
+        ["pass:/etc/x"] = "The pass: reference names an entry in the store, not a path out.",
+        ["age:/x"] = "The age: reference names an entry in the store, not a path out.",
+        ["env:"] = "The token reference env: needs an entry after the colon.",
+    }
+    for bad, sentence in pairs(refusals) do
+        local input = lines({ "https://u", bad, "" })
+        local out, code, body = wizard(nil, true, input, no_bus(support.tempdir()))
+        eq(code, 1)
+        ok(out:find(sentence, 1, true), out)
+        if bad ~= "env:" then
+            eq(out:find(bad, 1, true), nil)
+        end
+        eq(body:find("token", 1, true), nil)
+        eq(out:find("Cannot store", 1, true), nil)
+    end
 end)
 
 test("dev config takes a pass reference after it refused another answer", function()

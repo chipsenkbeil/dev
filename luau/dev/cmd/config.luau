@@ -4,16 +4,34 @@ local command = require("@dev/command")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local review = require("@dev/board/review")
+local secret = require("@dev/secret")
 local term = require("@dev/term")
 local text = require("@dev/text")
 local toml = require("@dev/toml")
 
-local PASS_ENTRY = "^[%w_./][%w_. /-]*$"
+---The stores a token value goes to, in the order they are tried
+local TOKEN_STORES = {
+    { reference = "keychain:dev/board.pomb.token", noun = "The keychain" },
+    { reference = "age:dev/board.pomb.token", noun = "The age store" },
+}
+---Reference prefixes the token answer may start with
+local REFERENCE_PREFIXES: { [string]: boolean } = {
+    pass = true,
+    keychain = true,
+    age = true,
+    env = true,
+}
 local MAX_PORT = 65535
 local MAX_PORT_DIGITS = 5
 
+---The part of `@dev/secret` that stores a value.
+export type Vault = {
+    ---store a value under a reference, or return nil and the reason
+    set: (reference: string, value: string) -> (boolean?, string?),
+}
+
 ---How an answer for a key becomes a value.
-export type Kind = "string" | "integer" | "list" | "pass"
+export type Kind = "string" | "integer" | "list" | "secret"
 
 type KindSet = {
     ---the answer is kept as typed
@@ -22,10 +40,10 @@ type KindSet = {
     INTEGER: Kind,
     ---the answer is a comma separated list
     LIST: Kind,
-    ---the answer is a `pass:<entry>` reference
-    PASS: Kind,
+    ---the answer is a reference or a secret value that the wizard stores
+    SECRET: Kind,
 }
-local Kind: KindSet = { STRING = "string", INTEGER = "integer", LIST = "list", PASS = "pass" }
+local Kind: KindSet = { STRING = "string", INTEGER = "integer", LIST = "list", SECRET = "secret" }
 
 ---What an answer becomes once converted.
 export type Value = string | number | { string }
@@ -56,9 +74,9 @@ M.KEYS = {
     { name = "board.pomb.url", kind = Kind.STRING, required = true, ask = "Pomb URL" },
     {
         name = "board.pomb.token",
-        kind = Kind.PASS,
+        kind = Kind.SECRET,
         required = true,
-        ask = "Pomb token reference, as pass:<entry>",
+        ask = "Pomb token, or a pass:, keychain:, age: or env: reference",
     },
     { name = "gerrit.host", kind = Kind.STRING, required = false, ask = "Gerrit host" },
     {
@@ -111,13 +129,58 @@ local function split_list(answer: string): { string }
     return items
 end
 
-local function convert(key: Key, answer: string): (Value?, string?)
-    if key.kind == Kind.PASS then
-        local entry = answer:match("^pass:(.+)$")
-        if entry and entry:find(PASS_ENTRY) and not entry:find("..", 1, true) then
-            return answer, nil
+local function escapes_store(rest: string): boolean
+    if rest:sub(1, 1) == "/" then
+        return true
+    end
+    for segment in rest:gmatch("[^/]+") do
+        if segment == ".." then
+            return true
         end
-        return nil, "The token key takes only a pass:<entry> reference. Nothing was kept for it."
+    end
+    return false
+end
+
+---Store a token value, or return the reference the answer already is.
+---
+---A reference is written unchanged. A value goes to `keychain:dev/board.pomb.token`, then to
+---`age:dev/board.pomb.token` when that set fails.
+---@param answer a reference or the token itself
+---@param vault the module that stores it, `@dev/secret` when nil
+---@return the reference to write, nil when nothing was stored
+---@return the sentence that says why, which never holds the token
+function M.store_token(answer: string, vault: Vault?): (string?, string?)
+    local prefix, rest = answer:match("^(%a+):(.*)$")
+    if prefix and REFERENCE_PREFIXES[prefix] then
+        if rest == "" then
+            return nil, `The token reference {prefix}: needs an entry after the colon.`
+        elseif (prefix == "pass" or prefix == "age") and escapes_store(rest or "") then
+            return nil, `The {prefix}: reference names an entry in the store, not a path out.`
+        end
+        return answer, nil
+    end
+    local store = vault or secret
+    local refusals: { string } = { "Cannot store the token." }
+    for _, target in ipairs(TOKEN_STORES) do
+        local stored, reason = store.set(target.reference, answer)
+        if stored then
+            return target.reference, nil
+        end
+        if reason and reason:find(answer, 1, true) then
+            refusals[#refusals + 1] =
+                `{target.noun} refused it, and its reason is withheld because it held the token.`
+        else
+            refusals[#refusals + 1] =
+                `{target.noun} refused it: {text.sentence(reason or "no reason given")}`
+        end
+    end
+    return nil, table.concat(refusals, " ")
+end
+
+local function convert(key: Key, answer: string): (Value?, string?)
+    if key.kind == Kind.SECRET then
+        local reference, refusal = M.store_token(answer)
+        return reference, refusal
     elseif key.kind == Kind.INTEGER then
         local number = answer:match("^%d+$") and #answer <= MAX_PORT_DIGITS and tonumber(answer)
         if number and number >= 1 and number <= MAX_PORT then
@@ -135,7 +198,7 @@ local function convert(key: Key, answer: string): (Value?, string?)
 end
 
 local function read_answer(key: Key): string?
-    if key.kind ~= Kind.PASS then
+    if key.kind ~= Kind.SECRET then
         return os.stdin:read("*l")
     end
     local restore = term.silent(0)
@@ -284,8 +347,9 @@ end
 ---Without a terminal it prints each key and whether it is set, and exits 1 when
 ---a required key is unset. On a terminal it asks for each unset key as a line
 ---on standard input and appends the answers to the user config, keeping what is
----there. An answer for `board.pomb.token` that is not `pass:<entry>` is
----refused and never printed or written, and the terminal does not echo it.
+---there. An answer for `board.pomb.token` is a reference, written as typed, or
+---the token, which `store_token` stores. The token is never printed or
+---written, and the terminal does not echo it.
 ---@return code 0, or 1 when a required key is still unset
 function M.run(): number
     local unset, is_unset = unset_keys()
