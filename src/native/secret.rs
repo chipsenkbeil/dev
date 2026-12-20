@@ -7,6 +7,8 @@ use std::fmt::Display;
 use std::fs::{self, DirBuilder, Metadata, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
+use std::thread;
 
 use age::x25519;
 use mlua::{Lua, Table};
@@ -22,6 +24,15 @@ const RECIPIENTS_FILE: &str = ".age-recipients";
 
 /// The suffix of an entry file.
 const ENTRY_SUFFIX: &str = ".age";
+
+/// The file in a password store folder that lists the gpg recipients of the entries below it.
+const PASS_RECIPIENTS_FILE: &str = ".gpg-id";
+
+/// The suffix of a password store entry file.
+const PASS_SUFFIX: &str = ".gpg";
+
+/// The folder of the password store under the home folder, when `PASSWORD_STORE_DIR` is unset.
+const PASS_DEFAULT_FOLDER: &str = ".password-store";
 
 /// The prefixes a reference may start with, one per store.
 const PREFIXES: [&str; 4] = ["pass", "keychain", "age", "env"];
@@ -44,6 +55,8 @@ enum Backend<'a> {
     Env(&'a str),
     /// An entry in the age store, named by the rest of the reference.
     Age(&'a str),
+    /// An entry in the password store, named by the rest of the reference.
+    Pass(&'a str),
     /// An entry in the platform's native store, named by a service and an account.
     Keychain { service: &'a str, account: &'a str },
 }
@@ -64,7 +77,7 @@ fn backend(reference: &str) -> Result<Backend<'_>, String> {
         "env" => Ok(Backend::Env(rest)),
         "age" => Ok(Backend::Age(rest)),
         "keychain" => keychain_parts(rest),
-        "pass" => Err("the pass: backend is not available yet".to_owned()),
+        "pass" => Ok(Backend::Pass(rest)),
         _ => Err(unknown_prefix()),
     }
 }
@@ -228,15 +241,24 @@ fn encrypt_reason(error: impl Display) -> String {
 
 /// Finds the file of the entry `name` in the store under `root`, refusing a name that leaves it.
 fn entry_path(root: &Path, name: &str) -> Result<PathBuf, String> {
+    plain_name("age", name)?;
+    Ok(root.join("store").join(format!("{name}{ENTRY_SUFFIX}")))
+}
+
+/// Refuses an entry `name` that is empty, absolute or has an empty or `..` segment.
+fn plain_name(prefix: &str, name: &str) -> Result<(), String> {
     let plain = !name.is_empty()
         && name.split('/').all(|part| !part.is_empty())
         && Path::new(name)
             .components()
             .all(|part| matches!(part, Component::Normal(_)));
-    if !plain {
-        return Err("the age: name must be a relative path with no empty or .. segment".to_owned());
+    if plain {
+        Ok(())
+    } else {
+        Err(format!(
+            "the {prefix}: name must be a relative path with no empty or .. segment"
+        ))
     }
-    Ok(root.join("store").join(format!("{name}{ENTRY_SUFFIX}")))
 }
 
 /// Gives the mode of `meta` when group or others can access the file.
@@ -436,20 +458,197 @@ fn age_set(root: &Path, name: &str, value: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Picks the password store folder: `dir` when it is set and not empty, else the default folder
+/// under the home folder.
+fn store_root(
+    dir: Result<Option<String>, overlay::OverlayNotUnicode>,
+    home: impl FnOnce() -> Result<PathBuf, String>,
+) -> Result<PathBuf, String> {
+    match dir {
+        Ok(Some(dir)) if !dir.is_empty() => Ok(PathBuf::from(dir)),
+        Ok(_) => home()
+            .map(|home| home.join(PASS_DEFAULT_FOLDER))
+            .map_err(|reason| format!("cannot find the home folder: {reason}")),
+        Err(overlay::OverlayNotUnicode) => {
+            Err("PASSWORD_STORE_DIR is set to a value that is not UTF-8".to_owned())
+        }
+    }
+}
+
+/// Finds the folder of the password store: `PASSWORD_STORE_DIR`, else `~/.password-store`.
+fn pass_root() -> Result<PathBuf, String> {
+    store_root(overlay::try_get("PASSWORD_STORE_DIR"), dirs::home_dir)
+}
+
+/// Starts a `gpg` on the `PATH` that sees the overlay, so the program it starts never reads the
+/// `pass` script.
+fn gpg() -> Command {
+    let mut command = Command::new("gpg");
+    overlay::apply(&mut command);
+    command
+}
+
+/// Words a failure to start gpg.
+fn gpg_start_reason(error: &io::Error) -> String {
+    format!("cannot run gpg: {error}")
+}
+
+/// Words a gpg that exited non-zero as its own stderr, trimmed, or its exit status when it said
+/// nothing.
+fn gpg_failure(status: ExitStatus, stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let text = text.trim();
+    if text.is_empty() {
+        format!("gpg failed with {status}")
+    } else {
+        text.to_owned()
+    }
+}
+
+/// Finds the file of the entry `name` in the password store under `root`, refusing a name that
+/// leaves it.
+fn pass_entry(root: &Path, name: &str) -> Result<PathBuf, String> {
+    plain_name("pass", name)?;
+    Ok(root.join(format!("{name}{PASS_SUFFIX}")))
+}
+
+/// Reads the first line of the entry `name` from the password store under `root`, decrypted by
+/// gpg.
+fn pass_get(root: &Path, name: &str) -> Result<String, String> {
+    // Find the entry file
+    let entry = pass_entry(root, name)?;
+    match fs::metadata(&entry) {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(format!("the pass: entry {name} does not exist"));
+        }
+        Err(error) => return Err(io_reason("read", &entry, &error)),
+    }
+
+    // Decrypt it with gpg
+    let output = gpg()
+        .args(["--batch", "--quiet", "--decrypt"])
+        .arg(&entry)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| gpg_start_reason(&error))?;
+    if !output.status.success() {
+        return Err(gpg_failure(output.status, &output.stderr));
+    }
+
+    // Keep the first line
+    let plain = String::from_utf8(output.stdout)
+        .map_err(|_| format!("the pass: entry {name} holds a value that is not UTF-8"))?;
+    Ok(plain.lines().next().unwrap_or_default().to_owned())
+}
+
+/// Finds the recipients of `entry`: the lines of the nearest `.gpg-id` file from its folder up to
+/// `root`.
+fn pass_recipients(root: &Path, entry: &Path) -> Result<Vec<String>, String> {
+    for folder in entry.ancestors().skip(1) {
+        let file = folder.join(PASS_RECIPIENTS_FILE);
+        match fs::read_to_string(&file) {
+            Ok(text) => {
+                let recipients: Vec<String> = text
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                if recipients.is_empty() {
+                    return Err(format!("{} lists no recipient", file.display()));
+                }
+                return Ok(recipients);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(io_reason("read", &file, &error)),
+        }
+        if folder == root {
+            break;
+        }
+    }
+    Err(format!(
+        "the pass: store {} has no {PASS_RECIPIENTS_FILE} file above the entry",
+        root.display()
+    ))
+}
+
+/// Encrypts `value` with gpg to every recipient.
+fn gpg_encrypt(recipients: &[String], value: &str) -> Result<Vec<u8>, String> {
+    // Start gpg with the recipients and pipes on all three streams
+    let mut command = gpg();
+    command.args(["--batch", "--yes", "--quiet", "--encrypt"]);
+    for recipient in recipients {
+        command.arg("--recipient").arg(recipient);
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| gpg_start_reason(&error))?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "cannot open the input of gpg".to_owned())?;
+
+    // Feed the value from a thread, so a large one cannot fill the output pipe and stall gpg
+    let output = thread::scope(|scope| {
+        scope.spawn(move || stdin.write_all(value.as_bytes()));
+        child.wait_with_output()
+    })
+    .map_err(|error| gpg_start_reason(&error))?;
+
+    // Return the sealed bytes, or gpg's own words
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        Err(gpg_failure(output.status, &output.stderr))
+    }
+}
+
+/// Writes the entry `name` to the password store under `root`, encrypted to its folder's
+/// recipients.
+fn pass_set(root: &Path, name: &str, value: &str) -> Result<bool, String> {
+    // Find the recipients of the entry's folder before touching the disk
+    let entry = pass_entry(root, name)?;
+    let recipients = pass_recipients(root, &entry)?;
+    let folder = entry
+        .parent()
+        .ok_or_else(|| "the pass: name has no folder".to_owned())?;
+    make_dirs(folder)?;
+
+    // Encrypt the value
+    let sealed = gpg_encrypt(&recipients, value)?;
+
+    // Write the result by an atomic rename
+    let staged = entry.with_extension("gpg.tmp");
+    private_file()
+        .create(true)
+        .truncate(true)
+        .open(&staged)
+        .and_then(|mut file| file.write_all(&sealed))
+        .and_then(|()| fs::rename(&staged, &entry))
+        .map_err(|error| io_reason("write", &entry, &error))?;
+    Ok(true)
+}
+
 /// Resolves `reference` to its secret.
 fn resolve(reference: &str) -> Result<String, String> {
     match backend(reference)? {
         Backend::Env(name) => env_get(name),
         Backend::Age(name) => age_get(&age_root()?, name),
+        Backend::Pass(name) => pass_get(&pass_root()?, name),
         Backend::Keychain { service, account } => keychain_get(native_store(), service, account),
     }
 }
 
-/// Stores `value` under `reference`, which the age: and keychain: backends allow.
+/// Stores `value` under `reference`, which the age:, pass: and keychain: backends allow.
 fn store(reference: &str, value: &str) -> Result<bool, String> {
     match backend(reference)? {
         Backend::Env(_) => Err("the env: backend cannot store a secret".to_owned()),
         Backend::Age(name) => age_set(&age_root()?, name, value),
+        Backend::Pass(name) => pass_set(&pass_root()?, name, value),
         Backend::Keychain { service, account } => {
             keychain_set(native_store(), service, account, value)
         }
@@ -514,12 +713,350 @@ mod tests {
     }
 
     #[test]
-    fn resolve_should_report_the_pass_store_as_unavailable() {
-        let reason = resolve("pass:x").unwrap_err();
+    fn backend_should_route_a_pass_reference_to_the_pass_store() {
+        assert!(matches!(
+            backend("pass:team/token"),
+            Ok(Backend::Pass("team/token"))
+        ));
+    }
+
+    #[test]
+    fn store_root_should_prefer_the_variable_over_the_home_folder() {
+        let root = store_root(Ok(Some("/srv/store".to_owned())), || {
+            Err("unused".to_owned())
+        });
+        assert_eq!(root.unwrap(), Path::new("/srv/store"));
+    }
+
+    #[test]
+    fn store_root_should_default_under_the_home_folder() {
+        for dir in [None, Some(String::new())] {
+            let root = store_root(Ok(dir), || Ok(PathBuf::from("/home/me")));
+            assert_eq!(root.unwrap(), Path::new("/home/me/.password-store"));
+        }
+    }
+
+    #[test]
+    fn store_root_should_refuse_a_variable_that_is_not_utf8() {
+        let reason = store_root(Err(overlay::OverlayNotUnicode), || {
+            Ok(PathBuf::from("/home/me"))
+        })
+        .unwrap_err();
+        assert!(reason.contains("PASSWORD_STORE_DIR"), "{reason}");
+    }
+
+    #[test]
+    fn store_root_should_name_a_home_folder_it_cannot_find() {
+        let reason = store_root(Ok(None), || Err("no home".to_owned())).unwrap_err();
+        assert!(reason.contains("no home"), "{reason}");
+    }
+
+    #[test]
+    fn pass_get_should_name_a_missing_entry() {
+        let dir = TempDir::new().unwrap();
+        let reason = pass_get(dir.path(), "team/absent").unwrap_err();
+        assert_eq!(reason, "the pass: entry team/absent does not exist");
+    }
+
+    #[test]
+    fn pass_get_and_set_should_refuse_a_name_that_leaves_the_store() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join(PASS_RECIPIENTS_FILE), "someone\n").unwrap();
+        for name in ["", "/etc/passwd", "../outside", "a/../../b", "a//b", "a/"] {
+            let reason = pass_set(dir.path(), name, SECRET).unwrap_err();
+            assert!(reason.contains("relative path"), "{name}: {reason}");
+            let reason = pass_get(dir.path(), name).unwrap_err();
+            assert!(reason.contains("relative path"), "{name}: {reason}");
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn pass_set_should_refuse_a_store_with_no_gpg_id_and_name_its_root() {
+        let dir = TempDir::new().unwrap();
+        let reason = pass_set(dir.path(), "team/token", SECRET).unwrap_err();
         assert!(
-            reason.contains("the pass: backend is not available yet"),
+            reason.contains(&dir.path().display().to_string()),
             "{reason}"
         );
+        assert!(reason.contains(PASS_RECIPIENTS_FILE), "{reason}");
+        assert!(!reason.contains(SECRET), "{reason}");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn pass_set_should_refuse_a_gpg_id_with_no_recipient() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join(PASS_RECIPIENTS_FILE), "\n  \n").unwrap();
+        let reason = pass_set(dir.path(), "token", SECRET).unwrap_err();
+        assert!(reason.contains("lists no recipient"), "{reason}");
+        assert!(!dir.path().join("token.gpg").exists());
+    }
+
+    /// The email of the key every gpg test starts with.
+    const KEY: &str = "dev-test-a@example.invalid";
+
+    /// The email of a second key, for tests that tell two recipients apart.
+    const OTHER_KEY: &str = "dev-test-b@example.invalid";
+
+    /// Holds the lock of the tests that run gpg, as they share the overlay they set.
+    static GPG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Gives `/tmp`, whose short path keeps the socket of gpg-agent under its length limit.
+    #[cfg(unix)]
+    fn short_temp_dir() -> PathBuf {
+        PathBuf::from("/tmp")
+    }
+
+    /// Gives the temporary folder of this host.
+    #[cfg(not(unix))]
+    fn short_temp_dir() -> PathBuf {
+        std::env::temp_dir()
+    }
+
+    /// A throwaway gpg home with one key beside an empty password store, set as the environment of
+    /// every gpg that dev starts, and removed with its agent on drop.
+    struct Gpg {
+        _lock: std::sync::MutexGuard<'static, ()>,
+        home: PathBuf,
+        store: TempDir,
+    }
+
+    impl Gpg {
+        /// Makes the home under a short `/tmp` path, as the socket of gpg-agent has a length limit.
+        fn new() -> Self {
+            let lock = GPG_LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let home = short_temp_dir().join(format!("dev-gpg-{}", std::process::id()));
+            fs::remove_dir_all(&home).ok();
+            make_dirs(&home).unwrap();
+            let store = TempDir::new().unwrap();
+            overlay::set("GNUPGHOME", home.to_str());
+            overlay::set("PASSWORD_STORE_DIR", store.path().to_str());
+            let gpg = Self {
+                _lock: lock,
+                home,
+                store,
+            };
+            gpg.new_key(KEY);
+            gpg
+        }
+
+        /// Runs gpg with `args` and returns its output, failing the test when it exits non-zero.
+        fn run(&self, args: &[&str]) -> String {
+            let output = gpg().args(args).output().expect("gpg should run");
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(output.status.success(), "gpg {args:?}: {text}");
+            text
+        }
+
+        /// Makes a key for `email` with no passphrase, which this home trusts ultimately.
+        fn new_key(&self, email: &str) {
+            self.run(&[
+                "--batch",
+                "--pinentry-mode",
+                "loopback",
+                "--passphrase",
+                "",
+                "--quick-gen-key",
+                email,
+                "default",
+                "default",
+                "never",
+            ]);
+        }
+
+        /// Gives the id of the encryption subkey of `email`.
+        fn key_id(&self, email: &str) -> String {
+            let listing = self.run(&["--batch", "--list-keys", "--with-colons", email]);
+            listing
+                .lines()
+                .find_map(|line| line.strip_prefix("sub:"))
+                .and_then(|rest| rest.split(':').nth(3))
+                .expect("the key should have a subkey")
+                .to_owned()
+        }
+
+        /// Gives the ids of the keys that the entry `name` is encrypted to, sorted.
+        fn recipients_of(&self, name: &str) -> Vec<String> {
+            let entry = self.store.path().join(format!("{name}.gpg"));
+            let packets = self.run(&["--batch", "--list-packets", entry.to_str().unwrap()]);
+            let mut ids: Vec<String> = packets
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .windows(2)
+                .filter(|pair| pair[0] == "keyid")
+                .map(|pair| pair[1].to_owned())
+                .collect();
+            ids.sort();
+            ids
+        }
+
+        /// Lists `emails` as the recipients of the folder `folder` of the store.
+        fn trust(&self, folder: &str, emails: &[&str]) {
+            let folder = self.store.path().join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(PASS_RECIPIENTS_FILE), emails.join("\n")).unwrap();
+        }
+
+        /// Writes the entry `name` straight with gpg, as pass would.
+        fn seal(&self, name: &str, text: impl AsRef<[u8]>) {
+            let plain = self.store.path().join("plain.txt");
+            fs::write(&plain, text).unwrap();
+            let entry = self.store.path().join(format!("{name}.gpg"));
+            fs::create_dir_all(entry.parent().unwrap()).unwrap();
+            self.run(&[
+                "--batch",
+                "--yes",
+                "--recipient",
+                KEY,
+                "--output",
+                entry.to_str().unwrap(),
+                "--encrypt",
+                plain.to_str().unwrap(),
+            ]);
+            fs::remove_file(plain).unwrap();
+        }
+    }
+
+    impl Drop for Gpg {
+        fn drop(&mut self) {
+            let mut kill = Command::new("gpgconf");
+            kill.args(["--kill", "gpg-agent"]);
+            overlay::apply(&mut kill);
+            kill.status().ok();
+            fs::remove_dir_all(&self.home).ok();
+            overlay::set("GNUPGHOME", None);
+            overlay::set("PASSWORD_STORE_DIR", None);
+        }
+    }
+
+    #[test]
+    fn resolve_should_return_the_first_line_of_a_pass_entry() {
+        let gpg = Gpg::new();
+        gpg.seal("team/token", format!("{SECRET}\nusername: me\n"));
+        assert_eq!(resolve("pass:team/token").unwrap(), SECRET);
+    }
+
+    #[test]
+    fn resolve_should_read_the_store_the_variable_names() {
+        let gpg = Gpg::new();
+        gpg.seal("token", SECRET);
+        let elsewhere = TempDir::new().unwrap();
+        overlay::set("PASSWORD_STORE_DIR", elsewhere.path().to_str());
+        let reason = resolve("pass:token").unwrap_err();
+        assert!(reason.contains("does not exist"), "{reason}");
+    }
+
+    #[test]
+    fn store_should_round_trip_a_value_through_resolve_with_one_file_left() {
+        let gpg = Gpg::new();
+        gpg.trust("", &[KEY]);
+        assert!(store("pass:team/db/password", SECRET).unwrap());
+        assert_eq!(resolve("pass:team/db/password").unwrap(), SECRET);
+        let sealed = fs::read(gpg.store.path().join("team/db/password.gpg")).unwrap();
+        assert!(!String::from_utf8_lossy(&sealed).contains(SECRET));
+        let names: Vec<_> = fs::read_dir(gpg.store.path().join("team/db"))
+            .unwrap()
+            .map(|item| item.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["password.gpg"]);
+    }
+
+    #[test]
+    fn store_should_replace_an_existing_value() {
+        let gpg = Gpg::new();
+        gpg.trust("", &[KEY]);
+        store("pass:token", "first").unwrap();
+        store("pass:token", SECRET).unwrap();
+        assert_eq!(resolve("pass:token").unwrap(), SECRET);
+    }
+
+    #[test]
+    fn store_should_encrypt_to_every_recipient_of_the_nearest_gpg_id() {
+        let gpg = Gpg::new();
+        gpg.new_key(OTHER_KEY);
+        gpg.trust("", &[KEY]);
+        gpg.trust("team", &[OTHER_KEY, KEY]);
+        gpg.trust("team/solo", &[OTHER_KEY]);
+        store("pass:team/solo/deep/token", SECRET).unwrap();
+        store("pass:team/token", SECRET).unwrap();
+        store("pass:top", SECRET).unwrap();
+        let (first, other) = (gpg.key_id(KEY), gpg.key_id(OTHER_KEY));
+        let mut both = vec![first.clone(), other.clone()];
+        both.sort();
+        assert_eq!(gpg.recipients_of("team/solo/deep/token"), [other]);
+        assert_eq!(gpg.recipients_of("team/token"), both);
+        assert_eq!(gpg.recipients_of("top"), [first]);
+    }
+
+    #[test]
+    fn store_should_return_gpgs_stderr_for_a_recipient_it_has_no_key_for() {
+        let gpg = Gpg::new();
+        gpg.trust("", &["nobody@example.invalid"]);
+        let reason = store("pass:team/token", SECRET).unwrap_err();
+        assert!(reason.contains("nobody@example.invalid"), "{reason}");
+        assert!(!reason.contains(SECRET), "{reason}");
+        let left: Vec<_> = fs::read_dir(gpg.store.path().join("team"))
+            .unwrap()
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn resolve_should_refuse_an_entry_that_is_not_utf8() {
+        let gpg = Gpg::new();
+        gpg.seal("binary", [0xff, 0xfe, 0xfd]);
+        let reason = resolve("pass:binary").unwrap_err();
+        assert_eq!(
+            reason,
+            "the pass: entry binary holds a value that is not UTF-8"
+        );
+    }
+
+    #[test]
+    fn gpg_failure_should_name_the_exit_status_when_gpg_said_nothing() {
+        let fixture = Gpg::new();
+        let output = gpg()
+            .args(["--batch", "--decrypt", "/nonexistent/entry.gpg"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let reason = gpg_failure(output.status, b"  \n");
+        assert!(reason.starts_with("gpg failed with"), "{reason}");
+        drop(fixture);
+    }
+
+    #[test]
+    fn gpg_start_reason_should_say_gpg_could_not_run() {
+        let error = io::Error::from(io::ErrorKind::NotFound);
+        let reason = gpg_start_reason(&error);
+        assert!(reason.starts_with("cannot run gpg: "), "{reason}");
+    }
+
+    #[test]
+    fn pass_set_should_ignore_a_gpg_id_above_the_store_root() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join(PASS_RECIPIENTS_FILE), "someone\n").unwrap();
+        let root = dir.path().join("store");
+        fs::create_dir(&root).unwrap();
+        let reason = pass_set(&root, "token", SECRET).unwrap_err();
+        assert!(reason.contains(&root.display().to_string()), "{reason}");
+        assert!(!root.join("token.gpg").exists());
+    }
+
+    #[test]
+    fn resolve_should_return_gpgs_stderr_for_an_entry_it_cannot_decrypt() {
+        let gpg = Gpg::new();
+        fs::write(gpg.store.path().join("broken.gpg"), "not an openpgp file").unwrap();
+        let reason = resolve("pass:broken").unwrap_err();
+        assert!(reason.starts_with("gpg:"), "{reason}");
+        assert_eq!(reason, reason.trim());
     }
 
     #[test]

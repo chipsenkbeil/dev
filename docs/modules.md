@@ -229,7 +229,16 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   store cannot be reached, such as on Linux with no session bus or no Secret
   Service on it, the reason is a sentence that names the store, not the
   system's own error.
-- `pass:` returns a reason that the backend is not available yet.
+- `pass:NAME` reads the password store itself and runs the `gpg` on the `PATH`
+  directly, never the `pass` script. The store is `PASSWORD_STORE_DIR` when set
+  and not empty, else `~/.password-store`, and `NAME` names `NAME.gpg` in it.
+  `get` returns the first line of the decrypted entry. A missing entry returns
+  a reason that names it, and a `gpg` that exits non-zero returns its own
+  stderr, trimmed, as the reason. `set` encrypts to the recipients in the
+  nearest `.gpg-id` file, one per line, from the entry's folder up to the store
+  root, and renames the result over `NAME.gpg`. It refuses with a reason that
+  names the store root when no `.gpg-id` exists. Both refuse a `NAME` that is
+  empty, absolute or holds a `..` segment.
 - A reason never holds a secret value or the text of a reference with an
   unknown prefix.
 

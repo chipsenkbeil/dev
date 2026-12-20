@@ -114,6 +114,11 @@ pub(crate) fn data_dir() -> Result<PathBuf, String> {
     locate().map(|dirs| dirs.data)
 }
 
+/// Finds the home folder for Rust callers, by the same rule `dev.dirs.home` answers with.
+pub(crate) fn home_dir() -> Result<PathBuf, String> {
+    locate().map(|dirs| dirs.home)
+}
+
 native_fn! {
     /// Returns the home folder.
     ///
