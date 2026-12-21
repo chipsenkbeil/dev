@@ -630,7 +630,7 @@ function M.shared_credentials(comments: { core.Comment }, state: check.State): {
             return nil
         end
         for index = #claims, 1, -1 do
-            if core.same_poster(posted, claims[index].comment) then
+            if core.same_token(posted, claims[index].comment) then
                 return claims[index].claimant
             end
         end

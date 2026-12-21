@@ -354,6 +354,7 @@ test("note posts a comment of kind agent and move goes to the top of the column"
     local calls = requests(root)
     ok(calls:find("/api/tasks/" .. ID_A .. "/comments", 1, true), calls)
     ok(calls:find('"kind":"agent"', 1, true), calls)
+    ok(calls:find('landed it\\n\\ndev-agent: dotfiles/one"', 1, true), calls)
     ok(not calls:find('"author"', 1, true), calls)
 
     -- Post a decision as the reviewer and check its author
@@ -374,6 +375,35 @@ test("note posts a comment of kind agent and move goes to the top of the column"
     ok(calls:find("/api/tasks/" .. ID_A .. "/move", 1, true), calls)
     ok(calls:find('"column_id":"col-review"', 1, true), calls)
     ok(calls:find('"position":0', 1, true), calls)
+end)
+
+test("a claim record posts its exact body with no agent trailer", function()
+    -- Take a card as a valid agent
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    dev(root, home, { "board", "take", "11111111-a" })
+
+    -- Check the claim record went out as the bare record
+    local calls = requests(root)
+    ok(calls:find('"body":"dev-claim: by=dotfiles/one"', 1, true), calls)
+    ok(not calls:find("dev-agent:", 1, true), calls)
+
+    -- Release the claim
+    dev(root, home, { "board", "release", "11111111-a" })
+end)
+
+test("note posts no agent trailer when the agent name has no valid shape", function()
+    -- Seed a working card
+    local root, home = sandbox({ export = WORKING_EXPORT })
+
+    -- Post a note as a one-word agent name
+    local out =
+        dev(root, home, { "--agent", "lonely", "board", "note", "11111111-a", "landed", "it" })
+    eq(out, "noted 11111111\n")
+
+    -- Check the body went out without a trailer
+    local calls = requests(root)
+    ok(calls:find('"body":"landed it"', 1, true), calls)
+    ok(not calls:find("dev-agent:", 1, true), calls)
 end)
 
 test("ask posts a structured question", function()

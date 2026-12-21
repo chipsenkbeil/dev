@@ -16,7 +16,7 @@ local M = {}
 
 local UNKNOWN_COLUMN = "?"
 local RESERVED_NOTE =
-    `A note cannot begin with {core.CHECK_PREFIX}, which \`dev board check\` writes, {core.REVIEW_PREFIX}, which \`dev board review\` writes, {core.CLAIM_PREFIX}, which taking a card writes, {core.TICK_PREFIX}, which ticking an outcome writes, {core.LIFT_PREFIX}, which \`dev board lift\` writes, or {core.HOLD_PREFIX}, which \`dev board check --hold\` writes.`
+    `A note cannot begin with {core.CHECK_PREFIX}, which \`dev board check\` writes, {core.REVIEW_PREFIX}, which \`dev board review\` writes, {core.CLAIM_PREFIX}, which taking a card writes, {core.TICK_PREFIX}, which ticking an outcome writes, {core.LIFT_PREFIX}, which \`dev board lift\` writes, or {core.HOLD_PREFIX}, which \`dev board check --hold\` writes. It cannot end with a blank line and a dev-agent: line, which dev appends to name the poster.`
 local usage = guards.usage
 local failure = guards.failure
 

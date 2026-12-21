@@ -33,7 +33,7 @@ test("note posts a body that starts with a single dash", function()
     local backend = fake(sample())
     local result = board.run("note", { "cccccccc", "-", "first", "item" }, backend)
     eq(result.output, "noted cccccccc")
-    eq(backend.calls[1], { "note", ID_C, "- first item", {} })
+    eq(backend.calls[1], { "note", ID_C, "- first item", { agent = true } })
 end)
 
 test("note accepts a sentence that holds one id", function()
@@ -131,7 +131,7 @@ test("note --board files the note on the crossboard card's board", function()
     -- Write the note on the sibling and leave this board alone
     eq(result.output, "noted 11111111")
     eq(backend.calls, { { "other_board", "ci" } })
-    eq(sibling.calls[1], { "note", ID_A, "ok", { kind = "decision" } })
+    eq(sibling.calls[1], { "note", ID_A, "ok", { kind = "decision", agent = true } })
 end)
 
 test("show --board prints the crossboard card from the named board", function()
@@ -220,11 +220,14 @@ test("note sends a lowercase kind and a trimmed role, and refuses a bad one", fu
     local args = { "cccccccc", "--kind", "Decision", "--as", " reviewer ", "go", "ahead" }
     local result = board.run("note", args, backend)
     eq(result.output, "noted cccccccc")
-    eq(backend.calls[1], { "note", ID_C, "go ahead", { kind = "decision", author = "reviewer" } })
+    eq(
+        backend.calls[1],
+        { "note", ID_C, "go ahead", { kind = "decision", author = "reviewer", agent = true } }
+    )
 
     -- Send a role without a kind
     result = board.run("note", { "cccccccc", "--as", "planner", "text" }, backend)
-    eq(backend.calls[2], { "note", ID_C, "text", { author = "planner" } })
+    eq(backend.calls[2], { "note", ID_C, "text", { author = "planner", agent = true } })
 
     -- Refuse a bad kind or role and send nothing
     local count = #backend.calls
@@ -241,11 +244,11 @@ test("note sends a lowercase kind and a trimmed role, and refuses a bad one", fu
 
     -- Keep a flag-like word inside one quoted body word
     result = board.run("note", { "cccccccc", "see the --as flag" }, backend)
-    eq(backend.calls[count + 1], { "note", ID_C, "see the --as flag", {} })
+    eq(backend.calls[count + 1], { "note", ID_C, "see the --as flag", { agent = true } })
 
     -- Keep dashed words after a literal --
     result = board.run("note", { "cccccccc", "--", "--as", "flag" }, backend)
-    eq(backend.calls[count + 2], { "note", ID_C, "--as flag", {} })
+    eq(backend.calls[count + 2], { "note", ID_C, "--as flag", { agent = true } })
 
     -- Refuse an undeclared flag after the text and send nothing
     result = board.run("note", { "cccccccc", "some text", "--no-such-flag" }, backend)

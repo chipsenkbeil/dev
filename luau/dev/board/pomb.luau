@@ -1925,7 +1925,9 @@ function Backend.note(
     end
     local made
     made, message = self:__request("POST", "/api/tasks/" .. id .. "/comments", {
-        body = body,
+        body = if opts and opts.agent
+            then core.with_agent(body, dev_os.getenv(AGENT_VARIABLE))
+            else body,
         kind = opts and opts.kind or COMMENT_KIND,
         author = opts and opts.author,
     }, fence)
@@ -2683,8 +2685,11 @@ function Backend.edit_note(
     comment: string,
     body: string
 ): (boolean?, string?)
-    local done, message, status, doc =
-        self:__request("PATCH", "/api/tasks/" .. id .. "/comments/" .. comment, { body = body })
+    local done, message, status, doc = self:__request(
+        "PATCH",
+        "/api/tasks/" .. id .. "/comments/" .. comment,
+        { body = core.with_agent(body, dev_os.getenv(AGENT_VARIABLE)) }
+    )
     if not done then
         return nil, refused_comment(message, status, doc)
     end

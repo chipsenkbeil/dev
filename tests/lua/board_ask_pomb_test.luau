@@ -1370,7 +1370,7 @@ test("notes, note --edit and note --delete reach pomb's comment routes", functio
         ),
         calls
     )
-    ok(calls:find('body={"body":"better"}', 1, true), calls)
+    ok(calls:find('body={"body":"better\\n\\ndev-agent: dotfiles/one"}', 1, true), calls)
 
     -- Delete a note and check the delete
     out, code = dev(root, home, { "board", "note", "11111111-a", "--delete", "aaaaaaaa" })

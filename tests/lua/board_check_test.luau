@@ -10,6 +10,7 @@ local fs = require("@dev/fs")
 local json = require("@dev/json")
 local land = require("@dev/board/land")
 local pombcomment = require("@dev/board/pombcomment")
+local review = require("@dev/board/review")
 local support = require("./support")
 
 local has_jj = os.which("jj") ~= nil
@@ -5590,6 +5591,126 @@ test("the claimant's note is matched on the token id when both comments hold one
     eq(worked(note("agents (all)", "tok-2", "built it")), false)
     eq(noted(note("agents (all)", nil, "built it")), true)
     eq(noted(note("agents", nil, "built it")), false)
+end)
+
+test("the claimant's note is matched on the agent name when the token ids differ", function()
+    -- Build notes by token id, agent name and body, all on one token name
+    local function note(token_id, agent, body)
+        return { who = "agents", token_id = token_id, agent = agent, body = body }
+    end
+
+    -- Make a claim record by an agent whose token was replaced afterwards
+    local claim = note("tok-old", "r/implementer/c1", board.claim_record("r/one"))
+    local function noted(...)
+        return board.noted_since_claim({ claim, ... }, "r/one")
+    end
+
+    -- Check the same agent under a new token id counts, and another agent or none does not
+    eq(noted(note("tok-new", "r/implementer/c1", "built it")), true)
+    eq(noted(note("tok-new", "r/implementer/c2", "built it")), false)
+    eq(noted(note("tok-new", nil, "built it")), false)
+    eq(noted(note("tok-new", nil, "r/implementer/c1 built it")), false)
+    eq(noted(note("tok-old", "r/implementer/c2", "built it")), true)
+    eq(board.worked({ claim, note("tok-new", "r/implementer/c1", "built it") }, "r/one"), true)
+    eq(board.worked({ claim, note("tok-new", "r/implementer/c2", "built it") }, "r/one"), false)
+end)
+
+test("an agent trailer is read only as the last line of a body", function()
+    -- Add a trailer and split it off again
+    local posted = board.with_agent("built it", "r/implementer/c1")
+    local plain, agent = board.split_agent(posted)
+    eq(plain, "built it")
+    eq(agent, "r/implementer/c1")
+
+    -- Expect no name from text in the body, a bad shape or no name to add
+    for _, body in
+        {
+            "dev-agent: r/implementer/c1 built it",
+            "built it\n\ndev-agent: r/implementer/c1\nmore",
+            "built it\n\ndev-agent: not a name",
+        }
+    do
+        eq({ board.split_agent(body) }, { body })
+    end
+    eq(board.with_agent("built it", nil), "built it")
+    eq(board.with_agent("built it", ""), "built it")
+    eq(board.with_agent("built it", "single"), "built it")
+
+    -- Expect a note that ends in a trailer to be reserved
+    eq(board.reserved(posted), true)
+    eq(board.reserved("built it"), false)
+end)
+
+test("a record keeps its exact body and only a free note gets the trailer", function()
+    -- Build records of every kind dev writes beside a free note
+    local state = { commit = "abc123", change = "-" }
+    local rows = { { result = "pass", run_id = "8cb600", run = "true" } }
+    local agent = "r/implementer/c1"
+    local check_record = check.record(state, rows, false)
+    local review_record = review.record("code", "r/reviewer/c1", state, "clean")
+    local records = {
+        board.claim_record("r/one"),
+        board.tick_record("r/verifier/c1", 1),
+        check_record,
+        review_record,
+        "dev-turn: x",
+        "dev-hold: x",
+        "dev-lift: x",
+        "dev-trunk: x",
+    }
+
+    -- Expect every record to post unchanged and read back by the trunk parsers
+    for _, body in ipairs(records) do
+        eq(board.with_agent(body, agent), body)
+    end
+    eq(check.parse(board.with_agent(check_record, agent)).rows[1].result, "pass")
+    eq(review.parse(board.with_agent(review_record, agent)).verdict, "clean")
+
+    -- Expect a free note to carry the trailer once, never twice
+    local posted = board.with_agent("built it", agent)
+    eq(posted, "built it\n\ndev-agent: " .. agent)
+    eq(board.with_agent(posted, agent), posted)
+end)
+
+test("a claim names its agent from by= and a note under a replaced token matches", function()
+    -- Read a claim and a later note from two token ids, the note with its trailer
+    local claimed = pombcomment.read({
+        id = "c1",
+        token_name = "agents",
+        token_id = "tok-old",
+        body = board.claim_record("r/implementer/c1"),
+    })
+    local noted = pombcomment.read({
+        id = "c2",
+        token_name = "agents",
+        token_id = "tok-new",
+        body = board.with_agent("built it", "r/implementer/c1"),
+    })
+    local other = pombcomment.read({
+        id = "c3",
+        token_name = "agents",
+        token_id = "tok-new",
+        body = board.with_agent("built it", "r/implementer/c2"),
+    })
+
+    -- Expect the claim's name from by=, and only the same agent to count
+    eq(claimed.agent, "r/implementer/c1")
+    eq(board.noted_since_claim({ claimed, noted }, "r/implementer/c1"), true)
+    eq(board.noted_since_claim({ claimed, other }, "r/implementer/c1"), false)
+    eq(pombcomment.read({ id = "c4", body = "dev-claim: by=not a name" }).agent, nil)
+end)
+
+test("a Pomb comment keeps the agent trailer apart from its body", function()
+    local read = pombcomment.read({
+        id = "c1",
+        token_name = "agents",
+        token_id = "tok-1",
+        actor_kind = "api_token",
+        body = board.claim_record("r/one") .. "\n\ndev-agent: r/implementer/c1",
+    })
+    eq(read.body, board.claim_record("r/one"))
+    eq(read.agent, "r/implementer/c1")
+    eq(pombcomment.read({ id = "c2", body = "plain" }).agent, nil)
 end)
 
 test("a Pomb comment keeps the token id beside the token name", function()

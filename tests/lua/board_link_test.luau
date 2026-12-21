@@ -592,7 +592,7 @@ test("note and move resolve the card by prefix", function()
     -- Note the card by its prefix
     local result = board.run("note", { "cccccccc", "landed", "as", "abc" }, backend)
     eq(result.output, "noted cccccccc")
-    eq(backend.calls[1], { "note", ID_C, "landed as abc", {} })
+    eq(backend.calls[1], { "note", ID_C, "landed as abc", { agent = true } })
 
     -- Move the card to Blocked by its prefix
     result = board.run("move", { "cccccccc", support.Column.BLOCKED }, backend)

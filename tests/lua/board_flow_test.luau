@@ -388,6 +388,6 @@ test("a note may begin with a dash", function()
     local result = board.run("note", { "cccccccc", "- fixed", "it" }, backend)
 
     -- Check the note reached the backend whole
-    eq(backend.calls[1], { "note", ID_C, "- fixed it", {} })
+    eq(backend.calls[1], { "note", ID_C, "- fixed it", { agent = true } })
     eq(result.output, "noted cccccccc")
 end)

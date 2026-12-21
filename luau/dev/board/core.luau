@@ -746,6 +746,8 @@ export type NoteOpts = {
     kind: string?,
     ---the label the comment is written under
     author: string?,
+    ---whether the body ends with the trailer that names the posting agent
+    agent: boolean?,
 }
 
 export type MoveOpts = {
@@ -801,6 +803,8 @@ export type Comment = {
     kind: string?,
     ---the role label it was written under, when it has one
     author: string?,
+    ---the agent name of the trailer line dev appended to the body, nil when it holds none
+    agent: string?,
     ---the kind of actor that wrote it, `human` or `agent`, when known
     actor: string?,
     ---the structured question the comment holds, with its answer once given
@@ -1938,7 +1942,54 @@ function M.last_claimant(comments: { Comment }): string?
     return last
 end
 
----Say whether a comment body begins with a prefix only a dev command writes.
+local AGENT_TRAILER = "\n\ndev-agent: "
+
+---Add the trailer line that names the posting agent to a free note.
+---
+---A record that begins with a `dev-` prefix keeps its exact body, since a dev without the trailer
+---anchors its parsers at the end of the body.
+---@param body the comment body
+---@param agent the posting agent's name, nil or a name of no valid shape for none
+---@return the body, with the trailer as its last line for a free note and a valid name
+function M.with_agent(body: string, agent: string?): string
+    local record = body:match("^%s*dev%-%a+:") ~= nil
+    if agent and M.agent_shape(agent) and not record and not M.reserved(body) then
+        return body .. AGENT_TRAILER .. agent
+    end
+    return body
+end
+
+---Split the agent trailer off a comment body.
+---
+---Only the last line counts, after a blank line, and the name must have the shape of an agent name,
+---so a name in the text of a note is never read.
+---@param body the comment body as Pomb stores it
+---@return the body without the trailer
+---@return the agent name, nil when the body ends with no valid trailer
+function M.split_agent(body: string): (string, string?)
+    local text, agent = body:match("^(.*)\n\ndev%-agent: ([^\n]+)$")
+    if text and agent and M.agent_shape(agent) then
+        return text, agent
+    end
+    return body, nil
+end
+
+---Read the claimant's name from a claim record, which holds it in its by= field.
+---@param body the comment body
+---@return the name, nil when the body is no claim record or the name has no agent shape
+function M.claim_name(body: string): string?
+    if body:sub(1, #M.CLAIM_PREFIX) ~= M.CLAIM_PREFIX then
+        return nil
+    end
+    local name = body:sub(#M.CLAIM_PREFIX + 1):match("^ by=(%S+)$")
+    if name and M.agent_shape(name) then
+        return name
+    end
+    return nil
+end
+
+---Say whether a comment body begins with a prefix only a dev command writes, or ends with an agent
+---trailer.
 ---@param body the comment body
 ---@return whether a note may not hold it
 function M.reserved(body: string): boolean
@@ -1948,7 +1999,8 @@ function M.reserved(body: string): boolean
             return true
         end
     end
-    return false
+    local _, agent = M.split_agent(body)
+    return agent ~= nil
 end
 
 type NotedAfterOpts = {
@@ -1956,16 +2008,34 @@ type NotedAfterOpts = {
     stop_at_claim: boolean?,
 }
 
----Say whether two comments came from the same poster.
+---Say whether two comments came from the same token.
 ---
 ---The token id decides when both comments hold one, so a renamed token still matches. A comment
 ---without an id falls back to the token's name.
 ---@param a the first comment
 ---@param b the second comment
+---@return whether one token wrote both
+function M.same_token(a: Comment, b: Comment): boolean
+    if a.token_id and b.token_id then
+        return a.token_id == b.token_id
+    end
+    return a.who == b.who
+end
+
+---Say whether two comments came from the same poster.
+---
+---An equal token id matches. When both ids differ and both comments carry an agent name, the names
+---decide, so a replaced token still matches its agent and another agent on the same-named token
+---does not. Otherwise the token comparison decides.
+---@param a the first comment
+---@param b the second comment
 ---@return whether one poster wrote both
 function M.same_poster(a: Comment, b: Comment): boolean
     if a.token_id and b.token_id then
-        return a.token_id == b.token_id
+        if a.token_id == b.token_id then
+            return true
+        end
+        return a.agent ~= nil and a.agent == b.agent
     end
     return a.who == b.who
 end

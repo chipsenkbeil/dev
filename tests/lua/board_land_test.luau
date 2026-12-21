@@ -929,6 +929,19 @@ test("land accepts a review on another token that took the claimant's old name",
     eq(land.shared_credentials({ claim, posted }, STATE), {})
 end)
 
+test("land matches a shared credential by token alone, never by agent name", function()
+    -- Post the review from another token that carries the claimant's agent name
+    local claim = claimed_by("old-name", "dotfiles/implementer/c1")
+    claim.token_id = "tok-runner"
+    claim.agent = "dotfiles/implementer/c1"
+    local posted = on_credential("new-name", reviewed("code", COMMIT))
+    posted.token_id = "tok-reviewer"
+    posted.agent = "dotfiles/implementer/c1"
+
+    -- Find no review on the claimant's token
+    eq(land.shared_credentials({ claim, posted }, STATE), {})
+end)
+
 test("land skips the credential check when no reviewer token is set", function()
     local comments = {
         claimed_by("runner-token", "dotfiles/implementer/c1"),

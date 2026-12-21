@@ -634,6 +634,7 @@ function M.note(backend: core.Backend, opts: command.Opts, args: command.Args): 
     if not note then
         return bad or failure(nil)
     end
+    note.agent = true
     local card, err = find_card(home, word)
     if not card then
         return err or failure(nil)

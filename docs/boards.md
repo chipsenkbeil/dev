@@ -2320,12 +2320,40 @@ what you built, tried and learned first with `dev board note ID TEXT`.`` The
 claim writes a `dev-claim: by=NAME` comment.
 
 dev finds the note by who posted it, never by its text or `--as` label. The note
-is any later comment posted by the same Pomb token as the latest such record for
-the claimant. The match reads the comment's `token_id`, which survives a rename
-of the token, and falls back to the token's name only when either comment holds
-no id. A claim and a note posted under a token renamed between them therefore
-still count. Pomb keeps one id per token, so replacing a token with a new one
-strands its claims.
+is any later comment by the same poster as the latest such record for the
+claimant. The match tries three identities in order:
+
+1. The comment's `token_id`, which survives a rename of the token. Equal ids
+   match.
+2. The agent name, when both ids exist and differ. Every note that `dev board
+   note` posts ends with a blank line and a `dev-agent: NAME` line, where NAME
+   is the `--agent` or `DEV_AGENT` value. A claim record holds its name in
+   `by=NAME` instead. dev strips the trailer when it reads a comment and reads
+   it only as the very last line of the body, and only when NAME has the shape
+   of an agent name. A name quoted anywhere else in a body never counts, and
+   `note` refuses a text that ends in such a line. Equal names match, and two
+   different names never do.
+3. The token's name, only when either comment holds no id.
+
+No other comment gets the trailer: a record that begins with a `dev-` prefix
+(`dev-claim:`, `dev-review:`, `dev-check:` and the rest) and a note a command
+writes for itself keep their exact body. A dev that predates the trailer anchors
+some parsers at the end of the body and would read such a comment as none.
+
+A claim and a note posted by one agent under a token that was renamed or
+replaced between them therefore still count. A note by another agent under a
+replaced token with the same name does not.
+
+The agent name is what the poster says, not a proof: any holder of a token who
+runs dev with `--agent NAME` writes it. The fleet's shared worker token is held
+by every agent, so under `token_id` alone any agent on that token already passes
+as the claimant. The name rule adds one more way in, for a holder of another
+token (the standing reviewer, verifier or lead token) who types the claimant's
+name, and those holders can already write any note on the card. The check stops
+an agent from leaving In Progress without noting its work. It is not a boundary
+against a hostile token holder. `land`'s shared-credential refusal, which
+catches a reviewer posting on the claimant's token, matches the token alone
+(rules 1 and 3) and ignores the agent name.
 
 A comment does not count when its body begins with a prefix a dev command writes
 (`dev-check:`, `dev-review:`, `dev-turn:`, `dev-claim:`, `dev-tick:`,

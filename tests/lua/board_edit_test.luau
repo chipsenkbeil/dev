@@ -318,7 +318,7 @@ test("discard moves the card to Done, labels it and posts the reason", function(
     eq(backend.calls[1], { "move", ID_A, support.COLUMN_NAME.DONE })
     eq(backend.calls[2][1], "set_labels")
     ok(table.concat(backend.calls[2][3], ","):find("discarded", 1, true) ~= nil)
-    eq(backend.calls[3], { "note", ID_A, "Not needed", { kind = "decision" } })
+    eq(backend.calls[3], { "note", ID_A, "Not needed", { kind = "decision", agent = true } })
     eq(#backend.calls, 3)
 end)
 
@@ -367,7 +367,10 @@ test("discard --board discards the card on the named board", function()
     eq(backend.calls, { { "other_board", "ci" } })
     eq(sibling.calls[#sibling.calls - 2], { "move", ID_A, support.COLUMN_NAME.DONE })
     eq(sibling.calls[#sibling.calls - 1][1], "set_labels")
-    eq(sibling.calls[#sibling.calls], { "note", ID_A, "Duplicate", { kind = "decision" } })
+    eq(
+        sibling.calls[#sibling.calls],
+        { "note", ID_A, "Duplicate", { kind = "decision", agent = true } }
+    )
 end)
 
 test("discard --board queues no step a failed write leaves", function()
@@ -411,7 +414,10 @@ test("discard --board warns and queues nothing when the label is refused after t
     eq(result.warnings, { "Moved, but the label was not written. Boom." })
     eq(result.queue, nil)
     eq(sibling.calls[#sibling.calls - 1], { "move", ID_A, support.COLUMN_NAME.DONE })
-    eq(sibling.calls[#sibling.calls], { "note", ID_A, "Duplicate", { kind = "decision" } })
+    eq(
+        sibling.calls[#sibling.calls],
+        { "note", ID_A, "Duplicate", { kind = "decision", agent = true } }
+    )
 end)
 
 test("discard --board refuses a board that is not there", function()
