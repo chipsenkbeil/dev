@@ -2314,12 +2314,18 @@ A card stacked on another, `dev board take B --on A`:
 `move` refuses to take a claimed card out of In Progress to Review, Ready or
 Blocked (exit 1) until its claimant has left a note after claiming it. The
 refusal reads ``Card ID has no note from its claimant NAME since the claim. It
-cannot leave In Progress. Note what you built, tried and learned first with
-`dev board note ID TEXT`.`` The claim writes a `dev-claim: by=NAME` comment.
+looked for a later note by the poster of the claim record (RECORD posted by
+TOKEN) and counted only that token's notes. It cannot leave In Progress. Note
+what you built, tried and learned first with `dev board note ID TEXT`.`` The
+claim writes a `dev-claim: by=NAME` comment.
 
 dev finds the note by who posted it, never by its text or `--as` label. The note
 is any later comment posted by the same Pomb token as the latest such record for
-the claimant.
+the claimant. The match reads the comment's `token_id`, which survives a rename
+of the token, and falls back to the token's name only when either comment holds
+no id. A claim and a note posted under a token renamed between them therefore
+still count. Pomb keeps one id per token, so replacing a token with a new one
+strands its claims.
 
 A comment does not count when its body begins with a prefix a dev command writes
 (`dev-check:`, `dev-review:`, `dev-turn:`, `dev-claim:`, `dev-tick:`,
@@ -5621,8 +5627,10 @@ The refusals run in this order:
 - A card leaving In Progress for Review, Ready or Blocked with a claimant and
   no note from that claimant after the claim is refused with
   ``Card <id prefix> has no note from its claimant NAME since the claim. It
-  cannot leave In Progress. Note what you built, tried and learned first with
-  `dev board note <id prefix> TEXT`.``
+  looked for a later note by the poster of the claim record (RECORD posted by
+  TOKEN) and counted only that token's notes. It cannot leave In Progress. Note
+  what you built, tried and learned first with `dev board note <id prefix>
+  TEXT`.``
   (exit 1).
 - None of these refusals is queued.
 

@@ -9,6 +9,7 @@ local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local land = require("@dev/board/land")
+local pombcomment = require("@dev/board/pombcomment")
 local support = require("./support")
 
 local has_jj = os.which("jj") ~= nil
@@ -5565,6 +5566,83 @@ test("the claimant's note is found by the token that posted the claim", function
     eq(noted(claim, note("agents", "dev-check: x", STATUS)), false)
     eq(noted(claim, note("agents", "dev-review: x", STATUS)), false)
     eq(noted(claim, note("agents", "old"), claim), false)
+end)
+
+test("the claimant's note is matched on the token id when both comments hold one", function()
+    -- Build notes by token name, token id and body
+    local function note(who, token_id, body)
+        return { who = who, token_id = token_id, body = body }
+    end
+
+    -- Make a claim record under a token that was renamed afterwards
+    local claim = note("agents (all)", "tok-1", board.claim_record("r/one"))
+    local function noted(...)
+        return board.noted_since_claim({ claim, ... }, "r/one")
+    end
+    local function worked(...)
+        return board.worked({ claim, ... }, "r/one")
+    end
+
+    -- Check the id decides over the name, and the name decides only when an id is missing
+    eq(noted(note("agents", "tok-1", "built it")), true)
+    eq(worked(note("agents", "tok-1", "built it")), true)
+    eq(noted(note("agents (all)", "tok-2", "built it")), false)
+    eq(worked(note("agents (all)", "tok-2", "built it")), false)
+    eq(noted(note("agents (all)", nil, "built it")), true)
+    eq(noted(note("agents", nil, "built it")), false)
+end)
+
+test("a Pomb comment keeps the token id beside the token name", function()
+    -- Read a comment whose token carries an id, and one written by a browser session
+    local named = pombcomment.read({
+        id = "c1",
+        token_name = "agents",
+        token_id = "tok-1",
+        actor_kind = "api_token",
+        body = "built it",
+        created_at = "2026-12-21T10:00:00Z",
+        kind = "status",
+        author = "implementer",
+    })
+    local browser = pombcomment.read({
+        id = "c2",
+        actor_kind = "user",
+        author = "api-token",
+        token_id = json.null,
+    })
+
+    -- Expect every field kept, the default author dropped and no id for a browser comment
+    eq(named.who, "agents")
+    eq(named.token_id, "tok-1")
+    eq(named.actor, "agent")
+    eq(named.body, "built it")
+    eq(named.at, "2026-12-21T10:00:00Z")
+    eq(named.kind, "status")
+    eq(named.author, "implementer")
+    eq(browser.author, nil)
+    eq(browser.body, "")
+    eq(browser.who, "human")
+    eq(browser.token_id, nil)
+    eq(pombcomment.read({ body = "no id" }), nil)
+end)
+
+test("the claim poster names the claim record and the token that wrote it", function()
+    -- Build a claim record with and without a token id
+    local record = board.claim_record("r/one")
+    local with_id = { who = "agents", token_id = "tok-1abcdefgh", body = record }
+    local without = { who = "agents", body = record }
+
+    -- Expect the id cut to eight characters, and none when no claim names the claimant
+    eq(board.claim_poster({ with_id }, "r/one"), record .. " posted by agents (token tok-1abc)")
+    eq(board.claim_poster({ without }, "r/one"), record .. " posted by agents")
+    eq(board.claim_poster({ without }, "r/two"), nil)
+
+    -- Expect the newest of two records under different tokens
+    local older = { who = "agents", token_id = "tok-old1234", body = record }
+    eq(
+        board.claim_poster({ older, with_id }, "r/one"),
+        record .. " posted by agents (token tok-1abc)"
+    )
 end)
 
 test("board.worked finds a note after a claim record and stops at the next one", function()

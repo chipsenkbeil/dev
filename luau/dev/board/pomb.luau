@@ -11,6 +11,7 @@ local inbox = require("@dev/board/inbox")
 local json = require("@dev/json")
 local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
+local pombcomment = require("@dev/board/pombcomment")
 local review = require("@dev/board/review")
 local runtime = require("@dev/runtime")
 local secretref = require("@dev/board/secretref")
@@ -103,7 +104,6 @@ local CHILD_UNSET = { "BASH_ENV", "ENV", "PS4", "VERBOSE" }
 local HTTP_ERROR = 400
 local TOP = 0
 local COMMENT_KIND = core.ACTOR.AGENT
-local DEFAULT_AUTHOR = "api-token"
 local ACTORS: { [string]: string } = { user = core.ACTOR.HUMAN, api_token = core.ACTOR.AGENT }
 local BAD_REF = "Set [board.pomb] %s in ~/.config/dev/config.toml to a reference that starts with"
     .. " pass:, keychain:, age: or env:."
@@ -2625,23 +2625,10 @@ function Backend.comments(self: Backend, id: string): ({ core.Comment }?, string
     end
     local found: { core.Comment } = {}
     for _, comment in ipairs(items) do
-        local comment_id = shape.text(comment.id)
-        if comment_id == nil then
-            continue
+        local read = pombcomment.read(comment, self:__question(comment.question))
+        if read then
+            found[#found + 1] = read
         end
-        local author = shape.text(present(comment.author))
-        local kind = shape.text(comment.actor_kind)
-        local actor = if kind then ACTORS[kind] or kind else nil
-        found[#found + 1] = {
-            id = comment_id,
-            who = shape.text(present(comment.token_name)) or actor or "unknown",
-            actor = actor,
-            at = shape.text(present(comment.created_at)) or "",
-            body = shape.text(present(comment.body)) or "",
-            kind = shape.text(present(comment.kind)),
-            author = if author ~= DEFAULT_AUTHOR then author else nil,
-            question = self:__question(comment.question),
-        }
     end
     return found, nil
 end

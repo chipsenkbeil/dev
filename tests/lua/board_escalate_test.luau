@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local clock = require("@dev/board/clock")
+local core = require("@dev/board/core")
 local box = require("@dev/cmd/box")
 local pomb = require("@dev/board/pomb")
 local board = require("@dev/cmd/board")
@@ -332,6 +333,69 @@ test("a move from In Progress to Review logs the implementer and starts a review
     eq(backend.calls[#backend.calls], { "log_time", ID_C, 40, "implementer", nil })
     eq(ticking.role, support.ROLE.REVIEWER)
     eq(ticking.start, support.CLOCK_START + 40 * 60)
+end)
+
+test("a move out of In Progress counts a note under a token renamed since the claim", function()
+    -- Claim an In Progress card whose claim and note came from one token under two names
+    local previous = dev_os.getenv("XDG_STATE_HOME") or ""
+    dev_os.setenv("XDG_STATE_HOME", support.tempdir())
+    local name = "dotfiles/implementer/11111111"
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    card.column = PROGRESS_NAME
+    card.claimant = name
+    local backend = fake({ card })
+    backend.listed = {
+        {
+            who = "agents (all)",
+            token_id = "tok-1",
+            body = core.claim_record(name),
+            kind = "status",
+        },
+        { who = "agents", token_id = "tok-1", body = "built it", kind = "status" },
+    }
+
+    -- Move the card to Review as its claimant
+    local result
+    as_agent(name, function()
+        result = board.run("move", { "cccccccc", support.Column.REVIEW }, backend)
+    end)
+    dev_os.setenv("XDG_STATE_HOME", previous)
+
+    -- Expect the renamed token's note to let the card leave
+    eq(result.message, nil)
+    eq(result.output, "moved cccccccc to Review")
+end)
+
+test("a move out of In Progress names the claim record and the poster it counted", function()
+    -- Claim an In Progress card whose only note came from another token
+    local name = "dotfiles/implementer/11111111"
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    card.column = PROGRESS_NAME
+    card.claimant = name
+    local backend = fake({ card })
+    backend.listed = {
+        {
+            who = "agents",
+            token_id = "tok-1abcdefgh",
+            body = core.claim_record(name),
+            kind = "status",
+        },
+        { who = "agents", token_id = "tok-2", body = "built it", kind = "status" },
+    }
+
+    -- Move the card to Review as its claimant
+    local result
+    as_agent(name, function()
+        result = board.run("move", { "cccccccc", support.Column.REVIEW }, backend)
+    end)
+
+    -- Expect the refusal to say which record it looked for and whose notes it counted
+    eq(result.code, 1)
+    local looked = core.claim_record(name) .. " posted by agents (token tok-1abc)"
+    ok(result.message:find(looked, 1, true), result.message)
+    ok(result.message:find("counted only that token's notes", 1, true), result.message)
 end)
 
 test("a move whose clock log is refused prints the dropped minutes and notes the card", function()

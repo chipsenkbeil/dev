@@ -791,6 +791,8 @@ export type Comment = {
     id: string,
     ---the token's name, else the kind of actor that wrote it
     who: string,
+    ---the id of the token that wrote it, which survives a rename, nil on a board that keeps none
+    token_id: string?,
     ---when it was written, as an RFC 3339 stamp
     at: string,
     ---its text
@@ -1954,20 +1956,59 @@ type NotedAfterOpts = {
     stop_at_claim: boolean?,
 }
 
+---Say whether two comments came from the same poster.
+---
+---The token id decides when both comments hold one, so a renamed token still matches. A comment
+---without an id falls back to the token's name.
+---@param a the first comment
+---@param b the second comment
+---@return whether one poster wrote both
+local function same_poster(a: Comment, b: Comment): boolean
+    if a.token_id and b.token_id then
+        return a.token_id == b.token_id
+    end
+    return a.who == b.who
+end
+
+---Describe who posted a comment for a refusal.
+---@param comment the comment
+---@return the token name, with its id when the comment holds one
+local function poster_label(comment: Comment): string
+    if comment.token_id then
+        return `{comment.who} (token {comment.token_id:sub(1, 8)})`
+    end
+    return comment.who
+end
+
+---Name the poster of the newest claim record of a claimant.
+---@param comments the card's comments, oldest first
+---@param claimant the name the claim record holds
+---@return the record looked for and its poster, nil when no claim record names the claimant
+function M.claim_poster(comments: { Comment }, claimant: string): string?
+    local record = M.claim_record(claimant)
+    local found: string?
+    for _, comment in ipairs(comments) do
+        if comment.body == record then
+            found = `{record} posted by {poster_label(comment)}`
+        end
+    end
+    return found
+end
+
 ---Say whether a work note by the claim record's poster follows the comment at an index.
 ---@param comments the card's comments, oldest first
 ---@param at the index of the claim record
 ---@param opts the noted-after options
 ---@return whether a later non-decision, non-reserved note has the same poster
 local function noted_after(comments: { Comment }, at: number, opts: NotedAfterOpts): boolean
-    local who = comments[at].who
+    local claim = comments[at]
     for i = at + 1, #comments do
         local comment = comments[i]
         if opts.stop_at_claim and comment.body:sub(1, #M.CLAIM_PREFIX) == M.CLAIM_PREFIX then
             return false
         end
         local decision = comment.kind == M.NoteKind.DECISION
-        if comment.who == who and not decision and not M.reserved(comment.body) then
+        if same_poster(comment, claim) and not decision and not M.reserved(comment.body) then
             return true
         end
     end

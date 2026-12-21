@@ -190,8 +190,9 @@ local function unnoted(backend: core.Backend, card: core.Card, column: string): 
     end
     if core.noted_since_claim(past, claimant) == false then
         local short = card.id:sub(1, core.MIN_PREFIX)
+        local looked = core.claim_poster(past, claimant)
         return failure(
-            `Card {short} has no note from its claimant {claimant} since the claim. It cannot leave In Progress. Note what you built, tried and learned first with \`dev board note {short} TEXT\`.`
+            `Card {short} has no note from its claimant {claimant} since the claim. It looked for a later note by the poster of the claim record ({looked}) and counted only that token's notes. It cannot leave In Progress. Note what you built, tried and learned first with \`dev board note {short} TEXT\`.`
         )
     end
     return nil
