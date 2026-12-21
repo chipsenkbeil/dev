@@ -7,21 +7,21 @@ return {
     name = "macos",
     jobs = {
         build = {
-            name = "Format, lint and test the crate on ${target}",
+            title = "Format, lint and test the crate on ${target}",
             matrix = { { arch = "aarch64" } },
             run = function()
-                ci.sh(CARGO .. NIGHTLY_RUSTFMT, { name = "Find a nightly rustfmt" })
-                ci.sh(CARGO .. "cargo +nightly fmt --check", { name = "Check the formatting" })
-                ci.sh(CARGO .. "cargo build --locked", { name = "Build for aarch64-apple-darwin" })
+                ci.sh(CARGO .. NIGHTLY_RUSTFMT, { title = "Find a nightly rustfmt" })
+                ci.sh(CARGO .. "cargo +nightly fmt --check", { title = "Check the formatting" })
+                ci.sh(CARGO .. "cargo build --locked", { title = "Build for aarch64-apple-darwin" })
                 ci.sh(
                     CARGO .. "cargo clippy --locked --all-targets -- -D warnings",
-                    { name = "Run clippy" }
+                    { title = "Run clippy" }
                 )
-                ci.sh(CARGO .. "cargo test --locked", { name = "Run the Rust tests" })
+                ci.sh(CARGO .. "cargo test --locked", { title = "Run the Rust tests" })
             end,
         },
         test = {
-            name = "test on ${target}",
+            title = "test on ${target}",
             matrix = { { target = "macos-rust", arch = "x86_64" } },
             run = function()
                 if #ci.args == 0 then
@@ -33,10 +33,10 @@ return {
                 for _, path in ipairs(ci.args) do
                     table.insert(paths, "'" .. path:gsub("'", "'\\''") .. "'")
                 end
-                ci.sh(CARGO .. "cargo build --locked --bins --examples", { name = "build dev" })
+                ci.sh(CARGO .. "cargo build --locked --bins --examples", { title = "build dev" })
                 ci.sh(
                     CARGO .. "./target/debug/dev test " .. table.concat(paths, " ") .. " </dev/null",
-                    { name = "test" }
+                    { title = "test" }
                 )
             end,
         },

@@ -7,16 +7,16 @@ return {
     name = "soak",
     jobs = {
         soak = {
-            name = "soak on ${target}",
+            title = "soak on ${target}",
             run = function()
                 ci.sh(
                     "missing=$(pacman -T "
                         .. PACMAN_PACKAGES
                         .. ") || sudo pacman -Syu --noconfirm --needed $missing",
-                    { name = "install packages" }
+                    { title = "install packages" }
                 )
-                ci.sh(CARGO .. "cargo build --locked", { name = "build dev" })
-                ci.sh({ "./target/debug/dev", "soak", table.unpack(ci.args) }, { name = "soak" })
+                ci.sh(CARGO .. "cargo build --locked", { title = "build dev" })
+                ci.sh({ "./target/debug/dev", "soak", table.unpack(ci.args) }, { title = "soak" })
             end,
         },
     },

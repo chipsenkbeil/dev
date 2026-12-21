@@ -20,20 +20,20 @@ local function real_root(file, name)
             .. run
             .. "; status=$?; cat $log; [ $status -eq 0 ] || exit $status; "
             .. check,
-        { name = name }
+        { title = name }
     )
 end
 
 local function prepare()
     ci.sh(
         "command -v pacman >/dev/null || { echo 'This pipeline installs its tools with pacman. Set default_target to an Arch Linux target.'; exit 1; }",
-        { name = "check pacman" }
+        { title = "check pacman" }
     )
     ci.sh(
         "missing=$(pacman -T "
             .. PACMAN_PACKAGES
             .. ") || sudo pacman -Syu --noconfirm --needed $missing",
-        { name = "install packages" }
+        { title = "install packages" }
     )
 end
 
@@ -42,33 +42,33 @@ return {
     on = { trunk = true, nightly = true },
     jobs = {
         lint = {
-            name = "lint on ${target}",
+            title = "lint on ${target}",
             matrix = { { target = "linux-rust" } },
             run = function()
                 prepare()
-                ci.sh(CARGO .. NIGHTLY_RUSTFMT, { name = "Find a nightly rustfmt" })
-                ci.sh(CARGO .. "cargo build --locked", { name = "build" })
-                ci.sh(CARGO .. "./target/debug/dev lint </dev/null", { name = "lint" })
+                ci.sh(CARGO .. NIGHTLY_RUSTFMT, { title = "Find a nightly rustfmt" })
+                ci.sh(CARGO .. "cargo build --locked", { title = "build" })
+                ci.sh(CARGO .. "./target/debug/dev lint </dev/null", { title = "lint" })
             end,
         },
         test = {
-            name = "test on ${target}",
+            title = "test on ${target}",
             matrix = { { target = "linux-rust", shape = "large" } },
             run = function()
                 prepare()
-                ci.sh(CARGO .. "cargo build --locked --bins --examples", { name = "build" })
-                ci.sh(CARGO .. "./target/debug/dev test </dev/null", { name = "test" })
+                ci.sh(CARGO .. "cargo build --locked --bins --examples", { title = "build" })
+                ci.sh(CARGO .. "./target/debug/dev test </dev/null", { title = "test" })
                 ci.group("Real root", function()
                     ci.sh(
                         "sudo rm -rf " .. ROOT_CLONE .. ' && sudo cp -a "$PWD" ' .. ROOT_CLONE,
-                        { name = "copy clone" }
+                        { title = "copy clone" }
                     )
                     ci.sh(
                         "sudo chown -R root:root "
                             .. ROOT_CLONE
                             .. " && sudo chmod -R go-w "
                             .. ROOT_CLONE,
-                        { name = "chown clone" }
+                        { title = "chown clone" }
                     )
                     real_root("tests/dev/root_test.sh", "root test")
                     real_root("tests/dev/tools_test.sh", "tools test")
