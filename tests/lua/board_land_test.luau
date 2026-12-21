@@ -65,7 +65,11 @@ local LAND_STUB = table.concat({
     '        if [ -n "$FETCH_SKIP" ]; then',
     "            exit 0",
     "        fi",
-    '        if [ -n "$FETCH_REFUSALS" ]; then',
+    '        if [ -n "$FETCH_ADVANCE" ] && [ -e "$FETCH_ARMED" ] && [ ! -e "$FETCH_ARMED.done" ]; then',
+    '            : >"$FETCH_ARMED.done"',
+    '            git -C "$FETCH_ADVANCE" push -q origin HEAD:refs/heads/master',
+    "        fi",
+    '        if [ -n "$FETCH_REFUSALS" ] && { [ -z "$FETCH_ARMED" ] || [ -e "$FETCH_ARMED" ]; }; then',
     '            count=$(cat "$FETCH_COUNT" 2>/dev/null || echo 0)',
     '            if [ "$count" -lt "$FETCH_REFUSALS" ]; then',
     '                echo $((count + 1)) >"$FETCH_COUNT"',
@@ -2401,7 +2405,7 @@ if has_jj then
         "#!/bin/sh",
         'dir=$(dirname "$0")',
         'case "$*" in',
-        '*"run --list"*) [ ! -e "$dir/down" ] || exit 1; cat "$dir/pipelines.json" ;;',
+        '*"run --list"*) : >"$dir/listed"; [ ! -e "$dir/down" ] || exit 1; cat "$dir/pipelines.json" ;;',
         '*"--pipeline platforms"*) cat "$dir/runs.json" ;;',
         '*"ps r7 --json"*) cat "$dir/run.json" || exit 1 ;;',
         '*"ps -a"*) echo \'{"runs":[]}\' ;;',
@@ -2640,6 +2644,188 @@ if has_jj then
                 { LAND_TRUNK = LAND_TRUNK_KEEP }
             )
             eq(code, 0, out)
+            ok(
+                out:find(
+                    "The freeze was not checked: Trigger runs could not be read from ci.",
+                    1,
+                    true
+                ),
+                out
+            )
+        end)
+    end)
+
+    test("with freeze_on_red, land lands and says so when trunk cannot be fetched", function()
+        with_trigger_ci(nil, function(stubs)
+            -- Refuse the freeze's own fetch twice, after the first ci read
+            local project = jj_project(FREEZE_SETTING)
+            set_runs(stubs, project, "failed")
+            local id = verified_card(project)
+            local out, code = dev(project, { "board", "land", id }, {
+                LAND_TRUNK = LAND_TRUNK_KEEP,
+                FETCH_REFUSALS = "2",
+                FETCH_COUNT = support.tempdir() .. "/count.log",
+                FETCH_ARMED = stubs .. "/listed",
+            })
+
+            -- Expect the land to go on past the red run and the output to say why
+            eq(code, 0, out)
+            ok(
+                out:find("The freeze was not checked: Trunk could not be fetched or read.", 1, true),
+                out
+            )
+        end)
+    end)
+
+    test("with freeze_on_red, land lands and says so when trunk's config cannot be read", function()
+        with_trigger_ci(nil, function(stubs)
+            -- Fail every jj call that names the config file
+            local project = jj_project(FREEZE_SETTING)
+            set_runs(stubs, project, "failed")
+            local id = verified_card(project)
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP, LOG_FAIL_AT = ".dev/config.toml" }
+            )
+
+            -- Expect the land to go on and the output to carry the reason
+            eq(code, 0, out)
+            ok(
+                out:find(
+                    "The freeze was not checked: The `jj` command could not list "
+                        .. ".dev/config.toml at trunk.",
+                    1,
+                    true
+                ),
+                out
+            )
+        end)
+    end)
+
+    test("with freeze_on_red, land says so when the working copy lacks trunk's tip", function()
+        with_trigger_ci(nil, function(stubs)
+            -- Verify a card and fail the run at the trunk commit the working copy holds
+            local project = jj_project(FREEZE_SETTING)
+            set_runs(stubs, project, "failed")
+            local id = verified_card(project)
+
+            -- Stage a trunk commit that lands on the remote as the freeze fetches
+            local side = support.tempdir() .. "/side"
+            must(
+                dev_os.run(
+                    { "git", "clone", "-q", "--branch", "master", project.bare, side },
+                    { stdout = "null", stderr = "null" }
+                )
+            )
+            support.git(side, "commit", "-q", "--allow-empty", "-m", "ahead")
+            local tip = dev_os.capture({ "git", "-C", side, "rev-parse", "HEAD" }):sub(1, 8)
+            local base = jj(project.root, "log", "-r", "@-", "--no-graph", "-T", "commit_id")
+            local out = dev(project, { "board", "land", id }, {
+                LAND_TRUNK = LAND_TRUNK_KEEP,
+                FETCH_ARMED = stubs .. "/listed",
+                FETCH_ADVANCE = side,
+            })
+
+            -- Expect the line naming both commits, printed by the pass that saw the stale copy
+            ok(
+                out:find(
+                    `The freeze was not checked: The working copy, on {base:sub(1, 8)}, `
+                        .. `does not hold trunk at {tip}.`,
+                    1,
+                    true
+                ),
+                out
+            )
+
+            -- Expect the pass after the rebase, which holds the tip, to refuse for the red run
+            ok(out:find("Trunk is red and `freeze_on_red` is set", 1, true), out)
+            eq(landed_calls(project.log), "")
+        end)
+    end)
+
+    test("without freeze_on_red, an unreadable trunk config prints nothing", function()
+        with_trigger_ci(nil, function(stubs)
+            -- Fail every jj call that names the config file, with the key unset
+            local project = jj_project()
+            set_runs(stubs, project, "failed")
+            local id = verified_card(project)
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP, LOG_FAIL_AT = ".dev/config.toml" }
+            )
+
+            -- Expect the land to go on with no freeze line
+            eq(code, 0, out)
+            eq(out:find("The freeze was not checked", 1, true), nil, out)
+        end)
+    end)
+
+    local RUNNING = "running"
+    local PASSED = "passed"
+    local FAILED = "failed"
+    local QUEUED = "queued"
+
+    local function set_run_list(stubs, project, runs)
+        -- List the runs newest first, each at the commit trunk holds
+        local trunk = jj(project.root, "log", "-r", "master", "--no-graph", "-T", "commit_id")
+        local listed = {}
+        for i, run in ipairs(runs) do
+            listed[i] = `\{"run":"{run[1]}","commit":"{trunk}","status":"{run[2]}"}`
+        end
+        assert(
+            fs.write(stubs .. "/runs.json", `\{"runs":[{table.concat(listed, ",")}]}`),
+            "write failed"
+        )
+        return trunk
+    end
+
+    test("with freeze_on_red, a newer running run does not lift a failed one's stop", function()
+        with_trigger_ci(nil, function(stubs)
+            -- Put a running run above a failed one
+            local project = jj_project(FREEZE_SETTING)
+            local id = verified_card(project)
+            local trunk = set_run_list(stubs, project, { { "r8", RUNNING }, { "r7", FAILED } })
+
+            -- Refuse naming the failed run, not the running one
+            refused(project, id, {
+                "Trunk is red and `freeze_on_red` is set",
+                "platforms pipeline's run r7 failed at " .. trunk:sub(1, 8),
+            })
+        end)
+    end)
+
+    test("with freeze_on_red, a newer passed run lifts the stop of a failed one", function()
+        with_trigger_ci(nil, function(stubs)
+            -- Put a passed run above a failed one and expect the land to go on
+            local project = jj_project(FREEZE_SETTING)
+            local id = verified_card(project)
+            set_run_list(stubs, project, { { "r8", PASSED }, { "r7", FAILED } })
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+        end)
+    end)
+
+    test("with freeze_on_red, land lands when only a queued run exists", function()
+        with_trigger_ci(nil, function(stubs)
+            -- Leave the pipeline with one queued run and no finished one
+            local project = jj_project(FREEZE_SETTING)
+            local id = verified_card(project)
+            set_run_list(stubs, project, { { "r8", QUEUED } })
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+
+            -- Expect the land to go on with no freeze line
+            eq(code, 0, out)
+            eq(out:find("The freeze was not checked", 1, true), nil, out)
         end)
     end)
 

@@ -25,6 +25,7 @@ local UNKNOWN_LINE = "trunk: verdict unknown, ci could not be read"
 local UNREADABLE_BOARD = "the board could not be read"
 local EXEMPT_LABEL = "platform-only"
 local FREEZE_KEY = "board.trunk.freeze_on_red"
+local NOT_CHECKED = "The freeze was not checked:"
 local VERDICT_PREFIX = "dev-trunk:"
 local CULPRIT_MARK = "The ci bisect"
 local LATE_PREFIX = "Late answer from ci."
@@ -504,14 +505,21 @@ end
 ---
 ---A pipeline with no run at or before the commit is left out. A run whose commit the repo does
 ---not hold counts as later. A failed run whose failed jobs all failed at placement is skipped,
----and the newest older run that ran takes its place.
+---and the newest older run that ran takes its place. With `finished` set, a run that is neither
+---passed nor failed is passed over too, so a queued or running run is no reading.
 ---@param root the project root
 ---@param repo the repo name ci knows the runs by
 ---@param commit the commit the runs must precede or equal
+---@param finished set to count only passed and failed runs
 ---@return readings each pipeline's `pipeline` and its `run`, in pipeline name order
 ---@return readable false when ci could not be reached or its output not read
 ---@return skips each run skipped for failing at placement, in pipeline name order
-function M.newest_at(root: string, repo: string, commit: string): ({ Reading }, boolean, { Skip })
+function M.newest_at(
+    root: string,
+    repo: string,
+    commit: string,
+    finished: boolean?
+): ({ Reading }, boolean, { Skip })
     -- Treat a machine without the runner as a repo with no trigger pipeline
     if not os.which(CI_COMMAND) then
         return {}, true, {}
@@ -530,6 +538,9 @@ function M.newest_at(root: string, repo: string, commit: string): ({ Reading }, 
             return {}, false, {}
         end
         local at, skips = newest_ran(root, pipeline, runs, function(run)
+            if finished and run.status ~= M.PASSED and run.status ~= M.FAILED then
+                return false
+            end
             return land.holds(root, run.commit, commit)
         end)
         table.move(skips, 1, #skips, #skipped + 1, skipped)
@@ -616,10 +627,13 @@ end
 ---Name why a red trigger run stops every landing, when the project asks for the freeze.
 ---
 ---Only `[board.trunk] freeze_on_red = true` as trunk holds it turns it on, so the landing change
----cannot set it. Each trigger pipeline's newest run counts, and a newer green run lifts the stop.
----A card with the `trunk-blocker` label, the red card that fixes or reverts the run, may land.
----A run skipped for failing at placement is named on standard error and reads as no run. A trunk
----or ci that cannot be read gives no problem.
+---cannot set it. Each trigger pipeline's newest finished run counts, and a newer finished green run
+---lifts the stop. A run still queued or running neither sets nor lifts it. A card with the
+---`trunk-blocker` label, the red card that fixes or reverts the run, may land. A run skipped for
+---failing at placement is named on standard error and reads as no run. A trunk config, a fetch or
+---a ci that cannot be read gives no problem and prints one line on standard error, saying the
+---freeze was not checked and why. So does a working copy that does not hold trunk's tip. Ci lists
+---the pipelines of the working copy, which may lack one that trunk has.
 ---@param root the project root
 ---@param repo the repo name ci knows the runs by
 ---@param backend the board, to find the card filed for the red run
@@ -631,25 +645,48 @@ function M.freeze_problem(
     backend: core.Backend,
     labels: { string }?
 ): string?
+    -- Let the red card that fixes the run past the freeze, then read the setting as trunk holds it
     if table.find(labels or {}, core.TRUNK_BLOCKER) then
         return nil
     end
-    local text = land.trunk_config(root)
-    if not text or config.get_text(root, FREEZE_KEY, text) ~= true then
+    local text, why = land.trunk_config(root)
+    if not text then
+        -- Trunk's file cannot say, so the working copy's and the user's setting decide the line
+        if config.get(root, FREEZE_KEY) == true then
+            command.note(`{NOT_CHECKED} {why or "Trunk's config could not be read."}`)
+        end
+        return nil
+    end
+    if config.get_text(root, FREEZE_KEY, text) ~= true then
         return nil
     end
 
-    -- Read each trigger pipeline's newest run at or before trunk, and stop at the first red one
+    -- Fetch trunk's tip
     local tip = land.fetched_commit(root, land.TRUNK_REVSET)
-    local readings: { Reading } = {}
-    if tip then
-        local read, readable, skipped = M.newest_at(root, repo, tip)
-        readings = read
-        if readable then
-            for _, skip in ipairs(skipped) do
-                command.note(M.skip_line(skip))
-            end
-        end
+    if not tip then
+        command.note(`{NOT_CHECKED} Trunk could not be fetched or read.`)
+        return nil
+    end
+
+    -- Stop when the working copy is behind the tip, which leaves ci a stale pipeline list
+    if not land.holds(root, tip, "@") then
+        local base = land.base_commit(root)
+        local behind = if base then base:sub(1, SHORT_COMMIT_CHARS) else "an unreadable commit"
+        command.note(
+            `{NOT_CHECKED} The working copy, on {behind}, does not hold trunk at `
+                .. `{tip:sub(1, SHORT_COMMIT_CHARS)}.`
+        )
+        return nil
+    end
+
+    -- Read each trigger pipeline's newest finished run at or before trunk, and find a red one
+    local readings, readable, skipped = M.newest_at(root, repo, tip, true)
+    if not readable then
+        command.note(`{NOT_CHECKED} Trigger runs could not be read from ci.`)
+        return nil
+    end
+    for _, skip in ipairs(skipped) do
+        command.note(M.skip_line(skip))
     end
     local red: Reading? = nil
     for _, reading in ipairs(readings) do

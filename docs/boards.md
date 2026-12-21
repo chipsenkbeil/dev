@@ -4407,11 +4407,11 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   and the pipeline. A machine with no ci, or a listing dev cannot read, never
   refuses.
 - With `[board.trunk] freeze_on_red = true` (below), no trigger pipeline's
-  newest run at or before trunk has failed. The refusal names the pipeline,
-  the run, the first 8 characters of its commit and the red card the trunk
-  verdict filed for it,
-  and a newer run that passes lifts it. The red card itself, which carries the
-  `trunk-blocker` label, lands past the freeze, so its fix or revert can.
+  newest finished run at or before trunk has failed. The refusal names the
+  pipeline, the run, the first 8 characters of its commit and the red card the
+  trunk verdict filed for it, and a newer finished run that passes lifts it.
+  The red card itself, which carries the `trunk-blocker` label, lands past the
+  freeze, so its fix or revert can.
 - A commit that changes a synced Lua template file calls only the dev modules
   and functions that the baked list lists as baked. `sync.templates` in
   `.dev/config.toml` is a list of path prefixes, the synced templates, and
@@ -4762,15 +4762,20 @@ The settings:
   user config, so the landing change cannot set the key that waives its own
   reviews, and a trunk it cannot read leaves the reviews required.
 - `freeze_on_red` under `[board.trunk]` is a boolean, false by default. When it
-  is `true`, `land` refuses while the newest run at or before trunk of any
-  pipeline that ci starts on trunk or nightly has failed, the same runs the
-  release check reads, until a newer run of that pipeline passes. Without it a
-  red trunk is fixed forward and lands go on. A card labelled `trunk-blocker`
-  is no refusal. `land` reads the key as trunk holds it, then from the user
-  config, so the landing change cannot set it, and a trunk or ci it cannot
-  read leaves the landing open. A run skipped for failing at placement (see
-  the trunk verdict) is named on standard error and counts as no run. This
-  repo leaves it unset.
+  is `true`, `land` refuses while the newest finished run at or before trunk
+  of any pipeline that ci starts on trunk or nightly has failed, until a newer
+  finished run of that pipeline passes. A run still queued or running neither
+  sets nor lifts the stop. Without the key a red trunk is fixed forward and
+  lands go on. A card labelled `trunk-blocker` is no refusal. `land` reads the
+  key as trunk holds it, then from the user config, so the landing change
+  cannot set it. A trunk, a fetch or a ci it cannot read leaves the landing
+  open and prints one line on standard error, `The freeze was not checked:`
+  and the reason. When trunk's config is the unreadable part, the line prints
+  only if the working copy or the user config sets the key. The line also
+  prints when the working copy does not hold trunk's tip, and it names both
+  commits. Ci lists the working copy's pipelines, which may lack one that
+  trunk has. A run skipped for failing at placement (see the trunk verdict) is
+  named on standard error and counts as no run. This repo leaves it unset.
 - `board.land.command` names the repo's own land command, as the words to type.
   When it is a non-empty string, `dev board land` and `dev land`
   refuse before any turn, push or move and print that command, to keep a
