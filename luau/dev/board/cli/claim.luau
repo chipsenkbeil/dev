@@ -38,6 +38,7 @@ local DRY_ADMIN =
     "Dry run: reading with the lead token and signing in as no admin. A step the lead token cannot read is named below."
 local CLIENT_CHARS = 80
 local FROM_FLAG = "--from"
+local LEAD_TOKEN_SET = "Set it to a `pass:`, `keychain:`, `age:` or `env:` reference"
 
 ---What a board command returns: the line to print on success, a code and a message on failure.
 export type Result = common.Result
@@ -641,8 +642,8 @@ function M.init(ctx: command.Ctx, init_opts: command.Opts): number
             "The `lead_token` setting of `[board.pomb]` is not set in `~/.config/dev/config.toml`. "
                 .. (
                     if dry
-                        then "Set it to `pass:<entry>`, since a dry run signs in nowhere."
-                        else "Set it to `pass:<entry>` or run with `--admin`."
+                        then LEAD_TOKEN_SET .. ", since a dry run signs in nowhere."
+                        else LEAD_TOKEN_SET .. " or run with `--admin`."
                 )
         )
     end
