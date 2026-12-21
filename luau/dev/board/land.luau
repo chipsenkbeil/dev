@@ -618,12 +618,23 @@ export type SharedReview = {
 ---@param state the commit that would land
 ---@return one per newest review, in comment order
 function M.shared_credentials(comments: { core.Comment }, state: check.State): { SharedReview }
-    local claimed: { [string]: string } = {}
+    local claims: { { comment: core.Comment, claimant: string } } = {}
     for _, comment in ipairs(comments) do
         local claimant = core.last_claimant({ comment })
         if claimant and comment.who then
-            claimed[comment.who] = claimant
+            claims[#claims + 1] = { comment = comment, claimant = claimant }
         end
+    end
+    local function claimant_of(posted: core.Comment): string?
+        if not posted.who then
+            return nil
+        end
+        for index = #claims, 1, -1 do
+            if core.same_poster(posted, claims[index].comment) then
+                return claims[index].claimant
+            end
+        end
+        return nil
     end
     local newest: { [string]: number } = {}
     for index, comment in ipairs(comments) do
@@ -635,7 +646,7 @@ function M.shared_credentials(comments: { core.Comment }, state: check.State): {
     local shared: { SharedReview } = {}
     for index, comment in ipairs(comments) do
         local record: review.Record? = review.parse(comment.body)
-        local claimant = record and comment.who and claimed[comment.who]
+        local claimant = record and claimant_of(comment)
         if
             record
             and claimant

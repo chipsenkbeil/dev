@@ -1963,7 +1963,7 @@ type NotedAfterOpts = {
 ---@param a the first comment
 ---@param b the second comment
 ---@return whether one poster wrote both
-local function same_poster(a: Comment, b: Comment): boolean
+function M.same_poster(a: Comment, b: Comment): boolean
     if a.token_id and b.token_id then
         return a.token_id == b.token_id
     end
@@ -2008,7 +2008,7 @@ local function noted_after(comments: { Comment }, at: number, opts: NotedAfterOp
             return false
         end
         local decision = comment.kind == M.NoteKind.DECISION
-        if same_poster(comment, claim) and not decision and not M.reserved(comment.body) then
+        if M.same_poster(comment, claim) and not decision and not M.reserved(comment.body) then
             return true
         end
     end

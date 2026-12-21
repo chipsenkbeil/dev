@@ -904,6 +904,31 @@ test("a fresh recheck of one kind does not clear a shared recheck of the other",
     )
 end)
 
+test("land refuses a review on the claimant's token renamed after the claim", function()
+    -- Post the claim and the review from one token id under two names
+    local claim = claimed_by("old-name", "dotfiles/implementer/c1")
+    claim.token_id = "tok-runner"
+    local posted = on_credential("new-name", reviewed("code", COMMIT))
+    posted.token_id = "tok-runner"
+
+    -- Find the review on the claimant's token despite the new name
+    eq(
+        land.shared_credentials({ claim, posted }, STATE),
+        { { kind = "code", by = "r", claimant = "dotfiles/implementer/c1" } }
+    )
+end)
+
+test("land accepts a review on another token that took the claimant's old name", function()
+    -- Post the review under the claimant's old name from a different token id
+    local claim = claimed_by("old-name", "dotfiles/implementer/c1")
+    claim.token_id = "tok-runner"
+    local posted = on_credential("old-name", reviewed("code", COMMIT))
+    posted.token_id = "tok-reviewer"
+
+    -- Find no review on the claimant's token
+    eq(land.shared_credentials({ claim, posted }, STATE), {})
+end)
+
 test("land skips the credential check when no reviewer token is set", function()
     local comments = {
         claimed_by("runner-token", "dotfiles/implementer/c1"),
