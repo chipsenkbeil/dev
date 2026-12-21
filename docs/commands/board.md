@@ -377,13 +377,18 @@ dev board escalate [flags] [card] [text...]
 
 ## dev board files
 
-Replace a card's files field with the paths, one per line
+Replace a card's files field with the paths, or append with --add
 
 **Usage**
 
 ```
-dev board files [card] [names...]
+dev board files [flags] [card] [names...]
 ```
+
+**Flags**
+
+- `--add`: Append the paths, which a claimant may do, with --reason
+- `--reason <string>`: Why the paths are added, for --add
 
 **Arguments**
 

@@ -347,12 +347,83 @@ function M.tests(backend: core.Backend, _opts: command.Opts, args: command.Args)
     return set_names(backend, args, core.TESTS_FIELD, "test")
 end
 
----Set the file names of a card.
+---Append file names to a card's list and post the reason as a note.
 ---@param backend the board
----@param _opts the flags, which `files` has none of
+---@param opts the flags, `reason`
 ---@param args the named arguments, `card` and the `names`
 ---@return result the confirmation
-function M.files(backend: core.Backend, _opts: command.Opts, args: command.Args): Result
+local function add_files(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+    -- Check the card, the reason and the names
+    local names = listed(args.names)
+    local word = shape.text(args.card)
+    local reason = shape.text(opts.reason)
+    if not word or not names then
+        return usage("Needs a card and one or more file names.")
+    end
+    if reason == nil or not reason:find("%S") then
+        return usage("The --add flag needs --reason TEXT.")
+    end
+    for _, name in ipairs(names) do
+        if not name:find("%S") or name:find("%c") then
+            return usage("A file name must be one line of text.")
+        end
+    end
+    local card, err = find_card(backend, word)
+    if not card then
+        return err or failure(nil)
+    end
+
+    -- Keep the names the card lacks, once each
+    local merged: { string } = { table.unpack(card.files or {}) }
+    local seen: { [string]: boolean } = {}
+    for _, name in ipairs(merged) do
+        seen[name] = true
+    end
+    local added: { string } = {}
+    for _, name in ipairs(names) do
+        if not seen[name] then
+            seen[name] = true
+            added[#added + 1] = name
+            merged[#merged + 1] = name
+        end
+    end
+    local prefix = card.id:sub(1, core.MIN_PREFIX)
+    if #added == 0 then
+        return { output = `files {prefix} already hold those names` }
+    end
+    local body = `Added files: {table.concat(added, ", ")}. Reason: {reason}`
+
+    -- Write the list, then the note
+    local short, failed = write_field(backend, word, core.FILES_FIELD, function(id, fence)
+        local joined = table.concat(merged, "\n")
+        local ok, message = backend:set_field(id, core.FILES_FIELD, joined, fence)
+        if not ok then
+            return ok, message
+        end
+        ok, message = backend:note(id, body, fence, { kind = core.NoteKind.STATUS })
+        if not ok then
+            return ok, `The files were added, but the note failed. {message} It read "{body}".`
+        end
+        return true, nil
+    end)
+    if not short then
+        return failed or failure(nil)
+    end
+    return { output = `added files {short}, {text.count(#added, "name")}` }
+end
+
+---Set the file names of a card, or append names with `--add`.
+---@param backend the board
+---@param opts the flags, `add` and `reason`
+---@param args the named arguments, `card` and the `names`
+---@return result the confirmation
+function M.files(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+    if opts.add == true then
+        return add_files(backend, opts, args)
+    end
+    if opts.reason ~= nil then
+        return usage("The --reason flag goes with --add.")
+    end
     return set_names(backend, args, core.FILES_FIELD, "file")
 end
 

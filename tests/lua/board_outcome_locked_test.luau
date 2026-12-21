@@ -502,6 +502,114 @@ test("a claimed card refuses allow, tests and files from its claimant", function
     end
 end)
 
+test("files --add lets the claimant append new paths and notes the reason", function()
+    -- Give the claimed card a file list that holds one path
+    local card = claimed_card()
+    card.files = { "src/a.rs" }
+    local backend = fake({ card })
+
+    -- Append one old and two new paths, one of them twice
+    as_agent("dotfiles/implementer/a", function()
+        local result = cmd_board.run("files", {
+            "cccccccc",
+            "--add",
+            "src/a.rs",
+            "src/b.rs",
+            "tests/b_test.luau",
+            "src/b.rs",
+            "--reason",
+            "the plan missed a test",
+        }, backend)
+
+        -- Write the grown list and one note that names the added paths
+        eq(result.code, nil, result.message)
+        eq(result.output, "added files cccccccc, 2 names")
+        eq(backend.calls[#backend.calls - 1], {
+            "set_field",
+            ID_C,
+            "files",
+            "src/a.rs\nsrc/b.rs\ntests/b_test.luau",
+            nil,
+        })
+        eq(backend.calls[#backend.calls], {
+            "note",
+            ID_C,
+            "Added files: src/b.rs, tests/b_test.luau. Reason: the plan missed a test",
+            { kind = "status" },
+        })
+    end)
+end)
+
+test("files --add with no new path writes nothing", function()
+    local card = claimed_card()
+    card.files = { "src/a.rs" }
+    local backend = fake({ card })
+    as_agent("dotfiles/implementer/a", function()
+        local result = cmd_board.run(
+            "files",
+            { "cccccccc", "--add", "src/a.rs", "--reason", "again" },
+            backend
+        )
+        eq(result.code, nil, result.message)
+        eq(result.output, "files cccccccc already hold those names")
+        eq(#backend.calls, 0)
+    end)
+end)
+
+test(
+    "files --add without a reason, and a reason without --add, exit 2 and write nothing",
+    function()
+        local backend = fake({ claimed_card() })
+        as_agent("dotfiles/implementer/a", function()
+            local result = cmd_board.run("files", { "cccccccc", "--add", "src/a.rs" }, backend)
+            eq(result.code, 2)
+            ok(result.message:find("--reason", 1, true), result.message)
+            result = cmd_board.run(
+                "files",
+                { "cccccccc", "--add", "src/a.rs", "--reason", " " },
+                backend
+            )
+            eq(result.code, 2)
+            result = cmd_board.run("files", { "cccccccc", "src/a.rs", "--reason", "why" }, backend)
+            eq(result.code, 2)
+            result = cmd_board.run("files", { "cccccccc", "--add", "--reason", "why" }, backend)
+            eq(result.code, 2)
+            eq(#backend.calls, 0)
+        end)
+    end
+)
+
+test("files --add on an unknown card exits 1 and writes nothing", function()
+    local backend = fake({ claimed_card() })
+    as_agent("dotfiles/implementer/a", function()
+        local result =
+            cmd_board.run("files", { "deadbeef", "--add", "src/a.rs", "--reason", "why" }, backend)
+        eq(result.code, 1)
+        eq(#backend.calls, 0)
+    end)
+end)
+
+test("files --add names the added paths when the note fails after the write", function()
+    -- Make the note fail once the field is written
+    local backend = fake({ claimed_card() })
+    function backend:note()
+        return false, "Board unavailable."
+    end
+
+    -- Fail with the message that says the files were added
+    as_agent("dotfiles/implementer/a", function()
+        local result =
+            cmd_board.run("files", { "cccccccc", "--add", "src/a.rs", "--reason", "why" }, backend)
+        eq(result.code, 1)
+        ok(
+            result.message:find("The files were added, but the note failed.", 1, true),
+            result.message
+        )
+        ok(result.message:find("Added files: src/a.rs. Reason: why", 1, true), result.message)
+        eq(backend.calls[#backend.calls][1], "set_field")
+    end)
+end)
+
 test("a claimed card refuses allow, tests and files from a non-lead name", function()
     for _, edit in ipairs(GUARD_EDITS) do
         local backend = fake({ claimed_card() })

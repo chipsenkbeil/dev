@@ -5022,6 +5022,18 @@ the names joined by line breaks and prints `set tests <id prefix>, N names`
 `dev board files CARD PATH...` is the same as `tests`, for the `runner.files`
 field. It prints `set files <id prefix>, N names` (`1 name` for one).
 
+`dev board files CARD --add PATH... --reason TEXT` appends the paths and keeps
+the ones already listed. It skips a path the card already holds and prints
+`added files <id prefix>, N names`, or `files <id prefix> already hold those
+names` when none is new. It posts a status note naming the added paths and the
+reason.
+
+- Only appending is open to the claimant while the claim holds. The list feeds
+  only the overlap warning that `take` prints, so a path the plan missed can be
+  recorded. A replace without `--add` keeps the claim guard, and so does
+  `tests`.
+- `--add` without `--reason`, and `--reason` without `--add`, is exit 2.
+
 ### outcome
 
 `dev board outcome CARD TEXT` appends a Done when outcome to an existing card.
