@@ -1511,6 +1511,10 @@ type AnswerRequest = {
     other: string?,
     ---the owner's quote, nil when none was passed
     quote: string?,
+    ---who chose in the owner's place, nil for an owner answer
+    decided_by: string?,
+    ---the id of what the choice rests on, nil with no --decided-by
+    source: string?,
     ---the prefix of the one question to answer, nil for every open question
     question: string?,
     ---the file the description is written from, nil with --unchanged
@@ -1559,6 +1563,18 @@ local function answer_request(opts: command.Opts, args: command.Args): (AnswerRe
         end
         quote = joined:match("^%s*(.-)%s*$")
     end
+    local decided_by, source = shape.text(opts.decided_by), shape.text(opts.source)
+    if (decided_by == nil) ~= (source == nil) then
+        return nil, usage("The --decided-by and --source flags go together.")
+    end
+    for _, word in ipairs({ decided_by or "", source or "" }) do
+        if #word > core.AUTHOR_CHARS or (word ~= "" and not word:find("^[%w._/:@#-]+$")) then
+            return nil,
+                usage(
+                    `The --decided-by and --source flags each take one word of up to {core.AUTHOR_CHARS} characters.`
+                )
+        end
+    end
     local question = shape.text(opts.question)
     if question and #question < core.MIN_PREFIX then
         return nil,
@@ -1599,6 +1615,8 @@ local function answer_request(opts: command.Opts, args: command.Args): (AnswerRe
         choice = choice,
         other = other,
         quote = quote,
+        decided_by = decided_by,
+        source = source,
         question = question,
         file = file,
         description = description,
@@ -1606,6 +1624,146 @@ local function answer_request(opts: command.Opts, args: command.Args): (AnswerRe
         seen = seen,
     },
         nil
+end
+
+---Name the command that finishes the sync of an answer.
+---@param card the answered card
+---@param request the checked request
+---@return the command line
+local function finish_command(card: core.Card, request: AnswerRequest): string
+    local prefix = card.id:sub(1, core.MIN_PREFIX)
+    if request.description then
+        return `dev board edit {prefix} --file {request.file}`
+    end
+    return `dev board note {prefix} --kind decision TEXT`
+end
+
+---What `record_answers` needs besides the board and the card.
+type RecordOpts = {
+    ---the checked request
+    request: AnswerRequest,
+    ---the agent that recorded the answer
+    by: string,
+    ---the claim's fence
+    fence: number?,
+    ---the ids of the questions this call answered
+    settled: { [string]: boolean },
+}
+
+---Write the dev-answer records of an answer, and of earlier answers a held card could not take.
+---@param backend the board
+---@param card the answered card
+---@param opts the checked request, the recording agent and the claim's fence
+---@param receipts what Pomb stored for each question answered now
+---@param comments the card's comments before the answer
+---@return nil when every record is written, otherwise the refusal
+local function record_answers(
+    backend: core.Backend,
+    card: core.Card,
+    opts: RecordOpts,
+    receipts: { core.AnswerReceipt },
+    comments: { core.Comment }
+): Result?
+    -- Read what the records name from the request
+    local request = opts.request
+    local source = if request.decided_by then request.source else "owner"
+    local choice = request.choice or "other"
+    local records: { core.AnswerRecord } = {}
+
+    -- Record each question this call answered, or the card's lone answer when it had none
+    for _, receipt in ipairs(receipts) do
+        records[#records + 1] = {
+            by = opts.by,
+            question = receipt.id:sub(1, core.MIN_PREFIX),
+            choice = choice,
+            source = tostring(source),
+            decided_by = request.decided_by,
+        }
+    end
+    if #records == 0 then
+        records[1] = {
+            by = opts.by,
+            question = "none",
+            choice = choice,
+            source = tostring(source),
+            decided_by = request.decided_by,
+        }
+    end
+
+    -- Add the answers given earlier while the card was held, which have no record yet
+    local recorded: { [string]: boolean } = {}
+    for _, comment in ipairs(comments) do
+        local one = core.parse_answer(comment.body)
+        if one then
+            recorded[one.question] = true
+        end
+    end
+    for _, comment in ipairs(comments) do
+        local question = comment.question
+        local stored = if question then question.answer else nil
+        local id = comment.id:sub(1, core.MIN_PREFIX)
+        if stored and not recorded[id] and not opts.settled[comment.id] then
+            records[#records + 1] = {
+                by = opts.by,
+                question = id,
+                choice = if stored.choice then tostring(stored.choice) else "other",
+                source = "owner",
+            }
+        end
+    end
+
+    -- Post the records in order, stopping at the first one the board refuses
+    for _, record in ipairs(records) do
+        local done, why = backend:note(
+            card.id,
+            core.answer_record(record),
+            opts.fence,
+            { kind = core.NoteKind.STATUS }
+        )
+        if not done then
+            local prefix = card.id:sub(1, core.MIN_PREFIX)
+            local label = if request.decided_by
+                then ` Run dev board label {prefix} {core.DECIDED} first.`
+                else ""
+            return failure(
+                `The answer is stored, but its {core.ANSWER_PREFIX} record was not written: {why} Only dev answer writes a record, so name who answered in the sync note.{label} Finish the sync with: {finish_command(
+                    card,
+                    request
+                )}`
+            )
+        end
+    end
+    return nil
+end
+
+---Label a card decided once an answer came from someone other than the owner.
+---@param backend the board
+---@param card the answered card
+---@param request the checked request
+---@param fence the claim's fence
+---@return nil when the card carries the label, otherwise the refusal
+local function label_decided(
+    backend: core.Backend,
+    card: core.Card,
+    request: AnswerRequest,
+    fence: number?
+): Result?
+    if index_of(card.labels, core.DECIDED) then
+        return nil
+    end
+    local labels = table.clone(card.labels)
+    labels[#labels + 1] = core.DECIDED
+    local done, why = backend:set_labels(card.id, labels, fence)
+    if not done then
+        local prefix = card.id:sub(1, core.MIN_PREFIX)
+        return failure(
+            `The answer and its record are stored, but the card was not labelled {core.DECIDED}: {why} Run dev board label {prefix} {core.DECIDED}, then finish the sync with: {finish_command(
+                card,
+                request
+            )}`
+        )
+    end
+    return nil
 end
 
 ---Write the description an answer settles, or post the reason it stands.
@@ -1622,14 +1780,11 @@ local function sync_answer(
     fence: number?,
     lines: { string }
 ): Result
-    local prefix = card.id:sub(1, core.MIN_PREFIX)
     local description = request.description
     local synced: boolean?
     local sync_why: string?
-    local finish: string
     if description then
         synced, sync_why = backend:set_description(card.id, description, fence)
-        finish = `dev board edit {prefix} --file {request.file}`
     else
         synced, sync_why = backend:note(
             card.id,
@@ -1637,11 +1792,13 @@ local function sync_answer(
             fence,
             { kind = core.NoteKind.DECISION }
         )
-        finish = `dev board note {prefix} --kind decision TEXT`
     end
     if not synced then
         return failure(
-            `{table.concat(lines, "\n")}\nThe answer is stored, but the card was not synced: {sync_why} Finish it with: {finish}`
+            `{table.concat(lines, "\n")}\nThe answer is stored, but the card was not synced: {sync_why} Finish it with: {finish_command(
+                card,
+                request
+            )}`
         )
     end
     lines[#lines + 1] = if description
@@ -1682,8 +1839,17 @@ function M.answer(backend: core.Backend, opts: command.Opts, args: command.Args)
             owner_asked = true
         end
     end
+    if request.decided_by and (owner_asked or index_of(card.labels, core.NEEDS_HUMAN)) then
+        return usage(
+            "Only the owner answers an owner question or a needs:human card, so --decided-by is refused here."
+        )
+    end
     if owner_asked and not quote then
         return usage("Needs --quote TEXT with the owner's words for a question to the owner.")
+    end
+    local recorder, wrong = agent_name()
+    if wrong then
+        return wrong
     end
     local held = claims.read(card.id)
     local fence = held and held.fence
@@ -1738,6 +1904,23 @@ function M.answer(backend: core.Backend, opts: command.Opts, args: command.Args)
             then "question"
             else "questions"}: {table.concat(still_open, ", ")}. Pomb takes no note on a held card, so post the reason after the last answer.`
         return { output = table.concat(lines, "\n") }
+    end
+
+    -- Record who answered and on what source, and label an answer the owner did not give
+    local recorded = record_answers(backend, card, {
+        request = request,
+        by = recorder or "unknown",
+        fence = fence,
+        settled = settled,
+    }, receipts, comments)
+    if recorded then
+        return recorded
+    end
+    if request.decided_by then
+        local labelled = label_decided(backend, card, request, fence)
+        if labelled then
+            return labelled
+        end
     end
 
     -- Sync the description the answer settles, or say it stands

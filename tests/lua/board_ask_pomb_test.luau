@@ -44,6 +44,7 @@ local function owner_card_sandbox()
 end
 
 local STORED_AT = "2026-10-27T10:00:00Z"
+local RECORDER = "dev/implementer/09e70b68"
 
 ---Write the comments an answer reads, the history that lets it through and the stored answer.
 ---@param root the sandbox directory
@@ -1182,6 +1183,370 @@ test("answer with no reply reads the question again and never posts twice", func
     eq(code, 1, out)
     ok(out:find("is still open, so the answer did not land", 1, true), out)
     eq(posts_to_answer(root), 1)
+end)
+
+local function comment_json(id, body)
+    return `\{"id":"{id}-2222-4222-8222-222222222222","author":"x","actor_kind":"user",`
+        .. `"token_name":null,"created_at":"2026-10-27T10:00:00Z","body":"{body}","question":null}`
+end
+
+test("answer from the owner writes a dev-answer record naming the recorder", function()
+    -- Seed an owner question
+    local root, home = bound_sandbox(support.UNCHANGED_HISTORY)
+
+    -- Answer it with the owner's quote under an agent name
+    local out, code =
+        dev(root, home, answer_with({ "--unchanged", "stands" }), { agent = RECORDER })
+
+    -- Check one status record names the agent, the question, the choice and the owner source
+    eq(code, 0, out)
+    local calls = requests(root)
+    local record = `dev-answer: by={RECORDER} question=qqqqqqqq choice=2 source=owner`
+    ok(calls:find(record, 1, true), calls)
+    ok(calls:find('"kind":"' .. board.NoteKind.STATUS .. '"', 1, true), calls)
+    ok(not calls:find("decided-by", 1, true), calls)
+    ok(not calls:find("PATCH /api/tasks/" .. ID_A, 1, true), calls)
+    eq(posts_to_answer(root), 1)
+end)
+
+test("answer --decided-by on a role question records the decider and labels the card", function()
+    -- Seed a question to a role
+    local root, home = sandbox()
+    seed_answer(
+        root,
+        ADDRESSED_COMMENT:format("null"),
+        ADDRESSED_COMMENT:format(stored_answer('"choice":2'))
+    )
+
+    -- Answer it for the role with a decider and its evidence
+    local out, code = dev(root, home, {
+        "board",
+        "answer",
+        "11111111-a",
+        "--choice",
+        "2",
+        "--decided-by",
+        "muse",
+        "--source",
+        "de90d7c5",
+        "--unchanged",
+        "stands",
+    }, { agent = RECORDER })
+
+    -- Check the record names the decider and the source, and the card gained the label
+    eq(code, 0, out)
+    local calls = requests(root)
+    local record =
+        `dev-answer: by={RECORDER} question=qqqqqqqq choice=2 source=de90d7c5 decided-by=muse`
+    ok(calls:find(record, 1, true), calls)
+    local labelled = calls:find('"labels":["docs","' .. board.DECIDED .. '"]', 1, true)
+    ok(labelled, calls)
+end)
+
+test("answer --decided-by referee on a question to referee records and labels", function()
+    -- Seed a question addressed to referee
+    local root, home = sandbox()
+    local asked = QUESTION_COMMENT:gsub('"why":"w",', '"why":"w","addressee":"referee",')
+    seed_answer(root, asked:format("null"), asked:format(stored_answer('"choice":1')))
+
+    -- Record muse's answer comment as the source
+    local out, code = dev(root, home, {
+        "board",
+        "answer",
+        "11111111-a",
+        "--choice",
+        "1",
+        "--decided-by",
+        "referee",
+        "--source",
+        "dddddddd",
+        "--unchanged",
+        "stands",
+    }, { agent = RECORDER })
+
+    -- Check the record, the label and that no quote was needed
+    eq(code, 0, out)
+    local calls = requests(root)
+    local record =
+        `dev-answer: by={RECORDER} question=qqqqqqqq choice=1 source=dddddddd decided-by=referee`
+    ok(calls:find(record, 1, true), calls)
+    ok(calls:find('"labels":["docs","' .. board.DECIDED .. '"]', 1, true), calls)
+end)
+
+test("answer --decided-by is refused on an owner question and on a needs:human card", function()
+    -- Build a refusal check that sends the flags and expects nothing posted
+    local flags = { "--decided-by", "muse", "--source", "de90d7c5", "--unchanged", "stands" }
+    local function refused(root, home)
+        local args = { "board", "answer", "11111111-a", "--choice", "2" }
+        for _, word in ipairs(flags) do
+            args[#args + 1] = word
+        end
+        local out, code = dev(root, home, args, { agent = RECORDER })
+        eq(code, 2, out)
+        ok(out:find("Only the owner answers", 1, true), out)
+        ok(not requests(root):find("/answer", 1, true), requests(root))
+        ok(not requests(root):find("dev-answer:", 1, true), requests(root))
+    end
+
+    -- Refuse it on an owner question of a card without the label
+    local root, home = sandbox()
+    seed_answer(root, QUESTION_COMMENT:format("null"), QUESTION_COMMENT:format("null"))
+    refused(root, home)
+
+    -- Refuse it on a needs:human card, whoever the question asks
+    root, home = owner_card_sandbox()
+    seed_answer(root, ADDRESSED_COMMENT:format("null"), ADDRESSED_COMMENT:format("null"))
+    refused(root, home)
+
+    -- Refuse it on a needs:human card that holds no question
+    root, home = owner_card_sandbox()
+    refused(root, home)
+end)
+
+test("answer refuses --decided-by without --source and the reverse", function()
+    local root, home = sandbox()
+    seed_answer(root, ADDRESSED_COMMENT:format("null"), ADDRESSED_COMMENT:format("null"))
+    for _, flag in ipairs({ { "--decided-by", "muse" }, { "--source", "de90d7c5" } }) do
+        local args = { "board", "answer", "11111111-a", "--choice", "2", "--unchanged", "stands" }
+        args[#args + 1] = flag[1]
+        args[#args + 1] = flag[2]
+        local out, code = dev(root, home, args)
+        eq(code, 2, out)
+        ok(out:find("go together", 1, true), out)
+    end
+    ok(not requests(root):find("/answer", 1, true), requests(root))
+end)
+
+test("answer on a held card writes the records of both answers with the last one", function()
+    -- Answer one of two owner questions and expect no record while Pomb takes no note
+    local root, home = two_menus()
+    local out, code = dev(
+        root,
+        home,
+        answer_with({ "--question", "rrrrrrrr", "--unchanged", "stands" }),
+        { agent = RECORDER }
+    )
+    eq(code, 0, out)
+    ok(out:find("The card stays held on 1 open owner question: qqqqqqqq.", 1, true), out)
+    ok(not requests(root):find("dev-answer:", 1, true), requests(root))
+
+    -- Answer the last one while the first stands answered, and expect a record for each
+    local first = QUESTION_COMMENT:format(stored_answer('"choice":2,"quote":"earlier"'))
+    local second =
+        open_question("rrrrrrrr-1111-4111-8111-111111111111", "Which order?", SHIP_OR_PARK)
+    local stored = stored_answer('"choice":2,"quote":"go with two"')
+    local settled = second:gsub('"answer":null', `"answer":{stored}`)
+    root, home = owner_card_sandbox()
+    seed_answer(root, `[{first:sub(2, -2)},{second}]`, `[{first:sub(2, -2)},{settled}]`)
+    out, code = dev(
+        root,
+        home,
+        answer_with({ "--question", "rrrrrrrr", "--unchanged", "stands" }),
+        { agent = RECORDER }
+    )
+    eq(code, 0, out)
+    local calls = requests(root)
+    for _, question in ipairs({ "rrrrrrrr", "qqqqqqqq" }) do
+        local record = `dev-answer: by={RECORDER} question={question} choice=2 source=owner`
+        local _, count = calls:gsub(record:gsub("%p", "%%%0"), "")
+        eq(count, 1, calls)
+    end
+end)
+
+test("answer on a needs:human card with no question records question=none", function()
+    -- Seed a needs:human card that holds no question
+    local root, home = owner_card_sandbox()
+
+    -- Answer it with the owner's quote
+    local out, code = dev(root, home, {
+        "board",
+        "answer",
+        "11111111-a",
+        "--choice",
+        "1",
+        "--quote",
+        "go ahead",
+        "--unchanged",
+        "stands",
+    }, { agent = RECORDER })
+
+    -- Check the record names no question and the owner as its source
+    eq(code, 0, out)
+    local record = `dev-answer: by={RECORDER} question=none choice=1 source=owner`
+    ok(requests(root):find(record, 1, true), requests(root))
+end)
+
+test("answer refuses a --decided-by or --source word that is not one plain word", function()
+    -- Seed a question to a role
+    local root, home = sandbox()
+    seed_answer(root, ADDRESSED_COMMENT:format("null"), ADDRESSED_COMMENT:format("null"))
+
+    -- Send a word with a space, a word with an equals sign and a word over the length limit
+    for _, bad in ipairs({ "two words", "a=b", string.rep("x", 81) }) do
+        for _, pair in ipairs({ { bad, "de90d7c5" }, { "muse", bad } }) do
+            local out, code = dev(root, home, {
+                "board",
+                "answer",
+                "11111111-a",
+                "--choice",
+                "2",
+                "--decided-by",
+                pair[1],
+                "--source",
+                pair[2],
+                "--unchanged",
+                "stands",
+            })
+
+            -- Check the usage refusal and that nothing was posted
+            eq(code, 2, out)
+            ok(out:find("one word", 1, true), out)
+        end
+    end
+    ok(not requests(root):find("/answer", 1, true), requests(root))
+end)
+
+test("answer names the finishing commands when the record or the label is refused", function()
+    -- Make Pomb refuse every comment after the answer stores
+    local root, home = sandbox()
+    seed_answer(
+        root,
+        ADDRESSED_COMMENT:format("null"),
+        ADDRESSED_COMMENT:format(stored_answer('"choice":2'))
+    )
+    assert(fs.write(root .. "/ask_refusal", '{"message":"refused"}'))
+    local args = {
+        "board",
+        "answer",
+        "11111111-a",
+        "--choice",
+        "2",
+        "--decided-by",
+        "muse",
+        "--source",
+        "de90d7c5",
+        "--unchanged",
+        "stands",
+    }
+
+    -- Check the record refusal names the label command and the sync command
+    local out, code = dev(root, home, args, { agent = RECORDER })
+    eq(code, 1, out)
+    ok(out:find("record was not written", 1, true), out)
+    ok(out:find("dev board label 11111111 decided", 1, true), out)
+    ok(out:find("dev board note 11111111 --kind decision TEXT", 1, true), out)
+
+    -- Make Pomb refuse the label write instead, after the record is posted
+    root, home = sandbox()
+    seed_answer(
+        root,
+        ADDRESSED_COMMENT:format("null"),
+        ADDRESSED_COMMENT:format(stored_answer('"choice":2'))
+    )
+    assert(fs.write(root .. "/label_fail", "1"))
+    out, code = dev(root, home, args, { agent = RECORDER })
+    eq(code, 1, out)
+    ok(out:find("not labelled decided", 1, true), out)
+    ok(
+        out:find(
+            "dev board label 11111111 decided, then finish the sync with: dev board note",
+            1,
+            true
+        ),
+        out
+    )
+    ok(requests(root):find("dev-answer: by=" .. RECORDER, 1, true), requests(root))
+end)
+
+test("answer leaves a card that already carries decided as it is", function()
+    -- Seed a role question on a card that is labelled decided already
+    local export = EXPORT:gsub('"labels":%["docs"%]', `"labels":["docs","{board.DECIDED}"]`, 1)
+    local root, home = sandbox({ export = export })
+    seed_answer(
+        root,
+        ADDRESSED_COMMENT:format("null"),
+        ADDRESSED_COMMENT:format(stored_answer('"choice":2'))
+    )
+
+    -- Answer it for the role
+    local out, code = dev(root, home, {
+        "board",
+        "answer",
+        "11111111-a",
+        "--choice",
+        "2",
+        "--decided-by",
+        "muse",
+        "--source",
+        "de90d7c5",
+        "--unchanged",
+        "stands",
+    })
+
+    -- Check the record went out and the labels were not written again
+    eq(code, 0, out)
+    ok(requests(root):find("source=de90d7c5 decided-by=muse", 1, true), requests(root))
+    ok(not requests(root):find("PATCH /api/tasks/" .. ID_A, 1, true), requests(root))
+end)
+
+test("parse_answer reads a whole record and nothing malformed", function()
+    local whole = board.parse_answer("dev-answer: by=a/b question=qqqqqqqq choice=2 source=owner")
+    eq(whole.by, "a/b")
+    eq(whole.source, "owner")
+    eq(whole.decided_by, nil)
+    local decided =
+        board.parse_answer("dev-answer: by=a/b question=q choice=other source=x decided-by=muse")
+    eq(decided.decided_by, "muse")
+    eq(board.parse_answer("dev-answer: by=a/b question=q choice=2"), nil)
+    eq(board.parse_answer("dev-answer: by=a/b question=q choice=2 source=x junk"), nil)
+    eq(board.parse_answer("dev-answer: by=a/b question=q choice=2 source=x decided-by="), nil)
+    eq(board.parse_answer("a note that says dev-answer: by=a question=q choice=2 source=x"), nil)
+end)
+
+test("note refuses a body that starts with dev-answer:", function()
+    local root, home = sandbox()
+    local out, code = dev(
+        root,
+        home,
+        { "board", "note", "11111111-a", "dev-answer: by=dotfiles/one question=qqqqqqqq" }
+    )
+    eq(code, 1, out)
+    ok(out:find("dev-answer:", 1, true) and out:find("dev board answer", 1, true), out)
+    ok(not requests(root):find("POST /api/tasks/" .. ID_A .. "/comments", 1, true), requests(root))
+    ok(board.reserved("  DEV-ANSWER: x"), "the prefix is reserved")
+end)
+
+test("show prints who recorded each answer and its source under the quote", function()
+    -- Seed an answered question and its record, and a second answer decided by an agent
+    local root, home = owner_card_sandbox()
+    local answered = QUESTION_COMMENT:format(
+        '{"choice":1,"quote":"ship it now","answered_by":"o","answered_at":"x"}'
+    )
+    local record = comment_json(
+        "pppppppp",
+        `dev-answer: by={RECORDER} question=qqqqqqqq choice=1 source=owner`
+    )
+    assert(fs.write(root .. "/comments.json", `[{answered:sub(2, -2)},{record}]`))
+
+    -- Check the owner answer names its recorder and source
+    local out, code = dev(root, home, { "board", "show", "11111111-a" })
+    eq(code, 0, out)
+    ok(out:find("quote: ship it now", 1, true), out)
+    ok(out:find(`recorded by {RECORDER}, source: owner`, 1, true), out)
+
+    -- Check a decided answer names the decider and the evidence
+    local decided = comment_json(
+        "pppppppp",
+        `dev-answer: by={RECORDER} question=qqqqqqqq choice=1 source=de90d7c5 decided-by=muse`
+    )
+    assert(fs.write(root .. "/comments.json", `[{answered:sub(2, -2)},{decided}]`))
+    out = dev(root, home, { "board", "show", "11111111-a" })
+    ok(out:find(`recorded by {RECORDER}, decided by muse, source: de90d7c5`, 1, true), out)
+
+    -- Check an answer with no record prints no recorder line
+    assert(fs.write(root .. "/comments.json", answered))
+    out = dev(root, home, { "board", "show", "11111111-a" })
+    ok(not out:find("recorded by", 1, true), out)
 end)
 
 test("order sends each position to Pomb and refuses two columns first", function()

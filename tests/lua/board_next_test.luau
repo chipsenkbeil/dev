@@ -372,13 +372,14 @@ test("pomb columns carry the gate_pending flag of each column", function()
     eq(rows[2].gate_pending, false)
 end)
 
-test("audit lists the cards labelled decided-by-agent and no other", function()
-    -- Label two of three cards
-    local cards, times = aged(
-        { support.COLUMN_NAME.READY, support.COLUMN_NAME.DONE, support.COLUMN_NAME.READY },
-        { 1, 2, 3 },
-        { { "decided-by-agent" }, {}, { "decided-by-agent", "other" } }
-    )
+test("audit lists the cards labelled decided and no other", function()
+    -- Label two of three cards, and give a fourth the retired label
+    local cards, times = aged({
+        support.COLUMN_NAME.READY,
+        support.COLUMN_NAME.DONE,
+        support.COLUMN_NAME.READY,
+        support.COLUMN_NAME.READY,
+    }, { 1, 2, 3, 4 }, { { "decided" }, {}, { "decided", "other" }, { "decided-by-agent" } })
     cards[3].size = "2 Pomodori"
 
     -- List the agent-decided cards
@@ -388,7 +389,7 @@ test("audit lists the cards labelled decided-by-agent and no other", function()
     eq(result.output, "00000001  Ready  unsized     Card 1\n00000003  Ready  2 Pomodori  Card 3")
 end)
 
-test("audit says so when no card is labelled decided-by-agent", function()
+test("audit says so when no card is labelled decided", function()
     local cards, times = aged({ support.COLUMN_NAME.READY }, { 1 })
     eq(cmd_board.run("audit", {}, fake(cards, times), NOW).output, "No agent-decided cards.")
 end)

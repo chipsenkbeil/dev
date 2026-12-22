@@ -208,7 +208,7 @@ function M.unanswered(backend: core.Backend, opts: command.Opts): Result
     }
 end
 
----List the cards that carry the decided-by-agent label, or with `--ticks` the ticks a lead made.
+---List the cards that carry the decided label, or with `--ticks` the ticks a lead made.
 ---@param backend the board
 ---@param opts the flags, `ticks` and `since`
 ---@param _args the named arguments, which `audit` has none of

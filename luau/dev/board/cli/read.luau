@@ -391,7 +391,8 @@ end
 ---
 ---Each line is returned only when the answer names it.
 ---@param question the question, which holds its choices as the board sent them
-local function answer_lines(question: core.Question): { string }
+---@param record the answer's dev-answer record, nil when the card holds none
+local function answer_lines(question: core.Question, record: core.AnswerRecord?): { string }
     local answer = question.answer
     if type(answer) ~= "table" then
         return {}
@@ -409,6 +410,10 @@ local function answer_lines(question: core.Question): { string }
     end
     if type(answer.quote) == "string" and answer.quote ~= "" then
         lines[#lines + 1] = `quote: {answer.quote}`
+    end
+    if record then
+        local decider = if record.decided_by then `, decided by {record.decided_by}` else ""
+        lines[#lines + 1] = `recorded by {record.by}{decider}, source: {record.source}`
     end
     return lines
 end
@@ -435,6 +440,13 @@ local function comment_lines(list: { core.Comment }, opts: CommentOpts?): string
     end
     local rows: { { string } } = {}
     local rests: { { string } } = {}
+    local answers: { [string]: core.AnswerRecord } = {}
+    for _, comment in ipairs(list) do
+        local record = core.parse_answer(comment.body)
+        if record then
+            answers[record.question] = record
+        end
+    end
     for i, comment in ipairs(list) do
         local lines = body_lines(comment.body)
         if opts and opts.checks then
@@ -463,7 +475,8 @@ local function comment_lines(list: { core.Comment }, opts: CommentOpts?): string
             end
         end
         if question and question.answer then
-            for _, line in ipairs(answer_lines(question)) do
+            local record = answers[comment.id:sub(1, core.MIN_PREFIX)]
+            for _, line in ipairs(answer_lines(question, record)) do
                 rest[#rest + 1] = line
             end
         end

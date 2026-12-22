@@ -1005,10 +1005,10 @@ to a token for these, and a label change passes only when it unlocks the card
 dev prints that reason instead of a generic failure.
 
 A reversible technical choice with a clear recommendation takes the
-decided-by-agent path instead of a `needs:human` question, when the planner
+decided path instead of a `needs:human` question, when the planner
 recorded the recommendation and the undo path in a decision note. An agent from
 a different session than the planner's decides, notes which option it took and
-why, and labels the card `decided-by-agent`. The card never gets `needs:human`.
+why, and labels the card `decided`. The card never gets `needs:human`.
 A choice that is on the closed list of what only you decide, or that touches
 goldens, formats, secrets or ratified docs, never takes this path and goes to
 `dev board ask`. Any other technical choice stays with the agent that holds the
@@ -1116,6 +1116,26 @@ Who answers depends on whom the question asks:
   other name sends its own token.
 - A member question, asked with `ask --to USERNAME`, is answered by that
   member. It needs no `--quote` either.
+
+`--decided-by NAME --source ID` records an answer you did not give, such as a
+model's ruling or a peer's, on a question put to a role or a member. ID is the
+evidence the choice rests on, such as a card or a comment id. Both flags go
+together (exit 2 when one is missing), each takes one word, and the card gets
+the `decided` label, which `dev board audit` lists. dev refuses the flags with a
+usage error (exit 2) on an owner question and on a card labelled `needs:human`,
+which only you answer. An agent that holds your words passes them with `--quote`
+instead. The `dev-answer:` record, described with the claim note,
+keeps who recorded each answer and what it rests on.
+
+For a question asked with `--to referee`, the agent records the referee's
+answer comment as the source:
+
+```
+dev board answer 8af0e001 --choice 1 --decided-by referee --source 4c1d9a02 --unchanged "The plan stands."
+```
+
+Any name works for `--decided-by`, and any addressee counts as a peer, so only
+an owner question or a `needs:human` card refuses the flags.
 
 When one of the open questions asks the owner, `--quote` is required for the
 whole call. Pomb refuses a caller who is not the addressee with 403 and a
@@ -2406,7 +2426,8 @@ catches a reviewer posting on the claimant's token, matches the token alone
 
 A comment does not count when its body begins with a prefix a dev command writes
 (`dev-check:`, `dev-review:`, `dev-turn:`, `dev-claim:`, `dev-tick:`,
-`dev-hold:`). A comment whose kind is decision does not count either.
+`dev-hold:`, `dev-answer:`). A comment whose kind is decision does not count
+either.
 
 A client that posts through the claim's token, such as a dispatcher, satisfies
 the check with any text. A card with no claim record for its claimant is not
@@ -3323,7 +3344,7 @@ ordinary token (Pomb asks only `tasks.edit` of it).
 
 ### audit
 
-`dev board audit` lists every card carrying the `decided-by-agent` label, in
+`dev board audit` lists every card carrying the `decided` label, in
 any column, in board order. Each line holds the id prefix, column, size and
 name, aligned. It prints `No agent-decided cards.` when no card carries the
 label. It only reads the board.
@@ -6003,6 +6024,29 @@ The dev-tick record:
   Review.
 - `note` refuses the `dev-tick:` prefix as it does `dev-claim:`.
 - Lint reads these records to keep a card's builder and its verifier apart.
+
+The dev-answer record:
+
+- Every `answer` writes a status note `dev-answer: by=NAME question=ID
+  choice=N source=SOURCE` once Pomb stored the answer, one per question
+  answered. NAME is the recording agent, from `--agent` or `DEV_AGENT`, or
+  `unknown` when none is set. ID is the first 8 characters of the question, or
+  `none` for a `needs:human` card that holds no question. N is the choice
+  number, or `other` for `--other`. SOURCE is `owner` for an owner answer, and
+  the `--source` id for a `--decided-by` answer, which adds ` decided-by=NAME`.
+- Pomb stamps `answered_by` with the token's user and every agent holds the
+  owner's token, so the record is what names the agent that recorded an answer.
+- While the card stays held on another owner question Pomb takes no note, so
+  the records wait. The answer that frees the card writes them all, one for each
+  answered question that has none yet, under its own agent name and with
+  `source=owner`.
+- When a record cannot be written the command exits 1, says the answer is
+  stored and names the command that finishes the sync. When the `decided` label
+  cannot be set it exits 1 too, and names the label command and the sync.
+- `note` refuses the `dev-answer:` prefix as it does `dev-claim:`, and `show`
+  and `notes` print a `recorded by NAME, source: SOURCE` line under the quote of
+  each answer whose record they find, with `decided by NAME` after the name for
+  a decided one.
 
 The handoff:
 

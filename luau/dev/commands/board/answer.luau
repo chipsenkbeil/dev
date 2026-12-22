@@ -17,6 +17,16 @@ return command({
             kind = "string",
             help = "An answer outside the choices, in place of --choice",
         },
+        {
+            name = "decided-by",
+            kind = "string",
+            help = "Who chose in the owner's place, for a question put to a role or a member. Labels the card decided",
+        },
+        {
+            name = "source",
+            kind = "string",
+            help = "The id of what the choice rests on, required with --decided-by",
+        },
         { name = "question", kind = "string", help = "An open question's id prefix" },
         {
             name = "file",

@@ -107,7 +107,7 @@ local function card_ticks(card: core.Card, comments: { core.Comment }, floor: nu
     return kept
 end
 
----List every card that carries the decided-by-agent label.
+---List every card that carries the decided label.
 ---@param backend board backend to read
 ---@return the table of cards, or the failure
 function M.audit(backend: core.Backend): Report
@@ -117,7 +117,7 @@ function M.audit(backend: core.Backend): Report
     end
     local rows: { { string } } = {}
     for _, card in ipairs(cards) do
-        if index_of(card.labels, core.DECIDED_BY_AGENT) then
+        if index_of(card.labels, core.DECIDED) then
             rows[#rows + 1] = {
                 card.id:sub(1, core.MIN_PREFIX),
                 card.column,

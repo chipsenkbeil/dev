@@ -1641,7 +1641,7 @@ M.NEEDS_LEAD = "needs:lead"
 M.NEEDS_PLANNER = "needs:planner"
 
 ---The label of a card an agent decided in place of a `needs:human` question, which `audit` lists.
-M.DECIDED_BY_AGENT = "decided-by-agent"
+M.DECIDED = "decided"
 
 ---The Blocked escalation label that each `--for` word of `next` and `wait` matches.
 local BLOCKED_LABELS: { [string]: string } = { planner = M.NEEDS_PLANNER, lead = M.NEEDS_LEAD }
@@ -1898,7 +1898,11 @@ M.HOLD_PREFIX = "dev-hold:"
 ---The prefix of the comment a lift of the review round cap writes, which no note may begin with.
 M.LIFT_PREFIX = "dev-lift:"
 
+---The prefix of the comment an answer writes, which no note may begin with.
+M.ANSWER_PREFIX = "dev-answer:"
+
 local RESERVED_PREFIXES = {
+    M.ANSWER_PREFIX,
     M.LIFT_PREFIX,
     M.CHECK_PREFIX,
     M.REVIEW_PREFIX,
@@ -1930,6 +1934,62 @@ function M.tickers(comments: { Comment }): { [string]: boolean }
         end
     end
     return names
+end
+
+---Who recorded an answer, and what the answer rests on.
+export type AnswerRecord = {
+    ---the agent that ran `dev board answer`
+    by: string,
+    ---the id prefix of the question
+    question: string,
+    ---the choice number, or `other` for an answer in words
+    choice: string,
+    ---`owner` for the owner's quote, otherwise the id of the evidence
+    source: string,
+    ---who made the choice when the owner did not, nil for an owner answer
+    decided_by: string?,
+}
+
+---The body of the comment that keeps who recorded an answer and where it came from.
+---@param record the recording agent, the question, the choice and the source
+---@return the comment body
+function M.answer_record(record: AnswerRecord): string
+    local body =
+        `{M.ANSWER_PREFIX} by={record.by} question={record.question} choice={record.choice} source={record.source}`
+    if record.decided_by then
+        body ..= ` decided-by={record.decided_by}`
+    end
+    return body
+end
+
+---Read an answer record from a comment body.
+---@param body the comment body
+---@return the record, nil when the body is no answer record
+function M.parse_answer(body: string): AnswerRecord?
+    if body:sub(1, #M.ANSWER_PREFIX) ~= M.ANSWER_PREFIX then
+        return nil
+    end
+    local rest = body:sub(#M.ANSWER_PREFIX + 1)
+    local by, question, choice, source, tail =
+        rest:match("^ by=(%S+) question=(%S+) choice=(%S+) source=(%S+)(.*)$")
+    if not (by and question and choice and source and tail) then
+        return nil
+    end
+    local decided_by: string? = nil
+    if tail ~= "" then
+        local named: string? = tail:match("^ decided%-by=(%S+)$")
+        if not named then
+            return nil
+        end
+        decided_by = named
+    end
+    return {
+        by = by :: string,
+        question = question :: string,
+        choice = choice :: string,
+        source = source :: string,
+        decided_by = decided_by,
+    }
 end
 
 ---The body of the comment that keeps who took a card after the claim lapses.

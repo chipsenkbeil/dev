@@ -299,7 +299,7 @@ test("answer sends the choice and the quote to the backend and touches nothing e
         backend
     )
 
-    -- Expect one comments read, one answer call and the reason noted
+    -- Expect one comments read, one answer call, the answer record and the reason noted
     eq(
         result.output,
         "answered 11111111 with choice 2. The card stays in "
@@ -309,6 +309,12 @@ test("answer sends the choice and the quote to the backend and touches nothing e
     eq(backend.calls, {
         { "comments", ID_A },
         { "answer", ID_A, { choice = 2 }, "go with two", nil },
+        {
+            "note",
+            ID_A,
+            "dev-answer: by=unknown question=none choice=2 source=owner",
+            { kind = board.NoteKind.STATUS },
+        },
         { "note", ID_A, "stands", { kind = board.NoteKind.DECISION } },
     })
 end)
