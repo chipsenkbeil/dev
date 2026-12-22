@@ -251,7 +251,9 @@ cat >"$REAL/stub/cargo" <<'EOF'
 for arg in "$@"; do
     [ "$arg" = "--no-tests=pass" ] && exit 0
 done
+[ -n "$FAKE_CARGO_LOG" ] && echo "$*" >>"$FAKE_CARGO_LOG"
 [ "$1 $2" = "nextest run" ] && exit "${FAKE_NEXTEST_EXIT:-0}"
+[ "$1 $2" = "test --doc" ] && exit "${FAKE_DOC_EXIT:-0}"
 exit 0
 EOF
 chmod 755 "$REAL/stub/cargo"
@@ -307,6 +309,20 @@ WORDS=(somename)
 out="$(real_dev FAKE_NEXTEST_EXIT=100)"
 rc=$?
 assert_eq "a failing nextest filter keeps its exit code" "$rc" "100"
+
+WORDS=(somename)
+out="$(real_dev FAKE_NEXTEST_EXIT=0 FAKE_DOC_EXIT=7 "FAKE_CARGO_LOG=$TMP/cargo.log")"
+rc=$?
+assert_eq "a failing doctest step keeps its exit code" "$rc" "7"
+assert_line "a filter word reaches the doctest step after nextest" "$(cat "$TMP/cargo.log")" "test --doc --all-features -- somename"
+
+printf 'exit 0\n' >"$REAL/tests/a/other_test.sh"
+WORDS=(tests/a/pass_test.sh tests/a/other_test.sh)
+out="$(real_dev FAKE_NEXTEST_EXIT=4 FAKE_DOC_EXIT=7 "FAKE_CARGO_LOG=$TMP/paths.log")"
+rc=$?
+assert_eq "a filtered run naming only suite paths passes" "$rc" "0"
+assert_line "a filtered run naming only suite paths still runs nextest" "$(cat "$TMP/paths.log")" "nextest run --all-features tests/a/pass_test.sh tests/a/other_test.sh"
+assert_not_contains "a filtered run naming only suite paths runs no doctest step" "$(cat "$TMP/paths.log")" "test --doc"
 
 WORDS=()
 out="$(real_dev FAKE_NEXTEST_EXIT=4)"
