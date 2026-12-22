@@ -144,6 +144,25 @@ local function check_strict_modules(lint: Lint, root: string)
     end
 end
 
+---Fail a Luau doc summary that does not end in a period.
+---@param lint the lint run
+---@param root the project root
+local function check_summaries(lint: Lint, root: string)
+    lint:step("luau summaries")
+    local hidden = lint.skip_hidden
+    lint.skip_hidden = true
+    local _, luau_files = lintset.split_lua(lint:all_lua())
+    lint.skip_hidden = hidden
+    for _, file in ipairs(luau_files) do
+        for _, number in ipairs(lintset.summaries(read(root, file))) do
+            lint:fail(
+                "luau summaries",
+                `{file}:{number}: a doc summary must end in a period, add one`
+            )
+        end
+    end
+end
+
 ---Fail when the default build's dependency tree holds a crate only a feature may pull in.
 ---@param lint the lint run
 ---@param root the project root
@@ -176,4 +195,5 @@ return function(lint: Lint, ctx: Ctx)
     check_docs(lint, root)
     check_lua(lint, root)
     check_strict_modules(lint, root)
+    check_summaries(lint, root)
 end
