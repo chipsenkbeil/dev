@@ -428,7 +428,7 @@ end
 ---Format the comments as aligned table rows, one per comment.
 ---@param list the comments, oldest first
 ---@param opts `whole` prints every body line, and `checks` names each row of a `dev-check:` record
----@return table the rows, joined by newlines
+---@return the rows, joined by newlines
 local function comment_lines(list: { core.Comment }, opts: CommentOpts?): string
     if #list == 0 then
         return "no comments"

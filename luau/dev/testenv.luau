@@ -27,8 +27,8 @@ export type CommandOpts = {
 }
 
 ---Make a temporary directory for one test.
----@return string dir the new directory
-function M.tempdir()
+---@return the new directory
+function M.tempdir(): string
     return assert(fs.mktemp({ prefix = "test", dir = true }))
 end
 

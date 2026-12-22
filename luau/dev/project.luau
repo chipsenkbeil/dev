@@ -118,8 +118,8 @@ M.Kind = Kind
 ---   With one answer it is that one, and with none it is the nearest
 ---   directory holding `.dev`.
 ---3. With none of those it is the current directory.
----@return string root absolute path of the project
-function M.root()
+---@return the absolute path of the project
+function M.root(): string
     local cwd = physical_cwd()
     if os.getuid() == 0 then
         return ancestor_with({ ".jj", ".git", ".dev" }, cwd, fs.exists) or cwd

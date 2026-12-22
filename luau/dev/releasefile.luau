@@ -60,8 +60,8 @@ local function listed(sums: string, name: string): string
 end
 
 ---Give the address of the API call that names the latest release.
----@return string url `DEV_RELEASE_API` when set, else the GitHub latest release call
-function M.api_url()
+---@return the url, `DEV_RELEASE_API` when set, else the GitHub latest release call
+function M.api_url(): string
     return set("DEV_RELEASE_API") or `https://api.github.com/repos/{repo()}/releases/latest`
 end
 

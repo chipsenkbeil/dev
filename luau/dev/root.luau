@@ -39,9 +39,9 @@ local M = {
 }
 
 ---Say whether dev may run these command words as root.
----@param words string[] the command words, a command and its subcommand
----@return boolean allowed true for `tools install`, `tools check` and the `__pkg` driver on a root-owned manifest
-function M.allowed(words)
+---@param words the command words, a command and its subcommand
+---@return true for `tools install`, `tools check` and the `__pkg` driver on a root-owned manifest
+function M.allowed(words: { string }): boolean
     if words[1] == M.DRIVER then
         return M.driver_manifest_ok(words)
     end
@@ -56,9 +56,9 @@ local USAGE = {
 }
 
 ---Return the usage line a root run prints under a usage error.
----@param words string[] the command words, one of the two root may run
----@return string? line the accepted form, nil for any other command
-function M.usage(words)
+---@param words the command words, one of the two root may run
+---@return the accepted form, nil for any other command
+function M.usage(words: { string }): string?
     return USAGE[table.concat(words, " ")]
 end
 

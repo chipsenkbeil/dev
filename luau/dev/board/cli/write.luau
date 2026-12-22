@@ -780,8 +780,8 @@ end
 ---Read an outcome number and check it names an outcome of the card.
 ---@param word the number as written
 ---@param count how many outcomes the card has
----@return number the number, nil when refused
----@return refused the usage error or failure
+---@return the number, nil when refused
+---@return the usage error or failure, nil when the number is accepted
 local function outcome_number(word: string, count: number): (number?, Result?)
     local number = tonumber(word)
     if not number or not word:match("^%d+$") or number < 1 then

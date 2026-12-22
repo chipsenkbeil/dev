@@ -17,8 +17,8 @@ local Reason: ReasonSet = { UNREADABLE = "unreadable", MALFORMED = "malformed" }
 local M = { Reason = Reason }
 
 ---Read the version of this dev, which the binary carries.
----@return string version `MAJOR.MINOR.PATCH`
-function M.current()
+---@return the version as `MAJOR.MINOR.PATCH`
+function M.current(): string
     return runtime.version
 end
 
