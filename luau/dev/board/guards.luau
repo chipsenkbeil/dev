@@ -551,7 +551,8 @@ end
 ---@return ticker the ticker name, set when the tick may go on
 local function tick_refused(card: core.Card, flag: string?): (Result?, string?)
     if not card.claimant and not flag then
-        return nil, nil
+        local named = agent_name(nil)
+        return nil, named
     end
     local ticker, why = agent_name(flag)
     if why then

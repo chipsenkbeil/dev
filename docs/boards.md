@@ -1506,7 +1506,9 @@ is exit 2 and the claimant's own name is exit 1, with nothing written. The name
 is self-declared, so dev checks only that it differs from the claimant.
 
 An unclaimed card needs no name, and a `DEV_AGENT` that is not one word is
-ignored there. `--untick` takes no name and stays open to anyone.
+ignored there. A tick by `DEV_AGENT` alone on an unclaimed card writes the same
+`dev-tick` record as a tick with `--as`. `--untick` takes no name and stays open
+to anyone.
 
 A tick by a named agent, with `--as` or `DEV_AGENT`, is refused on a card that
 needs a human:
@@ -1623,7 +1625,9 @@ and the items, then print `outcome <id prefix> converted N outcomes`.
 
 The ticked items are ticks. On a claimed card with any `- [x]` item it takes the
 ticker the same way as `--tick` (`--as NAME` or `DEV_AGENT`, never the
-claimant's name) and refuses before it writes anything.
+claimant's name) and refuses before it writes anything. On an unclaimed card
+`DEV_AGENT` alone names the ticker, and it writes one `dev-tick` record for each
+ticked item.
 
 A card that already has outcomes, or has no checklist, is left as it is with one
 line saying why (exit 0), so a second run changes nothing.
@@ -3294,8 +3298,9 @@ column and with or without the label.
   `local-action`. The note joins the latest record of the same name and outcome
   that has no reason yet, and its words print on one line.
 - A lead's reason note with no record before it is listed as a tick of its own,
-  at the note's time. That covers a tick by `DEV_AGENT` alone on an unclaimed
-  card, which writes the note and no record.
+  at the note's time. That covers a reason note that has no tick record. A
+  tick by `DEV_AGENT` alone on an unclaimed card writes its record, so it is
+  listed once.
 - A tick with no such note prints `no reason`, as a tick with no `--reason`
   does.
 - `--since DAYS` lists only the ticks written in the last DAYS days. It takes a

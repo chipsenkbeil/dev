@@ -504,8 +504,24 @@ test("audit --ticks reads the owner's instruction of a local-action tick as its 
     eq(result.output, "00000001  Ready  3  dev/lead  2026-10-25 09:30  do it now")
 end)
 
+test("audit --ticks lists a DEV_AGENT tick on an unclaimed card once, from its record", function()
+    -- Seed the record and the reason note a tick by DEV_AGENT alone writes
+    local backend = ticked_board({
+        ["00000001"] = {
+            tick_record("dev/lead", 2, "2026-10-26T07:15:40Z"),
+            reason_note("dev/lead", 2, "2026-10-26T07:15:41Z", "owner agreed"),
+        },
+    })
+
+    -- List the ticks
+    local result = cmd_board.run("audit", { "--ticks" }, backend, NOW)
+
+    -- Expect one row at the record's time, not a second one at the note's time
+    eq(result.output, "00000001  Ready  2  dev/lead  2026-10-26 07:15  owner agreed")
+end)
+
 test("audit --ticks lists a lead's reason note that has no tick record", function()
-    -- Seed the note a tick by DEV_AGENT alone writes on an unclaimed decision card
+    -- Seed a reason note with no tick record on an unclaimed decision card
     local backend = ticked_board({
         ["00000001"] = { reason_note("dev/lead", 2, "2026-10-26T07:15:40Z", "owner agreed") },
     })

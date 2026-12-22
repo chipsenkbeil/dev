@@ -45,8 +45,7 @@ end
 ---
 ---A reason note, or the note that quotes the owner's instruction on a local-action card, joins
 ---the latest record of the same name and outcome that has no reason yet.
----A lead's reason note with no such record is listed as a tick of its own, which covers a tick
----by `DEV_AGENT` alone on an unclaimed card, where the note is written and no record.
+---A lead's reason note with no such record is listed as a tick of its own.
 ---@param card the card
 ---@param comments the card's comments in the order the board lists them
 ---@param floor the earliest time to list, in seconds since the epoch, nil for no bound

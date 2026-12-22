@@ -876,6 +876,30 @@ test("outcome --tick by an agent on a card with no human action records a given 
     end
 end)
 
+test("outcome --tick by DEV_AGENT alone on an unclaimed card writes its dev-tick record", function()
+    -- Give an unclaimed green card two outcomes
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    local backend = fake({ card })
+
+    -- Tick with a reason, naming the agent by DEV_AGENT and no --as
+    local result
+    board_support.as_agent("dotfiles/lead", function()
+        result = cmd_board.run(
+            "outcome",
+            { "cccccccc", "--tick", "2", "--reason", "tests green" },
+            backend
+        )
+    end)
+
+    -- Expect the tick, the record naming the agent and then the reason note
+    eq(result.code, nil)
+    eq(backend.calls[1][1], "set_outcome")
+    eq(backend.calls[2][3], "dev-tick: by=dotfiles/lead outcome=2")
+    eq(backend.calls[3][3], "dotfiles/lead ticked outcome 2. Reason: tests green")
+    eq(result.output, "outcome cccccccc 2 ticked by dotfiles/lead")
+end)
+
 ---The backend calls that write an outcome, its note or its description
 local WRITES = { add_outcome = true, set_outcome = true, note = true, set_description = true }
 
@@ -974,6 +998,53 @@ test("outcome --convert writes a dev-tick record for each outcome it ticks", fun
         end
     end
     eq(notes, { "dev-tick: by=dotfiles/verifier outcome=1" })
+end)
+
+test("outcome --convert by DEV_AGENT alone on an unclaimed card writes its tick records", function()
+    -- Give an unclaimed green card a ticked description and a backend that records outcomes
+    local card = colored("green")
+    card.description = V1:gsub("%[ %]", "[x]")
+    card.outcomes = {}
+    local backend = fake({ card })
+    local add = backend.add_outcome
+    function backend:add_outcome(id, text, fence)
+        card.outcomes[#card.outcomes + 1] = { id = "s" .. (#card.outcomes + 1), name = text }
+        return add(self, id, text, fence)
+    end
+
+    -- Convert as the agent named by DEV_AGENT, with no --as
+    local result
+    board_support.as_agent("dotfiles/verifier", function()
+        result = cmd_board.run("outcome", { "cccccccc", "--convert" }, backend)
+    end)
+    eq(result.code, nil, result.message)
+
+    -- Expect one tick record naming the agent
+    local notes = {}
+    for _, call in ipairs(backend.calls) do
+        if call[1] == "note" then
+            notes[#notes + 1] = call[3]
+        end
+    end
+    eq(notes, { "dev-tick: by=dotfiles/verifier outcome=1" })
+end)
+
+test("outcome --tick ignores a DEV_AGENT that is not one word on an unclaimed card", function()
+    -- Give an unclaimed green card two outcomes
+    local card = colored("green")
+    card.outcomes = outcomes(2)
+    local backend = fake({ card })
+
+    -- Tick under a name with a space
+    local result
+    board_support.as_agent("two words", function()
+        result = cmd_board.run("outcome", { "cccccccc", "--tick", "1" }, backend)
+    end)
+
+    -- Expect the tick to go through with no record and no note
+    eq(result.code, nil, result.message)
+    eq(#backend.calls, 1)
+    eq(backend.calls[1][1], "set_outcome")
 end)
 
 test("outcome --rename names the old text and the reason when the note fails", function()
