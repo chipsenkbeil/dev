@@ -26,21 +26,38 @@ test("add --checks refuses the rows checks refuses and writes nothing", function
     end
 end)
 
-test("add refuses a name word that reads as a checks row", function()
-    for _, row in ipairs({ "rg -n X FILE", "dev --remote lint", "! rg -n X FILE" }) do
+test("add refuses a name list where a word holds a space and writes nothing", function()
+    local overflows = {
+        { "X", "--done-when", "first outcome", "second outcome" },
+        { "X", "--checks", "dev --remote lint", "rg -n X FILE" },
+        { "X", "--checks", "dev --remote lint", "! rg -n X FILE" },
+        { "First phrase", "second phrase" },
+    }
+    for _, args in ipairs(overflows) do
         local backend = fake(sample())
-        local result = board.run("add", {
-            "X",
-            "--problem",
-            "x",
-            "--checks",
-            "dev --remote test -- tests/lua/board_test.lua",
-            row,
-        }, backend)
+        local result = board.run("add", args, backend)
         eq(result.code, 2)
-        ok(result.message:find("--checks", 1, true), result.message)
-        ok(result.message:find(row, 1, true), result.message)
+        ok(result.message:find("one value per flag", 1, true), result.message)
+        ok(result.message:find("one quoted string", 1, true), result.message)
         eq(#backend.calls, 0)
+    end
+end)
+
+test("add still takes a single quoted name and plain unquoted words", function()
+    local icebox = { "--column", support.Column.ICEBOX }
+    local names = {
+        { "A quoted card name" },
+        { "Plain", "unquoted", "words" },
+    }
+    local stored = { "A quoted card name", "Plain unquoted words" }
+    for index, name in ipairs(names) do
+        local backend = fake(sample())
+        local args = { table.unpack(name) }
+        table.move(icebox, 1, #icebox, #args + 1, args)
+        local result = board.run("add", args, backend)
+        eq(result.code, nil)
+        ok(result.output:find("^added "), result.message or result.output)
+        eq(backend.calls[1][2], stored[index])
     end
 end)
 

@@ -266,6 +266,29 @@ test("rename sends the new title and prints renamed", function()
     eq(#backend.calls, 1)
 end)
 
+test("rename refuses a title list where a word holds a space and sends nothing", function()
+    local titles = {
+        { "First phrase", "second phrase" },
+        { "Title", "a stray outcome" },
+    }
+    for _, title in ipairs(titles) do
+        local backend = fake(sample())
+        local args = { "11111111-a", table.unpack(title) }
+        local result = cmd_board.run("rename", args, backend)
+        eq(result.code, 2)
+        ok(result.message:find("one value per flag", 1, true), result.message)
+        ok(result.message:find("one quoted string", 1, true), result.message)
+        eq(#backend.calls, 0)
+    end
+end)
+
+test("rename still takes a single quoted title", function()
+    local backend = fake(sample())
+    local result = cmd_board.run("rename", { "11111111-a", "A quoted title" }, backend)
+    eq(result.output, "renamed 11111111")
+    eq(backend.calls[1], { "set_name", ID_A, "A quoted title", nil })
+end)
+
 test("rename of a missing card is a usage error", function()
     local backend = fake(sample())
     local result = cmd_board.run("rename", { "deadbeef", "x" }, backend)

@@ -814,6 +814,26 @@ local function gate_reason(
         .. `{land.short(landed)} yet.`
 end
 
+---Refuse a name list of two or more words when a word holds a space, as an overflowed flag does.
+---@param words the words the name list arrived as
+---@return refusal the usage error, nil when the list reads as a name
+local function name_overflow(words: { string }): Result?
+    if #words < 2 then
+        return nil
+    end
+    for _, word in ipairs(words) do
+        if word:find("%s") then
+            return usage(
+                `The name word "{word}" holds a space, as a flag value that overflowed does. `
+                    .. "A repeatable flag takes one value per flag, so repeat the flag. "
+                    .. "Give a multi-word name as one quoted string or as plain unquoted words."
+            )
+        end
+    end
+    return nil
+end
+
+M.name_overflow = name_overflow
 M.landed_on_trunk = landed_on_trunk
 M.gate_reason = gate_reason
 M.workspace_refusal = workspace_refusal

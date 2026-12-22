@@ -184,6 +184,10 @@ function M.rename(backend: core.Backend, _opts: command.Opts, args: command.Args
     if not word or #title < 1 then
         return usage("Needs a card and the new title.")
     end
+    local overflow = guards.name_overflow(title)
+    if overflow then
+        return overflow
+    end
     local name = table.concat(title, " ")
     if not name:find("%S") or #name > setup.NAME_CHARS or not name:find(setup.NAME_PATTERN) then
         return usage(

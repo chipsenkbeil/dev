@@ -116,13 +116,6 @@ local function link_blockers(
     return nil
 end
 
----Tell whether a name word reads as a checks row left without its own --checks flag.
----@param word one word of the card name
----@return reads whether the word starts like a checks row
-local function looks_like_a_checks_row(word: string): boolean
-    return word:find("^dev ") ~= nil or word:find("^rg ") ~= nil or word:find("^! ") ~= nil
-end
-
 ---Write the prose warnings for text just written, each ending with a note that the write happened.
 ---@param findings the bare warning lines from the board library
 ---@return warnings one line per finding
@@ -150,13 +143,9 @@ local function add_card(
     if #words == 0 then
         return usage("Needs a card name.")
     end
-    for index = 2, #words do
-        local word = words[index]
-        if looks_like_a_checks_row(word) then
-            return usage(
-                `The name word {word} reads as a checks row. Give each row its own --checks flag.`
-            )
-        end
+    local overflow = guards.name_overflow(words)
+    if overflow then
+        return overflow
     end
     local id_only = opts.id_only == true
     held.id_only = id_only
