@@ -1784,6 +1784,14 @@ end
 ---The name of the card that holds the landing turn.
 M.TURN_NAME = "landing turn"
 
+---The notes the landing turn card holds before it rotates.
+M.TURN_MAX_NOTES = 500
+
+---The description the landing turn card is made with.
+M.TURN_DESCRIPTION = "This is the landing turn that dev board land and dev board turn claim. "
+    .. "Its dev-turn notes are the record, and nobody takes, moves or closes it.\n"
+    .. `dev retires it to Done when it holds {M.TURN_MAX_NOTES} notes and makes a fresh one.`
+
 ---Check whether a card is the landing turn card, which no agent takes.
 ---@param card the card
 function M.is_turn_card(card: Card): boolean

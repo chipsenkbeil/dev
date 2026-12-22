@@ -783,7 +783,10 @@ local function strip_step(layout: core.Layout, state: State, say: Say): (boolean
 end
 
 local function turn_step(layout: core.Layout, state: State, say: Say): (boolean?, string?)
-    local card, message, existed = layout:add(core.TURN_NAME, state.stages.icebox, { once = true })
+    local card, message, existed = layout:add(core.TURN_NAME, state.stages.icebox, {
+        once = true,
+        description = core.TURN_DESCRIPTION,
+    })
     if not card then
         return nil, message
     end

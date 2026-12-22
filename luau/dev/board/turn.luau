@@ -28,7 +28,7 @@ M.HOLD_SECONDS = 1800
 
 M.MAX_HOLD_SECONDS = 3600
 
-M.MAX_NOTES = 500
+M.MAX_NOTES = core.TURN_MAX_NOTES
 
 local RECORD_PREFIX = core.TURN_PREFIX .. " "
 local HOLDER_PATTERN =
@@ -168,7 +168,10 @@ local function turn_card(backend: core.Backend): (core.Card?, string?)
         return nil, "The landing turn card could not be read." .. sentence_after(message)
     end
     local added: core.Card?
-    added, message = backend:add(M.NAME, assert(backend.stages).icebox, { once = true })
+    added, message = backend:add(M.NAME, assert(backend.stages).icebox, {
+        once = true,
+        description = core.TURN_DESCRIPTION,
+    })
     if not added then
         return nil, "The landing turn card could not be added." .. sentence_after(message)
     end

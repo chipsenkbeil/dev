@@ -855,6 +855,9 @@ test("a full landing turn card rotates to a fresh one", function()
     -- Leave the fresh card open and the full one done
     eq(open_turn_card(backend).id, second.card)
     eq(assert(backend:card(first.card)).done, true)
+
+    -- Give the fresh card the turn description
+    eq(assert(backend:card(second.card)).description, board.TURN_DESCRIPTION)
 end)
 
 test("a held landing turn card is not rotated", function()

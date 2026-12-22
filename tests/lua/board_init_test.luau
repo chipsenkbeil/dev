@@ -311,7 +311,12 @@ local function fake_layout(opts)
             end
         end
         write("add", name)
-        local card = { id = "card-" .. #state.cards, name = name, column = column }
+        local card = {
+            id = "card-" .. #state.cards,
+            name = name,
+            column = column,
+            description = add_opts and add_opts.description,
+        }
         state.cards[#state.cards + 1] = card
         return card
     end
@@ -379,6 +384,7 @@ test("a fresh board has one landing turn card after init", function()
     end
     eq(count(), 1)
     eq(layout.state.cards[1].column, support.COLUMN_NAME.ICEBOX)
+    eq(layout.state.cards[1].description, board.TURN_DESCRIPTION)
 
     -- Run init again and expect still one turn card
     run(layout)

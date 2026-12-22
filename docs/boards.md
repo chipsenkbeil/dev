@@ -4655,6 +4655,9 @@ The landing turn:
 - It is the owner of a card named `landing turn`, which `init` creates in the
   Icebox, and `land` creates it there when an old board has none. That keeps the
   holder on the board and not in one session.
+- Both make it with a description that says what the card is, to keep a reader
+  from taking its `dev-turn:` notes for litter. Rotation gives each fresh card
+  the same description, and a card made before that stays bare.
 - Both create it only when no open card of that name exists. A local board
   checks that under its file lock, so two runners cannot both add one. Pomb has
   no atomic create, so `init` narrows the window there to first-time setup,
