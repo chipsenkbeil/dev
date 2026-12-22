@@ -654,6 +654,8 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
   `DEV_BOARD_TOKEN`, then the file for `DEV_AGENT`, then the `[board.pomb]
   token` reference read through `dev.secret`, and goes to curl on standard
   input.
+- `@dev/board/pombroles`: the calls behind `board role add`, `board role grant`
+  and `board device approve`, and the sentence each Pomb refusal becomes.
 - `@dev/board/secretref`: the board token read from a `keychain:`, `age:` or
   `env:` reference through `dev.secret`, kept once per reference.
 - `@dev/board/tokenfile`: the role token files `dev board token mint` writes.

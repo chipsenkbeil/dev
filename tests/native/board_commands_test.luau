@@ -31,8 +31,8 @@ end
 
 check("every board command file loads and returns a valid spec", function()
     local found = specs(DIR, {})
-    if #found ~= 65 then
-        error("expected 65 board command files, found " .. #found)
+    if #found ~= 68 then
+        error(`expected 68 board command files, found {#found}`)
     end
     for _, path in ipairs(found) do
         local chunk, why = runtime.load(
@@ -51,7 +51,15 @@ check("every board command file loads and returns a valid spec", function()
 end)
 
 check("every board parent has a description", function()
-    for _, dir in ipairs({ DIR, DIR .. "token/", DIR .. "seat/", DIR .. "migrate/" }) do
+    local parents = {
+        DIR,
+        `{DIR}token/`,
+        `{DIR}seat/`,
+        `{DIR}migrate/`,
+        `{DIR}role/`,
+        `{DIR}device/`,
+    }
+    for _, dir in ipairs(parents) do
         if not runtime.asset(dir .. "DESCRIPTION") then
             error(dir .. " has no DESCRIPTION")
         end

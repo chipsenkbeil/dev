@@ -12,6 +12,7 @@ local json = require("@dev/json")
 local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
 local pombcomment = require("@dev/board/pombcomment")
+local pombroles = require("@dev/board/pombroles")
 local review = require("@dev/board/review")
 local runtime = require("@dev/runtime")
 local secretref = require("@dev/board/secretref")
@@ -75,12 +76,13 @@ local FILE_REFUSED = "The role token file for DEV_AGENT was refused by Pomb."
 local FILE_EXPIRED =
     "The role token file for DEV_AGENT expired. Mint it again with `dev board token mint`."
 local AGENT_VARIABLE = "DEV_AGENT"
-local ROLES_LIST_PATH = "/api/v1/agent-roles"
+local ROLES_LIST_PATH = pombroles.ROLES_PATH
+local FORM_TYPE = "application/x-www-form-urlencoded"
 local CHILDREN_PATH = "/api/v1/auth/tokens/children"
 local CONFLICT = 409
 local LIMIT_REACHED = "wip_limit_reached"
 local NOT_FOUND = 404
-local UNKNOWN_ROLE = "unknown_role"
+local UNKNOWN_ROLE = pombroles.CODES.UNKNOWN_ROLE
 local CONNECT_SECONDS = 10
 local RETRY_AFTER = "retry-after"
 local CURL_WRITE_FAILED = 23
@@ -118,9 +120,9 @@ local SUMMARY_LIMIT = 1000
 local FORBIDDEN = 403
 local NO_SEAT = "the task has no such seat"
 local SEAT_ROLE = "reviewer"
-local PERMISSION_DENIED = "permission_denied"
-local EXCEEDS_GRANT = "exceeds_grant"
-local QUOTA_EXCEEDED = "quota_exceeded"
+local PERMISSION_DENIED = pombroles.CODES.PERMISSION_DENIED
+local EXCEEDS_GRANT = pombroles.CODES.EXCEEDS_GRANT
+local QUOTA_EXCEEDED = pombroles.CODES.QUOTA_EXCEEDED
 local TOKEN_EXPIRED = "token_expired"
 local WHOAMI_PATH = "/api/v1/auth/whoami"
 local PERMISSIONS_PATH = "/api/v1/auth/permissions"
@@ -506,6 +508,7 @@ end
 ---@param seconds the whole request's time limit, 30 when nil
 ---@param file a file to send as the `file` part of a multipart body, in place of a JSON body
 ---@param save a file to write a successful answer's body to, in place of decoding it
+---@param form true to send a string body as a form and to take an answer that is no JSON as empty
 ---@return the decoded answer
 ---@return why the call failed
 ---@return the HTTP status when pomb refused the call
@@ -518,7 +521,8 @@ function Backend.__request(
     fence: number?,
     seconds: number?,
     file: string?,
-    save: string?
+    save: string?,
+    form: boolean?
 ): (unknown?, string?, number?, unknown?)
     if method ~= "GET" then
         self.__exports = nil
@@ -561,7 +565,7 @@ function Backend.__request(
     local bearer = secret :: string
     local headers: { [string]: string } = { Authorization = "Bearer " .. bearer }
     if type(body) == "string" then
-        headers["Content-Type"] = "application/octet-stream"
+        headers["Content-Type"] = if form then FORM_TYPE else "application/octet-stream"
     elseif not file then
         headers["Content-Type"] = "application/json"
     end
@@ -614,6 +618,9 @@ function Backend.__request(
     else
         doc = json.decode(text)
     end
+    if doc == nil and form then
+        doc = {}
+    end
     if doc == nil then
         self.__limited = nil
         return nil, self:__refuse(core.TransportReason.UNREADABLE), nil, nil
@@ -627,7 +634,7 @@ function Backend.__request(
         local pause = self:__cooldown(tonumber(hint) or tonumber(shape.field(doc, "retry_after")))
         if pause then
             dev_os.nap(pause)
-            return self:__request(method, path, body, fence, seconds, file, save)
+            return self:__request(method, path, body, fence, seconds, file, save, form)
         end
     end
     local expired = status == UNAUTHORIZED and code == TOKEN_EXPIRED
@@ -636,7 +643,7 @@ function Backend.__request(
         local fresh = filed()
         if fresh and fresh ~= self.__secret then
             self.__secret = fresh
-            return self:__request(method, path, body, fence, seconds, file, save)
+            return self:__request(method, path, body, fence, seconds, file, save, form)
         end
     end
     local refused_text = self.__issued
@@ -652,7 +659,7 @@ function Backend.__request(
     if status == UNAUTHORIZED and not self.__healed and forget(self.__opts.token) then
         self.__healed = true
         self.__secret = nil
-        return self:__request(method, path, body, fence, seconds, file, save)
+        return self:__request(method, path, body, fence, seconds, file, save, form)
     end
     if expired then
         return nil, self:__refuse(core.TransportReason.EXPIRED, { status = status }), status, doc
@@ -877,6 +884,7 @@ function Backend.whoami(self: Backend): (Who?, string?, core.WhoamiReason?)
         boards = if doc.boards == "all" then "all" else boards,
         permissions = names_of(doc.permissions),
         all = doc.all == true,
+        issues_roots = doc.issues_roots == true,
     },
         nil,
         nil
@@ -3924,23 +3932,12 @@ end
 
 export type MintOpts = core.MintOpts
 
----Issue a role token as a child of the token in use and keep it in the file of
----`name`, deleting the expired token files on the way.
----
----The token goes to the file and nowhere else.
+---Find an agent role's id by its name.
+---@private
 ---@param role the agent role's name
----@param name the agent name to issue as, the `DEV_AGENT` of the runner
----@param opts the lifetime and whether to renew a live token
----@return what was issued, without the token
----@return why nothing was issued
-function Backend.mint(
-    self: Backend,
-    role: string,
-    name: string,
-    opts: MintOpts?
-): ({ role: string, label: string, expires: number }?, string?)
-    local chosen: MintOpts = opts or {}
-    local hours = chosen.hours
+---@return the id
+---@return why there is none, which names the roles Pomb has
+function Backend.__role_id(self: Backend, role: string): (string?, string?)
     local roles, message = self:__rows("GET", ROLES_LIST_PATH)
     if not roles then
         return nil, message
@@ -3961,6 +3958,90 @@ function Backend.mint(
                 .. ". The roles are "
                 .. join_names(names)
                 .. "."
+    end
+    return id, nil
+end
+
+---Wrap the backend's calls for the role module, which keeps their types out of this module.
+---@return the calls pombroles needs
+function Backend.__roles_transport(self: Backend): pombroles.Transport
+    return {
+        request = function(
+            method: string,
+            path: string,
+            body: (Doc | string)?,
+            form: boolean?
+        ): pombroles.Answer
+            local reply, message, status, refused =
+                self:__request(method, path, body, nil, nil, nil, nil, form)
+            return { reply = reply, message = message, status = status, refused = refused }
+        end,
+        rows = function(path: string): ({ Doc }?, string?)
+            return self:__rows("GET", path)
+        end,
+        role_id = function(role: string): (string?, string?)
+            return self:__role_id(role)
+        end,
+    }
+end
+
+---Make an agent role.
+---@param name the role's name
+---@param permissions the permission names of its template
+---@return the role's id and name
+---@return why nothing was made
+function Backend.add_role(
+    self: Backend,
+    name: string,
+    permissions: { string }
+): ({ id: string, name: string }?, string?)
+    return pombroles.add(self:__roles_transport(), name, permissions)
+end
+
+---Grant an agent role on boards, finding the role and every board by name before the first write.
+---@param role the role's name
+---@param boards the boards' names
+---@param granted called with a board's name once its grant is made
+---@return true once every board is granted
+---@return why a grant was not made
+function Backend.grant_role(
+    self: Backend,
+    role: string,
+    boards: { string },
+    granted: (board: string) -> ()
+): (boolean?, string?)
+    return pombroles.grant(self:__roles_transport(), role, boards, granted)
+end
+
+---Approve a device pairing as an agent role.
+---@param code the user code the device shows
+---@param role the role's name
+---@return true once Pomb approved the pairing
+---@return why it did not
+function Backend.approve_device(self: Backend, code: string, role: string): (boolean?, string?)
+    return pombroles.approve(self:__roles_transport(), code, role)
+end
+
+---Issue a role token as a child of the token in use and keep it in the file of
+---`name`, deleting the expired token files on the way.
+---
+---The token goes to the file and nowhere else.
+---@param role the agent role's name
+---@param name the agent name to issue as, the `DEV_AGENT` of the runner
+---@param opts the lifetime and whether to renew a live token
+---@return what was issued, without the token
+---@return why nothing was issued
+function Backend.mint(
+    self: Backend,
+    role: string,
+    name: string,
+    opts: MintOpts?
+): ({ role: string, label: string, expires: number }?, string?)
+    local chosen: MintOpts = opts or {}
+    local hours = chosen.hours
+    local id, message = self:__role_id(role)
+    if not id then
+        return nil, message
     end
     local deleted = false
     if chosen.renew then

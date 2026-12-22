@@ -25,6 +25,7 @@ local failure = guards.failure
 local find_card = common.find_card
 local queue_unreadable = common.queue_unreadable
 local SEAT_NAME_PATTERN = "^[%w_-]+$"
+local DEVICE_CODE_PATTERN = "^[%w-]+$"
 local CLEARS_BLOCKERS_FLAG = "--clears-blockers"
 local BLOCKED_FLAG = "--blocked"
 local GATE_PENDING_FLAG = "--gate-pending"
@@ -44,6 +45,8 @@ export type Openers = {
     open_board: (ctx: command.Ctx) -> (core.Backend, queue.Queue?),
     ---open the board with the lead's token, for the action named
     open_lead: (ctx: command.Ctx, action: string?, permission: string?) -> core.Backend,
+    ---open the board with the `[board.pomb]` token for a lead's action
+    open_configured: (ctx: command.Ctx, action: string) -> core.Backend,
     ---replay the queued changes, printing a line for each
     replay: (
         backend: core.Backend,
@@ -334,6 +337,107 @@ function M.token_revoke(
             else `Nothing was left to revoke for {name}.`
     )
     return M.logged(backend, `token revoke --as {name}`)
+end
+
+---Make an agent role.
+---@param ctx the command context
+---@param opts the flags, `permission`
+---@param args the named arguments, `name`
+---@param openers how to open the board
+---@return code the exit code
+function M.role_add(
+    ctx: command.Ctx,
+    opts: command.Opts,
+    args: command.Args,
+    openers: Openers
+): number
+    local name = shape.text(args.name)
+    local permissions = common.listed(opts.permission)
+    if not name or not permissions then
+        return command.usage_error(ctx, "needs NAME and at least one --permission")
+    end
+    local backend = openers.open_configured(ctx, "makes an agent role")
+    local add = backend.add_role
+    if not add then
+        return command.die("A local board has no agent roles.")
+    end
+    local made, message = add(backend, name, permissions)
+    if not made then
+        return command.die(message or "")
+    end
+    command.say(`added role {made.name} {made.id:sub(1, core.MIN_PREFIX)}`)
+    return 0
+end
+
+---Grant an agent role on boards.
+---@param ctx the command context
+---@param _opts the flags, which `role grant` has none of
+---@param args the named arguments, `name` and `boards`
+---@param openers how to open the board
+---@return code the exit code
+function M.role_grant(
+    ctx: command.Ctx,
+    _opts: command.Opts,
+    args: command.Args,
+    openers: Openers
+): number
+    local name = shape.text(args.name)
+    local boards = common.listed(args.boards)
+    if not name or not boards then
+        return command.usage_error(ctx, "needs NAME and at least one BOARD")
+    end
+    local backend = openers.open_configured(ctx, "grants an agent role")
+    local grant = backend.grant_role
+    if not grant then
+        return command.die("A local board has no agent roles.")
+    end
+    local done, message = grant(backend, name, boards, function(board: string)
+        command.say(`granted {name} on {board}`)
+    end)
+    if not done then
+        return command.die(message or "")
+    end
+    return 0
+end
+
+---Approve a device pairing as an agent role, when the token holds the opt-in.
+---@param ctx the command context
+---@param opts the flags, `role`
+---@param args the named arguments, `code`
+---@param openers how to open the board
+---@return code the exit code
+function M.device_approve(
+    ctx: command.Ctx,
+    opts: command.Opts,
+    args: command.Args,
+    openers: Openers
+): number
+    local code, role = shape.text(args.code), shape.text(opts.role)
+    if not code or not role then
+        return command.usage_error(ctx, "needs CODE and --role NAME")
+    elseif not code:find(DEVICE_CODE_PATTERN) then
+        return command.usage_error(ctx, "CODE is the letters, digits and dashes the device shows")
+    end
+    local backend = openers.open_configured(ctx, "approves a device pairing")
+    local approve, whoami = backend.approve_device, backend.whoami
+    if not approve or not whoami then
+        return command.die("A local board has no device pairings.")
+    end
+    local who, why = whoami(backend)
+    if not who then
+        return command.die(why or "")
+    end
+    if not who.issues_roots then
+        return command.die(
+            "The token in `[board.pomb] token` lacks the issues_roots opt-in, which only the browser sets when it makes a token. Approve the pairing in the browser, or make an opted-in token there."
+        )
+    end
+    local approved, message = approve(backend, code, role)
+    if not approved then
+        return command.die(message or "")
+    end
+    command.say(`approved {code} as {role}`)
+    return 0
 end
 
 ---Open a seat of a card again, and note who held it.

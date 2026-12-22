@@ -420,6 +420,20 @@ local function open_credential(ctx: command.Ctx, key: string): core.Backend
     return backend
 end
 
+---Open the board with the `[board.pomb]` token for a lead's action, whatever the agent is called.
+---@param ctx the command context
+---@param action what the lead does with the token
+---@return backend the board
+local function open_configured(ctx: command.Ctx, action: string): core.Backend
+    if guards.delete_refusal() == guards.Refusal.NOT_LEAD then
+        return command.die(not_lead_message(action))
+    end
+    if settings(ctx).backend ~= core.Backend.POMB then
+        return command.die("A local board has no agent roles or device pairings.")
+    end
+    return open_credential(ctx, CREDENTIALS.worker)
+end
+
 ---Print a line for each trigger pipeline whose newest run failed, filing a card for it.
 ---@param ctx the command context
 ---@param found the board settings
@@ -443,6 +457,7 @@ M.wait = wait.wait
 local OPENERS: session.Openers = {
     open_board = open_board,
     open_lead = open_lead,
+    open_configured = open_configured,
     replay = replay,
     say_trunk = function(ctx, found, board_opener)
         return M.say_trunk(ctx, found, board_opener)
@@ -468,6 +483,9 @@ local OWN_HANDLERS: { [string]: (ctx: command.Ctx, opts: command.Opts, args: com
         ["init"] = claim.init,
         ["token mint"] = with_openers(session.token_mint),
         ["token revoke"] = with_openers(session.token_revoke),
+        ["role add"] = with_openers(session.role_add),
+        ["role grant"] = with_openers(session.role_grant),
+        ["device approve"] = with_openers(session.device_approve),
         ["seat reset"] = with_openers(session.seat_reset),
         ["seat ls"] = with_openers(session.seat_ls),
         ["status"] = with_openers(session.status),

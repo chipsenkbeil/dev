@@ -327,6 +327,51 @@ left to revoke for NAME.` and deletes a stale file for NAME.
 When Pomb refuses the revoke, dev prints the reason, exits 1 and keeps the
 file.
 
+### Agent roles and device pairings: agent-roles
+
+Three commands give an outside model a token of its own: `dev board role add`
+makes the agent role, `dev board role grant` grants it on boards, and
+`dev board device approve` approves the model's device pairing as that role.
+The lead runs them only when the owner asks, to leave each permission to the
+owner's call. dev never picks a role name or a permission.
+
+All three send the `[board.pomb] token`. They skip `DEV_BOARD_TOKEN` and the
+role token file, and they never use the lead token. They run only for a lead,
+by the one helper `token mint` uses, and a local board refuses them. A refusal
+sends no request.
+
+`dev board role add NAME --permission P...` posts `{name, permissions}` to
+`POST /api/v1/agent-roles`, with one `--permission` for each permission, and
+prints `added role NAME ID`, where ID is the first eight characters of the new
+role's id. Pomb takes the call from a root token with the all grant. Any other
+token needs the browser.
+
+`dev board role grant NAME BOARD...` reads the roles and the boards, finds NAME
+and every BOARD by name, and only then sends one PUT to
+`/api/v1/agent-roles/ID/boards/BOARD_ID` for each board, which is a PUT and not
+a POST. An unknown role or board exits 1 before the first write. Each grant
+prints `granted NAME on BOARD` as it is made, so a refusal on the second board
+leaves the first line printed. Pomb asks the token for `roles.grant` on a board
+it holds.
+
+`dev board device approve CODE --role NAME` reads whoami first. A token without
+the `issues_roots` opt-in exits 1 and names the browser, and nothing is sent.
+With the opt-in it posts the form `user_code=CODE&role_id=ID` to
+`/device/approve` and prints `approved CODE as NAME`. `--role` is required,
+to keep an approval from leaving a token with the all grant. Pomb
+answers the approval with an HTML page, which dev reads as done on a 200 and
+never prints.
+
+A refusal prints one sentence and exits 1. It names Pomb's code
+(`session_required`, `exceeds_grant`, `permission_denied`, `quota_exceeded` or
+`unknown_role`), or the status and message of a 400. The 400 page of the
+approval prints its status and a fixed sentence, never the page.
+
+Three steps stay in the browser: the `issues_roots` opt-in, the permissions that
+only a grant can hold, such as `tasks.edit_locked`, and the lookup page of the
+device code. dev has no edit, list or delete of a role, no revoke of a grant
+and no deny of a pairing.
+
 ### The lead log: lead-log
 
 Four lead-only commands have no card to note on: `dev board token mint`,

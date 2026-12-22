@@ -1053,6 +1053,30 @@ dev board whoami [flags]
 
 - `--credential <string>`: Show one credential, worker, lead, reviewer or verifier, from its setting
 
+## dev board device
+
+Approve the pairing of an outside model as an agent role: approve
+
+### dev board device approve
+
+Approve an outside model's device pairing as an agent role
+
+**Usage**
+
+```
+dev board device approve [flags] <code>
+```
+
+**Flags**
+
+- `--role <string>`: The agent role the paired token carries (required)
+
+**Arguments**
+
+- `<code>`: The code the device shows (required)
+
+Reads `dev board whoami` first and, when the token lacks the `issues_roots` opt-in, exits 1 and sends nothing. Only the browser sets that opt-in, so the approval stays in the browser until a token holds it. It sends the `[board.pomb] token`, and only a lead runs it. `dev board role add` makes the role.
+
 ## dev board migrate
 
 Move cards between a board's stages once, after a stage is added: waiting
@@ -1071,6 +1095,47 @@ dev board migrate waiting [flags]
 
 - `--dry-run`: List the cards that would move and change nothing
 - `--rollback <string>`: Move the cards of the receipt PATH back to Ready
+
+## dev board role
+
+Make a Pomb agent role and grant it on boards: add, grant
+
+### dev board role add
+
+Make a Pomb agent role with the permissions given
+
+**Usage**
+
+```
+dev board role add [flags] <name>
+```
+
+**Flags**
+
+- `--permission <string>`: A permission of the role, given once for each (required; repeatable)
+
+**Arguments**
+
+- `<name>`: The role's name (required)
+
+Posts the name and each `--permission` to Pomb and prints the new role. It sends the `[board.pomb] token` and never `DEV_BOARD_TOKEN` or a role token file, and only a lead runs it. Pomb takes the call from a root token with the all grant, and any other token needs the browser. `dev board role grant` grants the role on boards.
+
+### dev board role grant
+
+Grant an agent role on boards, each found by name
+
+**Usage**
+
+```
+dev board role grant <name> <boards...>
+```
+
+**Arguments**
+
+- `<name>`: The role's name (required)
+- `<boards...>`: The boards to grant it on (required; list)
+
+Finds the role and every board by name, then sends one grant for each board. An unknown name exits 1 before the first write. It sends the `[board.pomb] token`, which needs the `roles.grant` permission on each board, and only a lead runs it. `dev board role add` makes the role.
 
 ## dev board seat
 

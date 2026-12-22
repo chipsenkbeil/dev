@@ -560,6 +560,22 @@ export type Backend = {
         self: Receiver,
         name: string
     ) -> ({ revoked: boolean }?, string?, boolean?))?,
+    ---an agent role made with the permissions of its template, or nil and why none was made
+    read add_role: ((
+        self: Receiver,
+        name: string,
+        permissions: { string }
+    ) -> ({ id: string, name: string }?, string?))?,
+    ---true once the role is granted on every named board, which are all found before the first
+    ---grant and each reported to `granted` as its grant is made, or nil and why a grant failed
+    read grant_role: ((
+        self: Receiver,
+        role: string,
+        boards: { string },
+        granted: (board: string) -> ()
+    ) -> (boolean?, string?))?,
+    ---true once a device pairing is approved as the named role, or nil and why it was not
+    read approve_device: ((self: Receiver, code: string, role: string) -> (boolean?, string?))?,
     ---the card turned into an epic, checked against the claim's fence when one is given, or nil
     ---and the backend's refusal, as for a card that is already an epic
     read make_epic: (self: Receiver, id: string, fence: number?) -> (boolean?, string?),
@@ -887,6 +903,8 @@ export type Who = {
     permissions: { string },
     ---whether the credential holds the all grant
     all: boolean,
+    ---whether the credential holds the opt-in that lets it approve device pairings
+    issues_roots: boolean,
     ---where the credential came from, a `[board.pomb]` setting or an issued token
     setting: string,
     ---how far the permissions moved from the role's template
