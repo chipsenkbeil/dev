@@ -30,17 +30,15 @@ end
 local function upgrade_from(from, tag)
     -- Skip tags that upgrade never installs
     if bare(tag):find("-", 1, true) then
-        command.say(
-            "upgrade skipped: " .. tag .. " is a pre-release, which `dev upgrade` never installs"
-        )
+        command.say(`upgrade skipped: {tag} is a pre-release, which \`dev upgrade\` never installs`)
         return
     end
     local order, _, detail = version.compare(bare(from), bare(tag))
     if not order then
-        command.die("The version " .. detail .. " is not a MAJOR.MINOR.PATCH version.")
+        command.die(`The version {detail} is not a MAJOR.MINOR.PATCH version.`)
     end
     if order >= 0 then
-        command.say("upgrade skipped: no release before " .. tag .. " has `dev upgrade`")
+        command.say(`upgrade skipped: no release before {tag} has \`dev upgrade\``)
         return
     end
 
@@ -50,28 +48,20 @@ local function upgrade_from(from, tag)
         fs.remove(dir, { recursive = true })
     end)
     local binary, got, name = releasefile.download(from, dir)
-    command.say("checksum " .. got .. "  " .. name)
+    command.say(`checksum {got}  {name}`)
 
     -- Upgrade the old binary and check it lands on the new tag
     releasefile.make_runnable(binary)
     local start = releasefile.run_binary(binary, { "--version" }, "--version", dir)
-    if start ~= "dev " .. from then
-        command.die("The binary prints " .. start .. " from --version, not dev " .. from .. ".")
+    if start ~= `dev {from}` then
+        command.die(`The binary prints {start} from --version, not dev {from}.`)
     end
     command.say(upgraded(binary, dir, tag))
     local printed = releasefile.run_binary(binary, { "--version" }, "--version", dir)
-    if printed ~= "dev " .. tag then
-        command.die(
-            "After upgrade from "
-                .. from
-                .. " the binary prints "
-                .. printed
-                .. ", not dev "
-                .. tag
-                .. "."
-        )
+    if printed ~= `dev {tag}` then
+        command.die(`After upgrade from {from} the binary prints {printed}, not dev {tag}.`)
     end
-    command.say("upgraded " .. from .. " to " .. printed)
+    command.say(`upgraded {from} to {printed}`)
 end
 
 local function execute(opts, args, ctx)
@@ -84,13 +74,13 @@ local function execute(opts, args, ctx)
 
     -- Show the checksum so a mismatch against the published list is visible
     local binary, got, name = releasefile.download(tag, dir)
-    command.say("checksum " .. got .. "  " .. name)
+    command.say(`checksum {got}  {name}`)
 
     -- Check the binary reports the tag it was published under
     releasefile.make_runnable(binary)
     local printed = releasefile.run_binary(binary, { "--version" }, "--version")
-    if printed ~= "dev " .. tag then
-        command.die("The binary prints " .. printed .. " from --version, not dev " .. tag .. ".")
+    if printed ~= `dev {tag}` then
+        command.die(`The binary prints {printed} from --version, not dev {tag}.`)
     end
     command.say(printed)
     releasefile.run_binary(binary, { "help" }, "help")
