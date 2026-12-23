@@ -280,6 +280,105 @@ local function renew_check_claims(opts: CheckRowsOpts, seconds: number?)
     end
 end
 
+---Read whether a check attaches the patch of the commit it records.
+---
+---An `attach_patch` that is not a boolean ends the process with exit 1.
+---@param root the project root
+---@return enabled whether the setting is true, which it is not when unset
+local function patch_enabled(root: string): boolean
+    local key = "board.check.attach_patch"
+    local value: unknown = config.get(root, key)
+    if value == nil then
+        return false
+    end
+    if type(value) ~= "boolean" then
+        return command.die(`The \`{key}\` setting must be true or false.`)
+    end
+    return value
+end
+
+---Attach the patch of the checked commit to each card the check carries.
+---
+---A card that already holds the file is skipped. Every failure prints one line and goes on.
+---@param opts the check's card, backend, commit and members
+local function attach_patch(opts: CheckRowsOpts)
+    -- Name the file for the full commit id
+    local backend, commit = opts.backend, opts.before.commit
+    local name = commit .. ".patch"
+
+    -- Hold the temporary file and any reason it could not be made
+    local dir: string?
+    local file: string?
+    local failed: string?
+
+    -- Write the patch to a temporary file once, however many cards take it
+    local function written(): (string?, string?)
+        if file or failed then
+            return file, failed
+        end
+        local patch, why = land.patch(root_of(backend), commit)
+        if not patch then
+            failed = why
+            return nil, failed
+        end
+        local made, temp_why = fs.mktemp({ prefix = "dev-board-patch", dir = true })
+        if not made then
+            failed = temp_why
+            return nil, failed
+        end
+        dir = made
+        local path = fs.join(made, name)
+        local ok, write_why = fs.write(path, patch)
+        if not ok then
+            failed = write_why
+            return nil, failed
+        end
+        file = path
+        return file, nil
+    end
+
+    -- Attach the file to each card that lacks it
+    for _, member in ipairs(opts.members or { { card = opts.card } }) do
+        local id = member.card.id
+        local short = id:sub(1, core.MIN_PREFIX)
+        local held, why = backend:attachments(id)
+        local already = false
+        for _, attachment in ipairs(held or {}) do
+            already = already or attachment.name == name
+        end
+        local problem: string?
+        if not held then
+            problem = why or "The attachments of the card cannot be read."
+        elseif already then
+            command.note(`Card {short} already holds {name}.`)
+        else
+            local path, patch_why = written()
+            if not path then
+                problem = patch_why
+            else
+                local made, attach_why = backend:attach(id, path)
+                if made then
+                    command.note(`Attached {name} to card {short}.`)
+                else
+                    problem = attach_why or "The board refused it."
+                end
+            end
+        end
+        if problem then
+            command.note(
+                `The patch of commit {land.short(commit)} was not attached to card {short}. {text.sentence(
+                    problem
+                )}`
+            )
+        end
+    end
+
+    -- Remove the temporary file
+    if dir then
+        fs.remove(dir, { recursive = true })
+    end
+end
+
 ---Run the rows of a plan as one ci run.
 ---
 ---The run takes the label a `dev --remote` row would give it. `ci` refuses a run that has no
@@ -747,6 +846,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     local backend, card, before, argvs, flags =
         opts.backend, opts.card, opts.before, opts.argvs, opts.options
     local short = card.id:sub(1, core.MIN_PREFIX)
+    local patching = patch_enabled(root_of(backend))
     local own = check.runs_own(root_of(backend), function()
         return remote.default_jobs(root_of(backend))
     end)
@@ -993,6 +1093,9 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
 
     -- Tell a reader of the card that the rows have started
     if not flags.run then
+        if patching and not flags.expect_fail then
+            attach_patch(opts)
+        end
         local held = claims.read(card.id)
         local ok, why = backend:note(
             card.id,

@@ -5974,3 +5974,341 @@ test("a named directory reads every suite under it", function()
     eq((check.named_result(passing, { "tests/lu" })), check.Result.ERROR)
     eq((check.named_result(passing, { "tests/bats" })), PASS)
 end)
+
+local function patch_config(setting)
+    local lines = { "[board]", 'backend = "local"', 'name = "mine"', "" }
+    if setting then
+        lines[#lines + 1] = "[board.check]"
+        lines[#lines + 1] = setting
+        lines[#lines + 1] = ""
+    end
+    return table.concat(lines, "\n")
+end
+
+local function patch_repo(setting)
+    -- Make a repo whose head has a parent
+    local root, home = git_root({ [".dev/config.toml"] = patch_config(setting) })
+    local parent = os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):gsub("\n$", "")
+    return root, home, parent
+end
+
+local function commit_more(root, name)
+    -- Commit one more file and read the new head
+    assert(fs.write(root .. "/" .. name, "x\n"), "write failed")
+    local identity = { "-c", "user.name=t", "-c", "user.email=t@example.com" }
+    for _, step in ipairs({ { "add", "-A" }, { "commit", "-q", "-m", name } }) do
+        local argv = { "git", "-C", root, table.unpack(identity) }
+        for _, word in ipairs(step) do
+            argv[#argv + 1] = word
+        end
+        must(os.run(argv, { stdout = "null" }))
+    end
+    return (os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):gsub("\n$", ""))
+end
+
+local function patch_card(prefix, row)
+    return {
+        id = prefix .. "-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        name = "Card",
+        column = support.COLUMN_NAME.PROGRESS,
+        size = "unsized",
+        labels = {},
+        checks = { row or "true" },
+        outcomes = {},
+        claimant = "t/runner/a",
+    }
+end
+
+local function patch_backend(root, cards, opts)
+    -- Fake a board that keeps the files sent to it, and reads each one when it arrives
+    opts = opts or {}
+    local backend = { root = root, held = {}, sent = {} }
+    function backend:done_columns()
+        return { support.COLUMN_NAME.DONE }
+    end
+    function backend:cards()
+        return cards
+    end
+    function backend:card(id)
+        return support.listed_card(self, id)
+    end
+    function backend:comments()
+        return {}
+    end
+    function backend:claim()
+        return nil, "Both cards are held elsewhere."
+    end
+    function backend:failure()
+        return nil
+    end
+    function backend:note()
+        return true
+    end
+    function backend:attachments(id)
+        if opts.unreadable then
+            return nil, opts.unreadable
+        end
+        return self.held[id] or {}
+    end
+    function backend:attach(id, path)
+        if opts.refuse then
+            return nil, opts.refuse
+        end
+        local body = fs.read(path)
+        local made = { id = "a" .. (#self.sent + 1), name = fs.basename(path), size = #body }
+        self.sent[#self.sent + 1] = {
+            id = id,
+            name = made.name,
+            body = body,
+            started = opts.started and opts.started(),
+        }
+        self.held[id] = self.held[id] or {}
+        table.insert(self.held[id], made)
+        return made
+    end
+    return backend
+end
+
+local function patch_check(backend, args, path)
+    -- Check through the command with the notes collected, and restore both after it
+    local command = require("@dev/command")
+    local notes, original = {}, command.note
+    command.note = function(text)
+        notes[#notes + 1] = text
+    end
+    local previous, saved = os.getenv("DEV_AGENT"), os.getenv("PATH")
+    os.setenv("DEV_AGENT", "t/runner/a")
+    if path then
+        os.setenv("PATH", path .. ":" .. saved)
+    end
+    local result
+    local passed, err = pcall(function()
+        with_passing_ci(function()
+            result = cmd_board.run("check", args, backend)
+        end)
+    end)
+    command.note = original
+    os.setenv("PATH", saved)
+    os.setenv("DEV_AGENT", previous or "")
+    assert(passed, err)
+    return result, notes
+end
+
+local function not_attached(notes)
+    for _, line in ipairs(notes) do
+        if line:find("was not attached", 1, true) then
+            return line
+        end
+    end
+    return nil
+end
+
+test("check attaches the commit as a patch based on its parent before any row runs", function()
+    -- Check a card whose row leaves a marker, and read the marker when the file arrives
+    local root, _, parent = patch_repo("attach_patch = true")
+    local head = commit_more(root, "second.txt")
+    local marker = support.tempdir() .. "/ran"
+    local card = patch_card("11111111", "touch " .. marker)
+    local backend = patch_backend(root, { card }, {
+        started = function()
+            return fs.exists(marker)
+        end,
+    })
+    local result = patch_check(backend, { "11111111" })
+
+    -- Expect one file named for the full commit id, sent before the row ran
+    eq(result.code, nil, result.message)
+    eq(#backend.sent, 1)
+    eq(backend.sent[1].id, card.id)
+    eq(backend.sent[1].name, head .. ".patch")
+    eq(backend.sent[1].started, false)
+    ok(fs.exists(marker), "the row did not run")
+
+    -- Expect git's patch mail, whose base-commit line names the parent
+    ok(backend.sent[1].body:find("^From " .. head), backend.sent[1].body)
+    ok(
+        backend.sent[1].body:find("\nbase-commit: " .. parent .. "\n", 1, true),
+        backend.sent[1].body
+    )
+    ok(backend.sent[1].body:find("second.txt", 1, true), backend.sent[1].body)
+end)
+
+test("a second check at the same commit sends no file and a new commit adds its own", function()
+    -- Check twice at one commit
+    local root = patch_repo("attach_patch = true")
+    local first = commit_more(root, "second.txt")
+    local backend = patch_backend(root, { patch_card("11111111") })
+    patch_check(backend, { "11111111" })
+    local _, notes = patch_check(backend, { "11111111" })
+
+    -- Expect one file, and a note that the card holds it
+    eq(#backend.sent, 1)
+    local held = "Card 11111111 already holds " .. first .. ".patch."
+    ok(table.find(notes, held), table.concat(notes, "\n"))
+
+    -- Check again at a new commit
+    local second = commit_more(root, "third.txt")
+    patch_check(backend, { "11111111" })
+
+    -- Expect the new file beside the first
+    eq(#backend.sent, 2)
+    eq(backend.sent[2].name, second .. ".patch")
+    eq(#backend.held[backend.sent[1].id], 2)
+end)
+
+test("a refused attach prints one line and every row still runs", function()
+    -- Check a card on a board that refuses the file
+    local root = patch_repo("attach_patch = true")
+    commit_more(root, "second.txt")
+    local backend = patch_backend(root, { patch_card("11111111", "false") }, {
+        refuse = "Pomb refused the upload.",
+    })
+    local result, notes = patch_check(backend, { "11111111" })
+
+    -- Expect one line naming the reason, and the failing row to decide the exit code
+    local line = not_attached(notes)
+    ok(line and line:find("Pomb refused the upload.", 1, true), tostring(line))
+    ok(line:find("card 11111111.", 1, true), line)
+    eq(result.code, 1)
+    ok(result.message:find("1 fail", 1, true), result.message)
+end)
+
+test("a root commit is attached as a patch with no base-commit line", function()
+    -- Check a card at the repo's only commit
+    local root, _, head = patch_repo("attach_patch = true")
+    local backend = patch_backend(root, { patch_card("11111111") })
+    local result = patch_check(backend, { "11111111" })
+
+    -- Expect the file, with no parent to base it on
+    eq(result.code, nil, result.message)
+    eq(#backend.sent, 1)
+    eq(backend.sent[1].name, head .. ".patch")
+    ok(not backend.sent[1].body:find("base-commit", 1, true), backend.sent[1].body)
+end)
+
+test("a card whose attachments cannot be read prints one line and the rows run", function()
+    -- Check a card on a board whose listing fails
+    local root = patch_repo("attach_patch = true")
+    commit_more(root, "second.txt")
+    local backend = patch_backend(root, { patch_card("11111111") }, { unreadable = "curl exit 28" })
+    local result, notes = patch_check(backend, { "11111111" })
+
+    -- Expect the reason on one line and a passing check
+    local line = not_attached(notes)
+    ok(line and line:find("exit 28", 1, true), tostring(line))
+    eq(#backend.sent, 0)
+    eq(result.code, nil, result.message)
+    ok(result.output:find("1 pass", 1, true), result.output)
+end)
+
+test("a patch git cannot write prints one line and the rows run", function()
+    -- Put a git on the path that fails format-patch and runs the real git otherwise
+    local root = patch_repo("attach_patch = true")
+    commit_more(root, "second.txt")
+    local bin = support.tempdir() .. "/bin"
+    assert(fs.mkdir(bin, { parents = true }), "mkdir failed")
+    local script = table.concat({
+        "#!/bin/sh",
+        'for word in "$@"; do',
+        '    [ "$word" = format-patch ] && exit 3',
+        "done",
+        "exec " .. os.which("git") .. ' "$@"',
+        "",
+    }, "\n")
+    assert(fs.write(bin .. "/git", script), "write failed")
+    must(os.run({ "chmod", "755", bin .. "/git" }))
+
+    -- Check a card through it
+    local backend = patch_backend(root, { patch_card("11111111") })
+    local result, notes = patch_check(backend, { "11111111" }, bin)
+
+    -- Expect the status in the one line, nothing sent and a passing check
+    local line = not_attached(notes)
+    ok(line and line:find("format-patch exited with status 3", 1, true), tostring(line))
+    eq(#backend.sent, 0)
+    eq(result.code, nil, result.message)
+    ok(result.output:find("1 pass", 1, true), result.output)
+end)
+
+test("a local board prints one line that the patch was not attached and runs the rows", function()
+    -- Check a card on the local board with the setting on
+    local root, home = patch_repo("attach_patch = true")
+    local id = card_with(root, home, { "true" })
+    local out, code = dev(root, home, { "board", "check", id })
+
+    -- Expect the reason once and a passing check
+    eq(code, 0, out)
+    ok(out:find("was not attached to card", 1, true), out)
+    ok(out:find("A local board holds no attachments.", 1, true), out)
+    ok(out:find("1 pass - true", 1, true), out)
+end)
+
+test("check A B attaches the one file to each card", function()
+    -- Check two claimed cards that share a row
+    local root = patch_repo("attach_patch = true")
+    local head = commit_more(root, "second.txt")
+    local first, second = patch_card("11111111"), patch_card("22222222")
+    local backend = patch_backend(root, { first, second })
+    local result = patch_check(backend, { "11111111", "22222222" })
+
+    -- Expect the file on each card
+    eq(result.code, nil, result.message)
+    eq(#backend.sent, 2)
+    eq({ backend.sent[1].id, backend.sent[2].id }, { first.id, second.id })
+    eq({ backend.sent[1].name, backend.sent[2].name }, { head .. ".patch", head .. ".patch" })
+end)
+
+test("an unset key attaches nothing", function()
+    -- Check with no board.check table
+    local root = patch_repo(nil)
+    commit_more(root, "second.txt")
+    local backend = patch_backend(root, { patch_card("11111111") })
+    local result, notes = patch_check(backend, { "11111111" })
+
+    -- Expect no file and no line about one
+    eq(result.code, nil, result.message)
+    eq(#backend.sent, 0)
+    eq(not_attached(notes), nil)
+
+    -- Check with the key false
+    root = patch_repo("attach_patch = false")
+    commit_more(root, "second.txt")
+    backend = patch_backend(root, { patch_card("11111111") })
+    patch_check(backend, { "11111111" })
+    eq(#backend.sent, 0)
+end)
+
+test("expect-fail and run attach nothing though the key is true", function()
+    -- Check under each flag against a fake ci, with the setting on
+    local files = { [".dev/config.toml"] = patch_config("attach_patch = true") }
+    local expected = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        expect_fail = true,
+        files = files,
+    })
+    local reran = group_check({ jobs = PASSED, attach = "8cb600", files = files })
+
+    -- Expect each check to have reached its rows and printed no line about a patch
+    ok(expected:find("running 1 of 2", 1, true), expected)
+    ok(reran:find("1 pass 8cb600", 1, true), reran)
+    ok(not expected:find("was not attached", 1, true), expected)
+    ok(not reran:find("was not attached", 1, true), reran)
+
+    -- Expect a plain check on the same repo to print the line
+    local plain = group_check({ jobs = PASSED, run = group_run(0), files = files })
+    ok(plain:find("was not attached", 1, true), plain)
+end)
+
+test("an attach_patch setting that is no boolean is refused", function()
+    -- Check under a text value
+    local out, code = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        files = { [".dev/config.toml"] = patch_config('attach_patch = "yes"') },
+    })
+
+    -- Expect exit 1 naming the setting
+    eq(code, 1, out)
+    ok(out:find("board.check.attach_patch", 1, true), out)
+end)

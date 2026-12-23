@@ -2,6 +2,9 @@
 backend = "pomb"
 name = "dev"
 
+[board.check]
+attach_patch = true
+
 [board.lint]
 required = ["dev --remote lint", "dev --remote test"]
 bare_rows = ["dev --remote lint", "dev --remote test"]

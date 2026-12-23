@@ -2085,6 +2085,16 @@ and name `board.check.narrow`:
 narrow = false
 ```
 
+The table also takes an `attach_patch` boolean, false when unset. When it is
+true, `dev board check` attaches the commit it records to each card it carries,
+as the check section below describes. An `attach_patch` that is not a boolean
+makes `dev board check` exit 1 and name `board.check.attach_patch`:
+
+```toml
+[board.check]
+attach_patch = true
+```
+
 ### landing before starting
 
 A runner lands what passed before it takes a new card. `take` and `move CARD
@@ -3859,6 +3869,18 @@ printed. A run with no `source_tree`, or a null one, is compared by its `tree`
 as above. Every row runs with `DEV_CHECK_TREE` set to the full git tree
 id of the commit the check records, which a staging row passes to `ci run
 --source-tree`.
+
+With `attach_patch` set to `true` under `[board.check]`, `check` first attaches
+the commit it records to each card it carries, as `COMMIT.patch` with COMMIT the
+full commit id. The file is the output of `git format-patch -1 --stdout
+--base=PARENT COMMIT`, so a reader sees the change before it lands, and its
+`base-commit` line names the parent. A card that already holds the name is
+skipped, as `dev board attach` skips it, so a second check at the same commit
+sends no second file and a check at a new commit adds its own file beside the
+first. An attach that the board refuses or that fails, a local board and a patch
+git cannot write each print one line that says the patch was not attached and
+why, and the rows run as before. A check under `--expect-fail` or `--run`
+attaches nothing.
 
 Before its rows start, `check` posts a plain status note, `Check started at
 commit C on N rows, by NAME.`, so a card whose rows still wait in ci shows a

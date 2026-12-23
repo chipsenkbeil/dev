@@ -2692,6 +2692,29 @@ function M.tree_id(root: string, commit: string): string?
     return tree and tree:lower()
 end
 
+---Format a commit as the mail git sends for it, based on its parent.
+---@param root the project root
+---@param commit the full commit id
+---@return patch the `git format-patch` text, nil when git cannot write it
+---@return why the reason, set when the patch is nil
+function M.patch(root: string, commit: string): (string?, string?)
+    local parent = git_out(root, "rev-parse", "--verify", "--quiet", commit .. "^")
+    parent = parent and parent:match("^(%x+)")
+    local argv = vcs.with(vcs.base(root, vcs.GIT), "format-patch", "-1", "--stdout")
+    if parent then
+        argv[#argv + 1] = "--base=" .. parent
+    end
+    argv[#argv + 1] = commit
+    local out, code = os.capture(argv, { stderr = "null" })
+    if code ~= 0 then
+        return nil, `git format-patch exited with status {code}`
+    end
+    if out == "" then
+        return nil, "git format-patch wrote nothing"
+    end
+    return out, nil
+end
+
 ---Say whether the working copy holds the tree of a commit and nothing else.
 ---@param root the project root
 ---@param commit the commit id
