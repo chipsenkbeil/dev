@@ -288,8 +288,8 @@ The repo is `[board] name` or the project directory name.
 
 `dev board check` sets both variables, so its runs read `<repo>/check/<card>`
 whatever `DEV_AGENT` holds. `dev board land` requires `DEV_AGENT` and sets no
-land command, so it never reads `<repo>/land/<card>`. Its recheck rows run as
-check runs and carry the check label.
+land command, so it never reads `<repo>/land/<card>`. Its recheck, compile and
+always rows run as check runs and carry the check label.
 
 A run that keeps the caller's `DEV_AGENT` also passes it as `ci run --by NAME`,
 so the asker shows in the argv and no longer depends on env inheritance. The
@@ -309,9 +309,10 @@ The ci runner adds `--priority` to `ci run`, before the `--`, when
 `dev --remote --priority test` is given or `DEV_CI_PRIORITY` is `1`. It
 starts the run's jobs ahead of every normal job waiting for room on the
 hub. `--priority` without `--remote` is a usage error.
-`dev board land` sets it on the `[board.land] recheck` rows, and `dev board
-ship` sets it on the `[board.release] checks` rows. `dev board check` and a
-plain `dev --remote` run leave it unset, so they pass no `--priority`.
+`dev board land` sets it on the `[board.land] recheck`, `compile` and `always`
+rows, and `dev board ship` sets it on the `[board.release] checks` rows.
+`dev board check` and a plain `dev --remote` run leave it unset, so they pass
+no `--priority`.
 
 ## Job timeout
 

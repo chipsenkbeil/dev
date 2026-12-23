@@ -15,6 +15,7 @@ local localboard = require("@dev/board/localboard")
 local review = require("@dev/board/review")
 local store = require("@dev/board/store")
 local support = require("./support")
+local toml = require("@dev/toml")
 local turn = require("@dev/board/turn")
 local vcs = require("@dev/vcs")
 local wiring = require("@dev/board/wiring")
@@ -5244,7 +5245,10 @@ if has_jj then
     end
 
     local function stub_dev(project)
-        local body = table.concat({ "#!/bin/sh", 'printf %s "$*" >"$MARK"', "" }, "\n")
+        local body = table.concat(
+            { "#!/bin/sh", 'printf %s "$*" >"$MARK"', 'exit "${STUB_EXIT:-0}"', "" },
+            "\n"
+        )
         assert(fs.write(project.root .. "/bin/dev", body), "write failed")
         must(dev_os.run({ "chmod", "755", project.root .. "/bin/dev" }))
     end
@@ -5261,6 +5265,51 @@ if has_jj then
             "Rerunning row 1 of 1 with `false`",
             "The compile row failed. Nothing was pushed.",
         }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+    end)
+
+    local function repo_land_rows()
+        -- Turn the land rows of this repo's own config into project config lines
+        local repo = dev_os.capture({ "pwd" }):gsub("\n$", "")
+        local text = assert(fs.read(repo .. "/.dev/config.toml"), "read failed")
+        local land_rows = assert(toml.parse(text)).board.land
+        local lines = { "", "[board.land]" }
+        for _, key in ipairs({ "recheck", "compile" }) do
+            local quoted = {}
+            for i, row in ipairs(land_rows[key] or {}) do
+                quoted[i] = `"{row}"`
+            end
+            table.insert(lines, `{key} = [{table.concat(quoted, ", ")}]`)
+        end
+        table.insert(lines, "")
+        return table.concat(lines, "\n")
+    end
+
+    test("land lints a patch-equal change past a moved trunk with this repo's rows", function()
+        -- Set the land rows of this repo and a dev stub that records its arguments
+        local mark = support.tempdir() .. "/args"
+        local project = jj_project(repo_land_rows())
+        stub_dev(project)
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Refuse the land when the stub fails the lint row
+        refused(project, id, {
+            "Rerunning row 1 of 1 with `dev --remote lint`",
+            "The compile row failed. Nothing was pushed.",
+        }, { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark, STUB_EXIT = "1" })
+        eq(fs.read(mark), "--remote lint")
+
+        -- Land it once the stub passes and name the row in the done note
+        local out, code = dev(
+            project,
+            { "board", "land", id },
+            { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
+        )
+        eq(code, 0, out)
+        ok(out:find("Land reran `dev --remote lint`", 1, true), out)
+        local list = comments(project.home)
+        ok(list[#list].body:find("Land reran `dev --remote lint`", 1, true), list[#list].body)
     end)
 
     test("land reruns the compile rows past a moved trunk and says the rest carried", function()

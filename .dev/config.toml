@@ -11,6 +11,7 @@ bare_rows = ["dev --remote lint", "dev --remote test"]
 
 [board.land]
 recheck = ["dev --remote lint", "dev --remote test"]
+compile = ["dev --remote lint"]
 
 [board.release]
 checks = ["dev --remote lint", "dev --remote test", "dev release tag"]

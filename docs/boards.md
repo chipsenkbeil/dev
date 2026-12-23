@@ -4955,7 +4955,7 @@ The settings:
   passes, the output and the done note name the rows it reran and say the rest
   of the check carried over. `land` reads the setting like `recheck`, and a
   value that is not a list of runnable commands refuses the land naming
-  `board.land.compile`.
+  `board.land.compile`. This repo sets it to `dev --remote lint`.
 - `[board.land] always` lists commands that `land` runs on the landing commit
   at every land, in the same form as `recheck`. Unset or empty, it runs
   nothing. The other two settings rerun rows only when the patch changed or
