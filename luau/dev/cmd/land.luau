@@ -80,8 +80,8 @@ end
 ---
 ---In a project with a board the workspace's name is the card. The card's own proof refusal stops an
 ---unproven card, and the `board land` command lands the rest with its turn, note and move. A
----project with no board gets a rebase onto trunk and a land of the change. A `.dev/land.lua`
----replaces all of it.
+---project with no board gets a rebase onto trunk and a land of the change. A
+---`.dev/commands/land.luau` replaces all of it.
 ---@param opts the flags
 ---@param ctx the command's context
 ---@return the exit code
