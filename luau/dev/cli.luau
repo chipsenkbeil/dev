@@ -686,6 +686,7 @@ function M.main(parsed: Globals): number?
             rest[#rest + 1] = word
         end
     end
+    os.setenv("CI_ARGS", nil)
     local level, back = retake_verbosity(row and row.script and (reg:spec(row)) or nil, parsed)
     if back then
         rest = words_after_path(parsed.args, back, #words)

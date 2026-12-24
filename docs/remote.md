@@ -191,6 +191,8 @@ strings, on every `ci.sh` step. dev reads it only when all of these hold:
 
 dev then runs the command as if those words had been typed. A line with its own
 words keeps them, and a line in a job named for another command takes none.
+Only the job's own dev line takes `CI_ARGS`: dev clears it for the commands it
+starts, so a nested dev line never sees it.
 
 `CI_ARGS` has four edges, checked only once the guards above hold:
 

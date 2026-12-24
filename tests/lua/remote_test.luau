@@ -470,6 +470,22 @@ test("a bare dev line in its own job takes the run's arguments", function()
     eq(code, 0)
 end)
 
+test("a bare dev line that a job's dev starts takes no exported arguments", function()
+    -- Make a step that prints its words, then runs the same command bare as a child dev line
+    local step = table.concat({
+        "#!/usr/bin/env bash",
+        'echo "step:$*"',
+        'if [ -n "$NESTED" ]; then exit 0; fi',
+        `NESTED=1 '{support.DEV}' show`,
+        "",
+    }, "\n")
+    local root, base = setup({ ["show.sh"] = step })
+    local env = { CI = "true", CI_JOB = "show", CI_ARGS = '["skip","deny"]' }
+    local out, code = dev(root, base, { "show" }, env)
+    eq(out, "step:skip deny\nstep:\n")
+    eq(code, 0)
+end)
+
 test("a dev line with its own arguments keeps them and takes no exported ones", function()
     local out = in_job({ "show", "mine" }, "show", '["--skip","deny"]')
     eq(out, "args:mine\n")
