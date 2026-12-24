@@ -449,12 +449,12 @@ dev board label [flags] [card] [rest...]
 
 **Flags**
 
-- `--remove <string>`: A label to remove (repeatable)
+- `--remove <string>`: A label to take off the card (repeatable)
 
 **Arguments**
 
 - `[card]`: The card
-- `[rest...]`: Labels to add, with + or - in front (list)
+- `[rest...]`: Labels to add, with an optional + in front (list)
 
 ## dev board land
 

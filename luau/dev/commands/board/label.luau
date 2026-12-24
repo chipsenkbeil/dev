@@ -6,11 +6,16 @@ return command({
     remote = false,
     summary = "Add labels to a card or remove them with --remove",
     flags = {
-        { name = "remove", kind = "string", help = "A label to remove", repeatable = true },
+        {
+            name = "remove",
+            kind = "string",
+            help = "A label to take off the card",
+            repeatable = true,
+        },
     },
     args = {
         { name = "card", help = "The card", complete = "board-card" },
-        { name = "rest", help = "Labels to add, with + or - in front", list = true },
+        { name = "rest", help = "Labels to add, with an optional + in front", list = true },
     },
     run = function(_opts, _args, ctx)
         return require("@dev/cmd/board").invoke("label", ctx)
