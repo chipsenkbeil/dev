@@ -80,15 +80,15 @@ type Job = {
 
 local M = { Reason = Reason }
 
-type ArchiveFormat = "tar" | "tar.gz" | "zip"
+type ArchiveFormat = "tar.gz" | "tar.xz" | "zip"
 
 ---Archive formats by url suffix
 local ARCHIVE_FORMATS: { { suffix: string, format: ArchiveFormat } } = {
     { suffix = ".tar.gz", format = "tar.gz" },
     { suffix = ".tgz", format = "tar.gz" },
+    { suffix = ".tar.xz", format = "tar.xz" },
     { suffix = ".zip", format = "zip" },
 }
-local XZ_SUFFIX = ".tar.xz"
 
 local function ends_with(url: string, suffix: string): boolean
     return url:sub(-#suffix) == suffix
@@ -104,7 +104,7 @@ local function archive_format(url: string): ArchiveFormat?
 end
 
 local function is_archive(url: string): boolean
-    return archive_format(url) ~= nil or ends_with(url, XZ_SUFFIX)
+    return archive_format(url) ~= nil
 end
 
 local function bad_path(path: string): boolean
@@ -254,15 +254,7 @@ local function download(pin: Pin, file: string): boolean
 end
 
 local function unpack_archive(pin: Pin, file: string, dir: string): (boolean, string?)
-    local format = archive_format(pin.url)
-    local source = file
-    if not format then
-        source = file .. ".tar"
-        if os.run({ "xz", "-dc", file }, { stdout = source }) ~= 0 then
-            return false, `the xz tool could not unpack {file}`
-        end
-    end
-    local done, why = archive.extract(source, dir, { format = format or "tar" })
+    local done, why = archive.extract(file, dir, { format = archive_format(pin.url) })
     return done == true, why
 end
 

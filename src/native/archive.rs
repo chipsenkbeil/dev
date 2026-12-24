@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
+use lzma_rust2::XzReader;
 use mlua::{Lua, Table};
 use tar::EntryType;
 use zip::write::SimpleFileOptions;
@@ -70,6 +71,8 @@ native_enum! {
         Tar = "tar",
         /// A tar file compressed with gzip.
         TarGz = "tar.gz",
+        /// A tar file compressed with xz.
+        TarXz = "tar.xz",
         /// A zip file.
         Zip = "zip",
     }
@@ -137,13 +140,15 @@ fn format_of(path: &str) -> Result<Format, String> {
     let lower = path.to_ascii_lowercase();
     if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
         Ok(Format::TarGz)
+    } else if lower.ends_with(".tar.xz") || lower.ends_with(".txz") {
+        Ok(Format::TarXz)
     } else if lower.ends_with(".tar") {
         Ok(Format::Tar)
     } else if lower.ends_with(".zip") {
         Ok(Format::Zip)
     } else {
         Err(format!(
-            "cannot tell the format of \"{path}\": it must end in .tar, .tar.gz, .tgz or .zip"
+            "cannot tell the format of \"{path}\": it must end in .tar, .tar.gz, .tgz, .tar.xz, .txz or .zip"
         ))
     }
 }
@@ -331,6 +336,7 @@ fn each(
     match format {
         Format::Tar => each_tar(file, visit),
         Format::TarGz => each_tar(GzDecoder::new(file), visit),
+        Format::TarXz => each_tar(XzReader::new(file, true), visit),
         Format::Zip => each_zip(file, visit),
     }
 }
@@ -600,10 +606,18 @@ fn write_zip(file: File, items: &[Packed]) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// Returns the reason that `create` cannot write a tar.xz archive.
+fn not_packable(path: &str) -> String {
+    format!("cannot pack \"{path}\": it must end in .tar, .tar.gz, .tgz or .zip")
+}
+
 /// Packs everything below `root` into a new archive at `path`.
 fn packed(path: &str, root: &str) -> Result<(), String> {
     // Check the names and keep the archive out of the folder it packs
     let format = format_of(path)?;
+    if format == Format::TarXz {
+        return Err(not_packable(path));
+    }
     let base = fs::canonicalize(root).map_err(at(Path::new(root)))?;
     if !base.is_dir() {
         return Err(format!("cannot pack \"{root}\": not a folder"));
@@ -631,6 +645,7 @@ fn packed(path: &str, root: &str) -> Result<(), String> {
                     .map_err(|error| error.to_string())
             })
         }
+        Format::TarXz => Err(not_packable(path)),
         Format::Zip => write_zip(file, &items),
     };
     if written.is_err() {
@@ -640,7 +655,8 @@ fn packed(path: &str, root: &str) -> Result<(), String> {
 }
 
 native_fn! {
-    /// Lists the entries of a .tar, .tar.gz or .zip archive in order, or returns nil and a reason.
+    /// Lists the entries of a .tar, .tar.gz, .tar.xz or .zip archive in order, or returns nil and
+    /// a reason.
     pub fn list(
         _lua: &Lua,
         path: String,
@@ -694,6 +710,21 @@ mod tests {
     use assert_fs::TempDir;
 
     use super::*;
+
+    /// A tar file with one 3-byte file, `hello.txt`, packed by `xz` with its default CRC64 check.
+    const HELLO_TAR_XZ: &[u8] = &[
+        0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00, 0x00, 0x04, 0xe6, 0xd6, 0xb4, 0x46, 0x04, 0xc0, 0x64,
+        0x80, 0x50, 0x21, 0x01, 0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xef, 0xf3,
+        0x9c, 0xc2, 0xe0, 0x27, 0xff, 0x00, 0x5c, 0x5d, 0x00, 0x34, 0x19, 0x49, 0xee, 0x8d, 0xf0,
+        0xba, 0xc8, 0xff, 0x9b, 0xff, 0xf2, 0x0c, 0x69, 0xaf, 0x11, 0xeb, 0x63, 0x54, 0x89, 0x1d,
+        0xf8, 0xa0, 0x9e, 0xbc, 0x65, 0x80, 0x72, 0xc7, 0xa2, 0x0e, 0xa7, 0x5c, 0xe9, 0xfd, 0xae,
+        0xee, 0x4f, 0x05, 0x50, 0x51, 0x2f, 0xbf, 0x12, 0xe3, 0x61, 0xe6, 0xff, 0xcc, 0x0d, 0xbc,
+        0x0c, 0xb6, 0x13, 0x9c, 0x56, 0xe8, 0x4e, 0x8d, 0x14, 0x32, 0xe5, 0x5c, 0x99, 0xd8, 0xa7,
+        0xc0, 0x87, 0x19, 0xae, 0x14, 0x91, 0x4c, 0x3d, 0xb7, 0x7e, 0xd3, 0x2e, 0x22, 0xbb, 0xd3,
+        0xb0, 0x24, 0xc6, 0x99, 0x42, 0xd8, 0xe4, 0x0b, 0x44, 0xdd, 0x00, 0x00, 0x4b, 0x39, 0xc6,
+        0x02, 0xb8, 0x39, 0x16, 0xb0, 0x00, 0x01, 0x80, 0x01, 0x80, 0x50, 0x00, 0x00, 0x3e, 0x71,
+        0x60, 0x61, 0xb1, 0xc4, 0x67, 0xfb, 0x02, 0x00, 0x00, 0x00, 0x00, 0x04, 0x59, 0x5a,
+    ];
 
     /// Returns a folder that holds the files and folders of one test.
     fn scratch() -> TempDir {
@@ -750,8 +781,58 @@ mod tests {
         assert_eq!(format_of("a.tar.gz").unwrap(), Format::TarGz);
         assert_eq!(format_of("A.TGZ").unwrap(), Format::TarGz);
         assert_eq!(format_of("a.zip").unwrap(), Format::Zip);
-        let reason = format_of("a.tar.xz").unwrap_err();
-        assert!(reason.contains("\"a.tar.xz\""), "{reason}");
+        assert_eq!(format_of("a.tar.xz").unwrap(), Format::TarXz);
+        assert_eq!(format_of("A.TXZ").unwrap(), Format::TarXz);
+        let reason = format_of("a.tar.bz2").unwrap_err();
+        assert!(reason.contains("\"a.tar.bz2\""), "{reason}");
+        assert!(reason.contains(".tar.xz, .txz"), "{reason}");
+    }
+
+    #[test]
+    fn extracted_should_read_a_tar_xz_by_its_ending_and_by_an_explicit_format() {
+        let dir = scratch();
+        extract_bytes(&dir, "a.tar.xz", HELLO_TAR_XZ, 0).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("out/hello.txt")).unwrap(),
+            "hi\n"
+        );
+
+        fs::write(dir.path().join("download"), HELLO_TAR_XZ).unwrap();
+        let again = text(&dir, "again");
+        extracted(&text(&dir, "download"), &again, 0, Some(Format::TarXz)).unwrap();
+        assert_eq!(
+            fs::read_to_string(Path::new(&again).join("hello.txt")).unwrap(),
+            "hi\n"
+        );
+    }
+
+    #[test]
+    fn listed_should_read_the_entries_of_a_tar_xz() {
+        let dir = scratch();
+        fs::write(dir.path().join("a.txz"), HELLO_TAR_XZ).unwrap();
+        let entries = listed(&text(&dir, "a.txz"), None).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, "hello.txt");
+        assert_eq!(entries[0].size, 3);
+    }
+
+    #[test]
+    fn extracted_should_refuse_a_truncated_tar_xz() {
+        let dir = scratch();
+        let cut = &HELLO_TAR_XZ[..HELLO_TAR_XZ.len() / 2];
+        let reason = extract_bytes(&dir, "a.tar.xz", cut, 0).unwrap_err();
+        assert!(!reason.is_empty());
+    }
+
+    #[test]
+    fn packed_should_refuse_a_tar_xz_and_leave_no_file() {
+        let dir = scratch();
+        let src = dir.path().join("src");
+        put(&src, "a.txt", "a", 0o644);
+        let archive = text(&dir, "a.tar.xz");
+        let reason = packed(&archive, src.to_str().unwrap()).unwrap_err();
+        assert!(reason.contains(&format!("\"{archive}\"")), "{reason}");
+        assert!(!Path::new(&archive).exists());
     }
 
     #[test]

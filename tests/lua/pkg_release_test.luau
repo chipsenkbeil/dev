@@ -188,6 +188,22 @@ for _, case in ipairs({
     end)
 end
 
+test("a .tar.xz pin installs with an xz tool that always fails on the path", function()
+    -- Pin the asset, then put an xz that fails ahead of the real one
+    local dir = sandbox()
+    local row = pin_asset(dir, "tool-VERSION.tar.xz", "bin/tool")
+    pins(dir, { row })
+    write_executable(dir .. "/stubs/xz", table.concat({ "#!/bin/sh", "exit 1", "" }, "\n"))
+
+    -- Expect the native decoder to unpack it anyway
+    local out, code = drive(dir, "install")
+    eq(code, 0)
+    eq(installed_tool(dir), TOOL_TEXT)
+    ok(not out:find("xz tool", 1, true), out)
+    eq(leftovers(dir), {})
+    cleanup(dir)
+end)
+
 test("check reports a missing tool", function()
     local dir = sandbox()
     pins(dir, { pin_asset(dir, "tool-VERSION", "-") })

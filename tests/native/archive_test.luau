@@ -308,10 +308,20 @@ end)
 -- Name the endings that are not supported
 check("extract and create refuse an archive whose ending is no format", function()
     with_dir(function(root)
-        local done, reason = archive.extract(fs.join(root, "a.tar.xz"), fs.join(root, "out"))
-        assert(done == nil and string.find(reason, "a.tar.xz", 1, true), reason)
+        local done, reason = archive.extract(fs.join(root, "a.tar.bz2"), fs.join(root, "out"))
+        assert(done == nil and string.find(reason, "a.tar.bz2", 1, true), reason)
         local made, why = archive.create(fs.join(root, "a.7z"), root)
         assert(made == nil and string.find(why, "a.7z", 1, true), why)
+    end)
+end)
+
+-- Read xz but never write it
+check("create refuses a .tar.xz it cannot write", function()
+    with_dir(function(root)
+        local target = fs.join(root, "a.tar.xz")
+        local made, why = archive.create(target, root)
+        assert(made == nil and string.find(why, "a.tar.xz", 1, true), why)
+        assert(not exists(target))
     end)
 end)
 

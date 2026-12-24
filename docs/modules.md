@@ -396,9 +396,11 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   `root` and sorted, no time is written, and a link is stored as a link, so the
   same tree packs to the same bytes. A failed create leaves no archive behind,
   and an archive inside `root` is refused.
-- The ending of `path` picks the format: `.tar`, `.tar.gz` or `.tgz`, and
-  `.zip`. `opts.format` (`"tar"`, `"tar.gz"` or `"zip"`) names it for a file
-  whose name gives none, such as a download. xz and zstd are not supported.
+- The ending of `path` picks the format: `.tar`, `.tar.gz` or `.tgz`,
+  `.tar.xz` or `.txz`, and `.zip`. `opts.format` (`"tar"`, `"tar.gz"`,
+  `"tar.xz"` or `"zip"`) names it for a file whose name gives none, such as a
+  download. `list` and `extract` read all of them, and `create` writes every one
+  but `.tar.xz` and `.txz`. zstd and bzip2 are not supported.
 - `opts.strip_components` of `extract` drops that many leading folders from
   every path, as `tar --strip-components` does. An entry left with no name is
   skipped.
