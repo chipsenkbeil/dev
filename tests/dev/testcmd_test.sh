@@ -285,7 +285,7 @@ WORDS=(tests/a/pas_test.sh)
 out="$(real_dev FAKE_NEXTEST_EXIT=0)"
 rc=$?
 assert_eq "a missing suite path is refused with exit 2" "$rc" "2"
-assert_line "the refusal names the path and the nearest suite" "$out" "dev test: There is no suite at tests/a/pas_test.sh. Did you mean tests/a/pass_test.sh?"
+assert_line "a near-miss suite path is refused by name with no suggestion" "$out" "dev test: There is no suite at tests/a/pas_test.sh."
 
 WORDS=(-- -j 1 nomatch tests/a/gone_test.sh)
 out="$(real_dev FAKE_NEXTEST_EXIT=0)"
