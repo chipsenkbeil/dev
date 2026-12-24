@@ -703,7 +703,8 @@ function M.freeze_problem(
     local card = if id then `, card {id:sub(1, core.MIN_PREFIX)}` else ""
     return `Trunk is red and \`freeze_on_red\` is set: the {red.pipeline} pipeline's run `
         .. `{red.run.run} failed at {red.run.commit:sub(1, SHORT_COMMIT_CHARS)}{card}. Land `
-        .. "waits until a newer run of it passes or the red card lands."
+        .. `waits until a newer run of it passes. Only a card labelled \`{core.TRUNK_BLOCKER}\` `
+        .. "lands past the freeze."
 end
 
 ---What filing and linking the cards of a verdict needs.

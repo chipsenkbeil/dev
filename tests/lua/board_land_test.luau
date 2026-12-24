@@ -2605,6 +2605,9 @@ if has_jj then
             refused(project, id, {
                 "Trunk is red and `freeze_on_red` is set",
                 "platforms pipeline's run r7 failed at " .. trunk:sub(1, 8) .. ", card " .. red,
+                "waits until a newer run of it passes. Only a card labelled `"
+                    .. board.TRUNK_BLOCKER
+                    .. "` lands past the freeze.",
             })
         end)
     end)
