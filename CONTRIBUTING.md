@@ -52,11 +52,12 @@ template calls.
 - selene and ast-grep over the `.ci` Lua files, with the repo's `selene.toml`
   and `sgconfig.yml`
 
-The Luau roots are `luau/dev`, `tests/lua` and `.dev`. `dev fmt` runs the
-template's `cargo +nightly fmt` and stylua over `.dev` and `.ci`, then
-`.dev/project/fmt.luau` runs stylua over the rest of the Luau files with the
-same config. The template's `fmt` runs the ci job named `fmt` in
-`.ci/jobs.lua` and applies the patch it keeps.
+The Luau roots are `luau/dev`, `tests/lua` and `.dev`. `dev fmt` runs here, on
+the box or the laptop, with no ci run, and `dev --remote fmt` exits 2. It
+needs nightly rustfmt and stylua on PATH. The template runs cargo fmt on the
+dated nightly in `.dev/rust-nightly`, which ci's format checks read too, and
+stylua over `.dev` and `.ci`. Then `.dev/project/fmt.luau` runs stylua over
+the rest of the Luau files with the same config.
 
 `dev lock` is `.dev/commands/lock.luau`, which works the same way. Its ci job
 `lock` runs `cargo fetch` without `--locked` and keeps the change to

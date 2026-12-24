@@ -1,7 +1,5 @@
 -- Lint and test dev on trunk after each landing, as a change run does
 local CARGO = "export PATH=$HOME/.cargo/bin:$PATH; "
-local NIGHTLY_RUSTFMT =
-    "cargo +nightly fmt --version || rustup toolchain install nightly --profile minimal -c rustfmt"
 local PACMAN_PACKAGES =
     "git jujutsu bats shellcheck shfmt stylua selene luau ast-grep jq go-yq dash stow ripgrep fd sd man-db zsh fish unzip"
 local ROOT_CLONE = "/root/dev"
@@ -46,7 +44,6 @@ return {
             matrix = { { target = "linux-rust" } },
             run = function()
                 prepare()
-                ci.sh(CARGO .. NIGHTLY_RUSTFMT, { title = "Find a nightly rustfmt" })
                 ci.sh(CARGO .. "cargo build --locked", { title = "build" })
                 ci.sh(CARGO .. "./target/debug/dev lint </dev/null", { title = "lint" })
             end,

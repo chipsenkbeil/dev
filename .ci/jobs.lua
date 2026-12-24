@@ -1,7 +1,11 @@
 -- Run each job on the Arch Linux target
 local CARGO = "export PATH=$HOME/.cargo/bin:$PATH; "
-local NIGHTLY_RUSTFMT =
-    "cargo +nightly fmt --version || rustup toolchain install nightly --profile minimal -c rustfmt"
+local PINNED = '"$(cat .dev/rust-nightly)"'
+local NIGHTLY_RUSTFMT = "cargo +"
+    .. PINNED
+    .. " fmt --version || rustup toolchain install "
+    .. PINNED
+    .. " --profile minimal -c rustfmt"
 local PACMAN_PACKAGES =
     "git jujutsu bats shellcheck shfmt stylua selene luau ast-grep jq go-yq dash stow ripgrep fd sd man-db zsh fish unzip"
 local ROOT_CLONE = "/root/dev"
@@ -89,27 +93,13 @@ return {
                     { title = "Find a nightly rustfmt" }
                 )
                 ci.sh(
-                    CARGO .. "cargo +nightly fmt && tar czf formatted.tgz build.rs src tests/*.rs",
+                    CARGO
+                        .. "cargo +"
+                        .. PINNED
+                        .. " fmt && tar czf formatted.tgz build.rs src tests/*.rs",
                     { title = "Format the Rust" }
                 )
                 ci.artifact("formatted.tgz")
-            end,
-        },
-        fmt = {
-            title = "Run dev fmt on ${target}",
-            run = function()
-                prepare()
-                ci.sh(CARGO .. NIGHTLY_RUSTFMT, { title = "Find a nightly rustfmt" })
-                ci.sh(CARGO .. "cargo build --locked", { title = "build" })
-                ci.sh(
-                    "git init -q && git add -A"
-                        .. " && git -c user.name=ci -c user.email=ci@localhost commit -q -m tree"
-                        .. " && "
-                        .. CARGO
-                        .. "./target/debug/dev fmt </dev/null && git diff > fmt.patch",
-                    { title = "fmt" }
-                )
-                ci.artifact(ci.capture("pwd") .. "/fmt.patch")
             end,
         },
         docs = {
@@ -214,7 +204,10 @@ fi
             title = "Format, lint and test the crate on ${target}",
             run = function()
                 ci.sh(CARGO .. NIGHTLY_RUSTFMT, { title = "Find a nightly rustfmt" })
-                ci.sh(CARGO .. "cargo +nightly fmt --check", { title = "Check the formatting" })
+                ci.sh(
+                    CARGO .. "cargo +" .. PINNED .. " fmt --check",
+                    { title = "Check the formatting" }
+                )
                 ci.sh(
                     "command -v stylua || sudo pacman -S --noconfirm --needed stylua",
                     { title = "Find stylua" }
@@ -252,7 +245,6 @@ fi
             reuse = true,
             run = function()
                 prepare()
-                ci.sh(CARGO .. NIGHTLY_RUSTFMT, { title = "Find a nightly rustfmt" })
                 ci.sh(CARGO .. "cargo build --locked", { title = "build" })
                 ci.sh(CARGO .. "./target/debug/dev lint </dev/null", { title = "lint" })
             end,

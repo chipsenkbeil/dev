@@ -1,5 +1,6 @@
 --!strict
 local command = require("@dev/command")
+local fs = require("@dev/fs")
 local lintset = require("@dev/lintset")
 local os = require("@dev/os")
 
@@ -7,17 +8,26 @@ return command({
     summary = "Format the Rust workspace and the Lua under .dev and .ci",
     long = [[
 Nightly rustfmt formats the Rust workspace, stylua formats the Lua under `.dev` and `.ci`, and each
-`//` one-liner then loses its trailing period and each Luau doc summary gains one. Nightly is
-needed for the unstable rustfmt.toml options.]],
+`//` one-liner then loses its trailing period. Nightly is needed for the unstable rustfmt.toml
+options, and `.dev/rust-nightly` names the one dated nightly that formats and checks. The command
+runs on this machine, never on ci.]],
     group = "Check your work",
     see_also = { "conventions" },
-    patch = { job = "fmt", file = "fmt.patch" },
+    remote = false,
     run = function(_: unknown, _: unknown, ctx: lintset.FmtCtx): number
         -- Start from the project root
         local root = ctx.root
 
-        -- Format the Rust sources with nightly rustfmt
-        local code = os.run({ "cargo", "+nightly", "fmt" }, { cwd = root })
+        -- Read the pinned nightly from the synced file
+        local pin = (fs.read(fs.join(root, ".dev/rust-nightly")) or ""):match("^%s*(%S+)")
+        if not pin then
+            command.die(
+                "The `.dev/rust-nightly` file is missing or empty. Run `dev sync` to write it."
+            )
+        end
+
+        -- Format the Rust sources with the pinned nightly rustfmt
+        local code = os.run({ "cargo", `+{pin}`, "fmt" }, { cwd = root })
         if code ~= 0 then
             return code or 1
         end
@@ -36,17 +46,6 @@ needed for the unstable rustfmt.toml options.]],
         -- Strip the period from each one-line comment
         for _, file in ipairs(run:files({ "*.rs" })) do
             local ok, err = lintset.fix_comment_periods(root, file)
-            if not ok then
-                command.die(tostring(err))
-            end
-        end
-
-        -- Append the period to each Luau doc summary that lacks one
-        run.skip_hidden = true
-        local _, luau_files = lintset.split_lua(run:all_lua())
-        run.skip_hidden = false
-        for _, file in ipairs(luau_files) do
-            local ok, err = lintset.fix_summary_periods(root, file)
             if not ok then
                 command.die(tostring(err))
             end

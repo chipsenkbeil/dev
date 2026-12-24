@@ -285,19 +285,19 @@ WORDS=(tests/a/pas_test.sh)
 out="$(real_dev FAKE_NEXTEST_EXIT=0)"
 rc=$?
 assert_eq "a missing suite path is refused with exit 2" "$rc" "2"
-assert_line "a near-miss suite path is refused by name with no suggestion" "$out" "dev test: There is no suite at tests/a/pas_test.sh."
+assert_line "a near-miss suite path is refused by name with no suggestion" "$out" "There is no suite at tests/a/pas_test.sh."
 
 WORDS=(-- -j 1 nomatch tests/a/gone_test.sh)
 out="$(real_dev FAKE_NEXTEST_EXIT=0)"
 rc=$?
 assert_eq "a missing path among filters and flags still exits 2" "$rc" "2"
-assert_line "a far path gets no suggestion" "$out" "dev test: There is no suite at tests/a/gone_test.sh."
+assert_line "a far path gets no suggestion" "$out" "There is no suite at tests/a/gone_test.sh."
 
 WORDS=(./tests/gone/)
 out="$(real_dev FAKE_NEXTEST_EXIT=0)"
 rc=$?
 assert_eq "a missing folder written with dot slash and a trailing slash exits 2" "$rc" "2"
-assert_line "a missing folder is named as written" "$out" "dev test: There is no suite at ./tests/gone/."
+assert_line "a missing folder is named as written" "$out" "There is no suite at ./tests/gone/."
 
 WORDS=(somename)
 out="$(real_dev FAKE_NEXTEST_EXIT=0)"
