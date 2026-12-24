@@ -181,6 +181,27 @@ An ssh call that runs no sudo takes no `-n`.
 Inside a ci job (`CI=true`) or a dev box, dev always runs here, `--remote`
 included. It is already the remote.
 
+A bare dev line in a job takes the words the run started with, so a job needs
+no hand forwarding of `ci.args`. ci exports them as `CI_ARGS`, a JSON array of
+strings, on every `ci.sh` step. dev reads it only when all of these hold:
+
+- `CI=true`.
+- The line holds no words and no `--` after the command words.
+- `CI_JOB` is the command's default job, its words joined with a hyphen.
+
+dev then runs the command as if those words had been typed. A line with its own
+words keeps them, and a line in a job named for another command takes none.
+
+`CI_ARGS` has four edges, checked only once the guards above hold:
+
+- Unset or empty, as under a hub older than ci deploy 69, under `ci exec` or in
+  a dev box: the line runs bare.
+- `[]`: the line runs bare.
+- Not a JSON array of strings, such as malformed JSON, an object, a number or
+  an array with a non-string: dev exits 2, names `CI_ARGS` and runs nothing.
+- Set by a step `env` entry of the same name: dev reads that value like any
+  other, so a valid array is used and anything else is refused.
+
 A dev box is marked by the file `/etc/ci-box`, which ci writes at box creation
 (see "Dev boxes" in ci's README). `DEV_BOX_MARKER` names another marker path.
 A box made before ci writes the file has no marker, so pass `--local` there.

@@ -166,6 +166,8 @@ local function dev_env(base, env)
         PATH = base .. "/bin:" .. os.getenv("PATH"),
         HOME = base .. "/home",
         CI = "",
+        CI_ARGS = "",
+        CI_JOB = "",
         CI_DEFAULT_TARGET = "",
         DEV_AGENT = "",
         DEV_CI_COMMAND = "",
@@ -427,6 +429,82 @@ test("CI=true or a box marker runs here, whatever the flags and default", functi
     assert(fs.write(base .. "/box", "name=x\n"))
     _, _, log = dev(root, base, { "--remote", "test" }, { DEV_BOX_MARKER = base .. "/box" })
     eq(log, "")
+end)
+
+local SHOW = table.concat({ "#!/usr/bin/env bash", 'echo "args:$*"', "" }, "\n")
+
+local function in_job(args, job, exported, ci)
+    -- Run the show commands inside a ci job whose run exported CI_ARGS
+    local root, base = setup({ ["show.sh"] = SHOW, ["a/b.sh"] = SHOW })
+    local env = { CI = ci or "true", CI_JOB = job, CI_ARGS = exported }
+    local out, code = dev(root, base, args, env)
+    return out, code
+end
+
+test("a dev line outside a ci job takes no exported arguments and ignores a bad value", function()
+    local out, code = in_job({ "show" }, "show", '["skip"]', "")
+    eq(out, "args:\n")
+    eq(code, 0)
+    out, code = in_job({ "show" }, "show", "{}", "")
+    eq(out, "args:\n")
+    eq(code, 0)
+end)
+
+test("a nested command's job is its words joined with a hyphen", function()
+    local out = in_job({ "a", "b" }, "a-b", '["skip","deny"]')
+    eq(out, "args:skip deny\n")
+    out = in_job({ "a", "b" }, "a b", '["skip","deny"]')
+    eq(out, "args:\n")
+    out = in_job({ "a", "b" }, "ab", '["skip","deny"]')
+    eq(out, "args:\n")
+end)
+
+test("a bare dev line followed by a typed -- takes no exported arguments", function()
+    local out = in_job({ "show", "--" }, "show", '["skip"]')
+    ok(not out:find("skip", 1, true), out)
+end)
+
+test("a bare dev line in its own job takes the run's arguments", function()
+    local out, code = in_job({ "show" }, "show", '["skip","deny","a b"]')
+    eq(out, "args:skip deny a b\n")
+    eq(code, 0)
+end)
+
+test("a dev line with its own arguments keeps them and takes no exported ones", function()
+    local out = in_job({ "show", "mine" }, "show", '["--skip","deny"]')
+    eq(out, "args:mine\n")
+end)
+
+test("a bare dev line in a job named for another command takes no exported arguments", function()
+    local out = in_job({ "show" }, "lint", '["--skip","deny"]')
+    eq(out, "args:\n")
+    out = in_job({ "show" }, "", '["--skip","deny"]')
+    eq(out, "args:\n")
+end)
+
+test("an unset, empty or [] CI_ARGS runs a bare dev line bare with no error", function()
+    for _, exported in ipairs({ "", "[]" }) do
+        local out, code = in_job({ "show" }, "show", exported)
+        eq(out, "args:\n")
+        eq(code, 0)
+    end
+end)
+
+test("a CI_ARGS that is no JSON array of strings is refused in the command's job", function()
+    for _, exported in ipairs({ "[", "{}", '{"a":"b"}', "3", '"x"', "null", '["a",1]', "[null]" }) do
+        local out, code = in_job({ "show" }, "show", exported)
+        eq(out, "The environment variable `CI_ARGS` must be a JSON array of strings.\n")
+        eq(code, 2)
+    end
+end)
+
+test("a CI_ARGS that is no JSON array is ignored where a guard fails", function()
+    local out, code = in_job({ "show" }, "lint", "{}")
+    eq(out, "args:\n")
+    eq(code, 0)
+    out, code = in_job({ "show", "mine" }, "show", "{}")
+    eq(out, "args:mine\n")
+    eq(code, 0)
 end)
 
 test("commands without a job and machine-local commands run here under the default", function()

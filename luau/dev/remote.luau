@@ -61,6 +61,36 @@ function M.is_remote_host(): boolean
         or fs.exists(marker ~= nil and marker ~= "" and marker or M.BOX_MARKER)
 end
 
+---Read the run's arguments that ci exports as `CI_ARGS` to a bare dev line.
+---
+---They apply only inside a ci job (`CI=true`) whose `CI_JOB` is the command's default job, the
+---words joined with a hyphen. An unset, empty or `[]` value gives no words.
+---@param words the command words
+---@return args the words to run the command with, nil when none apply or the value is refused
+---@return refusal the line to print when `CI_ARGS` is not a JSON array of strings
+function M.exported_args(words: { string }): ({ string }?, string?)
+    if dev_os.getenv("CI") ~= "true" or dev_os.getenv("CI_JOB") ~= table.concat(words, "-") then
+        return nil, nil
+    end
+    local raw = dev_os.getenv("CI_ARGS")
+    if raw == nil or raw == "" then
+        return nil, nil
+    end
+    local doc: unknown = json.decode(raw)
+    local items = shape.items(doc)
+    local valid = type(doc) == "table" and not json.is_object(doc) and doc ~= json.null
+    for _, item in ipairs(items) do
+        valid = valid and type(item) == "string"
+    end
+    if not valid then
+        return nil, "The environment variable `CI_ARGS` must be a JSON array of strings."
+    end
+    if #items == 0 then
+        return nil, nil
+    end
+    return shape.words(items), nil
+end
+
 ---Check whether `ci` lists a job for the command, for the remote default.
 ---A project with no pipeline file has no job and `ci` is not asked. A missing
 ---`ci` or a failed listing ends the process with the hint, `LOCAL_HINT` unless

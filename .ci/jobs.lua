@@ -263,11 +263,7 @@ fi
             run = function()
                 prepare()
                 ci.sh(CARGO .. "cargo build --locked --bins --examples", { title = "build" })
-                local command = "./target/debug/dev test"
-                for _, word in ipairs(ci.args) do
-                    command = command .. " " .. shell_quote(word)
-                end
-                ci.sh(CARGO .. command .. " </dev/null", { title = "test" })
+                ci.sh(CARGO .. "./target/debug/dev test </dev/null", { title = "test" })
                 local root_files = {}
                 for _, entry in ipairs({
                     { file = "tests/dev/root_test.sh", name = "root test" },

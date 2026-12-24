@@ -675,6 +675,17 @@ function M.main(parsed: Globals): number?
     end
     local words = { name }
     local row, rest = descend(reg, words, tail(args, 2), parsed)
+    if not parsed.dashed and #rest == 0 then
+        local exported, refusal = remote.exported_args(words)
+        if refusal then
+            stderr:write(refusal, "\n")
+            os.exit(2)
+        end
+        for _, word in ipairs(exported or {}) do
+            parsed.args[#parsed.args + 1] = word
+            rest[#rest + 1] = word
+        end
+    end
     local level, back = retake_verbosity(row and row.script and (reg:spec(row)) or nil, parsed)
     if back then
         rest = words_after_path(parsed.args, back, #words)
