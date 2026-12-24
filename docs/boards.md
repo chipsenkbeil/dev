@@ -4539,17 +4539,21 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   trunk verdict filed for it, and a newer finished run that passes lifts it.
   The red card itself, which carries the `trunk-blocker` label, lands past the
   freeze, so its fix or revert can.
-- A commit that changes a synced Lua template file calls only the dev modules
-  and functions that the baked list lists as baked. `sync.templates` in
-  `.dev/config.toml` is a list of path prefixes, the synced templates, and
-  `sync.baked` is the baked list file, `.dev/baked.txt` here. With either key
-  unset the guard stays quiet. `sync.baked_rev` is the rev of the last ci
-  image rebuild, and only the entries the list holds at that rev count as
-  baked. With the key unset the list at the landing commit's parent counts, so
-  entries the landing commit adds are not yet baked, and a rev dev does not
-  know refuses the landing. The refusal says to land the dev change first,
-  rebuild the ci images, set `sync.baked_rev` to a rev that holds the entries,
-  then land the template change.
+- A commit that changes a synced Lua or Luau template file calls only the dev
+  modules and functions that the baked list lists as baked. A type annotation
+  such as `lintset.TestCtx` counts as a call, so the list names the type too.
+  `sync.templates` in `.dev/config.toml` is a list of path prefixes, the
+  synced templates, and `sync.baked` is the baked list file, `.dev/baked.txt`
+  here. With either key unset the guard stays quiet. `sync.baked_rev` is the
+  rev of the last ci image rebuild, and only the entries the list holds at
+  that rev count as baked. With the key unset the list at the landing
+  commit's parent counts, so entries the landing commit adds are not yet
+  baked, and a rev dev does not know refuses the landing. The refusal says to
+  land the dev change first, rebuild the ci images, set `sync.baked_rev` to a
+  rev that holds the entries, then land the template change. A template
+  change that adds a dev call needs its baked-list entry landed first (the
+  guard reads the parent commit's list), or `sync.baked_rev` set to a rev
+  that holds it.
 - In a Gerrit project the ci change run of the landing commit has not failed.
   `land` reads `ci ps -a --json --repo PROJECT`, with PROJECT the name in the
   remote's `ssh://host/project` URL, and takes the newest run whose source

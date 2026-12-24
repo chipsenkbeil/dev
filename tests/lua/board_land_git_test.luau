@@ -449,6 +449,51 @@ test("git template problem reads the template listing", function()
     ok(problem and problem:find("calls dev.fs", 1, true), tostring(problem))
 end)
 
+test("git template problem reads a Luau template", function()
+    -- Configure a template folder and a baked list that lacks one call
+    local root = repo({
+        [".dev/config.toml"] = table.concat({
+            "[sync]",
+            'templates = ["tpl"]',
+            'baked = ".dev/baked.txt"',
+            "",
+        }, "\n"),
+        [".dev/baked.txt"] = "dev.fs\n",
+    })
+
+    -- Commit a Luau template that calls the unlisted function
+    write(root, "tpl/lint.luau", 'local fs = require("@dev/fs")\nreturn fs.exists(1)\n')
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "feat: template")
+
+    -- Expect the problem to name the unlisted call
+    local touched = assert(land.touched(root, head(root)))
+    local problem = land.template_problem(root, touched)
+    ok(problem and problem:find("calls dev.fs.exists", 1, true), tostring(problem))
+end)
+
+test("git template problem passes a Luau template whose calls are listed", function()
+    -- Configure a template folder and a baked list that holds every call
+    local root = repo({
+        [".dev/config.toml"] = table.concat({
+            "[sync]",
+            'templates = ["tpl"]',
+            'baked = ".dev/baked.txt"',
+            "",
+        }, "\n"),
+        [".dev/baked.txt"] = "dev.fs\ndev.fs.exists\n",
+    })
+
+    -- Commit a Luau template that calls only listed functions
+    write(root, "tpl/lint.luau", 'local fs = require("@dev/fs")\nreturn fs.exists(1)\n')
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "feat: template")
+
+    -- Expect no problem
+    local touched = assert(land.touched(root, head(root)))
+    eq(land.template_problem(root, touched), nil)
+end)
+
 test("git template problem refuses entries the landing commit adds", function()
     -- Configure a template folder and a baked list on trunk
     local root = repo({

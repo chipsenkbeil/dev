@@ -1981,7 +1981,8 @@ function M.template_problem(root: string, touched: { string }): string?
     end
     local changed_template = false
     for _, path in ipairs(touched) do
-        if path:find("%.lua$") and M.is_synced_template(prefixes, path) then
+        local is_lua = path:find("%.luau?$") ~= nil
+        if is_lua and M.is_synced_template(prefixes, path) then
             changed_template = true
         end
     end
@@ -2024,7 +2025,7 @@ function M.template_problem(root: string, touched: { string }): string?
     end
     local lacking: { [string]: boolean } = {}
     for path in listed:gmatch("[^\n]+") do
-        if path:find("%.lua$") then
+        if path:find("%.luau?$") then
             for _, call in ipairs(M.dev_calls(fs.read(root .. "/" .. path) or "")) do
                 if not baked[call] then
                     lacking[call] = true
