@@ -832,11 +832,18 @@ local function settle_guests(settle: SettleGuestsOpts): number?
             )
         )
         local unread: { number } = {}
-        for k, row in ipairs(check.folded(host, asked, flags.expect_fail)) do
+        local read, bare = check.folded(host, asked, flags.expect_fail)
+        for k, row in ipairs(read) do
             rows[open[k]] = row
             if row.unread then
                 unread[#unread + 1] = open[k]
             end
+        end
+        if bare then
+            local places = table.concat(open, ", ")
+            command.note(
+                `read rows {places} from ci run {host.run_id} with no test result in its log, so none runs alone`
+            )
         end
         open = unread
     end

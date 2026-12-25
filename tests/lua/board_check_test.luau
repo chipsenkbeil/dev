@@ -3145,6 +3145,37 @@ test("a folded row that runs on its own records its own failure", function()
     eq(check.parse(body).rows[4].result, "fail")
 end)
 
+test("folded rows whose host log holds no result line record an error and start no run", function()
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = 'echo "error[E0432]: unresolved import"',
+        own = "exit 0",
+    })
+    eq(code, 1, out)
+    ok(not log:find("dev --remote test -- tests/", 1, true), log)
+    eq(check.parse(body).rows[3].result, "error")
+    eq(check.parse(body).rows[3].reason, "no result line names tests/x_test.lua")
+    eq(check.parse(body).rows[4].result, "error")
+    eq(check.parse(body).rows[4].reason, "no result line names tests/y_test.lua")
+    ok(out:find("with no test result in its log", 1, true), out)
+end)
+
+test("a folded guest the host log names alone runs apart from the one it does not", function()
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = FOLD_ONE_NAMED,
+        own = "exit 0",
+    })
+    eq(code, 0, out)
+    ok(not log:find("dev --remote test -- tests/x_test.lua", 1, true), log)
+    ok(log:find("dev --remote test -- tests/y_test.lua", 1, true), log)
+    ok(not out:find("with no test result in its log", 1, true), out)
+end)
+
 local OWN_RUN = 'echo "run 075b00"; exit 0'
 
 test("a named row whose own run log names no such test is an error", function()

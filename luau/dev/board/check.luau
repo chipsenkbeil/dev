@@ -715,19 +715,10 @@ local function line_names(line: string, word: string): boolean
     return false
 end
 
----Read what a test log says of the tests a row names.
+---Keep only the lines of a test log that carry a test result.
 ---@param log the test job's log
----@param words the test names, suite files or directories the row names
----@param expect_fail whether the run is meant to show failure, so every word needs a failed line
----@return result one of `Result`
----@return reason what the log lacked or the first line that failed
----@return unread true when no result line names a word and none failed
-function M.named_result(
-    log: string,
-    words: { string },
-    expect_fail: boolean?
-): (string, string?, boolean?)
-    -- Keep only the lines that carry a test result
+---@return results each result line with whether it passed and the text that names its test
+local function result_lines(log: string): { { passed: boolean, line: string, names: string } }
     local results: { { passed: boolean, line: string, names: string } } = {}
     for line in log:gmatch("[^\n]+") do
         local first = line:match("^%s*(%S+)") or ""
@@ -744,6 +735,23 @@ function M.named_result(
             results[#results + 1] = { passed = passed, line = line, names = name or line }
         end
     end
+    return results
+end
+
+---Read what a test log says of the tests a row names.
+---@param log the test job's log
+---@param words the test names, suite files or directories the row names
+---@param expect_fail whether the run is meant to show failure, so every word needs a failed line
+---@return result one of `Result`
+---@return reason what the log lacked or the first line that failed
+---@return unread true when no result line names a word and none failed
+function M.named_result(
+    log: string,
+    words: { string },
+    expect_fail: boolean?
+): (string, string?, boolean?)
+    -- Keep only the lines that carry a test result
+    local results = result_lines(log)
 
     -- Find every result line that names each word
     local absent: string? = nil
@@ -1616,7 +1624,8 @@ export type Guest = {
 ---@param guests the rows to record, each with a non-empty word list
 ---@param expect_fail whether the run is meant to show the guests failing
 ---@return one row for each guest, in the order given, with `unread` set on a guest no log line names
-function M.folded(host: Row, guests: { Guest }, expect_fail: boolean?): { Row }
+---@return bare true when the log was read and holds no result line, so no guest is unread
+function M.folded(host: Row, guests: { Guest }, expect_fail: boolean?): ({ Row }, boolean)
     local timed_out = host.result == M.Result.TIMEOUT
     local log = ""
     local broken: string?
@@ -1644,6 +1653,7 @@ function M.folded(host: Row, guests: { Guest }, expect_fail: boolean?): { Row }
     if not timed_out and not broken then
         log = test_log(log_run)
     end
+    local bare = log:match("%S") ~= nil and #result_lines(log) == 0
     local rows: { Row } = {}
     for k, guest in ipairs(guests) do
         local result, reason, unread = M.Result.TIMEOUT, nil, nil
@@ -1652,6 +1662,9 @@ function M.folded(host: Row, guests: { Guest }, expect_fail: boolean?): { Row }
         elseif not timed_out then
             if log:match("%S") then
                 result, reason, unread = M.named_result(log, plain_words(guest.words), expect_fail)
+                if bare then
+                    unread = nil
+                end
             else
                 result, reason =
                     M.Result.ERROR, "the test log of ci run " .. host.run_id .. " is empty"
@@ -1675,7 +1688,7 @@ function M.folded(host: Row, guests: { Guest }, expect_fail: boolean?): { Row }
             judged = true,
         }
     end
-    return rows
+    return rows, bare
 end
 
 ---Choose the one row of a one-row card as a plan, to record a run that already started.

@@ -4189,6 +4189,10 @@ Which rows an `--expect-fail` baseline runs:
   test its log does not list is an `error`.
 - A named test row with no plain test row to ride on, or whose host log did
   not list it, runs its own ci run and reads its own test log the same way.
+  A host log that holds no result line at all, as when new tests do not
+  compile or a filter matches nothing, starts no such run: each named row is
+  an `error` that names its word, and the progress note says so. An empty log
+  still sends every named row to its own run.
   A row is an `error` when no test of a name it holds ran, whatever the exit
   code was, in a run and under `--expect-fail`.
 - Under `--expect-fail` a named test row is the expected failure only when
