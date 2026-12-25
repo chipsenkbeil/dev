@@ -20,6 +20,11 @@ return command({
             help = "Close the card into Done as no-change, labelling it after the move",
         },
         {
+            name = "reason",
+            kind = "string",
+            help = "Close an Icebox card with no change on its size alone, naming why in the done note",
+        },
+        {
             name = "to-board",
             kind = "string",
             help = "Move the card to a column of this other board",

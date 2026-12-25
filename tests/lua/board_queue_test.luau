@@ -199,6 +199,34 @@ test(
     end
 )
 
+test("a no-change close with a reason queues the done note with the reason", function()
+    -- Seed a Pomb that drops every label write
+    local root, home = sandbox({ export = TICKED_EXPORT })
+    override(root, { prepend = { { method = "PATCH", path = "*/api/tasks/*", status = -1 } } })
+
+    -- Close the card as no-change with a reason
+    local out, code = dev(
+        root,
+        home,
+        { "board", "move", "11111111", "done", "--no-change", "--reason", "Done elsewhere" },
+        { DEV_AGENT = "dotfiles/one" }
+    )
+
+    -- Check the queued note carries the run-by clause and the reason
+    eq(code, 0, out)
+    local queued = assert(fs.read(queue_file(home)))
+    ok(queued:find("Closed with no change, run by dotfiles/one.", 1, true), queued)
+    ok(queued:find("Reason: Done elsewhere", 1, true), queued)
+
+    -- Bring Pomb back and check the sync posts the same text
+    override(root, nil)
+    restart_server(root, home)
+    out, code = dev(root, home, { "board", "sync" })
+    eq(code, 0, out)
+    ok(requests(root):find("Reason: Done elsewhere", 1, true), requests(root))
+    eq(queue_left(home), "")
+end)
+
 test("a no-change close queues only the note when Pomb drops the note after the label", function()
     -- Seed a Pomb that drops every comment write
     local root, home = sandbox({ export = TICKED_EXPORT })

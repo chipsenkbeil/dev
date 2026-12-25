@@ -18,6 +18,8 @@ local outcomes = board_support.outcomes
 local NOW = board_support.NOW
 local aged = board_support.aged
 
+local AGENT = "dev/implementer/cccccccc"
+
 local PROOF = { commit = "abcdef1234", change = "klmnopqrst" }
 
 local function proof_backend(parts)
@@ -687,6 +689,211 @@ test("a card labelled no-change still needs every outcome ticked", function()
     eq(result.code, 1)
     ok(result.message:find("1 of 1 outcomes are unticked", 1, true), result.message)
 end)
+
+local function reasoned_backend(parts)
+    local backend = proof_backend({
+        column = parts.column or support.COLUMN_NAME.ICEBOX,
+        ticked = true,
+        check = parts.check,
+        checks = parts.checks,
+    })
+    backend.root = "/w/cccccccc"
+    local card = backend:cards()[1]
+    card.description = "keep"
+    if parts.unsized then
+        card.color = nil
+    end
+    if parts.bare then
+        card.outcomes = {}
+    end
+    return backend
+end
+
+local function reasoned_move(backend, args, extra)
+    local opts = {
+        state = function()
+            return nil, "The working-copy commit is empty. There is no change to land."
+        end,
+        workspace_problem = function()
+            return nil
+        end,
+        workspace_work = function()
+            return nil
+        end,
+        clean_up = function()
+            return ""
+        end,
+    }
+    for key, value in pairs(extra or {}) do
+        opts[key] = value
+    end
+    local words = { "cccccccc", support.COLUMN_NAME.DONE, "--no-change" }
+    for _, word in ipairs(args or { "--reason", "Done in the other repo" }) do
+        words[#words + 1] = word
+    end
+    return cmd_board.move(backend, words, opts)
+end
+
+local function wrote_nothing(backend)
+    for _, call in ipairs(backend.calls) do
+        ok(
+            call[1] ~= "move" and call[1] ~= "set_labels" and call[1] ~= "note",
+            `the card was written: {call[1]}`
+        )
+    end
+end
+
+test("a --no-change --reason move closes a sized Icebox card that has no plan", function()
+    -- Close a card with no sections and no outcome under a named agent
+    local backend = reasoned_backend({ bare = true })
+    local result
+    support.with_env("DEV_AGENT", AGENT, function()
+        result = reasoned_move(backend)
+    end)
+
+    -- Expect it in Done, labelled, with the note naming the closer and the reason
+    eq(result.code, nil, result.message)
+    local calls = backend.calls
+    eq(calls[#calls][1], "note")
+    eq(
+        calls[#calls][3],
+        "Closed with no change, run by dev/implementer/cccccccc. "
+            .. "The card carries the no-change label. Reason: Done in the other repo"
+    )
+    eq(calls[#calls - 1][3], { board.NO_CHANGE })
+    eq(calls[#calls - 2], { "move", ID_C, support.COLUMN_NAME.DONE })
+end)
+
+test("a no-change done note drops the run-by clause when DEV_AGENT is unset", function()
+    -- Close a labelled card with no agent in the environment
+    local backend = proof_backend({ ticked = true, labels = { board.NO_CHANGE } })
+    local result
+    support.with_env("DEV_AGENT", nil, function()
+        result = empty_move(backend)
+    end)
+
+    -- Expect the plain opening
+    eq(result.code, nil, result.message)
+    local calls = backend.calls
+    eq(calls[#calls][3], "Closed with no change. The card carries the no-change label.")
+end)
+
+test("a no-change done note under DEV_AGENT names the closing agent", function()
+    -- Close a labelled card under a named agent
+    local backend = proof_backend({ ticked = true, labels = { board.NO_CHANGE } })
+    local result
+    support.with_env("DEV_AGENT", AGENT, function()
+        result = empty_move(backend)
+    end)
+
+    -- Expect the run-by clause and no reason
+    eq(result.code, nil, result.message)
+    local calls = backend.calls
+    eq(
+        calls[#calls][3],
+        "Closed with no change, run by dev/implementer/cccccccc. "
+            .. "The card carries the no-change label."
+    )
+end)
+
+test("a --no-change --reason move of an unsized Icebox card is refused for its size", function()
+    local backend = reasoned_backend({ bare = true, unsized = true })
+    local result = reasoned_move(backend)
+    eq(result.code, 1)
+    ok(result.message:find("It lacks a size.", 1, true), result.message)
+    wrote_nothing(backend)
+end)
+
+test("a --no-change move of an unplanned Icebox card without a reason names --reason", function()
+    local backend = reasoned_backend({ bare = true })
+    local result = reasoned_move(backend, {})
+    eq(result.code, 1)
+    ok(result.message:find("is not planned and cannot enter Done", 1, true), result.message)
+    ok(result.message:find("`--no-change --reason TEXT`", 1, true), result.message)
+    wrote_nothing(backend)
+end)
+
+test(
+    "a --no-change move of an unsized Icebox card that only lacks a size names no --reason",
+    function()
+        local backend = reasoned_backend({ unsized = true })
+        backend:cards()[1].description = support.READY_DESCRIPTION
+        local result = reasoned_move(backend, {})
+        eq(result.code, 1)
+        eq(result.message:find("--reason", 1, true), nil)
+        wrote_nothing(backend)
+    end
+)
+
+test("a --no-change --reason move still needs every outcome ticked", function()
+    local backend = reasoned_backend({})
+    backend:cards()[1].outcomes = outcomes(1, 0)
+    local result = reasoned_move(backend)
+    eq(result.code, 1)
+    ok(result.message:find("1 of 1 outcomes are unticked", 1, true), result.message)
+    wrote_nothing(backend)
+end)
+
+test("a --no-change --reason move still refuses a workspace that holds unlanded work", function()
+    local backend = reasoned_backend({ bare = true })
+    local result = reasoned_move(backend, nil, {
+        workspace_work = function()
+            return { path = "/w/cccccccc", work = { "abc123 feat: x" } }
+        end,
+    })
+    eq(result.code, 1)
+    ok(result.message:find("holds unlanded work", 1, true), result.message)
+    wrote_nothing(backend)
+end)
+
+test("a --no-change --reason move still refuses a failed check row", function()
+    local backend = reasoned_backend({
+        bare = true,
+        check = FAILED_ROWS,
+        checks = { "dev --remote lint", "dev --remote test" },
+    })
+    local result = reasoned_move(backend)
+    eq(result.code, 1)
+    ok(result.message:find("Row 2, `dev --remote test`, ended with fail", 1, true), result.message)
+    wrote_nothing(backend)
+end)
+
+test("a --no-change --reason move of a needs:human card is still refused", function()
+    local backend = reasoned_backend({ bare = true })
+    backend:cards()[1].labels = { board.NEEDS_HUMAN }
+    local result = reasoned_move(backend)
+    eq(result.code, 1)
+    ok(result.message:find(board.NEEDS_HUMAN, 1, true), result.message)
+    wrote_nothing(backend)
+end)
+
+test("a --no-change --reason move of an unplanned Backlog card is still refused", function()
+    local backend = reasoned_backend({ column = support.COLUMN_NAME.BACKLOG })
+    local result = reasoned_move(backend)
+    eq(result.code, 1)
+    ok(result.message:find("is not planned and cannot enter Done", 1, true), result.message)
+    wrote_nothing(backend)
+end)
+
+for name, args in pairs({
+    ["without --no-change"] = { "cccccccc", support.COLUMN_NAME.DONE, "--reason", "Done" },
+    ["with blank text"] = { "cccccccc", support.COLUMN_NAME.DONE, "--no-change", "--reason", "  " },
+    ["with --to-board"] = {
+        "cccccccc",
+        support.COLUMN_NAME.DONE,
+        "--to-board",
+        "other",
+        "--reason",
+        "Done",
+    },
+}) do
+    test(`a --reason {name} is a usage error and writes nothing`, function()
+        local backend = reasoned_backend({ bare = true })
+        local result = cmd_board.move(backend, args, nil)
+        eq(result.code, 2)
+        wrote_nothing(backend)
+    end)
+end
 
 local PARTNER_NOTE = "Landed commit abcdef1234 on trunk, run by x."
 

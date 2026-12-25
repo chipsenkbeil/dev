@@ -995,6 +995,79 @@ test("discard refuses an unplanned card outside Icebox even with a reason", func
     ok(out:find(a, 1, true), out)
 end)
 
+local function sized_icebox(root, home, size)
+    local args = { "board", "add", "Card", "--column", Column.ICEBOX, "--description", "keep" }
+    if size then
+        args[#args + 1] = "--size"
+        args[#args + 1] = size
+    end
+    return prefix_of((dev(root, home, args)))
+end
+
+test("move --no-change --reason closes a sized unplanned Icebox card as done", function()
+    -- Add a sized Icebox card with no plan
+    local root, home = local_board()
+    local a = sized_icebox(root, home, "1")
+
+    -- Close it with no change and a reason
+    local out, code = dev(
+        root,
+        home,
+        { "board", "move", a, Column.DONE, "--no-change", "--reason", "Done in the other repo" }
+    )
+    eq(code, 0, out)
+
+    -- Expect the no-change label, no discarded label and the done note
+    local card = document(file_of(home)).cards[1]
+    eq(card.labels, { "no-change" })
+    eq(
+        card.comments[1].body,
+        "Closed with no change, run by dotfiles/one. "
+            .. "The card carries the no-change label. Reason: Done in the other repo"
+    )
+    out = dev(root, home, { "board", "ls", "--column", Column.DONE })
+    ok(out:find(a, 1, true), out)
+end)
+
+test("move --no-change --reason refuses an unsized Icebox card and writes nothing", function()
+    -- Add an Icebox card with no size
+    local root, home = local_board()
+    local a = sized_icebox(root, home)
+
+    -- Refuse the close for the size
+    local out, code = dev(
+        root,
+        home,
+        { "board", "move", a, Column.DONE, "--no-change", "--reason", "Done elsewhere" }
+    )
+    eq(code, 1, out)
+    ok(out:find("It lacks a size", 1, true), out)
+
+    -- Expect nothing written and the card in Icebox
+    local card = document(file_of(home)).cards[1]
+    eq(#(card.comments or {}), 0)
+    eq(#(card.labels or {}), 0)
+    out = dev(root, home, { "board", "ls", "--column", Column.ICEBOX })
+    ok(out:find(a, 1, true), out)
+end)
+
+test("move --no-change of an unplanned Icebox card without a reason names --reason", function()
+    -- Add a sized Icebox card with no plan
+    local root, home = local_board()
+    local a = sized_icebox(root, home, "1")
+
+    -- Refuse the close and point at the reason
+    local out, code = dev(root, home, { "board", "move", a, Column.DONE, "--no-change" })
+    eq(code, 1, out)
+    ok(out:find("is not planned and cannot enter Done", 1, true), out)
+    ok(out:find("--no-change --reason TEXT", 1, true), out)
+
+    -- Expect nothing written to the card
+    local card = document(file_of(home)).cards[1]
+    eq(#(card.comments or {}), 0)
+    eq(#(card.labels or {}), 0)
+end)
+
 test("move to Done waits for every outcome to be ticked, and discard drops an open card", function()
     -- Add a card with one outcome
     local root, home = local_board()

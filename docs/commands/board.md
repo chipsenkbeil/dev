@@ -602,6 +602,7 @@ dev board move [flags] [card] [column...]
 - `--landed-with <string>`: Close the card as landed in the commit of this other card, into Release or Done
 - `--max-size <string>`: Refuse a card larger than this size
 - `--no-change`: Close the card into Done as no-change, labelling it after the move
+- `--reason <string>`: Close an Icebox card with no change on its size alone, naming why in the done note
 - `--to-board <string>`: Move the card to a column of this other board
 - `--wait <string>`: Seconds to keep trying while the column is full
 

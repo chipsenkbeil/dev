@@ -561,6 +561,15 @@ local function move_once(
     if flags.no_change == true and not to_done then
         return usage("The --no-change flag goes with a move into Done.")
     end
+    local close_reason = shape.text(flags.reason)
+    if close_reason ~= nil then
+        if flags.no_change ~= true then
+            return usage("The --reason flag goes with --no-change.")
+        end
+        if close_reason:find("^%s*$") then
+            return usage("The --reason flag needs text.")
+        end
+    end
     local partner_word = shape.text(flags.landed_with)
     if partner_word then
         if dropping or not (to_done or column == stages.release) then
@@ -677,23 +686,35 @@ local function move_once(
         end
     end
     local dropping_icebox = dropping and card.column == stages.icebox
+    local reasoned = close_reason ~= nil and card.column == stages.icebox
     if column ~= stages.icebox and column ~= stages.ready and not dropping_icebox then
         local missing = core.unplanned({
             color = card.color,
             description = card.description,
             outcomes = #card.outcomes,
-            need_outcomes = not dropping and not card.outcomes_unreadable,
+            need_outcomes = not dropping and not card.outcomes_unreadable and not reasoned,
             closing = closing,
             children = children,
             epic = epic,
             shapes = not dropping,
+            sections = if reasoned then false else nil,
         })
         if #missing > 0 then
+            local hint = ""
+            if no_change_close and card.column == stages.icebox and not close_reason then
+                for _, item in ipairs(missing) do
+                    if item ~= "a size" then
+                        hint =
+                            " A no-change close of a sized card needs only `--no-change --reason TEXT`."
+                        break
+                    end
+                end
+            end
             return failure(
                 `Card {card.id:sub(1, core.MIN_PREFIX)} is not planned and cannot enter {column}. It lacks {table.concat(
                     missing,
                     ", "
-                )}. Fix it with \`dev board size\`, \`dev board edit\` and \`dev board outcome\`.`
+                )}. Fix it with \`dev board size\`, \`dev board edit\` and \`dev board outcome\`.{hint}`
             )
         end
     end
@@ -831,7 +852,12 @@ local function move_once(
             end
         end
     end
-    local done_text = "Closed with no change. The card carries the no-change label."
+    local closer = agent_name()
+    local run_by = if closer then `, run by {closer}` else ""
+    local done_text = `Closed with no change{run_by}. The card carries the no-change label.`
+    if close_reason then
+        done_text = `{done_text} Reason: {close_reason}`
+    end
     local label_held = true
     local queue_left: Result?
     if label_after then
@@ -986,9 +1012,10 @@ local function move_across(
         or flags.max_size ~= nil
         or flags.no_change == true
         or flags.landed_with ~= nil
+        or flags.reason ~= nil
     then
         return usage(
-            `The --to-board flag cannot go with --lane, --wait, --no-change, --landed-with or {runner.FLAG}.`
+            `The --to-board flag cannot go with --lane, --wait, --no-change, --reason, --landed-with or {runner.FLAG}.`
         )
     end
     local card, err = find_card(backend, card_word)

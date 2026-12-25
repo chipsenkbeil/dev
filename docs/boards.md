@@ -5618,10 +5618,10 @@ Whose comment:
 ### move
 
 `dev board move CARD COLUMN [--lane L] [--max-size N] [--to-board NAME]
-[--wait SECONDS] [--no-change] [--landed-with CARD]` moves the card to the top
-of the column and prints `moved <id prefix> to <column>`. CARD may be
-`BOARD:PREFIX` for a card of another board of the same Pomb server, and the
-move acts on that board.
+[--wait SECONDS] [--no-change [--reason TEXT]] [--landed-with CARD]` moves the
+card to the top of the column and prints `moved <id prefix> to <column>`. CARD
+may be `BOARD:PREFIX` for a card of another board of the same Pomb server, and
+the move acts on that board.
 
 - The card keeps its swimlane. `--lane L` moves it to that lane too, and puts it
   at the top of the column in that lane. Pomb counts a position within one
@@ -5634,7 +5634,8 @@ subtasks, links and time, and keeps a custom field only when NAME defines the
 same key.
 
 - COLUMN is read as a column name of NAME, with no stage rule of the card's own
-  board. The flag takes no `--lane`, `--wait` or `--max-size`, which exit 2.
+  board. The flag takes no `--lane`, `--wait`, `--max-size` or `--reason`, which
+  exit 2.
 - dev posts the single move route and sends the claim fence when the card has
   one.
 - Before any write, dev reads the palette and the field keys of both boards.
@@ -5726,7 +5727,11 @@ The refusals run in this order:
 - A move into Done of a card with the no-change label, made from the card's own
   workspace, removes that workspace the way the land cleanup does, and prints
   its lines after the move line. A move from any other folder removes nothing.
-  The move writes the done note `Closed with no change.` too.
+  The move writes the done note `Closed with no change, run by NAME. The card
+  carries the no-change label.` too, NAME the `DEV_AGENT` value, as the land
+  note names it. Without `DEV_AGENT` the clause is left out. The note ends
+  `Reason: TEXT` when `--reason` was given, and the queued note carries the
+  same text.
 - A card that lands nothing closes by one of two routes: `dev board label CARD
   +no-change`, then the move into Done, or `dev board move CARD done
   --no-change`. The flag takes the no-change route for a card that lacks the
@@ -5739,6 +5744,12 @@ The refusals run in this order:
   Done of a card without the label whose working copy is empty is refused with
   ``The working-copy commit is empty. There is no change to land.`` followed by
   a sentence that names the label route.
+- `--reason TEXT` goes with `--no-change` only, and records work done outside
+  the repo. It is exit 2, with nothing written, without `--no-change`, with
+  `--to-board` or with blank text. For an Icebox card it lifts the v4 heading
+  and outcome rules of the planned-card rule below, and keeps the size rule.
+  Every other guard of the close still runs: unticked outcomes, unlanded work
+  in the card's workspace, a failed check row and the `needs:human` refusal.
 - A card whose change sits in another card's landed commit is not a no-change
   card, and `dev board move CARD release --landed-with OTHER` (or `done`)
   closes it. `land` moves only the card it ran for, so the
@@ -5844,6 +5855,12 @@ A move into any column but Icebox or Ready:
   outcomes, which the refusal names once the card is sized.
 - A `discard` is refused the same way for a missing size or heading, with no
   outcome needed, except an unplanned Icebox card given a `--reason`.
+- A move into Done of an Icebox card with `--no-change --reason TEXT` asks only
+  for a size. It needs no v4 heading and no outcome. A Backlog card, or any
+  card in another column, is held to the whole rule even with `--reason`. When
+  the same close of an Icebox card has no `--reason` and lacks more than the
+  size, the refusal adds ``A no-change close of a sized card needs only
+  `--no-change --reason TEXT`.``
 
 A move into Done (`move CARD done`):
 
