@@ -588,8 +588,10 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
 - `@dev/cmd/upgrade`: `upgrade`, which checks the latest release and swaps the
   running binary, and `cargo_build` and `is_current`, the two checks it pins.
 - `@dev/cmd/connect`: `connect` and `box connect`.
-- `@dev/cmd/jj`: the `jj` noun, whose first verb `cheat` renders the markdown
-  tables of the jj cheatsheet and filters them by a query.
+- `@dev/cmd/jj`: the `jj` noun, whose verb `cheat` renders the markdown
+  tables of the jj cheatsheet and filters them by a query, and whose verb
+  `sync` fetches every remote and rebases onto trunk, or with `--new` starts
+  a change on it.
 - `@dev/cmd/setup`: `init` with `--name` and `--dry-run`. It sets up version
   control, the default pipeline `.ci/jobs.lua`, the `[board]` section of
   `.dev/config.toml` named for the project and the `origin` remote hint,

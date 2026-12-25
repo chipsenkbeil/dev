@@ -20,3 +20,21 @@ dev jj cheat [flags] [query...]
 **Arguments**
 
 - `[query...]`: Show only the rows that contain these words (list)
+
+## dev jj sync
+
+Fetch every remote, then rebase onto trunk or start a change on it
+
+**Usage**
+
+```
+dev jj sync [flags] [rest...]
+```
+
+**Flags**
+
+- `--new`: Start a change on trunk and leave the stack in place
+
+**Arguments**
+
+- `[rest...]`: Words for the new change, after --new (list)

@@ -33,6 +33,16 @@ type Args = {
     query: { string }?,
 }
 
+type SyncFlags = {
+    ---whether to start a change on trunk in place of rebasing
+    new: boolean?,
+}
+
+type SyncArgs = {
+    ---the words for `jj new`
+    rest: { string }?,
+}
+
 type Table = {
     ---the heading above the table
     heading: string,
@@ -261,6 +271,109 @@ local function column_limit(tty: boolean): number
         cols = width_now or 0
     end
     return cols
+end
+
+local function jj_step(ctx: command.Ctx, argv: { string }, cwd: string?): number
+    command.show(ctx, argv)
+    return os.run(argv, { cwd = cwd }) or 1
+end
+
+local function jj_read(ctx: command.Ctx, argv: { string }, cwd: string?): (string, number)
+    command.show(ctx, argv)
+    local out, code = os.capture(argv, { cwd = cwd })
+    return out, code or 1
+end
+
+---Fetch every remote, move the trunk bookmark to its origin bookmark, then rebase onto trunk.
+---
+---With `new` it starts a change on trunk and passes the words after the flag to it. It acts on
+---the repo `JJ_WORKSPACE_ROOT` names when that is set.
+---@param opts the parsed flags
+---@param args the parsed arguments
+---@param ctx the command's context
+---@return the exit code
+function M.sync(opts: SyncFlags, args: SyncArgs, ctx: command.Ctx): number
+    -- The revsets and templates the steps read with
+    local OTHERS_REVSET =
+        "((roots(trunk()..@) ~ (children(trunk()) ~ merges())):: & working_copies()) ~ @"
+    local OTHERS_TEMPLATE = 'working_copies.map(|w| w.name()).join(", ") ++ "\\n"'
+    local TRUNK_REFS_TEMPLATE =
+        'remote_bookmarks.filter(|x| x.remote() == "origin").map(|x| x.name() ++ "@" ++ x.remote()).join("\\n")'
+
+    -- Refuse an argument without --new before anything runs
+    local rest = args.rest or {}
+    if not opts.new and #rest > 0 then
+        command.usage_error(
+            ctx,
+            "Sync takes no arguments except --new, which passes the rest to jj new."
+        )
+    end
+
+    -- Run every call in the repo JJ_WORKSPACE_ROOT names, when it is set
+    local given = os.getenv("JJ_WORKSPACE_ROOT")
+    local cwd = if given == nil or given == "" then nil else given
+
+    -- Fetch every remote, falling back to the default remote with a warning
+    if jj_step(ctx, { "jj", "git", "fetch", "--all-remotes" }, cwd) ~= 0 then
+        command.note("Fetching every remote failed, so sync fetches only the default remote.")
+        local fetched = jj_step(ctx, { "jj", "git", "fetch" }, cwd)
+        if fetched ~= 0 then
+            return fetched
+        end
+    end
+
+    -- Move the trunk bookmark to its origin bookmark, warning when jj refuses
+    local refs, refs_code = jj_read(ctx, {
+        "jj",
+        "log",
+        "--no-graph",
+        "-r",
+        "trunk()",
+        "-T",
+        TRUNK_REFS_TEMPLATE,
+    }, cwd)
+    if refs_code ~= 0 then
+        return refs_code
+    end
+    local ref = refs:match("^[^\n]+")
+    if ref then
+        local name = ref:gsub("@[^@]*$", "")
+        if jj_step(ctx, { "jj", "bookmark", "set", name, "-r", ref }, cwd) ~= 0 then
+            command.note(`Could not move {name} to {ref}.`)
+        end
+    end
+
+    -- Start a change on trunk when asked, with the words after the flag
+    if opts.new then
+        local argv = { "jj", "new", "trunk()" }
+        for _, word in ipairs(rest) do
+            argv[#argv + 1] = word
+        end
+        return jj_step(ctx, argv, cwd)
+    end
+
+    -- Refuse while another workspace holds a change the rebase would move
+    local others, others_code = jj_read(ctx, {
+        "jj",
+        "log",
+        "--no-graph",
+        "-r",
+        OTHERS_REVSET,
+        "-T",
+        OTHERS_TEMPLATE,
+    }, cwd)
+    if others_code ~= 0 then
+        return others_code
+    end
+    local held = others:gsub("\n+$", ""):gsub("\n", ", ")
+    if held ~= "" then
+        return command.die(
+            `Sync would move the working copy of workspace {held}. Move that workspace off this branch, or rebase the branch by hand, first.`
+        )
+    end
+
+    -- Rebase the branch onto trunk
+    return jj_step(ctx, { "jj", "rebase", "-b", "@", "-o", "trunk()", "--skip-emptied" }, cwd)
 end
 
 ---Print the cheatsheet's mapping tables, filtered by a query.
