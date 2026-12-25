@@ -2,6 +2,7 @@
 -- Strict typing is adopted folder by folder.
 local fs = require("@dev/fs")
 local glob = require("@dev/glob")
+local lintset = require("@dev/lintset")
 
 local M = {}
 
@@ -79,6 +80,24 @@ function M.lua_files(root)
         end
     end
     return files
+end
+
+---Append the period to each Luau doc summary that lacks one, outside hidden folders.
+---@param run the lint run for the command
+---@param root absolute project root
+---@return nil with the reason when a file cannot be read or written
+function M.fix_summary_periods(run, root)
+    local hidden = run.skip_hidden
+    run.skip_hidden = true
+    local _, luau_files = lintset.split_lua(run:all_lua())
+    run.skip_hidden = hidden
+    for _, file in ipairs(luau_files) do
+        local ok, err = lintset.fix_summary_periods(root, file)
+        if not ok then
+            return nil, tostring(err)
+        end
+    end
+    return true
 end
 
 ---The Lua files of the ci pipelines, which ci runs as Lua.

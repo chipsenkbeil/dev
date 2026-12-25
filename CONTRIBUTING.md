@@ -56,8 +56,9 @@ The Luau roots are `luau/dev`, `tests/lua` and `.dev`. `dev fmt` runs here, on
 the box or the laptop, with no ci run, and `dev --remote fmt` exits 2. It
 needs nightly rustfmt and stylua on PATH. The template runs cargo fmt on the
 dated nightly in `.dev/rust-nightly`, which ci's format checks read too, and
-stylua over `.dev` and `.ci`. Then `.dev/project/fmt.luau` runs stylua over
-the rest of the Luau files with the same config.
+stylua over `.dev` and `.ci`. Then `.dev/project/fmt.luau` appends the period
+to each Luau doc summary that lacks one, which `dev lint` requires, and runs
+stylua over the rest of the Luau files with the same config.
 
 `dev lock` is `.dev/commands/lock.luau`, which works the same way. Its ci job
 `lock` runs `cargo fetch` without `--locked` and keeps the change to
