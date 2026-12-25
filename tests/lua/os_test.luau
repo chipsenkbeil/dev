@@ -1077,29 +1077,41 @@ test("capture_timed cleans up when its process is killed", function()
     cleans_up_after("-KILL", 8)
 end)
 
-local function children_of(marker)
-    -- List every process with its parent
-    local out = dev_os.capture({ "sh", "-c", "ps -axo pid=,ppid=,args=" })
-    local owners, found = {}, {}
-    local rows = {}
+local function children_of(dev_pid, marker)
+    -- Name the text that opens the watcher script
+    local WATCHER_TRAP = "trap '' INT TERM HUP"
 
-    -- Collect every process row and the shells that own the marker
+    -- List every process with its parent, untruncated
+    local out = dev_os.capture({ "sh", "-c", "ps -ax -ww -o pid=,ppid=,args=" })
+    local rows = {}
     for pid, ppid, args in out:gmatch("(%d+)%s+(%d+)%s+([^\n]*)") do
         rows[#rows + 1] = { pid = pid, ppid = ppid, args = args }
-        if args:find("^sh %-c") and args:find(marker, 1, true) then
-            owners[pid] = true
+    end
+
+    -- Find the watcher and the command among the children of dev
+    local watcher, command
+    local found = {}
+    for _, row in ipairs(rows) do
+        if row.ppid == dev_pid then
+            if not watcher and row.args:find(WATCHER_TRAP, 1, true) then
+                watcher = row.pid
+            elseif not command and row.args:find(marker, 1, true) then
+                command = row.pid
+            else
+                found[#found + 1] = row.args
+            end
         end
     end
 
-    -- Keep the children of those shells that are not the marker itself
+    -- Keep every child of the watcher, which has none of its own
     for _, row in ipairs(rows) do
-        if owners[row.ppid] and not row.args:find(marker, 1, true) then
+        if watcher and row.ppid == watcher then
             found[#found + 1] = row.args
         end
     end
 
-    -- Report the children and whether any owner was seen
-    return found, next(owners) ~= nil
+    -- Report the stray rows and whether both expected children were seen
+    return found, watcher ~= nil and command ~= nil
 end
 
 test("capture_timed starts no process while its command runs", function()
@@ -1116,15 +1128,15 @@ test("capture_timed starts no process while its command runs", function()
         "the command should be running"
     )
 
-    -- Watch its owner for any child process while it runs
+    -- Watch dev and its watcher for any child process while the command runs
     local WATCH_POLLS = 15
-    local seen, saw_owner = {}, false
+    local seen, saw_both = {}, false
     for poll = 1, WATCH_POLLS do
-        local found, owned = children_of(marker)
+        local found, both = children_of(pid, marker)
         for _, args in ipairs(found) do
             seen[#seen + 1] = ("poll %d: %s"):format(poll, args)
         end
-        saw_owner = saw_owner or owned
+        saw_both = saw_both or both
         dev_os.run({ "sleep", WAIT_POLL_SECS })
     end
 
@@ -1135,8 +1147,8 @@ test("capture_timed starts no process while its command runs", function()
     end)
     fs.remove(tmp, { recursive = true })
 
-    -- Check the owner was seen and had no children
-    ok(saw_owner, "the probe should see the command's owner row")
+    -- Check some poll saw the watcher and the command under dev, with no other row
+    ok(saw_both, "the probe should see the watcher and the command under dev")
     eq(table.concat(seen, "\n"), "")
 end)
 
