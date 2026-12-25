@@ -69,6 +69,21 @@ test("tag defaults REV to HEAD under git", function()
     eq(support.rev(bare, "refs/tags/v0.1.3^{commit}"), second)
 end)
 
+test("tag defaults REV to the commit DEV_SHIP_REV names", function()
+    -- Name the first commit while HEAD is the second
+    local root, bare, first = project()
+    support.git(root, "tag", "v0.1.2", first)
+    local env = { DEV_SHIP_REV = first }
+    for name, value in pairs(support.GIT_IDENT) do
+        env[name] = value
+    end
+
+    -- Tag with no REV and check the tag landed on the named commit
+    local out, code = tag(root, nil, env)
+    eq(code, 0, out)
+    eq(support.rev(bare, "refs/tags/v0.1.3^{commit}"), first)
+end)
+
 test("tag compares the parts of a version as numbers", function()
     local root, bare, first = project()
     support.git(root, "tag", "v0.1.9", first)
