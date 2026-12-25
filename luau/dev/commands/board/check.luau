@@ -8,7 +8,11 @@ return command({
     flags = {
         { name = "expect-fail", kind = "boolean", help = "Expect the checks to fail" },
         { name = "hold", kind = "boolean", help = "Hold the next landing while the checks run" },
-        { name = "timeout", kind = "string", help = "Seconds to wait for each row" },
+        {
+            name = "timeout",
+            kind = "string",
+            help = "Time to wait for each row, in seconds or as 20m",
+        },
         { name = "run", kind = "string", help = "A ci run id to record" },
         { name = "row", kind = "string", help = "The timed-out row that --run replaces" },
         { name = "rows", kind = "string", help = "Run only these rows, as in 1,3" },

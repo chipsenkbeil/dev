@@ -1667,6 +1667,60 @@ test("check ends a row at the time limit and records a timeout", function()
     eq(code, 2, out)
 end)
 
+test("check takes a duration for the time limit", function()
+    -- Give a card a row that outlasts a one second limit
+    local root, home = git_root()
+    local id = card_with(root, home, { "sleep 30" })
+
+    -- Check with a limit written as a duration and see the timeout recorded
+    local out, code = dev(root, home, { "board", "check", id, "--timeout", "1s" })
+    eq(code, 1, out)
+    eq(comments(home)[1].body:match("\n(.*)$"), "1 timeout -")
+end)
+
+test("check reads a minute limit as sixty seconds and a bare number as seconds", function()
+    -- Give a card a row that outlasts one second and ends well within a minute
+    local root, home = git_root()
+    local id = card_with(root, home, { "sleep 2" })
+
+    -- Check with a limit of one minute and see the row pass
+    local out, code = dev(root, home, { "board", "check", id, "--timeout", "1m" })
+    eq(code, 0, out)
+
+    -- Check again with a bare number of seconds
+    out, code = dev(root, home, { "board", "check", id, "--timeout", "30" })
+    eq(code, 0, out)
+end)
+
+test("check accepts the longest time limit of a day", function()
+    -- Give a card a row that ends at once
+    local root, home = git_root()
+    local id = card_with(root, home, { "true" })
+
+    -- Check with 86400 seconds and with a day written as hours
+    for _, value in ipairs({ "86400", "24h" }) do
+        local out, code = dev(root, home, { "board", "check", id, "--timeout", value })
+        eq(code, 0, `{value}: {out}`)
+    end
+end)
+
+test("check refuses a time limit that is out of bounds or not a duration", function()
+    -- Give a card a row that ends at once
+    local root, home = git_root()
+    local id = card_with(root, home, { "true" })
+
+    -- Refuse each bad limit with the usage line and record nothing
+    for _, value in ipairs({ "0", "86401", "25h", "1.5s", "soon" }) do
+        local out, code = dev(root, home, { "board", "check", id, "--timeout", value })
+        eq(code, 2, `{value}: {out}`)
+        ok(
+            out:find("flag needs whole seconds or a duration such as 20m", 1, true),
+            `{value}: {out}`
+        )
+    end
+    eq(#comments(home), 0)
+end)
+
 local CONFIG = table.concat({
     "[board]",
     'backend = "local"',

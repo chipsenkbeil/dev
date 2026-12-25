@@ -22,6 +22,7 @@ local vcs = require("@dev/vcs")
 local command = require("@dev/command")
 local clock = require("@dev/board/clock")
 local shape = require("@dev/shape")
+local time = require("@dev/time")
 
 ---The parsing, refusals and turn waits behind the `board` check and land commands.
 local M = {}
@@ -92,16 +93,20 @@ local function check_options(
         return nil, usage(HOLD_USAGE)
     end
     if given.timeout ~= nil then
-        local value = given.timeout:match("^%d+$")
-        local seconds = value and tonumber(value)
-        if not seconds or seconds < 1 or seconds > check.MAX_SECONDS then
+        local seconds = time.duration(given.timeout)
+        if
+            not seconds
+            or seconds ~= math.floor(seconds)
+            or seconds < 1
+            or seconds > check.MAX_SECONDS
+        then
             return nil,
                 usage(
                     "The "
                         .. TIMEOUT_FLAG
-                        .. " flag needs a whole number of seconds from 1 to "
+                        .. " flag needs whole seconds or a duration such as 20m, from 1s to "
                         .. check.MAX_SECONDS
-                        .. "."
+                        .. "s."
                 )
         end
         opts.seconds = seconds

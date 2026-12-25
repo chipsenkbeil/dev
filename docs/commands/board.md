@@ -172,7 +172,7 @@ dev board check [flags] [card] [rest...]
 
 - `--expect-fail`: Expect the checks to fail
 - `--hold`: Hold the next landing while the checks run
-- `--timeout <string>`: Seconds to wait for each row
+- `--timeout <string>`: Time to wait for each row, in seconds or as 20m
 - `--run <string>`: A ci run id to record
 - `--row <string>`: The timed-out row that --run replaces
 - `--rows <string>`: Run only these rows, as in 1,3

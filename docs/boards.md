@@ -3812,7 +3812,7 @@ command and prints `set checks <id prefix>, N rows`, or `1 row` for one.
 
 ### check
 
-`dev board check CARD [CARD...] [--expect-fail] [--hold] [--timeout SECONDS]
+`dev board check CARD [CARD...] [--expect-fail] [--hold] [--timeout TIME]
 [--run ID [--row N]] [--rows N[,N...]]`
 runs every checks row of the card and records the result as one comment
 on the card. A rerun at the same commit skips every row an earlier run
@@ -3950,15 +3950,16 @@ How a row runs:
   as an error, so rg's exit 2 never passes.
 - Under a set `DEV_AGENT`, dev refuses a local run of a command that has a ci
   job, so a row reads `dev --remote lint` (not `dev lint`).
-- Each row may run for `--timeout` seconds (7200 by default, at most 86400,
-  anything else is exit 2). A row that is not a ci run counts from its start to
-  its end. For a ci run the limit measures how long its jobs run, from the
-  job's own start in `ci ps RUN --json`, and the time the run waits in the ci
-  queue does not count. When the limit passes while the jobs have run for less,
-  dev keeps waiting with `ci ps RUN --watch`. A run that
-  gains no job run time over 86400 seconds of waiting records `timeout` with
-  a reason that names the run and the jobs that never started, or says that no
-  job progressed when every job has started.
+- Each row may run for `--timeout` seconds (7200 by default, at most 86400).
+  The flag takes whole seconds or a duration such as `90s`, `20m`, `2h` or
+  `1h30m`, and anything else is exit 2. A row that is not a ci run counts
+  from its start to its end. For a ci run the limit measures how long its
+  jobs run, from the job's own start in `ci ps RUN --json`, and the time the
+  run waits in the ci queue does not count. When the limit passes while the
+  jobs have run for less, dev keeps waiting with `ci ps RUN --watch`. A run
+  that gains no job run time over 86400 seconds of waiting records `timeout`
+  with a reason that names the run and the jobs that never started, or says
+  that no job progressed when every job has started.
 - A row that outlasts it is killed and recorded as `timeout`, as is a row that
   exits 124 or is killed from outside.
 - When a timed-out row printed a ci run id, dev reads the run's state with
