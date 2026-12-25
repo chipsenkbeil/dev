@@ -2724,57 +2724,6 @@ test("a reused run that declares a source tree under an unlisted row fails the r
     ok(out:find("is not listed in board.check.source_tree_rows.", 1, true), out)
 end)
 
-test("the unlisted-row refusal names the card's row when narrowing appended suites", function()
-    -- Check a narrowed test row that source_tree_rows leaves out
-    local out, code = group_check({
-        jobs = PASSED,
-        run = group_run(0),
-        tree = true,
-        source_tree = true,
-        source_rows = '["dev --remote lint"]',
-        touch = "tests/b_test.lua",
-    })
-
-    -- Expect the card's row without the suite narrowing added
-    eq(code, 1, out)
-    ok(
-        out:find(
-            "but row dev --remote test is not listed in board.check.source_tree_rows.",
-            1,
-            true
-        ),
-        out
-    )
-    ok(not out:find("tests/b_test.lua is not listed", 1, true), out)
-end)
-
-test("the reused-run refusal names the card's row when narrowing appended suites", function()
-    -- Check a narrowed test row whose reused run declares a source tree
-    local out, code = group_check({
-        jobs = '{"name":"lint","state":"passed","exit_code":0},'
-            .. '{"name":"test","state":"passed","exit_code":0,"reused_from":"5ea111"}',
-        run = group_run(0),
-        tree = true,
-        reused_tree = true,
-        reused_source_tree = true,
-        source_rows = '["dev --remote lint"]',
-        touch = "tests/b_test.lua",
-    })
-
-    -- Expect the card's row without the suite narrowing added
-    eq(code, 1, out)
-    ok(out:find("took its result from run 5ea111, which declares source tree", 1, true), out)
-    ok(
-        out:find(
-            ", but row dev --remote test is not listed in board.check.source_tree_rows.",
-            1,
-            true
-        ),
-        out
-    )
-    ok(not out:find("tests/b_test.lua is not listed", 1, true), out)
-end)
-
 test("a source_tree_rows setting that is no list of rows is refused before any row runs", function()
     for _, setting in ipairs({ '"dev regress"', '[""]', "[1]" }) do
         local out, code, _, log = group_check({
@@ -2917,36 +2866,22 @@ test("a run that reads failed with every job passed marks every row fail", funct
     ok(out:find("the run was failed, not passed.", 1, true), out)
 end)
 
-test("the words after the double dash of a test row reach the one ci run", function()
+test("a lint row and a test row with words run as two ci runs, so lint gets no words", function()
+    -- Check a lint row beside a test row that names a suite, each on a fake dev
     local out, code, _, log = group_check({
         jobs = PASSED,
         run = group_run(0),
         rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
+        own = 'echo "run 075b00"; exit 0',
         logs = A_PASSED,
     })
-    eq(code, 0, out)
-    ok(log:find("-- tests/a_test.lua", 1, true), log)
-end)
 
-test(
-    "a lint row and a test row share one ci run that names their jobs in a wider pipeline",
-    function()
-        local out, code, body, log = group_check({
-            jobs = PASSED,
-            run = group_run(0),
-            pipeline = WIDE_PIPELINE,
-            rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
-            logs = A_PASSED,
-        })
-        eq(code, 0, out)
-        eq(select(2, log:gsub("mine/check/", "")), 1, log)
-        ok(log:find("run --local --follow --job lint --job test -- tests/a_test.lua", 1, true), log)
-        eq(check.parse(body).rows, {
-            { result = "pass", run_id = "8cb600" },
-            { result = "pass", run_id = "8cb600" },
-        })
-    end
-)
+    -- Expect no shared ci run, and the words on the test row only
+    eq(code, 0, out)
+    ok(not log:find("mine/check/", 1, true), log)
+    ok(log:find("dev --remote --detach lint\n", 1, true), log)
+    ok(log:find("dev --remote --detach test -- tests/a_test.lua", 1, true), log)
+end)
 
 test("a shared ci run over the whole pipeline names no job", function()
     local out, code, _, log = group_check({ jobs = PASSED, run = group_run(0) })
@@ -3031,6 +2966,7 @@ test("check --rows prints no narrowing note for a test row it leaves out", funct
         only = "1,2",
         rows = { "dev --remote lint", "dev --remote test", "true" },
         touch = "tests/b_test.lua",
+        own = "exit 0",
     })
     eq(code, 0, out)
     ok(out:find("Row 2 narrowed to 1 suites.", 1, true), out)
@@ -3274,20 +3210,6 @@ test("a named row's own run under expect-fail is an error when the log never nam
     eq(rows[4].result, "error", out)
     eq(rows[4].run_id, "075b00")
     ok(rows[4].reason:find("no result line names tests/y_test.lua", 1, true), body)
-end)
-
-test("a named row that shares a run with lint is an error when the log names no test", function()
-    local out, code, body = group_check({
-        jobs = PASSED,
-        run = group_run(0),
-        rows = { "dev --remote lint", "dev --remote test -- tests/y_test.lua" },
-        logs = FOLD_ONE_NAMED,
-    })
-    eq(code, 1, out)
-    local rows = check.parse(body).rows
-    eq(rows[1].result, "pass")
-    eq(rows[2].result, "error")
-    ok(rows[2].reason:find("no result line names tests/y_test.lua", 1, true), body)
 end)
 
 local LONE_ROW = { "dev --remote test -- tests/y_test.lua" }
@@ -3621,17 +3543,72 @@ test("a narrowed test run also runs the files of the named rows", function()
     local out, code, body, log, _, shown = group_check({
         jobs = PASSED,
         run = group_run(0),
-        rows = { "dev --remote lint", "dev --remote test", "dev --remote test -- tests/x_test.lua" },
+        rows = { "dev --remote test", "dev --remote test -- tests/x_test.lua" },
         logs = 'echo "PASS tests/x_test.lua"; echo "PASS tests/b_test.lua"',
+        own = OWN_RUN,
         touch = "tests/b_test.lua",
         show = true,
     })
     eq(code, 0, out)
-    ok(body:find("2 pass 8cb600 ran=tests/b_test.lua", 1, true), body)
-    eq(check.parse(body).rows[1].ran, nil)
-    ok(shown:find("2 pass 8cb600 dev --remote test -- tests/b_test.lua", 1, true), shown)
+    ok(shown:find("1 pass 075b00 dev --remote test -- tests/b_test.lua", 1, true), shown)
+    ok(body:find("1 pass 075b00 ran=tests/b_test.lua", 1, true), body)
     ok(log:find("-- tests/b_test.lua tests/x_test.lua", 1, true), log)
-    ok(out:find("3 pass 8cb600 dev --remote test -- tests/x_test.lua", 1, true), out)
+    ok(out:find("2 pass 075b00 dev --remote test -- tests/x_test.lua", 1, true), out)
+end)
+
+test("the unlisted-row refusal of a narrowed own run names the card's row", function()
+    -- Check a narrowed test row on its own run that source_tree_rows leaves out
+    local out, code = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        tree = true,
+        source_tree = true,
+        source_rows = '["dev --remote lint"]',
+        touch = "tests/b_test.lua",
+        own = OWN_RUN,
+        rows = { "dev --remote test" },
+    })
+
+    -- Expect the card's row without the suite narrowing added
+    eq(code, 1, out)
+    ok(
+        out:find(
+            "but row dev --remote test is not listed in board.check.source_tree_rows.",
+            1,
+            true
+        ),
+        out
+    )
+    ok(not out:find("tests/b_test.lua is not listed", 1, true), out)
+end)
+
+test("the reused-run refusal of a narrowed own run names the card's row", function()
+    -- Check a narrowed test row on its own run whose reused run declares a source tree
+    local out, code = group_check({
+        jobs = '{"name":"lint","state":"passed","exit_code":0},'
+            .. '{"name":"test","state":"passed","exit_code":0,"reused_from":"5ea111"}',
+        run = group_run(0),
+        tree = true,
+        reused_tree = true,
+        reused_source_tree = true,
+        source_rows = '["dev --remote lint"]',
+        touch = "tests/b_test.lua",
+        own = OWN_RUN,
+        rows = { "dev --remote test" },
+    })
+
+    -- Expect the card's row without the suite narrowing added
+    eq(code, 1, out)
+    ok(out:find("took its result from run 5ea111, which declares source tree", 1, true), out)
+    ok(
+        out:find(
+            ", but row dev --remote test is not listed in board.check.source_tree_rows.",
+            1,
+            true
+        ),
+        out
+    )
+    ok(not out:find("tests/b_test.lua is not listed", 1, true), out)
 end)
 
 test("narrow = false runs a plain test row whole and records no ran field", function()
@@ -3661,11 +3638,13 @@ test("narrow = true narrows a plain test row like an unset setting", function()
         run = group_run(0),
         touch = "tests/b_test.lua",
         narrow = "true",
+        own = OWN_RUN,
+        rows = { "dev --remote test" },
     })
 
     -- Expect the row narrowed to the touched suite
     eq(code, 0, out)
-    ok(body:find("2 pass 8cb600 ran=tests/b_test.lua", 1, true), body)
+    ok(body:find("1 pass 075b00 ran=tests/b_test.lua", 1, true), body)
 end)
 
 test("a narrow setting that is no boolean is refused", function()
@@ -3931,8 +3910,6 @@ test("check --run --expect-fail records the run rows as expect-fail", function()
         status = "failed",
         attach = "8cb600",
         expect_fail = true,
-        rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
-        logs = 'echo "FAIL tests/a_test.lua"',
     })
     eq(code, 0, out)
     ok(body:find("mode=expect-fail", 1, true), body)
@@ -3944,11 +3921,9 @@ test("check --run --expect-fail exits 1 when the run rows passed", function()
         jobs = PASSED,
         attach = "8cb600",
         expect_fail = true,
-        rows = { "dev --remote lint", "dev --remote test -- tests/a_test.lua" },
-        logs = A_PASSED,
     })
     eq(code, 1, out)
-    ok(out:find("the passing ones prove nothing", 1, true), out)
+    ok(out:find("a new row should fail, and none did", 1, true), out)
     ok(body:find("mode=expect-fail", 1, true), body)
 end)
 
@@ -4322,17 +4297,20 @@ test("plan shares one run among rows whose jobs the pipeline holds", function()
     end
 
     -- Plan a lint row and a test row that cover the whole pipeline
-    local both = { "dev --remote lint", "dev --remote test -- a b" }
+    local both = { "dev --remote lint", "dev --remote test" }
     local found = plan(both, jobs("lint", "test"))
-    eq(found.args, { "a", "b" })
-    eq(found.rows[2], { index = 2, job = "test", run = "dev --remote test -- a b" })
+    eq(found.args, {})
+    eq(found.rows[2], { index = 2, job = "test", run = "dev --remote test" })
     eq(found.filtered, false)
 
     -- Plan the same rows against a pipeline that holds more jobs
     local subset = plan(both, jobs("lint", "test", "docs"))
     eq(subset.filtered, true)
-    eq(subset.args, { "a", "b" })
+    eq(subset.args, {})
     eq(#subset.rows, 2)
+
+    -- Share no run when a row passes words, which ci would hand to the lint job too
+    eq(plan({ "dev --remote lint", "dev --remote test -- a b" }, jobs("lint", "test")), nil)
 
     -- Share no run when the jobs or the rows do not fit the pipeline
     eq(plan(both, jobs("lint", "docs")), nil)

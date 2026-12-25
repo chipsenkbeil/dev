@@ -1313,10 +1313,12 @@ end
 
 ---Choose the rows of a card that run as one ci run.
 ---
----The rows qualify when two or more are plain `dev --remote JOB` rows of different jobs, at most
----one passes words, and every job is a job the default pipeline holds. A ci run without `--job`
----starts every job of the pipeline and hands the same words to each, and one `--job` per row
----starts only the rows' jobs, so the plan marks itself filtered when the pipeline holds more.
+---The rows qualify when two or more are plain `dev --remote JOB` rows of different jobs, none
+---passes words, and every job is a job the default pipeline holds. A ci run hands its words to
+---every job as `CI_ARGS`, and a bare `dev` line in a job such as lint takes them, so a row with
+---words runs as its own ci run. A ci run without `--job` starts every job of the pipeline, and
+---one `--job` per row starts only the rows' jobs, so the plan marks itself filtered when the
+---pipeline holds more.
 ---@param commands the card's checks rows as it holds them
 ---@param argvs the rows' words, without a leading `! `
 ---@param list_jobs the default pipeline's job names, called for a candidate only
@@ -1330,18 +1332,16 @@ function M.plan(
 ): Plan?
     local rows: { GroupRow } = {}
     local seen: { [string]: boolean } = {}
-    local args: { string }? = nil
     for i, argv in ipairs(argvs) do
         local job, words = nil, nil
         if not commands[i]:match(NEGATED) then
             job, words = M.job_row(argv, own)
         end
         if job and words then
-            if seen[job] or (#words > 0 and args) then
+            if seen[job] or #words > 0 then
                 return nil
             end
             seen[job] = true
-            args = #words > 0 and words or args
             rows[#rows + 1] = { index = i, job = job, run = commands[i] }
         end
     end
@@ -1361,7 +1361,7 @@ function M.plan(
             return nil
         end
     end
-    return { rows = rows, args = args or {}, filtered = #names > #rows }
+    return { rows = rows, args = {}, filtered = #names > #rows }
 end
 
 export type Fold = {
