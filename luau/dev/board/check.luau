@@ -798,6 +798,8 @@ export type RunOpts = {
     on_run_id: ((run_id: string) -> ())?,
     ---whether the run is meant to show the row failing
     expect_fail: boolean?,
+    ---called before each `ci ps --watch` window of the queue wait, with the seconds it may take
+    on_wait: ((seconds: number) -> ())?,
 }
 
 ---Say whether a row is sent to ci.
@@ -931,9 +933,15 @@ type Waited = {
 ---@param root the project root
 ---@param run_id the ci run id the row printed
 ---@param seconds the row's limit on a job's run time
+---@param on_wait called before each watch window with the seconds it may take, nil for none
 ---@return ended the output and exit 0 or 1 of a run that ended, nil when the row is a timeout
 ---@return reason why the row is a timeout, set when no job advanced in `QUEUE_SECONDS`
-local function wait_out_queue(root: string, run_id: string, seconds: number): (Waited?, string?)
+local function wait_out_queue(
+    root: string,
+    run_id: string,
+    seconds: number,
+    on_wait: ((seconds: number) -> ())?
+): (Waited?, string?)
     local text, queued, settled, last = "", 0, false, 0
     while true do
         local doc = run_document(run_id)
@@ -955,6 +963,9 @@ local function wait_out_queue(root: string, run_id: string, seconds: number): (W
             if queued > M.QUEUE_SECONDS then
                 return nil, stalled_reason(doc, run_id)
             end
+        end
+        if on_wait then
+            on_wait(left)
         end
         local out, code = os.capture_timed(
             { CI_COMMAND, "-C", root, "ps", run_id, "--watch" },
@@ -1007,7 +1018,7 @@ function M.run(opts: RunOpts): Row
     local started = code == TIMEOUT_EXIT and not negated and M.run_id(output)
     if started then
         local ended: Waited?
-        ended, queue_reason = wait_out_queue(opts.root, started, opts.seconds)
+        ended, queue_reason = wait_out_queue(opts.root, started, opts.seconds, opts.on_wait)
         if ended then
             output, code = output .. ended.output, ended.code
         end
@@ -1789,6 +1800,8 @@ export type RunGroupOpts = {
     on_run_id: ((run_id: string) -> ())?,
     ---the id of a ci run that already started, which is waited on, not started
     attach: string?,
+    ---called before each `ci ps --watch` window of the queue wait, with the seconds it may take
+    on_wait: ((seconds: number) -> ())?,
 }
 
 ---Find the commit a ci run holds.
@@ -1837,7 +1850,7 @@ function M.run_group(opts: RunGroupOpts): { Row }
     local reason: string?
     if timed_out and run_id then
         local ended: Waited?
-        ended, reason = wait_out_queue(opts.root, run_id, opts.seconds)
+        ended, reason = wait_out_queue(opts.root, run_id, opts.seconds, opts.on_wait)
         if ended then
             output, code, timed_out = output .. ended.output, ended.code, false
         else

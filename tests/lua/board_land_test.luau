@@ -5122,6 +5122,33 @@ if has_jj then
         ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
     end)
 
+    test("land renews the claims before each recheck row with the row limit", function()
+        -- Recheck two rows after a reword that edits lint, recording each renewal
+        local project = jj_project()
+        assert(fs.mkdir(project.root .. "/.dev/project", { parents = true }))
+        assert(fs.write(project.root .. "/.dev/project/lint.luau", "one\n"), "write failed")
+        local before = head(project.root)
+        jj(project.root, "describe", "-m", "feat: reworded")
+        local events: { string } = {}
+        local problem = land.recheck_problem({
+            root = project.root,
+            commit = before,
+            card = "abc12345",
+            rows = { "true", "true" },
+            note = function()
+                events[#events + 1] = "row"
+            end,
+            renew = function(seconds)
+                events[#events + 1] = `renew {seconds}`
+            end,
+        })
+
+        -- Each row got its renewal first, for the limit the row runs under
+        local limit = `renew {check.row_seconds(project.root)}`
+        eq(problem, nil)
+        eq(events, { "row", limit, "row", limit })
+    end)
+
     test("land refuses a recheck setting given as a keyed table", function()
         -- Recheck with a table that has no list part and expect the setting named
         local project = jj_project()

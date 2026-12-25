@@ -293,6 +293,82 @@ test("a row start of a check renews the claim of the card and of each member", f
     eq(claims.read(member.id).fence, 7)
 end)
 
+test("a queue wait window renews the claim of the claimant with the window's seconds", function()
+    -- A claimed card with a state file and a backend that records the tick count
+    backend_at(board_home())
+    local card = { id = "cccc3333", size = "2 Pomodori", claimant = "dotfiles/a" }
+    assert(claims.write({ card = card.id, fence = 3 }))
+    local ticks
+    local stub = row_stub({ 4 })
+    function stub:keepalive(_, fence, count)
+        self.started[#self.started + 1] = fence
+        ticks = count
+        return 0
+    end
+
+    -- Renew for a window that outlasts the size's cap
+    wiring.queue_renewer({ name = "dotfiles/a", backend = stub, card = card })(7201)
+
+    -- The claim was renewed and its loop restarted for the longer window
+    eq(stub.started, { 4 })
+    eq(ticks, 25)
+end)
+
+test("a queue wait window renews the claim of each member of the check", function()
+    -- Two cards the caller holds, each with a claim state
+    backend_at(board_home())
+    local card = { id = "cccc3333", size = "2 Pomodori", claimant = "dotfiles/a" }
+    local member = { id = "dddd4444", size = "2 Pomodori", claimant = "dotfiles/a" }
+    assert(claims.write({ card = card.id, fence = 3 }))
+    assert(claims.write({ card = member.id, fence = 5 }))
+    local stub = row_stub({ 4, 6 })
+
+    -- Renew for one window
+    wiring.queue_renewer({
+        name = "dotfiles/a",
+        backend = stub,
+        card = card,
+        members = { { card = card }, { card = member } },
+    })(600)
+
+    -- Each card renewed on its own fence
+    eq(stub.asked, { 3, 5 })
+    eq(stub.started, { 4, 6 })
+end)
+
+test("a land row renews the claim of the card and of each other landing card", function()
+    -- Two cards the caller holds, each with a claim state
+    backend_at(board_home())
+    local card = { id = "cccc3333", size = "2 Pomodori", claimant = "dotfiles/a" }
+    local other = { id = "dddd4444", size = "2 Pomodori", claimant = "dotfiles/a" }
+    local stranger = { id = "eeee5555", size = "2 Pomodori", claimant = "dotfiles/b" }
+    assert(claims.write({ card = card.id, fence = 3 }))
+    assert(claims.write({ card = other.id, fence = 5 }))
+    local stub = row_stub({ 4, 6 })
+
+    -- Renew for one row, with a third card that another agent holds
+    wiring.land_renewer(stub, card, { other, stranger }, "dotfiles/a")(600)
+
+    -- The caller's two cards renewed and the stranger's card asked nothing
+    eq(stub.asked, { 3, 5 })
+    eq(stub.started, { 4, 6 })
+end)
+
+test("a queue wait window of a caller that is not the claimant renews nothing", function()
+    -- A card that another agent holds
+    backend_at(board_home())
+    local card = { id = "cccc3333", size = "2 Pomodori", claimant = "dotfiles/b" }
+    assert(claims.write({ card = card.id, fence = 3 }))
+    local stub = row_stub({ 4 })
+
+    -- Renew for a window as a caller that is not the claimant
+    wiring.queue_renewer({ name = "dotfiles/a", backend = stub, card = card })(7200)
+
+    -- No claim was asked for and no loop started
+    eq(stub.asked, {})
+    eq(stub.started, {})
+end)
+
 test("a renewal for a card with no claimant or another caller's claim asks nothing", function()
     -- A card nobody holds and a card the caller does not hold
     backend_at(board_home())

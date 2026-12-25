@@ -280,6 +280,35 @@ local function renew_check_claims(opts: CheckRowsOpts, seconds: number?)
     end
 end
 
+---Make the callback that renews the claims of a check before each window of a queue wait.
+---@param opts the check's card, caller and members
+---@return renew the callback that `check.run` and `check.run_group` call with the window's seconds
+local function queue_renewer(opts: CheckRowsOpts): (seconds: number) -> ()
+    return function(seconds: number)
+        renew_check_claims(opts, seconds)
+    end
+end
+
+---Make the callback that renews the claims of a landing before each row and each queue window.
+---@param backend the board backend
+---@param card the card that lands
+---@param others the other cards the same change carries
+---@param name the caller's agent name
+---@return renew the callback that the land rows call with the seconds a row or window may take
+local function land_renewer(
+    backend: core.Backend,
+    card: core.Card,
+    others: { core.Card },
+    name: string
+): (seconds: number) -> ()
+    return function(seconds: number)
+        renew_claim(backend, card, name, seconds)
+        for _, other in ipairs(others) do
+            renew_claim(backend, other, name, seconds)
+        end
+    end
+end
+
 ---Read whether a check attaches the patch of the commit it records.
 ---
 ---An `attach_patch` that is not a boolean ends the process with exit 1.
@@ -430,6 +459,7 @@ local function run_shared(
         seconds = opts.options.seconds,
         env = run_env,
         attach = attach,
+        on_wait = queue_renewer(opts),
         on_run_id = function(run_id)
             command.note(string.format("rows %s run %s", places_text, run_id))
         end,
@@ -777,6 +807,7 @@ local function settle_guests(settle: SettleGuestsOpts): number?
                 seconds = flags.seconds,
                 expect_fail = flags.expect_fail,
                 env = settle.env,
+                on_wait = queue_renewer(opts),
                 on_run_id = function(run_id)
                     command.note(string.format("row %d run %s", place, run_id))
                 end,
@@ -1165,6 +1196,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
                     seconds = flags.seconds,
                     expect_fail = flags.expect_fail,
                     env = env,
+                    on_wait = queue_renewer(opts),
                     on_run_id = function(run_id)
                         command.note(string.format("row %d run %s", i, run_id))
                     end,
@@ -1205,6 +1237,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
                 plan = { rows = { { index = i, job = job, run = commands[i] } }, args = {} },
                 seconds = flags.seconds,
                 attach = pending[i],
+                on_wait = queue_renewer(opts),
             })[1],
             flags.expect_fail
         )
@@ -1993,6 +2026,8 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
     local compiled: { string }?
     local always: { string }?
     local ran: { string } = {}
+
+    local renew_rows = land_renewer(backend, card, others, name)
     if carried then
         local rechecked
 
@@ -2006,6 +2041,7 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
             card = short,
             rows = recheck_rows,
             note = command.note,
+            renew = renew_rows,
         })
         if rechecked then
             ran = shape.words(recheck_rows)
@@ -2017,6 +2053,7 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
                 card = short,
                 rows = config.get_text(root_of(backend), "board.land.compile", trunk_text),
                 note = command.note,
+                renew = renew_rows,
             })
             ran = compiled or ran
         end
@@ -2035,6 +2072,7 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
             rows = always_rows,
             skip = ran,
             note = command.note,
+            renew = renew_rows,
         })
     end
     renew_claim(backend, card, name)
@@ -2475,6 +2513,8 @@ M.check_lines = check_lines
 M.check_rows = check_rows
 M.renew_claim = renew_claim
 M.renew_check_claims = renew_check_claims
+M.queue_renewer = queue_renewer
+M.land_renewer = land_renewer
 M.card_problems = card_problems
 M.land_problems = land_problems
 M.credential_problems = credential_problems

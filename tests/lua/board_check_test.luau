@@ -11,6 +11,7 @@ local json = require("@dev/json")
 local land = require("@dev/board/land")
 local pombcomment = require("@dev/board/pombcomment")
 local review = require("@dev/board/review")
+local store = require("@dev/board/store")
 local support = require("./support")
 
 local has_jj = os.which("jj") ~= nil
@@ -1877,6 +1878,8 @@ type LimitRowOpts = {
     cap: number?,
     ---the watch that ends the run, which is the first one when nil
     ends_on: number?,
+    ---called before each watch window with the seconds it may take
+    on_wait: ((seconds: number) -> ())?,
 }
 
 local function limit_row(opts: LimitRowOpts)
@@ -1908,6 +1911,7 @@ local function limit_row(opts: LimitRowOpts)
         run = "sh slow.sh",
         argv = { "sh", "slow.sh" },
         seconds = 2,
+        on_wait = opts.on_wait,
     })
     os.setenv("PATH", path)
     check.QUEUE_SECONDS = queue
@@ -1925,6 +1929,72 @@ test("a row whose job has run under the limit keeps waiting through two watches"
     local row, watches = limit_row({ doc = RUNNING_DOC:format(1), ends_on = 2 })
     eq(row.result, "pass")
     eq(watches, 2)
+end)
+
+test("a row that keeps waiting in the queue calls on_wait before each watch", function()
+    -- Wait through two watches and record the seconds each window may take
+    local windows: { number } = {}
+    local row, watches = limit_row({
+        doc = RUNNING_DOC:format(1),
+        ends_on = 2,
+        on_wait = function(seconds)
+            windows[#windows + 1] = seconds
+        end,
+    })
+
+    -- The callback ran once per watch, with the limit that was left
+    eq(row.result, "pass")
+    eq(watches, 2)
+    eq(windows, { 1, 1 })
+end)
+
+test("a waited-on shared run calls on_wait before each watch past its limit", function()
+    -- Fake a ci whose first watch outlasts the limit and whose second ends the run
+    local dir = support.tempdir()
+    local flag, count = dir .. "/ended", dir .. "/watches"
+    local env = fake_ci(table.concat({
+        'case "$*" in',
+        "*--watch*)",
+        "    n=$(cat '"
+            .. count
+            .. "' 2>/dev/null || echo 0); n=$((n + 1)); echo $n > '"
+            .. count
+            .. "'",
+        "    if [ $n -ge 2 ]; then touch '" .. flag .. "'; else sleep 5; fi ;;",
+        "*--json*) if [ -f '" .. flag .. "' ]; then",
+        "echo '" .. ENDED_DOC .. "'; else echo '" .. RUNNING_DOC:format(1) .. "'; fi ;;",
+        "esac",
+    }, "\n"))
+    local path = os.getenv("PATH")
+    os.setenv("PATH", env.PATH)
+    local windows: { number } = {}
+    local passed, rows = pcall(check.run_group, {
+        root = support.tempdir(),
+        plan = { rows = { { index = 1, job = "test", run = "dev --remote test" } }, args = {} },
+        seconds = 2,
+        attach = "8cb600",
+        on_wait = function(seconds)
+            windows[#windows + 1] = seconds
+        end,
+    })
+    os.setenv("PATH", path)
+    assert(passed, rows)
+
+    -- One window ran after the first watch hit the limit, with the limit that was left
+    eq(rows[1].result, "pass")
+    eq(windows, { 1 })
+end)
+
+test("a row whose job already ran past the limit never calls on_wait", function()
+    local calls = 0
+    local row = limit_row({
+        doc = RUNNING_DOC:format(5),
+        on_wait = function()
+            calls = calls + 1
+        end,
+    })
+    eq(row.result, "timeout")
+    eq(calls, 0)
 end)
 
 test("a row whose job ran past the limit records a timeout", function()
@@ -4752,6 +4822,48 @@ local function claim(root, home, id, name)
         dev(root, home, { "board", "move", id, support.Column.PROGRESS }, nil, { DEV_AGENT = name })
     )
 end
+
+test("a check renews the claim before each watch of a row that waits in the queue", function()
+    -- Claim a card as a runner and give it a row that outlasts its limit in the ci queue
+    local root, home = git_root({
+        ["slow.sh"] = table.concat({ "echo run 8cb600", "sleep 30", "" }, "\n"),
+    })
+    local id = card_with(root, home, { "sh slow.sh" }, true)
+    claim(root, home, id, "t/runner/a")
+
+    -- Fake a ci whose run stays running through two watches and ends on the third
+    local dir = support.tempdir()
+    local flag, count = dir .. "/ended", dir .. "/watches"
+    local env = fake_ci(table.concat({
+        'case "$*" in',
+        "*--watch*)",
+        "    n=$(cat '"
+            .. count
+            .. "' 2>/dev/null || echo 0); n=$((n + 1)); echo $n > '"
+            .. count
+            .. "'",
+        "    if [ $n -ge 3 ]; then touch '" .. flag .. "'; else sleep 5; fi ;;",
+        "*--json*) if [ -f '" .. flag .. "' ]; then",
+        "echo '" .. ENDED_DOC .. "'; else echo '" .. RUNNING_DOC:format(1) .. "'; fi ;;",
+        "esac",
+    }, "\n"))
+    env.DEV_AGENT = "t/runner/a"
+
+    -- Check the card as the claimant
+    local started = store.now()
+    local out, code = dev(root, home, { "board", "check", id, "--timeout", "2" }, nil, env)
+    eq(code, 0, out)
+
+    -- The last renewal came at or after the second watch window, 3 seconds past the row start
+    local doc = assert(json.decode(assert(fs.read(support.board_file(home, "mine")))))
+    local expires
+    for _, card in ipairs(doc.cards) do
+        if card.id:sub(1, #id) == id then
+            expires = card.claim.expires_at
+        end
+    end
+    ok(expires >= store.stamp(started + 900 + 3), tostring(expires))
+end)
 
 local function records_of(home, id)
     local doc = assert(json.decode(assert(fs.read(support.board_file(home, "mine")))))

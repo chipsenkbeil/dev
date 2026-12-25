@@ -2457,10 +2457,15 @@ network failure does not stop the loop.
 These commands renew the claimant's claim and restart the loop, and the claim
 lasts 900 seconds after each renewal:
 
-- `check`, before each row. The loop it restarts lasts for the longer of the
-  size's cap and the row's `--timeout`, so a row that runs past the cap keeps
-  the claim for its whole run.
-- `land`, before its checks and again after its recheck.
+- `check`, before each row and again before each watch window of a row that
+  waits in the ci queue past its limit. The loop each renewal restarts lasts for
+  the longer of the size's cap and the seconds that row or window may take, so
+  the claim lasts through the queue wait. A run stuck in the queue holds the
+  card for up to a day, the longest wait with no job progress.
+- `land`, before its checks and again after its recheck. Each recheck, compile
+  and always row renews the claim of every landing card before it starts and
+  before each watch window of its queue wait, so the claim lasts through
+  those rows.
 - `move`, before it moves the card. A move to any column but In Progress or
   Blocked then releases the claim.
 

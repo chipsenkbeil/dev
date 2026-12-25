@@ -2352,11 +2352,16 @@ local function run_rows(
         opts.note(
             string.format("%s row %d of %d with `%s`%s.", label.verb, i, #argvs, rows[i], narrowing)
         )
+        local seconds = check.row_seconds(opts.root)
+        if opts.renew then
+            opts.renew(seconds)
+        end
         local ran = check.judge_named(check.run({
             root = opts.root,
             run = rows[i],
             argv = narrowed,
-            seconds = check.row_seconds(opts.root),
+            seconds = seconds,
+            on_wait = opts.renew,
             env = {
                 [remote.COMMAND_ENV] = remote.Command.CHECK,
                 [remote.CARD_ENV] = opts.card,
@@ -2387,6 +2392,8 @@ export type RecheckProblemOpts = {
     rows: unknown,
     ---says which row is about to run
     note: (text: string) -> (),
+    ---renews the claims of the landing cards for the seconds a row may take, nil to renew none
+    renew: ((seconds: number) -> ())?,
 }
 
 export type AlwaysProblemOpts = RecheckProblemOpts & {
