@@ -154,16 +154,17 @@ test("upgrade leaves the install alone when the new binary prints another versio
     runs_as_before(path, before)
 end)
 
-test("upgrade leaves the install alone when the old one cannot be moved aside", function()
+-- A folder at dev.old stands in for a file Windows will not let go of
+test("upgrade succeeds past a dev.old it cannot remove", function()
     local dir = support.tempdir() .. "/bin"
     local path = install(dir)
     assert(fs.mkdir(dir .. "/dev.old", { parents = true }))
     assert(fs.write(dir .. "/dev.old/keep", "x"))
-    local before = hash.sha256_file(path)
     local out, code = run_upgrade(path, serve({}))
-    eq(code, 1)
-    ok(out:find("aside", 1, true), out)
-    runs_as_before(path, before)
+    eq(code, 0, out)
+    ok(out:find("upgraded to dev " .. TAG, 1, true), out)
+    eq(fs.read(path), release_binary(TAG))
+    eq(fs.read(dir .. "/dev.old/keep"), "x")
     eq(fs.list(dir), { "dev", "dev.old" })
 end)
 
@@ -175,16 +176,21 @@ local function swap_fixture()
     return dir
 end
 
-local function refuse_placing(dir, also_back)
+local function refuse_placing(dir, back_from)
     return function(from, to)
         if from == dir .. "/dev.new" and to == dir .. "/dev" then
             return nil, "placing refused"
         end
-        if also_back and from == dir .. "/dev.old" then
+        if back_from and from == back_from then
             return nil, "moving back refused"
         end
         return fs.move(from, to)
     end
+end
+
+local function hold(dir, name)
+    assert(fs.mkdir(`{dir}/{name}`, { parents = true }))
+    assert(fs.write(`{dir}/{name}/keep`, "x"))
 end
 
 test("swap moves the old binary back when the new one cannot be placed", function()
@@ -198,10 +204,94 @@ end)
 
 test("swap names the .old path when moving the old binary back fails too", function()
     local dir = swap_fixture()
-    local problem = upgrade.swap(dir .. "/new", dir .. "/dev", refuse_placing(dir, true))
+    local problem =
+        upgrade.swap(dir .. "/new", dir .. "/dev", refuse_placing(dir, dir .. "/dev.old"))
     ok(problem:find("moving back refused", 1, true), problem)
     ok(problem:find("Restore it by hand from " .. dir .. "/dev.old", 1, true), problem)
     ok(not problem:find("The old binary stays", 1, true), problem)
     eq(fs.read(dir .. "/dev.old"), "old")
     eq(fs.exists(dir .. "/dev"), false)
+end)
+
+-- The rollback runs from the aside name swap chose, so a held dev.old moves it to dev.old.1
+test("swap names the dev.old.N it chose when moving the old binary back fails", function()
+    local dir = swap_fixture()
+    hold(dir, "dev.old")
+    local move = refuse_placing(dir, dir .. "/dev.old.1")
+    local problem = upgrade.swap(dir .. "/new", dir .. "/dev", move)
+    ok(problem:find("Restore it by hand from " .. dir .. "/dev.old.1", 1, true), problem)
+    eq(fs.read(dir .. "/dev.old.1"), "old")
+    eq(fs.read(dir .. "/dev.old/keep"), "x")
+end)
+
+-- The old binary returns from dev.old.1 and the held dev.old stays
+test("swap moves the old binary back from dev.old.N when the new one cannot be placed", function()
+    local dir = swap_fixture()
+    hold(dir, "dev.old")
+    local problem = upgrade.swap(dir .. "/new", dir .. "/dev", refuse_placing(dir))
+    ok(problem:find("The old binary stays", 1, true), problem)
+    eq(fs.read(dir .. "/dev"), "old")
+    eq(fs.list(dir), { "dev", "dev.old" })
+end)
+
+local function record_aside(dir, asides)
+    return function(from, to)
+        if from == dir .. "/dev" then
+            asides[#asides + 1] = to
+        end
+        return fs.move(from, to)
+    end
+end
+
+-- A folder stands in for each aside binary that cannot be removed, and the sweep skips it
+test("swap puts the old binary aside as the lowest free dev.old.N past held ones", function()
+    local dir = swap_fixture()
+    hold(dir, "dev.old")
+    hold(dir, "dev.old.1")
+    hold(dir, "dev.old.3")
+    local asides = {}
+    eq(upgrade.swap(dir .. "/new", dir .. "/dev", record_aside(dir, asides)), nil)
+    eq(asides, { dir .. "/dev.old.2" })
+    eq(fs.read(dir .. "/dev"), "new")
+    eq(fs.list(dir), { "dev", "dev.old", "dev.old.1", "dev.old.3" })
+end)
+
+-- A stale dev.old.1 file is swept first, so the name is free again
+test("swap reuses a dev.old.N name whose stale file the sweep removed", function()
+    local dir = swap_fixture()
+    hold(dir, "dev.old")
+    assert(fs.write(dir .. "/dev.old.1", "stale"))
+    local asides = {}
+    eq(upgrade.swap(dir .. "/new", dir .. "/dev", record_aside(dir, asides)), nil)
+    eq(asides, { dir .. "/dev.old.1" })
+    eq(fs.list(dir), { "dev", "dev.old" })
+end)
+
+-- Only the exact names dev.old and dev.old.N go, whatever else sits in the folder
+test("swap removes the aside binaries an earlier upgrade left and no other file", function()
+    local dir = swap_fixture()
+    local names = { "dev.old", "dev.old.1", "dev.old.12", "dev.old.1x", "dev.old.x", "dev.older" }
+    for _, name in names do
+        assert(fs.write(`{dir}/{name}`, "stale"))
+    end
+    assert(fs.write(dir .. "/other.old", "stale"))
+    assert(fs.write(dir .. "/dev.new", "stale"))
+    eq(upgrade.swap(dir .. "/new", dir .. "/dev", nil), nil)
+    eq(fs.list(dir), { "dev", "dev.old.1x", "dev.old.x", "dev.older", "other.old" })
+    eq(fs.read(dir .. "/dev"), "new")
+end)
+
+-- The injected move refuses the old binary, as Windows does for a binary it holds
+test("swap leaves the install as it was when the old binary cannot be moved aside", function()
+    local dir = swap_fixture()
+    local function move(from, to)
+        if from == dir .. "/dev" then
+            return nil, "aside refused"
+        end
+        return fs.move(from, to)
+    end
+    local problem = upgrade.swap(dir .. "/new", dir .. "/dev", move)
+    ok(problem:find("Could not move " .. dir .. "/dev aside: aside refused", 1, true), problem)
+    eq(fs.read(dir .. "/dev"), "old")
+    eq(fs.list(dir), { "dev" })
 end)

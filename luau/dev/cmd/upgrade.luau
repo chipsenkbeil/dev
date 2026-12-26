@@ -73,7 +73,36 @@ local function latest(): (string, string)
     return tag, bare
 end
 
----Put `binary` in place of `exe`, keeping the old one as `exe.old` until the swap works.
+---Remove each aside binary an earlier upgrade left, `exe.old` and `exe.old.N`, and skip one that
+---cannot be removed, such as a binary Windows still runs.
+---@param exe canonical path of the running binary
+local function sweep(exe: string)
+    local dir, base = fs.dirname(exe), fs.basename(exe)
+    local names = fs.list(dir)
+    if not names then
+        return
+    end
+    for _, name in names do
+        local rest = if name:sub(1, #base + 4) == base .. ".old" then name:sub(#base + 5) else nil
+        if rest == "" or (rest ~= nil and rest:match("^%.%d+$")) then
+            fs.remove(`{dir}/{name}`)
+        end
+    end
+end
+
+---Pick where the running binary goes aside, `exe.old` else `exe.old.N` with the lowest free N.
+---@param exe canonical path of the running binary
+---@return path the first aside path that is free
+local function aside_path(exe: string): string
+    local path, n = exe .. ".old", 0
+    while fs.exists(path) do
+        n += 1
+        path = `{exe}.old.{n}`
+    end
+    return path
+end
+
+---Put `binary` in place of `exe`, keeping the old one beside it until the swap works.
 ---@param binary the checked new binary
 ---@param exe canonical path of the running binary
 ---@param move how to move a file, `fs.move` by default
@@ -84,9 +113,10 @@ function M.swap(
     move: ((from: string, to: string) -> (boolean?, string?, ...unknown))?
 ): string?
     move = move or fs.move
-    local staged, old = exe .. ".new", exe .. ".old"
+    local staged = exe .. ".new"
     fs.remove(staged)
-    fs.remove(old)
+    sweep(exe)
+    local old = aside_path(exe)
     local moved, why = move(binary, staged)
     if not moved then
         return text.sentence(`Could not place the new binary beside {exe}: {why}`)
