@@ -185,6 +185,43 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   text and the reason, so a caller matches the reason and writes its own
   sentence.
 
+### @dev/link
+
+Links a package of files into a target folder, as GNU stow does.
+
+- `plan(package_dir, target_dir)` changes nothing and returns `{ steps }` in
+  the order they apply, or `nil, reason`. A step has a `kind` (`mkdir`, `link`
+  or `unlink`), a `path` and, for a link, `to`, the text the link holds.
+- `link(plan)` runs the steps in order and returns `true`. It stops at the
+  first step that fails and returns `nil` and a reason that starts with that
+  step's path.
+- `unlink(package_dir, target_dir)` removes the links that belong to the
+  package, then folds folders back, and returns `true` or `nil, reason`. It
+  removes no real file, and no real folder except one it folds into a link.
+- The packages are the folders beside `package_dir`, as in `stow -d`.
+- Fold: a path with nothing at it gets one link to the package entry, a folder
+  too. A real folder in the target that the package also has as a folder is
+  walked into. A link already there that points at the package entry plans
+  nothing, so linking twice plans no step.
+- Unfold: where the target holds a link into a folder of another package and
+  this package has a folder of that name, plan removes that link and makes a
+  real folder in its place. The folder links each entry of both packages, and
+  a folder that both hold below it unfolds the same way.
+- Refold: after `unlink` removes a package's links from a folder, a folder
+  below the target whose entries are all links that resolve into one folder of
+  another package becomes one link to that folder. It folds the deepest
+  folders first.
+- Ownership: a link belongs to a package when its own text, read from its real
+  folder, names a path inside that package. A link stored in a package is
+  linked as one entry, never followed or walked into, and belongs to that
+  package, not to the package it points into. Unfolding never reaches into
+  such a link either, so a link to it is an entry in the way.
+- A link holds a path relative to its folder, worked out from the real paths
+  of both ends, so a target reached through a link resolves.
+- Any other entry in the way, such as a real file, a link to somewhere else or
+  a link into a package that has no folder to unfold, makes `plan` return `nil`
+  and a reason that names its path.
+
 ### @dev/lock
 
 - `lock(path, { shared?, timeout?, mode? })` waits for a file lock and returns
@@ -1093,6 +1130,7 @@ fails when a listed module or function goes away.
   `sync_pages`, `topic_text`, `usage_error`.
 - `@dev/host`: `arch`, `kernel`.
 - `@dev/json`: `decode`, `encode`.
+- `@dev/link`: `link`, `plan`, `unlink`.
 - `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `dev_alias`,
   `fix_comment_periods`, `fix_periods`, `fix_summaries`, `fix_summary_periods`,
   `new`, `periods`, `project_module`, `runs`, `spacing`, `split_lua`,

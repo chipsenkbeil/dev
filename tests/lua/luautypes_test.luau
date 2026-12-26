@@ -19,6 +19,7 @@ local MODULES = {
     log = require("@dev/log"),
     os = os,
     fs = fs,
+    link = require("@dev/link"),
     lock = require("@dev/lock"),
     hash = require("@dev/hash"),
     secret = require("@dev/secret"),

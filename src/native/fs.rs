@@ -658,13 +658,13 @@ fn default_tmpdir() -> String {
 
 /// Makes a symbolic link at `link` holding `target`.
 #[cfg(unix)]
-fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
+pub(crate) fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
 
 /// Makes a symbolic link at `link` holding `target`, of the kind its target is.
 #[cfg(windows)]
-fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
+pub(crate) fn make_symlink(target: &Path, link: &Path) -> io::Result<()> {
     let resolved = link
         .parent()
         .map_or_else(|| target.to_path_buf(), |parent| parent.join(target));

@@ -23,6 +23,8 @@ pub mod highlight;
 pub mod http;
 /// `dev.json`: JSON decoding and encoding.
 pub mod json;
+/// `dev.link`: plans, makes and removes a package's links into a target folder, as GNU stow does.
+pub mod link;
 /// `dev.lock`: advisory file locks.
 pub mod lock;
 /// `dev.log`: leveled log lines on stderr.
