@@ -2,6 +2,7 @@
 local command = require("@dev/command")
 local fs = require("@dev/fs")
 local header = require("@dev/header")
+local host = require("@dev/host")
 local runtime = require("@dev/runtime")
 local os = require("@dev/os")
 local dirs = require("@dev/dirs")
@@ -329,8 +330,8 @@ local function read_dir(self: Registry, source: Source, rel: string): Dir?
         if name and ext == "lua" and source ~= Source.BUILTIN and fs.is_file(full) then
             self.warn("Command files end in .luau, not .lua: " .. full .. ".")
         elseif name and ext and lang and name:find(WORD) then
-            local usable = source == Source.BUILTIN
-                or (fs.is_file(full) and (ext ~= Lang.SH or fs.is_exec(full)))
+            local runs = ext ~= Lang.SH or host.kernel() == host.Kernel.WINDOWS or fs.is_exec(full)
+            local usable = source == Source.BUILTIN or (fs.is_file(full) and runs)
             local ranked = rank[name]
             if usable and (not ranked or EXTENSIONS[ext] < ranked) then
                 if not ranked then
@@ -730,8 +731,8 @@ end
 ---Read the command folders of a project, the global folder and the builtin commands.
 ---
 ---Each layer is noun folders plus `.luau`, `.sh` and `.ps1` files. A `.sh` command needs its exec
----bit. For one name `.luau` beats `.sh`, which beats `.ps1`. A `.lua` file is refused with a
----warning.
+---bit, except on Windows. For one name `.luau` beats `.sh`, which beats `.ps1`. A `.lua` file is
+---refused with a warning.
 ---@param root project root
 ---@param opts `warn` receives the warnings and writes to standard error by default
 ---@return the registry of the project

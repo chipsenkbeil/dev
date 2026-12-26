@@ -119,7 +119,7 @@ local function fake_binary(root, version, failing_suite)
     return root .. "/bin/fakedev"
 end
 
-test("test runs --version then the three native suites in order on the binary", function()
+test("test runs --version then the four native suites in order on the binary", function()
     local root = project()
     local binary = fake_binary(root, TAG, nil)
     local out, code = release(root, { "test", binary, "--tag", TAG })
@@ -131,6 +131,7 @@ test("test runs --version then the three native suites in order on the binary", 
             "-l tests/native/runtime_test.luau",
             "-l tests/native/os_test.luau",
             "-l tests/native/fs_test.luau",
+            "-l tests/native/shell_test.luau",
             "",
         }, "\n")
     )
@@ -166,12 +167,12 @@ test("test stops after a failing first suite without running the rest", function
     eq(fs.read(root .. "/suite.log"), "-l tests/native/runtime_test.luau\n")
 end)
 
-test("test help names the three native suites in order", function()
+test("test help names the four native suites in order", function()
     local root = project()
     local out, code = release(root, { "test", "--help" })
     eq(code, 0, out)
     local last = 0
-    for _, suite in ipairs({ "runtime_test", "os_test", "fs_test" }) do
+    for _, suite in ipairs({ "runtime_test", "os_test", "fs_test", "shell_test" }) do
         local at = out:find("tests/native/" .. suite .. ".luau", 1, true)
         ok(at, out)
         ok(at > last, out)

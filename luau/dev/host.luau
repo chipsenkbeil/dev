@@ -3,6 +3,13 @@ local os = require("@dev/os")
 
 local M = {}
 
+---The kernel names `kernel` answers with, as `uname -s` prints them.
+M.Kernel = {
+    DARWIN = "Darwin",
+    LINUX = "Linux",
+    WINDOWS = "Windows",
+}
+
 local function given(name: string): string?
     local value = os.getenv(name)
     if value == nil or value == "" then

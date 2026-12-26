@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local host = require("@dev/host")
 local project = require("@dev/project")
 local registry = require("@dev/registry")
 local support = require("./support")
@@ -76,6 +77,23 @@ test(".luau beats .sh and needs no exec bit, while an unexecutable .sh is no com
     eq(row.kind, "local")
     eq(reg:find({ "off" }), nil)
     eq(reg:flags({ "a" }), { "--lua" })
+    fs.remove(root, { recursive = true })
+end)
+
+test("on Windows an unexecutable .sh command lists, and on Linux it still does not", function()
+    -- Load the project as Linux does and expect the unexecutable script to be skipped
+    local root = make_project()
+    eq(registry.load(root):find({ "off" }), nil)
+
+    -- Load it as Windows does and expect the script to list with no exec bit
+    local saved = os.getenv("DEV_HOST_KERNEL")
+    os.setenv("DEV_HOST_KERNEL", host.Kernel.WINDOWS)
+    local ok_load, row = pcall(function()
+        return registry.load(root):find({ "off" })
+    end)
+    os.setenv("DEV_HOST_KERNEL", saved)
+    assert(ok_load, row)
+    eq(row and row.lang, registry.Lang.SH)
     fs.remove(root, { recursive = true })
 end)
 

@@ -2,9 +2,12 @@
 
 `dev <command>` runs the command file `.dev/commands/<command>.luau`,
 `.sh` or `.ps1` at the repo root. A `.luau` command runs inside dev and
-needs no exec bit. A `.sh` command must be executable. A `.ps1` command runs
-under `pwsh -File` on Windows only. dev refuses a file that ends in `.lua`
-and names the `.luau` spelling.
+needs no exec bit. A `.sh` command must be executable, except on Windows,
+which has no exec bit: there it runs through Git Bash, the first `bash.exe` on
+PATH outside the Windows folder, and never through the WSL launcher in it. With
+no such bash dev refuses before it runs anything. A `.ps1` command runs under
+`pwsh -File` on Windows only, and needs `pwsh` on PATH. dev refuses a file that
+ends in `.lua` and names the `.luau` spelling.
 
 When one name has several files in a layer, `.luau` wins over `.sh`, and
 `.sh` wins over `.ps1`.
@@ -395,8 +398,9 @@ replacement. At run time each parsed flag reaches the script as
 `DEV_FLAG_NAME`, upper case with `_` for `-`. A boolean is `1` or unset, and a
 repeatable flag's values are joined by newlines. The arguments are the
 script's positional parameters, and a flag the spec consumed is not among them.
-A `.sh` file needs the exec bit. dev also sets `DEV_ROOT`, the absolute project
-root, so `"$DEV_ROOT/.dev/helpers/NAME"` finds a helper from any folder.
+A `.sh` file needs the exec bit, except on Windows. dev also sets `DEV_ROOT`,
+the absolute project root, so `"$DEV_ROOT/.dev/helpers/NAME"` finds a helper
+from any folder.
 
 The global Lua library folder is `~/.config/dev/lib`, the global match for
 `.dev/lib/`. A global command reaches it through a `.luaurc` in `~/.config/dev`

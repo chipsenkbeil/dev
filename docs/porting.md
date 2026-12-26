@@ -17,9 +17,9 @@ stylua reads a `.luau` file as LuaJIT otherwise and rejects Luau types.
 ## Which file runs
 
 When `<command>.luau` and `<command>.sh` both exist in one folder, the `.luau`
-file wins. A `.luau` command needs no exec bit and a `.sh` command does. The
-rule is the same for `<command>/<sub>.luau`. A file that ends in `.lua` is
-refused, so name every command file `.luau`.
+file wins. A `.luau` command needs no exec bit and a `.sh` command does, except
+on Windows. The rule is the same for `<command>/<sub>.luau`. A file that ends
+in `.lua` is refused, so name every command file `.luau`.
 
 A `.sh` command is a separate process and cannot call Luau. dev's modules are
 not on its path, so port the whole command or leave it in bash.

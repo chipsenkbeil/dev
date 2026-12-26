@@ -983,8 +983,9 @@ of `fallback` when `text` has none, and nil when neither has one.
   two semantic versions through `@dev/semver`. `dev.cli` refuses a project
   whose `[dev] min_version` is newer (`dev help flags`).
 - `@dev/host`: `kernel` and `arch`, the one place that reads the host's
-  kernel and machine. `DEV_HOST_KERNEL` and `DEV_HOST_ARCH` override them
-  (`dev help manifest`). Fetch, release and `pkg` go through it.
+  kernel and machine, and `Kernel`, the names `kernel` answers with
+  (`DARWIN`, `LINUX` and `WINDOWS`). `DEV_HOST_KERNEL` and `DEV_HOST_ARCH`
+  override them (`dev help manifest`). Fetch, release and `pkg` go through it.
 
 ### Help and completion
 
@@ -1128,7 +1129,7 @@ fails when a listed module or function goes away.
   `remove`, `symlink`, `write`.
 - `@dev/help`: `bad_argument`, `markdown_pages`, `overview_text`, `page`,
   `sync_pages`, `topic_text`, `usage_error`.
-- `@dev/host`: `arch`, `kernel`.
+- `@dev/host`: `Kernel`, `arch`, `kernel`.
 - `@dev/json`: `decode`, `encode`.
 - `@dev/link`: `link`, `plan`, `unlink`.
 - `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `dev_alias`,

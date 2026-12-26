@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local host = require("@dev/host")
 local registry = require("@dev/registry")
 local support = require("./support")
 local version = require("@dev/version")
@@ -167,6 +168,168 @@ test("a .sh command runs by exec with its arguments", function()
             "",
         }, "\n")
     )
+end)
+
+-- Write an executable shell script that prints its name and words, and give back its folder
+local function fake_program(root, folder, file, name)
+    local dir = `{root}/{folder}`
+    assert(fs.mkdir(dir, { parents = true }))
+    assert(fs.write(`{dir}/{file}`, table.concat({ "#!/bin/sh", `echo "{name} $*"`, "" }, "\n")))
+    assert(os.run({ "chmod", "755", `{dir}/{file}` }) == 0, "chmod failed")
+    return dir
+end
+
+local SAY_SH = table.concat({ "#!/usr/bin/env bash", "# Say it.", "" }, "\n")
+local SAY_PS1 = table.concat({ "# Say it.", "" }, "\n")
+
+-- Make a project with an unexecutable command and the environment of a Windows host
+local function windows_host(file, text, path_folders)
+    local root = project({ [file] = text })
+    assert(os.run({ "chmod", "644", `{root}/.dev/commands/{file}` }) == 0, "chmod failed")
+    assert(fs.mkdir(`{root}/Windows`, { parents = true }))
+    return root,
+        {
+            DEV_HOST_KERNEL = host.Kernel.WINDOWS,
+            SystemRoot = `{root}/Windows/`,
+            PATH = table.concat(path_folders(root), ":"),
+        }
+end
+
+test(
+    "on Windows a .sh command runs through the first bash.exe outside the Windows folder",
+    function()
+        -- Put the WSL launcher first on PATH and Git Bash after it
+        local root, env = windows_host("s.sh", SAY_SH, function(base)
+            return {
+                fake_program(base, "Windows/System32", "bash.exe", "wsl"),
+                fake_program(base, "git/bin", "bash.exe", "git-bash"),
+                fake_program(base, "other", "bash.exe", "other-bash"),
+            }
+        end)
+
+        -- Run it plainly and expect Git Bash, called by its absolute path with the script
+        local out, code = dev(root, { "s", "a" }, env)
+        eq(code, 0, out)
+        eq(out, `git-bash {root}/.dev/commands/s.sh a\n`)
+
+        -- Run it traced and expect the same bash to get -x
+        local traced = dev(root, { "-vvv", "s" }, env)
+        ok(traced:find(`git-bash -x {root}/.dev/commands/s.sh`, 1, true), traced)
+    end
+)
+
+test("on Windows a .sh command is refused when only the WSL launcher is left", function()
+    -- Leave the launcher in the Windows folder as the only bash.exe on PATH
+    local root, env = windows_host("s.sh", SAY_SH, function(base)
+        return { fake_program(base, "Windows/System32", "bash.exe", "wsl") }
+    end)
+
+    -- Run it and expect a refusal that names Git Bash and never starts the launcher
+    local out, code = dev(root, { "s" }, env)
+    eq(code, 1, out)
+    ok(out:find("needs Git Bash", 1, true), out)
+    ok(not out:find("wsl", 1, true), out)
+end)
+
+test("on Windows a .ps1 command runs through the absolute path of the pwsh on PATH", function()
+    -- Put a pwsh on PATH and write the command
+    local root, env = windows_host("p.ps1", SAY_PS1, function(base)
+        return { fake_program(base, "ps", "pwsh", "$0") }
+    end)
+
+    -- Run it with words and expect its absolute path then -File with the script and the words
+    local out, code = dev(root, { "p", "a", "b" }, env)
+    eq(code, 0, out)
+    eq(out, `{root}/ps/pwsh -File {root}/.dev/commands/p.ps1 a b\n`)
+end)
+
+test("a .ps1 command is refused off Windows", function()
+    -- Run a .ps1 command as a Linux host
+    local root = project({ ["p.ps1"] = SAY_PS1 })
+    local out, code = dev(root, { "p" }, { DEV_HOST_KERNEL = host.Kernel.LINUX })
+
+    -- Expect the refusal that names Windows
+    eq(code, 1, out)
+    ok(out:find("runs only on Windows", 1, true), out)
+end)
+
+test("on Windows a .ps1 command is refused when no pwsh is on PATH", function()
+    -- Leave PATH with a folder that holds no pwsh
+    local root, env = windows_host("p.ps1", SAY_PS1, function(base)
+        return { fake_program(base, "ps", "other", "other") }
+    end)
+
+    -- Run it and expect a refusal that names pwsh
+    local out, code = dev(root, { "p" }, env)
+    eq(code, 1, out)
+    ok(out:find("needs pwsh on PATH", 1, true), out)
+end)
+
+test("on Windows a sibling folder of the Windows folder still holds a usable bash.exe", function()
+    -- Name the Windows folder Windows and put a bash.exe in Windows2, which is outside it
+    local root, env = windows_host("s.sh", SAY_SH, function(base)
+        return { fake_program(base, "Windows2/bin", "bash.exe", "sibling") }
+    end)
+
+    -- Run it and expect the sibling folder's bash
+    local out, code = dev(root, { "s" }, env)
+    eq(code, 0, out)
+    eq(out, `sibling {root}/.dev/commands/s.sh\n`)
+end)
+
+test("on Windows a PATH folder that links into the Windows folder is barred", function()
+    -- Link a PATH folder to the Windows folder that holds the launcher
+    local root, env = windows_host("s.sh", SAY_SH, function(base)
+        fake_program(base, "Windows/System32", "bash.exe", "wsl")
+        assert(fs.symlink(`{base}/Windows/System32`, `{base}/alias`))
+        return { `{base}/alias` }
+    end)
+
+    -- Run it and expect a refusal, since the link resolves into the Windows folder
+    local out, code = dev(root, { "s" }, env)
+    eq(code, 1, out)
+    ok(out:find("needs Git Bash", 1, true), out)
+    ok(not out:find("wsl", 1, true), out)
+end)
+
+test("on Windows a relative PATH folder is resolved before the Windows folder is barred", function()
+    -- Name the launcher folder by a relative entry, which dev resolves from the project folder
+    local root, env = windows_host("s.sh", SAY_SH, function(base)
+        fake_program(base, "Windows/System32", "bash.exe", "wsl")
+        return { "Windows/System32" }
+    end)
+
+    -- Run it and expect a refusal, since the entry resolves into the Windows folder
+    local out, code = dev(root, { "s" }, env)
+    eq(code, 1, out)
+    ok(out:find("needs Git Bash", 1, true), out)
+    ok(not out:find("wsl", 1, true), out)
+end)
+
+test("on Windows a PATH folder that does not resolve is skipped", function()
+    -- Put a missing folder before Git Bash on PATH
+    local root, env = windows_host("s.sh", SAY_SH, function(base)
+        return { `{base}/missing`, fake_program(base, "git/bin", "bash.exe", "git-bash") }
+    end)
+
+    -- Run it and expect Git Bash, found past the missing folder
+    local out, code = dev(root, { "s" }, env)
+    eq(code, 0, out)
+    eq(out, `git-bash {root}/.dev/commands/s.sh\n`)
+end)
+
+test("on Windows an empty SystemRoot refuses the command and names SystemRoot", function()
+    -- Leave SystemRoot empty while a bash.exe sits on PATH
+    local root, env = windows_host("s.sh", SAY_SH, function(base)
+        return { fake_program(base, "git/bin", "bash.exe", "git-bash") }
+    end)
+    env.SystemRoot = ""
+
+    -- Run it and expect a refusal that names SystemRoot and starts no bash
+    local out, code = dev(root, { "s" }, env)
+    eq(code, 1, out)
+    ok(out:find("SystemRoot", 1, true), out)
+    ok(not out:find("git-bash", 1, true), out)
 end)
 
 test("dev run -- -h reaches a command", function()

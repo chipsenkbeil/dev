@@ -5,6 +5,7 @@ local os = require("@dev/os")
 local fetch = require("@dev/fetch")
 local fs = require("@dev/fs")
 local help = require("@dev/help")
+local host = require("@dev/host")
 local log = require("@dev/log")
 local luautypes = require("@dev/luautypes")
 local project = require("@dev/project")
@@ -500,6 +501,75 @@ local function positional_words(
     return words
 end
 
+local function folder_key(folder: string): string
+    local slashed = folder:gsub("\\", "/")
+    local trimmed = slashed:gsub("/+$", "")
+    return trimmed:lower()
+end
+
+---Find the first bash.exe in the PATH folders that lie outside the Windows folder.
+---
+---The Windows folder holds the WSL launcher, which maps paths and the working folder its own way.
+---Each folder is resolved first, so a link or a relative entry into the Windows folder is barred
+---too, and an entry that does not resolve is skipped. Without a resolvable SystemRoot it gives
+---back nil and the reason.
+---@return bash the absolute path of the bash.exe, or nil when none qualifies
+---@return reason why SystemRoot is unusable, or nil, which with a nil bash means none was found
+local function windows_bash(): (string?, string?)
+    -- Resolve the Windows folder, which has to exist to tell the launcher apart
+    local windows = os.getenv("SystemRoot")
+    local real_windows = if windows and windows ~= "" then fs.realpath(windows) else nil
+    if not real_windows then
+        return nil,
+            "SystemRoot is empty or names no folder, so the Windows folder cannot be told apart."
+    end
+
+    -- Split PATH the way the real OS does
+    local barred = folder_key(real_windows)
+    local separator = if os.name() == host.Kernel.WINDOWS then ";" else ":"
+
+    -- Take the first resolvable folder outside the Windows folder that holds a bash.exe
+    for entry in (os.getenv("PATH") or ""):gmatch(`[^{separator}]+`) do
+        local folder = fs.realpath((entry:gsub('"', "")))
+        if folder then
+            local key = folder_key(folder)
+            local inside = key == barred or key:sub(1, #barred + 1) == barred .. "/"
+            local candidate = `{folder}/bash.exe`
+            if not inside and fs.is_file(candidate) then
+                return candidate, nil
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function shell_argv(row: registry.Row, script: string): { string }
+    if row.lang == registry.Lang.PS1 then
+        if host.kernel() ~= host.Kernel.WINDOWS then
+            command.die("A .ps1 command runs only on Windows.")
+        end
+        local pwsh = os.which("pwsh")
+        if not pwsh then
+            return command.die("A .ps1 command needs pwsh on PATH, and none was found.")
+        end
+        return { pwsh, "-File", script }
+    elseif host.kernel() == host.Kernel.WINDOWS then
+        local bash, reason = windows_bash()
+        if reason then
+            return command.die(`A .sh command on Windows needs Git Bash, and {reason}`)
+        elseif not bash then
+            return command.die(
+                "A .sh command on Windows needs Git Bash, and no bash.exe on PATH sits outside "
+                    .. "the Windows folder. The WSL launcher does not count."
+            )
+        end
+        return if log.xtrace() then { bash, "-x", script } else { bash, script }
+    elseif log.xtrace() then
+        return { "bash", "-x", script }
+    end
+    return { script }
+end
+
 local function run_shell(
     row: registry.Row,
     script: string,
@@ -517,19 +587,9 @@ local function run_shell(
     flag_environment(shell_spec, opts)
     local words = positional_words(checked, args, passthrough)
     local relative = registry.relative({ source = row.source, script = script }, ctx.root)
+    local argv = shell_argv(row, script)
     if ctx.verbose >= 1 then
         stderr:write("+ ", relative, #words > 0 and " " or "", table.concat(words, " "), "\n")
-    end
-    local argv: { string }
-    if row.lang == registry.Lang.PS1 then
-        if os.name() ~= "Windows" then
-            command.die("A .ps1 command runs only on Windows.")
-        end
-        argv = { "pwsh", "-File", script }
-    elseif log.xtrace() then
-        argv = { "bash", "-x", script }
-    else
-        argv = { script }
     end
     for _, word in ipairs(words) do
         argv[#argv + 1] = word
