@@ -69,8 +69,17 @@ export type FmtCtx = Ctx
 
 export type TestCtx = Ctx
 
+export type LintProjectCtx = {
+    ---the project root, an absolute path
+    root: string,
+    ---0 to 4, after the `-v` flags
+    verbose: number,
+    ---mapping of every --skip word given, tool words included -> true
+    skip: { [string]: boolean },
+}
+
 ---Name the function `.dev/project/lint.luau` returns.
-export type LintProject = (lint: Lint, ctx: LintCtx) -> ()
+export type LintProject = (lint: Lint, ctx: LintProjectCtx) -> ()
 
 ---Name the function `.dev/project/fmt.luau` returns, whose number is the exit code.
 export type FmtProject = (ctx: FmtCtx) -> number?

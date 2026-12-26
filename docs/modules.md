@@ -936,8 +936,12 @@ of `fallback` when `text` has none, and nil when neither has one.
   `project_module(root, command)` returns the function that
   `.dev/project/COMMAND.luau` returns, nil when the file is absent, and fails
   naming the file when it returns anything else. `LintProject`, `FmtProject`
-  and `TestProject` type those functions, and `LintCtx`, `FmtCtx` and `TestCtx`
-  type their ctx, so a `--!strict` project module can name them.
+  and `TestProject` type those functions, and `LintProjectCtx`, `FmtCtx` and
+  `TestCtx` type their ctx, so a `--!strict` project module can name them.
+  `LintProjectCtx` holds `root`, the absolute project root as a string,
+  `verbose`, a number from 0 to 4 after the `-v` flags, and `skip`, a map from
+  every `--skip` word given, tool words included, to true. `LintCtx` stays the
+  plain root and verbose ctx the lint command itself gets.
 - `@dev/version`: `current` reads `dev.runtime.version`, and `compare` orders
   two semantic versions through `@dev/semver`. `dev.cli` refuses a project
   whose `[dev] min_version` is newer (`dev help flags`).

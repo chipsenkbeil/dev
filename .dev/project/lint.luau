@@ -7,7 +7,7 @@ local lintset = require("@dev/lintset")
 local os = require("@dev/os")
 
 type Lint = lintset.Lint
-type Ctx = lintset.Ctx
+type Ctx = lintset.LintProjectCtx
 
 local DOC_COLUMNS = 80
 
