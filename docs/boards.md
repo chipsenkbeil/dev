@@ -5717,9 +5717,10 @@ The refusals run in this order:
   rules above do not skip and whose change trunk does not hold is refused
   with ``Its change is not on trunk. Run `dev board land <id prefix>` first.``
   even when its check and reviews are recorded. A card with no land note and
-  no check record at a commit also hears the no-change route, the sentence
-  of the empty working copy refusal, which names `dev board label` for the
-  card. The board API's `move_to`
+  no check record at a commit also hears the no-change route and the
+  `--landed-with` route, the two sentences of the empty working copy refusal,
+  which name `dev board label` and `dev board move` for the card. The board
+  API's `move_to`
   proves the card too, and a `move_to` given a state skips that sentence. It
   runs inside the land. A jj project's land has an empty working
   copy after its merge, so it reads `workspace:state()` before the merge and
@@ -5743,7 +5744,9 @@ The refusals run in this order:
   sync`. A refused label leaves the workspace in place. A move into Release or
   Done of a card without the label whose working copy is empty is refused with
   ``The working-copy commit is empty. There is no change to land.`` followed by
-  a sentence that names the label route.
+  a sentence that names the label route and one that names
+  `dev board move ID COLUMN --landed-with OTHER`, COLUMN the column the move
+  named.
 - `--reason TEXT` goes with `--no-change` only, and records work done outside
   the repo. It is exit 2, with nothing written, without `--no-change`, with
   `--to-board` or with blank text. For an Icebox card it lifts the v4 heading
@@ -5752,14 +5755,17 @@ The refusals run in this order:
   in the card's workspace, a failed check row and the `needs:human` refusal.
 - A card whose change sits in another card's landed commit is not a no-change
   card, and `dev board move CARD release --landed-with OTHER` (or `done`)
-  closes it. `land` moves only the card it ran for, so the
+  closes it. Choose the no-change route when the card changed nothing, and
+  `--landed-with` when its change shipped in another card's commit.
+  `land` moves only the card it ran for, so the
   second card of a shared commit has an empty working copy and no land note.
   The flag takes the commit from OTHER's newest land note and refuses, exit 1
   and nothing written, unless OTHER is another card in Release or Done and
   trunk holds that commit. It skips the proof of the working copy, which the
   empty copy cannot give, and the card still needs every outcome ticked. After
   the move it writes the done note `Landed commit <commit> on trunk, in the
-  commit of card <OTHER>.`, which `ship` reads like a land note, so the card
+  commit of card <OTHER>, run by <NAME>.`, NAME the `DEV_AGENT` value, left
+  out when `DEV_AGENT` is unset. `ship` reads it like a land note, so the card
   ships with the release that carries OTHER's commit. The flag goes with a move
   into Release or Done only, and not with `--no-change` or `--to-board`, which
   exit 2.

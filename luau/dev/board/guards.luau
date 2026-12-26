@@ -459,14 +459,14 @@ export type ProofRefusalOpts = {
     state: ((root: string) -> (check.State?, string?))?,
 }
 
----Name the route that closes a card which lands nothing.
+---Name the routes that close a card which lands nothing or landed in another card's commit.
 ---@param card the card being moved
----@return the no-change sentence both refusals print
-local function no_change_route(card: core.Card): string
-    return `To close a card that lands nothing, run \`dev board label {card.id:sub(
-        1,
-        core.MIN_PREFIX
-    )} +{core.NO_CHANGE}\`, then move it to Done.`
+---@param column the column the move named
+---@return the no-change and landed-with sentences both refusals print
+local function no_change_route(card: core.Card, column: string): string
+    local short = card.id:sub(1, core.MIN_PREFIX)
+    return `To close a card that lands nothing, run \`dev board label {short} +{core.NO_CHANGE}\`, then move it to Done. `
+        .. `To close a card whose change landed in the commit of another card, run \`dev board move {short} {column} --landed-with OTHER\`.`
 end
 
 ---Say whether a card's notes tie it to a commit, by a land note or a check record.
@@ -524,13 +524,13 @@ local function proof_refusal(
                 card.id:sub(1, core.MIN_PREFIX)
             )
             if not tied_to_commit(comments) then
-                line ..= " " .. no_change_route(card)
+                line ..= " " .. no_change_route(card, column)
             end
             problems[#problems + 1] = line
         end
     else
         if why == land.EMPTY then
-            problems[1] = `{why} {no_change_route(card)}`
+            problems[1] = `{why} {no_change_route(card, column)}`
         else
             problems[1] = command.vcs_sentence(why or "", root)
         end

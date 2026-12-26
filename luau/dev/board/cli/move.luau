@@ -893,7 +893,7 @@ local function move_once(
     end
     if partner_commit and partner_short and card.column ~= column then
         local landed_text =
-            `Landed commit {partner_commit} on trunk, in the commit of card {partner_short}.`
+            `Landed commit {partner_commit} on trunk, in the commit of card {partner_short}{run_by}.`
         local noted, why =
             backend:note(card.id, landed_text, held and held.fence, { kind = core.NoteKind.DONE })
         if not noted then

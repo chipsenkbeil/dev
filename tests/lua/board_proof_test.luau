@@ -5,6 +5,7 @@ local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local check = require("@dev/board/check")
 local clock = require("@dev/board/clock")
+local land = require("@dev/board/land")
 local review = require("@dev/board/review")
 local cmd_board = require("@dev/cmd/board")
 local ws = require("@dev/cmd/ws")
@@ -117,7 +118,10 @@ local function empty_move(backend, column, holds, extra)
 end
 
 local NO_CHANGE_SENTENCE =
-    `To close a card that lands nothing, run \`dev board label %s +{board.NO_CHANGE}\`, then move it to Done.`
+    `To close a card that lands nothing, run \`dev board label %s +{board.NO_CHANGE}\`, then move it to Done. `
+
+local LANDED_WITH_SENTENCE =
+    "To close a card whose change landed in the commit of another card, run `dev board move %s %s --landed-with OTHER`."
 
 local function trunk_holds()
     return true
@@ -169,6 +173,26 @@ test("a card with no landed note is refused with an empty working copy", functio
     ok(result.message:find("There is no change to land", 1, true), result.message)
     ok(result.message:find(NO_CHANGE_SENTENCE:format("cccccccc"), 1, true), result.message)
 end)
+
+for _, column in ipairs({ support.COLUMN_NAME.DONE, support.COLUMN_NAME.RELEASE }) do
+    test(`an empty working copy refusal into {column} offers the landed-with route`, function()
+        -- Refuse a card with no landed note
+        local backend = proof_backend({ ticked = true })
+        local result = empty_move(backend, column, trunk_holds)
+
+        -- Expect the landed-with route after the no-change sentence, naming the column
+        eq(result.code, 1)
+        ok(
+            result.message:find(
+                NO_CHANGE_SENTENCE:format("cccccccc")
+                    .. LANDED_WITH_SENTENCE:format("cccccccc", column),
+                1,
+                true
+            ),
+            result.message
+        )
+    end)
+end
 
 test("a landed card with an unticked outcome is refused with an empty working copy", function()
     local backend = proof_backend({ landed = true })
@@ -944,9 +968,12 @@ for _, column in ipairs({ support.COLUMN_NAME.RELEASE, support.COLUMN_NAME.DONE 
     test(`a --landed-with move into {column} notes the other card's commit`, function()
         local backend = partner_backend({})
         local asked
-        local result = partner_move(backend, { [2] = column }, function(_, commit, rev)
-            asked = { commit = commit, rev = rev }
-            return true
+        local result
+        support.with_env("DEV_AGENT", nil, function()
+            result = partner_move(backend, { [2] = column }, function(_, commit, rev)
+                asked = { commit = commit, rev = rev }
+                return true
+            end)
         end)
         eq(result.code, nil, result.message)
         eq(result.output, `moved cccccccc to {column}`)
@@ -959,6 +986,35 @@ for _, column in ipairs({ support.COLUMN_NAME.RELEASE, support.COLUMN_NAME.DONE 
         eq(calls[#calls - 1], { "move", ID_C, column })
     end)
 end
+
+test("a --landed-with done note under DEV_AGENT names the closing agent", function()
+    -- Close the card under a named agent
+    local backend = partner_backend({})
+    local result
+    support.with_env("DEV_AGENT", AGENT, function()
+        result = partner_move(backend)
+    end)
+
+    -- Expect the run-by clause at the end of the note
+    eq(result.code, nil, result.message)
+    local calls = backend.calls
+    eq(
+        calls[#calls][3],
+        "Landed commit abcdef1234 on trunk, in the commit of card dddddddd, run by " .. AGENT .. "."
+    )
+end)
+
+test("a --landed-with done note with the run-by clause still reads as a land note", function()
+    -- Close the card under a named agent
+    local backend = partner_backend({})
+    support.with_env("DEV_AGENT", AGENT, function()
+        partner_move(backend)
+    end)
+
+    -- Expect the land reader to find the commit, so ship counts the card
+    local calls = backend.calls
+    eq(land.landed_commit({ { body = calls[#calls][3] } }), "abcdef1234")
+end)
 
 test("a --landed-with move accepts another card that is already in Done", function()
     local backend = partner_backend({ column = support.COLUMN_NAME.DONE })

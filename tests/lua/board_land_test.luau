@@ -4853,6 +4853,13 @@ if has_jj then
         return `To close a card that lands nothing, run \`dev board label {id:sub(1, 8)} +{board.NO_CHANGE}\`, then move it to Done.`
     end
 
+    local function landed_with_sentence(id)
+        return `then move it to Done. To close a card whose change landed in the commit of another card, run \`dev board move {id:sub(
+            1,
+            8
+        )} {support.COLUMN_NAME.DONE} --landed-with OTHER\`.`
+    end
+
     local function no_change_flag()
         return `+{board.NO_CHANGE}`
     end
@@ -4869,6 +4876,7 @@ if has_jj then
         eq(code, 1, out)
         ok(out:find("Run `dev board land " .. id:sub(1, 8) .. "` first.", 1, true), out)
         ok(out:find(no_change_sentence(id), 1, true), out)
+        ok(out:find(landed_with_sentence(id), 1, true), out)
         ok(column_of(project.home, id) ~= support.COLUMN_NAME.DONE)
     end)
 
