@@ -200,6 +200,13 @@ rows. A card that touches platform code carries the `platform-only` label.
 Without the label, `dev board land` refuses a row that runs a pipeline only a
 trunk or nightly trigger starts.
 
+The `windows-lint` job in `.ci/trunk.lua` runs `cargo clippy --locked
+--all-targets --all-features -- -D warnings` on the `windows-rust` target, so
+the `cfg(windows)` code that Linux never compiles gets linted. The trunk and
+nightly triggers start it, and a red run files a red card. A card that changes
+Windows-only Rust code adds the row `ci run trunk --local --job windows-lint`
+and the `platform-only` label.
+
 A green `dev board ship` cuts the next patch tag. `dev release tag` is the
 last row of `checks` under `[board.release]` in `.dev/config.toml`, so a ship
 whose earlier row fails tags nothing. It reads the newest

@@ -48,6 +48,22 @@ return {
                 ci.sh(CARGO .. "./target/debug/dev lint </dev/null", { title = "lint" })
             end,
         },
+        ["windows-lint"] = {
+            title = "clippy on ${target}",
+            matrix = { { target = "windows-rust" } },
+            run = function()
+                ci.sh({
+                    "cargo",
+                    "clippy",
+                    "--locked",
+                    "--all-targets",
+                    "--all-features",
+                    "--",
+                    "-D",
+                    "warnings",
+                }, { title = "clippy" })
+            end,
+        },
         test = {
             title = "test on ${target}",
             matrix = { { target = "linux-rust", shape = "large" } },
