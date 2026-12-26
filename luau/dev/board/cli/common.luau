@@ -77,10 +77,11 @@ end
 
 ---Write the refusal of a command that only a lead runs.
 ---@param action what the lead does, nil for deleting a card
-local function not_lead_message(action: string?): string
+---@param ask what to bring to the lead, as a phrase that follows `Ask the lead`
+local function not_lead_message(action: string?, ask: string?): string
     local agent = os.getenv("DEV_AGENT") or ""
-    local ask = if action then "" else ", with the card and the reason"
-    return `Only the lead {action or "deletes a card"}. DEV_AGENT {agent} is not a lead name, whose role segment is lead, and a name with no slash counts as the lead only at a terminal. Ask the lead{ask}.`
+    local bring = ask or if action then "" else ", with the card and the reason"
+    return `Only the lead {action or "deletes a card"}. DEV_AGENT {agent} is refused. Ask the lead{bring}.`
 end
 
 ---The folder of the spec files, one per subcommand

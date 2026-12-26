@@ -2248,6 +2248,11 @@ test(
         )
         eq(code, 1, out)
         ok(out:find("Only the lead deletes an outcome", 1, true), out)
+        ok(out:find("DEV_AGENT dotfiles/implementer/95f0e009/1 is refused", 1, true), out)
+        ok(out:find("Ask the lead, with the card, the number and the reason.", 1, true), out)
+        for _, rule in ipairs({ "role segment", "slash", "terminal", "lead name" }) do
+            eq(out:find(rule, 1, true), nil, out)
+        end
         eq(#document(file_of(home)).cards[1].outcomes, 3)
 
         -- Delete as the lead with a reason

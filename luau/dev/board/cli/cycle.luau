@@ -535,7 +535,7 @@ function M.lift(backend: core.Backend, opts: command.Opts, args: command.Args): 
     local by = agent_name() or runner.claimant()
     if not guards.is_lead(by) then
         return failure(
-            `{by} cannot lift the review round cap of card {short}. Only a lead lifts it, under a name whose role is lead.`
+            `{by} cannot lift the review round cap of card {short}. Only a lead lifts it. Ask the lead.`
         )
     end
     local past, comments_why = backend:comments(card.id)

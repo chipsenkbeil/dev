@@ -121,7 +121,10 @@ test("a lead command refuses an empty or slashless name when stdin is no termina
         -- Expect a refusal with no call
         eq(code, 1, out)
         ok(out:find("Only the lead deletes a card", 1, true), out)
-        ok(out:find("only at a terminal", 1, true), out)
+        ok(out:find("Ask the lead, with the card and the reason.", 1, true), out)
+        for _, rule in ipairs({ "role segment", "slash", "terminal", "lead name" }) do
+            eq(out:find(rule, 1, true), nil, out)
+        end
         eq(read(root, "calls"), "")
         eq(requests(root), "")
 
@@ -137,6 +140,11 @@ test("a lead command refuses an empty or slashless name when stdin is no termina
         -- Expect the same refusal with no call
         eq(code, 1, out)
         ok(out:find("Only the lead deletes an outcome", 1, true), out)
+        ok(out:find(`DEV_AGENT {name} is refused`, 1, true), out)
+        ok(out:find("Ask the lead.", 1, true), out)
+        for _, rule in ipairs({ "role segment", "slash", "terminal", "lead name" }) do
+            eq(out:find(rule, 1, true), nil, out)
+        end
         eq(read(root, "calls"), "")
         eq(requests(root), "")
     end

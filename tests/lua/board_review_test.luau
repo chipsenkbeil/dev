@@ -954,7 +954,10 @@ test("a lift is refused for a name that is not a lead", function()
         local out, code = lift(root, home, id, name, "I want more rounds")
         eq(code, 1, out)
         ok(out:find(`{name} cannot lift the review round cap`, 1, true), out)
-        ok(out:find("Only a lead lifts it", 1, true), out)
+        ok(out:find("Only a lead lifts it. Ask the lead.", 1, true), out)
+        for _, rule in ipairs({ "role", "slash", "terminal", "lead name" }) do
+            eq(out:find(rule, 1, true), nil, out)
+        end
     end
     eq(#lift_bodies(home), 0)
 end)

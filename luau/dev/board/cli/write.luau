@@ -1035,10 +1035,12 @@ function M.outcome(backend: core.Backend, opts: command.Opts, args: command.Args
         if not outcome_text:find("%S") then
             return usage(`The {REASON_FLAG} flag needs the reason.`)
         end
-        local agent = os.getenv("DEV_AGENT") or ""
-        if not guards.is_lead(agent) then
+        if not guards.is_lead(os.getenv("DEV_AGENT") or "") then
             return failure(
-                `Only the lead deletes an outcome. DEV_AGENT {agent} is not a lead name, whose role segment is lead, and a name with no slash counts as the lead only at a terminal. Ask the lead, with the card, the number and the reason.`
+                common.not_lead_message(
+                    "deletes an outcome",
+                    ", with the card, the number and the reason"
+                )
             )
         end
     else

@@ -296,9 +296,8 @@ on that board. When the card is an epic and the column is the Done column, dev
 opens the board again with `[board.pomb] lead_token`, as `delete` does, and
 sends the move with it, and never queues it when Pomb is unreachable. Pomb
 grants `epics.manage` to the `lead` preset and above. A `DEV_AGENT` that is not
-a lead is refused with `Only the lead closes an epic. DEV_AGENT NAME is not a
-lead name, whose role segment is lead, and a name with no slash counts as the
-lead only at a terminal. Ask the lead.` before the move goes out, and an unset
+a lead is refused with `Only the lead closes an epic. DEV_AGENT NAME is
+refused. Ask the lead.` before the move goes out, and an unset
 `lead_token` exits 1 naming `epics.manage`. The move still refuses a child that
 is open and an outcome that is unticked, and names the count and the outcomes.
 
