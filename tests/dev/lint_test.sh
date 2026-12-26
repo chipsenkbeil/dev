@@ -128,6 +128,22 @@ rc=$?
 assert_eq "a tree of strict dev modules exits 0" "$rc" "0" "$out"
 rm -r "$TMP/luau"
 
+if command -v stylua >/dev/null 2>&1; then
+    mkdir -p "$TMP/luau/dev"
+    printf -- '--!strict\nlocal x:number=1\nreturn x\n' >"$TMP/luau/dev/x.luau"
+    out="$(lint)"
+    rc=$?
+    assert_eq "a misformatted luau file exits non-zero" "$((rc != 0))" "1" "$out"
+    assert_contains "a misformatted luau file names stylua among the failed checks" "$(printf '%s\n' "$out" | grep 'These checks failed:')" "stylua"
+    printf -- '--!strict\nlocal x: number = 1\nreturn x\n' >"$TMP/luau/dev/x.luau"
+    out="$(lint)"
+    rc=$?
+    assert_eq "a luau file with a type annotation in the stylua form passes" "$rc" "0" "$out"
+    rm -r "$TMP/luau"
+else
+    printf 'skip - the luau format check (needs stylua)\n'
+fi
+
 if command -v luau-analyze >/dev/null 2>&1; then
     mkdir -p "$TMP/tests/lua"
     printf 'local unused = 1\nreturn arg\n' >"$TMP/tests/lua/ok.luau"

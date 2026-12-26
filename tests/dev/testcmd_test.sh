@@ -252,6 +252,9 @@ for arg in "$@"; do
     [ "$arg" = "--no-tests=pass" ] && exit 0
 done
 [ -n "$FAKE_CARGO_LOG" ] && echo "$*" >>"$FAKE_CARGO_LOG"
+case "$*" in
+*every_native_suite_should_pass*) exit "${FAKE_NATIVE_EXIT:-0}" ;;
+esac
 [ "$1 $2" = "nextest run" ] && exit "${FAKE_NEXTEST_EXIT:-0}"
 [ "$1 $2" = "test --doc" ] && exit "${FAKE_DOC_EXIT:-0}"
 exit 0
@@ -333,6 +336,29 @@ WORDS=(nomatch)
 out="$(ROOT="$BARE" real_dev FAKE_NEXTEST_EXIT=4)"
 rc=$?
 assert_eq "a filter that matches no nextest test keeps its exit code without a project module" "$rc" "4"
+
+NATIVE="$TMP/native"
+cp -R "$REAL" "$NATIVE"
+printf '[package]\nname = "scratch"\n' >"$NATIVE/Cargo.toml"
+
+WORDS=()
+out="$(ROOT="$NATIVE" real_dev "FAKE_CARGO_LOG=$TMP/native.log")"
+rc=$?
+assert_eq "an unfiltered run with a Cargo.toml passes when the native suites pass" "$rc" "0"
+assert_line "an unfiltered run with a Cargo.toml runs the native suites on the default features" "$(cat "$TMP/native.log")" "nextest run --locked every_native_suite_should_pass"
+assert_line "an unfiltered run with a Cargo.toml still runs the suites" "$out" "PASS tests/a/pass_test.sh"
+
+WORDS=()
+out="$(ROOT="$NATIVE" real_dev FAKE_NATIVE_EXIT=5)"
+rc=$?
+assert_eq "a failing native suite run ends the run with its exit code" "$rc" "5"
+assert_not_contains "a failing native suite run starts no suite" "$out" "PASS"
+
+WORDS=(tests/a/pass_test.sh)
+out="$(ROOT="$NATIVE" real_dev FAKE_NATIVE_EXIT=5 "FAKE_CARGO_LOG=$TMP/named.log")"
+rc=$?
+assert_eq "a run naming a suite path skips the native suites" "$rc" "0"
+assert_not_contains "a run naming a suite path never calls the native suites" "$(cat "$TMP/named.log")" "every_native_suite_should_pass"
 
 if [ "$fails" -gt 0 ]; then
     printf '\n%d failure(s)\n' "$fails"
