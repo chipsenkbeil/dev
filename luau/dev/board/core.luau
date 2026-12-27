@@ -1852,6 +1852,13 @@ function M.is_card_prefix(word: string): boolean
     return #word >= M.MIN_PREFIX and word:find("^[%x-]+$") ~= nil
 end
 
+---Test whether `id` is a plain card id that no path or file body can misread.
+---@param id the value to test
+---@return whether it holds 1 to 64 letters, digits, underscores or hyphens
+function M.is_card_id(id: unknown): boolean
+    return type(id) == "string" and #id <= 64 and id:find("^[%w_-]+$") ~= nil
+end
+
 ---The comment kinds, with question sent only by `ask`.
 M.NoteKind = {
     DECISION = "decision",

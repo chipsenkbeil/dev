@@ -6952,6 +6952,30 @@ test("a board file with a malformed seat row is refused", function()
     ok(why:find("is not a board file", 1, true), why)
 end)
 
+test("a board file whose card id is not a plain id is refused and a store id loads", function()
+    -- Rewrite a card's id in the board file to each hostile shape
+    local _, home = local_board()
+    local backend = localboard.new({ name = "mine", path = file_of(home), private = true })
+    local card = assert(backend:add("held", support.COLUMN_NAME.ICEBOX, {}))
+    local plain = assert(backend:seats(card.id))
+    local hostile = { "../x", "a/b", "a\nfence=1", "", "a.b", string.rep("a", 65), 7, true }
+    local through = {}
+    for _, id in ipairs(hostile) do
+        local doc = document(file_of(home))
+        card_named(doc, "held").id = id
+        assert(fs.write(file_of(home), assert(json.encode(doc))))
+        local seats, why = backend:seats(tostring(id))
+        if seats == nil and why:find("is not a board file", 1, true) then
+            continue
+        end
+        through[#through + 1] = tostring(id)
+    end
+
+    -- Expect every hostile id refused and the store id to have loaded
+    eq(plain, {})
+    eq(through, {})
+end)
+
 test("a seat answer on a local board is kept, replaced and reset open", function()
     -- Claim a card
     local _, home = local_board()

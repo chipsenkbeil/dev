@@ -159,6 +159,54 @@ test("a state write that cannot make its pending file returns the write reason",
     eq({ written, message, reason, detail }, { nil, nil, board.FileReason.WRITE, path })
 end)
 
+test("a card id that is not plain never reaches a state file", function()
+    -- Point the state at a scratch home and plant a sentinel where ../x lands
+    local previous = dev_os.getenv("XDG_STATE_HOME") or ""
+    local home = support.tempdir()
+    dev_os.setenv("XDG_STATE_HOME", home)
+    local sentinel = claims.dir() .. "/../x"
+    assert(fs.mkdir(claims.dir(), { parents = true }))
+    assert(fs.write(sentinel, "keep"))
+    local hostile = { "../x", "a/b", "a\nfence=1", "", "a.b", string.rep("a", 65) }
+
+    -- Run path, write, stop and the clock path on each id
+    local failures = {}
+    for _, id in ipairs(hostile) do
+        failures[#failures + 1] = {
+            pcall(claims.path, id),
+            pcall(claims.write, { card = id, fence = 1, pid = 1 }),
+            pcall(claims.stop, id),
+            (pcall(clock.path, id)),
+        }
+    end
+    local kept = fs.read(sentinel)
+    local listed = dev_os.capture({ "ls", "-A", claims.dir() })
+
+    -- Restore the environment
+    dev_os.setenv("XDG_STATE_HOME", previous)
+
+    -- Check every call refused and nothing was written or removed
+    for _, row in ipairs(failures) do
+        eq(row, { false, false, false, false })
+    end
+    eq(kept, "keep")
+    eq(listed, "")
+end)
+
+test("a plain card id of 64 characters makes a state path", function()
+    -- Build the path for the longest id and one with underscore and hyphen
+    local previous = dev_os.getenv("XDG_STATE_HOME") or ""
+    dev_os.setenv("XDG_STATE_HOME", support.tempdir())
+    local longest = string.rep("a", 64)
+    local path = claims.path(longest)
+    local other = claims.path("A_b-9")
+    dev_os.setenv("XDG_STATE_HOME", previous)
+
+    -- Check the file name is the id itself
+    eq(path:sub(-65), "/" .. longest)
+    eq(other:sub(-6), "/A_b-9")
+end)
+
 test("a take that cannot write its claim state prints the write sentence once", function()
     -- Block the claim's pending file in a scratch home
     local previous = dev_os.getenv("XDG_STATE_HOME") or ""

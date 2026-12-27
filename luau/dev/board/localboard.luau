@@ -335,7 +335,7 @@ local function is_seat(row: Fields): boolean
 end
 
 local function is_card(row: Fields): boolean
-    return type(row.id) == "string"
+    return core.is_card_id(row.id)
         and type(row.name) == "string"
         and typed(row.description, "string")
         and typed(row.column_id, "string")

@@ -39,9 +39,12 @@ function M.dir(): string
 end
 
 ---Name the state file of a card.
----@param card the card's full id
+---@param card the card's full id, which must be a plain id
 ---@return path the file
 function M.path(card: string): string
+    if not core.is_card_id(card) then
+        error(`not a plain card id: {string.format("%q", tostring(card))}`)
+    end
     return M.dir() .. "/" .. card
 end
 
