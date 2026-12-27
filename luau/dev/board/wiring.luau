@@ -2017,22 +2017,18 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
         check_only = carried ~= nil and not full
         others[#others + 1] = other
     end
-    if (carried or config.get(root_of(backend), "board.land.always") ~= nil) and held_turn then
+    local trunk_text, read_why = land.trunk_config(root_of(backend))
+    if not trunk_text then
+        return failure("Card " .. short .. " cannot land. " .. text.sentence(read_why or "")), nil
+    end
+    local trunk_always = config.get_text(root_of(backend), "board.land.always", trunk_text)
+    if (carried or trunk_always ~= nil) and held_turn then
         local stretched = turn.stretch(backend, held_turn, turn.RECHECK_LEASE_SECONDS)
         if not stretched.ok then
             local lost = failure("Card " .. short .. " cannot land. " .. (stretched.message or ""))
             lost.lost = true
             return lost, nil
         end
-    end
-    local trunk_text = ""
-    if carried then
-        local read, read_why = land.trunk_config(root_of(backend))
-        if not read then
-            return failure("Card " .. short .. " cannot land. " .. text.sentence(read_why or "")),
-                nil
-        end
-        trunk_text = read
     end
     local unchecked: string?
     local compiled: { string }?
@@ -2071,17 +2067,11 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
         end
     end
     if not unchecked then
-        local always_rows: unknown
-        if carried then
-            always_rows = config.get_text(root_of(backend), "board.land.always", trunk_text)
-        else
-            always_rows = config.get(root_of(backend), "board.land.always")
-        end
         unchecked, always = land.always_problem({
             root = root_of(backend),
             commit = state.commit,
             card = short,
-            rows = always_rows,
+            rows = trunk_always,
             skip = ran,
             note = command.note,
             renew = renew_rows,

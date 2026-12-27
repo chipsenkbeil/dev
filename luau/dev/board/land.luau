@@ -2244,14 +2244,15 @@ function M.trunk_config(root: string): (string?, string?)
         end
         return text, nil
     end
-    local listed = jj_out(root, "file", "list", "-r", TRUNK_REVSET, CONFIG_PATH)
+    local fileset = `root:"{CONFIG_PATH}"`
+    local listed = jj_out(root, "file", "list", "-r", TRUNK_REVSET, fileset)
     if listed == nil then
         return nil, "The `jj` command could not list " .. CONFIG_PATH .. " at trunk."
     end
     if listed == "" then
         return "", nil
     end
-    local text = jj_out(root, "file", "show", "-r", TRUNK_REVSET, CONFIG_PATH)
+    local text = jj_out(root, "file", "show", "-r", TRUNK_REVSET, fileset)
     if text == nil then
         return nil, "The `jj` command could not read " .. CONFIG_PATH .. " at trunk."
     end

@@ -2461,6 +2461,7 @@ if has_jj then
 
     local TRIGGER_ROW = "ci run platforms --local -- v1"
     local FREEZE_SETTING = "\n[board.trunk]\nfreeze_on_red = true\n"
+    local TRUNK_CONFIG_FILESET = 'root:".dev/config.toml"'
 
     local function trigger_runs(status)
         return '{"runs":[{"run":"r7","commit":"' .. COMMIT .. '","status":"' .. status .. '"}]}'
@@ -2719,31 +2720,34 @@ if has_jj then
         end)
     end)
 
-    test("with freeze_on_red, land lands and says so when trunk's config cannot be read", function()
-        with_trigger_ci(nil, function(stubs)
-            -- Fail every jj call that names the config file
-            local project = jj_project(FREEZE_SETTING)
-            set_runs(stubs, project, "failed")
-            local id = verified_card(project)
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP, LOG_FAIL_AT = ".dev/config.toml" }
-            )
+    test(
+        "with freeze_on_red, land refuses and says so when trunk's config cannot be read",
+        function()
+            with_trigger_ci(nil, function(stubs)
+                -- Fail every jj call that names the config file
+                local project = jj_project(FREEZE_SETTING)
+                set_runs(stubs, project, "failed")
+                local id = verified_card(project)
+                local out, code = dev(
+                    project,
+                    { "board", "land", id },
+                    { LAND_TRUNK = LAND_TRUNK_KEEP, LOG_FAIL_AT = TRUNK_CONFIG_FILESET }
+                )
 
-            -- Expect the land to go on and the output to carry the reason
-            eq(code, 0, out)
-            ok(
-                out:find(
-                    "The freeze was not checked: The `jj` command could not list "
-                        .. ".dev/config.toml at trunk.",
-                    1,
-                    true
-                ),
-                out
-            )
-        end)
-    end)
+                -- Expect the land to refuse and the output to carry the reason
+                eq(code, 1, out)
+                ok(
+                    out:find(
+                        "The freeze was not checked: The `jj` command could not list "
+                            .. ".dev/config.toml at trunk.",
+                        1,
+                        true
+                    ),
+                    out
+                )
+            end)
+        end
+    )
 
     test("with freeze_on_red, land says so when the working copy lacks trunk's tip", function()
         with_trigger_ci(nil, function(stubs)
@@ -2786,7 +2790,7 @@ if has_jj then
         end)
     end)
 
-    test("without freeze_on_red, an unreadable trunk config prints nothing", function()
+    test("without freeze_on_red, an unreadable trunk config refuses with no freeze line", function()
         with_trigger_ci(nil, function(stubs)
             -- Fail every jj call that names the config file, with the key unset
             local project = jj_project()
@@ -2795,11 +2799,12 @@ if has_jj then
             local out, code = dev(
                 project,
                 { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP, LOG_FAIL_AT = ".dev/config.toml" }
+                { LAND_TRUNK = LAND_TRUNK_KEEP, LOG_FAIL_AT = TRUNK_CONFIG_FILESET }
             )
 
-            -- Expect the land to go on with no freeze line
-            eq(code, 0, out)
+            -- Expect the trunk-read refusal and no freeze line
+            eq(code, 1, out)
+            ok(out:find("could not list .dev/config.toml at trunk", 1, true), out)
             eq(out:find("The freeze was not checked", 1, true), nil, out)
         end)
     end)
@@ -5630,6 +5635,90 @@ if has_jj then
         local id = review_ready(project)
 
         -- Refuse the land naming the always row and its failure
+        refused(project, id, {
+            "Running row 1 of 1 with `false`",
+            "The always row failed. Nothing was pushed.",
+        }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+    end)
+
+    local function dropped_always_land(moved)
+        -- Hold a failing always row in trunk and drop it from the working project config
+        local project = compile_project('always = ["false"]')
+        local dropped = table.concat({ "[board]", 'backend = "local"', 'name = "mine"', "" }, "\n")
+        assert(fs.write(project.root .. "/.dev/config.toml", dropped), "write failed")
+        local id = review_ready(project)
+        if moved then
+            trunk_moves(project, { ["docs.txt"] = "docs\n" })
+            rebase_onto_trunk(project.root)
+        end
+
+        -- Refuse the land on trunk's row
+        refused(project, id, {
+            "Running row 1 of 1 with `false`",
+            "The always row failed. Nothing was pushed.",
+        }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+    end
+
+    test(
+        "land runs trunk's always row when the landing change drops it, nothing carried",
+        function()
+            dropped_always_land(false)
+        end
+    )
+
+    test(
+        "land runs trunk's always row when the landing change drops it, a commit carried",
+        function()
+            dropped_always_land(true)
+        end
+    )
+
+    local function unreadable_trunk_land(moved)
+        -- Fail every jj call that names the config file
+        local project = compile_project('always = ["true"]')
+        local id = review_ready(project)
+        if moved then
+            trunk_moves(project, { ["docs.txt"] = "docs\n" })
+            rebase_onto_trunk(project.root)
+        end
+
+        -- Refuse with the trunk-read reason
+        refused(project, id, {
+            `Card {id:sub(1, 8)} cannot land.`,
+            "The `jj` command could not list .dev/config.toml at trunk.",
+        }, { LAND_TRUNK = LAND_TRUNK_KEEP, LOG_FAIL_AT = TRUNK_CONFIG_FILESET })
+    end
+
+    test("land refuses when trunk's config cannot be read and nothing carried", function()
+        unreadable_trunk_land(false)
+    end)
+
+    test("land refuses when trunk's config cannot be read and a commit carried", function()
+        unreadable_trunk_land(true)
+    end)
+
+    test("land runs the user config always row when trunk sets none", function()
+        -- Leave always unset in trunk and set a row in the user config
+        local marker = support.tempdir() .. "/user-always"
+        local project = compile_project("")
+        local user = table.concat({ "[board.land]", `always = ["touch {marker}"]`, "" }, "\n")
+        assert(fs.write(project.home .. "/.config/dev/config.toml", user), "write failed")
+        local id = review_ready(project)
+
+        -- Land it and expect the user row to have run
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        ok(fs.is_file(marker), "the user config always row never ran")
+    end)
+
+    test("land runs trunk's failing always row ahead of a passing user config row", function()
+        -- Hold a failing always row in trunk and a passing one in the user config
+        local project = compile_project('always = ["false"]')
+        local user = table.concat({ "[board.land]", 'always = ["true"]', "" }, "\n")
+        assert(fs.write(project.home .. "/.config/dev/config.toml", user), "write failed")
+        local id = review_ready(project)
+
+        -- Refuse the land on trunk's row
         refused(project, id, {
             "Running row 1 of 1 with `false`",
             "The always row failed. Nothing was pushed.",
