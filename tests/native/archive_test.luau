@@ -10,6 +10,8 @@ local function check(name, fn)
     if not ok then
         failed = true
         print(`FAIL {name}: {tostring(err)}`)
+    else
+        print(`ok   {name}`)
     end
 end
 

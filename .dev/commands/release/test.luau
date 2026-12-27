@@ -8,6 +8,7 @@ local SUITES = {
     "tests/native/os_test.luau",
     "tests/native/fs_test.luau",
     "tests/native/shell_test.luau",
+    "tests/native/archive_test.luau",
 }
 
 local function execute(opts, args, ctx)
@@ -48,7 +49,8 @@ return command({
     long = table.concat({
         "Runs BINARY with `--version` and then BINARY with `-l SUITE` in the project root for",
         "each of `tests/native/runtime_test.luau`, `tests/native/os_test.luau`,",
-        "`tests/native/fs_test.luau` and `tests/native/shell_test.luau`, in that order.",
+        "`tests/native/fs_test.luau`, `tests/native/shell_test.luau` and",
+        "`tests/native/archive_test.luau`, in that order.",
         "",
         "- `--tag TAG` refuses a binary whose `--version` is not `dev TAG`.",
         "- It exits 1 on the first failure and prints what failed, naming the suite.",
