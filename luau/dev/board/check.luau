@@ -6,6 +6,7 @@ local fs = require("@dev/fs")
 local json = require("@dev/json")
 local registry = require("@dev/registry")
 local review = require("@dev/board/review")
+local secretref = require("@dev/board/secretref")
 local shape = require("@dev/shape")
 local vcs = require("@dev/vcs")
 local command = require("@dev/command")
@@ -24,6 +25,25 @@ M.MAX_SECONDS = 86400
 
 ---The env name a row reads to learn the git tree id of the commit the check records.
 M.TREE_ENV = "DEV_CHECK_TREE"
+
+---The user config keys that hold a board token.
+local TOKEN_KEYS = { "token", "lead_token", "reviewer_token", "verifier_token" }
+
+---List the variables that hold a board token, to remove from a row's environment.
+---
+---Only the user file sets a token, so the project file is never read here.
+---@return names `DEV_BOARD_TOKEN` and each variable an `env:` token reference names
+local function token_unset(): { string }
+    local names = { "DEV_BOARD_TOKEN" }
+    for _, key in ipairs(TOKEN_KEYS) do
+        local ref = secretref.of(config.user("board.pomb." .. key) :: string?)
+        local name = if ref then ref:match("^env:(.+)$") else nil
+        if name then
+            names[#names + 1] = name
+        end
+    end
+    return names
+end
 
 ---Read the seconds a checks row may take when `--timeout` is not given.
 ---
@@ -1019,6 +1039,7 @@ function M.run(opts: RunOpts): Row
         cwd = opts.root,
         merge = true,
         env = opts.env,
+        unset = token_unset(),
         on_text = run_id_watcher(opts.on_run_id),
     })
     local negated = opts.run:match(NEGATED) ~= nil
@@ -1154,6 +1175,7 @@ function M.start(opts: StartOpts): (string?, Row?)
         cwd = opts.root,
         merge = true,
         env = opts.env,
+        unset = token_unset(),
     })
     local run_id: string?
     for line in output:gmatch("[^\n]+") do
@@ -1855,6 +1877,7 @@ function M.run_group(opts: RunGroupOpts): { Row }
         cwd = opts.root,
         merge = true,
         env = opts.env,
+        unset = token_unset(),
         on_text = run_id_watcher(opts.on_run_id),
     })
     local run_id = opts.attach or M.run_id(output)

@@ -377,6 +377,116 @@ test("a negated row passes on no match, fails on a match and fails as an error",
     eq(check.argv("!"), nil)
 end)
 
+local USER_TOKENS = table.concat({
+    "[board.pomb]",
+    'token = "env:DEV_TEST_POMB_TOKEN"',
+    'lead_token = "env:DEV_TEST_LEAD_TOKEN"',
+    "",
+}, "\n")
+
+---The variables each row probes with printenv.
+local PROBED =
+    { "DEV_BOARD_TOKEN", "DEV_TEST_POMB_TOKEN", "DEV_TEST_LEAD_TOKEN", "DEV_TEST_UNRELATED" }
+
+local function token_root()
+    -- Let the project file name the unrelated variable, which a project file must not do
+    return support.sandbox({
+        [".dev/config.toml"] = '[board.pomb]\ntoken = "env:DEV_TEST_UNRELATED"\n',
+    }, {})
+end
+
+local function with_held_tokens(body)
+    local held = {
+        DEV_BOARD_TOKEN = "secret-for-test",
+        DEV_TEST_POMB_TOKEN = "secret-for-test",
+        DEV_TEST_LEAD_TOKEN = "secret-for-test",
+        DEV_TEST_UNRELATED = "kept-for-test",
+    }
+    support.with_user_config(USER_TOKENS, function()
+        support.with_vars(held, body)
+    end)
+end
+
+test("a row run never sees DEV_BOARD_TOKEN or the variable an env: token names", function()
+    -- Run printenv for each variable while the fake tokens are set
+    local root = token_root()
+    local rows = {}
+    with_held_tokens(function()
+        for _, name in ipairs(PROBED) do
+            local run = "printenv " .. name
+            rows[name] =
+                check.run({ root = root, run = run, argv = assert(check.argv(run)), seconds = 30 })
+        end
+    end)
+
+    -- Fail printenv for each token name, which it does when the variable is gone
+    eq(rows.DEV_BOARD_TOKEN.code, 1)
+    eq(rows.DEV_TEST_POMB_TOKEN.code, 1)
+    eq(rows.DEV_TEST_LEAD_TOKEN.code, 1)
+
+    -- Keep a variable that holds no token
+    eq(rows.DEV_TEST_UNRELATED.code, 0)
+    ok(rows.DEV_TEST_UNRELATED.tail:find("kept-for-test", 1, true), rows.DEV_TEST_UNRELATED.tail)
+end)
+
+test("a detached row start never sees DEV_BOARD_TOKEN or the env: token variable", function()
+    -- Start printenv for each variable while the fake tokens are set
+    local root = token_root()
+    local rows = {}
+    with_held_tokens(function()
+        for _, name in ipairs(PROBED) do
+            local run = "printenv " .. name
+            local _, row = check.start({
+                root = root,
+                run = run,
+                argv = assert(check.argv(run)),
+                seconds = 30,
+            })
+            rows[name] = row
+        end
+    end)
+
+    -- Fail printenv for each token name, which it does when the variable is gone
+    eq(rows.DEV_BOARD_TOKEN.code, 1)
+    eq(rows.DEV_TEST_POMB_TOKEN.code, 1)
+    eq(rows.DEV_TEST_LEAD_TOKEN.code, 1)
+
+    -- Pass a variable that holds no token
+    eq(rows.DEV_TEST_UNRELATED.code, 0)
+end)
+
+test("a grouped ci run never sees DEV_BOARD_TOKEN or the env: token variable", function()
+    -- Put a ci that prints the variables it holds ahead of the real one
+    local bin = support.tempdir() .. "/bin"
+    assert(fs.mkdir(bin, { parents = true }), "mkdir failed")
+    local script = table.concat({
+        "#!/bin/sh",
+        'echo "t=[$DEV_BOARD_TOKEN] e=[$DEV_TEST_POMB_TOKEN] l=[$DEV_TEST_LEAD_TOKEN] o=[$DEV_TEST_UNRELATED]"',
+        "exit 3",
+        "",
+    }, "\n")
+    assert(fs.write(bin .. "/ci", script), "write failed")
+    assert(os.run({ "chmod", "755", bin .. "/ci" }) == 0, "chmod failed")
+    local root = token_root()
+    local saved = os.defaults.env.PATH
+    os.defaults.env.PATH = bin .. ":" .. os.getenv("PATH")
+    local rows
+    local passed, err = pcall(function()
+        with_held_tokens(function()
+            rows = check.run_group({
+                root = root,
+                plan = { rows = { { index = 1, run = "dev --remote test" } }, args = {} },
+                seconds = 30,
+            })
+        end)
+    end)
+    os.defaults.env.PATH = saved
+    assert(passed, err)
+
+    -- Show empty brackets for each token variable and the value of the other one
+    eq(rows[1].tail, "t=[] e=[] l=[] o=[kept-for-test]")
+end)
+
 test("a row naming a command off PATH is unrunnable", function()
     local root = support.tempdir()
     local why = check.unrunnable("no-such-tool-xyz --flag", root)

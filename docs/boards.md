@@ -249,7 +249,11 @@ revokes the earlier live token first or waits for it to expire.
 
 The token goes to curl on standard input as a config line. It is in no
 argument list, no file and no output, `-v` and `-vv` included, and in no
-environment variable but `DEV_BOARD_TOKEN` itself.
+environment variable but `DEV_BOARD_TOKEN` itself. The commands of the checks
+rows that `dev board check` and `dev board land` run start without
+`DEV_BOARD_TOKEN` and without each variable that an `env:` reference in the
+user config's `token`, `lead_token`, `reviewer_token` or `verifier_token`
+names.
 
 ### Minting again when a token expires: token-remint
 
