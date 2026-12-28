@@ -11,7 +11,8 @@ local SOON_SECONDS = 3600
 ---The role tokens `dev board token mint` keeps for runners: one file per
 ---agent name, named by a hash of the name, in a directory only the owner can
 ---enter. A file holds the token on its first line and the expiry, in Unix
----seconds, on its second.
+---seconds, on its second. A minted role token adds its role on a third line,
+---and a file with no third line holds no role.
 local M = {}
 
 export type Token = {
@@ -19,6 +20,8 @@ export type Token = {
     token: string,
     ---the expiry in Unix seconds, 0 for none
     expires: number,
+    ---the role the token was minted for, nil for a file with no role line
+    role: string?,
 }
 
 ---Find the directory that holds the token files.
@@ -35,7 +38,11 @@ function M.path(name: string): string
 end
 
 local function parse(text: string): Token?
-    local token, expires = text:match("^([^\n]+)\n(%d+)\n?$")
+    local token, expires, role = text:match("^([^\n]+)\n(%d+)\n([^\n]+)\n?$")
+    if token and expires and role then
+        return { token = token, expires = tonumber(expires) or 0, role = role }
+    end
+    token, expires = text:match("^([^\n]+)\n(%d+)\n?$")
     if token and expires then
         return { token = token, expires = tonumber(expires) or 0 }
     end
@@ -46,6 +53,7 @@ end
 ---@param name the agent's name
 ---@param token the raw token
 ---@param expires the expiry in Unix seconds, 0 for none
+---@param role the role the token was minted for, nil to write no role line
 ---@return ok true on success
 ---@return the lower layer's message, nil when the reason names the refusal
 ---@return the fixed reason it failed
@@ -53,7 +61,8 @@ end
 function M.write(
     name: string,
     token: string,
-    expires: number
+    expires: number,
+    role: string?
 ): (true?, string?, core.FileReason?, string?)
     local path = M.path(name)
     local dir = M.dir()
@@ -67,7 +76,11 @@ function M.write(
     if os.run({ "sh", "-c", 'umask 077 && : >"$1"', "sh", pending }) ~= 0 then
         return nil, nil, core.FileReason.WRITE, path
     end
-    local ok, message = fs.write(pending, string.format("%s\n%d\n", token, expires))
+    local text = string.format("%s\n%d\n", token, expires)
+    if role then
+        text = text .. role .. "\n"
+    end
+    local ok, message = fs.write(pending, text)
     if not ok then
         fs.remove(pending)
         return nil, message, nil, nil

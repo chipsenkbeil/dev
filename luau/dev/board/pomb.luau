@@ -101,10 +101,12 @@ local GONE = 410
 local CURSOR_EXPIRED = "cursor_expired"
 local TOO_MANY_REQUESTS = 429
 local TOO_MANY_WAITS = "too_many_waits"
-local RATE_RETRIES = 3
 local RATE_DEFAULT_SECONDS = 1
 local RATE_PAUSE_SECONDS = 5
-local RATE_TOTAL_SECONDS = 10
+---The retries and seconds of waiting a 429 may cost a request.
+local RATE_BUDGET = { retries = 3, total_seconds = 10 }
+---The retries and seconds of waiting a 429 may cost a mint.
+local MINT_BUDGET = { retries = 30, total_seconds = 60 }
 local TIMED_OUT = 124
 local TOKEN_PATTERN = "^[%w%._~%+/=-]+$"
 local ENTRY_PATTERN = "^[%w_./][%w_. /-]*$"
@@ -276,6 +278,8 @@ type BackendFields = {
     __filed: boolean?,
     ---retries used and seconds waited
     __limited: { tries: number, waited: number }?,
+    ---the retries and seconds of waiting a 429 may cost, nil for the budget of an ordinary request
+    __rate: { retries: number, total_seconds: number }?,
     ---true once an expired file token has been looked up again
     __reread: boolean?,
     ---why the latest requests failed, newest first, and shared with the backends made for other
@@ -871,8 +875,9 @@ end
 ---@return the wait, nil when the retries or the total wait are used up
 function Backend.__cooldown(self: Backend, hint: number?): number?
     local spent = self.__limited or { tries = 0, waited = 0 }
+    local allowed = self.__rate or RATE_BUDGET
     local pause = math.min(math.max(hint or RATE_DEFAULT_SECONDS, 0), RATE_PAUSE_SECONDS)
-    if spent.tries >= RATE_RETRIES or spent.waited + pause > RATE_TOTAL_SECONDS then
+    if spent.tries >= allowed.retries or spent.waited + pause > allowed.total_seconds then
         self.__limited = nil
         return nil
     end
@@ -4123,11 +4128,13 @@ function Backend.mint(
         deleted = dropped
     end
     local reply, status, doc
+    self.__rate = MINT_BUDGET
     reply, message, status, doc = self:__request(
         "POST",
         CHILDREN_PATH,
         { name = name, role_id = id, expires_in_hours = hours or M.MAX_TOKEN_HOURS }
     )
+    self.__rate = nil
     local code = shape.field(doc, "code")
     local refusal = shape.text(present(shape.field(doc, "message"))) or ""
     local limit = refusal:match("(%d+) hours at most")
@@ -4148,6 +4155,9 @@ function Backend.mint(
         failed = "Another token already has the name "
             .. name
             .. ". Pick another --as or wait for that token to expire."
+    elseif status == TOO_MANY_REQUESTS then
+        failed = "Pomb's mint limit held through every wait dev allowed. Pomb lets an issuer"
+            .. " mint 20 tokens and then one every 2 seconds. Try again in a minute."
     elseif status == HTTP_ERROR and code == UNKNOWN_ROLE then
         failed = "Pomb has no agent role named " .. role .. "."
     elseif status == FORBIDDEN and code == EXCEEDS_GRANT then
@@ -4160,10 +4170,11 @@ function Backend.mint(
         failed = message
     end
     if failed then
+        local said = failed :: string
         if deleted then
-            failed = failed .. " The old token was already deleted, so mint again without --renew."
+            said = said .. " The old token was already deleted, so mint again without --renew."
         end
-        return nil, failed
+        return nil, said
     end
     local raw = shape.text(present(shape.field(reply, "raw_token")))
     if not raw or not raw:find(TOKEN_PATTERN) then
@@ -4173,7 +4184,8 @@ function Backend.mint(
     tokenfile.sweep(os.time())
     local ok
     local reason, detail
-    ok, message, reason, detail = tokenfile.write(chosen.file or name, raw, expires)
+    ok, message, reason, detail =
+        tokenfile.write(chosen.file or name, raw, expires, if chosen.file then nil else role)
     if not ok then
         return self:__undo_mint(name, core.file_refusal(reason, message, detail))
     end

@@ -21,10 +21,13 @@ local ENV_TOKEN = "pomb_ENVtoken0123456789"
 local LOG_ID = "99999999-1111-4111-8111-111111111111"
 local NAME = "dotfiles/implementer/72f0e012/1"
 local EXPIRES = 4102444800
-local ROLES = '[{"id":"role-impl","name":"implementer"},{"id":"role-rev","name":"reviewer"}]'
+local ROLE = "implementer"
+local ROLES = '[{"id":"role-impl","name":"' .. ROLE .. '"},{"id":"role-rev","name":"reviewer"}]'
 local CREATED = '{"name":"'
     .. NAME
-    .. '","role_name":"implementer","label":"agent-3","expires_at":'
+    .. '","role_name":"'
+    .. ROLE
+    .. '","label":"agent-3","expires_at":'
     .. EXPIRES
     .. ',"raw_token":"'
     .. RAW
@@ -45,6 +48,11 @@ end
 
 local function token_text(token, expires)
     return table.concat({ token, expires, "" }, "\n")
+end
+
+---Return the file text of a token minted for the implementer role, with the role on line three.
+local function role_text(token, expires)
+    return table.concat({ token, expires, ROLE, "" }, "\n")
 end
 
 local SERVERS = {}
@@ -126,8 +134,33 @@ local function sync(root, swap_to)
     routes[#routes + 1] =
         { method = "POST", path = "/api/tasks", body = '{"id":"' .. LOG_ID .. '"}' }
 
-    -- Answer anything else with an empty object and install the routes
+    -- Answer anything else with an empty object
     routes[#routes + 1] = { path = "*", body = "{}" }
+
+    -- Rate limit the mint, once or for good, and the board list, when the test asks
+    local limited = control("mint_429")
+    if limited then
+        local limit = {
+            method = "POST",
+            path = "/api/v1/auth/tokens/children",
+            status = 429,
+            headers = { `Retry-After: {control("mint_429_after") or "0"}` },
+            body = '{"code":"rate_limited","message":"slow down"}',
+        }
+        if limited == "once" then
+            limit.copy = SERVERS[root]:stage_copy("after_limit", routes)
+        end
+        table.insert(routes, 1, limit)
+    end
+    if fs.exists(root .. "/boards_429") then
+        table.insert(routes, 1, {
+            method = "GET",
+            path = "/api/boards",
+            status = 429,
+            headers = { "Retry-After: 0" },
+            body = '{"code":"rate_limited","message":"slow down"}',
+        })
+    end
     SERVERS[root]:set(routes)
 end
 
@@ -377,7 +410,7 @@ test("token-mint-file writes a 0600 file in a 0700 dir named by a hash of NAME",
     eq(files[1]:find("implementer", 1, true), nil)
     eq(mode_of(dir), tonumber("700", 8))
     eq(mode_of(dir .. "/" .. files[1]), tonumber("600", 8))
-    eq(fs.read(dir .. "/" .. files[1]), token_text(RAW, EXPIRES))
+    eq(fs.read(dir .. "/" .. files[1]), role_text(RAW, EXPIRES))
 
     -- Mint without one and check the file sits under the state home
     root, home = sandbox()
@@ -971,7 +1004,7 @@ test("token-remint-name replaces the file under the same name and refuses a live
     eq(occurrences(requests(root), '"name":"' .. NAME .. '"'), 1)
     eq(#token_files(home .. "/state/dev/tokens"), 1)
     eq(filed_path(home), path)
-    eq(fs.read(path), token_text(NEW, EXPIRES))
+    eq(fs.read(path), role_text(NEW, EXPIRES))
 
     -- Refuse a live name clash and keep the file
     assert(fs.write(root .. "/children_status", "409"))
@@ -984,7 +1017,68 @@ test("token-remint-name replaces the file under the same name and refuses a live
     out, code = mint(root, home)
     ok(code == 1, out)
     ok(out:find("Another token already has the name " .. NAME, 1, true), out)
-    eq(fs.read(path), token_text(NEW, EXPIRES))
+    eq(fs.read(path), role_text(NEW, EXPIRES))
+end)
+
+local POST_CHILD = "POST /api/v1/auth/tokens/children\n"
+
+test("a mint 429 waits retry after within its budget", function()
+    -- Answer the first mint with a 429 that asks for 2 seconds, and check it waits and goes on
+    local root, home = sandbox()
+    assert(fs.write(root .. "/mint_429", "once"))
+    assert(fs.write(root .. "/mint_429_after", "2"))
+    local started = dev_os.monotonic()
+    local out, code = mint(root, home)
+    eq(code, 0, out)
+    ok(dev_os.monotonic() - started >= 2, "the mint did not wait for Retry-After")
+    eq(occurrences(targets(root), POST_CHILD), 2, targets(root))
+
+    -- Answer every mint with a 429 and check it gives up after 30 retries and names the limit
+    root, home = sandbox()
+    assert(fs.write(root .. "/mint_429", "always"))
+    out, code = mint(root, home)
+    eq(code, 1, out)
+    ok(out:find("Pomb's mint limit held through every wait", 1, true), out)
+    eq(occurrences(targets(root), POST_CHILD), 31, targets(root))
+
+    -- Check another request stops after 3 retries, and the command asks twice
+    assert(fs.write(root .. "/boards_429", ""))
+    assert(fs.write(SERVERS[root].log, ""))
+    out, code = dev(root, home, { "board", "boards" })
+    eq(code, 1, out)
+    eq(occurrences(targets(root), "GET /api/boards\n"), 8, targets(root))
+end)
+
+test("a token file keeps the role on line three and a two-line file has none", function()
+    -- Point the token directories at a fresh state home
+    local previous_state = dev_os.getenv("XDG_STATE_HOME") or ""
+    local previous_runtime = dev_os.getenv("XDG_RUNTIME_DIR") or ""
+    dev_os.setenv("XDG_RUNTIME_DIR", "")
+    dev_os.setenv("XDG_STATE_HOME", support.tempdir())
+
+    -- Write a file with a role and one without, and read both
+    assert(tokenfile.write(NAME, RAW, EXPIRES, ROLE))
+    local text = fs.read(tokenfile.path(NAME))
+    local with_role = tokenfile.read(NAME)
+    assert(tokenfile.write(NAME, RAW, EXPIRES))
+    local plain_text = fs.read(tokenfile.path(NAME))
+    local without_role = tokenfile.read(NAME)
+
+    -- Read a file with an empty third line and one with a fourth line
+    assert(fs.write(tokenfile.path(NAME), token_text(RAW, EXPIRES) .. "\n"))
+    local empty_role = tokenfile.read(NAME)
+    assert(fs.write(tokenfile.path(NAME), role_text(RAW, EXPIRES) .. "extra\n"))
+    local extra_line = tokenfile.read(NAME)
+
+    -- Restore the environment and check the lines
+    dev_os.setenv("XDG_STATE_HOME", previous_state)
+    dev_os.setenv("XDG_RUNTIME_DIR", previous_runtime)
+    eq(text, role_text(RAW, EXPIRES))
+    eq(with_role, { token = RAW, expires = EXPIRES, role = ROLE })
+    eq(plain_text, token_text(RAW, EXPIRES))
+    eq(without_role, { token = RAW, expires = EXPIRES })
+    eq(empty_role, nil)
+    eq(extra_line, nil)
 end)
 
 local function renewing(root)
@@ -1026,7 +1120,7 @@ test("token mint renew replaces a live token and never deletes its file", functi
     ok(deleting and posting and deleting < posting, calls)
     eq(calls:find("tok-other", 1, true), nil, calls)
     eq(filed_path(home), path)
-    eq(fs.read(path), token_text(NEW, EXPIRES))
+    eq(fs.read(path), role_text(NEW, EXPIRES))
 
     -- Refuse the issue after the delete and keep the file
     assert(fs.write(root .. "/post_status", "409"))
@@ -1034,7 +1128,7 @@ test("token mint renew replaces a live token and never deletes its file", functi
     out, code = renew(root, home)
     ok(code == 1, out)
     ok(out:find("The old token was already deleted", 1, true), out)
-    eq(fs.read(path), token_text(NEW, EXPIRES))
+    eq(fs.read(path), role_text(NEW, EXPIRES))
 end)
 
 test("token mint renew with no live token still mints", function()
@@ -1059,7 +1153,7 @@ test("token mint renew issues nothing when the delete fails", function()
     local out, code = renew(root, home)
     ok(code == 1, out)
     eq(requests(root):find("POST /", 1, true), nil, requests(root))
-    eq(fs.read(path), token_text(RAW, EXPIRES))
+    eq(fs.read(path), role_text(RAW, EXPIRES))
 end)
 
 test("token mint without renew still refuses a live name and deletes nothing", function()
@@ -1072,7 +1166,7 @@ test("token mint without renew still refuses a live name and deletes nothing", f
     ok(code == 1, out)
     ok(out:find("Another token already has the name " .. NAME, 1, true), out)
     eq(requests(root):find("DELETE /", 1, true), nil, requests(root))
-    eq(fs.read(path), token_text(RAW, EXPIRES))
+    eq(fs.read(path), role_text(RAW, EXPIRES))
 end)
 
 local REVIEWERS = {}

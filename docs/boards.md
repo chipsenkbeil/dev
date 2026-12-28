@@ -239,8 +239,25 @@ directory of mode 0700. The directory is `$XDG_RUNTIME_DIR/dev/tokens` when
 that variable is an absolute path, else `dev/tokens` under the state
 directory.
 
-The file holds the token on its first line and the expiry in Unix seconds on
-its second. Every mint deletes the expired files it finds there.
+The file holds the token on its first line, the expiry in Unix seconds on its
+second and the role on its third, as in:
+
+```
+pomb_0123456789
+1767225600
+implementer
+```
+
+A file with no third line holds no role, as every file minted before the role
+line and every agent key file does. Every mint deletes the expired files it
+finds there.
+
+Pomb limits each issuer to 20 mints and then one every 2 seconds, and answers
+429 `rate_limited` past that. A mint waits the `Retry-After` seconds, or the
+`retry_after` of the body, or one second, each wait cut at 5 seconds, and sends
+again up to 30 times within 60 seconds of waiting. Other requests keep the 3
+retries and 10 seconds below. A 429 that outlasts the budget fails naming
+Pomb's mint limit.
 
 The lead then starts the runner with `DEV_AGENT=NAME` and no token in its
 environment or prompt. NAME is the claimant name, so it follows
@@ -358,8 +375,12 @@ reads the file once more:
 - the same token: it fails with the expired message and makes no second try.
 
 A token from `DEV_BOARD_TOKEN` or from the configured `token` is never retried
-this way, and an expired one fails with the expired message as before. A runner
-cannot mint for itself, and dispatch's own re-mint is a separate matter.
+this way, and an expired one fails with the expired message as before.
+
+dev does not mint an expired child again yet. The role on the third line of the
+file is only a record of what was minted. Card 744cf592 adds the re-mint and
+reads that role as a hint to check against Pomb, never as the source of the
+role. Dispatch's own re-mint is a separate matter.
 
 `dev board status` warns a lead who mints by hand. When a token file expires
 within the hour or has expired, it prints a tokens: line with both counts, and
@@ -6631,8 +6652,9 @@ Failures:
 - a 429 with another code is a rate limit. Every Pomb request waits the
   `Retry-After` seconds, or the `retry_after` of the body, or one second, each
   wait cut at 5 seconds, and sends again up to 3 times within 10 seconds of
-  waiting. A 429 that outlasts them is a plain refusal. Any other refusal
-  exits 1 at once.
+  waiting. A mint of a role token has its own budget of 30 retries within 60
+  seconds, as token-mint says. A 429 that outlasts them is a plain refusal.
+  Any other refusal exits 1 at once.
 
 `wait` is not in the queue rules, and a reply with no matching event loops
 again. `tests/lua/board_wait_for_test.luau` and `board_wait_retry_test.luau`
