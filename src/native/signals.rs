@@ -227,11 +227,23 @@ fn on_signal(origin: &signal_hook::low_level::siginfo::Origin) {
     use crate::runtime;
 
     let mut state = foreground();
-    let pending = runtime::interrupted();
-    let raises = runtime::raises();
+    let (pending, raises) = read_interrupt(runtime::raises, runtime::interrupted);
     if let Some(due) = state.deliver(origin.signal, sender_of(origin), pending, raises) {
         forward(due.pid, due.own_group, due.signal, due.sender);
     }
+}
+
+/// Returns whether the interrupt is pending and how many interrupts Luau has raised, reading the
+/// count first.
+///
+/// The count is read first so that an interrupt Luau raises between the two reads leaves the count
+/// older than the signal being stamped, and [`State::claim`] then drops it. Read the other way
+/// round, that signal would carry the new count and a later child would be passed it as live.
+#[cfg(unix)]
+#[must_use]
+fn read_interrupt(raises: impl FnOnce() -> usize, pending: impl FnOnce() -> bool) -> (bool, usize) {
+    let raises = raises();
+    (pending(), raises)
 }
 
 /// Picks the child a signal is passed on to: the foreground child while the interrupt is still
@@ -466,6 +478,32 @@ mod tests {
     fn claim_should_pass_a_signal_parked_after_luau_raised_an_interrupt() {
         let mut state = State::new();
         assert_eq!(state.deliver(INT, Sender::Process, true, 4), None);
+        state.pid = 42;
+        let due = state.claim(true, 4).expect("the parked signal is live");
+        assert_eq!((due.pid, due.signal), (42, INT));
+    }
+
+    #[test]
+    fn read_interrupt_should_stamp_with_the_count_from_before_a_raise_between_the_reads() {
+        let count = std::cell::Cell::new(3);
+        let (pending, raises) = read_interrupt(
+            || count.get(),
+            || {
+                count.set(4);
+                true
+            },
+        );
+        let mut state = State::new();
+        assert_eq!(state.deliver(INT, Sender::Process, pending, raises), None);
+        state.pid = 42;
+        assert_eq!(state.claim(true, count.get()), None);
+    }
+
+    #[test]
+    fn read_interrupt_should_stamp_with_the_current_count_when_no_raise_came_between() {
+        let (pending, raises) = read_interrupt(|| 4, || true);
+        let mut state = State::new();
+        assert_eq!(state.deliver(INT, Sender::Process, pending, raises), None);
         state.pid = 42;
         let due = state.claim(true, 4).expect("the parked signal is live");
         assert_eq!((due.pid, due.signal), (42, INT));
