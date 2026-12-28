@@ -544,13 +544,14 @@ test("next names the chain head from the Ready list and each blocker read by id"
     })
     local out, code = dev(root, home, { "board", "next" })
 
-    -- Check the head is named and the Ready list and the blocker's id were read
+    -- Check the head is named and the Ready list was read, with the blocker read by id once for
+    -- each of the two Ready cards that it blocks
     eq(code, 0, out)
     ok(out:find("Early", 1, true), out)
     ok(out:find("head", 1, true), out)
     local calls = requests(root)
     ok(calls:find("limit=1000&column_id=" .. READY_COLUMN, 1, true), calls)
-    eq(count(calls, "GET /api/tasks/" .. ID_C .. " "), 1)
+    eq(count(calls, "GET /api/tasks/" .. ID_C .. " "), 2)
 
     -- Walk the chain on a backend that records what it was asked to read
     local cards = sample()
@@ -575,6 +576,108 @@ test("next names the chain head from the Ready list and each blocker read by id"
     ok(result.output:find("Fix lint", 1, true), result.output)
     eq(lists, { support.COLUMN_NAME.READY })
     eq(reads, { ID_B })
+end)
+
+local LIMIT_DETAIL = FLOW_DETAIL:gsub(
+    "%]}$",
+    '],"limit_groups":[{"id":"g1","column_ids":["'
+        .. PROGRESS_COLUMN
+        .. '","'
+        .. REVIEW_COLUMN
+        .. '"],"limit":4,"count":1}]}'
+)
+local BLOCKED_LINK = '[{"kind":"blocked_by","target_id":"' .. ID_C .. '"}]'
+
+test("a whole take and a whole next send no export request under a limit group", function()
+    -- Ask for the next card and take it on a board whose limit group covers In Progress
+    local export = export_with_files(nil, { { id = ID_B, column = "progress", files = "x" } })
+    local root, home = sandbox({ export = export, detail = LIMIT_DETAIL })
+    local out, code = dev(root, home, { "board", "next" })
+    eq(code, 0, out)
+    out, code = dev(root, home, { "board", "take", ID_A })
+    eq(code, 0, out)
+    ok(out:find("took 11111111", 1, true), out)
+
+    -- Check the limit check listed its columns and no whole-board read was sent
+    local calls = requests(root)
+    eq(calls:find("export-data", 1, true), nil)
+    eq(calls:find("/tasks?limit=1000 ", 1, true), nil)
+    ok(calls:find("column_id=" .. PROGRESS_COLUMN, 1, true), calls)
+    ok(calls:find("column_id=" .. REVIEW_COLUMN, 1, true), calls)
+end)
+
+test("a move into a column no limit covers sends no export or task-list request", function()
+    -- Move a planned Ready card into Backlog, which no limit covers
+    local export = export_with_files(nil, { { id = ID_B, column = "progress", files = "x" } })
+    local root, home = sandbox({ export = export, detail = LIMIT_DETAIL })
+    local out, code = dev(root, home, { "board", "move", ID_A, "Backlog" })
+    eq(code, 0, out)
+
+    -- Check the move was sent and neither the export nor the whole task list was read
+    local calls = requests(root)
+    ok(calls:find("/api/tasks/" .. ID_A .. "/move", 1, true), calls)
+    eq(calls:find("export-data", 1, true), nil)
+    eq(calls:find("/tasks?limit=1000 ", 1, true), nil)
+    eq(calls:find("column_id=" .. PROGRESS_COLUMN, 1, true), nil)
+    eq(calls:find("column_id=" .. REVIEW_COLUMN, 1, true), nil)
+end)
+
+test("a same-board blocker is read by id and holds a card that is missing", function()
+    -- Block the Ready card behind the open Backlog card and take it
+    local export = export_with_files(nil, { { id = ID_C, column = "backlog", files = "x" } })
+    local root, home = sandbox({ export = export, detail = LIMIT_DETAIL, links = BLOCKED_LINK })
+    local out, code = dev(root, home, { "board", "take", ID_A })
+
+    -- Check the take was refused after the blocker's own read and no export was asked for
+    eq(code, 1, out)
+    ok(out:find("blocked by open card cccccccc", 1, true), out)
+    local calls = requests(root)
+    ok(calls:find("GET /api/tasks/" .. ID_C .. " ", 1, true), calls)
+    eq(calls:find("export-data", 1, true), nil)
+    eq(calls:find("/owner", 1, true), nil)
+
+    -- Answer the blocker's read with not found and check it still holds the card
+    override(root, { { path = "/api/tasks/" .. ID_C, status = 404, body = '{"message":"gone"}' } })
+    out, code = dev(root, home, { "board", "take", ID_A })
+    eq(code, 1, out)
+    ok(out:find("blocked by open card cccccccc", 1, true), out)
+
+    -- Fail the blocker's read and check the take fails with Pomb's answer
+    override(root, { { path = "/api/tasks/" .. ID_C, status = 500, body = "{}" } })
+    out, code = dev(root, home, { "board", "take", ID_A })
+    eq(code, 1, out)
+    ok(out:find("Pomb answered 500", 1, true), out)
+    eq(requests(root):find("/owner", 1, true), nil)
+
+    -- Move the card into In Progress and check the same read refuses it
+    override(root, nil)
+    out, code = dev(root, home, { "board", "move", ID_A, "In Progress" })
+    eq(code, 1, out)
+    ok(out:find("blocked by open card cccccccc", 1, true), out)
+    eq(requests(root):find("export-data", 1, true), nil)
+end)
+
+test("order reads the paged list of the column and never the export", function()
+    -- Order the first Ready card to the end and the second ahead of it, on a list the fake keeps
+    local root, home =
+        sandbox({ export = board_sandbox_support.export_with_first_card({ position = 3 }) })
+    local out, code = dev(root, home, { "board", "order", "--last", ID_A })
+    eq(code, 0, out)
+    out, code = dev(root, home, { "board", "order", ID_B, ID_A })
+    eq(code, 0, out)
+
+    -- Check only the Ready list was read, each named card moved to its place and no export asked
+    local calls = requests(root)
+    ok(calls:find("column_id=" .. READY_COLUMN, 1, true), calls)
+    for _, other in ipairs({ ICEBOX_COLUMN, BACKLOG_COLUMN, PROGRESS_COLUMN, REVIEW_COLUMN }) do
+        eq(calls:find("column_id=" .. other, 1, true), nil)
+    end
+    eq(calls:find("/tasks?limit=1000 ", 1, true), nil)
+    ok(calls:find('"position":1', 1, true), calls)
+    ok(calls:find('"position":0', 1, true), calls)
+    ok(calls:find("/api/tasks/" .. ID_B .. "/move", 1, true), calls)
+    ok(calls:find("/api/tasks/" .. ID_A .. "/move", 1, true), calls)
+    eq(calls:find("export-data", 1, true), nil)
 end)
 
 local function must(first, second)

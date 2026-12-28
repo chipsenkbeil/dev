@@ -1733,14 +1733,15 @@ function Backend.__blocked(
                 local finished = home:done_columns() or {}
                 stages = core.stages(self.column_map, finished, nil, core.gate_of(home))
             else
-                local cards, message = self:cards()
-                if not cards then
+                local ok, message = self:__load()
+                if not ok then
                     return nil, message
                 end
-                for _, card in ipairs(cards) do
-                    if card.id == link.id then
-                        target = card
-                    end
+                local task, why, status = self:__object("GET", "/api/tasks/" .. link.id)
+                if task then
+                    target = self:__card(task)
+                elseif status ~= NOT_FOUND then
+                    return nil, why
                 end
             end
             if not target or not (target.done or target.column == stages.release) then

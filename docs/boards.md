@@ -6676,6 +6676,20 @@ Reads:
   and the turn card use, lists every column not marked done and ignores a Done
   card of that name. A failed read of the chain walk, the read-back or the name
   lookup returns the read's message.
+- The limit check of `take` and of a move, the blocker check and `order` read
+  no `/export-data` either. The limit check reads the limits, then works out
+  which limit covers the move: the target column's own count limit for a card
+  coming from another column, or a limit group the card enters from outside. A
+  move no limit covers reads no card. Otherwise it lists only the columns that
+  limit counts, plus every group column for a trunk-blocker card, and a failed
+  read refuses any card but a trunk-blocker one. The blocker check of `take`,
+  of a move into In Progress and of `next` reads a `blocked_by` card of the
+  board with `GET /api/tasks/ID`. A card Pomb answers 404 for still holds the
+  card, and any other failed read fails the check. `order` finds each named
+  card by id or by the paged list, then lists the one column of the cards for
+  `--last` and for the check after each pass of moves, so it reads no export.
+  The local board returns every card whatever the opts, so `order` keeps its
+  filter by column and lane.
 - A single-card command reads `/api/tasks/WORD` first for a word of at least 8
   characters that holds only hex digits and dashes. Pomb takes a unique id
   prefix on that one route and returns the full task, so the command needs no

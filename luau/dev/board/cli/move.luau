@@ -1188,18 +1188,14 @@ function M.order(backend: core.Backend, opts: command.Opts, args: command.Args):
     if #words == 0 then
         return usage("Needs one or more cards.")
     end
-    local cards, message = backend:cards()
-    if not cards then
-        return failure(message)
-    end
     local last = opts.last == true
     local named: { core.Card } = {}
     local seen: { [string]: boolean } = {}
     local column: string?
     for _, word in ipairs(words) do
-        local card, why = core.resolve(cards, word)
+        local card, refused = find_card(backend, word)
         if not card then
-            return failure(why)
+            return refused or failure(nil)
         end
         if seen[card.id] then
             return failure(`Card {card.id:sub(1, core.MIN_PREFIX)} is named twice.`)
@@ -1229,7 +1225,11 @@ function M.order(backend: core.Backend, opts: command.Opts, args: command.Args):
     local end_place: number?
     if last then
         local count = 0
-        for _, card in ipairs(cards) do
+        local listed, list_message = backend:cards({ column = place })
+        if not listed then
+            return failure(list_message)
+        end
+        for _, card in ipairs(listed) do
             if card.column == place and card.lane == lane then
                 count += 1
             end
@@ -1250,7 +1250,7 @@ function M.order(backend: core.Backend, opts: command.Opts, args: command.Args):
                 return failure(core.move_refusal(reason, why, place))
             end
         end
-        local fetched, fetch_message = backend:cards()
+        local fetched, fetch_message = backend:cards({ column = place })
         if not fetched then
             return failure(fetch_message)
         end

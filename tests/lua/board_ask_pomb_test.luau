@@ -1615,6 +1615,12 @@ test("order sends each position to Pomb and refuses two columns first", function
     ok(calls:find('"position":0', 1, true), calls)
     ok(calls:find('"position":1', 1, true), calls)
 
+    -- Check only the column's paged list was read and the export never
+    ok(calls:find("column_id=col-ready", 1, true), calls)
+    eq(calls:find("column_id=col-backlog", 1, true), nil)
+    eq(calls:find("/tasks?limit=1000 ", 1, true), nil)
+    eq(calls:find("export-data", 1, true), nil)
+
     -- Refuse to order cards from two columns
     root, home = sandbox()
     out, code = dev(root, home, { "board", "order", "11111111-a", "cccccccc" })

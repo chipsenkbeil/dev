@@ -536,6 +536,52 @@ test("order --last puts one card after every other card of its column", function
     )
 end)
 
+local function listing(backend, passes)
+    local real = backend.cards
+    local reads = {}
+    function backend:cards(opts)
+        reads[#reads + 1] = if opts then opts.column else "all"
+        if #reads > passes then
+            return nil, "boom"
+        end
+        return real(self, opts)
+    end
+    return reads
+end
+
+test("order lists only the column of the named cards, before and after its moves", function()
+    -- Order a card to the bottom and read which lists were asked for
+    local backend = fake(column_of_three())
+    local reads = listing(backend, 2)
+    local result = cmd_board.run("order", { "--last", "11111111-a" }, backend)
+
+    -- Expect one list of Ready for the count and one for the check, and nothing wider
+    eq(result.code, nil)
+    eq(reads, { support.COLUMN_NAME.READY, support.COLUMN_NAME.READY })
+end)
+
+test("order returns the message of a failed column list", function()
+    -- Fail the list that counts the places for --last
+    local backend = fake(column_of_three())
+    listing(backend, 0)
+    local result = cmd_board.run("order", { "--last", "11111111-a" }, backend)
+
+    -- Expect the failure and no move
+    eq(result.code, 1)
+    eq(result.message, "Boom.")
+    eq(backend.calls, {})
+
+    -- Fail the list that checks the column after the moves
+    backend = fake(column_of_three())
+    listing(backend, 0)
+    result = cmd_board.run("order", { "11111111-b", "11111111-a" }, backend)
+
+    -- Expect the failure after the moves went out
+    eq(result.code, 1)
+    eq(result.message, "Boom.")
+    ok(#backend.calls > 0, "the moves were sent first")
+end)
+
 test("order --last counts the places of the named cards' lane only", function()
     -- Give two cards in each of two lanes
     local cards = column_of_three()

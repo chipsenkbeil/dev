@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local leadlog = require("@dev/board/leadlog")
+local limits = require("@dev/board/limits")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
@@ -171,7 +172,7 @@ local function uuid(letter)
     return letter:rep(8) .. "-1111-4111-8111-111111111111"
 end
 
-local function detail(limits, opts)
+local function detail(wip, opts)
     -- Read the options and start the column list
     local groups, units = opts and opts.groups, opts and opts.units
     local parts = {}
@@ -179,8 +180,8 @@ local function detail(limits, opts)
     -- Render each column with its limit and unit
     for _, column in ipairs(COLUMNS) do
         local limit = "null"
-        if limits[column[2]] then
-            limit = tostring(limits[column[2]])
+        if wip[column[2]] then
+            limit = tostring(wip[column[2]])
         end
         local unit = ""
         if units and units[column[2]] then
@@ -1120,4 +1121,130 @@ test("limits names another board and reads its limits", function()
     -- Expect its group line
     eq(code, 0, out)
     eq(out, `mode: warn\n{NAME.PROGRESS}, {NAME.REVIEW}: 4 (2 in flight)\n`)
+end)
+
+local function held(id, column, labels)
+    return { id = id, column = column, kind = TASK, labels = labels or {} }
+end
+
+-- Make a backend that answers the limits and each column list, and records the lists it read
+local function listing(limit_set, cards, failing)
+    local backend = { reads = {} }
+    function backend:limits()
+        return limit_set, nil
+    end
+    function backend:cards(opts)
+        self.reads[#self.reads + 1] = if opts and opts.column then opts.column else "all"
+        if failing then
+            return nil, "Pomb answered 500"
+        end
+        local page = {}
+        for _, card in ipairs(cards) do
+            if not (opts and opts.column) or card.column == opts.column then
+                page[#page + 1] = card
+            end
+        end
+        return page, nil
+    end
+    return backend
+end
+
+local function covering(columns, group_limit)
+    return {
+        columns = columns,
+        units = {},
+        groups = { { columns = { NAME.PROGRESS, NAME.REVIEW }, limit = group_limit } },
+    }
+end
+
+local FULL_GROUP = {
+    held("a", NAME.PROGRESS),
+    held("b", NAME.REVIEW),
+    held("c", NAME.VERIFY),
+}
+
+test("a move into a column no limit covers reads no card", function()
+    -- Move a Ready card into Verify, which no limit covers
+    local backend = listing(covering({ [NAME.PROGRESS] = 1 }, 2), FULL_GROUP)
+    local refused = limits.refusal(backend, held("d", NAME.READY), NAME.VERIFY)
+
+    -- Check the move fits and not one column was listed
+    eq(refused, nil)
+    eq(backend.reads, {})
+
+    -- Check a trunk-blocker card reads nothing either
+    backend = listing(covering({}, 2), FULL_GROUP)
+    eq(limits.refusal(backend, held("d", NAME.READY, { board.TRUNK_BLOCKER }), NAME.VERIFY), nil)
+    eq(backend.reads, {})
+end)
+
+test("an hours limit and a card already in the column read no card", function()
+    -- Move a Ready card into Review, whose own limit counts hours
+    local hours =
+        { columns = { [NAME.REVIEW] = 1 }, units = { [NAME.REVIEW] = HOURS }, groups = {} }
+    local backend = listing(hours, FULL_GROUP)
+    eq(limits.refusal(backend, held("d", NAME.READY), NAME.REVIEW), nil)
+    eq(backend.reads, {})
+
+    -- Move a card to the column it is in, under a count limit
+    local counted = { columns = { [NAME.REVIEW] = 1 }, units = {}, groups = {} }
+    backend = listing(counted, FULL_GROUP)
+    eq(limits.refusal(backend, held("b", NAME.REVIEW), NAME.REVIEW), nil)
+    eq(backend.reads, {})
+end)
+
+test("a column's own limit reads only that column and still names the cards", function()
+    -- Move a Ready card into a full Review column
+    local backend =
+        listing({ columns = { [NAME.REVIEW] = 1 }, units = {}, groups = {} }, FULL_GROUP)
+    local refused = limits.refusal(backend, held("d", NAME.READY), NAME.REVIEW)
+
+    -- Check the refusal names the card held and only Review was listed
+    eq(refused, NAME.REVIEW .. " holds 1 card (b), at its limit of 1. Land one first.")
+    eq(backend.reads, { NAME.REVIEW })
+end)
+
+test("a group entered from outside reads only the columns it counts", function()
+    -- Move a Ready card into a full group
+    local backend = listing(covering({}, 2), FULL_GROUP)
+    local refused = limits.refusal(backend, held("d", NAME.READY), NAME.REVIEW)
+
+    -- Check the refusal names both cards and Verify was never listed
+    eq(
+        refused,
+        `2 cards are in flight in {NAME.PROGRESS} and {NAME.REVIEW} (a, b), at the limit of 2. Land one first.`
+    )
+    eq(backend.reads, { NAME.PROGRESS, NAME.REVIEW })
+
+    -- Move a card inside the group and check nothing was listed
+    backend = listing(covering({}, 1), FULL_GROUP)
+    eq(limits.refusal(backend, held("b", NAME.REVIEW), NAME.PROGRESS), nil)
+    eq(backend.reads, {})
+end)
+
+test("a failed read of a covered move refuses any card but a trunk-blocker one", function()
+    -- Fail the column list under a group the move enters
+    local backend = listing(covering({}, 2), FULL_GROUP, true)
+    eq(limits.refusal(backend, held("d", NAME.READY), NAME.REVIEW), "Pomb answered 500")
+
+    -- Check a trunk-blocker card is not refused
+    backend = listing(covering({}, 2), FULL_GROUP, true)
+    eq(limits.refusal(backend, held("d", NAME.READY, { board.TRUNK_BLOCKER }), NAME.REVIEW), nil)
+end)
+
+test("a trunk-blocker card reads every group column and skips the limits alone", function()
+    -- Move the only trunk-blocker card into a full group
+    local backend = listing(covering({ [NAME.REVIEW] = 1 }, 2), FULL_GROUP)
+    local refused =
+        limits.refusal(backend, held("d", NAME.READY, { board.TRUNK_BLOCKER }), NAME.REVIEW)
+
+    -- Check it skips the limits after listing the target and every group column
+    eq(refused, nil)
+    eq(backend.reads, { NAME.REVIEW, NAME.PROGRESS })
+
+    -- Label another card in the group and check the limits apply again
+    local cards = { held("a", NAME.PROGRESS, { board.TRUNK_BLOCKER }), held("b", NAME.REVIEW) }
+    backend = listing(covering({}, 2), cards)
+    refused = limits.refusal(backend, held("d", NAME.READY, { board.TRUNK_BLOCKER }), NAME.REVIEW)
+    ok(refused:find("2 cards are in flight", 1, true), refused)
 end)
