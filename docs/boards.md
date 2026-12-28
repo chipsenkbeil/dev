@@ -3978,6 +3978,15 @@ How a row runs:
   one word, with no shell. A lone `|` word is still refused, as are `& ; < >`,
   a backtick, `!`, a quote and a line break in any word, and any shell
   character in a path word or a non-rg row.
+- A row is a list of words, and any program that runs a stored row must start
+  those words as dev splits them (`dev help boards`), never through a shell. A
+  shell rewrites what dev passes on: the row `rg -n foo\.bar FILE` reaches rg
+  as the pattern `foo\.bar` under dev, and `sh -c` strips the backslash, so rg
+  searches for `foo.bar`, which matches more lines. Lint and check pass the
+  row either way. A leading `! ` is no shell negation:
+  dev drops it and passes the row only on exit 1, where a shell `!` passes on
+  any non-zero exit. `&&`, `cd`, pipes and redirects are not row syntax, so a
+  row that needs one names a dev command or a script file instead.
 - `dev board checks` and `add --checks` also refuse a row whose command is not
   on PATH, and an rg row whose words after its pattern are not paths that exist
   in the workspace. A pattern with a space leaves a word that rg reads as a
