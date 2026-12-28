@@ -112,7 +112,7 @@ end
 ---@param argv the words after the subcommand
 ---@param backend the board
 ---@param now the time in seconds since the epoch that `stale` counts from, the clock when nil
----@param screen the terminal `ls` draws for, left nil for the plain lines
+---@param screen the terminal `ls` and `show` draw for, left nil for the plain text
 ---@return result the output, or a message and the exit code
 function M.run(
     sub: string,
@@ -650,7 +650,8 @@ function M.invoke(sub: string, ctx: command.Ctx): number
         end
     end
     local backend, pending = backend_for(sub, ctx, opts, argv)
-    local result = M.run(sub, argv, backend, nil, sub == "ls" and ui.context() or nil)
+    local result =
+        M.run(sub, argv, backend, nil, (sub == "ls" or sub == "show") and ui.context() or nil)
     if result.message then
         local note = sub == "note" and (opts.edit ~= nil or opts.delete ~= nil)
         local queued = result.queue

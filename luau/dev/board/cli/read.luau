@@ -9,12 +9,14 @@ local runner = require("@dev/board/runner")
 local shape = require("@dev/shape")
 local text = require("@dev/text")
 local ui = require("@dev/ui")
+local markdown = require("@dev/ui/markdown")
 
 ---The subcommands that only read the board.
 local M = {}
 
 local STAMP_CHARS = 16
 local HUMAN_ACTOR = "human"
+local MARKDOWN_WIDTH_COLS = 100
 local usage = guards.usage
 local failure = guards.failure
 local stages_of = common.stages_of
@@ -632,9 +634,14 @@ end
 ---Format a card as `show` prints it, with every comment in full.
 ---@param backend the board
 ---@param card the card
+---@param screen the terminal `show` draws for, left nil for the plain text
 ---@return view the card line, kin, description, outcomes, blocks and comments, nil on a failure
 ---@return failure the failure when the comments or family could not be read
-function M.card_view(backend: core.Backend, card: core.Card): (string?, Result?)
+function M.card_view(
+    backend: core.Backend,
+    card: core.Card,
+    screen: ui.Context?
+): (string?, Result?)
     local list, message = backend:comments(card.id)
     if not list then
         return nil, failure(message)
@@ -660,12 +667,29 @@ function M.card_view(backend: core.Backend, card: core.Card): (string?, Result?)
     if description == "" then
         description = "no description"
     end
+    local drawn = if screen and screen.color then screen else nil
+    local link = link_suffix(backend, card)
+    if drawn then
+        local width = math.min(drawn.width, MARKDOWN_WIDTH_COLS)
+        local rendered = markdown(description, { width = width, color = true })
+        description = (rendered:gsub("\n+$", ""))
+        kin = kin:gsub("[^\n]+", function(line)
+            return ui.paint(drawn, line, "dim")
+        end)
+        if link ~= "" then
+            link = `\n{ui.paint(drawn, link:sub(2), "dim")}`
+        end
+    end
     local outcomes = ""
     if #card.outcomes > 0 then
         local lines: { string } = {}
         for _, outcome in ipairs(card.outcomes) do
             local mark = if outcome.done then "x" else " "
-            lines[#lines + 1] = `- [{mark}] {outcome.name}`
+            local line = `- [{mark}] {outcome.name}`
+            if drawn and outcome.done then
+                line = ui.paint(drawn, line, "green")
+            end
+            lines[#lines + 1] = line
         end
         outcomes = `done when:\n{table.concat(lines, "\n")}\n\n`
     end
@@ -687,7 +711,7 @@ function M.card_view(backend: core.Backend, card: core.Card): (string?, Result?)
         return nil, failure(seats_message)
     end
     local comments = comment_lines(list, { whole = true, checks = card.checks })
-    return `{card_line(card)}{link_suffix(backend, card)}\n{kin}\n{description}\n\n{outcomes}{blocks}{seats}{comments}`,
+    return `{card_line(card)}{link}\n{kin}\n{description}\n\n{outcomes}{blocks}{seats}{comments}`,
         nil
 end
 
@@ -695,8 +719,16 @@ end
 ---@param backend the board
 ---@param opts the flags of `show`
 ---@param args the named arguments
+---@param _now the clock, which `show` does not read
+---@param screen the terminal `show` draws for, left nil for the plain text
 ---@return result the card with its comments
-function M.show(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+function M.show(
+    backend: core.Backend,
+    opts: command.Opts,
+    args: command.Args,
+    _now: number?,
+    screen: ui.Context?
+): Result
     local card_word = shape.text(args.card)
     if not card_word then
         return usage("Needs a card.")
@@ -709,7 +741,7 @@ function M.show(backend: core.Backend, opts: command.Opts, args: command.Args): 
     if not card then
         return err or failure(nil)
     end
-    local view, view_err = M.card_view(home, card)
+    local view, view_err = M.card_view(home, card, screen)
     if not view then
         return view_err or failure(nil)
     end

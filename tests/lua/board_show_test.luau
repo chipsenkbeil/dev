@@ -4,7 +4,9 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
+local read = require("@dev/board/cli/read")
 local review = require("@dev/board/review")
+local ui = require("@dev/ui")
 local support = require("./support")
 local board_support = require("./board_support")
 local ID_A = board_support.ID_A
@@ -73,6 +75,129 @@ test("show prints the card line, its description and its comments", function()
     -- Refuse a missing card and an unknown card
     eq(cmd_board.run("show", {}, backend).code, 2)
     eq(cmd_board.run("show", { "deadbeef" }, backend).code, 1)
+end)
+
+---Build a backend whose first card has a heading, two outcomes, a link and a parent.
+local function drawn_backend()
+    local cards = sample()
+    cards[1].description = "## Problem\nWhy it matters."
+    cards[1].outcomes = {
+        { name = "A done", done = true },
+        { name = "B open", done = false },
+    }
+    local backend = fake(cards)
+    backend.kin = { parent = { id = ID_B, name = "Epic" } }
+    function backend:card_url(id)
+        return "https://pomb.example/t/" .. id
+    end
+    return backend
+end
+
+test("show with colour off prints the plain text, which claimed_view keeps", function()
+    -- Show the card with no screen, then with a screen that has colour off
+    local plain = cmd_board.run("show", { "11111111-a" }, drawn_backend()).output
+    local screen = ui.context({ color = false, interactive = false, width = 100 })
+    local off = cmd_board.run("show", { "11111111-a" }, drawn_backend(), nil, screen).output
+
+    -- Expect the raw markdown, the link, the parent line and the unpainted outcomes
+    local want = table.concat({
+        "11111111  Ready  1 Pomodoro  docs  Write docs",
+        "link: https://pomb.example/t/" .. ID_A,
+        "parent: 11111111 Epic",
+        "",
+        "## Problem",
+        "Why it matters.",
+        "",
+        "done when:",
+        "- [x] A done",
+        "- [ ] B open",
+        "",
+        "no comments",
+    }, "\n")
+    eq(plain, want)
+    eq(off, want)
+
+    -- Expect the claim's view to be the same text under the claim's own output
+    local backend = drawn_backend()
+    local card = assert(backend:card(ID_A))
+    eq(read.claimed_view(backend, card, { output = "took" }).output, "took\n\n" .. want)
+end)
+
+test("show on a colour screen renders the markdown and paints outcomes, link and kin", function()
+    -- Show the card on a colour screen as wide as the cap
+    local screen = ui.context({ color = true, interactive = true, width = 300 })
+    local output = cmd_board.run("show", { "11111111-a" }, drawn_backend(), nil, screen).output
+
+    -- Expect a bold heading with no literal marker, then the painted lines
+    eq(
+        output,
+        table.concat({
+            "11111111  Ready  1 Pomodoro  docs  Write docs",
+            "\27[2mlink: https://pomb.example/t/" .. ID_A .. "\27[0m",
+            "\27[2mparent: 11111111 Epic\27[0m",
+            "",
+            "\27[1mProblem\27[0m",
+            "",
+            "Why it matters.",
+            "",
+            "done when:",
+            "\27[32m- [x] A done\27[0m",
+            "- [ ] B open",
+            "",
+            "no comments",
+        }, "\n")
+    )
+    ok(not output:find("##", 1, true), "no literal heading marker remains")
+end)
+
+test("show on a colour screen wraps the description at the cap of 100 columns", function()
+    -- Give the card a paragraph of 30 five-letter words on a very wide screen
+    local backend = drawn_backend()
+    assert(backend:card(ID_A)).description = string.rep("word ", 30)
+    local screen = ui.context({ color = true, interactive = true, width = 300 })
+    local output = cmd_board.run("show", { "11111111-a" }, backend, nil, screen).output
+
+    -- Expect every description line to fit 100 columns and the paragraph to span lines
+    local lines = 0
+    for line in output:gmatch("[^\n]*word[^\n]*") do
+        lines += 1
+        ok(#line <= 100, "a description line fits the cap")
+    end
+    ok(lines >= 2, "the paragraph wraps")
+end)
+
+test("show on a narrow colour screen wraps at the screen width", function()
+    -- Give the card a long paragraph and a screen of 60 columns
+    local backend = drawn_backend()
+    assert(backend:card(ID_A)).description = string.rep("word ", 30)
+    local screen = ui.context({ color = true, interactive = true, width = 60 })
+    local output = cmd_board.run("show", { "11111111-a" }, backend, nil, screen).output
+
+    -- Expect every description line to fit 60 columns
+    local lines = 0
+    for line in output:gmatch("[^\n]*word[^\n]*") do
+        lines += 1
+        ok(#line <= 60, "a description line fits the screen")
+    end
+    ok(lines >= 3, "the paragraph wraps at the narrow width")
+end)
+
+test("show on a colour screen draws a card with no link, no kin and no description", function()
+    -- Show a card on a backend with no host, no family and an empty description
+    local screen = ui.context({ color = true, interactive = true, width = 100 })
+    local output = cmd_board.run("show", { "11111111-b" }, fake(sample()), nil, screen).output
+
+    -- Expect no escape for the missing parts and the placeholder text
+    eq(
+        output,
+        table.concat({
+            "11111111  Backlog  unsized  -  Fix lint",
+            "",
+            "no description",
+            "",
+            "no comments",
+        }, "\n")
+    )
 end)
 
 test("show prints one fixed line per seat with a dash for each missing value", function()

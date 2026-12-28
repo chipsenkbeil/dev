@@ -3786,6 +3786,15 @@ The layout, top to bottom:
   the recommended one with `[recommended]`. An answered question lists none, and
   a local board holds no questions to list.
 
+On a colour terminal, `show` draws the card for the eye. It renders the
+description as markdown at the screen width, capped at 100 columns, so a
+heading is bold and no `##` shows. The `link:`, `parent:`, `children:`, `kind:`
+and `due:` lines are dim, and a ticked outcome line is green while an open one
+stays plain. Piped output, `NO_COLOR` and `TERM=dumb` print the plain text
+described above, byte for byte, which is what a script reads. `take`, `move`
+and every other command that prints the card as `show` does keep the plain text
+always.
+
 Its facts:
 
 - A card with outcomes prints a v1 `## Done when` checklist in its description
