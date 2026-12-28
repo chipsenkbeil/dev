@@ -58,7 +58,12 @@ local WAIT_KINDS: { string } =
 local WAIT_FOR_KINDS: { [string]: { string } } = {
     [WaitFor.READY] = { EventKind.ADDED, EventKind.MOVED },
     [WaitFor.HUMAN] = { EventKind.MOVED, EventKind.COMMENTED },
-    [WaitFor.LEAD] = { EventKind.ADDED, EventKind.MOVED, EventKind.UPDATED },
+    [WaitFor.LEAD] = {
+        EventKind.ADDED,
+        EventKind.MOVED,
+        EventKind.UPDATED,
+        EventKind.COMMENTED,
+    },
 }
 WAIT_FOR_KINDS[WaitFor.PLANNER] = WAIT_FOR_KINDS[WaitFor.LEAD]
 for stage in pairs(WAIT_STAGES) do
@@ -72,6 +77,31 @@ local GONE_CARD = "pomb answered 404"
 local WAIT_TRIMMED = "Events were trimmed. Check the board."
 local WAIT_LIMITED_NOTICE = "Pomb holds too many open waits for this token. Waiting for one to end."
 
+---Read the newest comment of a card.
+---
+---A card in Done has none, and neither does a card whose comments answer 404.
+---@param backend the board
+---@param card the card
+---@return read whether the comments could be read
+---@return newest the newest comment, nil when there is none
+---@return why the reason the comments could not be read
+local function newest_comment(
+    backend: core.Backend,
+    card: core.Card
+): (boolean, core.Comment?, string?)
+    if card.done then
+        return true, nil, nil
+    end
+    local list, message = backend:comments(card.id)
+    if not list then
+        if message and message:lower():find(GONE_CARD, 1, true) then
+            return true, nil, nil
+        end
+        return false, nil, `Could not read the comments of {card.id} {card.name}.`
+    end
+    return true, list[#list], nil
+end
+
 ---Check whether the newest comment on a card is the owner's.
 ---
 ---A card in Done never counts, and neither does a card whose comments answer 404. Without
@@ -82,17 +112,10 @@ local WAIT_LIMITED_NOTICE = "Pomb holds too many open waits for this token. Wait
 ---@return answered whether the newest comment is the owner's, nil when they could not be read
 ---@return why the reason the comments could not be read
 function M.commented(backend: core.Backend, card: core.Card, since: number?): (boolean?, string?)
-    if card.done then
-        return false, nil
+    local read, newest, why = newest_comment(backend, card)
+    if not read then
+        return nil, why
     end
-    local list, message = backend:comments(card.id)
-    if not list then
-        if message and message:lower():find(GONE_CARD, 1, true) then
-            return false, nil
-        end
-        return nil, "Could not read the comments of " .. card.id .. " " .. card.name .. "."
-    end
-    local newest = list[#list]
     if newest == nil or newest.actor ~= HUMAN_ACTOR then
         return false, nil
     end
@@ -221,18 +244,49 @@ local function released_lines(held: { [string]: boolean }, opts: ReleasedLinesOp
     return lines
 end
 
----Find the cards the owner commented on since the wait began.
+---Check whether the newest comment on a card is an open question to a role, newer than `since`.
+---@param backend the board
+---@param card the card
+---@param role the lowercase addressee the question must name
+---@param since the time in seconds since the epoch the comment must be newer than
+---@return asked whether the question is open and to the role, nil when it could not be read
+---@return why the reason the comments could not be read
+local function asked_of(
+    backend: core.Backend,
+    card: core.Card,
+    role: string,
+    since: number
+): (boolean?, string?)
+    local read, newest, why = newest_comment(backend, card)
+    if not read then
+        return nil, why
+    end
+    local question = if newest then newest.question else nil
+    if not question or question.answer or not question.addressee then
+        return false, nil
+    end
+    if question.addressee:lower() ~= role then
+        return false, nil
+    end
+    local at = box.parse_time(assert(newest).at)
+    return at ~= nil and at > since, nil
+end
+
+---Find the cards the owner commented on, or that a comment asked a role a question, since the wait
+---began.
 ---@param backend the board
 ---@param events the events of one reply
 ---@param since the time in seconds since the epoch a comment must be newer than
 ---@param skip the ids of the cards already reported, which are not read again
+---@param role the role whose open questions count, nil to count the owner's comments
 ---@return spoke the ids of the cards, nil when the board could not be read
 ---@return why the reason the board could not be read
 local function comments(
     backend: core.Backend,
     events: { core.Event },
     since: number,
-    skip: { [string]: boolean }
+    skip: { [string]: boolean },
+    role: string?
 ): ({ [string]: boolean }?, string?)
     local spoke: { [string]: boolean } = {}
     local cards: { [string]: core.Card }?
@@ -255,7 +309,12 @@ local function comments(
             end
             local card = assert(cards)[event.task_id]
             if card then
-                local found, why = M.commented(backend, card, since)
+                local found, why
+                if role then
+                    found, why = asked_of(backend, card, role, since)
+                else
+                    found, why = M.commented(backend, card, since)
+                end
                 if found == nil then
                     return nil, why
                 end
@@ -345,7 +404,8 @@ type LineOpts = {
     needs_label: string?,
     ---the ids waiting for a lead or a planner, set in those waits
     leads: { [string]: boolean }?,
-    ---the ids of the cards the owner commented on, set in the human wait
+    ---the ids of the cards the owner commented on, set in the human wait, or the ids of the cards
+    ---with an open question to the role, set in a lead or planner wait
     spoke: { [string]: boolean }?,
     ---the ids of the unclaimed cards of the stage, set in a stage wait
     stage: { [string]: boolean }?,
@@ -360,10 +420,15 @@ local function wait_line(event: core.Event, opts: LineOpts): string?
     local added = event.kind == EventKind.ADDED
     if only == WaitFor.LEAD or only == WaitFor.PLANNER then
         local waiting = assert(leads, "a lead wait holds its cards")
-        if waiting[event.task_id] then
+        if event.kind ~= EventKind.COMMENTED and waiting[event.task_id] then
             waiting[event.task_id] = nil
             local label = assert(opts.needs_label, "a lead wait names its label")
             return id .. " is labelled " .. label .. " in " .. stages.blocked
+        end
+        local asked = assert(spoke, "a lead wait holds its askers")
+        if event.kind == EventKind.COMMENTED and asked[event.task_id] then
+            asked[event.task_id] = nil
+            return `{id} has a question for {only :: string}`
         end
     elseif only == WaitFor.HUMAN then
         if
@@ -642,9 +707,15 @@ function M.wait(backend: core.Backend, flags: command.Opts, opts: WaitOpts): clo
         end
         local spoke: { [string]: boolean }?
         local unread = false
-        if reply and only == WaitFor.HUMAN then
+        if reply and (only == WaitFor.HUMAN or only == WaitFor.LEAD or only == WaitFor.PLANNER) then
             local why: string?
-            spoke, why = comments(backend, reply.events, started, touched)
+            spoke, why = comments(
+                backend,
+                reply.events,
+                started,
+                touched,
+                if only == WaitFor.HUMAN then nil else only
+            )
             if not spoke then
                 reply, message, unread = nil, why, true
             end

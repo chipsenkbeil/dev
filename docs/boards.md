@@ -2249,9 +2249,14 @@ Each mode wakes on its own events:
   `next --column blocked` skips: a run card, an epic with an open child or a
   card an open card blocks. It prints
   `<id prefix> is labelled needs:lead in Blocked`. A card labelled before the
-  first wait raises no event, so call next again after the first wait.
-- `--for planner`: the same for `needs:planner`. It prints
-  `<id prefix> is labelled needs:planner in Blocked`.
+  first wait raises no event, so call next again after the first wait. It also
+  wakes on a comment whose question is open, is addressed to `lead` and is
+  newer than the wait's start, when it is the card's newest comment. It prints
+  `<id prefix> has a question for lead`, once per card. A plain note, an
+  answered question and a question to another addressee wake nothing.
+- `--for planner`: the same for `needs:planner`, and for a question addressed
+  to `planner`. It prints `<id prefix> is labelled needs:planner in Blocked` or
+  `<id prefix> has a question for planner`.
 - no `--for`: every added card, move, update and comment.
 
 A move by an agent never wakes `--for human`, nor does a move made in an

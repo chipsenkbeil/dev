@@ -227,7 +227,7 @@ test("wait --for lead wakes once on a needs:lead card in Blocked", function()
 
     -- Expect the one wanted card named once
     eq(result.output, "11111111 is labelled needs:lead in Blocked")
-    eq(seen.kinds[1], "task_added,task_moved,task_updated")
+    eq(seen.kinds[1], "task_added,task_moved,task_updated,comment_added")
     eq(fs.read(path .. ".lead.cursor"), "3\n")
 end)
 
@@ -430,8 +430,159 @@ test("wait --for planner wakes once on a needs:planner card in Blocked", functio
 
     -- Expect the one wanted card named once
     eq(result.output, "11111111 is labelled needs:planner in Blocked")
-    eq(seen.kinds[1], "task_added,task_moved,task_updated")
+    eq(seen.kinds[1], "task_added,task_moved,task_updated,comment_added")
     eq(fs.read(path .. ".planner.cursor"), "3\n")
+end)
+
+local ASKED_AT = "2026-11-02T10:00:00Z"
+local EARLIER_AT = "2026-11-02T08:00:00Z"
+
+local function asking(addressee, at, answer)
+    return {
+        actor = "agent",
+        at = at or ASKED_AT,
+        body = "A question",
+        question = { text = "Which?", choices = {}, addressee = addressee, answer = answer },
+    }
+end
+
+local function asked_board()
+    return {
+        { id = ID_A, name = "A", column = support.COLUMN_NAME.READY, labels = {}, done = false },
+        { id = ID_B, name = "B", column = support.COLUMN_NAME.READY, labels = {}, done = false },
+        { id = ID_C, name = "C", column = support.COLUMN_NAME.READY, labels = {}, done = false },
+        { id = ID_D, name = "D", column = support.COLUMN_NAME.READY, labels = {}, done = false },
+    }
+end
+
+local function commented_on(cursor, id)
+    return got(cursor, { kind = "comment_added", task_id = id, column = support.COLUMN_NAME.READY })
+end
+
+test("wait for lead wakes on a question asked to the lead", function()
+    -- Ask the lead in a comment written after the wait began
+    local started = assert(box.parse_time("2026-11-02T09:00:00Z"))
+
+    -- Wait for the lead through that comment
+    local result, _, path = waited({ got("1"), commented_on("2", ID_A) }, { "--for", "lead" }, {
+        cards = asked_board(),
+        comments = { [ID_A] = { asking("Lead") } },
+        now = started,
+    })
+
+    -- Expect the card named as asking the lead
+    eq(result.output, "11111111 has a question for lead")
+    eq(fs.read(path .. ".lead.cursor"), "2\n")
+end)
+
+test("wait for lead ignores a plain note and an answered question", function()
+    -- Hold a plain note, an answered question, a question to a member and an older question
+    local started = assert(box.parse_time("2026-11-02T09:00:00Z"))
+    local comments = {
+        [ID_A] = { { actor = "agent", at = ASKED_AT, body = "A note" } },
+        [ID_B] = { asking("lead", ASKED_AT, { choice = 1, answered_by = "chip" }) },
+        [ID_C] = { asking("compass-c1") },
+        [ID_D] = { asking("lead", EARLIER_AT) },
+    }
+
+    -- Label the first card for the lead
+    local cards = asked_board()
+    cards[1].column = support.COLUMN_NAME.BLOCKED
+    cards[1].labels = { board.NEEDS_LEAD }
+
+    -- Wait for the lead through a comment on each card, then a label event on the first
+    local result, seen = waited({
+        got("1"),
+        commented_on("2", ID_A),
+        commented_on("3", ID_B),
+        commented_on("4", ID_C),
+        commented_on("5", ID_D),
+        got("6", { kind = "task_updated", task_id = ID_A, column = support.COLUMN_NAME.BLOCKED }),
+    }, { "--for", "lead" }, { cards = cards, comments = comments, now = started })
+
+    -- Expect the wait to hold through the four comments and wake only on the label
+    eq(result.output, "11111111 is labelled needs:lead in Blocked")
+    eq(#seen.afters, 6)
+end)
+
+test("wait for planner wakes on a question asked to the planner", function()
+    -- Ask the planner in a comment written after the wait began
+    local started = assert(box.parse_time("2026-11-02T09:00:00Z"))
+
+    -- Wait for the planner through that comment, with a lead question on another card
+    local result = waited({
+        got("1"),
+        commented_on("2", ID_B),
+        commented_on("3", ID_A),
+    }, { "--for", "planner" }, {
+        cards = asked_board(),
+        comments = { [ID_A] = { asking("Planner") }, [ID_B] = { asking("lead") } },
+        now = started,
+    })
+
+    -- Expect the planner's card named
+    eq(result.output, "11111111 has a question for planner")
+end)
+
+test("wait for lead ignores a question that a later note followed", function()
+    -- Hold a question to the lead that a newer plain note follows, and a labelled card
+    local started = assert(box.parse_time("2026-11-02T09:00:00Z"))
+    local cards = asked_board()
+    cards[4].column = support.COLUMN_NAME.BLOCKED
+    cards[4].labels = { board.NEEDS_LEAD }
+    local note = { actor = "agent", at = "2026-11-02T10:05:00Z", body = "Handled" }
+
+    -- Wait for the lead through a comment on the stale card, then a label event
+    local result = waited({
+        got("1"),
+        commented_on("2", ID_A),
+        got("3", { kind = "task_updated", task_id = ID_D, column = support.COLUMN_NAME.BLOCKED }),
+    }, { "--for", "lead" }, {
+        cards = cards,
+        comments = { [ID_A] = { asking("lead"), note } },
+        now = started,
+    })
+
+    -- Expect the stale question to wake nothing
+    eq(result.output, "dddddddd is labelled needs:lead in Blocked")
+end)
+
+test("wait for lead names a card with two comment events once", function()
+    -- Ask the lead in a comment written after the wait began
+    local started = assert(box.parse_time("2026-11-02T09:00:00Z"))
+    local event = { kind = "comment_added", task_id = ID_A, column = support.COLUMN_NAME.READY }
+
+    -- Wait for the lead through two comment events on the same card
+    local result = waited({ got("1"), got("2", event, event) }, { "--for", "lead" }, {
+        cards = asked_board(),
+        comments = { [ID_A] = { asking("lead") } },
+        now = started,
+    })
+
+    -- Expect one line for the card
+    eq(result.output, "11111111 has a question for lead")
+end)
+
+test("wait for lead retries an unreadable comment read", function()
+    -- Ask the lead in a comment written after the wait began
+    local started = assert(box.parse_time("2026-11-02T09:00:00Z"))
+
+    -- Wait for the lead while the first comment read fails
+    local result, seen = waited({
+        got("1"),
+        commented_on("2", ID_A),
+        commented_on("2", ID_A),
+        got("3"),
+    }, { "--for", "lead" }, {
+        cards = asked_board(),
+        comments_errors = { true },
+        comments = { [ID_A] = { asking("lead") } },
+        now = started,
+    })
+
+    -- Expect the question after one nap
+    eq(result.output, "11111111 has a question for lead")
+    eq(seen.naps, { 30 })
 end)
 
 for _, stage in ipairs({
