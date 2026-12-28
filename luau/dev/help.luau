@@ -60,6 +60,7 @@ local GLOBAL_FLAG_HELP = {
     { "--version", "print dev's version and exit" },
     { "-V", "the same as --version" },
     { "--agent NAME", "export DEV_AGENT=NAME to the command" },
+    { "--agent-key HANDLE", "export DEV_AGENT_KEY=HANDLE to the command" },
 }
 
 export type CommandOpts = {

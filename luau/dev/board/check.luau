@@ -32,9 +32,9 @@ local TOKEN_KEYS = { "token", "lead_token", "reviewer_token", "verifier_token" }
 ---List the variables that hold a board token, to remove from a row's environment.
 ---
 ---Only the user file sets a token, so the project file is never read here.
----@return names `DEV_BOARD_TOKEN` and each variable an `env:` token reference names
+---@return names `DEV_BOARD_TOKEN`, `DEV_AGENT_KEY` and each variable an `env:` token reference names
 local function token_unset(): { string }
-    local names = { "DEV_BOARD_TOKEN" }
+    local names = { "DEV_BOARD_TOKEN", "DEV_AGENT_KEY" }
     for _, key in ipairs(TOKEN_KEYS) do
         local ref = secretref.of(config.user("board.pomb." .. key) :: string?)
         local name = if ref then ref:match("^env:(.+)$") else nil

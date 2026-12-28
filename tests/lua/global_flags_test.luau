@@ -69,7 +69,8 @@ end)
 test("the binary takes each global flag the registry lists before the command", function()
     -- Try each flag that takes no value
     local root = project({})
-    local skip = { ["-C"] = true, ["--agent"] = true, ["--job-timeout"] = true }
+    local skip =
+        { ["-C"] = true, ["--agent"] = true, ["--agent-key"] = true, ["--job-timeout"] = true }
     for _, flag in ipairs(without(registry.GLOBAL_FLAGS, skip)) do
         local out = run(root, { flag, "help" })
         ok(not out:find("is not a global flag", 1, true), flag .. ": " .. out)
@@ -77,6 +78,8 @@ test("the binary takes each global flag the registry lists before the command", 
 
     -- Try the flags that take a value
     local out = run(root, { "--agent", "x/y", "help" })
+    ok(not out:find("is not a global flag", 1, true), out)
+    out = run(root, { "--agent-key", "0123abcd", "help" })
     ok(not out:find("is not a global flag", 1, true), out)
     out = run(root, { "-C", root, "help" })
     ok(not out:find("is not a global flag", 1, true), out)

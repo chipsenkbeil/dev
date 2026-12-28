@@ -77,6 +77,12 @@ local FILE_REFUSED = "The role token file for DEV_AGENT was refused by Pomb."
 local FILE_EXPIRED =
     "The role token file for DEV_AGENT expired. Mint it again with `dev board token mint`."
 local AGENT_VARIABLE = "DEV_AGENT"
+local KEY_VARIABLE = "DEV_AGENT_KEY"
+local KEY_MISSING =
+    "The agent key has no token file. It expired, it was revoked or its handle is wrong."
+local KEY_EXPIRED = "The agent key expired."
+local KEY_BAD = "The agent key file holds a token that is not plain text."
+local KEY_REFUSED = "The agent key was refused by Pomb."
 local ROLES_LIST_PATH = pombroles.ROLES_PATH
 local FORM_TYPE = "application/x-www-form-urlencoded"
 local CHILDREN_PATH = "/api/v1/auth/tokens/children"
@@ -188,6 +194,9 @@ M.MAX_TOKEN_HOURS = 8
 
 ---The keys of the standard agent roles a board grants.
 M.STANDARD_ROLE_KEYS = { "planner", "implementer", "reviewer", "verifier", "release", "lead" }
+
+---The standard agent roles that review work, by name
+M.REVIEW_ROLES = { REVIEWER = "reviewer", VERIFIER = "verifier" }
 
 export type Reason = "bad_url"
 
@@ -400,6 +409,27 @@ local function filed(): (string?, string?)
     return found.token, nil
 end
 
+---Read the token of the agent key `--agent-key` names, from the file of its handle.
+---@return the token, nil when no key is named
+---@return why the key is not usable
+local function keyed(): (string?, string?)
+    local handle = dev_os.getenv(KEY_VARIABLE)
+    if not handle or handle == "" then
+        return nil, nil
+    end
+    local found = tokenfile.read(handle)
+    if not found then
+        return nil, KEY_MISSING
+    end
+    if found.expires > 0 and found.expires <= os.time() then
+        return nil, KEY_EXPIRED
+    end
+    if not found.token:find(TOKEN_PATTERN) then
+        return nil, KEY_BAD
+    end
+    return found.token, nil
+end
+
 ---The role token a lead issued, from `DEV_BOARD_TOKEN`.
 ---@return the token, nil when the variable is unset or empty
 ---@return why the token is not usable
@@ -536,13 +566,21 @@ function Backend.__request(
         local message: string?
         local why: TokenFailure?
         local configured = self.__opts.lead or self.__opts.standing
-        if not configured then
-            token, message = issued()
-        end
+        token, message = keyed()
         if message then
             return nil, message, nil, nil
         end
-        self.__issued = token and ISSUED_REFUSED or nil
+        if token then
+            self.__issued = KEY_REFUSED
+        else
+            if not configured then
+                token, message = issued()
+            end
+            if message then
+                return nil, message, nil, nil
+            end
+            self.__issued = token and ISSUED_REFUSED or nil
+        end
         if not token and not configured then
             token, message = filed()
             if message then
@@ -668,7 +706,7 @@ function Backend.__request(
     local refused_text = self.__issued
     if status == UNAUTHORIZED and refused_text then
         local message: string = refused_text
-        if expired then
+        if expired and refused_text ~= KEY_REFUSED then
             message = self:__refuse(core.TransportReason.EXPIRED, { status = status })
         else
             self:__record(core.TransportReason.REFUSED, { status = status }, message)
@@ -888,6 +926,8 @@ function Backend.whoami(self: Backend): (Who?, string?, core.WhoamiReason?)
         setting = ISSUED_VARIABLE
     elseif self.__issued == FILE_REFUSED then
         setting = "role token file"
+    elseif self.__issued == KEY_REFUSED then
+        setting = "agent key"
     end
     return {
         setting = setting,
@@ -4090,10 +4130,18 @@ function Backend.mint(
     local refusal = shape.text(present(shape.field(doc, "message"))) or ""
     local limit = refusal:match("(%d+) hours at most")
     local failed
-    if status == HTTP_ERROR and limit then
+    if status == HTTP_ERROR and limit and chosen.file then
+        failed = "Pomb refused the agent key. It asked for "
+            .. (hours or M.MAX_TOKEN_HOURS)
+            .. " hours, and the issuer allows "
+            .. limit
+            .. " hours at most. The owner raises child_lifetime_hours of the lead token in the browser."
+    elseif status == HTTP_ERROR and limit then
         failed = "Pomb refused the lifetime. The owner allows "
             .. limit
             .. " hours at most. Pass a lower --hours."
+    elseif status == CONFLICT and chosen.file then
+        failed = "Another agent key already has the name " .. name .. "."
     elseif status == CONFLICT then
         failed = "Another token already has the name "
             .. name
@@ -4123,7 +4171,7 @@ function Backend.mint(
     tokenfile.sweep(os.time())
     local ok
     local reason, detail
-    ok, message, reason, detail = tokenfile.write(name, raw, expires)
+    ok, message, reason, detail = tokenfile.write(chosen.file or name, raw, expires)
     if not ok then
         return self:__undo_mint(name, core.file_refusal(reason, message, detail))
     end

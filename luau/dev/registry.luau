@@ -22,7 +22,7 @@ local BARE_FLAGS = {
     "--version",
     "-V",
 }
-local VALUE_FLAGS = { "-C", "--agent", "--job-timeout" }
+local VALUE_FLAGS = { "-C", "--agent", "--agent-key", "--job-timeout" }
 local GLOBAL_FLAGS: { string } = {}
 local EXTENSIONS: { [string]: number } = { luau = 1, sh = 2, ps1 = 3 }
 

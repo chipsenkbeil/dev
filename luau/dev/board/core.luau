@@ -932,6 +932,8 @@ export type MintOpts = {
     ---whether to delete the live token of the name on Pomb first, keeping its file until the new
     ---token replaces it
     renew: boolean?,
+    ---the name that keys the token file, `name` when nil
+    file: string?,
 }
 
 export type Seat = {

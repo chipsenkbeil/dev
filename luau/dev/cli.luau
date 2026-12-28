@@ -295,6 +295,7 @@ local PLACEMENT_FLAGS: { [string]: boolean } = {
     ["--job-timeout"] = true,
     ["-C"] = true,
     ["--agent"] = true,
+    ["--agent-key"] = true,
 }
 
 ---Refuse a run-placement flag written after the command word, before a remote run is queued.

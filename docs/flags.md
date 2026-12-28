@@ -37,6 +37,8 @@ also count after it.
 - `--agent NAME`: export `DEV_AGENT=NAME` to the command. dev sets it
   before any Luau runs, so a plain `dev -C DIR --agent NAME board land CARD`
   names its claimant with no `export` or env prefix in the call.
+- `--agent-key HANDLE`: export `DEV_AGENT_KEY=HANDLE`, the handle of the agent
+  key a board call sends in place of every other token (`dev help boards`).
 - `--version` or `-V`: print the word dev and the version, such as dev
   0.1.0, and exit 0, whatever words follow. The version is the release
   tag a release build was made from. A build reads the tag from
@@ -51,9 +53,9 @@ also count after it.
   changes.
 
 A missing `DIR` or an empty word after `-C` is a usage error (exit 2), and so is
-a missing or empty `NAME` after `--agent`. dev takes the word after
-`--job-timeout` only when it does not start with `-`, and a missing duration is
-a usage error.
+a missing or empty `NAME` after `--agent` or `HANDLE` after `--agent-key`. dev
+takes the word after `--job-timeout` only when it does not start with `-`, and
+a missing duration is a usage error.
 Repeated `-C` flags apply in turn, a relative one from the directory before.
 Global flags other than `-v` and `-q` count only before the first command
 word. After it, every word belongs to the command. A command opts out of the
@@ -328,9 +330,9 @@ The flags `--local` and `--remote` cannot be used together.
 ```
 
 A run-placement flag (`--local`, `--remote`, `--detach`, `--priority`,
-`--job-timeout`, `-C`, `--agent`) written after the command word of a command
-that dev would queue on ci exits 2 and queues nothing. The message shows the
-line with the flag moved before the command word, such as
+`--job-timeout`, `-C`, `--agent`, `--agent-key`) written after the command
+word of a command that dev would queue on ci exits 2 and queues nothing. The
+message shows the line with the flag moved before the command word, such as
 `dev --local test -- skills_eval`. Words after `--` are never checked, and a
 command that declares a flag of the same name keeps it.
 
@@ -504,6 +506,8 @@ word that starts with `-` before the command word exits 2 with
   with ``The flag `-C` cannot enter <DIR>.`` dev sets `PWD` for each.
 - `--agent NAME` exports `DEV_AGENT=NAME`. A missing name exits 2 with
   `The --agent flag needs a name.`
+- `--agent-key HANDLE` exports `DEV_AGENT_KEY=HANDLE`. A missing handle exits 2
+  with `The --agent-key flag needs a handle.`
 - `--job-timeout` takes the next word unless it starts with `-`.
 - `-l FILE ARGS...` runs a Luau file with every word after it as its arguments,
   for example `dev -l tests/native/runtime_test.luau`. A missing file exits 2

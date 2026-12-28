@@ -50,6 +50,7 @@ Hidden
   __pkg              builtin               Run the tools package driver, check or install
   help               builtin               Show the commands, the details of one command or a help page
   __board            builtin               The board's helper processes
+  __board agentkey   builtin               Issue or revoke the Pomb key of one reviewer or verifier agent
   __board keepalive  builtin               Renew a claim on Pomb every tick while its state file holds the fence
   __board keychain   builtin               Get, put or drop the Keychain copy of a pass entry's token
   __board passlock   builtin               Read a pass entry under the shared lock, the Keychain first

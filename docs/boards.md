@@ -182,17 +182,22 @@ reads the store once and repeats the request once, to replace a rotated token.
 A delete that fails ends the retry, and the 401 is reported. The keep-alive
 loop does the same on a tick.
 
+`DEV_AGENT_KEY` carries the handle of an agent key (see Agent keys below).
+When it is set and not empty, every board request sends that key and nothing
+else, whatever the other settings and variables hold.
+
 `DEV_BOARD_TOKEN` carries a role token a lead issued. When it is set and not
-empty, dev board sends it in place of the configured `token` and reads neither
-the password store nor the Keychain. The keep-alive loop does the same on a
-tick.
+empty, and no agent key is named, dev board sends it in place of the configured
+`token` and reads neither the password store nor the Keychain. The keep-alive
+loop does the same on a tick.
 
 When `DEV_BOARD_TOKEN` is unset or empty, dev reads the token file for the
 current `DEV_AGENT`, then the configured `token` as above.
 
-A 401 under either role token is refused, with no retry and no fallback to
-the configured `token`. The refusal says:
+A 401 under an agent key or either role token is refused, with no retry and no
+fallback to the configured `token`. The refusal says:
 
+- `The agent key was refused by Pomb.` for the key.
 - `The issued token in DEV_BOARD_TOKEN was refused by Pomb.` for the variable.
 - `The role token file for DEV_AGENT was refused by Pomb.` for the file.
 
@@ -232,12 +237,17 @@ which counts a `DEV_AGENT` as the lead when its role segment (the second) is
 terminal. Any other role is refused. On a Pomb board init runs only for a lead
 too, and `--admin` is not held to that guard.
 
-The guard reads a name that any process can set, so the
-name is a label and not a credential. A process that sets `DEV_AGENT` to a
-lead name passes it. A name with no slash counts as the lead only at a
-terminal, and a name with a slash counts by its role segment alone. Pomb
-checks the role token on every call, so the
-token permissions are the real limit on what a non-lead process can do.
+The guard reads a name that any process can set. A process that sets
+`DEV_AGENT` to a lead name passes it. A name with no slash counts as the lead
+only at a terminal, and a name with a slash counts by its role segment alone.
+Pomb checks the token on every call, so the token permissions are the real
+limit on what a non-lead process can do.
+
+Without an agent key, the name still picks a credential: a name whose role
+segment is a reviewer or `verifier` sends `reviewer_token` or `verifier_token`
+when the user file sets one, so any process can take that token by naming
+itself so. Under an agent key (below) the name is only a label, and the key is
+the credential Pomb checks.
 
 Pomb refuses a name that a live token holds with a 409, and a name frees once
 its token expires. dev shows that, an `unknown_role` and an `exceeds_grant`
@@ -251,9 +261,60 @@ The token goes to curl on standard input as a config line. It is in no
 argument list, no file and no output, `-v` and `-vv` included, and in no
 environment variable but `DEV_BOARD_TOKEN` itself. The commands of the checks
 rows that `dev board check` and `dev board land` run start without
-`DEV_BOARD_TOKEN` and without each variable that an `env:` reference in the
-user config's `token`, `lead_token`, `reviewer_token` or `verifier_token`
-names.
+`DEV_BOARD_TOKEN`, without `DEV_AGENT_KEY` and without each variable that an
+`env:` reference in the user config's `token`, `lead_token`, `reviewer_token` or
+`verifier_token` names.
+
+### Agent keys
+
+An agent key is a Pomb token for one reviewer or verifier agent, so Pomb tells
+which agent wrote a review or a tick. The name an agent passes with `--agent`
+is only a label, and the key is the credential. The harness that starts the
+agent mints it, and the agent key is minted at dispatch and ends with the agent.
+
+`dev __board agentkey mint KIND AGENT_ID` issues the key. It is hidden, runs
+with `lead_token` as `dev board token mint` does, and is meant for a hook, not
+for an agent. KIND is a review kind, `code`, `style` or `test`, which is issued
+as the `reviewer` role, or `verifier`, issued as the `verifier` role. Any other
+KIND exits 2 before a request. AGENT_ID is the id the harness gives the agent.
+
+- The key is a child of the lead token named `agent-key/KIND/AGENT_ID`. It
+  lives 8 hours, Pomb's ceiling, so a long review never outlives it. Pomb
+  refuses a lifetime above the issuer's `child_lifetime_hours` with a 400, and
+  the command then names the key, the 8 hours it asked for and the limit, and
+  writes no file. The owner raises that limit for the lead token in the
+  browser.
+- The token goes to a token file named for a handle, the hex of 16 random bytes
+  from `os.random_bytes`, in the directory of the role tokens above. The
+  handle is random, so an agent that only knows the id of another agent cannot
+  work it out. A second file, named for the agent, holds the handle so the
+  revoke finds it, and a process of the same user that can read the directory
+  can read both.
+- The command prints the handle alone, never the token, and writes no lead log
+  line, because Pomb stamps each review and tick with the key's name.
+
+`dev --agent-key HANDLE --agent NAME board review ...` sends the key. The global
+flag exports `DEV_AGENT_KEY=HANDLE`, and a board call then sends that key in
+place of the standing reviewer and verifier tokens, `DEV_BOARD_TOKEN`, the role
+token file and the worker token. A handle with no file, an expired key or a key
+Pomb refuses fails with a sentence that names the agent key, and never falls
+back to another token:
+
+- `The agent key has no token file. It expired, it was revoked or its handle is
+  wrong.`
+- `The agent key expired.`
+- `The agent key was refused by Pomb.`
+
+`dev __board agentkey revoke KIND AGENT_ID` deletes the child of that name on
+Pomb and both files, and exits 0 when none is left. The harness runs it when
+the agent stops. A crash skips it, and the 8 hour life bounds the key. Every
+mint also deletes the expired token files.
+
+The hook contract, which the dotfiles hooks build on: at the start of a
+reviewer or verifier agent, run the mint with the kind that fits it and hand the
+printed handle to the agent in its context. The agent passes
+`--agent-key HANDLE` on every board call it makes. At the stop of the agent, run
+the revoke. A check row starts without `DEV_AGENT_KEY`.
 
 ### Minting again when a token expires: token-remint
 

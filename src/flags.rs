@@ -38,6 +38,8 @@ pub enum FlagsKind {
     Chdir,
     /// `--agent NAME`: export `DEV_AGENT`.
     Agent,
+    /// `--agent-key HANDLE`: export `DEV_AGENT_KEY`.
+    AgentKey,
     /// `-l FILE ARGS`: run a Luau file with every word after it.
     Script,
     /// `-v` runs, `--verbose`, `-q` and `--quiet`, which also count after the first command word.
@@ -49,7 +51,7 @@ pub enum FlagsKind {
 /// Every global flag by its word; a new global flag is one row here and one arm in [`parse`].
 ///
 /// The `-v` runs are matched by [`log::word_effect`] rather than listed.
-pub const GLOBALS: [(&str, FlagsKind); 13] = [
+pub const GLOBALS: [(&str, FlagsKind); 14] = [
     ("--version", FlagsKind::Version),
     ("-V", FlagsKind::Version),
     ("--remote", FlagsKind::Remote),
@@ -59,6 +61,7 @@ pub const GLOBALS: [(&str, FlagsKind); 13] = [
     ("--job-timeout", FlagsKind::JobTimeout),
     ("-C", FlagsKind::Chdir),
     ("--agent", FlagsKind::Agent),
+    ("--agent-key", FlagsKind::AgentKey),
     ("-l", FlagsKind::Script),
     ("--verbose", FlagsKind::Verbosity),
     ("-q", FlagsKind::Verbosity),
@@ -157,6 +160,8 @@ pub struct Flags {
     pub chdirs: Vec<String>,
     /// Name `--agent` gives.
     pub agent: Option<String>,
+    /// Handle `--agent-key` gives.
+    pub agent_key: Option<String>,
     /// File `-l` runs.
     pub script: Option<FlagsScript>,
     /// Whether `--version` or `-V` was given.
@@ -180,6 +185,8 @@ impl Flags {
 pub enum FlagsError {
     /// When the `--agent` flag has no name.
     AgentNeedsName,
+    /// When the `--agent-key` flag has no handle.
+    AgentKeyNeedsHandle,
     /// When the `-C` flag has no folder.
     ChdirNeedsDir,
     /// When the `-l` flag has no file.
@@ -194,6 +201,7 @@ impl fmt::Display for FlagsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::AgentNeedsName => f.write_str("The --agent flag needs a name."),
+            Self::AgentKeyNeedsHandle => f.write_str("The --agent-key flag needs a handle."),
             Self::ChdirNeedsDir => f.write_str("The flag `-C` needs a directory."),
             Self::ScriptNeedsFile => f.write_str("The flag `-l` needs a file."),
             Self::Unknown(word) => write!(f, "The flag `{word}` is not a global flag of dev."),
@@ -241,6 +249,10 @@ pub fn parse(argv: Vec<String>, env: &FlagsEnv) -> Result<Flags, FlagsError> {
             FlagsKind::Agent => {
                 let name = words.next().filter(|name| !name.is_empty());
                 flags.agent = Some(name.ok_or(FlagsError::AgentNeedsName)?);
+            }
+            FlagsKind::AgentKey => {
+                let handle = words.next().filter(|handle| !handle.is_empty());
+                flags.agent_key = Some(handle.ok_or(FlagsError::AgentKeyNeedsHandle)?);
             }
             FlagsKind::Script => {
                 let path = words.next().ok_or(FlagsError::ScriptNeedsFile)?;
@@ -303,6 +315,9 @@ pub fn apply(flags: &Flags) -> Result<(), FlagsError> {
     }
     if let Some(agent) = &flags.agent {
         overlay::set("DEV_AGENT", Some(agent));
+    }
+    if let Some(handle) = &flags.agent_key {
+        overlay::set("DEV_AGENT_KEY", Some(handle));
     }
     for dir in &flags.chdirs {
         env::set_current_dir(Path::new(dir)).map_err(|_| FlagsError::CannotEnter(dir.clone()))?;
@@ -555,6 +570,48 @@ mod tests {
         let flags = parsed("--agent dotfiles/runner test");
         assert_eq!(flags.agent.as_deref(), Some("dotfiles/runner"));
         assert_eq!(flags.args, words("test"));
+    }
+
+    #[test]
+    fn apply_should_export_dev_agent_key_for_an_agent_key_flag() {
+        struct Restore(Vec<(&'static str, Option<String>)>);
+
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                for (name, value) in &self.0 {
+                    overlay::set(name, value.as_deref());
+                }
+            }
+        }
+
+        let _restore = Restore(
+            ["DEV_AGENT", "DEV_AGENT_KEY", "DEV_SELF"]
+                .map(|name| (name, overlay::get(name)))
+                .to_vec(),
+        );
+        let flags = parsed("--agent-key abc123 --agent dotfiles/runner test");
+        assert_eq!(flags.agent_key.as_deref(), Some("abc123"));
+        assert_eq!(flags.args, words("test"));
+        apply(&flags).unwrap();
+        assert_eq!(overlay::get("DEV_AGENT_KEY").as_deref(), Some("abc123"));
+        assert_eq!(
+            overlay::get("DEV_AGENT").as_deref(),
+            Some("dotfiles/runner")
+        );
+    }
+
+    #[test]
+    fn parse_should_refuse_an_agent_key_flag_missing_its_handle() {
+        assert_eq!(refused("--agent-key"), FlagsError::AgentKeyNeedsHandle);
+        let empty = parse(
+            vec!["--agent-key".to_owned(), String::new()],
+            &FlagsEnv::default(),
+        );
+        assert_eq!(empty.unwrap_err(), FlagsError::AgentKeyNeedsHandle);
+        assert_eq!(
+            FlagsError::AgentKeyNeedsHandle.to_string(),
+            "The --agent-key flag needs a handle."
+        );
     }
 
     #[test]

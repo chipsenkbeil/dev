@@ -8,6 +8,8 @@ local review = require("@dev/board/review")
 local tokenfile = require("@dev/board/tokenfile")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
+local check = require("@dev/board/check")
+local hash = require("@dev/hash")
 local support = require("./support")
 
 local LEAD = "pomb_LEADtoken0123456789"
@@ -1192,6 +1194,239 @@ test("a role outside the seats sends no standing token", function()
         eq(occurrences(read(root, "calls"), "Reviewer"), 0, name)
     end
 end)
+
+local KEY_TOKEN = "pomb_AGENTKEYtoken0123456789"
+local KEY_AGENT = "agent7"
+local KEY_CHILD = "agent-key/code/" .. KEY_AGENT
+local KEY_ROLES = '[{"id":"role-rev","name":"reviewer"},{"id":"role-ver","name":"verifier"}]'
+
+local function key_created(name)
+    return '{"name":"'
+        .. name
+        .. '","role_name":"reviewer","label":"agent-4","expires_at":'
+        .. EXPIRES
+        .. ',"raw_token":"'
+        .. KEY_TOKEN
+        .. '"}'
+end
+
+local function key_sandbox()
+    local root, home = sandbox()
+    assert(fs.write(root .. "/roles.json", KEY_ROLES))
+    assert(fs.write(root .. "/children.json", key_created(KEY_CHILD)))
+    return root, home
+end
+
+local function key_mint(root, home, kind)
+    return dev(root, home, { "__board", "agentkey", "mint", kind, KEY_AGENT })
+end
+
+local function key_file(home, handle)
+    return home .. "/state/dev/tokens/" .. hash.sha256(handle)
+end
+
+test(
+    "agent key mint issues a reviewer child of the lead token and prints only the handle",
+    function()
+        -- Mint a key for a code reviewer
+        local root, home = key_sandbox()
+        local out, code = key_mint(root, home, "code")
+        eq(code, 0, out)
+
+        -- Print the handle alone, 32 hex digits, and never the token
+        local handle = out:match("^(%x+)\n$")
+        ok(handle and #handle == 32, out)
+        eq(out:find(KEY_TOKEN, 1, true), nil, out)
+
+        -- Issue the child under the agent's name, as the reviewer role, for 8 hours
+        local sent = requests(root)
+        ok(sent:find('"name":"' .. KEY_CHILD .. '"', 1, true), sent)
+        ok(sent:find('"role_id":"role-rev"', 1, true), sent)
+        ok(sent:find('"expires_in_hours":8', 1, true), sent)
+        ok(sent:find("Bearer " .. LEAD, 1, true), sent)
+
+        -- Keep the token in the handle's file and write no lead log line
+        eq(fs.read(key_file(home, handle)), token_text(KEY_TOKEN, EXPIRES))
+        eq(sent:find("/comments", 1, true), nil, sent)
+
+        -- Issue a verifier key as the verifier role
+        root, home = key_sandbox()
+        out, code = key_mint(root, home, "verifier")
+        eq(code, 0, out)
+        ok(requests(root):find('"role_id":"role-ver"', 1, true), requests(root))
+        ok(requests(root):find('"name":"agent-key/verifier/' .. KEY_AGENT .. '"', 1, true))
+    end
+)
+
+test("agent key mint refuses an unknown agent type before any request", function()
+    local root, home = key_sandbox()
+    for _, kind in ipairs({ "implementer", "reviewer", "lead", "recheck", "code/x" }) do
+        local out, code = key_mint(root, home, kind)
+        eq(code, 2, out)
+        ok(out:find("is no agent kind", 1, true), out)
+    end
+    local out, code = dev(root, home, { "__board", "agentkey", "revoke", "implementer", KEY_AGENT })
+    eq(code, 2, out)
+    ok(out:find("is no agent kind", 1, true), out)
+    eq(requests(root), "")
+    eq(read(root, "calls"), "")
+    eq(#token_files(home .. "/state/dev/tokens"), 0)
+end)
+
+test("agent key outranks the standing reviewer token, the env token and the role file", function()
+    -- Hold every other token a reviewer could send
+    local root, home = sandbox()
+    filed_as(root, home, REVIEWERS[1])
+    standing(home)
+
+    -- Mint the key and forget the requests so far
+    assert(fs.write(root .. "/roles.json", KEY_ROLES))
+    assert(fs.write(root .. "/children.json", key_created(KEY_CHILD)))
+    local out, code = key_mint(root, home, "code")
+    eq(code, 0, out)
+    local handle = assert(out:match("^(%x+)\n$"))
+    assert(fs.write(root .. "/calls", ""))
+    assert(fs.write(SERVERS[root].log, ""))
+
+    -- Send a board call under the key
+    out, code = dev(root, home, { "--agent-key", handle, "board", "boards" }, {
+        agent = REVIEWERS[1],
+        env = { DEV_BOARD_TOKEN = ENV_TOKEN },
+    })
+    ok(code == 0, out)
+    local sent = requests(root)
+    ok(sent:find("Bearer " .. KEY_TOKEN, 1, true), sent)
+    for _, other in ipairs({ STANDING, ENV_TOKEN, RAW, WORKER, LEAD }) do
+        eq(sent:find(other, 1, true), nil, sent)
+    end
+    eq(read(root, "calls"), "")
+end)
+
+test("a refused agent key never falls back to another token", function()
+    -- Name a handle that has no file
+    local root, home = key_sandbox()
+    local out, code = dev(root, home, { "--agent-key", "feedface", "board", "boards" })
+    ok(code ~= 0, out)
+    ok(out:find("agent key has no token file", 1, true), out)
+    eq(requests(root), "")
+    eq(read(root, "calls"), "")
+
+    -- Name a handle whose key expired
+    assert(fs.mkdir(home .. "/state/dev/tokens", { parents = true }))
+    assert(fs.write(key_file(home, "feedface"), token_text(KEY_TOKEN, 1)))
+    out, code = dev(root, home, { "--agent-key", "feedface", "board", "boards" })
+    ok(code ~= 0, out)
+    ok(out:find("The agent key expired", 1, true), out)
+    eq(requests(root), "")
+
+    -- Send a key that Pomb refuses and see no second token tried
+    assert(fs.write(key_file(home, "feedface"), token_text(KEY_TOKEN, EXPIRES)))
+    assert(fs.write(root .. "/refuse", ""))
+    out, code = dev(root, home, { "--agent-key", "feedface", "board", "boards" })
+    ok(code ~= 0, out)
+    ok(out:find("The agent key was refused by Pomb", 1, true), out)
+    local sent = requests(root)
+    ok(sent:find("Bearer " .. KEY_TOKEN, 1, true), sent)
+    eq(occurrences(sent, "Bearer "), occurrences(sent, "Bearer " .. KEY_TOKEN), sent)
+    for _, other in ipairs({ WORKER, LEAD, STANDING, RAW }) do
+        eq(sent:find(other, 1, true), nil, sent)
+    end
+    eq(read(root, "calls"), "")
+end)
+
+test("a refused agent key lifetime names the key, the 8 hours and the limit", function()
+    local root, home = key_sandbox()
+    assert(fs.write(root .. "/children_status", "400"))
+    assert(
+        fs.write(
+            root .. "/children.json",
+            '{"message":"the owner allows this token\'s children 4 hours at most"}'
+        )
+    )
+    local out, code = key_mint(root, home, "code")
+    eq(code, 1, out)
+    ok(out:find("refused the agent key", 1, true), out)
+    ok(out:find("8 hours", 1, true), out)
+    ok(out:find("4 hours at most", 1, true), out)
+    eq(#token_files(home .. "/state/dev/tokens"), 0)
+end)
+
+test(
+    "agent key revoke deletes the child and its handle file and exits 0 when none is left",
+    function()
+        -- Mint a key and list its child
+        local root, home = key_sandbox()
+        local out, code = key_mint(root, home, "code")
+        eq(code, 0, out)
+        local handle = assert(out:match("^(%x+)\n$"))
+        listed(root, KEY_CHILD)
+
+        -- Revoke it and see the child deleted and both files gone
+        out, code = dev(root, home, { "__board", "agentkey", "revoke", "code", KEY_AGENT })
+        eq(code, 0, out)
+        ok(
+            requests(root):find("/api/v1/auth/tokens/children/" .. CHILD_ID .. " body=", 1, true),
+            requests(root)
+        )
+        eq(fs.exists(key_file(home, handle)), false)
+        eq(#token_files(home .. "/state/dev/tokens"), 0)
+
+        -- Revoke again with no child listed and still exit 0
+        assert(fs.write(SERVERS[root].log, ""))
+        listed(root, "agent-key/code/other")
+        out, code = dev(root, home, { "__board", "agentkey", "revoke", "code", KEY_AGENT })
+        eq(code, 0, out)
+        eq(requests(root):find("DELETE /", 1, true), nil)
+    end
+)
+
+test("a check row never sees DEV_AGENT_KEY", function()
+    -- Run printenv for a variable the row keeps and for the key
+    local root = support.sandbox({}, {})
+    local rows = {}
+    support.with_user_config(user_config("http://127.0.0.1:1"), function()
+        support.with_vars({ DEV_AGENT_KEY = "feedface" }, function()
+            for _, name in ipairs({ "PATH", "DEV_AGENT_KEY" }) do
+                local run = "printenv " .. name
+                rows[name] = check.run({
+                    root = root,
+                    run = run,
+                    argv = assert(check.argv(run)),
+                    seconds = 30,
+                })
+            end
+        end)
+    end)
+
+    -- Keep PATH and fail printenv for the key, which it does when the variable is gone
+    eq(rows.PATH.code, 0)
+    eq(rows.DEV_AGENT_KEY.code, 1)
+end)
+
+test(
+    "agent key mint revokes the child and names it when the index file cannot be written",
+    function()
+        -- Make the pending path of the index file a directory, so only the index write fails
+        local root, home = key_sandbox()
+        local dir = home .. "/state/dev/tokens"
+        local pending = hash.sha256(KEY_CHILD) .. ".new"
+        assert(fs.mkdir(dir .. "/" .. pending, { parents = true }))
+        assert(
+            fs.write(
+                root .. "/list.json",
+                '[{"id":"' .. CHILD_ID .. '","name":"' .. KEY_CHILD .. '"}]'
+            )
+        )
+
+        -- Fail the mint, revoke the child and leave no token file
+        local out, code = key_mint(root, home, "code")
+        eq(code, 1, out)
+        ok(out:find("The key was revoked", 1, true), out)
+        ok(requests(root):find("DELETE /api/v1/auth/tokens/children/" .. CHILD_ID, 1, true))
+        eq(out:find(KEY_TOKEN, 1, true), nil, out)
+        eq(token_files(dir), { pending })
+    end
+)
 
 test("a runner name never sends the standing reviewer token", function()
     local names = {
