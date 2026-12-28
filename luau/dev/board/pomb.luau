@@ -12,6 +12,7 @@ local json = require("@dev/json")
 local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
 local pombcomment = require("@dev/board/pombcomment")
+local pombretry = require("@dev/board/pombretry")
 local pombroles = require("@dev/board/pombroles")
 local review = require("@dev/board/review")
 local runtime = require("@dev/runtime")
@@ -328,7 +329,7 @@ end
 local CURL_UNRESOLVED: { [number]: boolean } = { [5] = true, [6] = true, [7] = true }
 local CURL_TIMED_OUT = 28
 ---Statuses a gateway answers with while Pomb is down
-local GATEWAY_STATUSES: { [number]: boolean } = { [502] = true, [503] = true, [504] = true }
+local GATEWAY_STATUSES = pombretry.GATEWAY_STATUSES
 local FAILURES_KEPT = 8
 local SEEN_PREFIX_CHARS = core.SEEN_PREFIX_CHARS
 local DESCRIPTION_UPDATED = "description_updated"
@@ -509,6 +510,7 @@ end
 ---@param file a file to send as the `file` part of a multipart body, in place of a JSON body
 ---@param save a file to write a successful answer's body to, in place of decoding it
 ---@param form true to send a string body as a form and to take an answer that is no JSON as empty
+---@param gateways how many times a GET was sent again after a gateway status, 0 when nil
 ---@return the decoded answer
 ---@return why the call failed
 ---@return the HTTP status when pomb refused the call
@@ -522,7 +524,8 @@ function Backend.__request(
     seconds: number?,
     file: string?,
     save: string?,
-    form: boolean?
+    form: boolean?,
+    gateways: number?
 ): (unknown?, string?, number?, unknown?)
     if method ~= "GET" then
         self.__exports = nil
@@ -611,6 +614,22 @@ function Backend.__request(
         end
         text = ""
     end
+    local gateway_nap = pombretry.nap(method, status, gateways or 0)
+    if gateway_nap then
+        self.__limited = nil
+        dev_os.nap(gateway_nap)
+        return self:__request(
+            method,
+            path,
+            body,
+            fence,
+            seconds,
+            file,
+            save,
+            form,
+            (gateways or 0) + 1
+        )
+    end
     local hint = header_value(answer.headers, RETRY_AFTER)
     local doc: unknown
     if text == "" then
@@ -618,7 +637,7 @@ function Backend.__request(
     else
         doc = json.decode(text)
     end
-    if doc == nil and form then
+    if doc == nil and (form or pombretry.refused(method, status)) then
         doc = {}
     end
     if doc == nil then
@@ -3064,6 +3083,9 @@ function Backend.__patient(
     local busy_nap_seconds = 2
     local upload_seconds = 600
     local doc, message, status, answer
+    if method == "GET" then
+        busy_tries = 1
+    end
     for tries = 1, busy_tries do
         doc, message, status, answer =
             self:__request(method, path, bytes, nil, upload_seconds, file, save)

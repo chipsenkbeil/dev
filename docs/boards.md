@@ -2189,6 +2189,10 @@ only a command that is safe to repeat is queued:
   `outcome --rename` (a replay would note the new text as the old) and
   `outcome --convert`.
 
+A read is never queued. A GET answered 502, 503 or 504 is sent again after 2 and
+then 4 seconds before it fails, within one 6 second budget per dev process (see
+The Pomb requests). A write is sent once.
+
 A move to Done is never queued. Its outcome check reads the card from Pomb now,
 so it is refused and can be run again once Pomb answers. A queued write prints:
 
@@ -3268,7 +3272,8 @@ records the owner's answer on a `needs:human` card.
   With no row it prints `No question is open.` and exits 0.
 - A Pomb refusal, a Pomb without the route included, prints Pomb's message and
   exits 1.
-- A 503 `busy` is retried twice after a 2 second nap.
+- A 503 `busy` is a gateway status, so the read is sent again after 2 and then
+  4 seconds, three tries in all (see The Pomb requests).
 - A local board refuses it.
 
 ### unlink
@@ -6505,7 +6510,9 @@ Failures:
 
 - a failure that `pomb.unreachable` counts (idempotent rules) is retried
   after a 30 second nap. The tenth in a row exits 1 with its message (an
-  endless silent retry would hide a dead Pomb from the session). The card
+  endless silent retry would hide a dead Pomb from the session). The gateway
+  retry of each request (see The Pomb requests) adds at most 6 seconds of naps
+  to this in all, so the ten tries and the pause keep their meaning. The card
   read of `lead` and `planner` and the comment read of `human` are retried like
   the events call: a read that fails the same way keeps the cursor and asks the
   same call again.
@@ -6724,6 +6731,19 @@ Reads:
   as before. A word that matches nothing keeps the same refusal texts.
 - `next` asks `/tasks?limit=1&ready=true&claimed=false&column_id=<Ready>` and
   reads the card for its colour.
+- A GET whose answer has status 502, 503 or 504 is sent again after a 2 second
+  nap, then once more after a 4 second one: three tries in all. The status is
+  read before the body, so an HTML gateway page counts like an empty answer,
+  and `Retry-After` is not read. The rule covers every GET, the `wait`
+  long-poll and the board load before a write included. A GET that gets no
+  answer, one answered 500 or another status, and every write are sent once.
+  One budget per dev process bounds the naps to 6 seconds across gateway
+  answers in a row, shared by the backends of every board. Once a GET has spent
+  it, a later GET fails at its first gateway answer, and an answer with another
+  status restores it. A GET whose last try still gets a gateway status fails
+  with `Board unavailable: Pomb answered <status>: <message>.`, where an HTML
+  page has no message. The budget carries a read across a blip such as a Pomb
+  restart. It does not carry one across an outage of minutes.
 
 Writes:
 

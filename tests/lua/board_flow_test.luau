@@ -370,7 +370,7 @@ end)
 test("a non-JSON answer from the server is reported as unreadable", function()
     -- Make every answer a non-JSON page
     local root, home = sandbox()
-    override(root, { { path = "*", status = 502, body = "<html>bad gateway</html>" } })
+    override(root, { { path = "*", status = 200, body = "<html>bad gateway</html>" } })
 
     -- List the board
     local out, code = dev(root, home, { "board", "ls" })

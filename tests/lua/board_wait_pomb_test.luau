@@ -219,6 +219,27 @@ test("wait does not flag a 429 with another code or another status as too many w
     eq(result.refused, nil)
 end)
 
+local function run_script(root, home, script)
+    -- Run the script against the stubbed server
+    local out, code = os.capture(support.eval(pomb_script(root, script)), {
+        env = {
+            PATH = root .. "/bin:" .. os.getenv("PATH"),
+            HOME = home,
+            ROOT = root,
+            DEV_PASS_LOCK = root .. "/pass.lock",
+            PASSWORD_STORE_DIR = root .. "/store",
+        },
+        stderr = "stdout",
+    })
+    eq(code, 0, out)
+
+    -- Decode the outcome and keep the request count and log
+    local result = assert(require("@dev/json").decode(out), out)
+    result.calls = request_count(requests(root))
+    result.log = requests(root)
+    return result
+end
+
 local function rate_limited(limited, hint, body)
     -- Queue the rate limit refusals ahead of one good reply
     local root, home = sandbox()
@@ -249,23 +270,8 @@ local function rate_limited(limited, hint, body)
             .. "print(json.encode({name = got and got.name, message = message, naps = naps}))"
     )
 
-    -- Run the script against the stubbed server
-    local out, code = os.capture(support.eval(pomb_script(root, script)), {
-        env = {
-            PATH = root .. "/bin:" .. os.getenv("PATH"),
-            HOME = home,
-            ROOT = root,
-            DEV_PASS_LOCK = root .. "/pass.lock",
-            PASSWORD_STORE_DIR = root .. "/store",
-        },
-        stderr = "stdout",
-    })
-    eq(code, 0, out)
-
-    -- Decode the outcome and count the requests made
-    local result = assert(require("@dev/json").decode(out), out)
-    result.calls = request_count(requests(root))
-    return result
+    -- Run it and read the outcome
+    return run_script(root, home, script)
 end
 
 test("a 429 followed by success completes the call after the hinted wait", function()
@@ -299,6 +305,131 @@ test("a 429 for too many waits is never retried", function()
     local result = rate_limited(9, "1", '{"code":"too_many_waits","message":"end one"}')
     eq(result.naps, {})
     eq(result.calls, 1)
+end)
+
+local DOWN = '{"message":"down"}'
+local PAGE = "<html>bad gateway</html>"
+local WHOAMI = "local got, message = b:whoami(); "
+    .. "out[#out + 1] = {name = got and got.name, message = message}; "
+
+local function answered(plan, calls)
+    -- Serve the plan: staged answers when it is a list of statuses, plain routes otherwise
+    local root, home = sandbox()
+    local routes = plan
+    if plan[1] and plan[1].status and not plan[1].path then
+        local steps = {}
+        for at, answer in ipairs(plan) do
+            local route = {
+                path = "*",
+                status = answer.status,
+                body = answer.body or '{"name":"x"}',
+                advance = at < #plan or nil,
+            }
+            steps[at] = { prepend = { route } }
+        end
+        routes = { steps = steps }
+    end
+    override(root, routes)
+
+    -- Build a script that records each nap and the calls it makes
+    local script = "local os = require('@dev/os'); local naps = {}; "
+        .. "os.nap = function(seconds) naps[#naps + 1] = seconds end; "
+        .. "local pomb = require('@dev/board/pomb'); local json = require('@dev/json'); "
+        .. "local b = assert(pomb.new({url = 'https://pomb.example', token = 'pass:secrets/worker/token/pomb', name = 'dotfiles'})); "
+        .. "local out = {}; "
+        .. calls
+        .. "print(json.encode({out = out, naps = naps}))"
+
+    -- Run it and read the outcome
+    return run_script(root, home, script)
+end
+
+test(
+    "a GET answered with a gateway status twice and then well is sent again after 2 and 4 seconds",
+    function()
+        for _, status in ipairs({ 502, 503, 504 }) do
+            -- Answer one gateway status and then a good reply
+            local once = answered({ { status = status, body = DOWN }, { status = 200 } }, WHOAMI)
+            eq(once.out[1].name, "x", status)
+            eq(once.naps, { 2 }, status)
+            eq(once.calls, 2, status)
+
+            -- Answer two gateway statuses and then a good reply
+            local twice = answered({
+                { status = status, body = DOWN },
+                { status = status, body = DOWN },
+                { status = 200 },
+            }, WHOAMI)
+            eq(twice.out[1].name, "x", status)
+            eq(twice.naps, { 2, 4 }, status)
+            eq(twice.calls, 3, status)
+        end
+    end
+)
+
+test("a GET answered with a gateway status on all three tries fails naming the status", function()
+    for _, status in ipairs({ 502, 503, 504 }) do
+        local result = answered({ { status = status, body = DOWN } }, WHOAMI)
+        eq(result.out[1].name, nil, status)
+        eq(result.out[1].message, `Board unavailable: Pomb answered {status}: down.`, status)
+        eq(result.naps, { 2, 4 }, status)
+        eq(result.calls, 3, status)
+    end
+end)
+
+test("a GET answered with a gateway page counts it as no message and sends it again", function()
+    local result = answered({ { status = 502, body = PAGE } }, WHOAMI)
+    eq(result.out[1].message, "Board unavailable: Pomb answered 502: no message.")
+    eq(result.naps, { 2, 4 })
+    eq(result.calls, 3)
+
+    -- Recover on the second try from a page
+    local healed = answered({ { status = 504, body = PAGE }, { status = 200 } }, WHOAMI)
+    eq(healed.out[1].name, "x")
+    eq(healed.naps, { 2 })
+end)
+
+test(
+    "a GET after a spent budget fails at its first gateway answer until another answer comes",
+    function()
+        -- Spend the budget, fail the next GET at once, take a good answer, then retry once more
+        local result = answered({
+            { status = 502, body = DOWN },
+            { status = 502, body = DOWN },
+            { status = 502, body = DOWN },
+            { status = 502, body = DOWN },
+            { status = 200 },
+            { status = 502, body = DOWN },
+            { status = 200 },
+        }, WHOAMI .. WHOAMI .. WHOAMI .. WHOAMI)
+        eq(result.out[1].name, nil)
+        eq(result.out[2].name, nil)
+        eq(result.out[2].message, "Board unavailable: Pomb answered 502: down.")
+        eq(result.out[3].name, "x")
+        eq(result.out[4].name, "x")
+        eq(result.naps, { 2, 4, 2 })
+        eq(result.calls, 7)
+    end
+)
+
+test("a write answered with 502 is sent once and a GET answered with 500 is sent once", function()
+    -- Answer every POST with a 502
+    local write = answered(
+        { { method = "POST", path = "*", status = 502, body = DOWN } },
+        string.format(
+            "local made, message = b:note(%q, 'hello'); out[1] = {message = message}; ",
+            ID_A
+        )
+    )
+    eq(write.out[1].message, "Board unavailable: Pomb answered 502: down.")
+    eq(write.naps, {})
+    eq(select(2, write.log:gsub("POST ", "")), 1)
+
+    -- Answer a GET with a 500
+    local read = answered({ { status = 500, body = DOWN } }, WHOAMI)
+    eq(read.out[1].message, "Board unavailable: Pomb answered 500: down.")
+    eq(read.naps, {})
+    eq(read.calls, 1)
 end)
 
 test(
