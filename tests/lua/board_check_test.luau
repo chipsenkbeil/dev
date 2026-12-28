@@ -3055,6 +3055,31 @@ test("a named test row starts no ci run of its own beside a plain test row", fun
     })
 end)
 
+test("a named Rust test row folds into a plain test row and records the tests it read", function()
+    -- Log three passing lines a substring word selects
+    local lines = {}
+    for _, suffix in ipairs({ "a", "b", "c" }) do
+        local name = "app box::tests::targets_should_" .. suffix
+        table.insert(lines, 'echo "        PASS [   0.030s] ( 440/3103) ' .. name .. '"')
+    end
+
+    -- Fold the named row into the plain test row
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        rows = { "dev --remote lint", "dev --remote test", "dev --remote test -- targets_should" },
+        logs = table.concat(lines, "; "),
+    })
+
+    -- Expect one ci run, a pass on the host run id and the reason line under the row
+    eq(code, 0, out)
+    eq(select(2, log:gsub("mine/check/", "")), 1, log)
+    ok(not log:find("-- targets_should", 1, true), log)
+    eq(check.parse(body).rows[3].result, "pass")
+    eq(check.parse(body).rows[3].run_id, "8cb600")
+    ok(body:find("targets_should matched 3 tests:", 1, true), body)
+end)
+
 test("check --rows prints no narrowing note for a test row it leaves out", function()
     -- Narrow the test row to a suite the commit adds, and name only the third row
     local out, code = group_check({
@@ -6151,24 +6176,82 @@ test("a TAP not ok line fails a named row", function()
     eq((check.named_result(log, { "fine", "volume-broken" })), check.Result.FAIL)
 end)
 
-test("a named test matches whole nextest path segments", function()
-    local PASS, FAIL, ERROR = check.Result.PASS, check.Result.FAIL, check.Result.ERROR
-    eq((check.named_result(NEXTEST_LOG, { "other::tests::ok" })), PASS)
-    eq((check.named_result(NEXTEST_LOG, { "other" })), PASS)
-    eq((check.named_result(NEXTEST_LOG, { "tests::ok" })), PASS)
-    eq((check.named_result(NEXTEST_LOG, { "step_title::should_y" })), FAIL)
-    eq((check.named_result(NEXTEST_LOG, { "step_title" })), FAIL)
-    eq((check.named_result(NEXTEST_LOG, { "should" })), ERROR)
-    eq((check.named_result(NEXTEST_LOG, { "tests::o" })), ERROR)
-    eq((check.named_result(NEXTEST_LOG, { "gent::tests" })), ERROR)
+test(
+    "a named test matches whole nextest path segments and the substrings of a test name",
+    function()
+        local PASS, FAIL, ERROR = check.Result.PASS, check.Result.FAIL, check.Result.ERROR
+        eq((check.named_result(NEXTEST_LOG, { "other::tests::ok" })), PASS)
+        eq((check.named_result(NEXTEST_LOG, { "other" })), PASS)
+        eq((check.named_result(NEXTEST_LOG, { "tests::ok" })), PASS)
+        eq((check.named_result(NEXTEST_LOG, { "step_title::should_y" })), FAIL)
+        eq((check.named_result(NEXTEST_LOG, { "step_title" })), FAIL)
+        eq((check.named_result(NEXTEST_LOG, { "should" })), FAIL)
+        eq((check.named_result(NEXTEST_LOG, { "gent::tests" })), FAIL)
+        eq((check.named_result(NEXTEST_LOG, { "tests::o" })), PASS)
+        eq((check.named_result(NEXTEST_LOG, { "tests::zz" })), ERROR)
+    end
+)
+
+test("a word holds a nextest test name as a substring and the row says which tests", function()
+    -- Read three passing lines shaped like a full nextest run
+    local PASS = check.Result.PASS
+    local log = table.concat({
+        "        PASS [   0.030s] ( 440/3103) app box::tests::targets_should_a",
+        "        PASS [   0.031s] ( 441/3103) app box::tests::targets_should_b",
+        "        PASS [   0.032s] ( 442/3103) app box::tests::targets_should_c",
+        "        PASS [   0.033s] ( 443/3103) app box::tests::other",
+    }, "\n")
+
+    -- Expect a pass whose reason leads with the word and the count, then the names
+    local result, reason = check.named_result(log, { "targets_should" })
+    eq(result, PASS)
+    eq(
+        reason,
+        "targets_should matched 3 tests: box::tests::targets_should_a, "
+            .. "box::tests::targets_should_b, box::tests::targets_should_c"
+    )
+
+    -- Expect a whole-segment word to record no reason
+    result, reason = check.named_result(log, { "other" })
+    eq(result, PASS)
+    eq(reason, nil)
+
+    -- Expect a lintset:: word to pass on lintset::tests:: lines
+    local lintset = table.concat({
+        "        PASS [   0.010s] ( 1/9) dev lintset::tests::a",
+        "        SKIP [   0.000s] ( 2/9) dev lintset::tests::b",
+    }, "\n")
+    result, reason = check.named_result(lintset, { "lintset::" })
+    eq(result, PASS)
+    eq(reason, "lintset:: matched 2 tests: lintset::tests::a, lintset::tests::b")
+
+    -- Expect a word no test name holds to stay an error
+    result, reason = check.named_result(log, { "targets_must" })
+    eq(result, check.Result.ERROR)
+    eq(reason, "no result line names targets_must")
+end)
+
+test("a substring word fails with the failed line as its reason", function()
+    -- Fail one of three lines the word selects
+    local log = table.concat({
+        "        PASS [   0.030s] ( 1/3) app box::tests::targets_should_a",
+        "        FAIL [   0.031s] ( 2/3) app box::tests::targets_should_b",
+        "        PASS [   0.032s] ( 3/3) app box::tests::targets_should_c",
+    }, "\n")
+
+    -- Expect the row to fail with the failed line
+    local result, reason = check.named_result(log, { "targets_should" })
+    eq(result, check.Result.FAIL)
+    eq(reason, "FAIL [   0.031s] ( 2/3) app box::tests::targets_should_b")
 end)
 
 test("a libtest ok line passes the name it holds", function()
-    local PASS, ERROR = check.Result.PASS, check.Result.ERROR
+    local PASS, FAIL, ERROR = check.Result.PASS, check.Result.FAIL, check.Result.ERROR
     local box = "box_vs_box_stacks_should_hold_lua_numbers"
     eq((check.named_result(LIBTEST_LOG, { box })), PASS)
     eq((check.named_result(LIBTEST_LOG, { "tests::" .. box })), PASS)
-    eq((check.named_result(LIBTEST_LOG, { "test" })), ERROR)
+    eq((check.named_result(LIBTEST_LOG, { "box_vs_box_stacks" })), PASS)
+    eq((check.named_result(LIBTEST_LOG, { "test" })), FAIL)
     eq((check.named_result(LIBTEST_LOG, { "ok" })), ERROR)
 end)
 
@@ -6237,6 +6320,20 @@ test("a named test missing from the log is an error", function()
     -- Read a log of header lines alone as an error
     local header = table.concat({ "running tests", "> tests/lua/a_test.lua" }, "\n")
     eq((check.named_result(header, { "tests/lua/a_test.lua" })), check.Result.ERROR)
+end)
+
+test("a suite path or TAP title word names no part of itself", function()
+    -- Read a part of a suite file name and a part of a TAP title
+    local tap = table.concat({ "ok 1 fine", "not ok 2 volume-broken" }, "\n")
+    local ERROR = check.Result.ERROR
+
+    -- Expect both to stay an error that names the word
+    local result, reason = check.named_result(DEV_LOG, { "a_test" })
+    eq(result, ERROR)
+    eq(reason, "no result line names a_test")
+    result, reason = check.named_result(tap, { "volume" })
+    eq(result, ERROR)
+    eq(reason, "no result line names volume")
 end)
 
 test("a named directory reads every suite under it", function()

@@ -4073,9 +4073,19 @@ Rows that share one ci run:
   `FAIL`, `TIMEOUT` or `SIG` line, a TAP `ok` or `not ok` line, or a libtest
   `test NAME ... ok`, `... ignored` or `... FAILED` line. A libtest line passes
   or fails the test name it holds, and a `test result:` summary line is not a
-  result line. A row whose words no result line of that log names, as a bats
-  log that names test cases and never files, runs on its own and records that
-  run's result. An empty log reads the same way.
+  result line. A word names a result line when it equals one of the line's
+  words, sits under it as a directory, or holds whole `::` segments of it. For
+  a libtest or nextest line it also names the line when the test name holds the
+  word as a plain substring, as nextest selects: `targets_should` names three
+  `targets_should_...` tests, and `lintset::` names every `lintset::tests::`
+  line. The test name of a nextest line is its last word. A row that passes
+  through the substring rule records one reason line, with the word, the
+  number of distinct tests and their names, as `targets_should matched 3
+  tests: NAME, NAME, NAME`. The reason is cut at 120 bytes, so the count
+  leads, and the ci run holds the full log. A word that no test name holds
+  stays an `error`. A row whose words no result line of that log names, as a
+  bats log that names test cases and never files, runs on its own and records
+  that run's result. An empty log reads the same way.
 - `--timeout` bounds the one run. A run that outlasts it records each of its
   rows as `timeout` with the state reason.
 - A refused run counts as a refusal of its first row.

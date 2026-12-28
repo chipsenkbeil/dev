@@ -722,6 +722,21 @@ local function word_names(line_word: string, word: string): boolean
         or ("::" .. line_word .. "::"):find("::" .. word .. "::", 1, true) ~= nil
 end
 
+---The shape of a nextest result line, captured as its last word, the test name
+local NEXTEST_LINE = "^%s*%u+%s+%[[^%]]*%]%s+.-(%S+)%s*$"
+
+---One result line of a test log.
+export type ResultLine = {
+    ---whether the line passed
+    passed: boolean,
+    ---the line as the log holds it
+    line: string,
+    ---the text whose words name the test
+    names: string,
+    ---the Rust test name of a libtest or nextest line
+    test: string?,
+}
+
 ---Say whether a result line names a word.
 ---@param line a result line
 ---@param word a word of the row
@@ -737,9 +752,9 @@ end
 
 ---Keep only the lines of a test log that carry a test result.
 ---@param log the test job's log
----@return results each result line with whether it passed and the text that names its test
-local function result_lines(log: string): { { passed: boolean, line: string, names: string } }
-    local results: { { passed: boolean, line: string, names: string } } = {}
+---@return results each result line with whether it passed, the text that names its test and its Rust test name
+local function result_lines(log: string): { ResultLine }
+    local results: { ResultLine } = {}
     for line in log:gmatch("[^\n]+") do
         local first = line:match("^%s*(%S+)") or ""
         local name, verdict = line:match(LIBTEST_LINE)
@@ -752,7 +767,12 @@ local function result_lines(log: string): { { passed: boolean, line: string, nam
             or line:match("^%s*not%s+ok%s")
             or (first and first:sub(1, #SIGNAL_PREFIX) == SIGNAL_PREFIX)
         then
-            results[#results + 1] = { passed = passed, line = line, names = name or line }
+            results[#results + 1] = {
+                passed = passed,
+                line = line,
+                names = name or line,
+                test = name or line:match(NEXTEST_LINE),
+            }
         end
     end
     return results
@@ -777,12 +797,23 @@ function M.named_result(
     local absent: string? = nil
     local failure: string? = nil
     local unproven: string? = nil
+    local widened: { string } = {}
     for _, word in ipairs(words) do
         local found = false
         local word_failed = false
+        local by_name = false
+        local tests: { string } = {}
+        local seen: { [string]: boolean } = {}
         for _, entry in ipairs(results) do
-            if line_names(entry.names, word) then
+            local whole = line_names(entry.names, word)
+            local part = not whole and entry.test ~= nil and entry.test:find(word, 1, true) ~= nil
+            if whole or part then
                 found = true
+                by_name = by_name or part
+                if entry.test and not seen[entry.test] then
+                    seen[entry.test] = true
+                    tests[#tests + 1] = entry.test
+                end
                 if not entry.passed then
                     word_failed = true
                     if not failure then
@@ -790,6 +821,9 @@ function M.named_result(
                     end
                 end
             end
+        end
+        if by_name and not word_failed then
+            widened[#widened + 1] = `{word} matched {#tests} tests: {table.concat(tests, ", ")}`
         end
         if not found and not absent then
             absent = word
@@ -807,6 +841,9 @@ function M.named_result(
     end
     if failure then
         return M.Result.FAIL, failure, nil
+    end
+    if #widened > 0 then
+        return M.Result.PASS, table.concat(widened, "; "), nil
     end
     return M.Result.PASS, nil, nil
 end
