@@ -3093,6 +3093,22 @@ function M.unnamed_checks(outcomes: { string }, checks: { string }): { string }
     return unnamed
 end
 
+---List the outcomes that end in `JUDGEMENT`, which no check can fail.
+---
+---The ending test is the one `unnamed_checks` uses, with one period after it allowed.
+---@param outcomes the names of the card's outcomes
+---@return the names of the outcomes that end in `JUDGEMENT`
+function M.judgement_outcomes(outcomes: { string }): { string }
+    local judged: { string } = {}
+    for _, outcome in ipairs(outcomes) do
+        local name = outcome:gsub("%s+$", ""):gsub("%.$", "")
+        if name:sub(-#M.JUDGEMENT) == M.JUDGEMENT then
+            judged[#judged + 1] = outcome
+        end
+    end
+    return judged
+end
+
 ---List the names of outcomes.
 ---@param outcomes the outcomes
 ---@return their names in order

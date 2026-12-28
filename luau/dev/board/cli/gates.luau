@@ -245,6 +245,20 @@ local function ready_refusal(backend: core.Backend, card: core.Card, family: Sha
                 )}. End each with {core.CHECK_OPEN}ROW) naming part of a checks row, or with {core.JUDGEMENT}.`
             )
         end
+        local judged = core.judgement_outcomes(core.outcome_names(card.outcomes))
+        if
+            #judged > 1
+            and not core.labelled(card, core.NO_CHANGE)
+            and not core.labelled(card, core.TRUNK_BLOCKER)
+            and not core.labelled(card, core.RUN)
+        then
+            return failure(
+                `Card {short} has {#judged} outcomes that end in {core.JUDGEMENT}, which no check can fail, and cannot enter Ready. These outcomes are judged: {table.concat(
+                    judged,
+                    ", "
+                )}. End all but one with {core.CHECK_OPEN}ROW) naming part of a checks row, or label the card {core.NO_CHANGE}.`
+            )
+        end
     end
     if children == 0 then
         local unrunnable = guards.row_refusal(card.checks, backend.root)

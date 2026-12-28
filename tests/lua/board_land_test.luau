@@ -1743,9 +1743,10 @@ local function rename_workspace(root, name)
 end
 
 local function add_outcomes(args)
-    for _, outcome in ipairs(support.READY_OUTCOMES) do
+    for index, outcome in ipairs(support.READY_OUTCOMES) do
+        local ending = if index == 1 then board.JUDGEMENT else board.CHECK_OPEN .. "true)"
         args[#args + 1] = "--done-when"
-        args[#args + 1] = (outcome.name:gsub("%(check: .*%)$", board.JUDGEMENT))
+        args[#args + 1] = (outcome.name:gsub("%(check: .*%)$", ending))
     end
 end
 
@@ -1779,6 +1780,25 @@ local function new_card(project)
         rename_workspace(project.root, id)
     end
     return id
+end
+
+local function set_row(project, id, row)
+    -- Replace the checks row
+    must(dev(project, { "board", "checks", id, row }))
+
+    -- Point the two checked outcomes at the new row, which a claimed card keeps as it is
+    for number, letter in ipairs({ "b", "c" }) do
+        dev(project, {
+            "board",
+            "outcome",
+            id,
+            "--rename",
+            tostring(number + 1),
+            letter .. " works " .. board.CHECK_OPEN .. row .. ")",
+            "--reason",
+            "follows the row",
+        })
+    end
 end
 
 local function record_review(project, id, opts)
@@ -2581,7 +2601,7 @@ if has_jj then
     local function row_card(project, row)
         -- Give a card the row, bring it to Verify and approve it
         local id = new_card(project)
-        must(dev(project, { "board", "checks", id, row }))
+        set_row(project, id, row)
         to_verify(project, id)
         approve(project, id)
         return id
@@ -2637,7 +2657,7 @@ if has_jj then
             local project = jj_project()
             local id = new_card(project)
             must(dev(project, { "board", "label", id, "+platform-only" }))
-            must(dev(project, { "board", "checks", id, TRIGGER_ROW }))
+            set_row(project, id, TRIGGER_ROW)
             to_verify(project, id)
             approve(project, id)
 
@@ -3082,7 +3102,7 @@ if has_jj then
         -- Add two cards, the second with a row of its own
         local first = new_card(project)
         local second = second_card(project)
-        must(dev(project, { "board", "checks", second, row }))
+        set_row(project, second, row)
 
         -- Bring both to Verify with their reviews and a claim by the builder
         for _, id in ipairs({ first, second }) do
@@ -3210,7 +3230,7 @@ if has_jj then
         -- Hold the next landing for a card in Review while its check runs
         local first = new_card(project)
         if row then
-            must(dev(project, { "board", "checks", first, row }))
+            set_row(project, first, row)
         end
         to_review(project, first)
         local out, code = dev(project, { "board", "check", first, "--hold" })
@@ -3370,7 +3390,7 @@ if has_jj then
         local id = new_card(project)
         local marker = support.tempdir() .. "/marker"
         assert(fs.write(marker, "x"), "write failed")
-        must(dev(project, { "board", "checks", id, "test -f " .. marker }))
+        set_row(project, id, "test -f " .. marker)
         to_review(project, id)
 
         -- Hold the landing through a passing check
@@ -3914,7 +3934,7 @@ if has_jj then
         refused(project, id, { "No run of `dev board check` is recorded at commit" })
 
         -- Record a run whose row fails
-        must(dev(project, { "board", "checks", id, "false" }))
+        set_row(project, id, "false")
         local _, code = dev(project, { "board", "check", id })
         eq(code, 1)
 
@@ -3981,7 +4001,7 @@ if has_jj then
         -- Bring a card whose check fails to Verify with its reviews
         local project = jj_project()
         local id = new_card(project)
-        must(dev(project, { "board", "checks", id, "false" }))
+        set_row(project, id, "false")
         to_verify(project, id)
         approve_reviews(project, id)
 
@@ -4285,7 +4305,7 @@ if has_jj then
         -- Add a card, with the check row when given, and bring it to Verify approved
         local id = new_card(project)
         if row then
-            must(dev(project, { "board", "checks", id, row }))
+            set_row(project, id, row)
         end
         to_verify(project, id)
         approve(project, id)
@@ -4976,7 +4996,7 @@ if has_jj then
         -- Record the only check of a card as expected to fail
         local project = jj_project()
         local id = new_card(project)
-        must(dev(project, { "board", "checks", id, "false" }))
+        set_row(project, id, "false")
         to_verify(project, id)
         must(dev(project, { "board", "check", id, "--expect-fail" }))
         tick_all(project, id)
@@ -7930,7 +7950,7 @@ if has_jj then
         -- Bring a card to Verify with a check that fails
         local project = jj_project()
         local id = new_card(project)
-        must(dev(project, { "board", "checks", id, "false" }))
+        set_row(project, id, "false")
         to_verify(project, id)
         approve_reviews(project, id)
         local _, failed = dev(project, { "board", "check", id })

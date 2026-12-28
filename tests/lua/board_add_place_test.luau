@@ -112,9 +112,9 @@ local function pomb_placed(extra)
         "--checks",
         "dev test",
         "--done-when",
-        "a " .. board.JUDGEMENT,
+        "a " .. board.CHECK_OPEN .. "dev test)",
         "--done-when",
-        "b " .. board.JUDGEMENT,
+        "b " .. board.CHECK_OPEN .. "dev test)",
         "--done-when",
         "c " .. board.JUDGEMENT,
     }

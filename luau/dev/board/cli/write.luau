@@ -315,6 +315,18 @@ local function add_card(
                 `An outcome needs a deciding check before the card enters Ready. These outcomes lack one: {lacking}. End each with {core.CHECK_OPEN}ROW) naming part of a checks row, or with {core.JUDGEMENT}.`
             )
         end
+        local judged = core.judgement_outcomes(outcomes)
+        if
+            #judged > 1
+            and not index_of(labels or {}, core.NO_CHANGE)
+            and not index_of(labels or {}, core.TRUNK_BLOCKER)
+            and not index_of(labels or {}, core.RUN)
+        then
+            local listing = table.concat(judged, ", ")
+            return usage(
+                `A card has {#judged} outcomes that end in {core.JUDGEMENT}, which no check can fail, and cannot enter Ready. These outcomes are judged: {listing}. End all but one with {core.CHECK_OPEN}ROW) naming part of a checks row, or label the card {core.NO_CHANGE}.`
+            )
+        end
     end
     local blockers: { core.Card } = {}
     local seen: { [string]: boolean } = {}

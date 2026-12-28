@@ -94,8 +94,8 @@ end
 
 local READY_OUTCOMES = {
     "It works (reviewer judgement)",
-    "It reads well (reviewer judgement)",
-    "It is documented (reviewer judgement)",
+    "It reads well (check: dev --remote lint)",
+    "It is documented (check: dev --remote lint)",
 }
 local READY_CHECKS = "dev --remote lint"
 

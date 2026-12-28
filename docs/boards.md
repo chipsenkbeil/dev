@@ -837,7 +837,9 @@ Every card in every column is fair game for an agent unless it is labelled
   - It has size 1 to 3, v4, 3 to 7 outcomes (1 to 3 for an epic) and a checks
     row, which `dev board` enforces, except for an epic with children. Each
     outcome ends with its deciding check, `(check: ROW)`, where ROW is part of
-    one checks row, or with `(reviewer judgement)`.
+    one checks row, or with `(reviewer judgement)`. At most one outcome may
+    end with `(reviewer judgement)`, unless the card is labelled `no-change`,
+    `trunk-blocker` or `run`.
   - The top card is next, and the order within Ready is the priority.
   - A runner takes it by size: yellow by a haiku agent, green and blue by a
     sonnet agent.
@@ -5931,6 +5933,12 @@ A move into Ready:
 - A prose outcome is the usual one to mark `(reviewer judgement)`. The
   verifier ticks the reviewer judgement outcome after it reads the diff against
   the outcome.
+- A judged outcome can land on prose alone, so a card with more than one
+  outcome that ends with `(reviewer judgement)` is refused next. The refusal
+  names those outcomes and asks that all but one end with `(check: ROW)` (exit
+  1, and exit 2 on `add`). A card labelled `no-change`, `trunk-blocker` or
+  `run` is exempt. `dev board lint` does not check it, so a locked card that
+  holds two stays green.
 - A card with children is an epic (`kind` epic or `children_total` on Pomb,
   `parent` links on a local board). It enters Ready under the same rules as any
   card, except that it needs no checks row, as its children carry the checks.

@@ -88,9 +88,10 @@ local function project()
         "--size",
         "1",
     }
-    for _, outcome in ipairs(support.READY_OUTCOMES) do
+    for index, outcome in ipairs(support.READY_OUTCOMES) do
+        local ending = if index == 1 then board.JUDGEMENT else board.CHECK_OPEN .. "true)"
         args[#args + 1] = "--done-when"
-        args[#args + 1] = (outcome.name:gsub("%(check: .*%)$", board.JUDGEMENT))
+        args[#args + 1] = (outcome.name:gsub("%(check: .*%)$", ending))
     end
     local out = dev(main, args)
     main.id = assert(out:match("added (%x+)"), out)

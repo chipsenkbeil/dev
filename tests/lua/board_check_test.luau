@@ -86,15 +86,19 @@ local function must(first, second)
     assert(code == 0, tostring(first))
 end
 
-local function outcome_args(args, ready)
+local function outcome_args(args, ready, rows)
     if not ready then
         args[#args + 1] = "--done-when"
         args[#args + 1] = "a"
         return args
     end
-    for _, outcome in ipairs(support.READY_OUTCOMES) do
+    for index, outcome in ipairs(support.READY_OUTCOMES) do
+        local ending = board.JUDGEMENT
+        if index > 1 and rows and rows[1] then
+            ending = board.CHECK_OPEN .. rows[1] .. ")"
+        end
         args[#args + 1] = "--done-when"
-        args[#args + 1] = (outcome.name:gsub("%(check: .*%)$", board.JUDGEMENT))
+        args[#args + 1] = (outcome.name:gsub("%(check: .*%)$", (ending:gsub("%%", "%%%%"))))
     end
     return args
 end
@@ -120,7 +124,7 @@ local function card_with(root, home, rows, ready)
             "y",
             "--size",
             "1",
-        }, ready)
+        }, ready, rows)
     )
     local id = assert(out:match("added (%x+)"), out)
 
@@ -610,9 +614,9 @@ local function ready_candidate(root, home, row)
         "--done-when",
         "a (reviewer judgement)",
         "--done-when",
-        "b (reviewer judgement)",
+        "b (check: " .. row .. ")",
         "--done-when",
-        "c (reviewer judgement)",
+        "c (check: " .. row .. ")",
         "--checks",
         row,
     })
@@ -5000,7 +5004,7 @@ local function second_card(root, home, rows)
             "y",
             "--size",
             "1",
-        }, true)
+        }, true, rows)
     )
     local id = assert(out:match("added (%x+)"), out)
 

@@ -625,6 +625,66 @@ test("move to Ready refuses an outcome that names no deciding check", function()
     eq(result.code, nil)
 end)
 
+test("move to Ready refuses two judgement outcomes and names them", function()
+    -- Plan a card with two judgement outcomes and one check outcome
+    local card = planned()
+    card.checks = { "dev --remote test" }
+    card.outcomes = {
+        { id = "s1", name = "A works " .. board.CHECK_OPEN .. "remote test)", done = false },
+        { id = "s2", name = "B reads well " .. board.JUDGEMENT, done = false },
+        { id = "s3", name = "C reads well " .. board.JUDGEMENT .. ".", done = false },
+    }
+
+    -- Refuse the move and name both judged outcomes but not the checked one
+    local backend = fake({ card })
+    local result = cmd_board.run("move", { "cccccccc", support.Column.READY }, backend)
+    eq(result.code, 1)
+    ok(result.message:find("2 outcomes that end in " .. board.JUDGEMENT, 1, true), result.message)
+    ok(result.message:find("B reads well", 1, true), result.message)
+    ok(result.message:find("C reads well", 1, true), result.message)
+    eq(result.message:find("A works", 1, true), nil)
+    eq(#backend.calls, 0)
+end)
+
+test("move to Ready accepts at most one judgement outcome", function()
+    -- Accept a card whose outcomes all name a check
+    local card = planned()
+    card.checks = { "dev --remote test" }
+    card.outcomes = {
+        { id = "s1", name = "A works " .. board.CHECK_OPEN .. "remote test)", done = false },
+        { id = "s2", name = "B works " .. board.CHECK_OPEN .. "remote test)", done = false },
+        { id = "s3", name = "C works " .. board.CHECK_OPEN .. "remote test)", done = false },
+    }
+    eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card })).code, nil)
+
+    -- Accept a card with exactly one judgement outcome
+    card.outcomes[3].name = "C reads well " .. board.JUDGEMENT
+    eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card })).code, nil)
+end)
+
+test(
+    "move to Ready exempts no-change and trunk-blocker and run cards from the judgement limit",
+    function()
+        -- Plan a card with three judgement outcomes
+        local card = planned()
+        card.checks = { "dev --remote test" }
+        card.outcomes = {
+            { id = "s1", name = "A reads well " .. board.JUDGEMENT, done = false },
+            { id = "s2", name = "B reads well " .. board.JUDGEMENT, done = false },
+            { id = "s3", name = "C reads well " .. board.JUDGEMENT, done = false },
+        }
+        eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card })).code, 1)
+
+        -- Accept it with the no-change label and with the trunk-blocker label
+        card.labels = { core.NO_CHANGE }
+        eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card })).code, nil)
+        card.labels = { core.TRUNK_BLOCKER }
+        eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card })).code, nil)
+        card.labels = { core.RUN }
+        eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card })).code, nil)
+    end
+)
+
 test("unnamed_checks accepts one period after an ending and reads the last check tag", function()
     -- Hold two checks rows
     local checks = { "dev --remote test", "dev --remote lint" }
@@ -813,7 +873,7 @@ test("move to Ready counts 3 to 7 outcomes and refuses a card with none", functi
     for _, count in ipairs({ 3, 5, 7 }) do
         local card = colored("green")
         card.description = V2
-        card.outcomes = outcomes(count, 0, " " .. board.JUDGEMENT)
+        card.outcomes = outcomes(count, 0, " " .. board.CHECK_OPEN .. "dev --remote lint)")
         eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card })).code, nil)
     end
     for _, count in ipairs({ 0, 2, 8 }) do
@@ -839,6 +899,17 @@ test("an epic with 1 to 3 outcomes enters Ready", function()
         eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, backend).code, nil, count)
         eq(backend.calls[#backend.calls], { "move", ID_C, support.COLUMN_NAME.READY })
     end
+end)
+
+test("an epic keeps several judgement outcomes when it enters Ready", function()
+    -- Plan an epic whose three outcomes are all judged
+    local card = colored("green")
+    card.description = V2
+    card.epic = { done = 2, total = 2 }
+    card.outcomes = outcomes(3, 0, " " .. board.JUDGEMENT)
+
+    -- Accept the move to Ready
+    eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card })).code, nil)
 end)
 
 test("an epic with no outcomes or more than 3 is refused with the epic rule", function()
@@ -871,6 +942,38 @@ test("a card without children is still held to 3 to 7 outcomes at Ready", functi
         ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
         eq(result.message:find("epic", 1, true), nil, result.message)
         eq(#backend.calls, 0)
+    end
+end)
+
+test("add into ready refuses two judgement outcomes unless a label exempts the card", function()
+    -- Add a Ready card whose three outcomes are all judged
+    local args = {
+        "X",
+        "--column",
+        support.Column.READY,
+        "--size",
+        "1",
+        "--description",
+        V2,
+        "--checks",
+        "dev test",
+    }
+    for _, name in ipairs({ "a", "b", "c" }) do
+        args[#args + 1] = "--done-when"
+        args[#args + 1] = name .. " " .. board.JUDGEMENT
+    end
+    local backend = fake(sample())
+    local result = cmd_board.run("add", args, backend)
+    eq(result.code, 2)
+    ok(result.message:find("3 outcomes that end in " .. board.JUDGEMENT, 1, true), result.message)
+    eq(#backend.calls, 0)
+
+    -- Accept the same card with the no-change, trunk-blocker and run labels
+    for _, label in ipairs({ core.NO_CHANGE, core.TRUNK_BLOCKER, core.RUN }) do
+        local labelled = table.clone(args)
+        labelled[#labelled + 1] = "--label"
+        labelled[#labelled + 1] = label
+        eq(cmd_board.run("add", labelled, fake(sample())).code, nil)
     end
 end)
 
@@ -930,6 +1033,7 @@ test("add --done-when hands the outcomes to the backend and checks them", functi
     eq(result.code, 2)
     ok(result.message:find("These outcomes lack one: c", 1, true), result.message)
     ready[#ready] = "c " .. board.CHECK_OPEN .. "dev test)"
+    ready[table.find(ready, "a " .. board.JUDGEMENT)] = "a " .. board.CHECK_OPEN .. "dev test)"
     eq(cmd_board.run("add", ready, backend).code, nil)
 
     -- Warn about a path in an outcome and still write

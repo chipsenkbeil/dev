@@ -504,8 +504,8 @@ test("move to Ready refuses an empty Change or Out of scope and accepts all thre
     local card = colored("green")
     card.description = V2
     card.outcomes = {
-        { id = "s1", name = "a " .. board.JUDGEMENT },
-        { id = "s2", name = "b " .. board.JUDGEMENT },
+        { id = "s1", name = "a " .. board.CHECK_OPEN .. "dev --remote lint)" },
+        { id = "s2", name = "b " .. board.CHECK_OPEN .. "dev --remote lint)" },
         { id = "s3", name = "c " .. board.JUDGEMENT },
     }
     eq(cmd_board.run("move", { "cccccccc", support.Column.READY }, fake({ card })).code, nil)

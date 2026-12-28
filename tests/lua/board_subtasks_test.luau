@@ -112,9 +112,9 @@ test("add to Ready with outcomes creates in Backlog and moves after the subtasks
         "--checks",
         "dev test",
         "--done-when",
-        "a " .. board.JUDGEMENT,
+        "a " .. board.CHECK_OPEN .. "dev test)",
         "--done-when",
-        "b " .. board.JUDGEMENT,
+        "b " .. board.CHECK_OPEN .. "dev test)",
         "--done-when",
         "c " .. board.JUDGEMENT,
     })
