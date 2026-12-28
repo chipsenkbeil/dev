@@ -179,7 +179,8 @@ local function start_run(
     end
     local taken, fence = claim_card(backend, card, name)
     if not fence then
-        taken.message = (taken.message or "") .. " `dev board run` claims the new run card again."
+        taken.message = (taken.message or "")
+            .. " `dev board session` claims the new run card again."
         return taken
     end
     local shown = deps.dispatch("show", { card.id }, backend)
@@ -277,7 +278,7 @@ end
 ---@param deps the board commands and helpers the run calls
 ---@return the run's outcome
 function M.run(backend: core.Backend, opts: Opts, deps: Deps): Result
-    local RUN_USAGE = "Start one with `dev board run --orders TEXT`."
+    local RUN_USAGE = "Start one with `dev board session --orders TEXT`."
     local plan, refused = M.precheck(opts, deps.name_chars)
     if not plan then
         return refused or failure("The run was refused.")
@@ -294,7 +295,7 @@ function M.run(backend: core.Backend, opts: Opts, deps: Deps): Result
                 name
                     .. " already has the run card "
                     .. run.id:sub(1, core.MIN_PREFIX)
-                    .. ". Close it with `dev board run "
+                    .. ". Close it with `dev board session "
                     .. M.END_FLAG
                     .. "` first."
             )

@@ -3521,11 +3521,11 @@ test("six processes writing at once lose no card", function()
     eq(fs.list(home .. "/state/dev/boards"), { "mine.json", "mine.json.lock" })
 end)
 
-test("six simultaneous run --orders calls leave one open run card", function()
-    -- Run six run --orders calls at once
+test("six simultaneous session --orders calls leave one open run card", function()
+    -- Run six session --orders calls at once
     local root, home = local_board()
     local script = string.format(
-        'for i in 1 2 3 4 5 6; do %s board run --orders "go" 2>&1 || echo "exit $?" & done; wait',
+        'for i in 1 2 3 4 5 6; do %s board session --orders "go" 2>&1 || echo "exit $?" & done; wait',
         dev_os.quote(runtime.exe)
     )
     local out, code = dev_os.capture({ "sh", "-c", script }, {
@@ -4049,7 +4049,7 @@ test("a queued checks replaces the rows when Pomb answers again", function()
     ok(sent_bodies(root):find('"runner.checks":[{"run":"dev lint"}]', 1, true))
 end)
 
-test("a local board stores a card's allow, tests and files and shows them", function()
+test("a local board stores a card's allow, tests and paths and shows them", function()
     -- Add a bare card
     local root, home = local_board()
     local a = prefix_of((dev(root, home, {
@@ -4072,7 +4072,7 @@ test("a local board stores a card's allow, tests and files and shows them", func
     out, code = dev(root, home, { "board", "tests", a, "one", "tests::two" })
     eq(code, 0, out)
     eq(document(file_of(home)).cards[1].tests, "one\ntests::two")
-    out, code = dev(root, home, { "board", "files", a, "src/a.rs" })
+    out, code = dev(root, home, { "board", "paths", a, "src/a.rs" })
     eq(code, 0, out)
     eq(document(file_of(home)).cards[1].files, "src/a.rs")
 
@@ -4097,7 +4097,7 @@ test("a local board stores a card's allow, tests and files and shows them", func
     eq(document(file_of(home)).cards[1].allow, nil)
 end)
 
-test("queued allow, tests and files replace the fields when Pomb answers again", function()
+test("queued allow, tests and paths replace the fields when Pomb answers again", function()
     -- Take Pomb down
     local root, home = pomb()
     assert(fs.write(root .. "/down", ""))
@@ -4109,7 +4109,7 @@ test("queued allow, tests and files replace the fields when Pomb answers again",
     eq(code, 0)
     out = pomb_dev(root, home, { "board", "tests", id, "one" })
     eq(out, QUEUED)
-    out = pomb_dev(root, home, { "board", "files", id, "src/a.rs" })
+    out = pomb_dev(root, home, { "board", "paths", id, "src/a.rs" })
     eq(out, QUEUED)
 
     -- Read back the queue
@@ -4121,7 +4121,7 @@ test("queued allow, tests and files replace the fields when Pomb answers again",
     -- Bring Pomb back and replay the fields
     assert(fs.remove(root .. "/down"))
     out = pomb_dev(root, home, { "board", "sync" })
-    eq(out, "synced allow aaaaaaaa\nsynced tests aaaaaaaa\nsynced files aaaaaaaa\nsynced\n")
+    eq(out, "synced allow aaaaaaaa\nsynced tests aaaaaaaa\nsynced paths aaaaaaaa\nsynced\n")
     local bodies = sent_bodies(root)
     ok(bodies:find('"runner.allow":["test-edits"]', 1, true), bodies)
     ok(bodies:find('"runner.tests":"one"', 1, true), bodies)
@@ -4311,6 +4311,23 @@ test("a queue that is not a list of commands is malformed", function()
     out, code = pomb_dev(root, home, { "board", "sync" })
     eq(code, 1)
     ok(out:find("entry 2 is not a queued command", 1, true), out)
+end)
+
+test("a queued command dev no longer has is dropped with its name and card", function()
+    -- Queue the old name of a renamed command
+    local root, home = bad_queue('[{"sub":"files","args":["aaaaaaaa","src/a.rs"]}]\n')
+
+    -- Sync and read the sentence that names the command and the card
+    local out = pomb_dev(root, home, { "board", "sync" })
+    ok(
+        out:find(
+            "dropped files aaaaaaaa: dev no longer has that command. Run it again by its new name.",
+            1,
+            true
+        ),
+        out
+    )
+    eq(fs.exists(queue_path(home)), false)
 end)
 
 test("another command warns about a malformed queue, runs and keeps the file", function()
@@ -4716,7 +4733,7 @@ test("the local add refuses a second run card of the same name", function()
     eq(second, nil)
     ok(message:find("already has the run card", 1, true), message)
     ok(message:find(first.id:sub(1, board.MIN_PREFIX), 1, true), message)
-    ok(message:find("run --end", 1, true), message)
+    ok(message:find("session --end", 1, true), message)
 
     -- A run card of another name is accepted
     assert(backend:add("run other", icebox, { labels = { board.RUN } }))
@@ -5206,18 +5223,18 @@ test("a move into an empty column leaves ls ordered by column", function()
     ok(out:find("Two", 1, true) < out:find("One", 1, true), out)
 end)
 
-test("run starts a lint-clean run card, resumes it and ends it", function()
+test("session starts a lint-clean run card, resumes it and ends it", function()
     -- Refuse a run with no orders
     local root, home = local_board()
     local agent = { DEV_AGENT = "dotfiles/one" }
-    local out, code = dev(root, home, { "board", "run" }, agent)
+    local out, code = dev(root, home, { "board", "session" }, agent)
     eq(code, 1, out)
-    ok(out:find("dev board run --orders TEXT", 1, true), out)
+    ok(out:find("dev board session --orders TEXT", 1, true), out)
 
     -- Start a run card from two lines of orders
     out, code = dev(root, home, {
         "board",
-        "run",
+        "session",
         "--orders",
         table.concat({ "Clear the board", "then stop" }, "\n"),
     }, agent)
@@ -5227,7 +5244,7 @@ test("run starts a lint-clean run card, resumes it and ends it", function()
     ok(out:find("> Clear the board", 1, true), out)
 
     -- Refuse a second run card and see the board lint clean
-    out, code = dev(root, home, { "board", "run", "--orders", "again" }, agent)
+    out, code = dev(root, home, { "board", "session", "--orders", "again" }, agent)
     eq(code, 1, out)
     ok(out:find("already has the run card", 1, true), out)
     out, code = dev(root, home, { "board", "lint" })
@@ -5235,27 +5252,27 @@ test("run starts a lint-clean run card, resumes it and ends it", function()
     eq(out, "No findings.\n")
 
     -- Resume the run and see nothing ready
-    out, code = dev(root, home, { "board", "run" }, agent)
+    out, code = dev(root, home, { "board", "session" }, agent)
     eq(code, 0, out)
     ok(out:find("held by dotfiles/one:", 1, true), out)
     ok(out:find("no ready cards", 1, true), out)
 
     -- End the run and see it gone
-    out, code = dev(root, home, { "board", "run", "--end" }, agent)
+    out, code = dev(root, home, { "board", "session", "--end" }, agent)
     eq(code, 0, out)
     ok(out:find("ended ", 1, true), out)
-    out, code = dev(root, home, { "board", "run" }, agent)
+    out, code = dev(root, home, { "board", "session" }, agent)
     eq(code, 1, out)
     out, code = dev(root, home, { "board", "lint" })
     eq(code, 0, out)
 end)
 
-test("run gives each session its own card and next never returns one", function()
+test("session gives each session its own card and next never returns one", function()
     -- Start a run card for each of two sessions
     local root, home = local_board()
     local one, two = { DEV_AGENT = "s/one" }, { DEV_AGENT = "s/two" }
-    eq(select(2, dev(root, home, { "board", "run", "--orders", "a" }, one)), 0)
-    eq(select(2, dev(root, home, { "board", "run", "--orders", "b" }, two)), 0)
+    eq(select(2, dev(root, home, { "board", "session", "--orders", "a" }, one)), 0)
+    eq(select(2, dev(root, home, { "board", "session", "--orders", "b" }, two)), 0)
 
     -- See both run cards listed
     local out, code = dev(root, home, { "board", "ls" })
@@ -5263,7 +5280,7 @@ test("run gives each session its own card and next never returns one", function(
     ok(out:find("run s/two", 1, true), out)
 
     -- Resume the first session and see only its own card
-    out = dev(root, home, { "board", "run" }, one)
+    out = dev(root, home, { "board", "session" }, one)
     ok(not out:find("> b", 1, true), out)
     local id = assert(out:match("^(%x+)"), out)
     dev(root, home, { "board", "note", id, "built, tried, learned" }, one)
@@ -5290,35 +5307,44 @@ test("run gives each session its own card and next never returns one", function(
     ok(not out:find("run s/", 1, true), out)
 
     -- End one run and see next still skip them
-    out, code = dev(root, home, { "board", "run", "--end" }, one)
+    out, code = dev(root, home, { "board", "session", "--end" }, one)
     eq(code, 0, out)
     out = dev(root, home, { "board", "next" })
     ok(not out:find("run s/", 1, true), out)
 end)
 
-test("run refuses orders over the word limit and a flag mix", function()
+test("the old names run and files are refused as unknown subcommands", function()
+    local root, home = local_board()
+    for _, word in ipairs({ "run", "files" }) do
+        local out, code = dev(root, home, { "board", word })
+        eq(code, 2, out)
+        ok(out:find("unknown subcommand " .. word, 1, true), out)
+    end
+end)
+
+test("session refuses orders over the word limit and a flag mix", function()
     -- Refuse orders over the word limit
     local root, home = local_board()
     local long = string.rep("word ", 300)
-    local out, code = dev(root, home, { "board", "run", "--orders", long })
+    local out, code = dev(root, home, { "board", "session", "--orders", long })
     eq(code, 2, out)
 
     -- Refuse orders beside --end
-    out, code = dev(root, home, { "board", "run", "--orders", "x", "--end" })
+    out, code = dev(root, home, { "board", "session", "--orders", "x", "--end" })
     eq(code, 2, out)
 
     -- Refuse orders given twice
-    out, code = dev(root, home, { "board", "run", "--orders", "a", "--orders", "b" })
+    out, code = dev(root, home, { "board", "session", "--orders", "a", "--orders", "b" })
     eq(code, 2, out)
     ok(out:find("takes one value", 1, true), out)
 end)
 
-test("run on a private project with no board starts making one", function()
+test("session on a private project with no board starts making one", function()
     local root, home = setup("")
     local out, code = dev(
         root,
         home,
-        { "board", "run", "--orders", "x" },
+        { "board", "session", "--orders", "x" },
         { DEV_AGENT = "dotfiles/lead" }
     )
     eq(code, 1, out)
@@ -5326,7 +5352,7 @@ test("run on a private project with no board starts making one", function()
     ok(out:find("lead_token", 1, true), out)
 end)
 
-test("run with orders over the limit makes no board", function()
+test("session with orders over the limit makes no board", function()
     -- Refuse each bad orders flag without making a board
     local root, home = setup("")
     local agent = { DEV_AGENT = "dotfiles/one" }
@@ -5337,7 +5363,7 @@ test("run with orders over the limit makes no board", function()
         { "--orders", "" },
     }
     for _, flags in ipairs(refused) do
-        local args = { "board", "run", table.unpack(flags) }
+        local args = { "board", "session", table.unpack(flags) }
         local out, code = dev(root, home, args, agent)
         eq(code, 2, out)
         ok(not out:find("Making", 1, true), out)
@@ -5347,7 +5373,7 @@ test("run with orders over the limit makes no board", function()
     local out, code = dev(
         root,
         home,
-        { "board", "run", "--orders", "x" },
+        { "board", "session", "--orders", "x" },
         { DEV_AGENT = "dotfiles/" .. string.rep("x", 100) }
     )
     eq(code, 2, out)
@@ -5385,30 +5411,33 @@ local function unboarded(origin, private)
     return root, home
 end
 
-test("run makes a board for a private project and refuses a public or non-GitHub one", function()
-    -- Offer to make a board for a private GitHub project
-    local agent = { DEV_AGENT = "dotfiles/one" }
-    local root, home = unboarded("https://github.com/o/r.git", true)
-    local out, code = dev(root, home, { "board", "run", "--orders", "x" }, agent)
-    eq(code, 1, out)
-    ok(out:find("This project is private and has no board.", 1, true), out)
+test(
+    "session makes a board for a private project and refuses a public or non-GitHub one",
+    function()
+        -- Offer to make a board for a private GitHub project
+        local agent = { DEV_AGENT = "dotfiles/one" }
+        local root, home = unboarded("https://github.com/o/r.git", true)
+        local out, code = dev(root, home, { "board", "session", "--orders", "x" }, agent)
+        eq(code, 1, out)
+        ok(out:find("This project is private and has no board.", 1, true), out)
 
-    -- Refuse a project that is not on GitHub
-    root, home = unboarded("https://gitlab.example.com/o/r.git", true)
-    out, code = dev(root, home, { "board", "run", "--orders", "x" }, agent)
-    eq(code, 1, out)
-    ok(out:find("public or not known to be private", 1, true), out)
-    ok(not out:find("Making", 1, true), out)
+        -- Refuse a project that is not on GitHub
+        root, home = unboarded("https://gitlab.example.com/o/r.git", true)
+        out, code = dev(root, home, { "board", "session", "--orders", "x" }, agent)
+        eq(code, 1, out)
+        ok(out:find("public or not known to be private", 1, true), out)
+        ok(not out:find("Making", 1, true), out)
 
-    -- Refuse a public GitHub project
-    root, home = unboarded("https://github.com/o/r.git", false)
-    out, code = dev(root, home, { "board", "run", "--orders", "x" }, agent)
-    eq(code, 1, out)
-    ok(out:find("public or not known to be private", 1, true), out)
-    ok(not out:find("Making", 1, true), out)
-end)
+        -- Refuse a public GitHub project
+        root, home = unboarded("https://github.com/o/r.git", false)
+        out, code = dev(root, home, { "board", "session", "--orders", "x" }, agent)
+        eq(code, 1, out)
+        ok(out:find("public or not known to be private", 1, true), out)
+        ok(not out:find("Making", 1, true), out)
+    end
+)
 
-test("run prints the cards the session holds and the ready card that is next", function()
+test("session prints the cards the session holds and the ready card that is next", function()
     -- Define a helper that adds a Ready card
     local root, home = local_board()
     local agent = { DEV_AGENT = "dotfiles/one" }
@@ -5441,9 +5470,9 @@ test("run prints the cards the session holds and the ready card that is next", f
     eq(code, 0, out)
 
     -- Start a run and print it
-    out, code = dev(root, home, { "board", "run", "--orders", "Clear the board" }, agent)
+    out, code = dev(root, home, { "board", "session", "--orders", "Clear the board" }, agent)
     eq(code, 0, out)
-    out, code = dev(root, home, { "board", "run" }, agent)
+    out, code = dev(root, home, { "board", "session" }, agent)
     eq(code, 0, out)
 
     -- Split the print into the held part and the next part
@@ -5480,7 +5509,7 @@ local function export_with_run(task)
     end))
 end
 
-test("run on a Pomb board starts, resumes and ends a run card", function()
+test("session on a Pomb board starts, resumes and ends a run card", function()
     -- Serve the export a run card produces once it is posted
     local root, home = pomb()
     assert(fs.write(
@@ -5493,7 +5522,7 @@ test("run on a Pomb board starts, resumes and ends a run card", function()
 
     -- Start the run and see its card posted with the orders
     local env = { ROOT = root, DEV_AGENT = RUN_AGENT.DEV_AGENT }
-    local out, code = dev(root, home, { "board", "run", "--orders", "Clear the board" }, env)
+    local out, code = dev(root, home, { "board", "session", "--orders", "Clear the board" }, env)
     eq(code, 0, out)
     ok(out:find("started cccccccc", 1, true), out)
     ok(out:find("run dotfiles/one", 1, true), out)
@@ -5502,14 +5531,14 @@ test("run on a Pomb board starts, resumes and ends a run card", function()
 
     -- Resume the run once the export holds its card
     assert(fs.write(root .. "/export.json", assert(fs.read(root .. "/after_post.json"))))
-    out, code = dev(root, home, { "board", "run" }, env)
+    out, code = dev(root, home, { "board", "session" }, env)
     eq(code, 0, out)
     ok(out:find("run dotfiles/one", 1, true), out)
     ok(out:find("held by dotfiles/one:\nnothing\nnext:\n", 1, true), out)
     ok(out:find("\nnext:\n%x+  Ready"), out)
 
     -- End the run and see its claim released
-    out, code = dev(root, home, { "board", "run", "--end" }, env)
+    out, code = dev(root, home, { "board", "session", "--end" }, env)
     eq(code, 0, out)
     ok(out:find("ended cccccccc", 1, true), out)
     ok(calls(root):find("/api/tasks/" .. RUN_ID .. "/owner/release", 1, true), calls(root))
@@ -6032,33 +6061,33 @@ test("move refuses a --max-size that is not 1, 2 or 3 into any column", function
     eq(code, 2, out)
 end)
 
-test("run resumes with a DEV_MAX_SIZE that is not 1, 2 or 3", function()
+test("session resumes with a DEV_MAX_SIZE that is not 1, 2 or 3", function()
     -- Start a run with no limit
     local root, home = sized_board()
     local agent = { DEV_AGENT = "dotfiles/one", DEV_MAX_SIZE = "" }
-    dev(root, home, { "board", "run", "--orders", "Clear the board" }, agent)
+    dev(root, home, { "board", "session", "--orders", "Clear the board" }, agent)
 
     -- Set a limit outside the sizes
     agent.DEV_MAX_SIZE = "9"
 
     -- Resume the run anyway
-    local out, code = dev(root, home, { "board", "run" }, agent)
+    local out, code = dev(root, home, { "board", "session" }, agent)
     eq(code, 0, out)
 end)
 
-test("run prints a next card within DEV_MAX_SIZE", function()
+test("session prints a next card within DEV_MAX_SIZE", function()
     -- Start a run with no limit
     local root, home, big, small = sized_board()
     local agent = { DEV_AGENT = "dotfiles/one", DEV_MAX_SIZE = "" }
-    dev(root, home, { "board", "run", "--orders", "Clear the board" }, agent)
+    dev(root, home, { "board", "session", "--orders", "Clear the board" }, agent)
 
     -- See the big card printed as next
-    local out = dev(root, home, { "board", "run" }, agent)
+    local out = dev(root, home, { "board", "session" }, agent)
     ok(out:find(big, 1, true), out)
 
     -- Set a limit of one and see the small card printed instead
     agent.DEV_MAX_SIZE = "1"
-    out = dev(root, home, { "board", "run" }, agent)
+    out = dev(root, home, { "board", "session" }, agent)
     ok(out:find(small, 1, true) and not out:find(big, 1, true), out)
 end)
 

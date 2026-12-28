@@ -183,22 +183,22 @@ test(
     end
 )
 
-test("tests and files replace the field with one name per line", function()
+test("tests and paths replace the field with one name per line", function()
     local backend = fake(sample())
     local result = board.run("tests", { "11111111-a", "one_should_be_one", "tests::two" }, backend)
     eq(result.output, "set tests 11111111, 2 names")
     eq(backend.calls[1], { "set_field", ID_A, "tests", "one_should_be_one\ntests::two", nil })
-    result = board.run("files", { "11111111-a", "src/a.rs" }, backend)
+    result = board.run("paths", { "11111111-a", "src/a.rs" }, backend)
     eq(result.output, "set files 11111111, 1 name")
     eq(backend.calls[2], { "set_field", ID_A, "files", "src/a.rs", nil })
 end)
 
 test(
-    "tests and files refuse no name, a blank name, a line break, an unknown card and a board without the field",
+    "tests and paths refuse no name, a blank name, a line break, an unknown card and a board without the field",
     function()
         -- Refuse no name, a blank name, a line break and an unknown card
         local backend = fake(sample())
-        for _, sub in ipairs({ "tests", "files" }) do
+        for _, sub in ipairs({ "tests", "paths" }) do
             eq(board.run(sub, { "11111111-a" }, backend).code, 2)
             eq(board.run(sub, {}, backend).code, 2)
             eq(board.run(sub, { "11111111-a", "a", " " }, backend).code, 2)
@@ -209,7 +209,7 @@ test(
         -- Name the missing field on a board without it
         backend.nofield = true
         support.with_user_config("", function()
-            local result = board.run("files", { "11111111-a", "a" }, backend)
+            local result = board.run("paths", { "11111111-a", "a" }, backend)
             eq(result.code, 1)
             ok(result.message:find("no dev.files field", 1, true), result.message)
             result = board.run("tests", { "11111111-a", "a" }, backend)

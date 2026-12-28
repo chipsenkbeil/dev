@@ -32,7 +32,7 @@ dev land --card 8af0e001
 dev board allow 8af0e001 test-edits ci-edits
 dev board allow 8af0e001 none
 dev board tests 8af0e001 one_should_be_one tests::two
-dev board files 8af0e001 src/a.rs src/b.rs
+dev board paths 8af0e001 src/a.rs src/b.rs
 dev board outcome 8af0e001 "Two-line cards print in full."
 dev board outcome 8af0e001 --rename 2 "A tick shows in show." --reason "it was vague"
 dev board outcome 8af0e001 --tick 2
@@ -45,9 +45,9 @@ dev board move 8af0e001 progress
 dev board order 8af0e001 3ff0e006
 dev board take 8af0e001 --as project-alt/boardls
 dev board release 8af0e001
-dev board run --orders "Clear the board, then stop"
-dev board run
-dev board run --end
+dev board session --orders "Clear the board, then stop"
+dev board session
+dev board session --end
 dev board sync
 dev board wait --for ready
 ```
@@ -1547,7 +1547,7 @@ field. The message reads
   usage error (exit 2).
 - `tests CARD NAME...`: sets `runner.tests`, a multiline text field, to the
   names joined one per line. A blank name or one holding a line break is exit 2.
-- `files CARD PATH...`: sets `runner.files`, a multiline text field, the same
+- `paths CARD PATH...`: sets `runner.files`, a multiline text field, the same
   way.
 
 `show` prints `allow:`, `tests:` and `files:` blocks after `checks:` when set.
@@ -2402,7 +2402,7 @@ together. Any other refusal, such as a bad token, exits 1 at once.
 Exit 124 from `timeout`, or 143 from the `run_with_timeout` wrapper in the
 background-work rules, means nothing changed. With nothing to do and no card in
 flight, end the session (a session started later under the same `DEV_AGENT`
-picks its open run card up with `dev board run`). Otherwise park again.
+picks its open run card up with `dev board session`). Otherwise park again.
 
 ## Claims
 
@@ -5369,12 +5369,12 @@ the names joined by line breaks and prints `set tests <id prefix>, N names`
 - It is queued while Pomb is unreachable like `checks`.
 - A local board keeps the text in the card's `tests`.
 
-### files
+### paths
 
-`dev board files CARD PATH...` is the same as `tests`, for the `runner.files`
+`dev board paths CARD PATH...` is the same as `tests`, for the `runner.files`
 field. It prints `set files <id prefix>, N names` (`1 name` for one).
 
-`dev board files CARD --add PATH... --reason TEXT` appends the paths and keeps
+`dev board paths CARD --add PATH... --reason TEXT` appends the paths and keeps
 the ones already listed. It skips a path the card already holds and prints
 `added files <id prefix>, N names`, or `files <id prefix> already hold those
 names` when none is new. It posts a status note naming the added paths and the
@@ -6163,16 +6163,16 @@ The planning check:
 - An unplanned card in any other column is refused (exit 1).
 - An Icebox card with no reason is refused too.
 
-### run
+### session
 
-`dev board run [--orders TEXT | --end]` keeps a session's run on the board as
-one card labelled `run`, named `run <session>`. The session is `DEV_AGENT`, else
-`dev@<host>:<session>`.
+`dev board session [--orders TEXT | --end]` keeps a session's run on the board
+as one card labelled `run`, named `run <session>`. The session is `DEV_AGENT`,
+else `dev@<host>:<session>`.
 
 The session name:
 
 - Without `DEV_AGENT` or `CLAUDE_SESSION_ID` the session has no stable name, so
-  `run` is exit 2.
+  `session` is exit 2.
 - Two sessions have two cards.
 
 With `--orders TEXT`:
@@ -6196,8 +6196,8 @@ With no flag:
 - It prints the session's open run card (claiming it again when the claim
   lapsed), the cards the session holds and the top of `next`.
 - With no open run card it is exit 1 with
-  ``There is no open run card for NAME. Start one with `dev board run --orders
-  TEXT`.``
+  ``There is no open run card for NAME. Start one with `dev board session
+  --orders TEXT`.``
 
 With `--end`:
 
@@ -6342,8 +6342,8 @@ The size limit:
   `<id prefix> is <size>, above this runner's limit of N Pomodori
   (DEV_MAX_SIZE)`
   (exit 1).
-- `run` takes its own run card and is not held to the limit.
-- The `next:` line of `run` skips a card above it.
+- `session` takes its own run card and is not held to the limit.
+- The `next:` line of `session` skips a card above it.
 
 The limits Pomb holds:
 
@@ -6418,6 +6418,9 @@ On a Pomb board:
 
 - It prints `synced <sub> <first argument>` per change.
 - It prints `dropped <sub> <first argument>: <reason>` for one Pomb refused.
+- It prints `dropped <sub> <first argument>: dev no longer has that command.
+  Run it again by its new name.` for a queued command dev has since renamed or
+  removed, and removes the entry.
 - It ends with `synced`, or `Nothing is queued.` for an empty or missing queue.
 - When Pomb is still unreachable, it prints `queued: N` and exits 1.
 
@@ -6783,7 +6786,7 @@ Reads:
   picks the list. Each list row carries the card's `owner`, whose `fence` is the
   claim fence, and its `children_total` and `children_done`. A local board
   ignores the opts.
-- `stale`, `audit`, `audit --ticks`, `unanswered`, `run`, the layout read of
+- `stale`, `audit`, `audit --ticks`, `unanswered`, `session`, the layout read of
   `init`, the dry run of `init` that looks for the open turn card, `ship`, the
   card lookup of `land`, the finished-card read of `ws` and the trunk range of
   `status` need only a card's id,

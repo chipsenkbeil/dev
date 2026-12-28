@@ -11,6 +11,6 @@ return command({
     },
     args = {},
     run = function(_opts, _args, ctx)
-        return require("@dev/cmd/board").invoke("run", ctx)
+        return require("@dev/cmd/board").invoke("session", ctx)
     end,
 })

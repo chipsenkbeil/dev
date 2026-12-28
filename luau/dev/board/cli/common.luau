@@ -40,7 +40,7 @@ local QUEUE_RULES: { [string]: { idempotent: boolean } } = {
     checks = { idempotent = true },
     allow = { idempotent = true },
     tests = { idempotent = true },
-    files = { idempotent = true },
+    paths = { idempotent = true },
     outcome = { idempotent = false },
 }
 
@@ -131,7 +131,7 @@ local function reparse(
         return nil, usage(reason), nil
     end
     local orders = opts.orders
-    if sub == "run" and orders ~= nil then
+    if sub == "session" and orders ~= nil then
         local given = shape.words(orders)
         if #given > 1 then
             return nil, usage("The --orders flag takes one value, so give its text once."), nil

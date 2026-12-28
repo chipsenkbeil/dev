@@ -176,7 +176,7 @@ test("checks on a Pomb board without the checks field is refused before any writ
     eq(requests(root):find("PATCH /", 1, true), nil)
 end)
 
-test("allow, tests and files patch the task's fields whole, with the claim's fence", function()
+test("allow, tests and paths patch the task's fields whole, with the claim's fence", function()
     -- Claim the card
     local root, home = sandbox({ export = PLANNED_EXPORT })
     dev(root, home, { "board", "take", "11111111-a" })
@@ -200,7 +200,7 @@ test("allow, tests and files patch the task's fields whole, with the claim's fen
     out, code = dev(
         root,
         home,
-        { "board", "files", "11111111-a", "src/a.rs", "src/b.rs" },
+        { "board", "paths", "11111111-a", "src/a.rs", "src/b.rs" },
         { agent = LEAD }
     )
     eq(code, 0, out)
@@ -230,7 +230,7 @@ test("allow, tests and files patch the task's fields whole, with the claim's fen
 end)
 
 test(
-    "allow, tests and files on a Pomb board without the field are refused before any write",
+    "allow, tests and paths on a Pomb board without the field are refused before any write",
     function()
         -- Set up a board with none of the fields
         local root, home = sandbox({ fields = "[]" })
@@ -239,7 +239,7 @@ test(
         for _, case in ipairs({
             { "allow", "test-edits", "runner.allow" },
             { "tests", "one", "runner.tests" },
-            { "files", "src/a.rs", "runner.files" },
+            { "paths", "src/a.rs", "runner.files" },
         }) do
             local out, code = dev(root, home, { "board", case[1], "11111111-a", case[2] })
             eq(code, 1)

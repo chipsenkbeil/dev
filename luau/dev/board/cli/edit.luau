@@ -416,7 +416,7 @@ end
 ---@param opts the flags, `add` and `reason`
 ---@param args the named arguments, `card` and the `names`
 ---@return result the confirmation
-function M.files(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+function M.paths(backend: core.Backend, opts: command.Opts, args: command.Args): Result
     if opts.add == true then
         return add_files(backend, opts, args)
     end

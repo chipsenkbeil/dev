@@ -487,10 +487,10 @@ end)
 local GUARD_EDITS = {
     { "allow", { "cccccccc", "ci-edits" } },
     { "tests", { "cccccccc", "one_test" } },
-    { "files", { "cccccccc", "src/a.rs" } },
+    { "paths", { "cccccccc", "src/a.rs" } },
 }
 
-test("a claimed card refuses allow, tests and files from its claimant", function()
+test("a claimed card refuses allow, tests and paths from its claimant", function()
     for _, edit in ipairs(GUARD_EDITS) do
         local backend = fake({ claimed_card() })
         as_agent("dotfiles/implementer/a", function()
@@ -502,7 +502,7 @@ test("a claimed card refuses allow, tests and files from its claimant", function
     end
 end)
 
-test("files --add lets the claimant append new paths and notes the reason", function()
+test("paths --add lets the claimant append new paths and notes the reason", function()
     -- Give the claimed card a file list that holds one path
     local card = claimed_card()
     card.files = { "src/a.rs" }
@@ -510,7 +510,7 @@ test("files --add lets the claimant append new paths and notes the reason", func
 
     -- Append one old and two new paths, one of them twice
     as_agent("dotfiles/implementer/a", function()
-        local result = cmd_board.run("files", {
+        local result = cmd_board.run("paths", {
             "cccccccc",
             "--add",
             "src/a.rs",
@@ -540,13 +540,13 @@ test("files --add lets the claimant append new paths and notes the reason", func
     end)
 end)
 
-test("files --add with no new path writes nothing", function()
+test("paths --add with no new path writes nothing", function()
     local card = claimed_card()
     card.files = { "src/a.rs" }
     local backend = fake({ card })
     as_agent("dotfiles/implementer/a", function()
         local result = cmd_board.run(
-            "files",
+            "paths",
             { "cccccccc", "--add", "src/a.rs", "--reason", "again" },
             backend
         )
@@ -557,39 +557,39 @@ test("files --add with no new path writes nothing", function()
 end)
 
 test(
-    "files --add without a reason, and a reason without --add, exit 2 and write nothing",
+    "paths --add without a reason, and a reason without --add, exit 2 and write nothing",
     function()
         local backend = fake({ claimed_card() })
         as_agent("dotfiles/implementer/a", function()
-            local result = cmd_board.run("files", { "cccccccc", "--add", "src/a.rs" }, backend)
+            local result = cmd_board.run("paths", { "cccccccc", "--add", "src/a.rs" }, backend)
             eq(result.code, 2)
             ok(result.message:find("--reason", 1, true), result.message)
             result = cmd_board.run(
-                "files",
+                "paths",
                 { "cccccccc", "--add", "src/a.rs", "--reason", " " },
                 backend
             )
             eq(result.code, 2)
-            result = cmd_board.run("files", { "cccccccc", "src/a.rs", "--reason", "why" }, backend)
+            result = cmd_board.run("paths", { "cccccccc", "src/a.rs", "--reason", "why" }, backend)
             eq(result.code, 2)
-            result = cmd_board.run("files", { "cccccccc", "--add", "--reason", "why" }, backend)
+            result = cmd_board.run("paths", { "cccccccc", "--add", "--reason", "why" }, backend)
             eq(result.code, 2)
             eq(#backend.calls, 0)
         end)
     end
 )
 
-test("files --add on an unknown card exits 1 and writes nothing", function()
+test("paths --add on an unknown card exits 1 and writes nothing", function()
     local backend = fake({ claimed_card() })
     as_agent("dotfiles/implementer/a", function()
         local result =
-            cmd_board.run("files", { "deadbeef", "--add", "src/a.rs", "--reason", "why" }, backend)
+            cmd_board.run("paths", { "deadbeef", "--add", "src/a.rs", "--reason", "why" }, backend)
         eq(result.code, 1)
         eq(#backend.calls, 0)
     end)
 end)
 
-test("files --add names the added paths when the note fails after the write", function()
+test("paths --add names the added paths when the note fails after the write", function()
     -- Make the note fail once the field is written
     local backend = fake({ claimed_card() })
     function backend:note()
@@ -599,7 +599,7 @@ test("files --add names the added paths when the note fails after the write", fu
     -- Fail with the message that says the files were added
     as_agent("dotfiles/implementer/a", function()
         local result =
-            cmd_board.run("files", { "cccccccc", "--add", "src/a.rs", "--reason", "why" }, backend)
+            cmd_board.run("paths", { "cccccccc", "--add", "src/a.rs", "--reason", "why" }, backend)
         eq(result.code, 1)
         ok(
             result.message:find("The files were added, but the note failed.", 1, true),
@@ -610,7 +610,7 @@ test("files --add names the added paths when the note fails after the write", fu
     end)
 end)
 
-test("a claimed card refuses allow, tests and files from a non-lead name", function()
+test("a claimed card refuses allow, tests and paths from a non-lead name", function()
     for _, edit in ipairs(GUARD_EDITS) do
         local backend = fake({ claimed_card() })
         as_agent(PLANNER, function()
@@ -622,7 +622,7 @@ test("a claimed card refuses allow, tests and files from a non-lead name", funct
     end
 end)
 
-test("an unclaimed card still takes allow, tests and files edits", function()
+test("an unclaimed card still takes allow, tests and paths edits", function()
     for _, edit in ipairs(GUARD_EDITS) do
         local backend = fake({ colored("green") })
         as_agent(PLANNER, function()

@@ -766,7 +766,7 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
   back from its receipt.
 - `@dev/board/wait`, `@dev/board/ship`, `@dev/board/stale`,
   `@dev/board/runcard`, `@dev/board/setup`: the `board wait`, `ship`, `stale`
-  and `run` subcommands and the board setup helpers, split out of
+  and `session` subcommands and the board setup helpers, split out of
   `@dev/cmd/board` to keep it below the local-variable limit of one chunk.
 - `@dev/board/trunk`: the trunk verdict `board status` and `board next` read
   through ci, and the Icebox card they file for a failed run.

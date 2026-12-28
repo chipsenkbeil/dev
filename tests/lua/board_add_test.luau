@@ -118,7 +118,7 @@ test("add accepts a title that opens with dev board", function()
     eq(backend.calls[1][2], "dev board ls shows a stray column")
 end)
 
-test("add --board files on the named board and leaves this one alone", function()
+test("add --board puts the card on the named board and leaves this one alone", function()
     -- Give the board a sibling to file on
     local backend = fake(sample())
     local sibling = fake(sample())

@@ -190,7 +190,7 @@ commands.time = edit.time
 commands.rename = edit.rename
 commands.allow = edit.allow
 commands.tests = edit.tests
-commands.files = edit.files
+commands.paths = edit.paths
 commands.link = edit.link
 commands.unlink = edit.unlink
 commands.epic = edit.epic
@@ -233,7 +233,7 @@ commands["migrate waiting"] = migrate.run
 commands.take = claim.take
 commands.release = claim.release
 
-function commands.run(backend: core.Backend, opts: command.Opts): Result
+function commands.session(backend: core.Backend, opts: command.Opts): Result
     return claim.run(backend, opts, dispatch)
 end
 
@@ -300,7 +300,11 @@ local function replay(
 ): (number?, string?, queue.Reason?)
     local drained, message, reason = pending:drain(function(entry: queue.Entry): queue.Replay
         if not QUEUE_RULES[entry.sub] or type(entry.args) ~= "table" then
-            say("dropped " .. tostring(entry.sub) .. ": not a change dev queues")
+            local card = if type(entry.args) == "table" then " " .. tostring(entry.args[1]) else ""
+            say(
+                `dropped {tostring(entry.sub)}{card}: dev no longer has that command.`
+                    .. " Run it again by its new name."
+            )
             return queue.Replay.DONE
         end
         local result = M.run(entry.sub, entry.args, backend)
@@ -614,7 +618,7 @@ function M.invoke(sub: string, ctx: command.Ctx): number
     if own then
         return own(ctx, opts, parsed.args)
     end
-    if sub == "run" and opts.orders ~= nil and not opts["end"] then
+    if sub == "session" and opts.orders ~= nil and not opts["end"] then
         local _, refused = runcard.precheck({ orders = shape.text(opts.orders) }, setup.NAME_CHARS)
         if refused then
             if refused.code == USAGE then

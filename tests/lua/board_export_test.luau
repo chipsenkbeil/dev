@@ -468,7 +468,7 @@ test("the commands that list cards send no export request", function()
         { "board", "unanswered" },
         { "board", "unanswered", ID_A },
         { "board", "lint", ID_A },
-        { "board", "run", "--end" },
+        { "board", "session", "--end" },
     }) do
         local before = #requests(root)
         local out, code = dev(root, home, words)

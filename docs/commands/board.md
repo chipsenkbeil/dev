@@ -378,26 +378,6 @@ dev board escalate [flags] [card] [text...]
 - `[card]`: The card
 - `[text...]`: The reason (list)
 
-## dev board files
-
-Replace a card's files field with the paths, or append with --add
-
-**Usage**
-
-```
-dev board files [flags] [card] [names...]
-```
-
-**Flags**
-
-- `--add`: Append the paths, which a claimant may do, with --reason
-- `--reason <string>`: Why the paths are added, for --add
-
-**Arguments**
-
-- `[card]`: The card
-- `[names...]`: The paths (list)
-
 ## dev board flow
 
 Print the median and p90 minutes cards wait from Verify to Done
@@ -711,6 +691,26 @@ dev board outcome [flags] [card] [text] [rest...]
 - `[text]`: The outcome text, or the new text of --rename
 - `[rest...]`: More words of the reason (list)
 
+## dev board paths
+
+Replace a card's files field with the paths, or append with --add
+
+**Usage**
+
+```
+dev board paths [flags] [card] [names...]
+```
+
+**Flags**
+
+- `--add`: Append the paths, which a claimant may do, with --reason
+- `--reason <string>`: Why the paths are added, for --add
+
+**Arguments**
+
+- `[card]`: The card
+- `[names...]`: The paths (list)
+
 ## dev board permissions
 
 List Pomb's permission catalog with each permission's group and presets
@@ -814,14 +814,14 @@ dev board review [flags] [card]
 
 - `[card]`: The card
 
-## dev board run
+## dev board session
 
 Keep a session's run on the board as one card
 
 **Usage**
 
 ```
-dev board run [flags]
+dev board session [flags]
 ```
 
 **Flags**

@@ -118,7 +118,7 @@ test("show and notes indent the rest of a multi-line body under its body", funct
     )
 end)
 
-test("note --board files the note on the crossboard card's board", function()
+test("note --board puts the note on the crossboard card's board", function()
     -- Give the board a sibling to write on
     local backend = fake(sample())
     local sibling = fake(sample())

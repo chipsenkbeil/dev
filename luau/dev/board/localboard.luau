@@ -1301,7 +1301,7 @@ function Backend.add(
                     return nil,
                         string.format(
                             "The name %s already has the run card %s. "
-                                .. "Close it with `dev board run --end` first.",
+                                .. "Close it with `dev board session --end` first.",
                             name,
                             open.id:sub(1, core.MIN_PREFIX)
                         )
