@@ -33,6 +33,7 @@ local MODULES = {
     regex = require("@dev/regex"),
     diff = require("@dev/diff"),
     selene = require("@dev/selene"),
+    stylua = require("@dev/stylua"),
     fuzzy = require("@dev/fuzzy"),
     dirs = require("@dev/dirs"),
     glob = require("@dev/glob"),

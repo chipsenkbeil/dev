@@ -141,7 +141,7 @@ plain="$(project plain)"
 mkdir -p "$plain/src"
 printf 'local M = {}\n\nreturn M\n' >"$plain/src/mod.lua"
 run_dev "$plain" fmt >/dev/null
-assert_contains "lua fmt runs stylua" "$(log)" "stylua $plain"
+assert_not_contains "lua fmt runs no stylua binary" "$(log)" "stylua"
 out="$(run_dev "$plain" lint 2>&1)"
 assert_contains "lua lint without a target explains" "$out" "no built-in lint for lua"
 printf 'test:\n\ttrue\n' >"$plain/Makefile"
@@ -165,7 +165,11 @@ mkdir -p "$rdev/.dev/commands"
 printf 'local M = {}\n\nreturn M\n' >"$rdev/.dev/commands/a.luau"
 printf 'local M = {}\n\nreturn M\n' >"$rdev/.dev/commands/b.lua"
 run_dev "$rdev" fmt >/dev/null
-assert_contains "fmt formats .dev beside a rust project" "$(log)" "stylua .dev/commands/a.luau .dev/commands/b.lua"
+assert_not_contains "fmt formats .dev with no stylua binary run" "$(log)" "stylua"
+printf 'local   x=1\n' >"$rdev/.dev/commands/e.lua"
+run_dev "$rdev" fmt >/dev/null
+assert_eq "fmt rewrites a misformatted .lua under .dev" "$(cat "$rdev/.dev/commands/e.lua")" "local x = 1"
+rm "$rdev/.dev/commands/e.lua"
 assert_contains "fmt still runs the rust tool beside .dev" "$(log)" "cargo +nightly fmt"
 run_dev "$rdev" lint >/dev/null
 assert_eq "lint passes on clean .dev files" "$?" "0"
@@ -187,7 +191,7 @@ assert_contains "the comment finding names the file" "$out" ".dev/commands/c.lua
 rm "$rdev/.dev/commands/c.luau"
 
 run_dev "$rdev" fmt --only dev >/dev/null
-assert_contains "--only dev formats .dev" "$(log)" "stylua .dev/commands/a.luau"
+assert_not_contains "--only dev runs no stylua binary" "$(log)" "stylua"
 assert_not_contains "--only dev skips the project's tool" "$(log)" "cargo"
 run_dev "$rdev" lint --only dev >/dev/null
 assert_not_contains "--only dev lint skips clippy" "$(log)" "cargo"
@@ -206,7 +210,7 @@ mkdir -p "$devonly/.dev/commands"
 printf 'local M = {}\n\nreturn M\n' >"$devonly/.dev/commands/a.luau"
 run_dev "$devonly" fmt >/dev/null
 assert_eq "a repo with only .dev Luau is formatted, not refused" "$?" "0"
-assert_contains "a repo with only .dev Luau runs stylua" "$(log)" "stylua .dev/commands/a.luau"
+assert_not_contains "a repo with only .dev Luau runs no stylua binary" "$(log)" "stylua"
 run_dev "$devonly" lint >/dev/null
 assert_eq "a repo with only .dev Luau is linted, not refused" "$?" "0"
 assert_contains "a repo with only .dev Luau runs luau-analyze" "$(log)" "luau-analyze .dev/commands/a.luau"

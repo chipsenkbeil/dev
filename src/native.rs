@@ -57,6 +57,8 @@ pub mod semver;
 pub mod signals;
 /// `dev.spec`: command spec validation and argument parsing.
 pub mod spec;
+/// `dev.stylua`: formats Lua and Luau source with the StyLua formatter built into dev.
+pub mod stylua;
 /// `dev.sys`: OS, CPU, memory and host facts.
 pub mod sys;
 /// `dev.term`: the terminal.

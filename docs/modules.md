@@ -404,6 +404,24 @@ Links a package of files into a target folder, as GNU stow does.
 - The `roblox` std, the old TOML std files and std files outside the config's
   folder are not read, and each fails as a std with no file.
 
+### @dev/stylua
+
+- `format(source, config?)` formats Lua or Luau source with the StyLua
+  formatter built into dev, and needs no stylua binary. It returns the
+  formatted text. `config` is the text of a `stylua.toml`, read as the stylua
+  tool reads it, and a missing `config` means the StyLua defaults. The call
+  reads no file, so the caller finds and reads the config.
+- A failure returns nil, one line that says what failed and a reason. A config
+  that StyLua refuses, such as an unknown key or a value it does not take,
+  returns `Reason.CONFIG`. Source that does not parse returns `Reason.SYNTAX`,
+  and the line holds the position and the parse error. A caller matches the
+  reason and writes its own sentence.
+- The syntax is the config's `syntax` key, which is `All` when missing, so a
+  `.lua` and a `.luau` file both parse. Add `syntax = "Luau"` for source where
+  Luau and Lua 5.2 or 5.3 syntax overlap. The versions `Lua51`, `Lua52`,
+  `Lua53`, `Lua54`, `Luau`, `LuaJIT` and `CfxLua` are built in.
+- The output is not parsed again to compare it with the input.
+
 ### @dev/fuzzy
 
 - `rank(query, candidates)` returns the candidates that match `query`, best

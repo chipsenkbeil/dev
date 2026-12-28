@@ -6,6 +6,7 @@ usage
 
 flags
   --only <string>
+  --check
 
 Run `dev fmt --help` for every flag and argument.
 exit 0

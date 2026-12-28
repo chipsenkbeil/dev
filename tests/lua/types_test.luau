@@ -44,7 +44,7 @@ test("a Makefile target is preferred for a lua project and named when it is miss
     eq(lines_for(root, types.Command.TEST), { "make -C " .. root .. " test" })
     eq(lines_for(root, types.Command.LINT), { "make -C " .. root .. " lint" })
     eq(lines_for(root, types.Command.BUILD), { "The Makefile has no build target." })
-    eq(lines_for(root, types.Command.FMT), { "stylua " .. root .. "/x.lua" })
+    eq(lines_for(root, types.Command.FMT), { "stylua (built in) " .. root .. "/x.lua" })
     fs.remove(root, { recursive = true })
 end)
 
@@ -57,7 +57,10 @@ test("lua fmt gives .dev its own stylua line and skips .git and .jj", function()
     assert(fs.write(root .. "/.dev/y.lua", "return 1\n"))
     assert(fs.write(root .. "/.git/z.lua", "return 1\n"))
     assert(fs.write(root .. "/.jj/w.lua", "return 1\n"))
-    eq(lines_for(root, types.Command.FMT), { "stylua .dev/y.lua", "stylua " .. root .. "/x.lua" })
+    eq(lines_for(root, types.Command.FMT), {
+        "stylua (built in) .dev/y.lua",
+        "stylua (built in) " .. root .. "/x.lua",
+    })
     fs.remove(root, { recursive = true })
 end)
 
@@ -68,7 +71,7 @@ test("lua fmt skips a gitignored .lua file in a git checkout", function()
     assert(fs.mkdir(root .. "/vendor", { parents = true }))
     assert(fs.write(root .. "/x.lua", "return 1\n"))
     assert(fs.write(root .. "/vendor/c.lua", "return 1\n"))
-    eq(lines_for(root, types.Command.FMT), { "stylua " .. root .. "/x.lua" })
+    eq(lines_for(root, types.Command.FMT), { "stylua (built in) " .. root .. "/x.lua" })
     fs.remove(root, { recursive = true })
 end)
 
@@ -79,7 +82,7 @@ test("lua fmt skips a tracked .lua file that was removed from disk", function()
     git(root, "add", "b.lua")
     fs.remove(root .. "/b.lua")
     assert(fs.write(root .. "/x.lua", "return 1\n"))
-    eq(lines_for(root, types.Command.FMT), { "stylua " .. root .. "/x.lua" })
+    eq(lines_for(root, types.Command.FMT), { "stylua (built in) " .. root .. "/x.lua" })
     fs.remove(root, { recursive = true })
 end)
 
@@ -101,7 +104,7 @@ test("lua fmt skips a tracked symlink to a .lua file outside the project", funct
     assert(fs.symlink(outside .. "/outside.lua", root .. "/link.lua"))
     git(root, "add", "link.lua")
     assert(fs.write(root .. "/x.lua", "return 1\n"))
-    eq(lines_for(root, types.Command.FMT), { "stylua " .. root .. "/x.lua" })
+    eq(lines_for(root, types.Command.FMT), { "stylua (built in) " .. root .. "/x.lua" })
     fs.remove(root, { recursive = true })
     fs.remove(outside, { recursive = true })
 end)
@@ -194,6 +197,208 @@ test("arguments reach npm after a --, and no -- without arguments", function()
     out = support.dev(root, { types.Command.TEST })
     ok(out:find("npm --prefix " .. root .. " run test cwd=", 1, true), out)
     ok(not out:find(" -- ", 1, true), out)
+    fs.remove(root, { recursive = true })
+end)
+
+local LOOSE = "local   x   =    1\n"
+local TIGHT = "local x = 1\n"
+
+local function stylua_tree(files)
+    return support.sandbox(files, { "stylua" })
+end
+
+local function fmt(root, args, cwd)
+    return support.dev(root, args, { code = "1", cwd = cwd })
+end
+
+test("fmt formats the .dev Luau and Lua and a lua project's Lua, and runs no stylua", function()
+    -- Format a tree whose stylua stub would fail the run
+    local root = stylua_tree({
+        ["x.lua"] = LOOSE,
+        [".dev/commands/a.luau"] = LOOSE,
+        [".dev/b.lua"] = LOOSE,
+    })
+    local out, code = fmt(root, { types.Command.FMT })
+    eq(code, 0, out)
+
+    -- Check every file is formatted and no stylua ran
+    eq(fs.read(root .. "/x.lua"), TIGHT)
+    eq(fs.read(root .. "/.dev/commands/a.luau"), TIGHT)
+    eq(fs.read(root .. "/.dev/b.lua"), TIGHT)
+    ok(not out:find("stylua", 1, true), out)
+    fs.remove(root, { recursive = true })
+end)
+
+test("fmt writes no file that is already formatted, so a read-only one passes", function()
+    if os.capture({ "id", "-u" }):find("^0") then
+        return
+    end
+    local root = stylua_tree({ ["x.lua"] = TIGHT })
+    assert(os.run({ "chmod", "444", root .. "/x.lua" }) == 0, "chmod failed")
+    local out, code = fmt(root, { types.Command.FMT })
+    eq(code, 0, out)
+    fs.remove(root, { recursive = true })
+end)
+
+test(
+    "fmt --check writes no file, shows each diff and exits 1, then exits 0 on a clean tree",
+    function()
+        -- Check a tree with a file in each scope that would change
+        local root = stylua_tree({ ["x.lua"] = LOOSE, [".dev/commands/a.luau"] = LOOSE })
+        local out, code = fmt(root, { types.Command.FMT, "--check" })
+        eq(code, 1, out)
+        eq(fs.read(root .. "/x.lua"), LOOSE)
+        eq(fs.read(root .. "/.dev/commands/a.luau"), LOOSE)
+        ok(out:find("-local   x   =    1", 1, true), out)
+        ok(out:find("+local x = 1", 1, true), out)
+        ok(out:find(".dev/commands/a.luau", 1, true), out)
+        ok(out:find(root .. "/x.lua", 1, true), out)
+
+        -- Format the tree and check it again
+        out, code = fmt(root, { types.Command.FMT })
+        eq(code, 0, out)
+        out, code = fmt(root, { types.Command.FMT, "--check" })
+        eq(code, 0, out)
+        fs.remove(root, { recursive = true })
+    end
+)
+
+test("fmt --check names each file that would change, in the dev scope and the project's", function()
+    local root = stylua_tree({ ["x.lua"] = LOOSE, [".dev/commands/a.luau"] = LOOSE })
+
+    -- Check one scope at a time
+    local out, code = fmt(root, { types.Command.FMT, "--check", "--only", "dev" })
+    eq(code, 1, out)
+    ok(out:find(".dev/commands/a.luau", 1, true), out)
+    ok(not out:find(root .. "/x.lua", 1, true), out)
+    out, code = fmt(root, { types.Command.FMT, "--check", "--only", "project" })
+    eq(code, 1, out)
+    ok(out:find(root .. "/x.lua", 1, true), out)
+    fs.remove(root, { recursive = true })
+end)
+
+test("fmt --check still reaches cargo fmt, which gets the word as its last argument", function()
+    local root = support.sandbox({ ["Cargo.toml"] = "" })
+    local out, code = support.dev(root, { types.Command.FMT, "--check" })
+    eq(code, 0, out)
+    ok(out:find("cargo +nightly fmt --check cwd=" .. root .. "\n", 1, true), out)
+    fs.remove(root, { recursive = true })
+end)
+
+test(
+    "fmt exits 2 for a word that no command step takes, and a rust project still takes it",
+    function()
+        -- Give a lua project a stray word
+        local root = stylua_tree({ ["x.lua"] = LOOSE })
+        local out, code = fmt(root, { types.Command.FMT, "stray" })
+        eq(code, 2, out)
+        ok(out:find("stray", 1, true), out)
+        eq(fs.read(root .. "/x.lua"), LOOSE)
+        fs.remove(root, { recursive = true })
+
+        -- Give a rust project the same word
+        root = support.sandbox({ ["Cargo.toml"] = "" })
+        out, code = support.dev(root, { types.Command.FMT, "stray" })
+        eq(code, 0, out)
+        ok(out:find("cargo +nightly fmt stray cwd=" .. root .. "\n", 1, true), out)
+        fs.remove(root, { recursive = true })
+    end
+)
+
+test("fmt takes the nearest stylua.toml from the root and from a subfolder", function()
+    -- Lay out one config per folder, a dotted one and a folder with both names
+    local files = {
+        ["stylua.toml"] = 'quote_style = "ForceSingle"\n',
+        ["x.lua"] = 'local s = "a"\n',
+        ["sub/stylua.toml"] = 'quote_style = "ForceDouble"\n',
+        ["sub/y.lua"] = "local s = 'a'\n",
+        ["sub/deep/z.lua"] = "local s = 'a'\n",
+        ["dot/.stylua.toml"] = 'quote_style = "ForceDouble"\n',
+        ["dot/w.lua"] = "local s = 'a'\n",
+        ["both/stylua.toml"] = 'quote_style = "ForceDouble"\n',
+        ["both/.stylua.toml"] = 'quote_style = "ForceSingle"\n',
+        ["both/v.lua"] = "local s = 'a'\n",
+    }
+
+    -- Format from the root
+    local root = stylua_tree(files)
+    local out, code = fmt(root, { types.Command.FMT })
+    eq(code, 0, out)
+    eq(fs.read(root .. "/x.lua"), "local s = 'a'\n")
+    eq(fs.read(root .. "/sub/y.lua"), 'local s = "a"\n')
+    eq(fs.read(root .. "/sub/deep/z.lua"), 'local s = "a"\n')
+    eq(fs.read(root .. "/dot/w.lua"), 'local s = "a"\n')
+    eq(fs.read(root .. "/both/v.lua"), 'local s = "a"\n')
+    fs.remove(root, { recursive = true })
+
+    -- Format from a subfolder, which finds the same configs
+    root = stylua_tree(files)
+    out, code = fmt(root, { types.Command.FMT }, root .. "/sub/deep")
+    eq(code, 0, out)
+    eq(fs.read(root .. "/x.lua"), "local s = 'a'\n")
+    eq(fs.read(root .. "/sub/y.lua"), 'local s = "a"\n')
+    eq(fs.read(root .. "/sub/deep/z.lua"), 'local s = "a"\n')
+    eq(fs.read(root .. "/dot/w.lua"), 'local s = "a"\n')
+    eq(fs.read(root .. "/both/v.lua"), 'local s = "a"\n')
+    fs.remove(root, { recursive = true })
+end)
+
+test("fmt reads no stylua.toml above the project root", function()
+    -- Put a config in the folder that holds the project
+    local outer = assert(fs.realpath(support.tempdir()))
+    assert(fs.write(outer .. "/stylua.toml", 'quote_style = "ForceSingle"\n'))
+    local root = outer .. "/proj"
+    assert(fs.mkdir(root .. "/.dev", { parents = true }))
+    assert(fs.write(root .. "/x.lua", "local s = 'a'\n"))
+
+    -- Format the project, which takes the defaults
+    local out, code = fmt(root, { types.Command.FMT })
+    eq(code, 0, out)
+    eq(fs.read(root .. "/x.lua"), 'local s = "a"\n')
+    fs.remove(outer, { recursive = true })
+end)
+
+test("fmt formats a file with no stylua.toml under the StyLua defaults", function()
+    local root = stylua_tree({ ["x.lua"] = "local s = 'a'\n" })
+    local out, code = fmt(root, { types.Command.FMT })
+    eq(code, 0, out)
+    eq(fs.read(root .. "/x.lua"), 'local s = "a"\n')
+    fs.remove(root, { recursive = true })
+end)
+
+test("fmt names a file that does not parse, leaves it, and formats the rest", function()
+    local root = stylua_tree({ ["a.lua"] = "local = 1\n", ["b.lua"] = LOOSE })
+    local out, code = fmt(root, { types.Command.FMT })
+    eq(code, 1, out)
+    ok(out:find(root .. "/a.lua", 1, true), out)
+    eq(fs.read(root .. "/a.lua"), "local = 1\n")
+    eq(fs.read(root .. "/b.lua"), TIGHT)
+    fs.remove(root, { recursive = true })
+end)
+
+test("fmt names a .dev file that does not parse and still formats the project's files", function()
+    local root = stylua_tree({ [".dev/bad.lua"] = "local = 1\n", ["x.lua"] = LOOSE })
+    local out, code = fmt(root, { types.Command.FMT })
+    eq(code, 1, out)
+    ok(out:find(".dev/bad.lua", 1, true), out)
+    eq(fs.read(root .. "/x.lua"), TIGHT)
+    fs.remove(root, { recursive = true })
+end)
+
+test("fmt fails with the path of a config StyLua refuses before it writes a file", function()
+    local root = stylua_tree({
+        ["a.lua"] = LOOSE,
+        [".dev/commands/c.luau"] = LOOSE,
+        ["sub/stylua.toml"] = "colour = 1\n",
+        ["sub/b.lua"] = LOOSE,
+    })
+    local out, code = fmt(root, { types.Command.FMT })
+    eq(code, 1, out)
+    ok(out:find(root .. "/sub/stylua.toml", 1, true), out)
+    ok(out:find("colour", 1, true), out)
+    eq(fs.read(root .. "/a.lua"), LOOSE)
+    eq(fs.read(root .. "/.dev/commands/c.luau"), LOOSE)
+    eq(fs.read(root .. "/sub/b.lua"), LOOSE)
     fs.remove(root, { recursive = true })
 end)
 

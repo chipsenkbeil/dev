@@ -145,9 +145,9 @@ What each type runs:
 - rust, `test`: `cargo nextest run --all-features`, then `cargo test --doc
   --all-features`.
 - love2d, `lint` and `test`: `make lint` or `make test`, so the Makefile needs
-  that target. `fmt` runs stylua over the project's `.lua` files.
-- lua, `fmt`: stylua over the project's `.lua` files. `lint` and `test` run
-  the Makefile target of that name.
+  that target. `fmt` runs the built-in StyLua over the project's `.lua` files.
+- lua, `fmt`: the built-in StyLua over the project's `.lua` files. `lint` and
+  `test` run the Makefile target of that name.
 - make: `make -C ROOT lint`, `fmt` or `test`, refused when the Makefile has no
   such target.
 - node: `npm --prefix ROOT run lint`, `fmt` or `test`, refused when
@@ -158,7 +158,7 @@ What each type runs:
 type, when it holds a `.luau` or `.lua` file. That is a second scope, and it
 runs before the project's own steps:
 
-- `fmt`: `stylua` over those files.
+- `fmt`: the built-in StyLua over those files.
 - `lint`: `stylua --check` over them, `luau-analyze` over the `.luau` files and
   the selene rules over the `.lua` files, then the comment checks (a full-line
   comment directly after code, and a run of consecutive comment lines). The
@@ -178,10 +178,29 @@ project the built-in refuses as above, and `--only dev` on a repo with no
 `.dev/` Luau says so and exits 0.
 
 A sequence stops at the first step that fails and exits with that step's code.
-The words after the command, and everything after `--`, reach the last step as
-typed, and both steps of rust `test`. Rust `lint` ignores them. A `fmt` with no
-`.lua` file to format says so and exits 0. `dev help lint` prints the lines the
-built-in would run in the current project.
+A failed built-in StyLua step is the exception: the steps after it still run,
+so the project's files are formatted or shown beside a `.dev` failure, and the
+run exits with the first failure.
+The words after the command, and everything after `--`, reach the last command
+step as typed, and both steps of rust `test`. Rust `lint` ignores them. A
+word that no command step takes exits 2, as when a lua project's `fmt`, which
+runs only built-in steps, gets one. A `fmt` with no `.lua` file to format says
+so and exits 0. `dev help lint` prints the lines the built-in would run in the
+current project.
+
+The StyLua of `fmt` is built into dev, so no stylua binary is needed and the
+folder `dev fmt` runs in does not matter. Each file takes the nearest
+`stylua.toml`, then `.stylua.toml`, from its own folder up to the project root,
+and a file with none takes the StyLua defaults. A config StyLua refuses fails
+the step with its path before any file is written. A file that does not parse
+is named with the error and left as it is, the rest are formatted, and the run
+exits 1. A file already formatted is not rewritten. `dev help fmt` shows the
+step as `stylua (built in)` and its files.
+
+`dev fmt --check` writes no file. Each file that would change prints as a
+diff, and the run exits 1, or exits 0 when every file is formatted. The flag
+also reaches the last command step, so a rust project still runs
+`cargo +nightly fmt --check`.
 
 A file named `lint`, `fmt` or `test` in `.dev/commands/` replaces the built-in
 for that project, as the three layers above describe, and the built-in no

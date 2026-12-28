@@ -7,7 +7,7 @@ return command({
     group = "Check your work",
     remote = false,
     requires = { "workspace", "lead" },
-    flags = { types.only_flag },
+    flags = { types.only_flag, types.check_flag },
     args = { { name = "rest", list = true, help = "Words for the last step" } },
     pass_unknown = true,
     passthrough = true,
