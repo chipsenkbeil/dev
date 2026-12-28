@@ -604,19 +604,63 @@ function M.refused_reviews(
     return refused
 end
 
+---Read the outcome number and the ticker's name from a tick record.
+---@param body the comment body
+---@return the outcome number, nil when the body is no tick record
+---@return the ticker's name
+local function tick_outcome(body: string): (string?, string?)
+    if body:sub(1, #core.TICK_PREFIX) ~= core.TICK_PREFIX then
+        return nil, nil
+    end
+    local ticker, outcome = body:sub(#core.TICK_PREFIX + 1):match("^ by=(%S+) outcome=(%d+)$")
+    return outcome, ticker
+end
+
 export type SharedReview = {
-    ---the review's kind
+    ---the review's kind, or `TICK_KIND` for a verifier tick
     kind: string,
-    ---the reviewer's name
+    ---the reviewer's or ticker's name
     by: string,
     ---the name in the claim comment that shares the credential
     claimant: string,
+    ---the ticked outcome's number, set on a tick only
+    outcome: string?,
 }
 
----List the newest review of each kind, whoever recorded it, that sits on a claimant's credential.
+M.TICK_KIND = "tick"
+
+---List the newest tick of each outcome that sits on a claimant's credential.
+---@param comments the card's comments, oldest first
+---@param claimant_of the claimant whose credential posted a comment, nil for none
+---@return one per newest tick, in comment order
+local function shared_ticks(
+    comments: { core.Comment },
+    claimant_of: (core.Comment) -> string?
+): { SharedReview }
+    local newest: { [string]: number } = {}
+    for index, comment in ipairs(comments) do
+        local outcome = tick_outcome(comment.body)
+        if outcome then
+            newest[outcome] = index
+        end
+    end
+    local shared: { SharedReview } = {}
+    for index, comment in ipairs(comments) do
+        local outcome, ticker = tick_outcome(comment.body)
+        local claimant = outcome and claimant_of(comment)
+        if outcome and ticker and claimant and newest[outcome] == index then
+            shared[#shared + 1] =
+                { kind = M.TICK_KIND, by = ticker, claimant = claimant, outcome = outcome }
+        end
+    end
+    return shared
+end
+
+---List the newest review of each kind and the newest tick of each outcome, whoever recorded them,
+---that sit on a claimant's credential.
 ---@param comments the card's comments, oldest first
 ---@param state the commit that would land
----@return one per newest review, in comment order
+---@return one per newest review and tick, reviews first, each in comment order
 function M.shared_credentials(comments: { core.Comment }, state: check.State): { SharedReview }
     local claims: { { comment: core.Comment, claimant: string } } = {}
     for _, comment in ipairs(comments) do
@@ -655,6 +699,9 @@ function M.shared_credentials(comments: { core.Comment }, state: check.State): {
         then
             shared[#shared + 1] = { kind = record.kind, by = record.by, claimant = claimant }
         end
+    end
+    for _, tick in ipairs(shared_ticks(comments, claimant_of)) do
+        shared[#shared + 1] = tick
     end
     return shared
 end

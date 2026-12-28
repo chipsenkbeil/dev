@@ -71,6 +71,7 @@ local MIN_RUN_COMMIT = 7
 local REQUIRE_CHANGE_RUN = "board.land.require_change_run"
 local REQUIRE_RECHECK = "board.land.require_recheck"
 local REVIEWER_TOKEN_SETTING = "board.pomb.reviewer_token"
+local VERIFIER_TOKEN_SETTING = "board.pomb.verifier_token"
 local RECORD_TRIES = 3
 local RECORD_PAUSE_SECONDS = 2
 
@@ -1500,18 +1501,34 @@ local function card_problems(backend: core.Backend, card: core.Card, who: LandWh
     return problems
 end
 
----Name each review recorded on the credential that claimed the card.
+---Name each review and tick recorded on the credential that claimed the card.
 ---
----Nothing is checked unless `[board.pomb] reviewer_token` is set on this machine.
+---Nothing is checked unless `[board.pomb] reviewer_token` or `verifier_token` is set on this
+---machine.
 ---@param comments the card's comments, oldest first
 ---@param state the commit that would land
----@return problems one line per review
+---@return problems one line per review or tick
 local function credential_problems(comments: { core.Comment }, state: check.State): { string }
-    if config.user(REVIEWER_TOKEN_SETTING) == nil then
+    if
+        config.user(REVIEWER_TOKEN_SETTING) == nil
+        and config.user(VERIFIER_TOKEN_SETTING) == nil
+    then
         return {}
     end
     local problems: { string } = {}
     for _, shared in ipairs(land.shared_credentials(comments, state)) do
+        if shared.kind == land.TICK_KIND then
+            problems[#problems + 1] = string.format(
+                "The tick of outcome %s by %s was recorded on the credential of %s, which "
+                    .. "claimed the card. Tick the outcome again from a verifier credential, "
+                    .. "which a verifier holds only when its agent name has the form "
+                    .. "PROJECT/verifier/CARD.",
+                shared.outcome,
+                shared.by,
+                shared.claimant
+            )
+            continue
+        end
         problems[#problems + 1] = string.format(
             "The %s review by %s was recorded on the credential of %s, which claimed the card. "
                 .. "Record a new %s review from a reviewer credential, which a reviewer holds only "

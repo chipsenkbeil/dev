@@ -4614,17 +4614,31 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   `needs-work` as its latest verdict. The refusal names the kind, the reviewer
   and the verdict, and a later `clean` review of that kind at the commit lifts
   it. A record with no verdict never refuses.
-- When `[board.pomb] reviewer_token` is set on the landing machine, land
-  refuses the newest review of each kind, a recheck counted by its `--of` kind,
-  when that newest review is recorded on the credential that wrote the claim
-  comment. The newest review of each kind counts, whoever recorded it, so an
-  older review on that credential does not refuse once a newer one of the same
-  kind is recorded under any reviewer name, on any credential. The refusal names
-  the reviewer and the claimant, and the kind to record again. To clear it,
-  record a new review of that kind (with the same `--of` for a recheck) from a
-  reviewer credential, which a reviewer holds only when its agent name has the
-  form `PROJECT/KIND-reviewer/CARD`, where `KIND` is `code`, `style`,
-  `test` or `recheck`. With no `reviewer_token` the check is skipped.
+- When `[board.pomb] reviewer_token` or `verifier_token` is set on the landing
+  machine, land refuses the newest review of each kind, a recheck counted by
+  its `--of` kind, when that newest review is recorded on the credential that
+  wrote the claim comment. The newest review of each kind counts, whoever
+  recorded it, so an older review on that credential does not refuse once a
+  newer one of the same kind is recorded under any reviewer name, on any
+  credential. The refusal names the reviewer and the claimant, and the kind to
+  record again. To clear it, record a new review of that kind (with the same
+  `--of` for a recheck) from a reviewer credential, which a reviewer holds only
+  when its agent name has the form `PROJECT/KIND-reviewer/CARD`, where `KIND`
+  is `code`, `style`, `test` or `recheck`. With neither `reviewer_token` nor
+  `verifier_token` set the check is skipped.
+- The same refusal covers a tick. Land refuses the newest `dev-tick:` record of
+  each outcome when it is recorded on the credential that wrote the claim
+  comment, and a later tick of that outcome on another credential lifts it. The
+  refusal names the outcome, the ticker and the claimant. To clear it, tick the
+  outcome again from a verifier credential, which a verifier holds only when
+  its agent name has the form `PROJECT/verifier/CARD`. The limit: a runner that
+  can read the standing reviewer or verifier token still passes, because dev
+  cannot tell it from the real reviewer or verifier. The check also reads only
+  `dev-tick:` records, so a tick that left no record passes, and a record whose
+  outcome was deleted later stays on the list. The check catches the
+  claimant's own credential, which is the fleet's shared worker token. Closing
+  the rest needs a credential the runner cannot read, which is the owner's
+  call.
 - On a Pomb board every seat must be approved at the landing commit. Land reads
   the seats with the seat read, and a seat that asks for changes, has not
   answered or approved another commit refuses and is named. A seat of the code

@@ -758,16 +758,24 @@ local function claimed_by(who, name)
     return { who = who, body = "dev-claim: by=" .. name }
 end
 
-local function with_reviewer_token(set, run)
+local function with_standing_token(key, set, run)
     local home = support.tempdir()
     assert(fs.mkdir(home .. "/.config/dev", { parents = true }), "mkdir failed")
-    local text = set and table.concat({ "[board.pomb]", 'reviewer_token = "t"', "" }, "\n") or ""
+    local text = set and table.concat({ "[board.pomb]", key .. ' = "t"', "" }, "\n") or ""
     assert(fs.write(home .. "/.config/dev/config.toml", text), "write failed")
     local previous = dev_os.getenv("HOME")
     dev_os.setenv("HOME", home)
     local passed, err = pcall(run)
     dev_os.setenv("HOME", previous)
     assert(passed, err)
+end
+
+local function with_reviewer_token(set, run)
+    with_standing_token("reviewer_token", set, run)
+end
+
+local function ticked(by, outcome)
+    return { body = "dev-tick: by=" .. by .. " outcome=" .. outcome }
 end
 
 test("land refuses a review recorded on the claimant's credential", function()
@@ -950,6 +958,85 @@ test("land skips the credential check when no reviewer token is set", function()
     }
     with_reviewer_token(false, function()
         eq(wiring.credential_problems(comments, STATE), {})
+    end)
+end)
+
+test("land refuses a tick recorded on the claimant's credential", function()
+    -- Record a claim and a tick on the claimant's own credential
+    local comments = {
+        claimed_by("runner-token", "dotfiles/implementer/c1"),
+        on_credential("runner-token", ticked("dotfiles/verifier/c1", 1)),
+    }
+
+    -- Find the tick that shares the claimant's credential
+    eq(land.shared_credentials(comments, STATE), {
+        {
+            kind = land.TICK_KIND,
+            by = "dotfiles/verifier/c1",
+            claimant = "dotfiles/implementer/c1",
+            outcome = "1",
+        },
+    })
+
+    -- Turn it into a landing problem once only a verifier token is set
+    with_standing_token("verifier_token", true, function()
+        local problems = wiring.credential_problems(comments, STATE)
+        eq(#problems, 1)
+        ok(problems[1]:find("The tick of outcome 1 by dotfiles/verifier/c1", 1, true), problems[1])
+        ok(problems[1]:find("credential of dotfiles/implementer/c1", 1, true), problems[1])
+        ok(problems[1]:find("Tick the outcome again from a verifier", 1, true), problems[1])
+    end)
+
+    -- Skip the check with neither standing token set
+    with_standing_token("verifier_token", false, function()
+        eq(wiring.credential_problems(comments, STATE), {})
+    end)
+end)
+
+test("a tick on another credential passes", function()
+    -- Record a tick on a credential other than the claimant's
+    local comments = {
+        claimed_by("runner-token", "dotfiles/implementer/c1"),
+        on_credential("verifier-token", ticked("dotfiles/verifier/c1", 1)),
+    }
+
+    -- Find no tick that shares the claimant's credential
+    eq(land.shared_credentials(comments, STATE), {})
+    with_standing_token("verifier_token", true, function()
+        eq(wiring.credential_problems(comments, STATE), {})
+    end)
+end)
+
+test("a tick on another credential clears an older tick of the same outcome", function()
+    -- Tick outcomes 1 and 2 on the claimant's token, then outcome 1 again on a verifier token
+    local comments = {
+        claimed_by("runner-token", "dotfiles/implementer/c1"),
+        on_credential("runner-token", ticked("old-ticker", 1)),
+        on_credential("runner-token", ticked("kept-ticker", 2)),
+        on_credential("verifier-token", ticked("new-ticker", 1)),
+    }
+
+    -- Find only the tick of outcome 2
+    eq(land.shared_credentials(comments, STATE), {
+        {
+            kind = land.TICK_KIND,
+            by = "kept-ticker",
+            claimant = "dotfiles/implementer/c1",
+            outcome = "2",
+        },
+    })
+end)
+
+test("a review on the claimant credential is still refused beside a clean tick", function()
+    local comments = {
+        claimed_by("runner-token", "dotfiles/implementer/c1"),
+        on_credential("runner-token", reviewed("code", COMMIT)),
+        on_credential("verifier-token", ticked("dotfiles/verifier/c1", 1)),
+    }
+    with_reviewer_token(true, function()
+        local problems = wiring.credential_problems(comments, STATE)
+        eq(#problems, 1)
+        ok(problems[1]:find("The code review by r", 1, true), problems[1])
     end)
 end)
 
