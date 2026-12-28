@@ -522,9 +522,10 @@ function M.flag_gate(path, column)
 end
 
 ---Make a temporary directory, which the test runner removes when the case ends.
+---@param opts `suite` keeps the directory until the suite ends
 ---@return the new directory
-function M.tempdir()
-    return testenv.tempdir()
+function M.tempdir(opts: { suite: boolean? }?)
+    return testenv.tempdir(opts)
 end
 
 ---Run `run` with an environment variable set, then put the variable back.
@@ -1888,6 +1889,6 @@ function M.start_aged(
     end, started
 end
 
-os.setenv("XDG_CONFIG_HOME", M.tempdir())
+os.setenv("XDG_CONFIG_HOME", M.tempdir({ suite = true }))
 
 return M

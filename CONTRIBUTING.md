@@ -134,8 +134,10 @@ The suites run in parallel:
 
 The runner removes the temp dirs that `testenv.tempdir` made when each Luau
 case ends, pass or fail, and the `tests/dev/*.sh` scripts remove theirs with a
-`trap`. `DEV_TEST_KEEP=1` keeps the Luau dirs and prints each kept path on
-stderr, for debugging a failure.
+`trap`. A dir made with `testenv.tempdir({ suite = true })`, or made outside
+any case such as at module load, lives until the suite ends, which a cache
+that holds a path across cases needs. `DEV_TEST_KEEP=1` keeps the Luau dirs and
+prints each kept path on stderr, for debugging a failure.
 
 Each suite has a time limit of 2400 seconds from its start. A suite that runs
 past it is stopped with its whole process group (TERM, then KILL after one

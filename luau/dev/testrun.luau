@@ -9,9 +9,9 @@ local M = {}
 
 local ran: { [testing.Case]: boolean } = {}
 
-local function clean_up()
+local function clean_up(dirs: { string })
     local keep = os.getenv("DEV_TEST_KEEP") == "1"
-    for _, dir in ipairs(testenv.drain()) do
+    for _, dir in ipairs(dirs) do
         if keep then
             os.stderr:write(`kept {dir}\n`)
         else
@@ -22,9 +22,9 @@ end
 
 local function run_case(case: testing.Case): number
     ran[case] = true
-    testenv.drain()
+    testenv.begin_case()
     local ok, raised = pcall(case.fn)
-    clean_up()
+    clean_up(testenv.drain())
     if ok then
         print("ok - " .. case.name)
         return 0
@@ -54,6 +54,7 @@ function M.execute(from: number, only: string?): number
             ran[case] = true
         end
     end
+    clean_up(testenv.drain_suite())
     return failed
 end
 
@@ -69,6 +70,7 @@ function M.finish(): number?
             failed += run_case(case)
         end
     end
+    clean_up(testenv.drain_suite())
     if not pending then
         return nil
     end

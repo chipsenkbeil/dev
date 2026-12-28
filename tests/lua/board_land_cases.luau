@@ -1915,11 +1915,11 @@ local function holds_claim(project)
     return false
 end
 
-local function duplicate(source)
+local function duplicate(source, opts)
     -- Copy the project, its home and its remote into new folders
-    local copy = { root = assert(fs.realpath(support.tempdir())) }
-    copy.home = support.tempdir()
-    copy.bare = support.tempdir()
+    local copy = { root = assert(fs.realpath(support.tempdir(opts))) }
+    copy.home = support.tempdir(opts)
+    copy.bare = support.tempdir(opts)
     for _, field in ipairs({ "root", "home", "bare" }) do
         must(dev_os.run({ "cp", "-a", source[field] .. "/.", copy[field] }))
     end
@@ -1953,7 +1953,7 @@ local function cloned(project, key, walk)
     -- Walk this one, and keep a copy of it when no claim is live
     local results = { walk() }
     if not holds_claim(project) then
-        walked_cases[key] = { copy = duplicate(project), results = results }
+        walked_cases[key] = { copy = duplicate(project, { suite = true }), results = results }
     end
     return table.unpack(results)
 end

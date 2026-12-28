@@ -27,20 +27,45 @@ export type CommandOpts = {
 }
 
 local made: { string } = {}
+local suite_made: { string } = {}
+local in_case = false
 
 ---Make a temporary directory for one test, which the test runner removes when the case ends.
+---
+---With `suite`, or when no case is running (as at module load), the directory lives until the
+---suite ends, to let a module-level cache hold it across cases.
+---@param opts `suite` keeps the directory until the suite ends
 ---@return the new directory
-function M.tempdir(): string
+function M.tempdir(opts: { suite: boolean? }?): string
     local dir = assert(fs.mktemp({ prefix = "test", dir = true }))
-    made[#made + 1] = dir
+    if in_case and not (opts and opts.suite) then
+        made[#made + 1] = dir
+    else
+        suite_made[#suite_made + 1] = dir
+    end
     return dir
 end
 
----Hand over the directories `tempdir` made since the last call and forget them.
+---Start a case, so that `tempdir` hands its directories to the case.
+function M.begin_case()
+    made = {}
+    in_case = true
+end
+
+---End the case and hand over the directories it made, forgetting them.
 ---@return the directories, oldest first
 function M.drain(): { string }
     local dirs = made
     made = {}
+    in_case = false
+    return dirs
+end
+
+---Hand over the suite directories made so far and forget them.
+---@return the directories, oldest first
+function M.drain_suite(): { string }
+    local dirs = suite_made
+    suite_made = {}
     return dirs
 end
 

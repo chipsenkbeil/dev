@@ -10,8 +10,8 @@ local PRELUDE = table.concat({
     'local t = require("@dev/testing")',
     'local testenv = require("@dev/testenv")',
     'local fs = require("@dev/fs")',
-    "local function make()",
-    "    local dir = testenv.tempdir()",
+    "local function make(opts)",
+    "    local dir = testenv.tempdir(opts)",
     '    assert(fs.mkdir(dir .. "/sub/deep", { parents = true }))',
     '    assert(fs.write(dir .. "/sub/deep/file", "x"))',
     '    print("DIR " .. dir)',
@@ -40,7 +40,7 @@ local function run_script(lines, env)
     for path in out:gmatch("DIR (%S+)") do
         made[#made + 1] = path
     end
-    return made, code, fs.read(errfile) or ""
+    return made, code, fs.read(errfile) or "", out
 end
 
 test("tempdir dirs are removed after a passing and a failing case", function()
@@ -86,6 +86,56 @@ test("dev test keep set to 0 still removes the dirs", function()
     -- Check the dir is gone
     eq(code, 0)
     eq(#made, 1)
+    ok(not fs.is_dir(made[1]), `{made[1]} was left behind`)
+end)
+
+test("a suite dir outlives the case that made it and is removed when the suite ends", function()
+    -- Make a suite dir in a case that fails, then look for it in a later case
+    local made, code, _, out = run_script({
+        "local shared",
+        't.test("makes", function() shared = make({ suite = true }); error("boom") end)',
+        't.test("reads", function() print("ALIVE " .. tostring(fs.is_dir(shared))) end)',
+    })
+
+    -- Check the later case saw the dir and the suite end removed it
+    eq(code, 1)
+    eq(#made, 1)
+    ok(out:find("ALIVE true", 1, true) ~= nil, `the suite dir was gone in a later case: {out}`)
+    ok(not fs.is_dir(made[1]), `{made[1]} was left behind`)
+end)
+
+test("a suite dir stays when dev test keep is 1", function()
+    -- Make a suite dir with the variable set
+    local made, code, err = run_script({
+        't.test("makes", function() make({ suite = true }) end)',
+    }, { DEV_TEST_KEEP = "1" })
+
+    -- Read the outcome, then remove the kept dir before asserting
+    local kept = #made == 1 and fs.is_dir(made[1])
+    local named = #made == 1 and err:find(made[1], 1, true) ~= nil
+    for _, path in ipairs(made) do
+        fs.remove(path, { recursive = true })
+    end
+
+    -- Check the dir stayed and its path was printed
+    eq(code, 0)
+    ok(kept, "the kept suite dir was removed")
+    ok(named, `stderr names no kept path: {err}`)
+end)
+
+test("a dir made at module load lives until the suite ends", function()
+    -- Make a dir at load time and look for it in two cases
+    local made, code, _, out = run_script({
+        "local loaded = make()",
+        't.test("first", function() print("ALIVE " .. tostring(fs.is_dir(loaded))) end)',
+        't.test("second", function() print("ALIVE " .. tostring(fs.is_dir(loaded))) end)',
+    })
+
+    -- Check both cases saw it and the suite end removed it
+    eq(code, 0)
+    eq(#made, 1)
+    local _, alive = out:gsub("ALIVE true", "")
+    eq(alive, 2)
     ok(not fs.is_dir(made[1]), `{made[1]} was left behind`)
 end)
 
