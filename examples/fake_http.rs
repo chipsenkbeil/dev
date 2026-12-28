@@ -28,7 +28,9 @@
 //!
 //! Every connection closed without an answer prints one line on standard error that names the
 //! method and target, or `- -` when the request line never arrived, and the step that failed, and
-//! a failed accept prints a line and the server keeps serving.
+//! a failed accept prints a line and the server keeps serving. A read on an accepted connection
+//! waits at most `READ_TIMEOUT_SECS` (2 seconds), so a client that connects and sends nothing is
+//! dropped with such a line and does not block the next connection.
 
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -39,6 +41,9 @@ use std::time::Duration;
 
 /// How long to wait after a failed accept before trying again.
 const ACCEPT_RETRY_MILLIS: u64 = 10;
+
+/// How long a read on an accepted connection waits before the connection is dropped.
+const READ_TIMEOUT_SECS: u64 = 2;
 
 /// One request as the server read it.
 struct Request {
@@ -75,6 +80,9 @@ fn read_request(stream: &TcpStream) -> Result<Request, Unread> {
         request: request.to_owned(),
         step: format!("{step}: {error}"),
     };
+    stream
+        .set_read_timeout(Some(Duration::from_secs(READ_TIMEOUT_SECS)))
+        .map_err(|e| unread("- -", "read timeout", &e))?;
     let mut reader = BufReader::new(stream.try_clone().map_err(|e| unread("- -", "clone", &e))?);
     let mut line = String::new();
     reader

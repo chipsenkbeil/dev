@@ -11,6 +11,8 @@ local EXE = fs.dirname(runtime.exe) .. "/examples/fake_http"
 local POLL_ATTEMPTS = 100
 local POLL_NAP_SECS = 0.05
 local CURL_EMPTY_REPLY = 52
+local SILENT_HOLD_SECS = 20
+local ANSWER_MAX_SECS = 10
 
 ---Start the fake on a free port with its standard error in a file.
 ---@param routes the text of the routes file
@@ -200,6 +202,43 @@ test("an answered request prints nothing on standard error", function()
     eq({ answered, closed }, { 0, CURL_EMPTY_REPLY })
     eq(#lines, 1, table.concat(lines, "\n"))
     ok(lines[1]:find("GET /gone, route status 0", 1, true), lines[1])
+end)
+
+test("a silent connection does not block the next request", function()
+    -- A fake with one answered route
+    local server = start("GET\t/ok\t200\t-\t-\n")
+
+    -- A client connects, sends nothing and stays open past the read timeout
+    local code = os.run({
+        "sh",
+        "-c",
+        'bash -c "$1" "$2" >/dev/null 2>&1 & echo $! >"$3/silent.pid"',
+        "sh",
+        `exec 3<>/dev/tcp/127.0.0.1/"$0"; exec sleep {SILENT_HOLD_SECS}`,
+        tostring(server.port),
+        server.dir,
+    })
+    eq(code, 0)
+    event_lines(server.dir .. "/requests.log.events", 1)
+
+    -- The next request is answered once the silent one is dropped, well before the hold ends
+    local answered = os.run({
+        "curl",
+        "-s",
+        "-o",
+        "/dev/null",
+        "--max-time",
+        tostring(ANSWER_MAX_SECS),
+        `http://127.0.0.1:{server.port}/ok`,
+    })
+    local lines = stderr_lines(server, 1)
+    local events = event_lines(server.dir .. "/requests.log.events", 2)
+    os.run({ "kill", (assert(fs.read(server.dir .. "/silent.pid")):gsub("%s+", "")) })
+    stop(server)
+    eq(answered, 0)
+    eq(#lines, 1, table.concat(lines, "\n"))
+    ok(lines[1]:find("closed without an answer: - -, request line:", 1, true), lines[1])
+    eq(events, { "accepted", "accepted" })
 end)
 
 test("a killed fake is reported as vanished and a live one is not", function()
