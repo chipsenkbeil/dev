@@ -6,6 +6,7 @@ local board = require("@dev/board")
 local leadlog = require("@dev/board/leadlog")
 local review = require("@dev/board/review")
 local tokenfile = require("@dev/board/tokenfile")
+local tokenorder = require("@dev/board/tokenorder")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local check = require("@dev/board/check")
@@ -1426,6 +1427,146 @@ test("a refused agent key never falls back to another token", function()
         eq(sent:find(other, 1, true), nil, sent)
     end
     eq(read(root, "calls"), "")
+end)
+
+---Run one pass of the claim keep-alive loop with every other token source held.
+local function keep_alive(root, home, env, role_expires)
+    assert(fs.write(root .. "/state", "fence=7\n"))
+    assert(fs.write(root .. "/role-token", token_text(RAW, role_expires or 0)))
+    local out, code = dev(root, home, {
+        "__board",
+        "keepalive",
+        root .. "/state",
+        "card",
+        "7",
+        "1",
+        URLS[home],
+        "pass:Agents/x",
+        "0",
+        "dotfiles/x",
+        "900",
+        root .. "/role-token",
+    }, { env = env })
+    eq(code, 0, "the keep-alive loop failed")
+    return out
+end
+
+---Run the loop under an agent key with the issued token and the role file also held.
+local function keep_alive_keyed(root, home, handle)
+    return keep_alive(root, home, { DEV_AGENT_KEY = handle, DEV_BOARD_TOKEN = ENV_TOKEN })
+end
+
+---Fail when a request sent a token other than the allowed one.
+local function only_token(root, allowed)
+    local sent = requests(root)
+    for _, other in ipairs({ ENV_TOKEN, RAW, WORKER, LEAD, STANDING, KEY_TOKEN }) do
+        if other ~= allowed then
+            eq(sent:find(other, 1, true), nil, "a request sent a token that is not allowed")
+        end
+    end
+    eq(read(root, "calls"), "")
+end
+
+---Fail when the loop sent a request, read pass or left the sentence out of its failed file.
+local function sent_nothing_and_named(root, sentence)
+    ok(requests(root) == "", "a request was sent")
+    eq(read(root, "calls"), "")
+    ok(read(root, "state.failed"):find(sentence, 1, true), "the failed file lacks the sentence")
+end
+
+test("a keep alive under an agent key sends the key", function()
+    -- Hold the key and every other token the loop could send
+    local root, home = sandbox()
+    assert(fs.mkdir(home .. "/state/dev/tokens", { parents = true }))
+    assert(fs.write(key_file(home, "feedface"), token_text(KEY_TOKEN, EXPIRES)))
+
+    -- Renew once under the key
+    keep_alive_keyed(root, home, "feedface")
+
+    -- Expect one renewal that carries the key and no other token
+    local sent = requests(root)
+    ok(sent:find("/owner/renew", 1, true), "no renewal was sent")
+    ok(sent:find("Bearer " .. KEY_TOKEN, 1, true), "the renewal did not carry the agent key")
+    eq(occurrences(sent, "Bearer "), 1)
+    only_token(root, KEY_TOKEN)
+end)
+
+test("a refused agent key keep alive sends no second request", function()
+    -- Make Pomb refuse every token
+    local root, home = sandbox()
+    assert(fs.mkdir(home .. "/state/dev/tokens", { parents = true }))
+    assert(fs.write(key_file(home, "feedface"), token_text(KEY_TOKEN, EXPIRES)))
+    assert(fs.write(root .. "/refuse", ""))
+
+    -- Renew once under the refused key
+    keep_alive_keyed(root, home, "feedface")
+
+    -- Expect the one request under the key and the sentence that names it
+    local sent = requests(root)
+    eq(occurrences(sent, "Bearer "), 1)
+    ok(sent:find("Bearer " .. KEY_TOKEN, 1, true), "the renewal did not carry the agent key")
+    only_token(root, KEY_TOKEN)
+    ok(read(root, "state.failed"):find(tokenorder.KEY_REFUSED, 1, true))
+end)
+
+test("a keep alive under a missing agent key sends no request and names the key", function()
+    -- Name a handle that has no file
+    local root, home = sandbox()
+
+    -- Renew once under it
+    keep_alive_keyed(root, home, "feedface")
+
+    -- Expect no request under any token and the sentence that names the key
+    sent_nothing_and_named(root, tokenorder.KEY_MISSING)
+end)
+
+test("a keep alive under an expired agent key sends no request and names the key", function()
+    -- Hold a key that expired
+    local root, home = sandbox()
+    assert(fs.mkdir(home .. "/state/dev/tokens", { parents = true }))
+    assert(fs.write(key_file(home, "feedface"), token_text(KEY_TOKEN, 1)))
+
+    -- Renew once under it
+    keep_alive_keyed(root, home, "feedface")
+
+    -- Expect no request under any token and the sentence that names the key
+    sent_nothing_and_named(root, tokenorder.KEY_EXPIRED)
+end)
+
+test("a keep alive under an expired role file sends no request and names the file", function()
+    -- Hold an expired role token file and no key
+    local root, home = sandbox()
+
+    -- Renew once under it
+    keep_alive(root, home, {}, 1)
+
+    -- Expect no request under any token and the sentence that names the file
+    sent_nothing_and_named(root, tokenorder.FILE_UNUSABLE)
+end)
+
+test("a keep alive under a refused issued token names it and sends no second request", function()
+    -- Make Pomb refuse every token
+    local root, home = sandbox()
+    assert(fs.write(root .. "/refuse", ""))
+
+    -- Renew once under the issued token
+    keep_alive(root, home, { DEV_BOARD_TOKEN = ENV_TOKEN })
+
+    -- Expect the one request under the issued token and the sentence that names it
+    eq(occurrences(requests(root), "Bearer "), 1)
+    only_token(root, ENV_TOKEN)
+    ok(read(root, "state.failed"):find(tokenorder.ISSUED_REFUSED, 1, true))
+end)
+
+test("a keep alive under an issued token that is not plain text sends no request", function()
+    -- Hold an issued token with a character the pattern refuses
+    local root, home = sandbox()
+
+    -- Renew once under it
+    keep_alive(root, home, { DEV_BOARD_TOKEN = "pomb_BAD token" })
+
+    -- Expect no request under any token and the sentence that names the variable
+    sent_nothing_and_named(root, tokenorder.ISSUED_BAD)
 end)
 
 test("a refused agent key lifetime names the key, the 8 hours and the limit", function()

@@ -786,6 +786,9 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
 - `@dev/board/tokenfile`: the role token files `dev board token mint` writes.
   It holds the directory, the name by a hash of the agent, the 0600 write,
   the read, the delete and the sweep of expired files.
+- `@dev/board/tokenorder`: the one order a board request and the claim
+  keep-alive pick their token in, the agent key first, then the issued token and
+  the role token file.
 
 ### Workspaces
 

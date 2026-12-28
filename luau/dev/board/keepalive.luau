@@ -6,6 +6,7 @@ local gateway = require("@dev/board/gateway")
 local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
 local secretref = require("@dev/board/secretref")
+local tokenorder = require("@dev/board/tokenorder")
 
 local FAILED_SUFFIX = ".failed"
 local CONNECT_SECONDS = 10
@@ -72,20 +73,38 @@ local function filed(path: string): string?
     return token
 end
 
-local function read_token(args: Args): (string?, string?)
-    local issued = dev_os.getenv("DEV_BOARD_TOKEN")
-    if issued and issued ~= "" then
-        return issued:match("^([^\n]*)\n?(.*)")
-    end
-    if args.tokenfile and args.tokenfile ~= "" and fs.is_file(args.tokenfile) then
-        return filed(args.tokenfile), nil
+type Read = {
+    ---the token to send, nil when none was found
+    token: string?,
+    ---where a pass entry came from, nil for any other source
+    origin: string?,
+    ---why a named token source is not usable
+    message: string?,
+    ---the sentence a 401 shows for the token
+    refused: string?,
+}
+
+local function read_token(args: Args): Read
+    local picked = tokenorder.pick(function(): (string?, string?)
+        if not args.tokenfile or args.tokenfile == "" or not fs.is_file(args.tokenfile) then
+            return nil, nil
+        end
+        local token = filed(args.tokenfile)
+        return token, if token then nil else tokenorder.FILE_UNUSABLE
+    end)
+    if picked.message or picked.token then
+        return { token = picked.token, message = picked.message, refused = picked.refused }
     end
     local entry = args.reference:match("^pass:(.+)$")
     if not entry then
-        return (secretref.read(args.reference)), nil
+        return { token = (secretref.read(args.reference)) }
     end
     local token, _, source = passlock.read(entry)
-    return token, source
+    return { token = token, origin = source }
+end
+
+local function record(args: Args, text: string)
+    fs.append(args.state .. FAILED_SUFFIX, `{os.time()} {text}\n`)
 end
 
 local function renew(args: Args, token: string): number?
@@ -134,13 +153,19 @@ function M.run(args: Args): number
         if not holds(args.state, args.fence) then
             return 0
         end
-        local token, origin = read_token(args)
-        if token and token:find(TOKEN_PATTERN) then
+        local read = read_token(args)
+        local token, origin = read.token, read.origin
+        if read.message then
+            record(args, read.message)
+        elseif token and token:find(TOKEN_PATTERN) then
             local status = renew_retrying(args, token)
             if status and status >= SUCCESS_LOW and status <= SUCCESS_HIGH then
                 healed = false
                 fs.write(args.state .. ".beat", os.time() .. "\n")
             elseif status == UNAUTHORIZED then
+                if read.refused then
+                    record(args, read.refused)
+                end
                 if origin ~= passlock.Source.KEYCHAIN or healed then
                     break
                 end

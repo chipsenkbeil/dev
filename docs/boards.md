@@ -160,8 +160,10 @@ queued for it.
 The three board helpers, `passlock`, `keychain` and `keepalive`, are Luau
 modules of `dev.board`, and `dev __board NAME` is their hidden entry point.
 The keep-alive loop of a claim takes the token reference as its argument. It
-reads a `pass:` token through `passlock` and any other reference through
-`dev.secret`, with no prompt.
+picks its token in the shared order of a board request: the agent key, then
+`DEV_BOARD_TOKEN`, then the role token file of the holder. Only when none of
+them is set does it read a `pass:` token through `passlock` and any other
+reference through `dev.secret`, with no prompt.
 
 `dev __board passlock` reads a `pass:` entry under one kernel file lock on
 `/tmp/dev-pass-<uid>.lock`, taken with `flock` or, where that is missing,
@@ -6524,11 +6526,16 @@ Every 5 minutes (`sleep` with the tick in seconds as its seventh argument)
 the loop does these in order:
 
 1. It checks that the state file still holds its fence.
-2. It reads a `pass:` token through the same `dev __board passlock` as
-   `dev.board.pomb`, Keychain first, and a `keychain:`, `age:`, `env:`,
-   `file:` or `sops:` token through `dev.secret`. A token that cannot be read,
-   or has a character outside `A-Za-z0-9._~+/=-`, skips that renewal and counts
-   as a tick.
+2. It picks its token in the order of `dev.board.pomb`, from the one
+   `@dev/board/tokenorder` function: the agent key, then `DEV_BOARD_TOKEN`, then
+   the role token file of the holder. Only when none of them is set does it
+   read a `pass:` token through the same `dev __board passlock` as
+   `dev.board.pomb`, Keychain first, or a `keychain:`, `age:`, `env:`,
+   `file:` or `sops:` token through `dev.secret`. A named source that cannot be
+   used, such as an expired agent key, never gives way to another token: it
+   adds its sentence to `<card id>.failed` and skips that renewal. A token that
+   cannot be read, or has a character outside `A-Za-z0-9._~+/=-`, skips that
+   renewal and counts as a tick.
 3. It sends `POST /api/tasks/{id}/owner/renew` with
    `{"name":NAME,"ttl_seconds":900}` and `If-Owner-Fence: N` through
    `curl -K -`. The token goes over a `printf` builtin pipe into curl's stdin,
@@ -6543,7 +6550,8 @@ The loop ends when:
 - a renewal answers 4xx (the owner lease is gone). The exception is a 401 for
   a token read from the Keychain: the loop drops that Keychain entry through
   `dev __board keychain` once, and ends on a second 401 before any renewal
-  succeeds.
+  succeeds. A 401 under the agent key, the issued token or the role token file
+  ends the loop at once, with no second request.
 - twice the card's size in 5-minute ticks have passed: 10 for 1 Pomodoro, 20
   for 2 Pomodori and 30 for any other size, unsized included.
 
@@ -6551,10 +6559,11 @@ A renewal that gets no answer or a gateway status (502, 503 or 504) is tried
 up to 3 times in its tick, after a wait of 2 and then 4 seconds that never
 exceeds the tick. Each answer that is not 2xx, and each missing answer, adds a
 line of the epoch second and the status (`none` for no answer) to
-`<card id>.failed` beside the state file. A tick whose tries all fail still
-counts, and a network failure, a 5xx or a failed store read (a locked store)
-keeps the loop going until the cap. A move made outside `dev board move` does
-not stop it.
+`<card id>.failed` beside the state file, and a refused or unusable named token
+adds a line of the epoch second and the sentence that names it. A tick whose
+tries all fail still counts, and a network failure, a 5xx or a failed store read
+(a locked store) keeps the loop going until the cap. A move made outside
+`dev board move` does not stop it.
 
 A loop that ends removes its state file when the file still holds its fence.
 A crashed agent's claim lapses after its 900-second lease.

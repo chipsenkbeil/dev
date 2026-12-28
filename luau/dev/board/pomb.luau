@@ -20,6 +20,7 @@ local secretref = require("@dev/board/secretref")
 local shape = require("@dev/shape")
 local store = require("@dev/board/store")
 local tokenfile = require("@dev/board/tokenfile")
+local tokenorder = require("@dev/board/tokenorder")
 
 ---A decoded JSON object whose values are not checked yet, or a request body.
 type Doc = { read [string]: unknown }
@@ -69,20 +70,14 @@ local function present(value: unknown): unknown
 end
 
 local UNAUTHORIZED = 401
-local ISSUED_VARIABLE = "DEV_BOARD_TOKEN"
-local ISSUED_REFUSED = "The issued token in DEV_BOARD_TOKEN was refused by Pomb."
-local ISSUED_BAD = "DEV_BOARD_TOKEN holds a token that is not plain text."
+local ISSUED_VARIABLE = tokenorder.ISSUED_VARIABLE
+local ISSUED_REFUSED = tokenorder.ISSUED_REFUSED
+local KEY_REFUSED = tokenorder.KEY_REFUSED
 local FILE_BAD = "The token file for DEV_AGENT holds a token that is not plain text."
-local FILE_REFUSED = "The role token file for DEV_AGENT was refused by Pomb."
+local FILE_REFUSED = tokenorder.FILE_REFUSED
 local FILE_EXPIRED =
     "The role token file for DEV_AGENT expired. Mint it again with `dev board token mint`."
 local AGENT_VARIABLE = "DEV_AGENT"
-local KEY_VARIABLE = "DEV_AGENT_KEY"
-local KEY_MISSING =
-    "The agent key has no token file. It expired, it was revoked or its handle is wrong."
-local KEY_EXPIRED = "The agent key expired."
-local KEY_BAD = "The agent key file holds a token that is not plain text."
-local KEY_REFUSED = "The agent key was refused by Pomb."
 local ROLES_LIST_PATH = pombroles.ROLES_PATH
 local FORM_TYPE = "application/x-www-form-urlencoded"
 local CHILDREN_PATH = "/api/v1/auth/tokens/children"
@@ -414,41 +409,6 @@ local function filed(): (string?, string?)
     return found.token, nil
 end
 
----Read the token of the agent key `--agent-key` names, from the file of its handle.
----@return the token, nil when no key is named
----@return why the key is not usable
-local function keyed(): (string?, string?)
-    local handle = dev_os.getenv(KEY_VARIABLE)
-    if not handle or handle == "" then
-        return nil, nil
-    end
-    local found = tokenfile.read(handle)
-    if not found then
-        return nil, KEY_MISSING
-    end
-    if found.expires > 0 and found.expires <= os.time() then
-        return nil, KEY_EXPIRED
-    end
-    if not found.token:find(TOKEN_PATTERN) then
-        return nil, KEY_BAD
-    end
-    return found.token, nil
-end
-
----The role token a lead issued, from `DEV_BOARD_TOKEN`.
----@return the token, nil when the variable is unset or empty
----@return why the token is not usable
-local function issued(): (string?, string?)
-    local value = dev_os.getenv(ISSUED_VARIABLE)
-    if not value or value == "" then
-        return nil, nil
-    end
-    if not value:find(TOKEN_PATTERN) then
-        return nil, ISSUED_BAD
-    end
-    return value, nil
-end
-
 ---Read the worker token from a `pass:`, `keychain:`, `age:`, `env:`, `file:` or `sops:` reference,
 ---without a prompt.
 ---
@@ -572,29 +532,13 @@ function Backend.__request(
         local message: string?
         local why: TokenFailure?
         local configured = self.__opts.lead or self.__opts.standing
-        token, message = keyed()
-        if message then
-            return nil, message, nil, nil
+        local picked = tokenorder.pick(filed, { configured = configured })
+        if picked.message then
+            return nil, picked.message, nil, nil
         end
-        if token then
-            self.__issued = KEY_REFUSED
-        else
-            if not configured then
-                token, message = issued()
-            end
-            if message then
-                return nil, message, nil, nil
-            end
-            self.__issued = token and ISSUED_REFUSED or nil
-        end
-        if not token and not configured then
-            token, message = filed()
-            if message then
-                return nil, message, nil, nil
-            end
-            self.__issued = token and FILE_REFUSED or nil
-            self.__filed = token ~= nil
-        end
+        token = picked.token
+        self.__issued = picked.refused
+        self.__filed = picked.source == tokenorder.Source.FILE
         if not token then
             token, message, why = M.token(self.__opts.token, self.__opts.setting)
         end
