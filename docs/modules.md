@@ -177,6 +177,29 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `mkdir`, `remove`, `move`, `list`, `stat`, `realpath`, `readlink`, `mktemp`,
   `symlink`, `hardlink(target, link)` and `chmod(path, mode)`.
 - `join`, `dirname` and `basename` build and split paths.
+- On Windows:
+  - `/` and `\` both separate parts. A drive root (`C:\` or `C:/`), a share
+    root (`\\srv\share`, with or without its last separator) and a lone
+    separator stay whole, and a root is its own `dirname` and `basename`, as
+    `/` is on Unix.
+  - `dirname` of `C:\a\b` is `C:\a`, of `C:\a` is `C:\`, of `C:/a` is `C:/`, of
+    `\\srv\share\a` is `\\srv\share\` and of `C:a` is `C:`. `basename` of
+    `C:\a\b\` is `b`, of `C:a` is `a` and of `\\srv\share\a` is `a`.
+  - `join` puts `/` between parts and turns each run of separators into its
+    first character, except a leading pair, which marks a share and stays.
+    `join("//srv/share", "x")` is `//srv/share/x`, `join("C:\a\", "b")` is
+    `C:\a\b` and `join("C:/a/", "/b")` is `C:/a/b`. A pair of separators that
+    `join` makes itself, as in `join("/", "x")`, collapses to one. `join` keeps
+    `/`, which Win32 file calls take, and the `.sh` commands run through bash
+    break on an unquoted `\`.
+  - A path starting `\\?\` or `\\.\` is not handled by these three.
+  - Every other system reads `\` as an ordinary character and keeps the
+    results it always gave.
+  - `symlink`, and the link copy of a `move` across volumes, fail with error
+    1314 when the account lacks the privilege to make a link. The reason keeps
+    the link path in front and says that making a symbolic link needs
+    Developer Mode or an administrator shell. Every other error keeps the
+    system text.
 - `open_nofollow`, `fstat`, `read_fd` and `close` read a file without
   following a link.
 - `Kind` names the kinds of a path.

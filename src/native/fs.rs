@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use mlua::{IntoLuaMulti, Lua, LuaString, MultiValue, Nil, Table, Variadic};
 
 use crate::native::mode;
-use crate::{luau, native_fn, native_struct, overlay};
+use crate::{Error, luau, native_fn, native_struct, overlay};
 
 /// Name of this module under `dev`.
 pub const NAME: &str = "fs";
@@ -211,6 +211,47 @@ fn reason(path: &str, error: &io::Error) -> String {
     format!("{path}: {}", message(error))
 }
 
+/// The Windows error for a link made without the privilege to make one.
+const ERROR_PRIVILEGE_NOT_HELD: i32 = 1314;
+
+/// Words a failure to make a link at `path`, naming Developer Mode when Windows refused the
+/// privilege.
+fn link_reason(path: &str, error: &io::Error) -> String {
+    if error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD) {
+        return format!(
+            "{path}: making a symbolic link needs Developer Mode or an administrator shell"
+        );
+    }
+    reason(path, error)
+}
+
+/// Returns a mapper that words a failure to make a link at `path` as `PATH: MESSAGE`.
+fn at_link(path: &Path) -> impl Fn(io::Error) -> Error + '_ {
+    move |error| Error::Message(link_reason(&path.to_string_lossy(), &error))
+}
+
+/// Makes a symbolic link with `make`, and words a failure on `link`.
+fn symlink_outcome(
+    target: &str,
+    link: &str,
+    make: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Result<bool, String> {
+    make(Path::new(target), Path::new(link))
+        .map(|()| true)
+        .map_err(|error| link_reason(link, &error))
+}
+
+/// Copies the link `from`, which `meta` describes, to `to` with `make`.
+fn copy_link(
+    meta: &fs::Metadata,
+    from: &Path,
+    to: &Path,
+    make: impl FnOnce(&fs::Metadata, &Path, &Path) -> io::Result<()>,
+) -> crate::Result<()> {
+    let target = fs::read_link(from).map_err(at(from))?;
+    make(meta, &target, to).map_err(at_link(to))
+}
+
 /// Turns a failure into the Luau triple `nil, text, reason`.
 fn refused(lua: &Lua, text: String, reason: &str) -> mlua::Result<MultiValue> {
     (Nil, text, reason).into_lua_multi(lua)
@@ -302,8 +343,8 @@ native_fn! {
 }
 
 /// Returns a mapper that words an I/O failure on `path` as `PATH: MESSAGE`.
-fn at(path: &Path) -> impl Fn(io::Error) -> crate::Error + '_ {
-    move |error| crate::Error::Message(reason(&path.to_string_lossy(), &error))
+fn at(path: &Path) -> impl Fn(io::Error) -> Error + '_ {
+    move |error| Error::Message(reason(&path.to_string_lossy(), &error))
 }
 
 /// Opens `path` for writing and truncates it, applying `mode` when the call creates it.
@@ -460,8 +501,7 @@ native_fn! {
 fn copy_tree(from: &Path, to: &Path) -> crate::Result<()> {
     let meta = fs::symlink_metadata(from).map_err(at(from))?;
     if meta.file_type().is_symlink() {
-        let target = fs::read_link(from).map_err(at(from))?;
-        copy_symlink(&meta, &target, to).map_err(at(to))
+        copy_link(&meta, from, to, copy_symlink)
     } else if meta.is_dir() {
         fs::create_dir(to).map_err(at(to))?;
         for entry in fs::read_dir(from).map_err(at(from))? {
@@ -625,8 +665,7 @@ native_fn! {
 native_fn! {
     /// Makes a symbolic link at `link` holding `target`.
     pub fn symlink(_lua: &Lua, target: String, link: String) -> mlua::Result<Result<bool, String>> {
-        let outcome = make_symlink(Path::new(&target), Path::new(&link));
-        Ok(outcome.map(|()| true).map_err(|error| reason(&link, &error)))
+        Ok(symlink_outcome(&target, &link, make_symlink))
     }
 }
 
@@ -729,63 +768,148 @@ native_fn! {
     }
 }
 
-/// Joins parts with single slashes.
-fn join_parts(parts: &[String]) -> String {
+/// The separator and root rules a path follows.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum PathStyle {
+    Unix,
+    Windows,
+}
+
+impl PathStyle {
+    /// The style of the system dev runs on.
+    const NATIVE: Self = if cfg!(windows) {
+        Self::Windows
+    } else {
+        Self::Unix
+    };
+
+    /// Returns whether `ch` separates the parts of a path.
+    fn separates(self, ch: char) -> bool {
+        ch == '/' || (self == Self::Windows && ch == '\\')
+    }
+
+    /// Returns the length of the drive or the share that starts `path`, or 0.
+    fn prefix_len(self, path: &str) -> usize {
+        if self == Self::Unix {
+            return 0;
+        }
+        let bytes = path.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return 2;
+        }
+        self.share_len(path).unwrap_or(0)
+    }
+
+    /// Returns the length of the `\\server\share` that starts `path`, when it has one.
+    fn share_len(self, path: &str) -> Option<usize> {
+        // Skip the leading pair
+        let after_lead = path
+            .strip_prefix(|ch| self.separates(ch))?
+            .strip_prefix(|ch| self.separates(ch))?;
+
+        // Measure the server name
+        let server = after_lead
+            .find(|ch| self.separates(ch))
+            .filter(|&len| len > 0)?;
+        let after_server = &after_lead[server..];
+
+        // Measure the separators and the share name after it
+        let gap = after_server.len()
+            - after_server
+                .trim_start_matches(|ch| self.separates(ch))
+                .len();
+        let named = &after_server[gap..];
+        let share = named.find(|ch| self.separates(ch)).unwrap_or(named.len());
+        (share > 0).then_some(2 + server + gap + share)
+    }
+}
+
+/// Splits `path` into its root, which is the drive or share and one separator, and the byte
+/// where the named parts start.
+fn split_root(path: &str, style: PathStyle) -> (&str, usize) {
+    let prefix = style.prefix_len(path);
+    let after = &path[prefix..];
+    let run = after.len() - after.trim_start_matches(|ch| style.separates(ch)).len();
+    (&path[..prefix + run.min(1)], prefix + run)
+}
+
+/// Joins parts with single separators.
+fn join_parts(parts: &[String], style: PathStyle) -> String {
+    // Join the parts and find the pair the first part leads with
     let joined = parts.join("/");
+    let lead = parts.first().map_or(0, |first| {
+        first.len() - first.trim_start_matches(|ch| style.separates(ch)).len()
+    });
     let mut text = String::with_capacity(joined.len());
-    let mut previous_slash = false;
-    for ch in joined.chars() {
-        if ch == '/' && previous_slash {
+    let mut chars = joined.chars().peekable();
+    let mut at_start = true;
+    while let Some(ch) = chars.next() {
+        // Keep a name character as it is
+        if !style.separates(ch) {
+            text.push(ch);
+            at_start = false;
             continue;
         }
-        previous_slash = ch == '/';
-        text.push(ch);
+
+        // Turn a run of separators into one, except the pair that marks a share
+        let mut run = String::from(ch);
+        while let Some(next) = chars.next_if(|&next| style.separates(next)) {
+            run.push(next);
+        }
+        if at_start && style == PathStyle::Windows && lead == 2 && run.len() == 2 {
+            text.push_str(&run);
+        } else {
+            text.push(ch);
+        }
+        at_start = false;
     }
     text
 }
 
 /// Takes the directory part of `path`.
-fn dir_part(path: &str) -> String {
-    let trimmed = path.trim_end_matches('/');
-    if trimmed.is_empty() {
-        let root = path.starts_with('/');
-        return String::from(if root { "/" } else { "." });
-    }
-    let Some(end) = trimmed.rfind('/') else {
-        return ".".to_owned();
+fn dir_part(path: &str, style: PathStyle) -> String {
+    let (root, start) = split_root(path, style);
+    let named = path[start..].trim_end_matches(|ch| style.separates(ch));
+    let whole = || String::from(if root.is_empty() { "." } else { root });
+    let Some(end) = named.rfind(|ch| style.separates(ch)) else {
+        return whole();
     };
-    let dir = trimmed[..end].trim_end_matches('/');
-    String::from(if dir.is_empty() { "/" } else { dir })
+    let dir = named[..end].trim_end_matches(|ch| style.separates(ch));
+    format!("{}{dir}", &path[..start])
 }
 
 /// Takes the last part of `path`.
-fn base_part(path: &str) -> String {
-    let trimmed = path.trim_end_matches('/');
-    if trimmed.is_empty() {
-        let root = path.starts_with('/');
-        return String::from(if root { "/" } else { "" });
+fn base_part(path: &str, style: PathStyle) -> String {
+    let (root, start) = split_root(path, style);
+    let named = path[start..].trim_end_matches(|ch| style.separates(ch));
+    if named.is_empty() {
+        return root.to_owned();
     }
-    trimmed.rsplit('/').next().unwrap_or(trimmed).to_owned()
+    named
+        .rsplit(|ch| style.separates(ch))
+        .next()
+        .unwrap_or(named)
+        .to_owned()
 }
 
 native_fn! {
     /// Joins path parts with single slashes.
     pub fn join(_lua: &Lua, parts: Variadic<String>) -> mlua::Result<String> {
-        Ok(join_parts(&parts))
+        Ok(join_parts(&parts, PathStyle::NATIVE))
     }
 }
 
 native_fn! {
     /// Takes the directory part of a path, `.` when it has none.
     pub fn dirname(_lua: &Lua, path: String) -> mlua::Result<String> {
-        Ok(dir_part(&path))
+        Ok(dir_part(&path, PathStyle::NATIVE))
     }
 }
 
 native_fn! {
     /// Takes the last part of a path, `/` for the root.
     pub fn basename(_lua: &Lua, path: String) -> mlua::Result<String> {
-        Ok(base_part(&path))
+        Ok(base_part(&path, PathStyle::NATIVE))
     }
 }
 
@@ -915,28 +1039,162 @@ mod tests {
         dir
     }
 
+    const UNIX: PathStyle = PathStyle::Unix;
+    const WINDOWS: PathStyle = PathStyle::Windows;
+
+    /// Joins `parts` the way `join` does for `style`.
+    fn joined(parts: &[&str], style: PathStyle) -> String {
+        let owned: Vec<String> = parts.iter().map(|part| (*part).to_owned()).collect();
+        join_parts(&owned, style)
+    }
+
     #[test]
     fn dirname_should_keep_the_edge_cases() {
-        assert_eq!(dir_part("a"), ".");
-        assert_eq!(dir_part("/"), "/");
-        assert_eq!(dir_part(""), ".");
-        assert_eq!(dir_part("/a"), "/");
-        assert_eq!(dir_part("a/b/"), "a");
-        assert_eq!(dir_part("a//b"), "a");
+        assert_eq!(dir_part("a", UNIX), ".");
+        assert_eq!(dir_part("/", UNIX), "/");
+        assert_eq!(dir_part("", UNIX), ".");
+        assert_eq!(dir_part("/a", UNIX), "/");
+        assert_eq!(dir_part("a/b/", UNIX), "a");
+        assert_eq!(dir_part("a//b", UNIX), "a");
+        assert_eq!(dir_part("//a/b", UNIX), "//a");
+        assert_eq!(dir_part(r"C:\a\b", UNIX), ".");
     }
 
     #[test]
     fn basename_should_keep_the_edge_cases() {
-        assert_eq!(base_part("/"), "/");
-        assert_eq!(base_part(""), "");
-        assert_eq!(base_part("a/b/"), "b");
-        assert_eq!(base_part("a"), "a");
+        assert_eq!(base_part("/", UNIX), "/");
+        assert_eq!(base_part("//", UNIX), "/");
+        assert_eq!(base_part("", UNIX), "");
+        assert_eq!(base_part("a/b/", UNIX), "b");
+        assert_eq!(base_part("a", UNIX), "a");
+        assert_eq!(base_part(r"C:\a\b", UNIX), r"C:\a\b");
     }
 
     #[test]
     fn join_should_collapse_repeated_slashes() {
-        let parts = ["/a/".to_owned(), "/b".to_owned(), "c".to_owned()];
-        assert_eq!(join_parts(&parts), "/a/b/c");
+        assert_eq!(joined(&["/a/", "/b", "c"], UNIX), "/a/b/c");
+        assert_eq!(joined(&["//a", "b"], UNIX), "/a/b");
+        assert_eq!(joined(&[r"C:\a\", "b"], UNIX), r"C:\a\/b");
+    }
+
+    #[test]
+    fn dirname_should_split_a_windows_path_at_either_separator_and_keep_its_root() {
+        assert_eq!(dir_part(r"C:\a\b", WINDOWS), r"C:\a");
+        assert_eq!(dir_part(r"C:\a", WINDOWS), r"C:\");
+        assert_eq!(dir_part("C:/a", WINDOWS), "C:/");
+        assert_eq!(dir_part(r"\\srv\share\a", WINDOWS), r"\\srv\share\");
+        assert_eq!(dir_part("C:a", WINDOWS), "C:");
+        assert_eq!(dir_part("C:/a/b/", WINDOWS), "C:/a");
+        assert_eq!(dir_part("a/b", WINDOWS), "a");
+        assert_eq!(dir_part("a", WINDOWS), ".");
+        assert_eq!(dir_part("", WINDOWS), ".");
+    }
+
+    #[test]
+    fn dirname_and_basename_should_return_a_windows_root_whole() {
+        for root in [
+            r"C:\",
+            "C:/",
+            "C:",
+            r"\\srv\share",
+            r"\\srv\share\",
+            r"\",
+            "/",
+        ] {
+            assert_eq!(dir_part(root, WINDOWS), root, "dirname of {root}");
+            assert_eq!(base_part(root, WINDOWS), root, "basename of {root}");
+        }
+    }
+
+    #[test]
+    fn basename_should_take_the_last_windows_part() {
+        assert_eq!(base_part(r"C:\a\b\", WINDOWS), "b");
+        assert_eq!(base_part("C:a", WINDOWS), "a");
+        assert_eq!(base_part(r"\\srv\share\a", WINDOWS), "a");
+        assert_eq!(base_part("a/b", WINDOWS), "b");
+        assert_eq!(base_part("", WINDOWS), "");
+    }
+
+    #[test]
+    fn join_should_keep_the_slash_and_a_leading_unc_pair_on_windows() {
+        assert_eq!(joined(&["//srv/share", "x"], WINDOWS), "//srv/share/x");
+        assert_eq!(joined(&[r"\\srv\share", "x"], WINDOWS), r"\\srv\share/x");
+        assert_eq!(joined(&[r"C:\a\", "b"], WINDOWS), r"C:\a\b");
+        assert_eq!(joined(&["C:/a/", "/b"], WINDOWS), "C:/a/b");
+        assert_eq!(joined(&["///a", "b"], WINDOWS), "/a/b");
+    }
+
+    #[test]
+    fn join_should_not_make_a_share_pair_out_of_a_root_and_a_name_on_windows() {
+        assert_eq!(joined(&["/", "x"], WINDOWS), "/x");
+        assert_eq!(joined(&[r"\", "x"], WINDOWS), r"\x");
+        assert_eq!(joined(&["", "", "x"], WINDOWS), "/x");
+    }
+
+    #[test]
+    fn dirname_and_basename_should_not_read_an_incomplete_share_as_a_share() {
+        assert_eq!(dir_part(r"\\srv", WINDOWS), r"\");
+        assert_eq!(base_part(r"\\srv", WINDOWS), "srv");
+        assert_eq!(dir_part(r"\\srv\", WINDOWS), r"\");
+        assert_eq!(base_part(r"\\srv\", WINDOWS), "srv");
+        assert_eq!(dir_part(r"\\\a", WINDOWS), r"\");
+        assert_eq!(base_part(r"\\\a", WINDOWS), "a");
+    }
+
+    #[test]
+    fn link_reason_should_name_developer_mode_for_error_1314_only() {
+        let refused = io::Error::from_raw_os_error(ERROR_PRIVILEGE_NOT_HELD);
+        assert_eq!(
+            link_reason("out/link", &refused),
+            "out/link: making a symbolic link needs Developer Mode or an administrator shell"
+        );
+        let other = io::Error::from(io::ErrorKind::NotFound);
+        assert_eq!(link_reason("out/link", &other), reason("out/link", &other));
+    }
+
+    #[test]
+    fn symlink_outcome_should_name_developer_mode_when_windows_refuses_the_privilege() {
+        let refused = symlink_outcome("t", "out/link", |_, _| {
+            Err(io::Error::from_raw_os_error(ERROR_PRIVILEGE_NOT_HELD))
+        });
+        assert_eq!(
+            refused,
+            Err(
+                "out/link: making a symbolic link needs Developer Mode or an administrator shell"
+                    .to_owned()
+            )
+        );
+        let missing = symlink_outcome("t", "out/link", |_, _| {
+            Err(io::Error::from(io::ErrorKind::NotFound))
+        });
+        assert_eq!(
+            missing,
+            Err(reason(
+                "out/link",
+                &io::Error::from(io::ErrorKind::NotFound)
+            ))
+        );
+    }
+
+    #[test]
+    fn copy_link_should_name_developer_mode_when_windows_refuses_the_privilege() {
+        let dir = scratch("copy-link");
+        let from = dir.join("from");
+        make_symlink(Path::new("target"), &from).unwrap();
+        let meta = fs::symlink_metadata(&from).unwrap();
+        let to = dir.join("to");
+        let error = copy_link(&meta, &from, &to, |_, _, _| {
+            Err(io::Error::from_raw_os_error(ERROR_PRIVILEGE_NOT_HELD))
+        })
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "{}: making a symbolic link needs Developer Mode or an administrator shell",
+                to.display()
+            )
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

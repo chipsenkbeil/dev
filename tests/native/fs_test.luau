@@ -9,6 +9,8 @@ local function check(name, fn)
     if not ok then
         failed = true
         print("FAIL " .. name .. ": " .. tostring(err))
+    else
+        print("ok   " .. name)
     end
 end
 
@@ -305,6 +307,38 @@ check("join, dirname and basename keep the edge cases", function()
     assert(fs.basename("") == "")
     assert(fs.basename("a/b/") == "b")
 end)
+
+if WINDOWS then
+    check("dirname and basename split a drive path and keep its root", function()
+        assert(fs.dirname("C:\\a\\b") == "C:\\a")
+        assert(fs.dirname("C:\\a") == "C:\\")
+        assert(fs.dirname("C:/a") == "C:/")
+        assert(fs.dirname("C:a") == "C:")
+        assert(fs.dirname("C:\\") == "C:\\")
+        assert(fs.basename("C:\\a\\b\\") == "b")
+        assert(fs.basename("C:a") == "a")
+        assert(fs.basename("C:\\") == "C:\\")
+    end)
+
+    check("dirname and basename split a UNC path and keep its share", function()
+        assert(fs.dirname("\\\\srv\\share\\a") == "\\\\srv\\share\\")
+        assert(fs.dirname("\\\\srv\\share") == "\\\\srv\\share")
+        assert(fs.basename("\\\\srv\\share\\a") == "a")
+        assert(fs.basename("\\\\srv\\share") == "\\\\srv\\share")
+    end)
+
+    check("join keeps the slash and a leading UNC pair", function()
+        assert(fs.join("//srv/share", "x") == "//srv/share/x")
+        assert(fs.join("C:\\a\\", "b") == "C:\\a\\b")
+        assert(fs.join("C:/a/", "/b") == "C:/a/b")
+    end)
+else
+    check("dirname, basename and join leave a backslash path whole", function()
+        assert(fs.dirname("C:\\a\\b") == ".")
+        assert(fs.basename("C:\\a\\b") == "C:\\a\\b")
+        assert(fs.join("C:\\a\\", "b") == "C:\\a\\/b")
+    end)
+end
 
 check("open_nofollow, fstat, read_fd and close", function()
     -- Open the file and stat it
