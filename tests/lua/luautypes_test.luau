@@ -32,6 +32,7 @@ local MODULES = {
     progress = require("@dev/progress"),
     regex = require("@dev/regex"),
     diff = require("@dev/diff"),
+    selene = require("@dev/selene"),
     fuzzy = require("@dev/fuzzy"),
     dirs = require("@dev/dirs"),
     glob = require("@dev/glob"),

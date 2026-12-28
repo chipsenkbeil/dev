@@ -1191,6 +1191,74 @@ test("luau_analyze fails a stub analyzer that reports a real finding", function(
     eq(failed, { "luau-analyze" })
 end)
 
+local function selene_in(
+    files: { [string]: string },
+    listed: { string },
+    opts: { config: string? }?
+)
+    local root = support.tempdir()
+    for name, text in files do
+        assert(fs.write(`{root}/{name}`, text))
+    end
+    local lint = lint_for(root)
+    local say, note = command.say, command.note
+    local notes: { string } = {}
+    local said: { string } = {}
+    command.say = function(text)
+        said[#said + 1] = text
+    end
+    command.note = function(text)
+        notes[#notes + 1] = text
+    end
+    local passed, err = pcall(lint.selene, lint, listed, opts)
+    command.say, command.note = say, note
+    fs.remove(root, { recursive = true })
+    assert(passed, err)
+    return lint.failed, notes, said
+end
+
+test("selene fails the check once per finding as FILE:LINE:COLUMN: RULE: MESSAGE", function()
+    local files = {
+        ["a.lua"] = table.concat({ "local used = 1", "local unused = 2", "return used", "" }, "\n"),
+        ["b.luau"] = table.concat({ "local x = 1", "" }, "\n"),
+    }
+    local failed, notes = selene_in(files, { "a.lua", "b.luau" })
+    eq(failed, { "selene" })
+    eq(notes, { "a.lua:2:7: unused_variable: unused is assigned a value, but never used" })
+end)
+
+test("selene passes a clean .lua file", function()
+    local clean = table.concat({ "return 1", "" }, "\n")
+    local failed, _, said = selene_in({ ["a.lua"] = clean }, { "a.lua" })
+    eq(failed, {})
+    eq(said, { "> selene" })
+end)
+
+test("selene runs nothing for a list with no .lua file", function()
+    local luau = table.concat({ "local x = 1", "" }, "\n")
+    local failed, _, said = selene_in({ ["b.luau"] = luau }, { "b.luau" })
+    eq(failed, {})
+    eq(said, {})
+end)
+
+test("selene fails once with a line naming a config that does not parse", function()
+    local clean = table.concat({ "return 1", "" }, "\n")
+    local files = { ["a.lua"] = clean, ["selene.toml"] = "std = [" }
+    local failed, notes = selene_in(files, { "a.lua" })
+    eq(failed, { "selene" })
+    eq(#notes, 1)
+    ok(notes[1]:find("selene.toml", 1, true), notes[1])
+end)
+
+test("selene reads the config path it is given", function()
+    local files = {
+        ["a.lua"] = table.concat({ "local unused = 1", "" }, "\n"),
+        ["other.toml"] = table.concat({ "[lints]", 'unused_variable = "allow"', "" }, "\n"),
+    }
+    eq(selene_in(files, { "a.lua" }, { config = "other.toml" }), {})
+    eq(selene_in(files, { "a.lua" }), { "selene" })
+end)
+
 test("dev_alias reads the folder the .luaurc gives the dev alias", function()
     -- Read a root with no .luaurc, then one with and without the alias
     local root = support.tempdir()

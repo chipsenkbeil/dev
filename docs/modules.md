@@ -372,6 +372,32 @@ Links a package of files into a target folder, as GNU stow does.
   `text` with the line ending.
 - Both texts must be valid UTF-8, and any other string raises.
 
+### @dev/selene
+
+- `check(root, files, opts?)` lints Lua files with the selene rules built
+  into dev, and needs no selene binary. It returns a list of findings, empty
+  when the files are clean, or `nil` and one line that names the config, std
+  file or source file that did not load.
+- Each path in `files` is read from `root` and is the `file` of its findings.
+  `opts.config` is the path of the config file under `root`, and a missing
+  file there fails. With no `opts.config`, the config is `selene.toml` under
+  `root`, and when that file is missing the defaults apply, which is the
+  `lua51` std.
+- A finding is a table with `file`, `line` and `column`, which are 1-based and
+  count the column in characters, `rule`, the name of the rule, and `message`.
+  A file that does not parse is one finding with the rule `parse_error`.
+  Every finding counts, warnings included, and a rule the config sets to
+  `allow` reports nothing. The config's `exclude` does not apply, so every
+  listed file is checked.
+- `std` in the config may join parts with `+`, and the first part is extended
+  with each later one. A part is read from `NAME.yml` or `NAME.yaml` in the
+  config's folder before the built-in names `lua51`, `lua52`, `lua53` and
+  `luau`. A file with a `base` extends itself with that std, so its own
+  globals win and a global it marks `removed: true` is undefined. A `base`
+  chain that names a std twice fails.
+- The `roblox` std, the old TOML std files and std files outside the config's
+  folder are not read, and each fails as a std with no file.
+
 ### @dev/fuzzy
 
 - `rank(query, candidates)` returns the candidates that match `query`, best

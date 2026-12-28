@@ -4,6 +4,7 @@ local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local runtime = require("@dev/runtime")
+local selene = require("@dev/selene")
 local standalone = require("@dev/standalone")
 
 type LintFields = {
@@ -32,6 +33,8 @@ type LintMethods = {
     files: (self: Lint, globs: { string }, opts: { hidden: boolean? }?) -> { string },
     ---type-check the `.luau` files with luau-analyze
     luau_analyze: (self: Lint, files: { string }) -> (),
+    ---check the `.lua` files with the selene lints built into dev
+    selene: (self: Lint, files: { string }, opts: { config: string? }?) -> (),
     ---list the Lua files under `.dev` and `.ci`
     dev_lua: (self: Lint) -> { string },
     ---list every Lua file the lint and fmt commands check
@@ -1325,6 +1328,33 @@ function LintImpl.luau_analyze(self: Lint, files: { string })
     end
     for _, finding in ipairs(M.analyze_findings(out, self.root, folder)) do
         self:fail("luau-analyze", finding)
+    end
+end
+
+---Check the `.lua` files among the paths with the selene lints built into dev, which needs no
+---selene binary.
+---
+---Each finding fails the `selene` check as `FILE:LINE:COLUMN: RULE: MESSAGE`, warnings included,
+---and a config, std file or source file that does not load fails it once with a line naming it. The
+---config's `exclude` does not apply. A list with no `.lua` file runs nothing.
+---@param files paths of `.lua` and `.luau` files, relative to the root
+---@param opts config is the config path under the root, selene.toml there when not given
+function LintImpl.selene(self: Lint, files: { string }, opts: { config: string? }?)
+    local lua = M.split_lua(files)
+    if #lua == 0 then
+        return
+    end
+    self:step("selene")
+    local findings, reason = selene.check(self.root, lua, opts)
+    if not findings then
+        self:fail("selene", reason or "The selene lints did not run.")
+        return
+    end
+    for _, found in ipairs(findings) do
+        self:fail(
+            "selene",
+            `{found.file}:{found.line}:{found.column}: {found.rule}: {found.message}`
+        )
     end
 end
 

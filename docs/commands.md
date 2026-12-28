@@ -160,8 +160,11 @@ runs before the project's own steps:
 
 - `fmt`: `stylua` over those files.
 - `lint`: `stylua --check` over them, `luau-analyze` over the `.luau` files and
-  `selene` over the `.lua` files, then the comment checks (a full-line comment
-  directly after code, and a run of consecutive comment lines).
+  the selene rules over the `.lua` files, then the comment checks (a full-line
+  comment directly after code, and a run of consecutive comment lines). The
+  selene rules are built into dev, so no selene binary is needed. They read
+  `selene.toml` at the project root, and a finding prints as
+  `FILE:LINE:COLUMN: RULE: MESSAGE`.
 
 The two scopes are independent. A repo whose only Luau is under `.dev/` is
 formatted and linted, not refused as undetected, and a repo with no `.dev/`

@@ -56,8 +56,10 @@ pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"
 regex-syntax = "0.8"
 rustls-platform-verifier = "0.7"
+selene-lib = "0.33"
 semver = "1"
 serde_json = "1.0.157"
+serde_yaml = "0.9"
 sha2 = "0.10"
 similar = "2"
 syntect = { version = "5", optional = true, default-features = false, features = ["parsing", "regex-fancy", "yaml-load"] }

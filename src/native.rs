@@ -49,6 +49,8 @@ pub mod regex;
 pub mod runtime;
 /// `dev.secret`: prefixed secret references.
 pub mod secret;
+/// `dev.selene`: lints Lua files with the selene lints built into dev.
+pub mod selene;
 /// `dev.semver`: version parsing, ordering and ranges.
 pub mod semver;
 /// Signal handlers that turn a signal into a Luau interrupt.

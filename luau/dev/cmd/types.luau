@@ -253,9 +253,12 @@ local function dev_steps(root: string, command_name: string): { Step }
     end
     if #lua > 0 then
         steps[#steps + 1] = {
-            argv = concat({ "selene" }, lua),
-            cwd = root,
-            needs = { { "selene", "Install selene and put it on PATH." } },
+            label = "selene lints on the Lua under .dev",
+            run = function(ctx: command.Ctx): number
+                local lint = lintset.new(ctx)
+                lint:selene(lua)
+                return lint:finish()
+            end,
         }
     end
     steps[#steps + 1] = {
