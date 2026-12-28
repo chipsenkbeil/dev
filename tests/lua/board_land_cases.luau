@@ -1,9 +1,10 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local test, eq, ok, raises = testing.test, testing.eq, testing.ok, testing.raises
+local board_land_slice = require("./board_land_slice")
+local test, eq, ok, raises =
+    board_land_slice.gate(testing.test), testing.eq, testing.ok, testing.raises
 
--- dev-test-timeout: 7200
 local board = require("@dev/board")
 local check = require("@dev/board/check")
 local cmd_board = require("@dev/cmd/board")
@@ -22,6 +23,7 @@ local wiring = require("@dev/board/wiring")
 local ws = require("@dev/cmd/ws")
 
 local has_jj = dev_os.which("jj") ~= nil
+local walked_cases = {}
 local IDENT = { JJ_USER = "t", JJ_EMAIL = "t@example.com" }
 local LAND_STUB = table.concat({
     "#!/bin/sh",
@@ -1750,7 +1752,7 @@ local function add_outcomes(args)
     end
 end
 
-local function new_card(project)
+local function add_card(project)
     -- Initialise the board
     must(dev(project, { "board", "init" }))
 
@@ -1876,11 +1878,109 @@ local function approve(project, id)
     tick_all(project, id)
 end
 
+local function listing(dir, whole, parts, skip)
+    local names = fs.list(dir) or {}
+    table.sort(names)
+    for _, name in ipairs(names) do
+        local path = dir .. "/" .. name
+        if not skip[path] then
+            if fs.is_dir(path) then
+                listing(path, whole, parts, skip)
+            elseif whole then
+                parts[#parts + 1] = path .. "=" .. (fs.read(path) or "")
+            else
+                parts[#parts + 1] = path .. "=" .. ((fs.stat(path) or {}).size or 0)
+            end
+        end
+    end
+end
+
+local function fingerprint(project)
+    -- Read the files, the jj operation and the board, and the size of each file in trunk
+    local parts = {}
+    local skip = { [project.root .. "/.git"] = true, [project.root .. "/.jj"] = true }
+    listing(project.root, true, parts, skip)
+    listing(project.root .. "/.jj/repo/op_heads", false, parts, {})
+    listing(project.home, true, parts, {})
+    listing(project.bare, false, parts, {})
+    return table.concat(parts, "\n")
+end
+
+local function holds_claim(project)
+    for _, card in ipairs(board_doc(project.home).cards) do
+        if card.claim then
+            return true
+        end
+    end
+    return false
+end
+
+local function duplicate(source)
+    -- Copy the project, its home and its remote into new folders
+    local copy = { root = assert(fs.realpath(support.tempdir())) }
+    copy.home = support.tempdir()
+    copy.bare = support.tempdir()
+    for _, field in ipairs({ "root", "home", "bare" }) do
+        must(dev_os.run({ "cp", "-a", source[field] .. "/.", copy[field] }))
+    end
+
+    -- Point the copy's origin at the copied remote
+    must(
+        dev_os.run(
+            { "jj", "-R", copy.root, "git", "remote", "set-url", "origin", copy.bare },
+            { stdout = "null", stderr = "null", env = IDENT }
+        )
+    )
+    return copy
+end
+
+local function cloned(project, key, walk)
+    -- Walk a project that has changed since its setup
+    if project.stamp == nil or fingerprint(project) ~= project.stamp then
+        return walk()
+    end
+    project.stamp = nil
+    key = table.concat({ key, project.config, dev_os.getenv("PATH") or "" }, "\0")
+
+    -- Take over a copy of the same walk, made in an earlier case
+    local walked = walked_cases[key]
+    if walked then
+        local copy = duplicate(walked.copy)
+        project.root, project.home, project.bare = copy.root, copy.home, copy.bare
+        return table.unpack(walked.results)
+    end
+
+    -- Walk this one, and keep a copy of it when no claim is live
+    local results = { walk() }
+    if not holds_claim(project) then
+        walked_cases[key] = { copy = duplicate(project), results = results }
+    end
+    return table.unpack(results)
+end
+
+local function new_card(project)
+    return cloned(project, "card", function()
+        return add_card(project)
+    end)
+end
+
+local function reviewed_card(project, row)
+    return cloned(project, `reviewed {row or ""}`, function()
+        local id = add_card(project)
+        if row then
+            set_row(project, id, row)
+        end
+        to_verify(project, id)
+        return id
+    end)
+end
+
 local function verified_card(project)
-    local id = new_card(project)
-    to_verify(project, id)
-    approve(project, id)
-    return id
+    return cloned(project, "verified", function()
+        local id = reviewed_card(project)
+        approve(project, id)
+        return id
+    end)
 end
 
 local function refused(project, id, wanted, opts)
@@ -2167,6 +2267,10 @@ if has_jj then
         -- Start the card's work on top of trunk
         assert(fs.write(project.root .. "/work.txt", "one\n"), "write failed")
         jj(project.root, "describe", "-m", "feat: work")
+
+        -- Record the state a walk may copy later
+        project.config = extra or ""
+        project.stamp = fingerprint(project)
         return project
     end
 
@@ -2600,9 +2704,7 @@ if has_jj then
 
     local function row_card(project, row)
         -- Give a card the row, bring it to Verify and approve it
-        local id = new_card(project)
-        set_row(project, id, row)
-        to_verify(project, id)
+        local id = reviewed_card(project, row)
         approve(project, id)
         return id
     end
@@ -3948,8 +4050,7 @@ if has_jj then
     test("a stack note prints when the parent is off trunk", function()
         -- Bring a card to Verify with its reviews
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         approve_reviews(project, id)
 
         -- Check from trunk's child and see no note and no fetch
@@ -3972,8 +4073,7 @@ if has_jj then
     test("no stack note prints when the parent landed after the workspace was made", function()
         -- Bring a card to Verify with its reviews
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         approve_reviews(project, id)
 
         -- Stack a second commit on the first
@@ -4000,9 +4100,7 @@ if has_jj then
     test("an expect-fail record never counts as a passing check", function()
         -- Bring a card whose check fails to Verify with its reviews
         local project = jj_project()
-        local id = new_card(project)
-        set_row(project, id, "false")
-        to_verify(project, id)
+        local id = reviewed_card(project, "false")
         approve_reviews(project, id)
 
         -- Record the check as expected to fail
@@ -4268,8 +4366,7 @@ if has_jj then
     test("land asks for no turn when it refuses", function()
         -- Bring a card to Verify with its outcomes ticked but no reviews
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         tick_all(project, id)
 
         -- Refuse to land it
@@ -4290,34 +4387,39 @@ if has_jj then
     end
 
     local function review_ready(project, row)
-        -- Rebase the work onto a trunk that holds a shared file
-        trunk_moves(project, { ["shared.txt"] = SHARED })
-        rebase_onto_trunk(project.root)
+        local key = `review {project.edits_definition} {row or ""}`
+        return cloned(project, key, function()
+            -- Rebase the work onto a trunk that holds a shared file
+            trunk_moves(project, { ["shared.txt"] = SHARED })
+            rebase_onto_trunk(project.root)
 
-        -- Edit a check definition when the project asks for a recheck
-        if project.edits_definition then
-            assert(fs.write(project.root .. "/.luaurc", "{}\n"), "write failed")
-        end
+            -- Edit a check definition when the project asks for a recheck
+            if project.edits_definition then
+                assert(fs.write(project.root .. "/.luaurc", "{}\n"), "write failed")
+            end
 
-        -- Change the shared file's last line
-        assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
+            -- Change the shared file's last line
+            assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
 
-        -- Add a card, with the check row when given, and bring it to Verify approved
-        local id = new_card(project)
-        if row then
-            set_row(project, id, row)
-        end
-        to_verify(project, id)
-        approve(project, id)
-        return id
+            -- Add a card, with the check row when given, and bring it to Verify approved
+            local id = new_card(project)
+            if row then
+                set_row(project, id, row)
+            end
+            to_verify(project, id)
+            approve(project, id)
+            return id
+        end)
     end
 
     local function standalone_ready(project)
-        assert(fs.mkdir(project.root .. "/.dev/standalone", { parents = true }), "mkdir failed")
-        assert(fs.write(project.root .. "/.dev/standalone/x.sh", "#!/bin/sh\n"), "write failed")
-        local id = new_card(project)
-        to_verify(project, id)
-        return id
+        return cloned(project, "standalone", function()
+            assert(fs.mkdir(project.root .. "/.dev/standalone", { parents = true }), "mkdir failed")
+            assert(fs.write(project.root .. "/.dev/standalone/x.sh", "#!/bin/sh\n"), "write failed")
+            local id = new_card(project)
+            to_verify(project, id)
+            return id
+        end)
     end
 
     test("land refuses a commit that adds a standalone file without standalone-ok", function()
@@ -4979,8 +5081,7 @@ if has_jj then
     test("a move to Done of a card tied to no commit names the no-change route", function()
         -- Bring a card to Verify with no check record and no land note
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         tick_all(project, id)
 
         -- Refuse the move, naming dev board land and then the no-change route
@@ -4995,9 +5096,7 @@ if has_jj then
     test("a move to Done of a card with only an expect-fail record names the route", function()
         -- Record the only check of a card as expected to fail
         local project = jj_project()
-        local id = new_card(project)
-        set_row(project, id, "false")
-        to_verify(project, id)
+        local id = reviewed_card(project, "false")
         must(dev(project, { "board", "check", id, "--expect-fail" }))
         tick_all(project, id)
 
@@ -5011,8 +5110,7 @@ if has_jj then
     test("a move to Done of a card with a land note leaves out the no-change route", function()
         -- Note a landing that trunk does not hold
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         local note = "Landed commit " .. head(project.root):sub(1, 12) .. " on trunk."
         must(dev(project, { "board", "note", id, note }))
         tick_all(project, id)
@@ -5490,8 +5588,7 @@ if has_jj then
 
     local function checked_card(project)
         -- Bring a card to Verify with a recorded check and its outcomes ticked, and no review
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         must(dev(project, { "board", "check", id }))
         tick_all(project, id)
         return id
@@ -6361,8 +6458,7 @@ if has_jj then
 
         -- Change the file and bring a card to Verify with its reviews and check
         assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         approve_reviews(project, id)
         must(dev(project, { "board", "check", id }))
 
@@ -6512,8 +6608,7 @@ if has_jj then
     test("land refuses a carry from a checked commit of another change", function()
         -- Bring a card to Verify with its outcomes ticked
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         tick_all(project, id)
 
         -- Build records at the trunk commit, which is of another change
@@ -6561,8 +6656,7 @@ if has_jj then
 
         -- Add a card with its outcomes ticked
         assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         tick_all(project, id)
 
         -- Review and check a first commit
@@ -6616,8 +6710,7 @@ if has_jj then
 
         -- Add a card with its outcomes ticked
         assert(fs.write(project.root .. "/shared.txt", LAST_EDIT), "write failed")
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         tick_all(project, id)
 
         -- Check the first commit twice
@@ -6648,8 +6741,7 @@ if has_jj then
     test("land carries a checked commit whose reviews sit at an earlier identical patch", function()
         -- Bring a card to Verify with its reviews
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         tick_all(project, id)
         approve_reviews(project, id)
 
@@ -6996,8 +7088,7 @@ if has_jj then
 
     local function checked_past_reviews(project)
         -- Bring a card to Verify with its reviews
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         tick_all(project, id)
         approve_reviews(project, id)
 
@@ -7053,8 +7144,7 @@ if has_jj then
     test("land refuses a seat that approved another patch until a recheck covers it", function()
         -- Review a commit, then check a later commit with another patch
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         tick_all(project, id)
         approve_reviews(project, id)
         local reviewed_at = head(project.root)
@@ -7228,8 +7318,7 @@ if has_jj then
     test("land names the changed patch beside the missing review in its first refusal", function()
         -- Check a commit that has no review
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         must(dev(project, { "board", "check", id }))
         local at_check = head(project.root)
         tick_all(project, id)
@@ -7251,8 +7340,7 @@ if has_jj then
     test("land refuses a working copy that holds conflicts", function()
         -- Bring a card to Verify and note its change
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         local first = jj(project.root, "log", "-r", "@", "--no-graph", "-T", "change_id")
 
         -- Rebase a clashing change onto it
@@ -7949,9 +8037,7 @@ if has_jj then
     test("a rerun of land names a check that did not pass at the landed commit", function()
         -- Bring a card to Verify with a check that fails
         local project = jj_project()
-        local id = new_card(project)
-        set_row(project, id, "false")
-        to_verify(project, id)
+        local id = reviewed_card(project, "false")
         approve_reviews(project, id)
         local _, failed = dev(project, { "board", "check", id })
         ok(failed ~= 0, "the check must fail")
@@ -7971,8 +8057,7 @@ if has_jj then
     test("a rerun of land names the reviews a landed change lacks", function()
         -- Check a card in Verify without reviews and push its change to trunk
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         must(dev(project, { "board", "check", id }))
         tick_all(project, id)
         reached_trunk(project)
@@ -7991,8 +8076,7 @@ if has_jj then
     test("a rerun of land names a missing check run on a card in Verify", function()
         -- Review a card in Verify without a check and push its change to trunk
         local project = jj_project()
-        local id = new_card(project)
-        to_verify(project, id)
+        local id = reviewed_card(project)
         approve_reviews(project, id)
         tick_all(project, id)
         reached_trunk(project)
@@ -8122,9 +8206,11 @@ if has_jj then
     end)
 
     local function in_verify(project)
-        local id = new_card(project)
-        to_verify(project, id)
-        return id
+        return cloned(project, "verify", function()
+            local id = new_card(project)
+            to_verify(project, id)
+            return id
+        end)
     end
 
     test("a check gives back the landing turn the card holds", function()
@@ -9235,6 +9321,38 @@ if has_jj then
         eq(fs.exists(project.root), true)
         eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
     end)
+
+    test("a walked card copied into a new project keeps its state and its own remote", function()
+        -- Walk a card in one project and take over a copy of the walk in another
+        local first = jj_project()
+        local id = verified_card(first)
+        local second = jj_project()
+        eq(verified_card(second), id)
+
+        -- Keep the state of the walk, apart from where it sits
+        ok(second.root ~= first.root and second.home ~= first.home and second.bare ~= first.bare)
+        eq(column_of(second.home, id), support.COLUMN_NAME.VERIFY)
+        eq(claim_of(second.home, id), nil)
+
+        -- Point the copy's origin at its own remote
+        local remotes = jj(second.root, "git", "remote", "list")
+        ok(remotes:find(second.bare, 1, true), remotes)
+        eq(remotes:find(first.bare, 1, true), nil)
+    end)
+
+    test("a project changed after setup walks its card afresh", function()
+        -- Walk once so a copy exists, then change a second project before it walks
+        local first = jj_project()
+        local id = verified_card(first)
+        local second = jj_project()
+        assert(fs.write(second.root .. "/extra.txt", "x"), "write failed")
+        local walked = verified_card(second)
+
+        -- Keep the change and the project's own card
+        ok(walked ~= id, walked)
+        ok(fs.is_file(second.root .. "/extra.txt"))
+        eq(column_of(second.home, walked), support.COLUMN_NAME.VERIFY)
+    end)
 end
 
 test("land removes the worktree and branch in a git project", function()
@@ -9733,3 +9851,5 @@ test("carry_proof.git carries jj records into a rebased commit", function()
     end
     eq(records, 3)
 end)
+
+return {}
