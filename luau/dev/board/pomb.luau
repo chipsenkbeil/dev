@@ -1205,6 +1205,11 @@ local function holder(task: Doc): string?
     return name
 end
 
+local function last_holder(task: Doc): string?
+    local owner = object(task.owner)
+    return owner and actor_name(owner.holder)
+end
+
 local function runs_of(task: Doc, key: string): { string }
     local runs: { string } = {}
     for _, row in ipairs(shape.items(shape.field(task.fields, key))) do
@@ -1387,6 +1392,7 @@ function Backend.__card(self: Backend, task: Doc): core.Card
         outcomes = outcomes,
         outcomes_unreadable = not readable,
         claimant = holder(task),
+        last_holder = last_holder(task),
         claim_fence = claim_fence_of(task),
         id = shape.text(task.id) or "",
         name = shape.text(task.name) or "",

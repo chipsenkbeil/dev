@@ -49,6 +49,8 @@ export type Card = {
     description: string?,
     ---who holds the card while its owner lease is live
     claimant: string?,
+    ---the name on the card's newest claim, live or not, nil when none was ever taken
+    last_holder: string?,
     ---the fence of that claim, nil when no claim is live
     claim_fence: number?,
     ---the card's due date as `YYYY-MM-DD`, nil when none is set
@@ -225,6 +227,8 @@ export type CellsOpts = {
     progress: boolean?,
     ---add the lane after the column
     lanes: boolean?,
+    ---the board's stages, which name the columns where a last holder shows
+    stages: Stages?,
 }
 
 export type TransportDetail = {
@@ -3188,6 +3192,24 @@ function M.ticks(card: Card): string
     return total > 0 and ticked .. "/" .. total or "-"
 end
 
+---Name the holder a card shows in a listing.
+---@param card the card
+---@param stages the board's stages
+---@return the claimant, the last holder in parentheses, or nil when none shows
+function M.holder_text(card: Card, stages: Stages?): string?
+    if card.claimant then
+        return card.claimant
+    end
+    if
+        card.last_holder
+        and stages
+        and (card.column == stages.review or card.column == stages.verify)
+    then
+        return `({card.last_holder})`
+    end
+    return nil
+end
+
 ---Say a card in one line.
 ---@param card the card
 ---@param opts which cells to add
@@ -3205,7 +3227,7 @@ function M.cells(card: Card, opts: CellsOpts?): { string }
         cells[#cells + 1] = M.ticks(card)
     end
     if shown.holders then
-        cells[#cells + 1] = card.claimant or "-"
+        cells[#cells + 1] = M.holder_text(card, shown.stages) or "-"
     end
     cells[#cells + 1] = M.epic_mark(card) .. card.name
     return cells

@@ -2340,7 +2340,8 @@ environment variable. With neither set, `take` and a `move` into In Progress are
 refused with `Set DEV_AGENT to <repo>/<role>[/<card>] to claim a card.` (exit 2)
 and claim nothing, so neither command holds a claim under a host name. A name is
 one word of letters, digits and `.`, `-`, `_` and `/`, else exit 2. `ls` shows
-it as the holder.
+a live claim's name bare in the held by cell, and `(NAME)` for the last holder
+of a Review or Verify card whose claim has ended.
 
 Agents name themselves `<repo>/<role>[/<card>]`: the board name, any role word
 and an optional card id, as in `proj/lead` and
@@ -2713,6 +2714,11 @@ the cards.
 
 - It prints one line per card: id prefix (8 characters), column, size, labels
   (`-` for none) and name, in column then board order, aligned.
+- A held by cell sits before the name when a listed card has a holder to show.
+  A bare name is a live claim. `(NAME)` is the last holder of a Review or
+  Verify card with no live claim. A move into Review releases the claim, so
+  Pomb reads the name from the owner its list rows keep, and a local board from
+  the newest `dev-claim` record. Every other card with no live claim prints `-`.
 - On a board with more than one swimlane, a lane column sits after the column,
   and the order is column, then lane order, then position. A card in no known
   lane sorts after every lane and prints `-`. A board with one lane prints no
@@ -2728,7 +2734,8 @@ the cards.
   - A summary line `N cards · n backlog · ...` (the listed cards, by column).
   - The legend `size  ● 1  ●● 2  ●●● 3  ●●●● >3  ○○○ unsized`.
   - A table with a dim bold header (ID, COLUMN, SIZE, LABELS, DONE, HELD BY
-    only when a listed card is claimed, NAME).
+    only when a listed card has a holder to show, NAME), where a last holder
+    reads `(NAME)` in dim.
   - The size as yellow, green, blue or red dots (`○○○` dim for unsized).
   - DONE as a `▰▱` meter with `2/4` (`-` dim with no outcomes).
   - In Progress green, Blocked yellow, other columns dim and labels yellow.

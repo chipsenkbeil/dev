@@ -539,6 +539,14 @@ local function lane_named(doc: Doc, name: string): Lane?
     return nil
 end
 
+local function last_holder(card: CardRow): string?
+    local last: string?
+    for _, comment in ipairs(card.comments or {}) do
+        last = core.claim_name(comment.body) or last
+    end
+    return last
+end
+
 local function card_view(doc: Doc, card: CardRow, index: { [string]: { CardRow } }?): core.Card
     local color = card.color_id and find_by_id(doc.colors, card.color_id)
     local column = find_by_id(doc.columns, card.column_id)
@@ -562,6 +570,7 @@ local function card_view(doc: Doc, card: CardRow, index: { [string]: { CardRow }
         files = core.names(card.files),
         outcomes = card.outcomes or {},
         claimant = claim and claim.claimant or nil,
+        last_holder = last_holder(card),
         claim_fence = claim and claim.fence or nil,
     }
 end

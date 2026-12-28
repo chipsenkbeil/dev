@@ -3018,6 +3018,42 @@ test("a move by the claimant with no claim state on this machine releases the cl
     eq(document(file_of(home)).cards[1].claim, nil)
 end)
 
+test("ls names the claim record's holder once a move into Review released the claim", function()
+    -- Take a card, note the work and move it into Review
+    local root, home = local_board()
+    local a = lapsed_in_progress(root, home)
+    local out, code = dev(root, home, { "board", "move", a, Column.REVIEW })
+    eq(code, 0, out)
+    eq(document(file_of(home)).cards[1].claim, nil)
+
+    -- Read the name its newest claim record holds
+    local holder
+    for _, comment in ipairs(document(file_of(home)).cards[1].comments) do
+        holder = comment.body:match("^dev%-claim: by=(%S+)$") or holder
+    end
+    ok(holder, "a claim record names the holder")
+
+    -- List the Review column and expect the holder in parentheses
+    out, code = dev(root, home, { "board", "ls", "--column", Column.REVIEW })
+    eq(code, 0, out)
+    ok(out:find("(" .. holder .. ")", 1, true), out)
+
+    -- Take the card under a second name, release it and expect the newer record's name
+    out, code = dev(root, home, { "board", "take", a, "--as", "r/two" })
+    eq(code, 0, out)
+    out, code = dev(root, home, { "board", "release", a }, { DEV_AGENT = "r/two" })
+    eq(code, 0, out)
+    out = dev(root, home, { "board", "ls", "--column", Column.REVIEW })
+    ok(out:find("(r/two)", 1, true), out)
+    eq(out:find("(" .. holder .. ")", 1, true), nil, out)
+
+    -- Add a Review card never claimed and expect a dash in its held by cell
+    local other = card_in(root, home, Column.REVIEW)
+    out = dev(root, home, { "board", "ls", "--column", Column.REVIEW })
+    local line = assert(out:match(other .. "[^\n]*"), out)
+    ok(line:find("%- +Card$"), line)
+end)
+
 test("a move by another name with no claim state leaves the claim held", function()
     -- Work a card whose lease has lapsed
     local root, home = local_board()

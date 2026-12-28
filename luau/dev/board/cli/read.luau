@@ -110,6 +110,7 @@ function M.ls(
     end
     local label_word = shape.text(opts.label)
     local shown_cards: { core.Card } = {}
+    local stages = stages_of(backend)
     local holders, progress, lanes = false, false, false
     for _, card in ipairs(cards) do
         local shown = card.column == want or (not want and not card.done)
@@ -127,7 +128,7 @@ function M.ls(
         end
         if shown then
             shown_cards[#shown_cards + 1] = card
-            holders = holders or card.claimant ~= nil
+            holders = holders or core.holder_text(card, stages) ~= nil
             progress = progress or #card.outcomes > 0
             lanes = lanes or card.lane ~= nil
         end
@@ -141,14 +142,18 @@ function M.ls(
             lanes = lanes,
             grouped = opts.group == true,
             want = want,
-            stages = stages_of(backend),
+            stages = stages,
         })
         return { output = table.concat(lines, "\n"), page = true }
     end
     local rows: { { string } } = {}
     for _, card in ipairs(shown_cards) do
-        rows[#rows + 1] =
-            core.cells(card, { holders = holders, progress = progress, lanes = lanes })
+        rows[#rows + 1] = core.cells(card, {
+            holders = holders,
+            progress = progress,
+            lanes = lanes,
+            stages = stages,
+        })
     end
     return { output = table.concat(core.table_lines(rows), "\n") }
 end

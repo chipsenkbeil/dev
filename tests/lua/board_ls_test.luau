@@ -344,6 +344,66 @@ test("ls shows the held by column only when a listed card is claimed", function(
     ok(strip(result.output):find("dev@host:1", 1, true), result.output)
 end)
 
+test(
+    "ls names the last holder in parentheses for a Review or Verify card with no live claim",
+    function()
+        -- Give a Review and a Verify card a last holder and no live claim
+        local cards = sample()
+        cards[1].column = support.COLUMN_NAME.REVIEW
+        cards[1].last_holder = "dev/implementer/aaaa"
+        cards[2].column = support.COLUMN_NAME.VERIFY
+        cards[2].last_holder = "dev/implementer/bbbb"
+
+        -- Show each last holder in the plain lines, which draw the held by cell on its own
+        local result = cmd_board.run("ls", {}, fake(cards))
+        eq(
+            result.output,
+            table.concat({
+                "11111111  Review  1 Pomodoro  docs  (dev/implementer/aaaa)  Write docs",
+                "11111111  Verify  unsized     -     (dev/implementer/bbbb)  Fix lint",
+            }, "\n")
+        )
+
+        -- Draw the column on a colour terminal and paint the parenthesised name dim
+        result = coloured(cards)
+        ok(strip(result.output):find("HELD BY", 1, true), result.output)
+        ok(result.output:find("\27[2m(dev/implementer/aaaa)\27[0m", 1, true), result.output)
+    end
+)
+
+test("ls prints a dash for every card with no holder to show", function()
+    -- Give Ready and Backlog cards a last holder and a lapsed In Progress card one too
+    local cards = sample()
+    cards[1].last_holder = "dev/implementer/aaaa"
+    cards[2].last_holder = "dev/implementer/bbbb"
+    cards[3].last_holder = "dev/implementer/cccc"
+    cards[3].column = support.COLUMN_NAME.PROGRESS
+
+    -- List them all and check no held by cell appears
+    local result = cmd_board.run("ls", {}, fake(cards))
+    eq(result.output:find("dev/implementer", 1, true), nil, result.output)
+    eq(result.output:find("%("), nil, result.output)
+
+    -- Hold the lapsed In Progress card's neighbour and check the lapsed card prints a dash
+    cards[1].claimant = "dev/implementer/live"
+    result = cmd_board.run("ls", {}, fake(cards))
+    ok(result.output:find("dev/implementer/live  Write docs", 1, true), result.output)
+    ok(result.output:find("In Progress +unsized +%- +%- +Old thing"), result.output)
+end)
+
+test("ls prints a live claim bare in a Review card that also has a last holder", function()
+    -- Hold a Review card live and give it another last holder
+    local cards = sample()
+    cards[1].column = support.COLUMN_NAME.REVIEW
+    cards[1].claimant = "dev/reviewer/live"
+    cards[1].last_holder = "dev/implementer/aaaa"
+
+    -- Check the live name prints bare and the last holder stays out
+    local result = cmd_board.run("ls", {}, fake(cards))
+    ok(result.output:find("dev/reviewer/live  Write docs", 1, true), result.output)
+    eq(result.output:find("aaaa", 1, true), nil, result.output)
+end)
+
 test("ls --group lists the cards under a heading and count per column", function()
     -- Render the board grouped by column
     local result = coloured(progress_sample(), { "--group" })

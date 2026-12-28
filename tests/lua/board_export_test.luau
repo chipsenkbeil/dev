@@ -340,6 +340,52 @@ test("a pomb export read after a pause with no write fetches it again", function
     eq(fetches, 2)
 end)
 
+test("ls names the owner a Review list row keeps after its lease ended", function()
+    -- Serve a Review list with an ended owner, a live one and a card never claimed
+    local root, home = sandbox()
+    local function owned(id, name, owner)
+        return '{"id":"'
+            .. id
+            .. '","name":"'
+            .. name
+            .. '","column_id":"'
+            .. REVIEW_COLUMN
+            .. '","swimlane_id":null,"position":1,"labels":[],"claim":null,"owner":'
+            .. owner
+            .. "}"
+    end
+    local ended = '{"holder":{"kind":"agent","name":"dev/implementer/aaaa"},'
+        .. '"lease_expires_at":null,"live":false,"fence":3}'
+    local live = '{"holder":{"kind":"agent","name":"dev/reviewer/bbbb"},'
+        .. '"lease_expires_at":"2999-01-01T00:00:00Z","live":true,"fence":4}'
+    override(root, {
+        {
+            path = `*/tasks?limit=1000&column_id={REVIEW_COLUMN}*`,
+            body = '{"items":['
+                .. owned(ID_A, "Ended", ended)
+                .. ","
+                .. owned(ID_B, "Live", live)
+                .. ","
+                .. owned(ID_C, "Never", "null")
+                .. '],"next_cursor":null}',
+        },
+    })
+
+    -- List the Review column and check each cell
+    local out, code = dev(root, home, { "board", "ls", "--column", support.Column.REVIEW })
+    eq(code, 0, out)
+    ok(out:find("%(dev/implementer/aaaa%) +Ended"), out)
+    ok(out:find("dev/reviewer/bbbb +Live"), out)
+    eq(out:find("%(dev/reviewer"), nil, out)
+    ok(out:find("%- +Never"), out)
+
+    -- Check no request went beyond the column lists
+    local calls = requests(root)
+    eq(calls:find("/comments", 1, true), nil, calls)
+    eq(calls:find("/owner", 1, true), nil, calls)
+    eq(calls:find("export-data", 1, true), nil, calls)
+end)
+
 test("ls adds no holder column while nobody holds a claim", function()
     -- List cards nobody holds and check there is no holder column
     local cards = sample()

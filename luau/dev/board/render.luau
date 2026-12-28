@@ -108,7 +108,11 @@ local function terminal_cells(screen: ui.Context, card: core.Card, view: View): 
         ui.paint(screen, labels, #card.labels > 0 and ui.Style.YELLOW or ui.Style.DIM)
     cells[#cells + 1] = meter_cell(screen, card)
     if view.holders then
-        cells[#cells + 1] = card.claimant or ui.paint(screen, "-", ui.Style.DIM)
+        local held = core.holder_text(card, view.stages)
+        cells[#cells + 1] = if not held
+            then ui.paint(screen, "-", ui.Style.DIM)
+            elseif card.claimant then held
+            else ui.paint(screen, held, ui.Style.DIM)
     end
     cells[#cells + 1] = core.epic_mark(card) .. card.name
     return cells
