@@ -293,11 +293,19 @@ test("answer sends the choice and the quote to the backend and touches nothing e
     local backend = fake(blocked_cards())
 
     -- Answer with a choice and a quote
-    local result = cmd_board.run(
-        "answer",
-        { "11111111-a", "--choice", "2", "--quote", "go", "with", "two", "--unchanged", "stands" },
-        backend
-    )
+    local result = cmd_board.run("answer", {
+        "11111111-a",
+        "--choice",
+        "2",
+        "--via",
+        "typed",
+        "--quote",
+        "go",
+        "with",
+        "two",
+        "--unchanged",
+        "stands",
+    }, backend)
 
     -- Expect one comments read, one answer call, the answer record and the reason noted
     eq(
@@ -312,7 +320,7 @@ test("answer sends the choice and the quote to the backend and touches nothing e
         {
             "note",
             ID_A,
-            "dev-answer: by=unknown question=none choice=2 source=owner",
+            "dev-answer: by=unknown question=none choice=2 source=owner via=typed",
             { kind = board.NoteKind.STATUS },
         },
         { "note", ID_A, "stands", { kind = board.NoteKind.DECISION } },
@@ -325,11 +333,17 @@ test("answer prints the backend's refusal and exits 1", function()
     backend.refusal = "pomb answered 409: the question is answered already."
 
     -- Answer it
-    local result = cmd_board.run(
-        "answer",
-        { "11111111-a", "--choice", "1", "--quote", "yes", "--unchanged", "stands" },
-        backend
-    )
+    local result = cmd_board.run("answer", {
+        "11111111-a",
+        "--choice",
+        "1",
+        "--via",
+        "typed",
+        "--quote",
+        "yes",
+        "--unchanged",
+        "stands",
+    }, backend)
 
     -- Expect the refusal to come back with exit 1
     eq(result.code, 1)
@@ -365,7 +379,7 @@ test("ask sends the parts it was given and lets the backend refuse a missing one
         "ask",
         ID_A,
         {
-            text = "Which?",
+            text = "[list:taste] Which?",
             choices = {
                 { column = support.COLUMN_NAME.READY, label = "Ship it" },
                 { column = support.COLUMN_NAME.ICEBOX, label = "Park it" },
@@ -442,7 +456,8 @@ test("ask sends the question when --list names a key or --searched names a searc
 
         -- Expect the question sent without the flag
         eq(result.output, "asked 11111111", table.concat(extra, " "))
-        eq(backend.calls[1][3].text, "Which?")
+        local tag = if extra[1] == "--list" then board.list_tag(extra[2]) else ""
+        eq(backend.calls[1][3].text, tag .. "Which?")
         eq(backend.calls[1][3].list, nil)
         eq(backend.calls[1][3].searched, nil)
     end

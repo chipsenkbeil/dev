@@ -67,6 +67,7 @@ dev board answer [flags] [card] [rest...]
 
 - `--choice <string>`: The number of the chosen choice
 - `--quote <string>`: The owner's words, required only for an owner question
+- `--via <string>`: Where the quote came from, --via typed or --via relay:NAME, required with --quote
 - `--other <string>`: An answer outside the choices, in place of --choice
 - `--decided-by <string>`: Who chose in the owner's place, for a question put to a role or a member. Labels the card decided
 - `--source <string>`: The id of what the choice rests on, required with --decided-by

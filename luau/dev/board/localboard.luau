@@ -1443,7 +1443,7 @@ function Backend.answer(
             id = store.id(),
             who = COMMENT_ACTOR,
             at = store.stamp(),
-            body = `Owner's answer, typed in this session: {how}, quote: {quote}`,
+            body = `Owner's answer: {how}, quote: {quote}`,
             kind = core.NoteKind.DECISION,
         }
         return true, nil

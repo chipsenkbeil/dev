@@ -85,7 +85,7 @@ test("answer refuses a card with no open question and writes nothing", function(
     -- Answer a card
     local result = cmd_board.run(
         "answer",
-        with_unchanged({ "11111111-a", "--choice", "1", "--quote", "yes" }),
+        with_unchanged({ "11111111-a", "--choice", "1", "--via", "typed", "--quote", "yes" }),
         backend
     )
 
@@ -133,11 +133,45 @@ test("answer with neither --file nor --unchanged, or with both, exits 2 before a
 
     -- Answer with neither flag, with both, with a blank reason and with an unreadable file
     for _, args in ipairs({
-        { "11111111-a", "--choice", "1", "--quote", "go" },
-        { "11111111-a", "--choice", "1", "--quote", "go", "--file", file, "--unchanged", "stands" },
-        { "11111111-a", "--choice", "1", "--quote", "go", "--unchanged", "  " },
-        { "11111111-a", "--choice", "1", "--quote", "go", "--file", file .. ".missing" },
-        { "11111111-a", "--choice", "1", "--quote", "go", "--unchanged", "x", "--seen", "abc" },
+        { "11111111-a", "--choice", "1", "--via", "typed", "--quote", "go" },
+        {
+            "11111111-a",
+            "--choice",
+            "1",
+            "--via",
+            "typed",
+            "--quote",
+            "go",
+            "--file",
+            file,
+            "--unchanged",
+            "stands",
+        },
+        { "11111111-a", "--choice", "1", "--via", "typed", "--quote", "go", "--unchanged", "  " },
+        {
+            "11111111-a",
+            "--choice",
+            "1",
+            "--via",
+            "typed",
+            "--quote",
+            "go",
+            "--file",
+            file .. ".missing",
+        },
+        {
+            "11111111-a",
+            "--choice",
+            "1",
+            "--via",
+            "typed",
+            "--quote",
+            "go",
+            "--unchanged",
+            "x",
+            "--seen",
+            "abc",
+        },
     }) do
         local result = cmd_board.run("answer", args, backend)
 
@@ -158,8 +192,19 @@ test("answer refuses --file before posting while another owner question stays op
     assert(fs.write(file, settled_description()))
 
     -- Answer the first with --file and expect a refusal that names the second
-    local args =
-        { "11111111-a", "--choice", "1", "--quote", "go", "--question", "aaaaaaaa", "--file", file }
+    local args = {
+        "11111111-a",
+        "--choice",
+        "1",
+        "--via",
+        "typed",
+        "--quote",
+        "go",
+        "--question",
+        "aaaaaaaa",
+        "--file",
+        file,
+    }
     local result = cmd_board.run("answer", args, backend)
     eq(result.code, 1)
     ok(result.message:find("bbbbbbbb", 1, true), result.message)
@@ -168,7 +213,17 @@ test("answer refuses --file before posting while another owner question stays op
     -- Answer it with --unchanged and expect the answer and the held card named
     result = cmd_board.run(
         "answer",
-        with_unchanged({ "11111111-a", "--choice", "1", "--quote", "go", "--question", "aaaaaaaa" }),
+        with_unchanged({
+            "11111111-a",
+            "--choice",
+            "1",
+            "--via",
+            "typed",
+            "--quote",
+            "go",
+            "--question",
+            "aaaaaaaa",
+        }),
         backend
     )
     ok(answer_call(backend) ~= nil)
@@ -251,7 +306,7 @@ test("answer to an owner question still needs a quote, label or not", function()
     -- Answer it with a quote and expect the answer sent
     result = cmd_board.run(
         "answer",
-        with_unchanged({ "11111111-a", "--choice", "2", "--quote", "go" }),
+        with_unchanged({ "11111111-a", "--choice", "2", "--via", "typed", "--quote", "go" }),
         backend
     )
     eq(result.output, "answered 11111111 with choice 2" .. SETTLED)
@@ -279,13 +334,13 @@ test("answer refuses an empty quote, a bad choice and missing flags", function()
 
     -- Answer with each malformed argument list
     for _, args in ipairs({
-        { "11111111-a", "--choice", "1", "--quote" },
-        { "11111111-a", "--choice", "1", "--quote", "  " },
-        { "11111111-a", "--choice", "0", "--quote", "yes" },
-        { "11111111-a", "--choice", "x", "--quote", "yes" },
-        { "11111111-a", "--quote", "yes" },
-        { "11111111-a", "--choice", "1", "--other", "x", "--quote", "yes" },
-        { "11111111-a", "--other", "  ", "--quote", "yes" },
+        { "11111111-a", "--choice", "1", "--via", "typed", "--quote" },
+        { "11111111-a", "--choice", "1", "--via", "typed", "--quote", "  " },
+        { "11111111-a", "--choice", "0", "--via", "typed", "--quote", "yes" },
+        { "11111111-a", "--choice", "x", "--via", "typed", "--quote", "yes" },
+        { "11111111-a", "--via", "typed", "--quote", "yes" },
+        { "11111111-a", "--choice", "1", "--other", "x", "--via", "typed", "--quote", "yes" },
+        { "11111111-a", "--other", "  ", "--via", "typed", "--quote", "yes" },
         { "11111111-a" },
     }) do
         local result = cmd_board.run("answer", with_unchanged(args), backend)
@@ -306,7 +361,15 @@ test("answer --other sends the other text to the backend and no choice", functio
     -- Answer with other text and a quote
     local result = cmd_board.run(
         "answer",
-        with_unchanged({ "11111111-a", "--other", "see b1f24406", "--quote", "go" }),
+        with_unchanged({
+            "11111111-a",
+            "--other",
+            "see b1f24406",
+            "--via",
+            "typed",
+            "--quote",
+            "go",
+        }),
         backend
     )
 

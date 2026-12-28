@@ -13,6 +13,11 @@ return command({
             help = "The owner's words, required only for an owner question",
         },
         {
+            name = "via",
+            kind = "string",
+            help = "Where the quote came from, --via typed or --via relay:NAME, required with --quote",
+        },
+        {
             name = "other",
             kind = "string",
             help = "An answer outside the choices, in place of --choice",

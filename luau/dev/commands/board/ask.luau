@@ -1,5 +1,6 @@
 --!strict
 local command = require("@dev/command")
+local core = require("@dev/board/core")
 
 return command({
     group = "Share it",
@@ -20,7 +21,7 @@ return command({
         {
             name = "list",
             kind = "string",
-            choices = { "secrets", "destroy", "spend", "restart", "taste" },
+            choices = core.LIST_KEYS,
             help = "The closed list of what only the owner decides",
         },
         { name = "searched", kind = "string", help = "The precedent search that was run" },

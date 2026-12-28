@@ -543,6 +543,8 @@ test("answer posts the quote and frees a local needs:human card", function()
         a,
         "--choice",
         "2",
+        "--via",
+        "typed",
         "--quote",
         "go ahead",
         "--unchanged",
@@ -562,7 +564,7 @@ test("answer posts the quote and frees a local needs:human card", function()
 
     -- Expect the answer recorded and the hold freed
     out = dev(root, home, { "board", "show", a })
-    ok(out:find("Owner's answer, typed in this session: choice 2, quote: go ahead", 1, true), out)
+    ok(out:find("Owner's answer: choice 2, quote: go ahead", 1, true), out)
     ok(not out:find("needs:human", 1, true), out)
 
     -- Expect notes to show the recorded choice and quote on a local board too
@@ -579,6 +581,8 @@ test("answer posts the quote and frees a local needs:human card", function()
         a,
         "--choice",
         "2",
+        "--via",
+        "typed",
         "--quote",
         "again",
         "--unchanged",
@@ -602,6 +606,8 @@ test("answer --other records the other text in a local decision note", function(
         a,
         "--other",
         "see b1f24406",
+        "--via",
+        "typed",
         "--quote",
         "go ahead",
         "--file",
@@ -624,7 +630,7 @@ test("answer --other records the other text in a local decision note", function(
 
     -- Expect the other text and quote in the note
     out = dev(root, home, { "board", "notes", a })
-    ok(out:find("typed in this session: other: see b1f24406, quote: go ahead", 1, true), out)
+    ok(out:find("Owner's answer: other: see b1f24406, quote: go ahead", 1, true), out)
 end)
 
 test("next --column backlog skips a needs:human card", function()

@@ -413,7 +413,8 @@ local function answer_lines(question: core.Question, record: core.AnswerRecord?)
     end
     if record then
         local decider = if record.decided_by then `, decided by {record.decided_by}` else ""
-        lines[#lines + 1] = `recorded by {record.by}{decider}, source: {record.source}`
+        local via = if record.via then `, via: {record.via}` else ""
+        lines[#lines + 1] = `recorded by {record.by}{decider}, source: {record.source}{via}`
     end
     return lines
 end

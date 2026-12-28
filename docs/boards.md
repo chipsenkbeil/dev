@@ -15,7 +15,7 @@ dev board add "Name" --size 1 --problem "why" --done-when "it works" --label nee
 dev board add "Name" --size 1 --problem "why" --done-when "it works" --checks "dev lint" --checks "dev test"
 dev board label 8af0e001 --remove needs:lead
 dev board ask 8af0e001 --question "Which way?" --choice "Ready=Take the first" --choice "Icebox=Park it" --recommend 1 --why "Only you can choose" --list taste
-dev board answer 8af0e001 --choice 2 --quote "Take the second one." --unchanged "The plan stands."
+dev board answer 8af0e001 --choice 2 --via typed --quote "Take the second one." --unchanged "The plan stands."
 dev board stale --days 7
 dev board lint
 dev board note 8af0e001 "Tests pass, landing now."
@@ -984,8 +984,8 @@ An agent never sets `unsized` on such a card. You set `unsized` yourself, with
 The other two exceptions both end with an agent removing the label:
 
 - An agent that you answered directly in its own session removes the label
-  through `dev board answer CARD --choice N --quote TEXT --unchanged REASON`
-  and carries on.
+  through `dev board answer CARD --choice N --via typed --quote TEXT --unchanged
+  REASON` and carries on.
   It also records the answer on a card that no longer carries the label.
 - Once you move a card out of Blocked or Icebox, the first agent to see it
   elsewhere removes the label and follows that column. `stale` lists such a
@@ -1086,15 +1086,15 @@ nothing. A Pomb that still holds the claim after the question gets the release
 from `ask`, and a local board always does. A question asked with `--to` keeps
 the claim and the labels.
 
-`dev board answer CARD --choice N [--quote TEXT] (--file FILE | --unchanged
-REASON) [--seen PREFIX]` records an answer through Pomb's answer API. It needs
-an open question on the card and does not look at `needs:human`, so a card
-whose label was removed after a relayed answer still takes it. A card with no
-open question is refused (exit 1), unless it carries `needs:human` and holds no
-question record at all. A label set before `ask`
-existed leaves such a card. `answer` then needs `--quote`, removes the label,
-posts the quote as one decision note and leaves the card in its column. It
-prints the column and the `dev board move` command that moves the card on.
+`dev board answer CARD --choice N [--via VIA --quote TEXT] (--file FILE |
+--unchanged REASON) [--seen PREFIX]` records an answer through Pomb's answer
+API. It needs an open question on the card and does not look at `needs:human`,
+so a card whose label was removed after a relayed answer still takes it. A card
+with no open question is refused (exit 1), unless it carries `needs:human` and
+holds no question record at all. A label set before `ask` existed leaves such a
+card. `answer` then needs `--quote` and `--via`, removes the label, posts the
+quote as one decision note and leaves the card in its column. It prints the
+column and the `dev board move` command that moves the card on.
 
 `--other TEXT` answers in words outside the choices, in place of `--choice`.
 dev posts `other` and the quote with no `choice`, which Pomb accepts for a
@@ -1139,6 +1139,26 @@ dev board answer 8af0e001 --choice 1 --decided-by referee --source 4c1d9a02 --un
 
 Any name works for `--decided-by`, and any addressee counts as a peer, so only
 an owner question or a `needs:human` card refuses the flags.
+
+`--via typed` or `--via relay:NAME` says where a quote came from, and every
+`--quote` needs one. `typed` means the owner typed the words in the session, and
+`relay:NAME` means the peer NAME passed them on. A `--quote` with no `--via`, a
+`--via` with no `--quote` and any other `--via` word are exit 2.
+
+`ask` tags the text of a question asked with `--list KEY` as `[list:KEY] `. When
+a question `answer` settles carries the key `secrets`, `destroy`, `spend` or
+`restart`, `answer` refuses `--via relay:NAME` (exit 1, nothing written). Only
+the owner's own typed words answer those, and a `taste` question or one with no
+tag takes a relay.
+
+The record keeps the value as ` via=VIA` after `source=`, and `show` prints it
+after the source. Pomb stores no `via`, so when another owner question holds
+the card open, the later call writes the earlier answer's record with
+`via=unrecorded`.
+
+dev cannot read the session transcript, so it records the claim and does not
+verify it. An asker who leaves out `--list` leaves no tag, so such a question
+takes a relay.
 
 When one of the open questions asks the owner, `--quote` is required for the
 whole call. Pomb refuses a caller who is not the addressee with 403 and a
@@ -3071,8 +3091,8 @@ Checks:
 - Removing `needs:human` is allowed in any column, and dev does not check which
   of the two cases below applies.
 - An agent removes it after the owner answers in that agent's own session. It
-  records the answer with `dev board answer CARD --choice N --quote TEXT
-  --unchanged REASON`. On Pomb, a partial answer keeps `needs:human` while
+  records the answer with `dev board answer CARD --choice N --via typed --quote
+  TEXT --unchanged REASON`. On Pomb, a partial answer keeps `needs:human` while
   another question stays open.
   On Pomb, the answer that settles the last open choice removes the label and
   moves the card to the chosen column.
@@ -3104,16 +3124,16 @@ Checks:
 
 ### answer
 
-`dev board answer CARD --choice N --quote TEXT --unchanged REASON` records the
-owner's answer, typed in this session, on a `needs:human` card.
+`dev board answer CARD --choice N --via typed --quote TEXT --unchanged REASON`
+records the owner's answer on a `needs:human` card.
 
 - On Pomb it answers through Pomb's answer API instead, as the `needs:human`
   section above says. The steps below are the local board's.
 - It removes `needs:human` from the card's labels. The other labels and the
   column stay.
-- It then posts one decision note, `Owner's answer, typed in this session:
-  choice N, quote: TEXT`. Both writes carry the claim's fence when this machine
-  holds one.
+- It then posts one decision note, `Owner's answer: choice N, quote: TEXT`,
+  which names no source. The `dev-answer:` record keeps the `--via`. Both writes
+  carry the claim's fence when this machine holds one.
 - It then writes the `--file` description, or posts the `--unchanged` reason as
   a second decision note. A local board has no other open question and keeps no
   history, so it always writes and never binds the answer.
@@ -3129,8 +3149,9 @@ owner's answer, typed in this session, on a `needs:human` card.
   `dev board note CARD --kind decision` command with the full text, so the
   quote is not lost.
 - `answer` is never queued, to keep a replay from posting the note twice.
-- dev cannot tell a typed answer from a relayed one. The command is for the
-  agent whose own session the owner answered in.
+- dev cannot tell a typed answer from a relayed one, so it records the `--via`
+  the caller names and checks nothing against the session. The command is for
+  the agent whose own session the owner answered in.
 
 ### epic
 

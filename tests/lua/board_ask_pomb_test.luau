@@ -132,6 +132,8 @@ test("answer records the choice through Pomb", function()
         "11111111-a",
         "--choice",
         "2",
+        "--via",
+        "typed",
         "--quote",
         "go with two",
         "--unchanged",
@@ -175,6 +177,8 @@ test("answer --other posts the other text and the quote with no choice", functio
         "11111111-a",
         "--other",
         "see b1f24406",
+        "--via",
+        "typed",
         "--quote",
         "go with it",
         "--unchanged",
@@ -205,17 +209,25 @@ test("answer with both --choice and --other, or neither, calls Pomb not at all",
         "1",
         "--other",
         "x",
+        "--via",
+        "typed",
         "--quote",
         "y",
         "--unchanged",
         "stands",
     })
     eq(code, 2)
-    _, code = dev(
-        root,
-        home,
-        { "board", "answer", "11111111-a", "--quote", "y", "--unchanged", "stands" }
-    )
+    _, code = dev(root, home, {
+        "board",
+        "answer",
+        "11111111-a",
+        "--via",
+        "typed",
+        "--quote",
+        "y",
+        "--unchanged",
+        "stands",
+    })
     eq(code, 2)
 
     -- Check nothing was posted
@@ -394,6 +406,8 @@ test("answer to an owner question on a card without needs:human needs a quote", 
         "11111111-a",
         "--choice",
         "1",
+        "--via",
+        "typed",
         "--quote",
         "yes",
         "--unchanged",
@@ -471,6 +485,8 @@ test("answer settles every open question on Pomb", function()
         "11111111-a",
         "--choice",
         "2",
+        "--via",
+        "typed",
         "--quote",
         "go with two",
         "--unchanged",
@@ -519,6 +535,8 @@ test("answer refuses open questions with different menus on Pomb", function()
         "11111111-a",
         "--choice",
         "2",
+        "--via",
+        "typed",
         "--quote",
         "go with two",
         "--unchanged",
@@ -560,6 +578,8 @@ test("answer --question answers only that question on Pomb", function()
         "11111111-a",
         "--choice",
         "2",
+        "--via",
+        "typed",
         "--quote",
         "go with two",
         "--question",
@@ -584,6 +604,8 @@ test("answer --question refuses a prefix that matches none or several", function
             "11111111-a",
             "--choice",
             "2",
+            "--via",
+            "typed",
             "--quote",
             "go with two",
             "--question",
@@ -677,6 +699,8 @@ test("answer refuses a card whose question is answered already before calling Po
         "11111111-a",
         "--choice",
         "1",
+        "--via",
+        "typed",
         "--quote",
         "yes",
         "--unchanged",
@@ -700,6 +724,8 @@ test("answer on a needs:human card with no question drops the label and posts th
         "11111111-a",
         "--choice",
         "1",
+        "--via",
+        "typed",
         "--quote",
         "go ahead",
         "--unchanged",
@@ -724,7 +750,7 @@ test("answer on a needs:human card with no question drops the label and posts th
     ok(patched and posted and patched < posted, calls)
     ok(calls:find('"labels":["docs"]', patched, true), calls)
     ok(not calls:find(board.NEEDS_HUMAN, patched, true), calls)
-    local note = "Owner's answer, typed in this session: choice 1, quote: go ahead"
+    local note = "Owner's answer: choice 1, quote: go ahead"
     ok(calls:find(note, 1, true), calls)
     ok(calls:find('"kind":"' .. board.NoteKind.DECISION .. '"', 1, true), calls)
     ok(not calls:find("/answer", 1, true), calls)
@@ -742,6 +768,8 @@ test("answer --other on a needs:human card with no question posts the other text
         "11111111-a",
         "--other",
         "see b1f24406",
+        "--via",
+        "typed",
         "--quote",
         "go ahead",
         "--unchanged",
@@ -750,7 +778,7 @@ test("answer --other on a needs:human card with no question posts the other text
 
     -- Check the note holds the other text and the quote
     eq(code, 0, out)
-    local note = "typed in this session: other: see b1f24406, quote: go ahead"
+    local note = "Owner's answer: other: see b1f24406, quote: go ahead"
     ok(requests(root):find(note, 1, true), requests(root))
 end)
 
@@ -766,6 +794,8 @@ test("answer names the lost label and the note command when Pomb refuses the not
         "11111111-a",
         "--choice",
         "1",
+        "--via",
+        "typed",
         "--quote",
         "go ahead",
         "--unchanged",
@@ -789,6 +819,8 @@ test("answer refuses a card with no question and no needs:human before writing",
         "11111111-a",
         "--choice",
         "1",
+        "--via",
+        "typed",
         "--quote",
         "go ahead",
         "--unchanged",
@@ -813,6 +845,8 @@ test("answer refuses an empty quote before calling Pomb", function()
         "11111111-a",
         "--choice",
         "1",
+        "--via",
+        "typed",
         "--quote",
         " ",
         "--unchanged",
@@ -824,7 +858,17 @@ test("answer refuses an empty quote before calling Pomb", function()
     ok(not requests(root):find("POST /", 1, true), requests(root))
 end)
 
-local ANSWER_ARGS = { "board", "answer", "11111111-a", "--choice", "2", "--quote", "go with two" }
+local ANSWER_ARGS = {
+    "board",
+    "answer",
+    "11111111-a",
+    "--choice",
+    "2",
+    "--via",
+    "typed",
+    "--quote",
+    "go with two",
+}
 
 local function answer_with(extra)
     local args = {}
@@ -1147,6 +1191,8 @@ test("answer trims the --other words before sending and comparing them", functio
         "11111111-a",
         "--other",
         "  Keep both ",
+        "--via",
+        "typed",
         "--quote",
         "go with two",
         "--unchanged",
@@ -1346,8 +1392,10 @@ test("answer on a held card writes the records of both answers with the last one
     )
     eq(code, 0, out)
     local calls = requests(root)
-    for _, question in ipairs({ "rrrrrrrr", "qqqqqqqq" }) do
-        local record = `dev-answer: by={RECORDER} question={question} choice=2 source=owner`
+    local vias = { rrrrrrrr = "typed", qqqqqqqq = board.VIA_UNRECORDED }
+    for question, via in vias do
+        local record =
+            `dev-answer: by={RECORDER} question={question} choice=2 source=owner via={via}`
         local _, count = calls:gsub(record:gsub("%p", "%%%0"), "")
         eq(count, 1, calls)
     end
@@ -1364,6 +1412,8 @@ test("answer on a needs:human card with no question records question=none", func
         "11111111-a",
         "--choice",
         "1",
+        "--via",
+        "typed",
         "--quote",
         "go ahead",
         "--unchanged",
@@ -1960,4 +2010,216 @@ test("ask --to prints Pomb's refusal of the addressee as worded", function()
     -- Check the refusal reaches the user as worded
     eq(code, 1)
     ok(out:find(refusal, 1, true), out)
+end)
+
+test("ask tags the question with its list key", function()
+    -- Ask once under each list key and once with no key
+    for _, key in ipairs({ "secrets", "destroy", "spend", "restart", "taste" }) do
+        local root, home = sandbox({ export = PLANNED_EXPORT })
+        local out, code = dev(root, home, {
+            "board",
+            "ask",
+            "11111111-a",
+            "--question",
+            "Which way?",
+            "--choice",
+            "Ready=Ship it",
+            "--list",
+            key,
+        })
+
+        -- Check the posted text starts with the key's tag
+        eq(code, 0, out)
+        ok(requests(root):find(`"text":"[list:{key}] Which way?"`, 1, true), requests(root))
+    end
+
+    -- Ask once with a search and no key
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    local out, code = dev(root, home, {
+        "board",
+        "ask",
+        "11111111-a",
+        "--question",
+        "Which way?",
+        "--choice",
+        "Ready=Ship it",
+        "--searched",
+        "no earlier answer",
+    })
+
+    -- Check a question with no key carries no tag
+    eq(code, 0, out)
+    ok(requests(root):find('"text":"Which way?"', 1, true), requests(root))
+end)
+
+---Make the seeded question's text carry a list tag.
+---@param key the list key
+---@return the comment list with the tag in the question text
+local function tagged_question(key)
+    local tagged = QUESTION_COMMENT:gsub('"text":"Which way%?"', `"text":"[list:{key}] Which way?"`)
+    return tagged
+end
+
+local RELAY_ARGS = {
+    "board",
+    "answer",
+    "11111111-a",
+    "--choice",
+    "2",
+    "--via",
+    "relay:peer",
+    "--quote",
+    "go with two",
+    "--unchanged",
+    "stands",
+}
+
+test("answer refuses a relay quote on a closed list question", function()
+    for _, key in ipairs({ "secrets", "destroy", "spend", "restart" }) do
+        -- Seed an owner question asked under the key
+        local root, home = owner_card_sandbox()
+        seed_answer(
+            root,
+            tagged_question(key):format("null"),
+            tagged_question(key):format(stored_answer('"choice":2,"quote":"go with two"'))
+        )
+
+        -- Answer it with a relayed quote
+        local out, code = dev(root, home, RELAY_ARGS)
+
+        -- Check the refusal names the key and nothing was posted
+        eq(code, 1, out)
+        ok(out:find(`--list {key}`, 1, true), out)
+        ok(out:find("--via relay:peer", 1, true), out)
+        eq(posts_to_answer(root), 0)
+    end
+end)
+
+test("answer accepts a typed quote on a closed list question", function()
+    for _, key in ipairs({ "secrets", "destroy", "spend", "restart" }) do
+        -- Seed an owner question asked under the key
+        local root, home = owner_card_sandbox()
+        seed_answer(
+            root,
+            tagged_question(key):format("null"),
+            tagged_question(key):format(stored_answer('"choice":2,"quote":"go with two"'))
+        )
+
+        -- Answer it with a typed quote and expect the one post
+        local out, code = dev(root, home, answer_with({ "--unchanged", "stands" }))
+        eq(code, 0, out)
+        eq(posts_to_answer(root), 1)
+    end
+end)
+
+test("answer refuses a quote with no via", function()
+    -- Seed an owner question
+    local root, home = owner_card_sandbox()
+    seed_answer(
+        root,
+        QUESTION_COMMENT:format("null"),
+        QUESTION_COMMENT:format(stored_answer('"choice":2,"quote":"go with two"'))
+    )
+
+    -- Answer with a quote and no --via, and with a --via and no quote
+    local out, code = dev(root, home, {
+        "board",
+        "answer",
+        "11111111-a",
+        "--choice",
+        "2",
+        "--quote",
+        "go with two",
+        "--unchanged",
+        "stands",
+    })
+    eq(code, 2, out)
+    ok(out:find("The --quote flag needs --via", 1, true), out)
+    out, code = dev(root, home, {
+        "board",
+        "answer",
+        "11111111-a",
+        "--choice",
+        "2",
+        "--via",
+        "typed",
+        "--unchanged",
+        "stands",
+    })
+    eq(code, 2, out)
+    ok(out:find("The --via flag goes with --quote", 1, true), out)
+
+    -- Check a malformed --via is refused too and nothing was posted
+    local toolong = "relay:" .. ("x"):rep(board.AUTHOR_CHARS + 1)
+    for _, via in ipairs({ "told", "relay:", "relay:two words", toolong }) do
+        out, code = dev(root, home, {
+            "board",
+            "answer",
+            "11111111-a",
+            "--choice",
+            "2",
+            "--via",
+            via,
+            "--quote",
+            "go with two",
+            "--unchanged",
+            "stands",
+        })
+        eq(code, 2, out)
+        ok(out:find("The --via flag takes typed or relay:NAME", 1, true), out)
+    end
+    eq(posts_to_answer(root), 0)
+end)
+
+test("answer accepts a relay quote on a taste question", function()
+    -- Seed an owner question asked under the taste key
+    local root, home = owner_card_sandbox()
+    seed_answer(
+        root,
+        tagged_question("taste"):format("null"),
+        tagged_question("taste"):format(stored_answer('"choice":2,"quote":"go with two"'))
+    )
+
+    -- Answer it with a relayed quote
+    local out, code = dev(root, home, RELAY_ARGS, { agent = RECORDER })
+
+    -- Check the answer was posted and the record names the relay
+    eq(code, 0, out)
+    eq(posts_to_answer(root), 1)
+    local record =
+        `dev-answer: by={RECORDER} question=qqqqqqqq choice=2 source=owner via=relay:peer`
+    ok(requests(root):find(record, 1, true), requests(root))
+end)
+
+test("answer record keeps via and show prints it", function()
+    -- Answer a typed quote and check the record carries it
+    local root, home = bound_sandbox(support.UNCHANGED_HISTORY)
+    local out, code =
+        dev(root, home, answer_with({ "--unchanged", "stands" }), { agent = RECORDER })
+    eq(code, 0, out)
+    local record = `dev-answer: by={RECORDER} question=qqqqqqqq choice=2 source=owner via=typed`
+    ok(requests(root):find(record, 1, true), requests(root))
+
+    -- Check show prints the via after the source
+    local answered = QUESTION_COMMENT:format(
+        '{"choice":1,"quote":"ship it now","answered_by":"o","answered_at":"x"}'
+    )
+    local stored = comment_json("pppppppp", (record:gsub("choice=2", "choice=1")))
+    assert(fs.write(root .. "/comments.json", `[{answered:sub(2, -2)},{stored}]`))
+    out, code = dev(root, home, { "board", "show", "11111111-a" })
+    eq(code, 0, out)
+    ok(out:find(`recorded by {RECORDER}, source: owner, via: typed`, 1, true), out)
+end)
+
+test("parse_answer reads via beside decided-by and refuses it out of order", function()
+    local parsed =
+        board.parse_answer("dev-answer: by=a question=q choice=2 source=x via=relay:p decided-by=m")
+    eq(parsed.via, "relay:p")
+    eq(parsed.decided_by, "m")
+    eq(board.parse_answer("dev-answer: by=a question=q choice=2 source=x").via, nil)
+    eq(
+        board.parse_answer("dev-answer: by=a question=q choice=2 source=x decided-by=m via=typed"),
+        nil
+    )
+    eq(board.parse_answer("dev-answer: by=a question=q choice=2 source=x via=typed junk"), nil)
 end)

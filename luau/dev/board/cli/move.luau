@@ -1443,8 +1443,12 @@ function M.ask(backend: core.Backend, opts: command.Opts, args: command.Args): R
                 .. " or the precedent search it ran with --searched TEXT."
         )
     end
+    local question_text = shape.text(opts.question)
+    if question_text and list_key then
+        question_text = core.list_tag(list_key) .. question_text
+    end
     local question: core.Ask = {
-        text = shape.text(opts.question),
+        text = question_text,
         choices = choices,
         recommended = recommended,
         why = shape.text(opts.why),
@@ -1538,6 +1542,8 @@ type AnswerRequest = {
     other: string?,
     ---the owner's quote, nil when none was passed
     quote: string?,
+    ---`typed` or `relay:NAME`, nil when no quote was passed
+    via: string?,
     ---who chose in the owner's place, nil for an owner answer
     decided_by: string?,
     ---the id of what the choice rests on, nil with no --decided-by
@@ -1589,6 +1595,22 @@ local function answer_request(opts: command.Opts, args: command.Args): (AnswerRe
             return nil, usage("The --quote flag needs the owner's words.")
         end
         quote = joined:match("^%s*(.-)%s*$")
+    end
+    local via = shape.text(opts.via)
+    if quote and not via then
+        return nil, usage("The --quote flag needs --via typed or --via relay:NAME.")
+    end
+    if via and not quote then
+        return nil, usage("The --via flag goes with --quote.")
+    end
+    if via and via ~= "typed" then
+        local named = via:match("^relay:(.+)$")
+        if not named or #named > core.AUTHOR_CHARS or not named:find("^[%w._/:@#-]+$") then
+            return nil,
+                usage(
+                    `The --via flag takes typed or relay:NAME with one word of up to {core.AUTHOR_CHARS} characters, not {via}.`
+                )
+        end
     end
     local decided_by, source = shape.text(opts.decided_by), shape.text(opts.source)
     if (decided_by == nil) ~= (source == nil) then
@@ -1642,6 +1664,7 @@ local function answer_request(opts: command.Opts, args: command.Args): (AnswerRe
         choice = choice,
         other = other,
         quote = quote,
+        via = via,
         decided_by = decided_by,
         source = source,
         question = question,
@@ -1705,6 +1728,7 @@ local function record_answers(
             choice = choice,
             source = tostring(source),
             decided_by = request.decided_by,
+            via = request.via,
         }
     end
     if #records == 0 then
@@ -1714,6 +1738,7 @@ local function record_answers(
             choice = choice,
             source = tostring(source),
             decided_by = request.decided_by,
+            via = request.via,
         }
     end
 
@@ -1735,6 +1760,7 @@ local function record_answers(
                 question = id,
                 choice = if stored.choice then tostring(stored.choice) else "other",
                 source = "owner",
+                via = core.VIA_UNRECORDED,
             }
         end
     end
@@ -1870,6 +1896,16 @@ function M.answer(backend: core.Backend, opts: command.Opts, args: command.Args)
         return usage(
             "Only the owner answers an owner question or a needs:human card, so --decided-by is refused here."
         )
+    end
+    if request.via and request.via ~= "typed" then
+        for _, comment in ipairs(answer_rows) do
+            local key = if comment.question then core.question_list(comment.question.text) else nil
+            if key and core.TYPED_ONLY_KEYS[key] then
+                return failure(
+                    `Question {comment.id:sub(1, core.MIN_PREFIX)} was asked with --list {key}, which only the owner's own typed words answer, so --via {request.via} is refused. Pass --via typed only when he typed the words in this session.`
+                )
+            end
+        end
     end
     if owner_asked and not quote then
         return usage("Needs --quote TEXT with the owner's words for a question to the owner.")

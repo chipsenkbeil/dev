@@ -2296,7 +2296,7 @@ function Backend.__answer_unasked(
 
     -- Post the quote as the decision record
     local how = if answer.choice then `choice {answer.choice}` else `other: {answer.other}`
-    local text = `Owner's answer, typed in this session: {how}, quote: {quote}`
+    local text = `Owner's answer: {how}, quote: {quote}`
     done, message = self:note(id, text, fence, { kind = core.NoteKind.DECISION })
     if not done then
         local prefix = id:sub(1, core.MIN_PREFIX)

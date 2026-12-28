@@ -1908,6 +1908,34 @@ M.LIFT_PREFIX = "dev-lift:"
 ---The prefix of the comment an answer writes, which no note may begin with.
 M.ANSWER_PREFIX = "dev-answer:"
 
+---The `via` of a record written for an answer an earlier call stored, which kept no source.
+M.VIA_UNRECORDED = "unrecorded"
+
+---The keys `dev board ask --list` takes, which closed-list item a question belongs to.
+M.LIST_KEYS = { "secrets", "destroy", "spend", "restart", "taste" }
+
+---The list keys whose questions only the owner's typed words answer, which is every key but taste.
+M.TYPED_ONLY_KEYS = {} :: { [string]: boolean }
+for _, key in ipairs(M.LIST_KEYS) do
+    if key ~= "taste" then
+        M.TYPED_ONLY_KEYS[key] = true
+    end
+end
+
+---The tag `dev board ask --list KEY` puts at the start of the question text.
+---@param key the list key
+---@return the tag, with its trailing space
+function M.list_tag(key: string): string
+    return `[list:{key}] `
+end
+
+---Read the list key a question's text was tagged with.
+---@param text the question text
+---@return the list key, nil when the text carries no tag
+function M.question_list(text: string): string?
+    return text:match("^%[list:([%w_-]+)%] ")
+end
+
 local RESERVED_PREFIXES = {
     M.ANSWER_PREFIX,
     M.LIFT_PREFIX,
@@ -1955,6 +1983,8 @@ export type AnswerRecord = {
     source: string,
     ---who made the choice when the owner did not, nil for an owner answer
     decided_by: string?,
+    ---`typed` or `relay:NAME` for a quote, nil when the answer carried none
+    via: string?,
 }
 
 ---The body of the comment that keeps who recorded an answer and where it came from.
@@ -1963,6 +1993,9 @@ export type AnswerRecord = {
 function M.answer_record(record: AnswerRecord): string
     local body =
         `{M.ANSWER_PREFIX} by={record.by} question={record.question} choice={record.choice} source={record.source}`
+    if record.via then
+        body ..= ` via={record.via}`
+    end
     if record.decided_by then
         body ..= ` decided-by={record.decided_by}`
     end
@@ -1982,6 +2015,12 @@ function M.parse_answer(body: string): AnswerRecord?
     if not (by and question and choice and source and tail) then
         return nil
     end
+    local via: string? = nil
+    local carried: string?, after: string? = tail:match("^ via=(%S+)(.*)$")
+    if carried and after then
+        via = carried
+        tail = after
+    end
     local decided_by: string? = nil
     if tail ~= "" then
         local named: string? = tail:match("^ decided%-by=(%S+)$")
@@ -1996,6 +2035,7 @@ function M.parse_answer(body: string): AnswerRecord?
         choice = choice :: string,
         source = source :: string,
         decided_by = decided_by,
+        via = via,
     }
 end
 

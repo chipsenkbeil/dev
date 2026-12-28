@@ -357,6 +357,8 @@ test("answer with a Done choice posts to Pomb for a card with a human-only actio
             "11111111-a",
             "--choice",
             "2",
+            "--via",
+            "typed",
             "--quote",
             "close it",
             "--unchanged",
