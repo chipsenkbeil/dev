@@ -101,6 +101,8 @@ export type Flag = {
     choices: { string }?,
     ---where completion gets values
     complete: CompleteSource?,
+    ---false when a run that gives the flag stays on this machine and refuses `--remote`
+    remote: boolean?,
 }
 
 export type Arg = {

@@ -366,6 +366,42 @@ local function refuse_misplaced_global(
     )
 end
 
+---Find a flag the command declares with `remote = false` among the words before `--`.
+---@param resolved_spec the spec of the resolved command
+---@param rest the words after the command words
+---@param after how many of them follow `--`
+---@return name the long name of the first such flag given, nil when none is
+local function local_only_flag(
+    resolved_spec: command.Spec?,
+    rest: { string },
+    after: number
+): string?
+    -- Map each spelling of a local-only flag to its long name
+    local spelled: { [string]: string } = {}
+    for _, flag in ipairs(resolved_spec and resolved_spec.flags or {}) do
+        if flag.remote == false then
+            spelled["--" .. flag.name] = flag.name
+            if flag.short then
+                spelled["-" .. flag.short] = flag.name
+            end
+        end
+    end
+    if next(spelled) == nil then
+        return nil
+    end
+
+    -- Match each word before the double dash, with its `=VALUE` cut off
+    for i = 1, #rest - after do
+        local word = rest[i]
+        local long = word:match("^(%-%-[^=]+)=")
+        local found = spelled[word] or (long and spelled[long])
+        if found then
+            return found
+        end
+    end
+    return nil
+end
+
 ---Give the stripped verbosity words back to a command that opted out of the globals or declares
 ---its own `-v`, `-q` or `--quiet`, and return the level that is left.
 ---@param resolved_spec the spec of the resolved command
@@ -779,8 +815,9 @@ function M.main(parsed: Globals): number?
     end
     local fetch_job = row_spec and row_spec.fetch
     local patch_job = row_spec and row_spec.patch
+    local pinned = if row_spec then local_only_flag(row_spec, rest, parsed.after) else nil
     local runs_local = row_spec ~= nil
-        and (row_spec.runs_local == true or fetch_job ~= nil or patch_job ~= nil)
+        and (row_spec.runs_local == true or fetch_job ~= nil or patch_job ~= nil or pinned ~= nil)
     if flag then
         return help.command(ctx, reg, { words = words, short = flag == "-h" })
     end
@@ -798,6 +835,12 @@ function M.main(parsed: Globals): number?
     local failed = luautypes.refresh(project_root)
     if failed then
         stderr:write("The declarations were not written. ", failed, "\n")
+    end
+    if pinned and parsed.remote then
+        return command.usage_error(
+            ctx,
+            `--{pinned} runs on this machine only, so --remote does not apply`
+        )
     end
     if parsed.remote and not fetch_job and not patch_job then
         refuse_misplaced_global(ctx, row_spec, rest, parsed.after)

@@ -961,6 +961,75 @@ test(
     end
 )
 
+local LIVE_SPEC = table.concat({
+    'local c = require("@dev/command")',
+    "return c({",
+    '    summary = "Run the tests.",',
+    "    flags = {",
+    '        { name = "live", short = "l", kind = "boolean", remote = false },',
+    '        { name = "mode", kind = "string" },',
+    '        { name = "token", kind = "string", remote = false },',
+    "    },",
+    '    run = function() print("ran-live") end,',
+    "})",
+    "",
+}, "\n")
+
+test("a flag with remote false keeps its command here", function()
+    -- Load a test command whose flags opt out of ci
+    local root, base = setup({ ["test.luau"] = LIVE_SPEC })
+
+    -- Keep each spelling of the flag here under the remote default
+    for _, argv in ipairs({ { "test", "--live" }, { "test", "-l" }, { "test", "--token=abc" } }) do
+        local out, code, log = dev(root, base, argv)
+        eq(out, "ran-live\n")
+        eq(code, 0)
+        eq(log, "")
+    end
+
+    -- Keep it here for a DEV_AGENT caller, which refuses a plain local run
+    local out, code, log = dev(
+        root,
+        base,
+        { "test", "--live" },
+        { DEV_AGENT = "dev/implementer/x" }
+    )
+    eq(out, "ran-live\n")
+    eq(code, 0)
+    eq(log, "")
+end)
+
+test("a flag with remote false refuses --remote and DEV_REMOTE", function()
+    -- Load a test command whose flags opt out of ci
+    local root, base = setup({ ["test.luau"] = LIVE_SPEC })
+
+    -- Refuse the flag next to --remote and start no job
+    local out, code, log = dev(root, base, { "--remote", "test", "--live" })
+    eq(code, 2)
+    ok(out:find("--live runs on this machine only, so --remote does not apply", 1, true), out)
+    eq(log, "")
+
+    -- Refuse the short letter when DEV_REMOTE asks for a remote run
+    out, code, log = dev(root, base, { "test", "-l" }, { DEV_REMOTE = "1" })
+    eq(code, 2)
+    ok(out:find("--live runs on this machine only, so --remote does not apply", 1, true), out)
+    eq(log, "")
+end)
+
+test("a run without the remote false flag still routes to its job", function()
+    -- Load a test command whose flags opt out of ci
+    local root, base = setup({ ["test.luau"] = LIVE_SPEC })
+
+    -- Send the plain run to its job
+    local out, _, log = dev(root, base, { "test" })
+    eq(out, "")
+    ok(log:find("[--job] [test]", 1, true), log)
+
+    -- Leave a word after the double dash to the job
+    _, _, log = dev(root, base, { "test", "--", "--live" })
+    ok(log:find("[--job] [test]", 1, true), log)
+end)
+
 test("a global flag after a remote command's word is refused with the corrected line", function()
     -- Refuse the flag under the remote default and show it before the command word
     local root, base = setup()

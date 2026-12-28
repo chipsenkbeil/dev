@@ -48,6 +48,7 @@ const FLAG_FIELDS: &[&str] = &[
     "choices",
     "complete",
     "hidden",
+    "remote",
 ];
 
 /// Fields an arg may hold.
@@ -368,6 +369,9 @@ fn read_flag(table: &Table, index: usize) -> Result<FlagDef> {
     }
     let required = bool_field(table, "required", &what)?.unwrap_or(false);
     bool_field(table, "hidden", &what)?;
+    if bool_field(table, "remote", &what)? == Some(true) {
+        return fail(format!("The {what} field `remote` may only be false."));
+    }
     string_field(table, "help", &what)?;
     complete_field(table, &what)?;
     let default = read_default(table, &what, kind, repeatable)?;
@@ -1004,6 +1008,26 @@ mod tests {
         ))
         .expect_err("choices");
         assert!(message.to_string().contains("`choices`"), "{message}");
+    }
+
+    #[test]
+    fn validate_should_accept_a_flag_remote_false_and_refuse_any_other_value() {
+        // Start a Lua state to read the specs
+        let lua = Lua::new();
+
+        // Accept the one value that means something
+        read(&spec(
+            &lua,
+            "{ flags = { { name = 'live', kind = 'boolean', remote = false } } }",
+        ))
+        .expect("false");
+
+        // Refuse true and a non-boolean
+        for value in ["true", "'no'"] {
+            let source = format!("{{ flags = {{ {{ name = 'live', remote = {value} }} }} }}");
+            let message = read(&spec(&lua, &source)).expect_err("remote");
+            assert!(message.to_string().contains("`remote`"), "{message}");
+        }
     }
 
     #[test]

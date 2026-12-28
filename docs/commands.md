@@ -306,7 +306,9 @@ The fields:
   only), `repeatable`, `required`, `hidden`, `help` and `complete`. A flag
   that is not `boolean` and not `repeatable` and appears twice is a usage
   error, exit 2 with a sentence naming the flag and then the usage line. A
-  `boolean` flag given twice is accepted.
+  `boolean` flag given twice is accepted. A flag with `remote = false` (the
+  only value it takes) keeps the run here whenever it is given before a `--`,
+  and `--remote` then exits 2.
 - A `duration` flag takes one or more parts of a whole number and a unit,
   `s`, `m`, `h` or `d`, such as `90s`, `5m`, `3h` or `1h30m`, and the command
   gets the total as whole seconds in a number: `1h30m` arrives as `5400`. A

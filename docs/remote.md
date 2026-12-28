@@ -401,6 +401,13 @@ A command that sets `remote = false` in its spec, or with a
 machine only, so --remote does not apply`, whatever the runner. The line of a
 command with subcommands covers its subcommands.
 
+A flag in the spec's `flags` can set `remote = false` too, and only false. A
+run that gives it before a `--`, as `--NAME`, `--NAME=VALUE` or its short
+letter, stays on this machine under the remote default and for a `DEV_AGENT`
+caller. With `--remote` or an enabled `DEV_REMOTE` it exits 2 with `dev
+<command>: --NAME runs on this machine only, so --remote does not apply`, and
+starts no job. The same command without the flag still goes to its job.
+
 A `remote = false` command whose spec has `patch` or whose header has a
 `# patch JOB FILE` line runs its
 job on ci and applies the patch here instead of exiting 2.
