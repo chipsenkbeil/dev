@@ -28,6 +28,8 @@ type PruneOpts = {
 
 local EMPTY_HEADS = "heads(mutable()) & empty()"
 local IGNORE_WORKING_COPY = "--ignore-working-copy"
+local LOCAL_TRUNK_TEMPLATE =
+    'if(root, "root", commit_id.short() ++ " " ++ committer.timestamp().format("%Y-%m-%d"))'
 local STRAY_HEADS = "heads(mutable()) ~ empty()"
 local HELD_BY_REF = " ~ bookmarks() ~ remote_bookmarks() ~ tags()"
 local STALE_BOOKMARKS = "bookmarks() ~ ::trunk()"
@@ -341,10 +343,17 @@ local function remote_trunk(root: string, remote: string): (string?, string?)
     return ref, nil
 end
 
-local function fetch_trunk(root: string, show: Show): (string?, string?)
+type FailedFetch = {
+    ---the remote of record
+    remote: string,
+    ---what the fetch printed
+    output: string,
+}
+
+local function fetch_trunk(root: string, show: Show): (string?, string?, FailedFetch?)
     local backend = vcs.backend(root)
     if backend ~= vcs.JJ and backend ~= vcs.GIT then
-        return nil, nil
+        return nil, nil, nil
     end
     local found, why = forge.resolve(root)
     if not found then
@@ -352,6 +361,7 @@ local function fetch_trunk(root: string, show: Show): (string?, string?)
             'The trunk cannot be compared: "%s".',
             quoted_reason(command.vcs_sentence(why or "", root))
         ),
+            nil,
             nil
     end
     local argv = vcs.base(root, backend, { quiet = true })
@@ -363,19 +373,71 @@ local function fetch_trunk(root: string, show: Show): (string?, string?)
     show(argv)
     local out, code = dev_os.capture(argv, { stderr = "stdout" })
     if code ~= 0 then
-        return sentence(
-            string.format("the fetch from %s failed: %s", found.remote, (out:gsub("\n$", "")))
-        ),
-            nil
+        return nil, nil, { remote = found.remote, output = (out:gsub("\n$", "")) }
     end
     if backend == vcs.GIT then
         local start, err = remote_trunk(root, found.remote)
         if start == nil then
-            return err, nil
+            return err, nil, nil
         end
-        return nil, start
+        return nil, start, nil
     end
-    return nil, nil
+    return nil, nil, nil
+end
+
+---Read the trunk the project last fetched, with no fetch, for a workspace that starts on it.
+---@param root absolute path of the project root
+---@param failed the fetch that failed
+---@return start the git start point, nil for jj and when there is no local trunk
+---@return notice the notice for the workspace made on it, nil when there is no local trunk
+---@return failure the sentence that says there is no local trunk, nil when there is one
+local function local_trunk(root: string, failed: FailedFetch): (string?, string?, string?)
+    local backend = vcs.backend(root)
+    local argv: { string }
+    local start: string?
+    if backend == vcs.JJ then
+        argv = vcs.with(
+            vcs.base(root, vcs.JJ, { quiet = true }),
+            IGNORE_WORKING_COPY,
+            "log",
+            "-r",
+            "trunk()",
+            "--no-graph",
+            "-T",
+            LOCAL_TRUNK_TEMPLATE
+        )
+    else
+        start = remote_trunk(root, failed.remote)
+        if start == nil then
+            argv = {}
+        else
+            argv = vcs.with(
+                vcs.base(root, vcs.GIT, { quiet = true }),
+                "log",
+                "-1",
+                "--format=%h %cs",
+                start
+            )
+        end
+    end
+    local out, code = "", 1
+    if #argv > 0 then
+        out, code = dev_os.capture(argv, { stderr = "null" })
+    end
+    local reason = quoted_reason(failed.output)
+    local stamp = out:gsub("%s+$", "")
+    if code ~= 0 or stamp == "" or stamp == "root" then
+        return nil,
+            nil,
+            `The fetch from {failed.remote} failed: {reason}. There is no local trunk to start on.`
+    end
+    local id, date = stamp:match("^(%S+) (%S+)$")
+    local lead = `The fetch from {failed.remote} failed: {reason}. `
+    return start,
+        lead
+            .. `The workspace starts on the local trunk {id or stamp}, `
+            .. `committed {date or "on an unknown date"}, which may be behind {failed.remote}.`,
+        nil
 end
 
 type Record = {
@@ -524,7 +586,8 @@ end
 ---project's folder name, then NAME. A jj project gets a jj workspace on the
 ---trunk revision, a git project a worktree on a new branch NAME at the fetched
 ---trunk of the remote of record, and any other folder a plain directory. The
----path is printed on standard output.
+---path is printed on standard output. When the fetch fails, the workspace starts on the local
+---trunk and a notice on standard error says so. With no local trunk the command exits 1.
 ---@param opts the parsed flags
 ---@param args the parsed arguments
 ---@param ctx the command's context
@@ -533,7 +596,7 @@ function M.new(opts: command.Opts, args: command.Args, ctx: command.Ctx): number
     local name = folder_name(ctx, args.name)
     local path, message, code = M.make(ctx.root, name, function(argv: { string })
         command.show(ctx, argv)
-    end)
+    end, { warn = command.note })
     if message then
         command.die(message)
     end
@@ -558,6 +621,8 @@ type MakeOpts = {
     on: string?,
     ---nil when unset, the commit the workspace is pinned at, which a git worktree holds detached
     at: string?,
+    ---nil when unset, called with the notice of a workspace made on the local trunk
+    warn: ((line: string) -> ())?,
 }
 
 ---Make the workspace NAME of the project at `root`, as `dev ws new` does, and print nothing.
@@ -565,6 +630,12 @@ type MakeOpts = {
 ---With `opts.on` the workspace starts on the change of that workspace instead of trunk: a jj
 ---workspace on a new change above its working copy, a git worktree on a new branch off its
 ---branch. The workspace records what it sits on, so `stack.refresh` can keep it current.
+---
+---When the fetch of the remote of record fails, a workspace that starts on trunk starts on the
+---local trunk instead, read with no fetch, and `opts.warn` gets one notice that names the remote,
+---what the fetch printed, and the short id and commit date of that commit. With no local trunk the
+---workspace is refused and no folder is made. A workspace made with `opts.on` or `opts.at` does
+---not start on trunk, so a failed fetch neither stops it nor prints a notice.
 ---@param root absolute path of the project root
 ---@param name the workspace folder's name
 ---@param show called with each command before it runs
@@ -630,9 +701,17 @@ function M.make(
     if fs.exists(path) then
         return nil, path .. " already exists.", nil
     end
-    local failure, start = fetch_trunk(root, show)
+    local failure, start, failed = fetch_trunk(root, show)
     if failure then
         return nil, failure, nil
+    end
+    local notice: string?
+    if failed and not on and not (opts and opts.at) then
+        local local_start, local_notice, no_trunk = local_trunk(root, failed)
+        if no_trunk then
+            return nil, no_trunk, nil
+        end
+        start, notice = local_start, local_notice
     end
     local made, why = fs.mkdir(fs.dirname(path), { parents = true })
     if not made then
@@ -676,6 +755,9 @@ function M.make(
     end
     if on then
         stack.write(path, { on = on, tip = under_tip })
+    end
+    if notice and opts and opts.warn then
+        opts.warn(notice)
     end
     return path, nil, nil
 end

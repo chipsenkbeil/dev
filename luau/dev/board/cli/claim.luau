@@ -85,7 +85,12 @@ function M.new_workspace(root: string, short: string, on: string?): (string?, st
     if found then
         return found, nil, nil
     end
-    local path, message, code = ws.make(root, short, function() end, { on = on })
+    local path, message, code = ws.make(
+        root,
+        short,
+        function() end,
+        { on = on, warn = command.note }
+    )
     if path then
         return path, nil, true
     end

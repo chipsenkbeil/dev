@@ -743,21 +743,34 @@ holds no `.jj`, `.git` or `.dev`, which is a folder outside any project.
 Otherwise it works by project kind:
 
 - A jj project first fetches its remote of record (`forge.resolve`, then
-  `jj git fetch --remote NAME`). A failed fetch exits 1 with its output and
-  adds nothing. The fetch, the remote listing and the `jj git root` read run
-  with `--ignore-working-copy`, so a stale calling workspace does not stop
-  them. The calling workspace then runs
+  `jj git fetch --remote NAME`). The fetch, the remote listing and the
+  `jj git root` read run with `--ignore-working-copy`, so a stale calling
+  workspace does not stop them. The calling workspace then runs
   `jj workspace update-stale`, which changes nothing in a fresh one. In a
   colocated project, a prunable git worktree record for the path of NAME is
   pruned first, but when another prunable record would drop with it the command
   exits 1 and names it. The project then gets
   `jj workspace add --name NAME -r trunk()`.
 - A git project fetches its remote of record the same way (`git fetch
-  NAME`), and a failed fetch exits 1 and adds nothing. It then gets
+  NAME`). It then gets
   `git worktree add --no-track -b NAME PATH REMOTE/TRUNK`, where TRUNK is the
   `master` or `main` branch the remote holds, and a remote with neither exits
   1. A git project with no remote of record exits 1 and adds nothing.
 - A folder with only `.dev` gets a plain directory.
+
+A failed fetch, whatever its cause, does not stop a workspace that starts on
+trunk. It starts on the local trunk, read with no fetch: the commit `trunk()`
+names in a jj project, REMOTE/master or REMOTE/main in a git project. One
+notice goes to standard error and names the remote, what the fetch printed, and
+the short id and commit date of that commit, which may be behind the remote. The
+path stays alone on standard output and the exit code is 0. With no local trunk
+the command exits 1, names the failed fetch and the missing trunk, and makes no
+folder. No local trunk is a jj `trunk()` that fails to read or names the root
+commit, or a git remote with no master or main remote-tracking branch. After a
+good fetch, a root `trunk()` still makes the workspace. A workspace made `on`
+another change or `at` a commit does not start on trunk, so a failed fetch
+neither stops it nor prints a notice. `board land` fetches again and refuses a
+change whose parent is not the fetched trunk, so a stale start cannot land.
 
 The path is printed. `ws ls` prints each folder under ROOT/<repo> as its name,
 a tab and its path.

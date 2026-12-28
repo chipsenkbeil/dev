@@ -2377,7 +2377,12 @@ The card's workspace:
   ws new` does (a jj workspace, or a git worktree on a branch named for the
   card) and prints `workspace PATH`. An existing one is reused. A project with
   no `.jj` or `.git` gets none, and a failed make is a note on standard error
-  that leaves the claim in place.
+  that leaves the claim in place. When the fetch of the remote of record fails,
+  the workspace starts on the local trunk and the take prints the notice of `dev
+  ws new` on standard error, which names the remote, what the fetch printed, and
+  the short id and date of the commit it starts on. With no local trunk the make
+  fails as that note says. A `--on` workspace starts on the other card's change,
+  so a failed fetch neither stops it nor prints a notice.
 - The workspace lives while the card is In Progress, Review or Verify, and a
   move between those three never touches it.
 - A move to Icebox, Backlog, Ready, Release or Blocked, and `ask`, removes the

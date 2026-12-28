@@ -6,6 +6,7 @@ local board = require("@dev/board")
 local claims = require("@dev/board/claims")
 local clock = require("@dev/board/clock")
 local cmd_board = require("@dev/cmd/board")
+local command = require("@dev/command")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
@@ -710,6 +711,83 @@ for _, kind in ipairs({ "jj", "git" }) do
                 eq(fs.read(a .. "/a.txt"), "one\n")
             end)
         end)
+
+        local function break_remote(root)
+            if kind == "jj" then
+                quietly(
+                    { "jj", "-R", root, "git", "remote", "set-url", "origin", "/nonexistent" },
+                    IDENT
+                )
+            else
+                support.git(root, "remote", "set-url", "origin", "/nonexistent")
+            end
+        end
+
+        local function noted(run)
+            local seen = {}
+            local original = command.note
+            command.note = function(text)
+                seen[#seen + 1] = text
+            end
+            local passed, err = pcall(run)
+            command.note = original
+            assert(passed, err)
+            return seen
+        end
+
+        test(kind .. " take prints the local trunk notice when the fetch fails", function()
+            within(function(root)
+                -- Take a Ready card while the fetch of the remote of record fails
+                break_remote(root)
+                local card = colored("green")
+                card.column = support.COLUMN_NAME.READY
+                local backend = fake({ card })
+                backend.root = root
+                backend.timed = false
+                function backend:claim()
+                    return 7
+                end
+                function backend:keepalive()
+                    return 0
+                end
+                local result
+                local seen = noted(function()
+                    result =
+                        cmd_board.take(backend, { SHORT, "--as", "dotfiles/implementer/" .. SHORT })
+                end)
+
+                -- Expect the workspace made and the notice of dev ws new printed
+                local path = os.getenv("DEV_WS_ROOT") .. "/" .. fs.basename(root) .. "/" .. SHORT
+                eq(result.code, nil, result.message)
+                ok(result.output:find("\nworkspace " .. path, 1, true), result.output)
+                eq(fs.is_dir(path), true)
+                eq(#seen, 1)
+                ok(seen[1]:find("The fetch from origin failed: ", 1, true) == 1, seen[1])
+                ok(seen[1]:find("The workspace starts on the local trunk ", 1, true), seen[1])
+            end)
+        end)
+
+        test(
+            kind .. " take --on makes the workspace despite a failed fetch with no notice",
+            function()
+                within(function(root)
+                    -- Make the workspace to start on, then break the remote
+                    workspace(root)
+                    break_remote(root)
+
+                    -- Make the stacked workspace while the fetch fails
+                    local path, why
+                    local seen = noted(function()
+                        path, why = cmd_board.new_workspace(root, UNDER, SHORT)
+                    end)
+
+                    -- Expect it made with no notice
+                    eq(why, nil)
+                    eq(stack.read(assert(path)).on, SHORT)
+                    eq(seen, {})
+                end)
+            end
+        )
 
         test(kind .. " a workspace on a card with no workspace is not made", function()
             within(function(root)

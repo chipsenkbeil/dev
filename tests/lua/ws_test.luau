@@ -24,6 +24,7 @@ local JJ_STUB = table.concat({
     '    *" git root") echo "${GIT_ROOT:-.git}"; exit 0 ;;',
     '    *" git remote list") printf \'%s\' "$REMOTES"; exit 0 ;;',
     '    *" git fetch "*) echo "jj $*" >> "$LOG"; printf \'%s\' "$FETCH_OUT"; exit "${FETCH_CODE:-0}" ;;',
+    '    *" log -r trunk() "*) echo "jj $*" >> "$LOG"; printf \'%s\' "$TRUNK_OUT"; exit "${TRUNK_CODE:-0}" ;;',
     '    *" workspace update-stale") echo "jj $*" >> "$LOG"; exit 0 ;;',
     "esac",
     'echo "jj $*" >> "$LOG"',
@@ -39,6 +40,7 @@ local GIT_STUB = table.concat({
     '    *"config --get"*) exit 1 ;;',
     '    *" fetch "*) echo "git $*" >> "$LOG"; printf \'%s\' "$FETCH_OUT"; exit "${FETCH_CODE:-0}" ;;',
     '    *"for-each-ref"*) printf \'%s\' "$REFS"; exit 0 ;;',
+    '    *" log -1 "*) echo "git $*" >> "$LOG"; printf \'%s\' "$TRUNK_OUT"; exit "${TRUNK_CODE:-0}" ;;',
     "esac",
     'echo "git $*" >> "$LOG"',
     'mkdir -p "$(eval echo \\$$#)"',
@@ -127,24 +129,82 @@ test("new in a jj project fetches the gerrit remote of record", function()
     )
 end)
 
-test("new in a jj project stops at a failed fetch with no workspace", function()
-    -- Make the fetch fail
+local JJ_TRUNK_READ = table.concat({
+    "--ignore-working-copy log -r trunk() --no-graph -T ",
+    'if(root, "root", commit_id.short() ++ " " ++ committer.timestamp().format("%Y-%m-%d"))',
+}, "")
+
+test("new in a jj project starts on the local trunk when the fetch fails", function()
+    -- Make the fetch fail while the project holds a local trunk
     local root, path, env, log = setup("jj")
     env.env.FETCH_CODE = "1"
     env.env.FETCH_OUT = "error: could not connect\n"
+    env.env.TRUNK_OUT = "0123456789ab 2026-12-01"
+    env.split = true
 
     -- Create the workspace while the fetch is set to fail
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code, err = support.dev(root, { "ws", "new", "feat" }, env)
 
-    -- Expect the failure reported and no workspace folder left behind
-    eq(code, 1)
-    eq(out, "The fetch from origin failed: error: could not connect.\n")
+    -- Expect the path alone on standard output and one notice on standard error
+    eq(code, 0)
+    eq(out, path .. "\n")
+    eq(
+        err,
+        "The fetch from origin failed: error: could not connect. "
+            .. "The workspace starts on the local trunk 0123456789ab, committed 2026-12-01, "
+            .. "which may be behind origin.\n"
+    )
+
+    -- Expect the trunk read with no fetch before the workspace add on trunk()
     eq(
         fs.read(log),
-        "jj --color never -R " .. root .. " --ignore-working-copy git fetch --remote origin\n"
+        table.concat({
+            "jj --color never -R " .. root .. " --ignore-working-copy git fetch --remote origin",
+            "jj --color never -R " .. root .. " " .. JJ_TRUNK_READ,
+            "jj -R " .. root .. " workspace update-stale",
+            "jj -R " .. root .. " workspace add --name feat -r trunk() " .. path,
+            "",
+        }, "\n")
     )
-    eq(fs.exists(path), false)
-    eq(fs.exists(fs.dirname(path)), false)
+end)
+
+test("new in a jj project refuses a failed fetch with no local trunk", function()
+    for _, read in ipairs({
+        { out = "root", code = "0" },
+        { out = "", code = "1" },
+    }) do
+        -- Make the fetch fail while trunk() names the root commit or cannot be read
+        local root, path, env, log = setup("jj")
+        env.env.FETCH_CODE = "1"
+        env.env.FETCH_OUT = "error: could not connect\n"
+        env.env.TRUNK_OUT = read.out
+        env.env.TRUNK_CODE = read.code
+        env.split = true
+
+        -- Create the workspace while the fetch is set to fail
+        local out, code, err = support.dev(root, { "ws", "new", "feat" }, env)
+
+        -- Expect a refusal that names the fetch and the missing trunk, and no folder
+        eq(code, 1)
+        eq(out, "")
+        eq(
+            err,
+            "The fetch from origin failed: error: could not connect. "
+                .. "There is no local trunk to start on.\n"
+        )
+        eq(
+            fs.read(log),
+            table.concat({
+                "jj --color never -R "
+                    .. root
+                    .. " --ignore-working-copy git fetch --remote origin",
+                "jj --color never -R " .. root .. " " .. JJ_TRUNK_READ,
+                "",
+            }, "\n")
+        )
+        eq(fs.exists(path), false)
+        eq(fs.exists(fs.dirname(path)), false)
+    end
 end)
 
 local function real_jj(root, ...)
@@ -242,18 +302,59 @@ test("new in a git project adds a worktree on the fetched trunk", function()
     )
 end)
 
-test("new in a git project stops at a failed fetch with no worktree", function()
-    -- Make the fetch fail
+test("new in a git project starts on the local trunk when the fetch fails", function()
+    -- Make the fetch fail while the remote-tracking branch main is held
     local root, path, env, log = setup("git")
     env.env.FETCH_CODE = "1"
     env.env.FETCH_OUT = "fatal: could not connect\n"
+    env.env.REFS = table.concat({ "origin/feat", "origin/main", "" }, "\n")
+    env.env.TRUNK_OUT = "0123abc 2026-12-01"
+    env.split = true
 
     -- Create the workspace while the git fetch is set to fail
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code, err = support.dev(root, { "ws", "new", "feat" }, env)
 
-    -- Expect the failure reported and no worktree folder left behind
+    -- Expect the path alone on standard output and one notice on standard error
+    eq(code, 0)
+    eq(out, path .. "\n")
+    eq(
+        err,
+        "The fetch from origin failed: fatal: could not connect. "
+            .. "The workspace starts on the local trunk 0123abc, committed 2026-12-01, "
+            .. "which may be behind origin.\n"
+    )
+
+    -- Expect the worktree branched from the remote-tracking main
+    eq(
+        fs.read(log),
+        table.concat({
+            "git -C " .. root .. " fetch origin",
+            "git -C " .. root .. " log -1 --format=%h %cs origin/main",
+            "git -C " .. root .. " worktree add --no-track -b feat " .. path .. " origin/main",
+            "",
+        }, "\n")
+    )
+end)
+
+test("new in a git project refuses a failed fetch with no local trunk", function()
+    -- Make the fetch fail while the remote holds no master or main branch
+    local root, path, env, log = setup("git")
+    env.env.FETCH_CODE = "1"
+    env.env.FETCH_OUT = "fatal: could not connect\n"
+    env.env.REFS = "origin/dev\n"
+    env.split = true
+
+    -- Create the workspace while the git fetch is set to fail
+    local out, code, err = support.dev(root, { "ws", "new", "feat" }, env)
+
+    -- Expect a refusal that names the fetch and the missing trunk, and no folder
     eq(code, 1)
-    eq(out, "The fetch from origin failed: fatal: could not connect.\n")
+    eq(out, "")
+    eq(
+        err,
+        "The fetch from origin failed: fatal: could not connect. "
+            .. "There is no local trunk to start on.\n"
+    )
     eq(fs.read(log), "git -C " .. root .. " fetch origin\n")
     eq(fs.exists(path), false)
     eq(fs.exists(fs.dirname(path)), false)
@@ -3720,6 +3821,95 @@ if dev_os.which("jj") and dev_os.which("git") then
         eq(message, path .. " already exists.")
     end)
 
+    local function broken_make(root, base, name, opts)
+        -- Point the remote of record at nothing so the fetch fails, then make with a notice sink
+        support.quietly(
+            { "jj", "-R", root, "git", "remote", "set-url", "origin", "/nonexistent" },
+            IDENT
+        )
+        local notices = {}
+        opts = opts or {}
+        opts.warn = function(line)
+            notices[#notices + 1] = line
+        end
+        local vars =
+            { DEV_WS_ROOT = base, JJ_FORGE = "", JJ_USER = "t", JJ_EMAIL = "t@example.com" }
+        local path, message
+        with_vars(vars, function()
+            path, message = ws.make(root, name, function() end, opts)
+        end)
+        return path, message, notices
+    end
+
+    test("make starts a jj workspace on the local trunk and warns when the fetch fails", function()
+        -- Make a jj project, then make a workspace while its fetch fails
+        local root = jj_project()
+        local base = assert(fs.realpath(support.tempdir()))
+        local path, message, notices = broken_make(root, base, "feat")
+
+        -- Expect the workspace made and one notice that names the trunk commit and its date
+        eq(message, nil)
+        ok(fs.exists(path .. "/.jj"), path)
+        local trunk = dev_os.capture({
+            "jj",
+            "-R",
+            root,
+            "--ignore-working-copy",
+            "log",
+            "-r",
+            "trunk()",
+            "--no-graph",
+            "-T",
+            'commit_id.short() ++ " " ++ committer.timestamp().format("%Y-%m-%d")',
+        }, { env = IDENT })
+        eq(#notices, 1)
+        local id, date = trunk:match("^(%S+) (%S+)$")
+        ok(notices[1]:find("The fetch from origin failed: ", 1, true) == 1, notices[1])
+        ok(
+            notices[1]:find(
+                "The workspace starts on the local trunk " .. id .. ", committed " .. date,
+                1,
+                true
+            ),
+            notices[1]
+        )
+    end)
+
+    test("make starts a jj workspace on the change of another with a failed fetch", function()
+        -- Make the workspace to start on, then break the remote
+        local root = jj_project()
+        local base = assert(fs.realpath(support.tempdir()))
+        made_in(root, base, "under")
+
+        -- Make a workspace on it and a workspace pinned at a commit while the fetch fails
+        local path, message, notices = broken_make(root, base, "above", { on = "under" })
+
+        -- Expect both made with no notice
+        eq(message, nil)
+        ok(fs.exists(path .. "/.jj"), path)
+        local pinned, why, pinned_notices = broken_make(root, base, "pinned", { at = "trunk()" })
+        eq(why, nil)
+        ok(fs.exists(pinned .. "/.jj"), pinned)
+        eq(notices, {})
+        eq(pinned_notices, {})
+    end)
+
+    test("make refuses a failed fetch with no local trunk and makes no folder", function()
+        -- Make a jj project whose trunk() is the root commit and whose remote fails
+        local root = assert(fs.realpath(support.tempdir()))
+        support.quietly({ "jj", "git", "init", root }, IDENT)
+        support.quietly({ "jj", "-R", root, "git", "remote", "add", "origin", "/x" }, IDENT)
+        local base = assert(fs.realpath(support.tempdir()))
+        local path, message, notices = broken_make(root, base, "feat")
+
+        -- Expect the refusal that names the fetch and the missing trunk
+        eq(path, nil)
+        ok(message:find("The fetch from origin failed: ", 1, true) == 1, message)
+        ok(message:find("There is no local trunk to start on.", 1, true), message)
+        eq(notices, {})
+        eq(fs.exists(base .. "/" .. fs.basename(root)), false)
+    end)
+
     test("work lists a jj workspace's changes and commits above trunk", function()
         -- Start with a file in the working copy and no commit
         local root = jj_project()
@@ -3749,6 +3939,82 @@ end
 
 if dev_os.which("git") then
     local git_project = support.git_project
+
+    local function broken_git_make(root, base, name, opts)
+        -- Point the remote of record at nothing so the fetch fails, then make with a notice sink
+        support.git(root, "remote", "set-url", "origin", "/nonexistent")
+        local notices = {}
+        opts = opts or {}
+        opts.warn = function(line)
+            notices[#notices + 1] = line
+        end
+        local path, message
+        with_vars({ DEV_WS_ROOT = base, JJ_FORGE = "" }, function()
+            path, message = ws.make(root, name, function() end, opts)
+        end)
+        return path, message, notices
+    end
+
+    test("make starts a git worktree on the local trunk and warns when the fetch fails", function()
+        -- Make a git project, then make a worktree while its fetch fails
+        local root = git_project()
+        local base = assert(fs.realpath(support.tempdir()))
+        local path, message, notices = broken_git_make(root, base, "feat")
+
+        -- Expect the worktree on the remote-tracking master and one notice naming its commit
+        eq(message, nil)
+        eq(support.rev(path, "HEAD"), support.rev(root, "origin/master"))
+        local short =
+            dev_os.capture({ "git", "-C", root, "log", "-1", "--format=%h", "origin/master" })
+        eq(#notices, 1)
+        ok(notices[1]:find("The fetch from origin failed: ", 1, true) == 1, notices[1])
+        ok(
+            notices[1]:find(
+                "The workspace starts on the local trunk "
+                    .. short:gsub("%s+$", "")
+                    .. ", committed ",
+                1,
+                true
+            ),
+            notices[1]
+        )
+    end)
+
+    test(
+        "make starts a git worktree on another branch with a failed fetch and no notice",
+        function()
+            -- Make the worktree to start on, then break the remote
+            local root = git_project()
+            local base = assert(fs.realpath(support.tempdir()))
+            with_vars({ DEV_WS_ROOT = base, JJ_FORGE = "" }, function()
+                assert(ws.make(root, "under", function() end))
+            end)
+
+            -- Make a worktree on its branch while the fetch fails
+            local path, message, notices = broken_git_make(root, base, "above", { on = "under" })
+
+            -- Expect it made with no notice
+            eq(message, nil)
+            ok(fs.exists(path), path)
+            eq(notices, {})
+        end
+    )
+
+    test("make refuses a git failed fetch with no local trunk and makes no folder", function()
+        -- Make a git project whose remote holds no remote-tracking trunk
+        local root = assert(fs.realpath(support.tempdir()))
+        support.quietly({ "git", "init", "-q", "-b", "master", root })
+        support.git(root, "remote", "add", "origin", "/x")
+        local base = assert(fs.realpath(support.tempdir()))
+        local path, message, notices = broken_git_make(root, base, "feat")
+
+        -- Expect the refusal that names the fetch and the missing trunk
+        eq(path, nil)
+        ok(message:find("The fetch from origin failed: ", 1, true) == 1, message)
+        ok(message:find("There is no local trunk to start on.", 1, true), message)
+        eq(notices, {})
+        eq(fs.exists(base .. "/" .. fs.basename(root)), false)
+    end)
 
     test("work lists a git worktree's changes and commits no branch reaches", function()
         -- Make a git project and a worktree of it under a central root
