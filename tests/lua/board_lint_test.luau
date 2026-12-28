@@ -51,8 +51,8 @@ local V1 = table.concat({
 local function outcomes(ticked)
     local list = {}
     for i = 1, 3 do
-        list[i] =
-            { id = "o" .. i, name = "outcome " .. i .. " " .. board.JUDGEMENT, done = i <= ticked }
+        local ending = if i == 1 then board.JUDGEMENT else board.CHECK_OPEN .. "dev)"
+        list[i] = { id = "o" .. i, name = `outcome {i} {ending}`, done = i <= ticked }
     end
     return list
 end
@@ -756,6 +756,103 @@ test("lint flags an outcome that names no deciding check in Ready and In Progres
         "00000003 " .. NAME.PROGRESS .. " outcome names no deciding check: bare",
     })
     eq(rule_names(output), { R.OUTCOME_CHECK, R.OUTCOME_CHECK })
+end)
+
+local function judged(count)
+    local list = {}
+    for i = 1, count do
+        list[i] = { id = "o" .. i, name = `judged {i} {board.JUDGEMENT}`, done = false }
+    end
+    return list
+end
+
+test("lint flags a Ready card with two judged outcomes", function()
+    -- Put two judged outcomes on a Ready card
+    local cards = { card(1, NAME.READY, { outcomes = judged(2), claimant = false }) }
+
+    -- Expect one finding that counts and names both
+    local output = cmd_board.run("lint", {}, backend(cards)).output
+    local ending = board.JUDGEMENT
+    eq(findings(output), {
+        `00000001 {NAME.READY} 2 outcomes end in {ending}: judged 1 {ending}, judged 2 {ending}`,
+    })
+    eq(rule_names(output), { R.JUDGED_OUTCOMES })
+end)
+
+test("lint skips judged outcomes where the take refusal does not apply", function()
+    -- Build an epic, a card with children, an unreadable card and cards in other columns
+    local cards = {
+        card(1, NAME.READY, { outcomes = judged(2), claimant = false, kind = "epic" }),
+        card(2, NAME.READY, { outcomes = judged(2), claimant = false }),
+        card(3, NAME.READY, { outcomes = judged(2), claimant = false, outcomes_unreadable = true }),
+        card(4, NAME.REVIEW, { outcomes = judged(2) }),
+        card(5, NAME.BACKLOG, { outcomes = judged(2) }),
+    }
+    local held = { children = { [cards[2].id] = 2 } }
+
+    -- Expect no judged-outcomes finding
+    local output = cmd_board.run("lint", {}, backend(cards, held)).output
+    for _, name in ipairs(rule_names(output)) do
+        ok(name ~= R.JUDGED_OUTCOMES, output)
+    end
+end)
+
+test("lint flags an In Progress card with two judged outcomes", function()
+    -- Spread one and two judged outcomes over In Progress cards
+    local cards = {
+        card(1, NAME.PROGRESS, { outcomes = judged(2) }),
+        card(2, NAME.PROGRESS, { outcomes = judged(1) }),
+    }
+
+    -- Expect only the card with two flagged
+    local output = cmd_board.run("lint", {}, backend(cards)).output
+    eq(rule_names(output), { R.JUDGED_OUTCOMES })
+    eq(#findings(output), 1)
+    ok(findings(output)[1]:find("00000001", 1, true), output)
+end)
+
+test("lint skips judged outcomes on an exempt card", function()
+    -- Give each exempt label a card with two judged outcomes
+    local cards = {
+        card(
+            1,
+            NAME.READY,
+            { outcomes = judged(2), claimant = false, labels = { board.NO_CHANGE } }
+        ),
+        card(
+            2,
+            NAME.READY,
+            { outcomes = judged(2), claimant = false, labels = { board.TRUNK_BLOCKER } }
+        ),
+        card(3, NAME.PROGRESS, { outcomes = judged(2), labels = { board.RUN } }),
+    }
+
+    -- Expect no judged-outcomes finding
+    local output = cmd_board.run("lint", {}, backend(cards)).output
+    for _, name in ipairs(rule_names(output)) do
+        ok(name ~= R.JUDGED_OUTCOMES, output)
+    end
+end)
+
+test("lint reports judged outcomes for one card and by rule", function()
+    -- Build a flagged card beside a clean one
+    local cards = {
+        card(1, NAME.READY, { outcomes = judged(3), claimant = false }),
+        card(2, NAME.READY, { outcomes = judged(1), claimant = false }),
+    }
+
+    -- Name the flagged card and expect its finding
+    local one = cmd_board.run("lint", { "00000001" }, backend(cards))
+    eq(rule_names(one.output), { R.JUDGED_OUTCOMES })
+    eq(one.code, 1)
+
+    -- Name the clean card and expect none
+    eq(cmd_board.run("lint", { "00000002" }, backend(cards)).output, "No findings.")
+
+    -- Select the rule and expect the same finding with its exit
+    local by_rule = cmd_board.run("lint", { "--rule", R.JUDGED_OUTCOMES }, backend(cards))
+    eq(rule_names(by_rule.output), { R.JUDGED_OUTCOMES })
+    eq(by_rule.code, 1)
 end)
 
 test("lint flags an outcome that requires the change on main", function()

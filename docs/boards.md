@@ -1914,9 +1914,9 @@ The rule names are `size`, `plan`, `outcomes-unreadable`, `checks-row`,
 `human-no-question`, `blocked-no-reason`, `no-claimant`, `children-open`,
 `outcomes-unticked`, `built-and-reviewed`, `built-and-verified`,
 `blocked-unclassified`, `owner-question-unlabelled`, `ready-link-blocked`,
-`waiting-promotable`, `waiting-misplaced` and `human-action-ready`. The `plan`
-rule covers the v4 sections, their shapes and the outcome count, and the others
-each name one finding in the list below.
+`waiting-promotable`, `waiting-misplaced`, `human-action-ready` and
+`judged-outcomes`. The `plan` rule covers the v4 sections, their shapes and the
+outcome count, and the others each name one finding in the list below.
 
 An owner question is an open question, as `board.open_question` finds it,
 whose structured question has no addressee, the shape `dev board ask` posts
@@ -3653,6 +3653,12 @@ size, the v4 sections and the outcomes. It adds these:
   `outcome names no deciding check: NAME`, once per outcome that ends with
   neither `(check: ROW)` naming part of a checks row nor `(reviewer
   judgement)`, as `dev.board.unnamed_checks` lists them.
+- In Ready and In Progress, for a card with no children and no epic kind and
+  with readable outcomes: `N outcomes end in (reviewer judgement): NAME, ...`,
+  when two or more outcomes end that way, as `dev.board.judgement_outcomes`
+  lists them. This is the card that `take`, `start`, a move to Ready and an add
+  into Ready refuse. A card labelled `no-change`, `trunk-blocker` or `run` is
+  exempt.
 - In Ready: `red card in Ready`.
 - In Ready, for a card whose `<prefix>.action` field holds `decision`,
   `local-action` or `verification`: `action VALUE only a human can take`. It is

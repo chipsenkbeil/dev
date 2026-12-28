@@ -36,6 +36,7 @@ M.RULE = {
     WAITING_PROMOTABLE = "waiting-promotable",
     WAITING_MISPLACED = "waiting-misplaced",
     HUMAN_ACTION_READY = "human-action-ready",
+    JUDGED_OUTCOMES = "judged-outcomes",
 }
 
 ---The rules whose findings print as warnings and leave the exit code alone.
@@ -345,7 +346,13 @@ function M.card(card: core.Card, opts: Opts): ({ Finding }?, string?, { [number]
             and #card.checks > 0
             and #(opts.bare or {}) > 0
             and card.kind ~= core.Kind.EPIC
-        if lacks_checks or names_checks or lacks_required or lacks_bare then
+        local judges = (column == stages.ready or column == stages.progress)
+            and not card.outcomes_unreadable
+            and card.kind ~= core.Kind.EPIC
+            and not core.labelled(card, core.NO_CHANGE)
+            and not core.labelled(card, core.TRUNK_BLOCKER)
+            and not core.labelled(card, core.RUN)
+        if lacks_checks or names_checks or lacks_required or lacks_bare or judges then
             local found, why = children()
             if not found then
                 return nil, why, nil
@@ -370,6 +377,15 @@ function M.card(card: core.Card, opts: Opts): ({ Finding }?, string?, { [number]
                     ipairs(core.unnamed_checks(core.outcome_names(card.outcomes), card.checks))
                 do
                     add(RULE.OUTCOME_CHECK, "outcome names no deciding check: " .. name)
+                end
+            end
+            if found.total == 0 and judges then
+                local judged = core.judgement_outcomes(core.outcome_names(card.outcomes))
+                if #judged > 1 then
+                    add(
+                        RULE.JUDGED_OUTCOMES,
+                        `{#judged} outcomes end in {core.JUDGEMENT}: {table.concat(judged, ", ")}`
+                    )
                 end
             end
         end
