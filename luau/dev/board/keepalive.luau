@@ -30,7 +30,7 @@ export type Args = {
     ticks: number,
     ---the server's base URL
     url: string,
-    ---the reference of the token, `pass:<entry>`, `keychain:`, `age:`, `env:` or `file:`
+    ---the reference of the token, `pass:<entry>`, `keychain:`, `age:`, `env:`, `file:` or `sops:`
     reference: string,
     ---the seconds between two renewals
     tick: number,

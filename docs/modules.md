@@ -271,17 +271,25 @@ Links a package of files into a target folder, as GNU stow does.
   seconds is killed and the reason is `gpg did not finish within N seconds`.
   `timeout` is a finite number, 0 or more, and defaults to no bound. A bad
   `timeout` raises an argument error for every reference. The `env:`, `file:`,
-  `age:` and `keychain:` references ignore both options.
+  `sops:`, `age:` and `keychain:` references ignore both options.
 - `set(ref, value)` stores a secret, or returns `nil, reason`.
 - A reference is `PREFIX:REST`, and the prefix names the store: `pass:`,
-  `keychain:`, `age:`, `env:` or `file:`. `env:NAME` reads the variable `NAME`,
-  and `set` refuses on it. A variable set to a value that is not UTF-8 returns
-  a reason that names `NAME` and says so, never the value.
+  `keychain:`, `age:`, `env:`, `file:` or `sops:`. `env:NAME` reads the variable
+  `NAME`, and `set` refuses on it. A variable set to a value that is not UTF-8
+  returns a reason that names `NAME` and says so, never the value.
 - `file:/ABSOLUTE/PATH` reads a file another tool provisioned, such as the
   token `devbox-inject` writes at mode 0400. `get` drops one trailing newline
   and refuses a relative path, a missing or empty file, and a file with any
   group or other permission bit, so 0400 and 0600 pass. `set` refuses on it,
   saying the reference is read-only. A reason names the path and never the
+  value.
+- `sops:PATH#KEY` reads the key `KEY` of a file that `sops` encrypted, with
+  `sops decrypt --extract` on the whole file and no smaller copy. `PATH` is
+  absolute or starts with `~/`, and `KEY` holds no quote or backslash. `get`
+  drops one trailing newline and refuses an empty part, any other path, a
+  missing file, a missing sops, a missing key and a failed decrypt, and a
+  missing key says the checkout may predate the key. `set` refuses on it,
+  saying the reference is read-only. A reason names the reference and never the
   value.
 - `age:NAME` keeps one file per entry in a store that dev owns and lays out
   like passage, under the data folder `dev.dirs.data` returns:
@@ -773,7 +781,8 @@ view (`@dev/term` raw mode or the alternate screen) while a step is live.
 - `@dev/board/pombroles`: the calls behind `board role add`, `board role grant`
   and `board device approve`, and the sentence each Pomb refusal becomes.
 - `@dev/board/secretref`: the board token read from a `keychain:`, `age:`,
-  `env:` or `file:` reference through `dev.secret`, kept once per reference.
+  `env:`, `file:` or `sops:` reference through `dev.secret`, kept once per
+  reference.
 - `@dev/board/tokenfile`: the role token files `dev board token mint` writes.
   It holds the directory, the name by a hash of the agent, the 0600 write,
   the read, the delete and the sweep of expired files.

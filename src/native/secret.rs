@@ -36,7 +36,7 @@ const PASS_SUFFIX: &str = ".gpg";
 const PASS_DEFAULT_FOLDER: &str = ".password-store";
 
 /// The prefixes a reference may start with, one per store.
-const PREFIXES: [&str; 5] = ["pass", "keychain", "age", "env", "file"];
+const PREFIXES: [&str; 6] = ["pass", "keychain", "age", "env", "file", "sops"];
 
 /// Creates the `dev.secret` module table.
 ///
@@ -56,6 +56,8 @@ enum Backend<'a> {
     Env(&'a str),
     /// A file at the absolute path in the rest of the reference.
     File(&'a str),
+    /// A key of a sops file, named by an absolute path or one under `~/` and a key after `#`.
+    Sops { path: &'a str, key: &'a str },
     /// An entry in the age store, named by the rest of the reference.
     Age(&'a str),
     /// An entry in the password store, named by the rest of the reference.
@@ -79,6 +81,7 @@ fn backend(reference: &str) -> Result<Backend<'_>, String> {
     match prefix {
         "env" => Ok(Backend::Env(rest)),
         "file" => Ok(Backend::File(rest)),
+        "sops" => sops_parts(rest),
         "age" => Ok(Backend::Age(rest)),
         "keychain" => keychain_parts(rest),
         "pass" => Ok(Backend::Pass(rest)),
@@ -97,6 +100,27 @@ fn keychain_parts(rest: &str) -> Result<Backend<'_>, String> {
                 .to_owned(),
         ),
     }
+}
+
+/// Splits the rest of a `sops:` reference on its last `#` into a file path and a key.
+///
+/// The path must be absolute or start with `~/`, and the key must hold no quote or backslash, which
+/// would end the extract path that `sops` reads.
+fn sops_parts(rest: &str) -> Result<Backend<'_>, String> {
+    const FORM: &str = "the sops: reference must be sops:PATH#KEY";
+    let Some((path, key)) = rest.rsplit_once('#') else {
+        return Err(format!("{FORM} with neither part empty"));
+    };
+    if path.is_empty() || key.is_empty() {
+        return Err(format!("{FORM} with neither part empty"));
+    }
+    if !Path::new(path).is_absolute() && !path.starts_with("~/") {
+        return Err(format!("{FORM} with an absolute PATH or one under ~/"));
+    }
+    if key.contains(['"', '\\']) {
+        return Err(format!("{FORM} with no quote or backslash in KEY"));
+    }
+    Ok(Backend::Sops { path, key })
 }
 
 /// The name of the store this platform keeps `keychain:` entries in.
@@ -259,6 +283,84 @@ fn file_get(path: &str) -> Result<String, String> {
         return Err(format!("the secret file {} is empty", path.display()));
     }
     Ok(text)
+}
+
+/// Reads the value of `key` in the whole sops file at `path`, decrypted by `program`, which is
+/// `sops` outside a test, without its one trailing newline.
+///
+/// Every failure names the reference and holds sops's own words at most, never the value.
+fn sops_get(program: &str, path: &str, key: &str) -> Result<String, String> {
+    let reference = format!("sops:{path}#{key}");
+
+    // Find the file, expanding a leading `~/`
+    let file = match path.strip_prefix("~/") {
+        Some(rest) => dirs::home_dir()
+            .map_err(|reason| format!("cannot find the home folder to read {reference}: {reason}"))?
+            .join(rest),
+        None => PathBuf::from(path),
+    };
+    match fs::metadata(&file) {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(format!(
+                "cannot read {reference}: the sops file {} does not exist",
+                file.display()
+            ));
+        }
+        Err(error) => return Err(io_reason("read", &file, &error)),
+    }
+
+    // Decrypt the key from the whole file with sops
+    let mut command = gpg_program(program);
+    command
+        .arg("decrypt")
+        .arg("--extract")
+        .arg(format!("[\"{key}\"]"))
+        .arg(&file)
+        .stdin(Stdio::null());
+    let output = command.output().map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            format!("cannot read {reference}: sops is not installed or not on the PATH")
+        } else {
+            format!("cannot read {reference}: cannot run sops: {error}")
+        }
+    })?;
+    if !output.status.success() {
+        return Err(sops_failure(&reference, &file, key, &output));
+    }
+
+    // Keep the value, without one trailing newline
+    let mut text = String::from_utf8(output.stdout)
+        .map_err(|_| format!("cannot read {reference}: the value is not UTF-8"))?;
+    if let Some(stripped) = text.strip_suffix('\n') {
+        text.truncate(stripped.len());
+    }
+    if text.is_empty() {
+        return Err(format!("cannot read {reference}: the value is empty"));
+    }
+    Ok(text)
+}
+
+/// Words a sops that exited non-zero, as a missing key when its stderr holds sops's own
+/// `Key not found: KEY` and as its own stderr, trimmed, otherwise.
+fn sops_failure(reference: &str, file: &Path, key: &str, output: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = stderr.trim();
+    let lower = stderr.to_lowercase();
+    if lower.contains("key not found:") && !lower.contains("secret key") {
+        return format!(
+            "cannot read {reference}: the key {key} is not in {}, the checkout may predate the paste of the key",
+            file.display()
+        );
+    }
+    if stderr.is_empty() {
+        format!(
+            "cannot read {reference}: sops failed with {}",
+            output.status
+        )
+    } else {
+        format!("cannot read {reference}: sops failed: {stderr}")
+    }
 }
 
 /// Finds the folder that holds the age store and its identity file, under the data folder.
@@ -525,7 +627,7 @@ fn gpg() -> Command {
     gpg_program("gpg")
 }
 
-/// Starts `program` as gpg, with the environment of the overlay.
+/// Starts `program` as gpg or sops, with the environment of the overlay.
 fn gpg_program(program: &str) -> Command {
     let mut command = Command::new(program);
     overlay::apply(&mut command);
@@ -760,6 +862,7 @@ fn resolve_with(reference: &str, read: PassRead) -> Result<String, String> {
     match backend(reference)? {
         Backend::Env(name) => env_get(name),
         Backend::File(path) => file_get(path),
+        Backend::Sops { path, key } => sops_get("sops", path, key),
         Backend::Age(name) => age_get(&age_root()?, name),
         Backend::Pass(name) => pass_get("gpg", &pass_root()?, name, read),
         Backend::Keychain { service, account } => keychain_get(native_store(), service, account),
@@ -771,6 +874,9 @@ fn store(reference: &str, value: &str) -> Result<bool, String> {
     match backend(reference)? {
         Backend::Env(_) => Err("the env: backend cannot store a secret".to_owned()),
         Backend::File(_) => Err("the file: reference is read-only, dev never writes it".to_owned()),
+        Backend::Sops { .. } => {
+            Err("the sops: reference is read-only, dev never writes it".to_owned())
+        }
         Backend::Age(name) => age_set(&age_root()?, name, value),
         Backend::Pass(name) => pass_set(&pass_root()?, name, value),
         Backend::Keychain { service, account } => {
@@ -859,14 +965,14 @@ mod tests {
     }
 
     #[test]
-    fn resolve_should_name_the_five_prefixes() {
+    fn resolve_should_name_the_six_prefixes() {
         for reference in ["vault:x", "plain"] {
             let reason = resolve(reference).unwrap_err();
-            assert_eq!(PREFIXES.len(), 5);
+            assert_eq!(PREFIXES.len(), 6);
             for prefix in PREFIXES {
                 assert!(reason.contains(&format!("{prefix}:")), "{reason}");
             }
-            assert!(reason.contains("file:"), "{reason}");
+            assert!(reason.contains("sops:"), "{reason}");
         }
     }
 
@@ -944,6 +1050,192 @@ mod tests {
     #[test]
     fn store_should_refuse_a_file_reference() {
         let reason = store("file:/run/devbox/token", SECRET).unwrap_err();
+        assert!(reason.contains("read-only"), "{reason}");
+        assert!(!reason.contains(SECRET), "{reason}");
+    }
+
+    /// A stand-in `sops` first and alone on the PATH of every program dev starts, which holds the
+    /// lock of the stand-ins and puts the PATH back on drop.
+    struct Sops {
+        _lock: std::sync::MutexGuard<'static, ()>,
+        dir: TempDir,
+        original: Option<String>,
+    }
+
+    impl Sops {
+        /// Writes the stand-in that runs the shell script `body`, or none when `body` is `None`.
+        fn new(body: Option<&str>) -> Self {
+            let lock = stand_in_lock();
+            let dir = TempDir::new().unwrap();
+            if let Some(body) = body {
+                stand_in_as(&dir, "sops", body);
+            }
+            let original = overlay::get("PATH");
+            overlay::set("PATH", dir.path().to_str());
+            Self {
+                _lock: lock,
+                dir,
+                original,
+            }
+        }
+
+        /// Gives the path of the file the stand-in's script writes its arguments to.
+        fn args(&self) -> PathBuf {
+            self.dir.path().join("args")
+        }
+
+        /// Writes a stand-in that records its arguments and prints the secret.
+        fn printing() -> Self {
+            let sops = Self::new(None);
+            let body = format!(
+                "echo \"$@\" > {}\necho {SECRET}",
+                sops.dir.path().join("args").display()
+            );
+            stand_in_as(&sops.dir, "sops", &body);
+            sops
+        }
+    }
+
+    impl Drop for Sops {
+        fn drop(&mut self) {
+            overlay::set("PATH", self.original.as_deref());
+        }
+    }
+
+    #[test]
+    fn resolve_should_read_a_sops_reference() {
+        let sops = Sops::printing();
+        let file = sops.dir.path().join("secrets.yaml");
+        fs::write(&file, "encrypted").unwrap();
+
+        // Read the key from the whole file, in the one call sops needs
+        let reference = format!("sops:{}#pomb_lead_token", file.display());
+        assert_eq!(resolve(&reference).unwrap(), SECRET);
+        let recorded = fs::read_to_string(sops.args()).unwrap();
+        assert_eq!(
+            recorded.trim(),
+            format!("decrypt --extract [\"pomb_lead_token\"] {}", file.display())
+        );
+    }
+
+    #[test]
+    fn resolve_should_refuse_a_sops_reference() {
+        // Refuse a reference with an empty part or no key
+        for reference in [
+            "sops:",
+            "sops:#key",
+            "sops:/abs/file.yaml#",
+            "sops:/abs/file.yaml",
+        ] {
+            let reason = resolve(reference).unwrap_err();
+            assert!(reason.contains("sops:PATH#KEY"), "{reference}: {reason}");
+            assert!(
+                reason.contains("neither part empty"),
+                "{reference}: {reason}"
+            );
+        }
+
+        // Refuse a path that is neither absolute nor under ~/
+        for reference in [
+            "sops:file.yaml#key",
+            "sops:./file.yaml#key",
+            "sops:~other/file.yaml#key",
+        ] {
+            let reason = resolve(reference).unwrap_err();
+            assert!(reason.contains("absolute PATH"), "{reference}: {reason}");
+        }
+
+        // Refuse a key that would end the extract path
+        for reference in ["sops:/abs/file.yaml#a\"b", "sops:/abs/file.yaml#a\\b"] {
+            let reason = resolve(reference).unwrap_err();
+            assert!(
+                reason.contains("no quote or backslash"),
+                "{reference}: {reason}"
+            );
+        }
+
+        // Accept a path under ~/ and split on the last #
+        assert!(matches!(
+            sops_parts("~/a/b.yaml#k"),
+            Ok(Backend::Sops {
+                path: "~/a/b.yaml",
+                key: "k"
+            })
+        ));
+        assert!(matches!(
+            sops_parts("/a#b/c.yaml#k"),
+            Ok(Backend::Sops {
+                path: "/a#b/c.yaml",
+                key: "k"
+            })
+        ));
+    }
+
+    #[test]
+    fn resolve_should_name_a_sops_failure() {
+        // Name a missing sops binary
+        let sops = Sops::new(None);
+        let file = sops.dir.path().join("secrets.yaml");
+        fs::write(&file, "encrypted").unwrap();
+        let reference = format!("sops:{}#pomb_lead_token", file.display());
+        let reason = resolve(&reference).unwrap_err();
+        assert!(reason.contains(&reference), "{reason}");
+        assert!(reason.contains("sops is not installed"), "{reason}");
+        drop(sops);
+
+        // Name a missing file
+        let sops = Sops::printing();
+        let absent = sops.dir.path().join("absent.yaml");
+        let reference = format!("sops:{}#pomb_lead_token", absent.display());
+        let reason = resolve(&reference).unwrap_err();
+        assert!(reason.contains(&reference), "{reason}");
+        assert!(reason.contains("does not exist"), "{reason}");
+        assert!(!reason.contains(SECRET), "{reason}");
+        drop(sops);
+
+        // Name a missing key, and say the checkout may predate the paste
+        let (reference, reason) = failing_sops("echo 'Key not found: pomb_lead_token' >&2\nexit 1");
+        assert!(reason.contains(&reference), "{reason}");
+        assert!(
+            reason.contains("checkout may predate the paste"),
+            "{reason}"
+        );
+        assert!(reason.contains("secrets.yaml"), "{reason}");
+
+        // Name a failed decrypt with sops's own words, even when gpg lacks a secret key
+        for words in ["failed to get the data key", "gpg: secret key not found"] {
+            let (reference, reason) = failing_sops(&format!("echo '{words}' >&2\nexit 128"));
+            assert!(reason.contains(&reference), "{reason}");
+            assert!(reason.contains(words), "{reason}");
+            assert!(!reason.contains("predate"), "{reason}");
+        }
+
+        // Name a failure that said nothing, and an empty or non-UTF-8 value, without the value
+        let (reference, reason) = failing_sops("exit 3");
+        assert!(reason.contains(&reference), "{reason}");
+        assert!(reason.contains("sops failed with"), "{reason}");
+        for (body, sentence) in [("echo", "is empty"), ("printf '\\377\\376'", "not UTF-8")] {
+            let (reference, reason) = failing_sops(body);
+            assert!(reason.contains(&reference), "{body}: {reason}");
+            assert!(reason.contains(sentence), "{body}: {reason}");
+            assert!(!reason.contains(SECRET), "{body}: {reason}");
+        }
+    }
+
+    /// Reads a key of a file with a stand-in sops that runs `body`, and gives the reference and why
+    /// the read failed.
+    fn failing_sops(body: &str) -> (String, String) {
+        let sops = Sops::new(Some(body));
+        let file = sops.dir.path().join("secrets.yaml");
+        fs::write(&file, "encrypted").unwrap();
+        let reference = format!("sops:{}#pomb_lead_token", file.display());
+        let reason = resolve(&reference).unwrap_err();
+        (reference, reason)
+    }
+
+    #[test]
+    fn store_should_refuse_a_sops_reference() {
+        let reason = store("sops:/home/dev/secrets.yaml#token", SECRET).unwrap_err();
         assert!(reason.contains("read-only"), "{reason}");
         assert!(!reason.contains(SECRET), "{reason}");
     }
@@ -1232,7 +1524,12 @@ mod tests {
 
     /// Writes an executable stand-in for gpg that runs the shell script `body`.
     fn stand_in(dir: &TempDir, body: &str) -> String {
-        let script = dir.path().join("fake-gpg");
+        stand_in_as(dir, "fake-gpg", body)
+    }
+
+    /// Writes an executable stand-in named `name` that runs the shell script `body`.
+    fn stand_in_as(dir: &TempDir, name: &str, body: &str) -> String {
+        let script = dir.path().join(name);
         fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
         #[cfg(unix)]
         {

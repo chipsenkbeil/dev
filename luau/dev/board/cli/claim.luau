@@ -38,7 +38,8 @@ local DRY_ADMIN =
     "Dry run: reading with the lead token and signing in as no admin. A step the lead token cannot read is named below."
 local CLIENT_CHARS = 80
 local FROM_FLAG = "--from"
-local LEAD_TOKEN_SET = "Set it to a `pass:`, `keychain:`, `age:`, `env:` or `file:` reference"
+local LEAD_TOKEN_SET =
+    "Set it to a `pass:`, `keychain:`, `age:`, `env:`, `file:` or `sops:` reference"
 
 ---What a board command returns: the line to print on success, a code and a message on failure.
 export type Result = common.Result

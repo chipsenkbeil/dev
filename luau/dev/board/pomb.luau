@@ -115,7 +115,7 @@ local TOP = 0
 local COMMENT_KIND = core.ACTOR.AGENT
 local ACTORS: { [string]: string } = { user = core.ACTOR.HUMAN, api_token = core.ACTOR.AGENT }
 local BAD_REF = "Set [board.pomb] %s in ~/.config/dev/config.toml to a reference that starts with"
-    .. " pass:, keychain:, age:, env: or file:."
+    .. " pass:, keychain:, age:, env:, file: or sops:."
 local TEMPLATE = "agent project"
 local UTC_STAMP = "!%Y-%m-%dT%H:%M:%S"
 local STAMP_CHARS = 19
@@ -206,8 +206,8 @@ M.Reason = Reasons
 export type Opts = {
     ---the server's base URL
     url: string,
-    ---a `pass:`, `keychain:`, `age:`, `env:` or `file:` reference, unneeded when `authorize` gives
-    ---a token
+    ---a `pass:`, `keychain:`, `age:`, `env:`, `file:` or `sops:` reference, unneeded when
+    ---`authorize` gives a token
     token: string?,
     ---the board's name
     name: string,
@@ -445,8 +445,8 @@ local function issued(): (string?, string?)
     return value, nil
 end
 
----Read the worker token from a `pass:`, `keychain:`, `age:`, `env:` or `file:` reference, without
----a prompt.
+---Read the worker token from a `pass:`, `keychain:`, `age:`, `env:`, `file:` or `sops:` reference,
+---without a prompt.
 ---
 ---A locked password store fails at once instead of waiting for a pinentry. For a `pass:`
 ---reference on a machine with `security`, the Keychain answers first and the store is read only

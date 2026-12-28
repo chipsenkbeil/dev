@@ -313,6 +313,7 @@ test("dev config writes each reference prefix as typed and refuses a path out", 
         "age:a/b",
         "env:POMB_TOKEN",
         "file:/run/devbox/pomb-lead-token",
+        "sops:~/secrets/tokens.yaml#pomb_lead_token",
     }
     for _, reference in ipairs(references) do
         local input = lines({ "https://u", reference, "h", "", "", "", "" })
@@ -329,13 +330,14 @@ test("dev config writes each reference prefix as typed and refuses a path out", 
         ["age:/x"] = "The age: reference names an entry in the store, not a path out.",
         ["env:"] = "The token reference env: needs an entry after the colon.",
         ["file:"] = "The token reference file: needs an entry after the colon.",
+        ["sops:"] = "The token reference sops: needs an entry after the colon.",
     }
     for bad, sentence in pairs(refusals) do
         local input = lines({ "https://u", bad, "" })
         local out, code, body = wizard(nil, true, input, no_bus(support.tempdir()))
         eq(code, 1)
         ok(out:find(sentence, 1, true), out)
-        if bad ~= "env:" and bad ~= "file:" then
+        if bad ~= "env:" and bad ~= "file:" and bad ~= "sops:" then
             eq(out:find(bad, 1, true), nil)
         end
         eq(body:find("token", 1, true), nil)

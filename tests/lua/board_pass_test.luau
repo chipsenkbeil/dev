@@ -560,7 +560,7 @@ test("a missing user url or token reference is a plain error", function()
     eq(code, 1)
     ok(out:find("`[board.pomb]`", 1, true), out)
 
-    -- Refuse a token that has none of the five prefixes
+    -- Refuse a token that has none of the six prefixes
     root, home = sandbox({
         user = table.concat({
             "[board.pomb]",
@@ -572,7 +572,7 @@ test("a missing user url or token reference is a plain error", function()
     out, code = dev(root, home, { "board", "ls" })
     eq(code, 1)
     ok(out:find("[board.pomb] token", 1, true), out)
-    ok(out:find("pass:, keychain:, age:, env: or file:", 1, true), out)
+    ok(out:find("pass:, keychain:, age:, env:, file: or sops:", 1, true), out)
 
     -- Expect no gpg call and no request
     eq(read(root, "calls"), "")
