@@ -122,7 +122,7 @@ type Doc = {
     cap: Cap?,
     ---the machines `ls` reports
     machines: { Machine }?,
-    ---the projects `ci box install-tools` handled
+    ---the projects `ci box tools install` handled
     installed: { Installed }?,
 }
 
@@ -1707,7 +1707,7 @@ function M.tools_install(opts: Flags, args: Words, ctx: command.Ctx): number
         auto = true,
         rest = true,
     })
-    local ci_args = box_args("install-tools", name)
+    local ci_args = { "tools", "install", name, "--json" }
     if #parsed.pos > 1 then
         ci_args[#ci_args + 1] = "--"
         for i = 2, #parsed.pos do

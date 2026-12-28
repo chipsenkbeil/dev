@@ -365,7 +365,7 @@ Every box is named by ci, and dev takes the host only from the box's
   - When ci cannot retag the box, its reason prints on standard error, as for
     the other box commands, and dev exits with ci's code.
 - `tools install [BOX] [PROJECT...]`: reinstalls a running box's tools through
-  `ci box install-tools BOX --json`, with the projects after `--`.
+  `ci box tools install BOX --json`, with the projects after `--`.
   - It prints `<project>: tools installed` or
     `<project>: no .dev/tools.tsv, nothing installed` per project, and
     `no projects` when ci installed none.

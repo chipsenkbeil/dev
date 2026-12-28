@@ -42,7 +42,7 @@ local function sandbox()
     end
 
     -- Answer the tool install as well
-    assert(fs.write(root .. "/install-tools.json", '{"ok":true,"installed":[]}'))
+    assert(fs.write(root .. "/tools.json", '{"ok":true,"installed":[]}'))
 
     -- Stand in for ci
     support.fake_ci(root)
@@ -88,7 +88,7 @@ local COMMANDS = {
     { { "box", "stop" }, "Stop which box?", "stop run-a --json" },
     { { "box", "resume" }, "Resume which box?", "resume stop-a --json" },
     { { "box", "extend", "--keep" }, "Extend which box?", "extend run-a --keep --json" },
-    { { "box", "tools", "install" }, "Install tools on which box?", "install-tools run-a --json" },
+    { { "box", "tools", "install" }, "Install tools on which box?", "tools install run-a --json" },
     { { "box", "delete", "-y" }, "Delete which box?", "delete run-a --json" },
 }
 
@@ -97,7 +97,7 @@ for _, case in ipairs(COMMANDS) do
     test("dev " .. table.concat(words, " ") .. " picks a box on a terminal", function()
         -- Run the command and answer the picker
         local root = sandbox()
-        local pick = case[3]:match("^%S+ (%S+)")
+        local pick = case[3]:match("%a+%-a")
         local _, code = support.dev(root, words, env(root, { FAKE_PICK = pick }))
         eq(code, 0)
 

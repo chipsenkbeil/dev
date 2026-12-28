@@ -341,19 +341,19 @@ out="$(box box extend myproject-k3x --ttl 2 --keep 2>&1)"
 assert_eq "extend refuses --ttl with --keep" "$?" "2"
 
 reset
-fx install-tools "$(jq -c '. + {installed: [{project: "myproject", manifest: true}, {project: "dotfiles", manifest: false}]}' <<<"$(doc "$RUNNING")")"
+fx tools "$(jq -c '. + {installed: [{project: "myproject", manifest: true}, {project: "dotfiles", manifest: false}]}' <<<"$(doc "$RUNNING")")"
 out="$(box box tools install myproject-k3x)"
-assert_eq "tools install argv" "$(calls)" "ci box install-tools myproject-k3x --json"
+assert_eq "tools install argv" "$(calls)" "ci box tools install myproject-k3x --json"
 assert_eq "tools install output" "$out" "myproject: tools installed
 dotfiles: no .dev/tools.tsv, nothing installed"
 reset
-fx install-tools "$(doc "$RUNNING")"
+fx tools "$(doc "$RUNNING")"
 box box tools install myproject-k3x myproject dotfiles >/dev/null 2>&1
-assert_eq "tools install sends projects after --" "$(calls)" "ci box install-tools myproject-k3x --json -- myproject dotfiles"
+assert_eq "tools install sends projects after --" "$(calls)" "ci box tools install myproject-k3x --json -- myproject dotfiles"
 out="$(box box tools install myproject-k3x --project x 2>&1)"
 assert_eq "tools install refuses the removed --project" "$?" "2"
 reset
-fx install-tools '{"ok":false,"error":{"code":"bad_state","message":"Box ci-abc is stopped, and only a running box can have its tools installed","state":"stopped"}}' 6
+fx tools '{"ok":false,"error":{"code":"bad_state","message":"Box ci-abc is stopped, and only a running box can have its tools installed","state":"stopped"}}' 6
 out="$(box box tools install ci-abc 2>&1)"
 assert_eq "tools install on a stopped box exits with ci's 6" "$?" "6"
 assert_eq "tools install passes ci's message on" "$out" "dev box tools install: Box ci-abc is stopped, and only a running box can have its tools installed"
