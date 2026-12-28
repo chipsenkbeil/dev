@@ -428,10 +428,30 @@ local HELD_BY = {
     [RED] = { [RED] = true, [GREEN] = true, [BEFORE] = true, [IN_RANGE] = true },
 }
 
----Say whether a revision holds a commit by the table above.
-local function held_by_range(_, commit, rev)
-    local held = HELD_BY[rev]
-    return held ~= nil and held[commit] == true
+---Read the commits the tip holds and the base lacks by `HELD_BY`, as land.range does.
+---
+---A tip outside the table is a commit the repo lacks and a base outside it leaves the whole tip.
+local function held_by_range(_, tip, base)
+    local held = HELD_BY[tip]
+    if held == nil then
+        return nil
+    end
+    local lacked = HELD_BY[base] or {}
+    local commits = {}
+    for commit in pairs(held) do
+        commits[commit] = not lacked[commit] or nil
+    end
+    return commits
+end
+
+---Make a range reader that counts its calls over `HELD_BY`.
+local function counting_range()
+    local reader = { calls = 0 }
+    reader.read = function(...)
+        reader.calls += 1
+        return held_by_range(...)
+    end
+    return reader
 end
 
 ---Write one line of `ci run --list --all --json`.
@@ -1315,7 +1335,7 @@ test("trunk report links no card when the failed commit is not in the local repo
         },
     })
     local line = trunk_report(root, board.open, board.add, function()
-        return false
+        return nil
     end)
 
     -- Expect a card that says why it links nothing
@@ -1479,13 +1499,208 @@ test("trunk report notes no verdict when the run's commit is not in the local re
     })
     local board = ranged_board()
     trunk_report(root, board.open, board.add, function()
-        return false
+        return nil
     end)
 
     -- Expect no note and no board read
     eq(board.noted, {})
     eq(board.read, {})
 end)
+
+test("trunk report reads the range once for fifty landed cards of a failed run", function()
+    -- Land fifty cards, half inside the range and half before it
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local cards = {}
+    for i = 1, 50 do
+        cards[i] = {
+            id = `{string.format("%08x", i)}-{i}`,
+            name = `Card {i}`,
+            column = support.COLUMN_NAME.DONE,
+            done = true,
+            landed = if i % 2 == 0 then IN_RANGE else BEFORE,
+        }
+    end
+    local board = fake_board(cards)
+    local reader = counting_range()
+    trunk_report(root, board.open, board.add, reader.read)
+
+    -- Expect one range read, and a name for each of the twenty-five cards in the range only
+    eq(reader.calls, 1)
+    local problem = flag(board.added[1], "--problem")
+    ok(problem:find("Card 2,", 1, true), problem)
+    ok(problem:find("Card 50.", 1, true), problem)
+    eq(problem:find("Card 1,", 1, true), nil)
+    eq(problem:find("Card 49", 1, true), nil)
+end)
+
+test("trunk report reads no range for a green run with no earlier green run", function()
+    -- Pass the only run and land a card
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", { { run = "r1", commit = RED, status = "passed" } })
+    local board = fake_board({
+        {
+            id = "aaaaaaaa-1",
+            name = "In range",
+            column = support.COLUMN_NAME.DONE,
+            done = true,
+            landed = IN_RANGE,
+        },
+    })
+    local reader = counting_range()
+
+    -- Expect no line, no card, no range read and no board read
+    eq(trunk_report(root, board.open, board.add, reader.read), nil)
+    eq(reader.calls, 0)
+    eq(board.added, {})
+    eq(board.read, {})
+end)
+
+test("trunk report leaves the range open at its start when the green commit is unknown", function()
+    -- Fail a run whose last green commit the repo lacks
+    local root = board_sandbox_support.sandbox()
+    local unknown = string.rep("e", 40)
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = unknown, status = "passed" },
+    })
+    local board = fake_board({
+        {
+            id = "aaaaaaaa-1",
+            name = "Old",
+            column = support.COLUMN_NAME.DONE,
+            done = true,
+            landed = BEFORE,
+        },
+    })
+    trunk_report(root, board.open, board.add, held_by_range)
+
+    -- Expect the card named, as the whole history of the failed commit is the range
+    local problem = flag(board.added[1], "--problem")
+    ok(problem:find("aaaaaaaa Old.", 1, true), problem)
+end)
+
+local RANGE_SCRIPT = table.concat({
+    'local trunk = require("@dev/board/trunk")',
+    'local os = require("@dev/os")',
+    "local landed = {}",
+    'for id in os.getenv("LANDED"):gmatch("%x+") do',
+    "    landed[#landed + 1] = id",
+    "end",
+    "local reads = 0",
+    "local backend = { stages = { ready = 'Ready', release = 'Release' } }",
+    "function backend.cards()",
+    "    local listed = {}",
+    "    for i = 1, #landed do",
+    "        listed[i] = { id = `card{i}-x`, name = `Card {i}`, column = 'Done', done = true }",
+    "    end",
+    "    return listed",
+    "end",
+    "function backend.comments(_, id)",
+    "    reads += 1",
+    "    local at = landed[tonumber(id:match('%d+'))]",
+    "    return { { body = `Landed commit {at} (change x) on trunk, run by n.` } }",
+    "end",
+    "function backend.card(_, id) return { id = id, description = '' } end",
+    "function backend.note() return true end",
+    "function backend.links() return {} end",
+    "function backend.link() return true end",
+    "local line = trunk.report(os.getenv('ROOT'), 'mine', function() return backend end,",
+    "    function() return { output = 'card-1' } end)",
+    "print(`reads={reads} {line}`)",
+    "",
+}, "\n")
+
+---Make a repo of six commits in a sandbox root, as git or as jj, and list the commit ids.
+local function repo_of_six(root, kind)
+    local quiet = { stdout = "null", stderr = "null" }
+    local ids = {}
+    if kind == "git" then
+        eq(os.run({ "git", "init", "-q", "-b", "main", root }, quiet), 0)
+    else
+        eq(os.run({ "jj", "git", "init", root }, quiet), 0)
+    end
+    for i = 1, 6 do
+        assert(fs.write(`{root}/chain{i}.txt`, `{i}\n`))
+        if kind == "git" then
+            eq(os.run({ "git", "-C", root, "add", "-A" }, quiet), 0)
+            local commit = {
+                "git",
+                "-C",
+                root,
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                `feat: {i}`,
+            }
+            eq(os.run(commit, quiet), 0)
+            ids[i] = (os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):gsub("\n$", ""))
+        else
+            eq(os.run({ "jj", "-R", root, "commit", "-m", `feat: {i}` }, quiet), 0)
+            local argv = { "jj", "-R", root, "log", "-r", "@-", "--no-graph", "-T", "commit_id" }
+            ids[i] = (os.capture(argv))
+        end
+    end
+    return ids
+end
+
+---Run the trunk report of a failed run over four landed cards at -vv and count its range reads.
+local function range_spawns(kind)
+    -- Fail the sixth commit after a green second one, with three cards between and one before
+    local root = board_sandbox_support.sandbox()
+    local ids = repo_of_six(root, kind)
+    runs_file(root, "trunk", {
+        { run = "r2", commit = ids[6], status = "failed" },
+        { run = "r1", commit = ids[2], status = "passed" },
+    })
+    local script = `{support.tempdir()}/range.luau`
+    assert(fs.write(script, RANGE_SCRIPT))
+
+    -- Run the report with every spawn logged
+    local env = {
+        ROOT = root,
+        PATH = `{root}/bin:{os.getenv("PATH")}`,
+        LANDED = table.concat({ ids[1], ids[3], ids[4], ids[5] }, " "),
+        CI = "",
+        DEV_REMOTE = "0",
+        XDG_CONFIG_HOME = support.tempdir(),
+    }
+    local out = os.capture({ support.DEV, "-vv", "-l", script }, {
+        cwd = root,
+        stderr = "stdout",
+        env = env,
+    })
+
+    -- Count the finished spawns that read a range of commits, each logged once with its exit code
+    local reads = 0
+    for line in out:gmatch("[^\n]+") do
+        local ended = line:find(": exit ", 1, true)
+        if ended and line:find(if kind == "git" then "rev-list" else "::(", 1, true) then
+            reads += 1
+        end
+    end
+    return reads, out
+end
+
+for _, kind in ipairs({ "git", "jj" }) do
+    if kind == "git" or os.which("jj") then
+        test(`trunk report starts one {kind} process for the range of four landed cards`, function()
+            -- Expect one range spawn and a read of every landed card's notes
+            local reads, out = range_spawns(kind)
+            eq(reads, 1, out)
+            ok(out:find("reads=4 trunk: run r2 failed", 1, true), out)
+        end)
+    end
+end
 
 test("trunk report files a card for the red pipeline and none for the green one", function()
     -- List two trigger pipelines, one red and one green

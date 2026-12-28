@@ -95,6 +95,9 @@ export type Add = (backend: core.Backend, argv: { string }) -> Added
 ---The test of whether a revision holds a commit.
 export type Holds = (root: string, commit: string, rev: string) -> boolean
 
+---The read of the commits a tip holds and a base lacks, nil when the tip is not in the repo.
+export type Range = (root: string, tip: string, base: string) -> { [string]: boolean }?
+
 ---A card landed in a red run's range.
 type Found = {
     ---the card's full id
@@ -719,8 +722,8 @@ type Filing = {
     root: string,
     ---files a card the way `board add` does
     add: Add,
-    ---says whether a revision holds a commit
-    holds: Holds,
+    ---reads the commits one revision holds and another lacks
+    range: Range,
 }
 
 ---List the landed cards whose commit the failed run holds and the last green run lacks.
@@ -736,7 +739,8 @@ local function range_cards(filing: Filing, reading: Reading): ({ Found }, RangeS
     if not green then
         return {}, RANGE.NO_GREEN
     end
-    if not filing.holds(filing.root, reading.run.commit, reading.run.commit) then
+    local commits = filing.range(filing.root, reading.run.commit, green.commit)
+    if not commits then
         return {}, RANGE.UNREAD
     end
 
@@ -753,7 +757,6 @@ local function range_cards(filing: Filing, reading: Reading): ({ Found }, RangeS
 
     -- Keep each landed card whose commit sits in the range
     local found: { Found } = {}
-    local root, holds = filing.root, filing.holds
     for _, card in ipairs(filing.cards) do
         local waiting = card.column == stages.release
         local done = card.done
@@ -762,12 +765,7 @@ local function range_cards(filing: Filing, reading: Reading): ({ Found }, RangeS
         if waiting or done then
             local comments = backend:comments(card.id)
             local landed = comments and land.landed_commit(comments)
-            if
-                comments
-                and landed
-                and holds(root, landed, reading.run.commit)
-                and not holds(root, landed, green.commit)
-            then
+            if comments and landed and commits[landed] then
                 found[#found + 1] = { id = card.id, name = card.name, comments = comments }
             end
         end
@@ -1021,14 +1019,14 @@ end
 ---@param repo the repo name ci knows the runs by
 ---@param open opens the board when a card is to be filed
 ---@param add files a card the way `board add` does
----@param holds says whether a revision holds a commit, `land.holds` when nil
+---@param range reads the commits one revision holds and another lacks, `land.range` when nil
 ---@return line the lines to print, nil when there is nothing to say
 function M.report(
     root: string,
     repo: string,
     open: () -> (core.Backend?, string?),
     add: Add,
-    holds: Holds?
+    range: Range?
 ): string?
     -- Say nothing unless some pipeline's newest run failed
     local readings, readable, skipped = M.read(root, repo)
@@ -1077,7 +1075,7 @@ function M.report(
         stages = stages,
         root = root,
         add = add,
-        holds = holds or land.holds,
+        range = range or land.range,
     }
     for _, reading in ipairs(verdicts) do
         local found: { Found }

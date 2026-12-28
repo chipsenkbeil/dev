@@ -2759,6 +2759,60 @@ function M.holds(root: string, commit: string, rev: string): boolean
     return out ~= nil and out:match("^%x+\n") ~= nil
 end
 
+local function commit_ids(out: string?): { string }?
+    if out == nil then
+        return nil
+    end
+    local ids = {}
+    for id in out:gmatch("%x+") do
+        ids[#ids + 1] = id
+    end
+    return ids
+end
+
+---Read the commits of a tip that a base lacks, from one process.
+---
+---A base the repo does not know leaves the whole history of the tip. A shortened commit of the
+---set reads as its full id.
+---@param root the project root
+---@param tip the revision that ends the range
+---@param base the revision whose history the range leaves out
+---@return commits the full commit ids as keys, nil when the tip is not in the repo
+function M.range(root: string, tip: string, base: string): { [string]: boolean }?
+    local MIN_SHORT_COMMIT_CHARS = 4
+    local ids
+    if vcs.backend(root) == vcs.GIT then
+        ids = commit_ids(git_out(root, "rev-list", tip, "^" .. base))
+            or commit_ids(git_out(root, "rev-list", tip))
+    else
+        ids = commit_ids(
+            jj_out(root, "log", "-r", `::({tip}) ~ ::({base})`, "--no-graph", "-T", COMMIT_TEMPLATE)
+        ) or commit_ids(
+            jj_out(root, "log", "-r", `::({tip})`, "--no-graph", "-T", COMMIT_TEMPLATE)
+        )
+    end
+    if ids == nil then
+        return nil
+    end
+    local set: { [string]: boolean } = {}
+    for _, id in ipairs(ids) do
+        set[id] = true
+    end
+    return setmetatable(set, {
+        __index = function(_, short: string): boolean?
+            if #short < MIN_SHORT_COMMIT_CHARS then
+                return nil
+            end
+            for id in pairs(set) do
+                if id:sub(1, #short) == short then
+                    return true
+                end
+            end
+            return nil
+        end,
+    })
+end
+
 ---Say whether a revision holds a revert of a landed commit, found by the line `This reverts
 ---commit`.
 ---@param root the project root

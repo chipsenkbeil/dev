@@ -1354,7 +1354,63 @@ test("a git card with a land note is refused without the no-change label sentenc
     end)
 end)
 
+test("land.range reads the commits of a tip that a base lacks from a git repo", function()
+    landing_env(function()
+        -- Commit twice on top of the first commit
+        local root = repo({ ["f.txt"] = "f\n" })
+        local first = head(root)
+        local second, third
+        for i, name in ipairs({ "g.txt", "h.txt" }) do
+            write(root, name, "x\n")
+            git(root, "add", "-A")
+            git(root, "commit", "-q", "-m", `feat: {name}`)
+            if i == 1 then
+                second = head(root)
+            else
+                third = head(root)
+            end
+        end
+
+        -- Expect the two commits past the base, a shortened one matching its full id, and no more
+        local commits = land.range(root, third, first)
+        eq({ commits[second], commits[third], commits[first] }, { true, true, nil })
+        eq(commits[second:sub(1, 12)], true)
+        eq(commits[second:sub(1, 3)], nil)
+        eq(commits[second:sub(1, 4)], true)
+
+        -- Expect the whole history for a base the repo lacks and nothing for a tip it lacks
+        eq(land.range(root, third, string.rep("e", 40))[first], true)
+        eq(land.range(root, string.rep("e", 40), first), nil)
+    end)
+end)
+
 if os.which("jj") then
+    test("land.range reads the commits of a tip that a base lacks from a jj repo", function()
+        -- Commit twice in a jj repo
+        local root = assert(fs.realpath(support.tempdir()))
+        local init = { stdout = "null", stderr = "null" }
+        eq(os.run({ "jj", "git", "init", root }, init), 0)
+        write(root, "f.txt", "f\n")
+        eq(os.run({ "jj", "-R", root, "commit", "-m", "feat: f" }, init), 0)
+        write(root, "g.txt", "g\n")
+        eq(os.run({ "jj", "-R", root, "commit", "-m", "feat: g" }, init), 0)
+        local function id(rev)
+            local argv = { "jj", "-R", root, "log", "-r", rev, "--no-graph", "-T", "commit_id" }
+            return (os.capture(argv))
+        end
+        local first, second = id("@--"), id("@-")
+
+        -- Expect the commits past the base, a shortened one matching its full id, and no more
+        local commits = land.range(root, "@-", first)
+        eq({ commits[second], commits[first] }, { true, nil })
+        eq(commits[second:sub(1, 12)], true)
+        eq(commits[second:sub(1, 3)], nil)
+
+        -- Expect the whole history for a base the repo lacks and nothing for a tip it lacks
+        eq(land.range(root, "@-", string.rep("e", 40))[first], true)
+        eq(land.range(root, string.rep("e", 40), first), nil)
+    end)
+
     test("a git worktree of a colocated repo reads revisions as git", function()
         landing_env(function()
             -- Make a colocated jj and git repo with a pushed trunk
