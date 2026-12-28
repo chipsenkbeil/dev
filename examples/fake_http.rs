@@ -19,6 +19,13 @@
 //! `METHOD PATH?QUERY body=BODY` with newlines in BODY written as `\n`, then one `  Name: value`
 //! line per request header, with each word of the name capitalised.
 //!
+//! With `--log FILE`, the server also appends to a sibling `FILE.events`, which suites never parse
+//! as requests. It holds an `accepted` line at each accept, before the request is read, and an
+//! `exit` line when a status -1 route stops the server. On unix it holds `signal SIGTERM` or
+//! `signal SIGHUP` when that signal ends the server, which then exits with 128 plus the signal, and
+//! it watches for both before it prints the port. A server that is gone with no `exit` line was
+//! killed or crashed.
+//!
 //! Every connection closed without an answer prints one line on standard error that names the
 //! method and target, or `- -` when the request line never arrived, and the step that failed, and
 //! a failed accept prints a line and the server keeps serving.
@@ -234,9 +241,52 @@ fn record(log: &Path, request: &Request) {
     for header in &request.headers {
         text.push_str(&format!("  {}\n", canonical(header)));
     }
-    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log) {
+    append(log, &text);
+}
+
+/// Appends `text` to the file at `path`, creating it first.
+fn append(path: &Path, text: &str) {
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = file.write_all(text.as_bytes());
     }
+}
+
+/// Returns the events file that goes with a request log, which is the log path plus `.events`.
+fn events_path(log: &Path) -> PathBuf {
+    let mut name = log.as_os_str().to_owned();
+    name.push(".events");
+    PathBuf::from(name)
+}
+
+/// Appends one line to the events file, when there is one.
+fn event(events: Option<&Path>, line: &str) {
+    if let Some(events) = events {
+        append(events, &format!("{line}\n"));
+    }
+}
+
+/// Logs a `signal SIGTERM` or `signal SIGHUP` line from a thread of its own and exits with 128 plus
+/// the signal, as a process the signal killed would.
+#[cfg(unix)]
+fn log_signals(events: PathBuf) {
+    use signal_hook::consts::{SIGHUP, SIGTERM};
+    use signal_hook::iterator::Signals;
+
+    let Ok(mut signals) = Signals::new([SIGTERM, SIGHUP]) else {
+        eprintln!("Cannot watch for signals.");
+        return;
+    };
+    std::thread::spawn(move || {
+        if let Some(signal) = signals.forever().next() {
+            let name = if signal == SIGTERM {
+                "SIGTERM"
+            } else {
+                "SIGHUP"
+            };
+            event(Some(&events), &format!("signal {name}"));
+            std::process::exit(128 + signal);
+        }
+    });
 }
 
 /// Answers one connection, or hands it back unanswered when its route says to stop.
@@ -301,6 +351,11 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let events = log.as_deref().map(events_path);
+    #[cfg(unix)]
+    if let Some(events) = &events {
+        log_signals(events.clone());
+    }
     if let Ok(address) = listener.local_addr() {
         println!("{}", address.port());
         let _ = std::io::stdout().flush();
@@ -314,7 +369,9 @@ fn main() -> ExitCode {
                 continue;
             }
         };
+        event(events.as_deref(), "accepted");
         if let Some(stream) = serve(stream, &routes, log.as_deref()) {
+            event(events.as_deref(), "exit");
             drop(listener);
             #[cfg(unix)]
             let _ = rustix::net::sockopt::set_socket_linger(&stream, Some(Duration::ZERO));

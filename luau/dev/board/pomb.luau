@@ -578,7 +578,7 @@ function Backend.__request(
     elseif body then
         payload = assert(json.encode(body))
     end
-    local answer, _, kind = http.request({
+    local answer, why, kind = http.request({
         method = method,
         url = self.__opts.url .. path,
         headers = headers,
@@ -592,7 +592,7 @@ function Backend.__request(
         return nil,
             self:__refuse(
                 core.TransportReason.UNREACHABLE,
-                { url = self.__opts.url, code = core.curl_exit(kind) }
+                { url = self.__opts.url, code = core.curl_exit(kind), reason = why }
             ),
             nil,
             nil

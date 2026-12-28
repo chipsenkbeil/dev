@@ -166,8 +166,7 @@ end
 
 ---Close the server's port so that a request is refused at the connection, as curl exit 7 was.
 local function refuse_connections(root)
-    os.run({ "kill", SERVERS[root].pid }, { stderr = "null" })
-    os.nap(0.2)
+    SERVERS[root]:halt()
 end
 
 ---Start a fresh server for a sandbox whose first one stopped listening, and point the config at it.

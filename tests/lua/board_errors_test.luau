@@ -27,14 +27,30 @@ test("an http error reports the server's message", function()
     ok(out:find("Board refused: Pomb answered 403: nope", 1, true), out)
 end)
 
-test("an unreachable server reports the curl exit", function()
+test("an unreachable server reports the curl exit and the transport reason", function()
+    -- Run a board command against a server that refuses connections
     local root, home = sandbox()
     refuse_connections(root)
     local out, code = dev(root, home, { "board", "ls" })
     eq(code, 1)
-    ok(
-        out:find("Board unavailable: Cannot reach " .. base_url(root) .. " (curl exit 7)", 1, true),
-        out
+
+    -- Expect the curl exit, then the host and the error that http.request returned
+    local want = `Board unavailable: Cannot reach {base_url(root)} (curl exit 7): 127.0.0.1: `
+    ok(out:find(want, 1, true), out)
+    ok(out:find("%(curl exit 7%): 127%.0%.0%.1: [^\n]*%.\n"), out)
+end)
+
+test("an unreachable refusal with no transport reason keeps the old sentence", function()
+    local Reason = board.TransportReason
+    local detail = { url = "https://p.test", code = 1 }
+    eq(
+        board.transport_refusal(Reason.UNREACHABLE, detail),
+        "Board unavailable: Cannot reach https://p.test (curl exit 1)."
+    )
+    detail.reason = "127.0.0.1: Peer disconnected"
+    eq(
+        board.transport_refusal(Reason.UNREACHABLE, detail),
+        "Board unavailable: Cannot reach https://p.test (curl exit 1): 127.0.0.1: Peer disconnected."
     )
 end)
 
@@ -63,9 +79,11 @@ test("pomb refusals are full sentences", function()
         stderr = "stdout",
     })
 
-    -- Expect a full sentence that names the curl exit
+    -- Expect a full sentence that names the curl exit and ends in the transport reason
     eq(code, 0, out)
-    eq(out, "Board unavailable: Cannot reach " .. base_url(root) .. " (curl exit 7).\n")
+    local head = `Board unavailable: Cannot reach {base_url(root)} (curl exit 7): 127.0.0.1: `
+    eq(out:sub(1, #head), head)
+    ok(out:find("^[^\n]+%.\n$"), out)
 end)
 
 test("unreachable classifies each recorded reason", function()

@@ -9,6 +9,9 @@ local clock = require("@dev/board/clock")
 
 local M = {}
 
+local HALT_ATTEMPTS = 100
+local HALT_NAP_SECS = 0.02
+
 ---The dev binary the suites run.
 M.DEV = runtime.exe
 
@@ -108,18 +111,58 @@ function FakeHttp:requests()
     return fs.read(self.log) or ""
 end
 
+---Kill the server on purpose and wait until it is gone, so a later `vanished` does not report it.
+function FakeHttp:halt()
+    if self.pid == "" then
+        return
+    end
+    os.run({
+        "sh",
+        "-c",
+        'kill "$1" 2>/dev/null; i=0; while kill -0 "$1" 2>/dev/null && [ "$i" -lt "$2" ]; do sleep "$3"; i=$((i + 1)); done',
+        "sh",
+        self.pid,
+        tostring(HALT_ATTEMPTS),
+        tostring(HALT_NAP_SECS),
+    })
+    self.pid = ""
+end
+
+---Say why the server is gone, when it is gone with no `exit` line in its events file, which means
+---something ended it that the suite did not.
+---@return the sentence, nil for a live server and one that logged exit
+function FakeHttp:vanished(): string?
+    if self.pid == "" then
+        return nil
+    end
+    if os.run({ "kill", "-0", self.pid }, { stderr = "null" }) == 0 then
+        return nil
+    end
+
+    -- Read the events, where an exit line means the server stopped on its own route
+    local events = self.log .. ".events"
+    local last = "none"
+    for line in (fs.read(events) or ""):gmatch("[^\n]+") do
+        if line == "exit" then
+            return nil
+        end
+        last = line
+    end
+    return string.format(
+        "The fake HTTP server with pid %s is gone with no exit line in %s, so something ended it (last event: %s).",
+        self.pid,
+        events,
+        last
+    )
+end
+
 ---Stop the server and remove its directory.
 function FakeHttp:stop()
-    if self.pid ~= "" then
-        os.run({
-            "sh",
-            "-c",
-            'kill "$1" 2>/dev/null; i=0; while kill -0 "$1" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.02; i=$((i + 1)); done',
-            "sh",
-            self.pid,
-        })
-        self.pid = ""
+    local gone = self:vanished()
+    if gone then
+        os.stderr:write(gone, "\n")
     end
+    self:halt()
     fs.remove(self.dir, { recursive = true })
 end
 

@@ -22,7 +22,7 @@ local function start(routes: string): { dir: string, port: number, pid: string }
     local code = os.run({
         "sh",
         "-c",
-        '"$1" "$2/routes.tsv" >"$2/port" 2>"$2/err" & echo $! >"$2/pid"',
+        '"$1" "$2/routes.tsv" --log "$2/requests.log" >"$2/port" 2>"$2/err" & echo $! >"$2/pid"',
         "sh",
         EXE,
         dir,
@@ -122,6 +122,75 @@ test("a route with status 0 prints one line naming the method and target", funct
     ok(lines[1]:find("closed without an answer: GET /gone?y=2, route status 0", 1, true), lines[1])
 end)
 
+---Wait until the events file at `path` holds `count` lines.
+---@param path the events file
+---@param count the number of lines to wait for
+---@return the lines read, fewer when the wait ran out
+local function event_lines(path: string, count: number): { string }
+    local lines: { string } = {}
+    for _ = 1, POLL_ATTEMPTS do
+        lines = {}
+        for line in (fs.read(path) or ""):gmatch("[^\n]+") do
+            lines[#lines + 1] = line
+        end
+        if #lines >= count then
+            break
+        end
+        os.nap(POLL_NAP_SECS)
+    end
+    return lines
+end
+
+---Wait until the process `pid` is gone.
+local function wait_gone(pid: string)
+    for _ = 1, POLL_ATTEMPTS do
+        if os.run({ "kill", "-0", pid }, { stderr = "null" }) ~= 0 then
+            return
+        end
+        os.nap(POLL_NAP_SECS)
+    end
+    error("process " .. pid .. " is still running")
+end
+
+test("a connection the fake accepts is logged in the events file", function()
+    local server = start("GET\t/ok\t200\t-\t-\n")
+    local code = fetch(server, "/ok")
+    local events = event_lines(server.dir .. "/requests.log.events", 1)
+    local requests = assert(fs.read(server.dir .. "/requests.log"))
+    stop(server)
+    eq(code, 0)
+    eq(events, { "accepted" })
+    ok(requests:find("GET /ok body=", 1, true), requests)
+    ok(not requests:find("accepted", 1, true), requests)
+end)
+
+test("a fake that gets SIGTERM logs the signal", function()
+    local server = start("")
+    os.run({ "kill", "-TERM", server.pid })
+    local events = event_lines(server.dir .. "/requests.log.events", 1)
+    wait_gone(server.pid)
+    stop(server)
+    eq(events, { "signal SIGTERM" })
+end)
+
+test("a fake that gets SIGHUP logs the signal", function()
+    local server = start("")
+    os.run({ "kill", "-HUP", server.pid })
+    local events = event_lines(server.dir .. "/requests.log.events", 1)
+    wait_gone(server.pid)
+    stop(server)
+    eq(events, { "signal SIGHUP" })
+end)
+
+test("a stop route logs an exit", function()
+    local server = start("GET\t/stop\t-1\t-\t-\n")
+    fetch(server, "/stop")
+    local events = event_lines(server.dir .. "/requests.log.events", 2)
+    wait_gone(server.pid)
+    stop(server)
+    eq(events, { "accepted", "exit" })
+end)
+
 test("an answered request prints nothing on standard error", function()
     local server = start("GET\t/ok\t200\t-\t-\nGET\t/gone\t0\t-\t-\n")
     local answered = fetch(server, "/ok")
@@ -131,4 +200,33 @@ test("an answered request prints nothing on standard error", function()
     eq({ answered, closed }, { 0, CURL_EMPTY_REPLY })
     eq(#lines, 1, table.concat(lines, "\n"))
     ok(lines[1]:find("GET /gone, route status 0", 1, true), lines[1])
+end)
+
+test("a killed fake is reported as vanished and a live one is not", function()
+    -- A live fake is not reported
+    local live = support.fake_http({})
+    eq(live:vanished(), nil)
+
+    -- A fake that stopped on its own route logged an exit and is not reported
+    local stopped = support.fake_http({ { path = "/stop", status = -1 } })
+    fetch(stopped, "/stop")
+    event_lines(stopped.log .. ".events", 2)
+    wait_gone(stopped.pid)
+    eq(stopped:vanished(), nil)
+
+    -- A fake that was killed with no exit line names its pid and its events file
+    local killed = support.fake_http({})
+    os.run({ "kill", "-KILL", killed.pid })
+    wait_gone(killed.pid)
+    local sentence = killed:vanished()
+    ok(sentence, "a killed fake was not reported")
+    ok(sentence:find("pid " .. killed.pid .. " ", 1, true), sentence)
+    ok(sentence:find(killed.log .. ".events", 1, true), sentence)
+
+    -- A fake that the suite halted on purpose is not reported
+    killed:halt()
+    eq(killed:vanished(), nil)
+    live:stop()
+    stopped:stop()
+    killed:stop()
 end)

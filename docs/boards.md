@@ -6668,11 +6668,13 @@ Writes:
   `oldest_cursor`.
 - a local board's `wait` is `nil, "A local board has nothing to wait on."`.
 
-A curl failure is `Board unavailable: Cannot reach <url> (curl exit N).` A
-5xx answer is `Board unavailable: Pomb answered <status>: <message>.` A 4xx
-answer is Pomb refusing the request, so it is `Board refused: Pomb answered
-<status>: <message>.` The 403 permission and exceeds-grant texts take the same
-`Board refused:` prefix.
+A curl failure is `Board unavailable: Cannot reach <url> (curl exit N):
+<reason>.` The reason is the host and the error the transport gave, such as
+`127.0.0.1: Peer disconnected`, and a failure with no reason leaves it out, so
+it reads `Cannot reach <url> (curl exit N).` A 5xx answer is `Board
+unavailable: Pomb answered <status>: <message>.` A 4xx answer is Pomb refusing
+the request, so it is `Board refused: Pomb answered <status>: <message>.` The
+403 permission and exceeds-grant texts take the same `Board refused:` prefix.
 
 The Pomb backend writes every refusal as a full sentence itself, through
 `text.sentence`. The other backend messages quoted in this doc are the raw text

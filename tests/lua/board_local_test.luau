@@ -4311,7 +4311,7 @@ test("a change that cannot be queued prints both sentences once", function()
     -- Count each sentence once
     local _, queued = out:gsub("The change could not be queued%. ", "")
     eq(queued, 1, out)
-    local _, backend = out:gsub("%(curl exit 7%)%. The change", "")
+    local _, backend = out:gsub("%(curl exit 7%): [^\n]*%. The change", "")
     eq(backend, 1, out)
 
     -- Check the file is named and the message ends cleanly

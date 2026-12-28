@@ -232,6 +232,8 @@ export type TransportDetail = {
     url: string?,
     ---the curl exit code of the failed request
     code: number?,
+    ---the transport reason `dev.http` gave for the failed request
+    reason: string?,
     ---the HTTP status Pomb answered
     status: number?,
     ---the message Pomb sent
@@ -1487,11 +1489,10 @@ function M.transport_refusal(reason: TransportReason, detail: TransportDetail?):
     local named: TransportDetail = detail or {}
     if reason == Reason.UNREACHABLE then
         return UNAVAILABLE
-            .. "Cannot reach "
-            .. required(named.url)
-            .. " (curl exit "
-            .. required(named.code)
-            .. ")."
+            .. with_cause(
+                `Cannot reach {required(named.url)} (curl exit {required(named.code)})`,
+                named.reason
+            )
     elseif reason == Reason.UNREADABLE then
         return UNAVAILABLE .. "Pomb sent an answer dev cannot read."
     elseif reason == Reason.REFUSED then
