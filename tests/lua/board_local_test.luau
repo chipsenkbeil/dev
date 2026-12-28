@@ -782,7 +782,7 @@ test("rename sets a local card's title and refuses a blank one", function()
     })))
 
     -- Rename it
-    local out, code = dev(root, home, { "board", "rename", a, "Better", "title" })
+    local out, code = dev(root, home, { "board", "rename", a, "Better title" })
     eq(code, 0, out)
     eq(out, "renamed " .. a .. "\n")
     eq(document(file_of(home)).cards[1].name, "Better title")

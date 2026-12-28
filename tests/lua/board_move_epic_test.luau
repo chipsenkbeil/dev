@@ -518,13 +518,13 @@ test("rename is queued while Pomb is unreachable", function()
     override(root, { { path = "*/api/tasks/*", status = 502 } })
 
     -- Rename the card
-    local out, code = dev(root, home, { "board", "rename", "11111111", "Better", "title" })
+    local out, code = dev(root, home, { "board", "rename", "11111111", "Better title" })
     eq(code, 0)
     eq(out, "queued: Pomb unreachable, will sync\n")
 
     -- Check the rename was queued
     local queued = assert(fs.read(queue_file(home)))
-    ok(queued:find('"rename"', 1, true) and queued:find('"Better"', 1, true), queued)
+    ok(queued:find('"rename"', 1, true) and queued:find('"Better title"', 1, true), queued)
 end)
 
 test("a request the fake resets and stops on reads as a refused connect", function()

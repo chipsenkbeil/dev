@@ -2962,10 +2962,11 @@ the move through and reports a warning.
   it has. `--before` and `--after` put the card in the lane of `CARD`, and a
   `--lane` that names another lane is a usage error.
 - It prints `added <id prefix> <column>`.
-- A name word after the first that starts with `dev `, `rg ` or `! ` reads as
-  a checks row given without its own `--checks`, and `add` refuses it with a
-  usage error (exit 2) before it makes the card. The first word is the title,
-  so a title that opens with `dev board` is added.
+- The name is one argument, so quote a name of several words. A second word,
+  such as a value after one `--label`, `--blocked-by` or `--done-when`, is a
+  usage error (exit 2, `Unexpected argument WORD.`) before the board opens, and
+  nothing is written or queued. With the name after the flags, the stray value
+  fills the name and the refusal names the name as the extra word.
 - `--size` gives the card the colour of the size, as `size` does.
 - Each `--label L` (repeatable, duplicates dropped) gives it a label.
 - Unless the column is Icebox, the description is given the three card format
@@ -3845,9 +3846,11 @@ While Pomb is unreachable:
 
 - It sends `PATCH /api/tasks/{id}` with `name`, with the claim's fence when
   this machine holds one. A local board sets the card's `name`.
-- The words after the card are the title. It must not be blank, must be at most
-  100 characters with no quote, backslash or control character, and may not
-  hold a word starting with `-` (each exit 2).
+- The title is one argument, so quote a title of several words. A second word
+  after it is a usage error (exit 2, `Unexpected argument WORD.`) and nothing
+  is sent. It must not be blank, must be at most 100 characters with no quote,
+  backslash or control character, and may not hold a word starting with `-`
+  (each exit 2).
 - A card word that matches no card, or more than one, is exit 2 with the
   reason. A board that cannot be read is exit 1.
 - A card labelled `needs:human` is refused like `edit`.

@@ -251,7 +251,7 @@ end)
 test("rename sends the new title and prints renamed", function()
     -- Rename a card with a multi-word title
     local backend = fake(sample())
-    local result = cmd_board.run("rename", { "11111111-a", "Better", "title" }, backend)
+    local result = cmd_board.run("rename", { "11111111-a", "Better title" }, backend)
     eq(result.output, "renamed 11111111")
     eq(backend.calls[1], { "set_name", ID_A, "Better title", nil })
 
@@ -266,18 +266,17 @@ test("rename sends the new title and prints renamed", function()
     eq(#backend.calls, 1)
 end)
 
-test("rename refuses a title list where a word holds a space and sends nothing", function()
+test("rename refuses a stray second word, names it and sends nothing", function()
     local titles = {
-        { "First phrase", "second phrase" },
-        { "Title", "a stray outcome" },
+        { "First", "second" },
+        { "A title", "stray" },
     }
     for _, title in ipairs(titles) do
         local backend = fake(sample())
         local args = { "11111111-a", table.unpack(title) }
         local result = cmd_board.run("rename", args, backend)
         eq(result.code, 2)
-        ok(result.message:find("one value per flag", 1, true), result.message)
-        ok(result.message:find("one quoted string", 1, true), result.message)
+        ok(result.message:find(`Unexpected argument {title[2]}.`, 1, true), result.message)
         eq(#backend.calls, 0)
     end
 end)

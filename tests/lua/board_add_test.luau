@@ -26,39 +26,43 @@ test("add --checks refuses the rows checks refuses and writes nothing", function
     end
 end)
 
-test("add refuses a name list where a word holds a space and writes nothing", function()
-    local overflows = {
-        { "X", "--done-when", "first outcome", "second outcome" },
-        { "X", "--checks", "dev --remote lint", "rg -n X FILE" },
-        { "X", "--checks", "dev --remote lint", "! rg -n X FILE" },
-        { "First phrase", "second phrase" },
+test("add refuses a stray second word, names it and writes nothing", function()
+    local strays = {
+        { args = { "X", "--label", "one", "two" }, word = "two" },
+        { args = { "--label", "one", "two", "X" }, word = "X" },
+        { args = { "X", "--blocked-by", "11111111", "two" }, word = "two" },
+        { args = { "--blocked-by", "11111111", "two", "X" }, word = "X" },
+        { args = { "X", "--done-when", "first", "two" }, word = "two" },
+        { args = { "--done-when", "first", "two", "X" }, word = "X" },
+        { args = { "X", "--checks", "dev lint", "two" }, word = "two" },
+        { args = { "--checks", "dev lint", "two", "X" }, word = "X" },
+        { args = { "X", "--change", "first", "two" }, word = "two" },
+        { args = { "--change", "first", "two", "X" }, word = "X" },
+        { args = { "First", "second" }, word = "second" },
     }
-    for _, args in ipairs(overflows) do
+    for _, stray in ipairs(strays) do
         local backend = fake(sample())
-        local result = board.run("add", args, backend)
+        local result = board.run("add", stray.args, backend)
         eq(result.code, 2)
-        ok(result.message:find("one value per flag", 1, true), result.message)
-        ok(result.message:find("one quoted string", 1, true), result.message)
+        ok(result.message:find(`Unexpected argument {stray.word}.`, 1, true), result.message)
         eq(#backend.calls, 0)
     end
 end)
 
-test("add still takes a single quoted name and plain unquoted words", function()
-    local icebox = { "--column", support.Column.ICEBOX }
-    local names = {
-        { "A quoted card name" },
-        { "Plain", "unquoted", "words" },
-    }
-    local stored = { "A quoted card name", "Plain unquoted words" }
-    for index, name in ipairs(names) do
-        local backend = fake(sample())
-        local args = { table.unpack(name) }
-        table.move(icebox, 1, #icebox, #args + 1, args)
-        local result = board.run("add", args, backend)
-        eq(result.code, nil)
-        ok(result.output:find("^added "), result.message or result.output)
-        eq(backend.calls[1][2], stored[index])
-    end
+test("add refuses a blank name and writes nothing", function()
+    local backend = fake(sample())
+    local result = board.run("add", { "  " }, backend)
+    eq(result.code, 2)
+    eq(#backend.calls, 0)
+end)
+
+test("add takes a single quoted name of several words as given", function()
+    local backend = fake(sample())
+    local args = { "A quoted card name", "--column", support.Column.ICEBOX }
+    local result = board.run("add", args, backend)
+    eq(result.code, nil)
+    ok(result.output:find("^added "), result.message or result.output)
+    eq(backend.calls[1][2], "A quoted card name")
 end)
 
 test("add refuses a second --problem, --out-of-scope or --source and names the flag", function()

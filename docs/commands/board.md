@@ -9,7 +9,7 @@ Add a card to the board
 **Usage**
 
 ```
-dev board add [flags] [name...]
+dev board add [flags] [name]
 ```
 
 **Flags**
@@ -36,7 +36,7 @@ dev board add [flags] [name...]
 
 **Arguments**
 
-- `[name...]`: The card name (list)
+- `[name]`: The card name
 
 ## dev board allow
 
@@ -754,13 +754,13 @@ Set a card's title to TEXT
 **Usage**
 
 ```
-dev board rename [card] [title...]
+dev board rename [card] [title]
 ```
 
 **Arguments**
 
 - `[card]`: The card
-- `[title...]`: The new title (list)
+- `[title]`: The new title
 
 ## dev board replace
 

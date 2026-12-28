@@ -176,19 +176,14 @@ end
 ---Change a card's title.
 ---@param backend the board
 ---@param _opts the flags, which `rename` has none of
----@param args the named arguments, `card` and the `title` words
+---@param args the named arguments, `card` and the one `title`
 ---@return result the confirmation
 function M.rename(backend: core.Backend, _opts: command.Opts, args: command.Args): Result
     local word = shape.text(args.card)
-    local title = shape.words(args.title)
-    if not word or #title < 1 then
+    local name = shape.text(args.title)
+    if not word or not name then
         return usage("Needs a card and the new title.")
     end
-    local overflow = guards.name_overflow(title)
-    if overflow then
-        return overflow
-    end
-    local name = table.concat(title, " ")
     if not name:find("%S") or #name > setup.NAME_CHARS or not name:find(setup.NAME_PATTERN) then
         return usage(
             "A title is one line of up to "

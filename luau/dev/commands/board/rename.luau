@@ -7,7 +7,7 @@ return command({
     summary = "Set a card's title to TEXT",
     args = {
         { name = "card", help = "The card", complete = "board-card" },
-        { name = "title", help = "The new title", list = true },
+        { name = "title", help = "The new title" },
     },
     run = function(_opts, _args, ctx)
         return require("@dev/cmd/board").invoke("rename", ctx)

@@ -48,7 +48,7 @@ return command({
         { name = "done-when", kind = "string", help = "An outcome", repeatable = true },
     },
     args = {
-        { name = "name", help = "The card name", list = true },
+        { name = "name", help = "The card name" },
     },
     run = function(_opts, _args, ctx)
         return require("@dev/cmd/board").invoke("add", ctx)

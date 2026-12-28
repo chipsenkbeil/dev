@@ -139,13 +139,9 @@ local function add_card(
     args: command.Args,
     held: AddHeld
 ): Result
-    local words = shape.words(args.name)
-    if #words == 0 then
+    local name = shape.text(args.name)
+    if not name or not name:find("%S") then
         return usage("Needs a card name.")
-    end
-    local overflow = guards.name_overflow(words)
-    if overflow then
-        return overflow
     end
     local id_only = opts.id_only == true
     held.id_only = id_only
@@ -399,7 +395,7 @@ local function add_card(
         end
         position = place
     end
-    local card, message = backend:add(table.concat(words, " "), column, {
+    local card, message = backend:add(name, column, {
         description = description,
         color = color,
         labels = labels,

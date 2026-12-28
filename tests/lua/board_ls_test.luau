@@ -419,13 +419,11 @@ test("ls refuses an unknown column and an unknown flag with a usage error", func
     eq(result.code, 2)
 end)
 
-test("add defaults to Backlog and joins the words of the name", function()
+test("add defaults to Backlog and keeps the name as given", function()
     -- Add a card with a multi-word name and no column
     local backend = fake(sample())
     local result = cmd_board.run("add", {
-        "A",
-        "new",
-        "card",
+        "A new card",
         "--problem",
         "x",
         "--change",
