@@ -1,15 +1,30 @@
 --!strict
 local fs = require("@dev/fs")
+local os = require("@dev/os")
 local runtime = require("@dev/runtime")
+local testenv = require("@dev/testenv")
 local testing = require("@dev/testing")
 
 local M = {}
 
 local ran: { [testing.Case]: boolean } = {}
 
+local function clean_up()
+    local keep = os.getenv("DEV_TEST_KEEP") == "1"
+    for _, dir in ipairs(testenv.drain()) do
+        if keep then
+            os.stderr:write(`kept {dir}\n`)
+        else
+            fs.remove(dir, { recursive = true })
+        end
+    end
+end
+
 local function run_case(case: testing.Case): number
     ran[case] = true
+    testenv.drain()
     local ok, raised = pcall(case.fn)
+    clean_up()
     if ok then
         print("ok - " .. case.name)
         return 0

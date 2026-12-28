@@ -132,6 +132,11 @@ The suites run in parallel:
   die, sends TERM and then KILL to every unfinished suite's group and removes
   the scratch directory. `tests/dev/interrupt_test.sh` pins it.
 
+The runner removes the temp dirs that `testenv.tempdir` made when each Luau
+case ends, pass or fail, and the `tests/dev/*.sh` scripts remove theirs with a
+`trap`. `DEV_TEST_KEEP=1` keeps the Luau dirs and prints each kept path on
+stderr, for debugging a failure.
+
 Each suite has a time limit of 2400 seconds from its start. A suite that runs
 past it is stopped with its whole process group (TERM, then KILL after one
 second), and the run goes on with the rest. Dev prints the output the suite

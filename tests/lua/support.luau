@@ -6,6 +6,7 @@ local json = require("@dev/json")
 local runtime = require("@dev/runtime")
 local board = require("@dev/board")
 local clock = require("@dev/board/clock")
+local testenv = require("@dev/testenv")
 
 local M = {}
 
@@ -520,10 +521,10 @@ function M.flag_gate(path, column)
     assert(fs.write(path, json.encode(doc)))
 end
 
----Make a temporary directory.
+---Make a temporary directory, which the test runner removes when the case ends.
 ---@return the new directory
 function M.tempdir()
-    return assert(fs.mktemp({ prefix = "test", dir = true }))
+    return testenv.tempdir()
 end
 
 ---Run `run` with an environment variable set, then put the variable back.

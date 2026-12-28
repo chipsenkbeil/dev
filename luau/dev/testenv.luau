@@ -26,10 +26,22 @@ export type CommandOpts = {
     clean_env: boolean?,
 }
 
----Make a temporary directory for one test.
+local made: { string } = {}
+
+---Make a temporary directory for one test, which the test runner removes when the case ends.
 ---@return the new directory
 function M.tempdir(): string
-    return assert(fs.mktemp({ prefix = "test", dir = true }))
+    local dir = assert(fs.mktemp({ prefix = "test", dir = true }))
+    made[#made + 1] = dir
+    return dir
+end
+
+---Hand over the directories `tempdir` made since the last call and forget them.
+---@return the directories, oldest first
+function M.drain(): { string }
+    local dirs = made
+    made = {}
+    return dirs
 end
 
 ---Make a temporary project tree for one test, holding the project's `.luaurc`.

@@ -42,21 +42,17 @@ local function setup(files)
     return root, home
 end
 
-local passing_ci_bin
-
 local function passing_ci_path()
-    if not passing_ci_bin then
-        passing_ci_bin = support.tempdir() .. "/bin"
-        assert(fs.mkdir(passing_ci_bin, { parents = true }), "mkdir failed")
-        local script = table.concat({
-            "#!/bin/sh",
-            [[echo '{"status":"passed"}']],
-            "",
-        }, "\n")
-        assert(fs.write(passing_ci_bin .. "/ci", script), "write failed")
-        assert(os.run({ "chmod", "755", passing_ci_bin .. "/ci" }) == 0, "chmod failed")
-    end
-    return passing_ci_bin .. ":" .. os.getenv("PATH")
+    local bin = support.tempdir() .. "/bin"
+    assert(fs.mkdir(bin, { parents = true }), "mkdir failed")
+    local script = table.concat({
+        "#!/bin/sh",
+        [[echo '{"status":"passed"}']],
+        "",
+    }, "\n")
+    assert(fs.write(bin .. "/ci", script), "write failed")
+    assert(os.run({ "chmod", "755", bin .. "/ci" }) == 0, "chmod failed")
+    return bin .. ":" .. os.getenv("PATH")
 end
 
 local function with_passing_ci(body)
