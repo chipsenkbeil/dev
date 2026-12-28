@@ -4074,11 +4074,20 @@ Rows that share one ci run:
   `test NAME ... ok`, `... ignored` or `... FAILED` line. A libtest line passes
   or fails the test name it holds, and a `test result:` summary line is not a
   result line. A word names a result line when it equals one of the line's
-  words, sits under it as a directory, or holds whole `::` segments of it. For
+  words, sits under it as a directory, or holds whole `::` segments of it. It
+  also names a line word that is a file path or file name when it equals the
+  file's stem, the last path segment without its extension: `card_delete`
+  names `tests/js/card_delete.js` and `card_delete.js`, and `card` names
+  neither. Two suites in different folders that share a stem are both named,
+  and the row passes only when every line it names passed. For
   a libtest or nextest line it also names the line when the test name holds the
   word as a plain substring, as nextest selects: `targets_should` names three
   `targets_should_...` tests, and `lintset::` names every `lintset::tests::`
-  line. The test name of a nextest line is its last word. A row that passes
+  line. A word that ends in an underscore, such as `pomb_board_json_should_`,
+  names every test whose name holds it, passes when at least one line names it
+  and none failed, and errors when none does. A word that matches several tests
+  can hide one that never ran, so read the reason line's list of names. The
+  test name of a nextest line is its last word. A row that passes
   through the substring rule records one reason line, with the word, the
   number of distinct tests and their names, as `targets_should matched 3
   tests: NAME, NAME, NAME`. The reason is cut at 120 bytes, so the count

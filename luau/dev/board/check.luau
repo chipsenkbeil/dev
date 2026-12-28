@@ -715,11 +715,13 @@ local LIBTEST_VERDICTS: { [string]: boolean } = { ok = true, ignored = true, FAI
 ---Say whether a log word is a word the row names.
 ---@param line_word a word of a result line
 ---@param word a word of the row
----@return named true when it equals the word, sits under it as a directory or holds it as whole `::` segments
+---@return named true when it equals the word, sits under it as a directory, holds it as whole `::` segments or is a file whose stem it is
 local function word_names(line_word: string, word: string): boolean
+    local file_stem = line_word:match("([^/]+)%.[^./]+$")
     return line_word == word
         or line_word:sub(1, #word + 1) == word .. "/"
         or ("::" .. line_word .. "::"):find("::" .. word .. "::", 1, true) ~= nil
+        or file_stem == word
 end
 
 ---The shape of a nextest result line, captured as its last word, the test name

@@ -6328,9 +6328,9 @@ test("a suite path or TAP title word names no part of itself", function()
     local ERROR = check.Result.ERROR
 
     -- Expect both to stay an error that names the word
-    local result, reason = check.named_result(DEV_LOG, { "a_test" })
+    local result, reason = check.named_result(DEV_LOG, { "a_tes" })
     eq(result, ERROR)
-    eq(reason, "no result line names a_test")
+    eq(reason, "no result line names a_tes")
     result, reason = check.named_result(tap, { "volume" })
     eq(result, ERROR)
     eq(reason, "no result line names volume")
@@ -6356,6 +6356,92 @@ test("a named directory reads every suite under it", function()
     eq((check.named_result(passing, { "tests/lu" })), check.Result.ERROR)
     eq((check.named_result(passing, { "tests/bats" })), PASS)
 end)
+
+test("a row word names a node suite by its file stem", function()
+    -- Read a passing node suite line that holds its path and its file name
+    local log = "PASS tests/js/card_delete.js card_delete.js"
+
+    -- Expect the stem to pass and the full file name and path to pass as before
+    eq((check.named_result(log, { "card_delete" })), check.Result.PASS)
+    eq((check.named_result(log, { "card_delete.js" })), check.Result.PASS)
+    eq((check.named_result(log, { "tests/js/card_delete.js" })), check.Result.PASS)
+end)
+
+test("a row word that only prefixes a file stem names nothing", function()
+    -- Read the same passing node suite line
+    local log = "PASS tests/js/card_delete.js card_delete.js"
+
+    -- Expect a prefix, a suffix and the extension alone to name no line
+    local ERROR = check.Result.ERROR
+    eq((check.named_result(log, { "delete" })), ERROR)
+    eq((check.named_result(log, { "js" })), ERROR)
+    local result, reason = check.named_result(log, { "card" })
+    eq(result, ERROR)
+    eq(reason, "no result line names card")
+
+    -- Expect a directory word to keep naming the suite
+    eq((check.named_result(log, { "tests/js" })), check.Result.PASS)
+end)
+
+test("two suites that share a stem in different folders are both named", function()
+    -- Read two suites that share a stem, one passed and one failed
+    local both = table.concat({
+        "PASS tests/js/card_delete.js card_delete.js",
+        "FAIL tests/e2e/card_delete.js card_delete.js",
+    }, "\n")
+
+    -- Expect the failed one to fail the row, and a pass on both to pass it
+    local result, reason = check.named_result(both, { "card_delete" })
+    eq(result, check.Result.FAIL)
+    eq(reason, "FAIL tests/e2e/card_delete.js card_delete.js")
+    local passing = table.concat({
+        "PASS tests/js/card_delete.js card_delete.js",
+        "PASS tests/e2e/card_delete.js card_delete.js",
+    }, "\n")
+    eq((check.named_result(passing, { "card_delete" })), check.Result.PASS)
+end)
+
+test("a row word ending in an underscore passes on several passing Rust lines", function()
+    -- Read four passing libtest lines whose names hold the word and one that does not
+    local log = table.concat({
+        "test pomb_board_json_should_a ... ok",
+        "test pomb_board_json_should_b ... ok",
+        "test pomb_board_json_should_c ... ok",
+        "test pomb_board_json_should_d ... ok",
+        "test pomb_other ... ok",
+    }, "\n")
+
+    -- Expect a pass that lists the four tests
+    local result, reason = check.named_result(log, { "pomb_board_json_should_" })
+    eq(result, check.Result.PASS)
+    eq(
+        reason,
+        "pomb_board_json_should_ matched 4 tests: pomb_board_json_should_a, "
+            .. "pomb_board_json_should_b, pomb_board_json_should_c, pomb_board_json_should_d"
+    )
+end)
+
+test(
+    "a row word ending in an underscore fails when one matched test failed or none matched",
+    function()
+        -- Read three libtest lines, one of them failed
+        local log = table.concat({
+            "test pomb_board_json_should_a ... ok",
+            "test pomb_board_json_should_b ... FAILED",
+            "test pomb_board_json_should_c ... ok",
+        }, "\n")
+
+        -- Expect the failed line to fail the row
+        local result, reason = check.named_result(log, { "pomb_board_json_should_" })
+        eq(result, check.Result.FAIL)
+        eq(reason, "test pomb_board_json_should_b ... FAILED")
+
+        -- Expect a word no test holds to error with the word named
+        result, reason = check.named_result(log, { "pomb_missing_" })
+        eq(result, check.Result.ERROR)
+        eq(reason, "no result line names pomb_missing_")
+    end
+)
 
 local function patch_config(setting)
     local lines = { "[board]", 'backend = "local"', 'name = "mine"', "" }
