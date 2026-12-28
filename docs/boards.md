@@ -510,7 +510,9 @@ dev board init --dry-run
 `--dry-run` previews the run on a Pomb board. It reads the board as a real
 run does and prints the same change lines and warnings, then `board X: N
 changes (dry run, nothing written)`, or the nothing-changed line when the board
-follows the standard. It sends no POST, PUT or PATCH. A local board refuses it.
+follows the standard. Each counted change has one line, such as `locked the
+outcomes of Ready`, and a real run prints the same line, so the count equals the
+lines above it. It sends no POST, PUT or PATCH. A local board refuses it.
 
 - It reads with the configured `lead_token` and never signs in, so it can run
   before an admin sign-in is approved. `--admin` with `--dry-run` signs in

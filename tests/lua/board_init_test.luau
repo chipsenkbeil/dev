@@ -3946,6 +3946,73 @@ test("init --dry-run names the roles the board lacks", function()
     eq(mutations(root), {})
 end)
 
+local LOCK_LINE = `locked the outcomes of {support.COLUMN_NAME.READY}`
+
+---Unlock the outcomes of the Ready column alone in the board detail.
+local function unlock_ready(root)
+    local ready = column_json(support.COLUMN_NAME.READY)
+    local unlocked = ready:gsub('"outcomes_locked":true', '"outcomes_locked":false')
+    local text = detail()
+    local from, to = text:find(ready, 1, true)
+    assert(from, "the detail holds no Ready column")
+    assert(fs.write(root .. "/detail.json", text:sub(1, from - 1) .. unlocked .. text:sub(to + 1)))
+end
+
+test("init --dry-run of a lone outcome lock prints the lock and counts one change", function()
+    -- Dry run a board whose only missing change is the lock on Ready
+    local root, home, tmp = sandbox({ rolelist = granted_roles() })
+    unlock_ready(root)
+    local out, code = dev(root, home, tmp, { "board", "init", "--dry-run" })
+
+    -- Check the lock line, the count of one and no write
+    eq(code, 0, out)
+    eq(
+        out,
+        table.concat({ LOCK_LINE, UNCHANGED_LINE, `board demo: 1 change{DRY_SUFFIX}`, "" }, "\n")
+    )
+    eq(mutations(root), {})
+end)
+
+test("init real run of a lone outcome lock prints the same lock and counts one change", function()
+    -- Run a board whose only missing change is the lock on Ready
+    local root, home, tmp = sandbox()
+    unlock_ready(root)
+    local out, code = dev(root, home, tmp, { "board", "init" })
+
+    -- Check the lock line, the count of one and one write
+    eq(code, 0, out)
+    eq(out, table.concat({ LOCK_LINE, UNCHANGED_LINE, "board demo: 1 change", "" }, "\n"))
+    eq(writes(root), 1)
+end)
+
+---Count the lines a run printed before its summary that report a change.
+local function change_lines(out)
+    local count = 0
+    for line in out:gmatch("[^\n]+") do
+        if line ~= UNCHANGED_LINE and not line:find("^board demo: ") then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+test("init change lines equal the summary count, dry and real", function()
+    -- Dry run and then run an old board that needs many changes
+    local root, home, tmp = old_board()
+    assert(fs.write(root .. "/rolelist.json", granted_roles()))
+    local dry, dry_code = dev(root, home, tmp, { "board", "init", "--dry-run" })
+    eq(dry_code, 0, dry)
+    local real, real_code = dev(root, home, tmp, { "board", "init" })
+    eq(real_code, 0, real)
+
+    -- Check each run printed as many change lines as its summary counts
+    for _, out in ipairs({ dry, real }) do
+        local count = tonumber(out:match("board demo: (%d+) changes"))
+        ok(count and count > 1, out)
+        eq(change_lines(out), count, out)
+    end
+end)
+
 test("init --dry-run is refused on a local board", function()
     -- Run it on a local board
     local root, home, tmp = sandbox({
