@@ -186,6 +186,20 @@ test("a failing make target ends dev with make's exit code after showing the com
     fs.remove(root, { recursive = true })
 end)
 
+test("a make project with no make on PATH names make and a neutral install line", function()
+    -- Run the test command with a PATH that holds no make
+    local root = support.sandbox({ Makefile = table.concat({ "test:", "\ttrue", "" }, "\n") }, {})
+    local _, code, errors = support.dev(root, { types.Command.TEST }, {
+        env = { PATH = `{root}/bin` },
+        split = true,
+    })
+
+    -- Refuse with a sentence that names make and how to get it on any platform
+    eq(code, 1)
+    eq(errors, "Tool make not found. Install make and put it on PATH.\n")
+    fs.remove(root, { recursive = true })
+end)
+
 test("arguments reach npm after a --, and no -- without arguments", function()
     -- Run the test command with arguments
     local root = support.sandbox({ ["package.json"] = '{"scripts":{"test":"x"}}' })

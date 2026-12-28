@@ -95,7 +95,7 @@ M.check_flag = check_flag
 local CONFIG_NAMES = { "stylua.toml", ".stylua.toml" }
 
 local CARGO = { "cargo", "Install rustup and put it on PATH." }
-local MAKE = { "make", "Install it with xcode-select --install." }
+local MAKE = { "make", "Install make and put it on PATH." }
 
 local function concat<T>(base: { T }, extra: { T }): { T }
     local out: { T } = {}
