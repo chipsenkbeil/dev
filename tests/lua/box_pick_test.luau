@@ -3,7 +3,6 @@
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local box = require("@dev/cmd/box")
-local os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
 

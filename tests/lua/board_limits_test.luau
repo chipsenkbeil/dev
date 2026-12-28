@@ -299,10 +299,6 @@ local function dev(box, args, agent)
     })
 end
 
-local function read(box, name)
-    return assert(fs.read(box.root .. "/" .. name))
-end
-
 test("take refuses at the group limit and names the cards", function()
     -- Open a board whose limit group is full
     local box = sandbox({

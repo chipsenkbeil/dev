@@ -3288,7 +3288,7 @@ test("folded rows whose host log holds no result line record an error and start 
 end)
 
 test("a folded guest the host log names alone runs apart from the one it does not", function()
-    local out, code, body, log = group_check({
+    local out, code, _, log = group_check({
         jobs = PASSED,
         run = group_run(0),
         rows = FOLD_ROWS,

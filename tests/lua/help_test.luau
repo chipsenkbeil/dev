@@ -6,7 +6,6 @@ local os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
 local help = require("@dev/help")
-local registry = require("@dev/registry")
 local runtime = require("@dev/runtime")
 local ui = require("@dev/ui")
 

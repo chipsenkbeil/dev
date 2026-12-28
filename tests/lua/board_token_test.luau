@@ -7,7 +7,6 @@ local leadlog = require("@dev/board/leadlog")
 local review = require("@dev/board/review")
 local tokenfile = require("@dev/board/tokenfile")
 local dev_os = require("@dev/os")
-local runtime = require("@dev/runtime")
 local fs = require("@dev/fs")
 local support = require("./support")
 

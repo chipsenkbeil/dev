@@ -146,7 +146,7 @@ fi
 
 if command -v luau-analyze >/dev/null 2>&1; then
     mkdir -p "$TMP/tests/lua"
-    printf 'local unused = 1\nreturn arg\n' >"$TMP/tests/lua/ok.luau"
+    printf 'return arg\n' >"$TMP/tests/lua/ok.luau"
     out="$(lint)"
     rc=$?
     assert_eq "a luau file with a global from the definitions file passes" "$rc" "0" "$out"
