@@ -111,7 +111,7 @@ end
 ---@param backend board backend to read
 ---@return the table of cards, or the failure
 function M.audit(backend: core.Backend): Report
-    local cards, message = backend:cards()
+    local cards, message = backend:cards({ summary = true })
     if not cards then
         return failed(message or "")
     end
@@ -138,7 +138,7 @@ end
 ---@param now the time in seconds since the epoch that the days count back from, the clock when nil
 ---@return the table of ticks, oldest first, or the failure
 function M.ticks(backend: core.Backend, days: number?, now: number?): Report
-    local cards, message = backend:cards()
+    local cards, message = backend:cards({ summary = true })
     if not cards then
         return failed(message or "")
     end

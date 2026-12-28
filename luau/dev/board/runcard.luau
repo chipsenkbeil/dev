@@ -283,7 +283,7 @@ function M.run(backend: core.Backend, opts: Opts, deps: Deps): Result
         return refused or failure("The run was refused.")
     end
     local name, ending = plan.name, plan.ending
-    local cards, message = backend:cards()
+    local cards, message = backend:cards({ summary = true })
     if not cards then
         return failure(message)
     end

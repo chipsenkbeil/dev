@@ -72,14 +72,22 @@ end
 ---@param backend the board
 ---@param name the board's name
 ---@param warnings where a card whose comments cannot be read is reported
+---@param only the one card to read, every card of the board when nil
 ---@return rows the cards, nil when the board's cards cannot be read
 ---@return why the reason the cards cannot be read
 local function board_rows(
     backend: core.Backend,
     name: string,
-    warnings: { string }
+    warnings: { string },
+    only: core.Card?
 ): ({ Row }?, string?)
-    local cards, message = backend:cards()
+    local cards: { core.Card }?
+    local message: string?
+    if only then
+        cards = { only }
+    else
+        cards, message = backend:cards({ summary = true })
+    end
     if not cards then
         return nil, message
     end
@@ -148,8 +156,9 @@ end
 ---List the cards holding an outside comment that no later comment answers.
 ---@param backend the board
 ---@param opts the flags, `all_boards` and `json`
+---@param only the one card to read, every card when nil
 ---@return the report
-function M.unanswered(backend: core.Backend, opts: command.Opts): Report
+function M.unanswered(backend: core.Backend, opts: command.Opts, only: core.Card?): Report
     local warnings: { string } = {}
     local boards, message = boards_of(backend, opts.all_boards == true, warnings)
     if not boards then
@@ -158,7 +167,7 @@ function M.unanswered(backend: core.Backend, opts: command.Opts): Report
     end
     local rows: { Row } = {}
     for _, home in ipairs(boards) do
-        local found, why = board_rows(home.backend, home.name, warnings)
+        local found, why = board_rows(home.backend, home.name, warnings, only)
         if found then
             for _, row in ipairs(found) do
                 rows[#rows + 1] = row

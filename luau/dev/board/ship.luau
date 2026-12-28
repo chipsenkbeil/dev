@@ -489,8 +489,8 @@ type SuspectsOpts = {
 function Ship.suspects(backend: core.Backend, opts: SuspectsOpts): { string }
     local files, commit = opts.files, opts.commit
     local name = opts.rev == Ship.DEFAULT_REV and "trunk" or opts.rev
-    local cards = backend:cards() or {}
     local release_column = assert(backend.stages).release
+    local cards = backend:cards({ column = release_column }) or {}
     local entries: { suspects.Entry } = {}
     for _, card in ipairs(cards) do
         if card.column == release_column then
@@ -622,11 +622,11 @@ function M.ship(backend: core.Backend, opts: Opts, deps: Deps): guards.Result
         failed.message = (failed.message or "") .. left
         return failed
     end
-    local cards, message = backend:cards()
+    local release_column = assert(backend.stages).release
+    local cards, message = backend:cards({ column = release_column })
     if not cards then
         return failure(message)
     end
-    local release_column = assert(backend.stages).release
     local waiting: { core.Card } = {}
     for _, card in ipairs(cards) do
         if card.column == release_column then

@@ -514,6 +514,11 @@ end
 
 local NOW = assert(box.parse_time("2026-10-27T12:00:00Z"))
 
+---Write a time in seconds since the epoch as the RFC 3339 stamp Pomb sends.
+local function stamp(at)
+    return os.date("!%Y-%m-%dT%H:%M:%SZ", at)
+end
+
 local function aged(columns, days, labels)
     local cards, times = {}, {}
     for i, column in ipairs(columns) do
@@ -928,4 +933,5 @@ return {
     new_card_args = new_card_args,
     NOW = NOW,
     aged = aged,
+    stamp = stamp,
 }

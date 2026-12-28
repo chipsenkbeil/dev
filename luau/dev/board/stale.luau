@@ -334,7 +334,7 @@ function M.stale(backend: core.Backend, opts: command.Opts, since: number?): clo
     if type(flight_limit) ~= "number" then
         return flight_limit
     end
-    local cards, message = backend:cards()
+    local cards, message = backend:cards({ summary = true })
     if not cards then
         return failure(message)
     end

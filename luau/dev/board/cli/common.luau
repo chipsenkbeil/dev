@@ -465,6 +465,7 @@ M.plain = plain
 M.card_line = card_line
 M.link_suffix = link_suffix
 M.find_card = find_card
+M.UNKNOWN_COLUMN = UNKNOWN_COLUMN
 M.write_field = write_field
 M.other_card = other_card
 

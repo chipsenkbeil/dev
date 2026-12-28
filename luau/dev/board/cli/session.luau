@@ -197,9 +197,22 @@ end
 ---List the cards holding an outside comment that no later comment answers.
 ---@param backend the board
 ---@param opts the flags, `all_boards` and `json`
+---@param args the named arguments, `card`
 ---@return result the rows and the warnings
-function M.unanswered(backend: core.Backend, opts: command.Opts): Result
-    local report = unanswered.unanswered(backend, opts)
+function M.unanswered(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+    local only: core.Card?
+    local word = shape.text(args.card)
+    if word then
+        if opts.all_boards == true then
+            return usage("A card word and --all-boards cannot go together.")
+        end
+        local found, refused = find_card(backend, word)
+        if not found then
+            return refused or failure("The card could not be read.")
+        end
+        only = found
+    end
+    local report = unanswered.unanswered(backend, opts, only)
     return {
         output = report.output,
         message = report.message,

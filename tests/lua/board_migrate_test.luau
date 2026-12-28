@@ -187,6 +187,12 @@ local function sync(root)
     routes[#routes + 1] = { path = "/api/boards", body = BOARDS }
     routes[#routes + 1] = { path = "/api/boards/board-1", body = control("detail.json") }
     routes[#routes + 1] = { path = "/api/boards/board-1/colors", body = COLORS }
+    routes[#routes + 1] = {
+        path = "/api/boards/board-1/tasks?limit=1000",
+        body = '{"items":['
+            .. table.concat(support.export_lines(control("export.json") or ""), ",")
+            .. '],"next_cursor":null}',
+    }
     routes[#routes + 1] =
         { path = "/api/boards/board-1/export-data", body = control("export.json") }
     for id, links in pairs(LINKS) do

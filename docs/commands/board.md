@@ -1002,13 +1002,17 @@ List the cards with an outside comment no later comment answers
 **Usage**
 
 ```
-dev board unanswered [flags]
+dev board unanswered [flags] [card]
 ```
 
 **Flags**
 
 - `--all-boards`: Walk every board the token sees
 - `--json`: Print the cards as JSON
+
+**Arguments**
+
+- `[card]`: The card
 
 ## dev board unlink
 

@@ -320,14 +320,16 @@ end
 ---Build the lazy readers a lint run gives the rules of one card.
 ---@param backend the board
 ---@param card the card the rules judge
----@param known every card on the board, keyed by full id
+---@param known the cards read so far, by full id, plus each blocker read by id unless `whole`
 ---@param stalled the columns whose open cards are not in flight
+---@param whole whether `known` holds every card of the board
 ---@return facts the readers of its comments, links, children and blockers
 local function facts_of(
     backend: core.Backend,
     card: core.Card,
     known: { [string]: core.Card },
-    stalled: { [string]: boolean }
+    stalled: { [string]: boolean },
+    whole: boolean
 ): lint.Facts
     return {
         blockers = function()
@@ -341,6 +343,13 @@ local function facts_of(
                     continue
                 end
                 local other = known[link.id]
+                if other == nil and not whole and not link.board then
+                    local read = backend:card(link.id)
+                    if read and read.column ~= common.UNKNOWN_COLUMN then
+                        other = read
+                        known[link.id] = read
+                    end
+                end
                 if link.board or other == nil then
                     found.unreadable = true
                 elseif other.done then
@@ -397,13 +406,24 @@ function M.lint(backend: core.Backend, opts: command.Opts, args: command.Args): 
     if bad_bare then
         return bad_bare
     end
-    local cards, message = backend:cards()
-    if not cards then
-        return failure(message)
-    end
+    local word = shape.text(args.card)
+    local cards: { core.Card }
     local known: { [string]: core.Card } = {}
-    for _, card in ipairs(cards) do
-        known[card.id] = card
+    if word then
+        local only, refused = find_card(backend, word)
+        if not only then
+            return refused or failure("The card could not be read.")
+        end
+        cards = { only }
+    else
+        local all, message = backend:cards()
+        if not all then
+            return failure(message)
+        end
+        cards = all
+        for _, card in ipairs(cards) do
+            known[card.id] = card
+        end
     end
     local columns, why_columns = backend:columns()
     if not columns then
@@ -425,14 +445,7 @@ function M.lint(backend: core.Backend, opts: command.Opts, args: command.Args): 
     if waiting then
         stalled[waiting] = true
     end
-    local word = shape.text(args.card)
-    if word then
-        local only, why = core.resolve(cards, word)
-        if not only then
-            return failure(why)
-        end
-        cards = { only }
-    elseif opts.open == true then
+    if word == nil and opts.open == true then
         local kept: { core.Card } = {}
         for _, card in ipairs(cards) do
             if card.done then
@@ -447,7 +460,7 @@ function M.lint(backend: core.Backend, opts: command.Opts, args: command.Args): 
     for _, card in ipairs(cards) do
         local rules, why, owned = lint.card(card, {
             stages = stages,
-            facts = facts_of(backend, card, known, stalled),
+            facts = facts_of(backend, card, known, stalled, word == nil),
             strict = opts.strict == true,
             required = required,
             bare = bare,

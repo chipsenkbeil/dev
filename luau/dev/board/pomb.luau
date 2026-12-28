@@ -4339,9 +4339,9 @@ function Backend.read(self: Backend): (core.LayoutState?, string?)
     if not palette then
         return nil, message
     end
-    local export
-    export, message = self:__export(id)
-    if not export then
+    local tasks
+    tasks, message = self:__summaries(id, nil)
+    if not tasks then
         return nil, message
     end
     local fields
@@ -4393,7 +4393,7 @@ function Backend.read(self: Backend): (core.LayoutState?, string?)
             }
         end
     end
-    for _, task in ipairs(rows(export.tasks)) do
+    for _, task in ipairs(tasks) do
         local task_id, task_name = shape.text(task.id), shape.text(task.name)
         if task_id and task_name then
             cards[#cards + 1] = {

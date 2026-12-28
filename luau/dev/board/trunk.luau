@@ -2,6 +2,7 @@
 local config = require("@dev/config")
 local core = require("@dev/board/core")
 local land = require("@dev/board/land")
+local box = require("@dev/cmd/box")
 local command = require("@dev/command")
 local os = require("@dev/os")
 local json = require("@dev/json")
@@ -750,9 +751,12 @@ local function range_cards(filing: Filing, reading: Reading): ({ Found }, RangeS
         since = green.created_at - DONE_SLACK_SECONDS
     end
     local finished: { [string]: number } = {}
-    local dwell = backend.dwell and backend:dwell()
-    for _, entry in ipairs(dwell or {}) do
-        finished[entry.id] = entry.done
+    local entered = backend.entered and backend:entered()
+    for id, stamp in pairs(entered or {}) do
+        local at = box.parse_time(stamp)
+        if at then
+            finished[id] = at
+        end
     end
 
     -- Keep each landed card whose commit sits in the range
@@ -761,7 +765,7 @@ local function range_cards(filing: Filing, reading: Reading): ({ Found }, RangeS
         local waiting = card.column == stages.release
         local done = card.done
             and card.kind ~= core.Kind.EPIC
-            and (not since or not dwell or (finished[card.id] or since) >= since)
+            and (not since or not entered or (finished[card.id] or since) >= since)
         if waiting or done then
             local comments = backend:comments(card.id)
             local landed = comments and land.landed_commit(comments)

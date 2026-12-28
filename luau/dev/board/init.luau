@@ -134,13 +134,17 @@ end
 ---@return the card, nil when no card matched
 ---@return message why no card matched
 function Board.find_card(self: Board, word: string): (CardHandle?, string?)
-    local cards, message = self.backend:cards()
+    local cards, message = self.backend:cards({ summary = true })
     if not cards then
         return nil, message
     end
-    local card, why = core.resolve(cards, word)
-    if not card then
+    local listed, why = core.resolve(cards, word)
+    if not listed then
         return nil, why
+    end
+    local card, card_message = self.backend:card(listed.id)
+    if not card then
+        return nil, card_message
     end
     return setmetatable({ board = self, card = card }, CardHandle), nil
 end

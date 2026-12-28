@@ -9,7 +9,9 @@ return command({
         { name = "all-boards", kind = "boolean", help = "Walk every board the token sees" },
         { name = "json", kind = "boolean", help = "Print the cards as JSON" },
     },
-    args = {},
+    args = {
+        { name = "card", help = "The card", complete = "board-card" },
+    },
     run = function(_opts, _args, ctx)
         return require("@dev/cmd/board").invoke("unanswered", ctx)
     end,

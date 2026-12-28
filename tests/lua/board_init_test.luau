@@ -1129,6 +1129,12 @@ local function routes_for(root, created, poll, stages)
     routes[#routes + 1] =
         { method = "POST", path = "/api/boards/board-1/fields", body = '{"id":"field-1"}' }
     routes[#routes + 1] = { path = "/api/boards/board-1/fields", body = control("fields.json") }
+    routes[#routes + 1] = {
+        path = "/api/boards/board-1/tasks?limit=1000",
+        body = '{"items":['
+            .. table.concat(support.export_lines(control("export.json") or ""), ",")
+            .. '],"next_cursor":null}',
+    }
     routes[#routes + 1] =
         { path = "/api/boards/board-1/export-data", body = control("export.json") }
     local list_status, list_body = failing("rolelist.fail", 200, control("rolelist.json"))

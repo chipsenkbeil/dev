@@ -137,7 +137,7 @@ function M.wrap(backend: pomb.Backend): core.Layout
         -- Find the open card of that name, else answer with a card that was never made
         add = function(_, name, _, opts)
             if opts and opts.once then
-                local cards, message = backend:cards()
+                local cards, message = backend:cards({ summary = true })
                 if not cards then
                     return nil, message, nil
                 end

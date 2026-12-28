@@ -535,15 +535,12 @@ local function fake_board(cards, links)
         board.noted[#board.noted + 1] = { id = id, text = text, kind = opts.kind }
         return true
     end
-    function backend.dwell()
-        if not board.done_at then
-            return nil
+    function backend.entered()
+        local stamps = {}
+        for id, done in pairs(board.done_at or {}) do
+            stamps[id] = board_support.stamp(done)
         end
-        local list = {}
-        for id, done in pairs(board.done_at) do
-            list[#list + 1] = { id = id, done = done }
-        end
-        return list
+        return stamps
     end
     function backend.links(_, id)
         return (links or {})[id] or {}
@@ -1346,8 +1343,8 @@ test("trunk report links no card when the failed commit is not in the local repo
     eq(board.linked, {})
 end)
 
-test("trunk report reads a Done card that has no dwell entry", function()
-    -- Give the board a dwell list that lacks the card
+test("trunk report reads a Done card that has no entered time", function()
+    -- Give the board a list of entered times that lacks the card
     local root = board_sandbox_support.sandbox()
     runs_file(root, "trunk", {
         { run = "r2", commit = RED, status = "failed" },
@@ -1756,14 +1753,12 @@ test("trunk report files the card of a failed run through the local board", func
     eq(back[1].id, waiting.id)
 end)
 
----Read what the trunk verdict reads from a board: its dwell list, and the land commit and the
----comment count of a card with a land note and one without.
+---Read what the trunk verdict reads from a board: the land commit and the comment count of a card
+---with a land note and one without.
 local function verdict_reads(backend, landed_id, bare_id)
-    local dwell = backend:dwell()
     local landed = assert(backend:comments(landed_id))
     local bare = assert(backend:comments(bare_id))
     return {
-        dwell = dwell,
         landed_commit = land.landed_commit(landed),
         landed_count = #landed,
         bare_commit = land.landed_commit(bare),
@@ -1771,7 +1766,7 @@ local function verdict_reads(backend, landed_id, bare_id)
     }
 end
 
-test("the fake board answers dwell and comments as the real local board does", function()
+test("the fake board answers comments as the real local board does", function()
     -- Add a Done card with a land note and one without to a real local board
     local _, home = board_sandbox_support.local_sandbox()
     local real = require("@dev/board/localboard").new({
@@ -1784,7 +1779,7 @@ test("the fake board answers dwell and comments as the real local board does", f
     local bare = assert(real:add("Bare", done, {}))
     assert(real:note(noted.id, `Landed commit {IN_RANGE} (change x) on trunk, run by n.`))
 
-    -- Give the fake the same two cards, with no dwell list, as a board without history has
+    -- Give the fake the same two cards
     local board = fake_board({
         { id = "aaaaaaaa-1", name = "Noted", column = done, done = true, landed = IN_RANGE },
         { id = "bbbbbbbb-2", name = "Bare", column = done, done = true },
@@ -1795,7 +1790,6 @@ test("the fake board answers dwell and comments as the real local board does", f
     local real_reads = verdict_reads(real, noted.id, bare.id)
     local fake_reads = verdict_reads(fake, "aaaaaaaa-1", "bbbbbbbb-2")
     eq(fake_reads, real_reads)
-    eq(real_reads.dwell, nil)
     eq(real_reads.landed_commit, IN_RANGE)
     eq(real_reads.landed_count, 1)
     eq(real_reads.bare_commit, nil)
@@ -1845,9 +1839,15 @@ test("trunk report reads no card that finished before the last green run began",
         { id = "bbbbbbbb-2", name = "New", column = done, done = true, landed = IN_RANGE },
     })
     board.done_at = { ["aaaaaaaa-1"] = 1000, ["bbbbbbbb-2"] = 99999 }
+    local open = board.open()
+    function open.dwell()
+        error("the trunk range must not read the history of every card")
+    end
 
     -- Expect only the card done after it to be read and linked
-    trunk_report(root, board.open, board.add, held_by_range)
+    trunk_report(root, function()
+        return open
+    end, board.add, held_by_range)
     eq(board.read, { "bbbbbbbb-2" })
     eq(board.linked, { { "bbbbbbbb-2", core.LinkKind.BLOCKED_BY, "card-1" } })
 end)

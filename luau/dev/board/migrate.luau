@@ -300,7 +300,7 @@ local function roll_back(backend: core.Backend, columns: Columns, path: string):
     if not entries then
         return assert(failed)
     end
-    local cards, message = backend:cards()
+    local cards, message = backend:cards({ summary = true })
     if not cards then
         return guards.failure(message)
     end

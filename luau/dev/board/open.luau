@@ -242,7 +242,7 @@ function M.finished(root: string): ({ [string]: boolean }?, string?)
     if not backend then
         return nil, message
     end
-    local cards, why = backend:cards()
+    local cards, why = backend:cards({ summary = true })
     if not cards then
         return nil, why
     end

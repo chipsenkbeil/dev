@@ -1,7 +1,7 @@
 --!nonstrict
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
-local test, eq = testing.test, testing.eq
+local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/cmd/board")
 local core = require("@dev/board/core")
 local ACTOR, KIND = core.ACTOR, core.NoteKind
@@ -257,6 +257,79 @@ test("unanswered fails when the cards of the board cannot be read", function()
     local result = board.run("unanswered", {}, backend)
     eq(result.message, "Pomb is down.")
     eq(result.code, 1)
+end)
+
+-- Wrap the reads of a fake board so a test can see which cards and comments it asked for
+local function recorded(backend)
+    local reads = { lists = {}, comments = {} }
+    local list, comments = backend.cards, backend.comments
+    function backend:cards(opts)
+        reads.lists[#reads.lists + 1] = if opts and opts.summary then "summary" else "full"
+        return list(self, opts)
+    end
+    function backend:comments(id)
+        reads.comments[#reads.comments + 1] = id
+        return comments(self, id)
+    end
+    return reads
+end
+
+-- A card word reads that card's comments alone and never the board's full card list
+test("unanswered with a card word reads only that card", function()
+    -- Give two cards a comment each and record the reads
+    local backend, cards = fake_board(
+        "fake",
+        { support.COLUMN_NAME.REVIEW, support.COLUMN_NAME.DONE },
+        {
+            { said(MUSE, "First", { kind = "muse-review" }) },
+            { said(OTHER, "Second", { kind = "muse-review" }) },
+        }
+    )
+    local reads = recorded(backend)
+
+    -- Ask about the second card
+    local result = board.run("unanswered", { cards[2].id }, backend)
+
+    -- Expect its row alone, its comments alone and no list
+    eq(result.output, "fake  00000002  Done  bbbbbbb2")
+    eq(reads.comments, { cards[2].id })
+    eq(reads.lists, {})
+end)
+
+-- A word that names no card is refused with the lookup's message and reads no comment
+test("unanswered refuses a word that names no card", function()
+    -- Ask about a word no card starts with
+    local backend = fake_board("fake", { support.COLUMN_NAME.REVIEW }, {})
+    local reads = recorded(backend)
+    local result = board.run("unanswered", { "00000009" }, backend)
+
+    -- Expect the refusal and no comment read
+    eq(result.code, 1)
+    ok(result.message:find("No card starts with", 1, true), result.message)
+    eq(reads.comments, {})
+end)
+
+-- The plain form reads the paged list and still counts every column
+test("unanswered with no card word reads the summary list", function()
+    -- Give a Review and a Done card a comment each and ask about the board
+    local backend = fake_board("fake", { support.COLUMN_NAME.REVIEW, support.COLUMN_NAME.DONE }, {
+        { said(MUSE, "First", { kind = "muse-review" }) },
+        { said(OTHER, "Second", { kind = "muse-review" }) },
+    })
+    local reads = recorded(backend)
+    local result = board.run("unanswered", {}, backend)
+
+    -- Expect both rows from one summary list
+    eq(result.output, "fake  00000001  Review  aaaaaaa1\nfake  00000002  Done    bbbbbbb2")
+    eq(reads.lists, { "summary" })
+end)
+
+-- A card word and --all-boards name two scopes, so it is a usage error
+test("unanswered refuses a card word with --all-boards", function()
+    local backend, cards = fake_board("fake", { support.COLUMN_NAME.REVIEW }, {})
+    local result = board.run("unanswered", { cards[1].id, "--all-boards" }, backend)
+    eq(result.code, 2)
+    eq(result.message, "A card word and --all-boards cannot go together.")
 end)
 
 -- The JSON form holds full ids and one object per card

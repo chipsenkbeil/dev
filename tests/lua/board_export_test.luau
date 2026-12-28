@@ -389,6 +389,32 @@ test("stale reads column_entered_at from every page of the tasks view", function
     eq(code, 2)
 end)
 
+test("the commands that list cards send no export request", function()
+    -- Run each command that lists cards but reads no description or field
+    local root, home = sandbox()
+    for _, words in ipairs({
+        { "board", "stale" },
+        { "board", "audit" },
+        { "board", "audit", "--ticks" },
+        { "board", "unanswered" },
+        { "board", "unanswered", ID_A },
+        { "board", "lint", ID_A },
+        { "board", "run", "--end" },
+    }) do
+        local before = #requests(root)
+        local out, code = dev(root, home, words)
+        local name = table.concat(words, " ")
+        ok(code <= 1, name .. ": " .. out)
+        ok(#requests(root) > before, name .. " sent no request")
+    end
+
+    -- Read the layout of the board the way board init does
+    export_fetches(root, home, "assert(b:read())")
+
+    -- Check none of them asked for the whole-board export
+    eq(requests(root):find("export-data", 1, true), nil)
+end)
+
 test("a permission_denied with no board says the token lacks it everywhere", function()
     -- Answer every route with a permission refusal that names no board
     local root, home = sandbox()

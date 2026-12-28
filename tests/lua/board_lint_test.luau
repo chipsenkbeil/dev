@@ -86,14 +86,24 @@ local function backend(cards, held)
     -- Start a fake that records its reads
     held = held or {}
     local calls = {}
-    local fake = { calls = calls }
+    local fake = { calls = calls, listed = {}, read = {} }
 
     -- Answer each read from the cards and the held data
     function fake:done_columns()
         return { NAME.DONE }
     end
-    function fake:cards()
+    function fake:cards(opts)
+        fake.listed[#fake.listed + 1] = if opts and opts.summary then "summary" else "full"
         return cards
+    end
+    function fake:card(id)
+        for _, held_card in ipairs(cards) do
+            if held_card.id == id then
+                fake.read[#fake.read + 1] = id
+                return held_card
+            end
+        end
+        return nil, "No such card."
     end
     function fake:columns()
         return held.columns or {}
@@ -919,6 +929,27 @@ test("lint with a card reports only that card", function()
     result = cmd_board.run("lint", { "00000003", "--strict" }, backend(cards))
     eq(result.code, 1)
     eq(findings(result.output), { "00000003 " .. NAME.READY .. " no checks row" })
+end)
+
+test("lint with a card word reads no export", function()
+    -- Build a Blocked card whose only blocker is a Done card
+    local done = card(2, NAME.DONE)
+    local cards = { card(1, NAME.BLOCKED), done, card(3, NAME.READY, { checks = {} }) }
+    local held = {
+        comments = { [cards[1].id] = { { kind = "blocked", body = "stuck" } } },
+        links = { [cards[1].id] = { { kind = BLOCKED_BY, id = done.id } } },
+    }
+    local fake = backend(cards, held)
+
+    -- Lint that card alone
+    local result = cmd_board.run("lint", { "00000001" }, fake)
+
+    -- Expect the blocker judged from its own read, and the full list never asked for
+    eq(findings(result.output), {
+        "00000001 Blocked blocked with no needs label and no open blocker",
+    })
+    eq(fake.listed, { "summary" })
+    eq(fake.read, { cards[1].id, done.id })
 end)
 
 test("lint with a card that matches none fails", function()

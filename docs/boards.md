@@ -3527,9 +3527,17 @@ Exit codes:
 
 ### unanswered
 
-`dev board unanswered [--all-boards] [--json]` lists the cards that hold a
-comment from outside the build loop that no later comment answers. It reads
+`dev board unanswered [CARD] [--all-boards] [--json]` lists the cards that hold
+a comment from outside the build loop that no later comment answers. It reads
 every card's comments and writes nothing.
+
+With `CARD`, found as `show` finds it, the command reads that card's comments
+and no other card's, so it sends no list request beyond the lookup and no
+`/export-data` request. A word that names no card is refused as `lint` refuses
+it (exit 1), and `CARD` with `--all-boards` is a usage error (exit 2). With no
+`CARD` it reads the paged card list (`{ summary = true }`) in place of the
+export, then one comment request per card, so a board with hundreds of cards
+still makes that many requests.
 
 A comment is outside when either holds:
 
@@ -3565,8 +3573,14 @@ Every column counts, Done and Release included.
 ### lint
 
 `dev board lint [CARD] [--strict] [--open] [--rule NAME]...` reads every card
-(`backend:cards`) and prints one line per broken rule. With `CARD`, it resolves
-the prefix with `board.resolve` and lints only that card.
+(`backend:cards`) and prints one line per broken rule. The rules read each
+card's description and fields, so the whole-board form reads the export once.
+
+With `CARD`, the command finds the card as `show` does and lints only that
+card. It reads the card, then each of its blockers by id, in place of the
+export or the full list, so a card with no blocker costs a few requests. A
+blocker that is on another board, or that no read finds, counts as unreadable,
+as on the whole-board form.
 
 - `--rule NAME` keeps only the findings whose rule name matches, and the exit
   follows the kept findings alone. The names are the values of
@@ -3703,7 +3717,8 @@ is null or a page is empty.
 `dev board flow` measures how long cards wait between Verify and Done. It reads
 the board's `export-data` once and takes, for each Done card, the time of its
 last move into Verify and its last move into Done from the `moved` events of
-its `history`.
+its `history`. It is a whole-board report, and the one reader of the history,
+so it keeps `Backend:dwell` and the export.
 
 - It prints `landed N`, then `median M min` and `p90 P min`, in whole minutes
   by the nearest-rank rule. With no landed card it prints only `landed 0`.
@@ -6594,7 +6609,8 @@ directory, a tracked path, six processes writing at once and the queue.
 Reads:
 
 - `stale` pages through `/tasks?limit=500`, following `next_cursor` with
-  `&cursor=`, for `column_entered_at`. It takes the rest from `/export-data`.
+  `&cursor=`, for `column_entered_at`. It takes the rest from the paged card
+  list, with no `/export-data`.
 - `ls` reads the paged `/tasks?limit=1000&column_id=<id>` list of each column
   it shows, following `next_cursor`: the one column `--column` names, else
   every column not marked done. A Done column of any size is never fetched
@@ -6608,8 +6624,20 @@ Reads:
   a card's column, lane, labels, name, claimant, claim fence and epic child
   counts. `Backend:cards` takes an opts table for this, and `{ summary = true }`
   picks the list. Each list row carries the card's `owner`, whose `fence` is the
-  claim fence, and its `children_total` and `children_done`. Every other read
-  keeps the cached `/export-data`. A local board ignores the opts.
+  claim fence, and its `children_total` and `children_done`. A local board
+  ignores the opts.
+- `stale`, `audit`, `audit --ticks`, `unanswered`, `run`, the layout read of
+  `init`, the dry run of `init` that looks for the open turn card, `ship`, the
+  card lookup of `land`, the finished-card read of `ws` and the trunk range of
+  `status` need only a card's id,
+  name, column, labels, claim or outcomes, so they read the paged list and send
+  no `/export-data` request. The trunk range takes the time a card reached Done
+  from `Backend:entered`, which reads `column_entered_at` of the same list.
+- Only the whole-board commands that read a card's description or field still
+  read the cached `/export-data`: the whole-board `lint`, the readers of a
+  card's checks, files, allow or tests, and `migrate waiting`, which reads the
+  stacking field. `flow` is a whole-board report and reads the history of
+  every Done card from the export through `Backend:dwell`.
 - A single-card command reads `/api/tasks/WORD` first for a word of at least 8
   characters that holds only hex digits and dashes. Pomb takes a unique id
   prefix on that one route and returns the full task, so the command needs no
