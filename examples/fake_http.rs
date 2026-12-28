@@ -273,6 +273,14 @@ fn event(events: Option<&Path>, line: &str) {
     }
 }
 
+/// Writes one line to standard error with a single write call, to keep a reader that polls the
+/// stream from seeing half of it (`eprintln!` writes each piece of the line on its own).
+fn report(line: &str) {
+    let _ = std::io::stderr()
+        .lock()
+        .write_all(format!("{line}\n").as_bytes());
+}
+
 /// Logs a `signal SIGTERM` or `signal SIGHUP` line from a thread of its own and exits with 128 plus
 /// the signal, as a process the signal killed would.
 #[cfg(unix)]
@@ -281,7 +289,7 @@ fn log_signals(events: PathBuf) {
     use signal_hook::iterator::Signals;
 
     let Ok(mut signals) = Signals::new([SIGTERM, SIGHUP]) else {
-        eprintln!("Cannot watch for signals.");
+        report("Cannot watch for signals.");
         return;
     };
     std::thread::spawn(move || {
@@ -302,10 +310,10 @@ fn serve(mut stream: TcpStream, routes: &Path, log: Option<&Path>) -> Option<Tcp
     let request = match read_request(&stream) {
         Ok(request) => request,
         Err(unread) => {
-            eprintln!(
+            report(&format!(
                 "fake_http: closed without an answer: {}, {}",
                 unread.request, unread.step
-            );
+            ));
             return None;
         }
     };
@@ -321,10 +329,10 @@ fn serve(mut stream: TcpStream, routes: &Path, log: Option<&Path>) -> Option<Tcp
         return Some(stream);
     }
     if answer.status == 0 {
-        eprintln!(
+        report(&format!(
             "fake_http: closed without an answer: {} {}, route status 0",
             request.method, request.target
-        );
+        ));
         return None;
     }
     let mut head = format!(
@@ -345,7 +353,7 @@ fn serve(mut stream: TcpStream, routes: &Path, log: Option<&Path>) -> Option<Tcp
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let Some(routes) = args.next().map(PathBuf::from) else {
-        eprintln!("usage: fake_http ROUTES [--log FILE]");
+        report("usage: fake_http ROUTES [--log FILE]");
         return ExitCode::from(2);
     };
     let log = match (args.next().as_deref(), args.next()) {
@@ -355,7 +363,7 @@ fn main() -> ExitCode {
     let listener = match TcpListener::bind("127.0.0.1:0") {
         Ok(listener) => listener,
         Err(error) => {
-            eprintln!("fake_http: {error}");
+            report(&format!("fake_http: {error}"));
             return ExitCode::FAILURE;
         }
     };
@@ -372,7 +380,7 @@ fn main() -> ExitCode {
         let stream = match listener.accept() {
             Ok((stream, _)) => stream,
             Err(error) => {
-                eprintln!("fake_http: accept failed: {error}");
+                report(&format!("fake_http: accept failed: {error}"));
                 std::thread::sleep(Duration::from_millis(ACCEPT_RETRY_MILLIS));
                 continue;
             }

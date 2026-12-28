@@ -50,7 +50,7 @@ local function stderr_lines(server, count)
     local lines = {}
     for _ = 1, POLL_ATTEMPTS do
         lines = {}
-        for line in (fs.read(server.dir .. "/err") or ""):gmatch("[^\n]+") do
+        for line in (fs.read(server.dir .. "/err") or ""):gmatch("([^\n]*)\n") do
             lines[#lines + 1] = line
         end
         if #lines >= count then
@@ -132,7 +132,7 @@ local function event_lines(path: string, count: number): { string }
     local lines: { string } = {}
     for _ = 1, POLL_ATTEMPTS do
         lines = {}
-        for line in (fs.read(path) or ""):gmatch("[^\n]+") do
+        for line in (fs.read(path) or ""):gmatch("([^\n]*)\n") do
             lines[#lines + 1] = line
         end
         if #lines >= count then
