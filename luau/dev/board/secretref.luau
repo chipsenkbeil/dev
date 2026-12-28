@@ -2,10 +2,10 @@
 local core = require("@dev/board/core")
 local secret = require("@dev/secret")
 
-local OTHER_PREFIXES = { "keychain", "age", "env" }
+local OTHER_PREFIXES = { "keychain", "age", "env", "file" }
 local TOKEN_PATTERN = "^[%w%._~%+/=-]+$"
 
----The board token read from a `keychain:`, `age:` or `env:` reference through
+---The board token read from a `keychain:`, `age:`, `env:` or `file:` reference through
 ---`dev.secret`, once per reference in a process.
 local M = {}
 

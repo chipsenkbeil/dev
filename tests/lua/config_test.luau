@@ -307,7 +307,14 @@ test("storing a token withholds a store reason that holds the token", function()
 end)
 
 test("dev config writes each reference prefix as typed and refuses a path out", function()
-    for _, reference in ipairs({ "pass:a/b", "keychain:svc/acct", "age:a/b", "env:POMB_TOKEN" }) do
+    local references = {
+        "pass:a/b",
+        "keychain:svc/acct",
+        "age:a/b",
+        "env:POMB_TOKEN",
+        "file:/run/devbox/pomb-lead-token",
+    }
+    for _, reference in ipairs(references) do
         local input = lines({ "https://u", reference, "h", "", "", "", "" })
         local _, code, body = wizard(nil, true, input)
         eq(code, 0)
@@ -321,13 +328,14 @@ test("dev config writes each reference prefix as typed and refuses a path out", 
         ["pass:/etc/x"] = "The pass: reference names an entry in the store, not a path out.",
         ["age:/x"] = "The age: reference names an entry in the store, not a path out.",
         ["env:"] = "The token reference env: needs an entry after the colon.",
+        ["file:"] = "The token reference file: needs an entry after the colon.",
     }
     for bad, sentence in pairs(refusals) do
         local input = lines({ "https://u", bad, "" })
         local out, code, body = wizard(nil, true, input, no_bus(support.tempdir()))
         eq(code, 1)
         ok(out:find(sentence, 1, true), out)
-        if bad ~= "env:" then
+        if bad ~= "env:" and bad ~= "file:" then
             eq(out:find(bad, 1, true), nil)
         end
         eq(body:find("token", 1, true), nil)

@@ -1599,7 +1599,7 @@ test("init without a lead token or --admin says what to set", function()
     local out, code = dev(root, home, tmp, { "board", "init" })
     eq(code, 1)
     ok(out:find("`lead_token` setting of `[board.pomb]` is not set", 1, true), out)
-    ok(out:find("`age:` or `env:` reference or run with `--admin`.", 1, true), out)
+    ok(out:find("`env:` or `file:` reference or run with `--admin`.", 1, true), out)
 end)
 
 test("a project with no [board] section needs --name and then gets one", function()
@@ -3917,7 +3917,7 @@ test("init --dry-run needs the lead token even with --admin", function()
     -- Check it names the setting and sends nothing
     eq(code, 1, out)
     ok(out:find("`lead_token` setting of `[board.pomb]` is not set", 1, true), out)
-    ok(out:find("`age:` or `env:` reference, since a dry run", 1, true), out)
+    ok(out:find("`env:` or `file:` reference, since a dry run", 1, true), out)
     eq(mutations(root), {})
 end)
 

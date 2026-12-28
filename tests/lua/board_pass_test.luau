@@ -560,7 +560,7 @@ test("a missing user url or token reference is a plain error", function()
     eq(code, 1)
     ok(out:find("`[board.pomb]`", 1, true), out)
 
-    -- Refuse a token that has none of the four prefixes
+    -- Refuse a token that has none of the five prefixes
     root, home = sandbox({
         user = table.concat({
             "[board.pomb]",
@@ -572,7 +572,7 @@ test("a missing user url or token reference is a plain error", function()
     out, code = dev(root, home, { "board", "ls" })
     eq(code, 1)
     ok(out:find("[board.pomb] token", 1, true), out)
-    ok(out:find("pass:, keychain:, age: or env:", 1, true), out)
+    ok(out:find("pass:, keychain:, age:, env: or file:", 1, true), out)
 
     -- Expect no gpg call and no request
     eq(read(root, "calls"), "")
@@ -615,6 +615,46 @@ test("an env reference to an unset variable names itself and is not unreachable"
     local sentence = "Board unavailable: Cannot read the Pomb token from env:POMB_TEST_UNSET: "
         .. "environment variable POMB_TEST_UNSET is not set."
     ok(out:find(sentence, 1, true), out)
+    eq(requests(root), "")
+end)
+
+local function file_user(path)
+    return table.concat({
+        "[board.pomb]",
+        'url = "https://pomb.example"',
+        'field_prefix = "runner"',
+        'token = "file:' .. path .. '"',
+        "",
+    }, "\n")
+end
+
+test("a file reference authenticates the board and never reads the store", function()
+    -- Point the token at a file only its owner reads
+    local path = support.tempdir() .. "/lead-token"
+    assert(fs.write(path, TOKEN .. "\n"))
+    assert(os.run({ "chmod", "400", path }) == 0, "chmod failed")
+    local root, home = sandbox({ user = file_user(path) })
+    local out, code = dev(root, home, { "board", "ls" })
+
+    -- Expect the server to have been sent the token and no gpg call
+    eq(code, 0, out)
+    ok(requests(root):find("Bearer " .. TOKEN, 1, true), requests(root))
+    eq(read(root, "calls"), "")
+end)
+
+test("a file reference others can read is refused without the token", function()
+    -- Point the token at a file everyone reads
+    local path = support.tempdir() .. "/open-token"
+    assert(fs.write(path, TOKEN .. "\n"))
+    assert(os.run({ "chmod", "644", path }) == 0, "chmod failed")
+    local root, home = sandbox({ user = file_user(path) })
+    local out, code = dev(root, home, { "board", "ls" })
+
+    -- Expect the refusal to name the mode, hold no token and send no request
+    eq(code, 1)
+    ok(out:find("Cannot read the Pomb token from file:" .. path, 1, true), out)
+    ok(out:find("group or others can read it", 1, true), out)
+    eq(out:find(TOKEN, 1, true), nil)
     eq(requests(root), "")
 end)
 

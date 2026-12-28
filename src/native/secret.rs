@@ -36,7 +36,7 @@ const PASS_SUFFIX: &str = ".gpg";
 const PASS_DEFAULT_FOLDER: &str = ".password-store";
 
 /// The prefixes a reference may start with, one per store.
-const PREFIXES: [&str; 4] = ["pass", "keychain", "age", "env"];
+const PREFIXES: [&str; 5] = ["pass", "keychain", "age", "env", "file"];
 
 /// Creates the `dev.secret` module table.
 ///
@@ -54,6 +54,8 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
 enum Backend<'a> {
     /// An environment variable named by the rest of the reference.
     Env(&'a str),
+    /// A file at the absolute path in the rest of the reference.
+    File(&'a str),
     /// An entry in the age store, named by the rest of the reference.
     Age(&'a str),
     /// An entry in the password store, named by the rest of the reference.
@@ -76,6 +78,7 @@ fn backend(reference: &str) -> Result<Backend<'_>, String> {
     let (prefix, rest) = reference.split_once(':').ok_or_else(unknown_prefix)?;
     match prefix {
         "env" => Ok(Backend::Env(rest)),
+        "file" => Ok(Backend::File(rest)),
         "age" => Ok(Backend::Age(rest)),
         "keychain" => keychain_parts(rest),
         "pass" => Ok(Backend::Pass(rest)),
@@ -221,6 +224,41 @@ fn env_get(name: &str) -> Result<String, String> {
             "environment variable {name} is set to a value that is not UTF-8"
         )),
     }
+}
+
+/// Reads the secret in the file at `path`, without its one trailing newline.
+///
+/// The path must be absolute, and a file that group or others can access is refused.
+fn file_get(path: &str) -> Result<String, String> {
+    // Refuse a path that is not absolute
+    let path = Path::new(path);
+    if !path.is_absolute() {
+        return Err("the file: reference must be file:/ABSOLUTE/PATH".to_owned());
+    }
+
+    // Open the file and refuse a mode that group or others can access
+    let mut file = fs::File::open(path).map_err(|error| io_reason("read", path, &error))?;
+    let meta = file
+        .metadata()
+        .map_err(|error| io_reason("read", path, &error))?;
+    if let Some(mode) = open_mode(&meta) {
+        return Err(format!(
+            "the secret file {} has mode {mode:04o}, so group or others can read it, run chmod 600 on it",
+            path.display()
+        ));
+    }
+
+    // Read the text, drop one trailing newline and refuse what is left empty
+    let mut text = String::new();
+    file.read_to_string(&mut text)
+        .map_err(|error| io_reason("read", path, &error))?;
+    if let Some(stripped) = text.strip_suffix('\n') {
+        text.truncate(stripped.len());
+    }
+    if text.is_empty() {
+        return Err(format!("the secret file {} is empty", path.display()));
+    }
+    Ok(text)
 }
 
 /// Finds the folder that holds the age store and its identity file, under the data folder.
@@ -721,6 +759,7 @@ fn pass_set(root: &Path, name: &str, value: &str) -> Result<bool, String> {
 fn resolve_with(reference: &str, read: PassRead) -> Result<String, String> {
     match backend(reference)? {
         Backend::Env(name) => env_get(name),
+        Backend::File(path) => file_get(path),
         Backend::Age(name) => age_get(&age_root()?, name),
         Backend::Pass(name) => pass_get("gpg", &pass_root()?, name, read),
         Backend::Keychain { service, account } => keychain_get(native_store(), service, account),
@@ -731,6 +770,7 @@ fn resolve_with(reference: &str, read: PassRead) -> Result<String, String> {
 fn store(reference: &str, value: &str) -> Result<bool, String> {
     match backend(reference)? {
         Backend::Env(_) => Err("the env: backend cannot store a secret".to_owned()),
+        Backend::File(_) => Err("the file: reference is read-only, dev never writes it".to_owned()),
         Backend::Age(name) => age_set(&age_root()?, name, value),
         Backend::Pass(name) => pass_set(&pass_root()?, name, value),
         Backend::Keychain { service, account } => {
@@ -819,13 +859,93 @@ mod tests {
     }
 
     #[test]
-    fn resolve_should_name_the_four_prefixes_for_an_unknown_one() {
+    fn resolve_should_name_the_five_prefixes() {
         for reference in ["vault:x", "plain"] {
             let reason = resolve(reference).unwrap_err();
+            assert_eq!(PREFIXES.len(), 5);
             for prefix in PREFIXES {
                 assert!(reason.contains(&format!("{prefix}:")), "{reason}");
             }
+            assert!(reason.contains("file:"), "{reason}");
         }
+    }
+
+    fn secret_file(dir: &TempDir, mode: u32, text: &str) -> String {
+        let path = dir.path().join("token");
+        fs::remove_file(&path).ok();
+        fs::write(&path, text).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+        path.to_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn resolve_should_read_a_file_reference() {
+        let dir = TempDir::new().unwrap();
+
+        // Read a file only its owner can access, with and without a newline
+        for mode in [0o400, 0o600] {
+            let path = secret_file(&dir, mode, &format!("{SECRET}\n"));
+            assert_eq!(
+                resolve(&format!("file:{path}")).unwrap(),
+                SECRET,
+                "{mode:o}"
+            );
+        }
+        let path = secret_file(&dir, 0o400, SECRET);
+        assert_eq!(resolve(&format!("file:{path}")).unwrap(), SECRET);
+
+        // Trim one trailing newline and no more
+        let path = secret_file(&dir, 0o400, &format!("{SECRET}\n\n"));
+        assert_eq!(
+            resolve(&format!("file:{path}")).unwrap(),
+            format!("{SECRET}\n")
+        );
+    }
+
+    #[test]
+    fn resolve_should_refuse_a_file_reference() {
+        let dir = TempDir::new().unwrap();
+
+        // Refuse a missing file and a path that is not absolute
+        let missing = dir.path().join("absent");
+        let missing = format!("file:{}", missing.display());
+        assert!(resolve(&missing).unwrap_err().contains("absent"));
+        for reference in ["file:", "file:token", "file:./token"] {
+            let reason = resolve(reference).unwrap_err();
+            assert!(reason.contains("ABSOLUTE"), "{reference}: {reason}");
+        }
+
+        // Refuse an empty file
+        for text in ["", "\n"] {
+            let path = secret_file(&dir, 0o400, text);
+            let reason = resolve(&format!("file:{path}")).unwrap_err();
+            assert!(reason.contains("is empty"), "{reason}");
+        }
+
+        // Refuse a file that group or others can access, without the value
+        #[cfg(unix)]
+        {
+            for mode in [0o440, 0o404, 0o644, 0o660, 0o666] {
+                let path = secret_file(&dir, mode, &format!("{SECRET}\n"));
+                let reason = resolve(&format!("file:{path}")).unwrap_err();
+                assert!(reason.contains("group or others"), "{mode:o}: {reason}");
+                assert!(!reason.contains(SECRET), "{reason}");
+            }
+        }
+    }
+
+    #[test]
+    fn store_should_refuse_a_file_reference() {
+        let reason = store("file:/run/devbox/token", SECRET).unwrap_err();
+        assert!(reason.contains("read-only"), "{reason}");
+        assert!(!reason.contains(SECRET), "{reason}");
     }
 
     #[test]

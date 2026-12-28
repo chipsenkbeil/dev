@@ -127,20 +127,26 @@ having no checks rows.
 ## The token
 
 `[board.pomb] token` in the user file is a reference that starts with `pass:`,
-`keychain:`, `age:` or `env:`, as `dev.secret` reads them (`dev help modules`).
-A missing token, or one with none of those prefixes, stops the command with
-`Set [board.pomb] token in ~/.config/dev/config.toml to a reference that starts
-with pass:, keychain:, age: or env:.`
+`keychain:`, `age:`, `env:` or `file:`, as `dev.secret` reads them
+(`dev help modules`). A missing token, or one with none of those prefixes,
+stops the command with `Set [board.pomb] token in ~/.config/dev/config.toml to
+a reference that starts with pass:, keychain:, age:, env: or file:.`
 
 A `pass:` reference is read through `dev.secret`, which decrypts the entry with
 `gpg` and never runs the `pass` script. The read has no prompt and a 10 second
 bound, so a locked store fails at once with `Board unavailable: The password
 store is locked or has no entry ...` instead of waiting on a pinentry.
 
-A `keychain:`, `age:` or `env:` reference is read once per process, with no
-prompt, and skips the lock and the Keychain cache below. A read that fails says
-`Board unavailable: Cannot read the Pomb token from REF: REASON.` A bad
-reference never heals by waiting, so a write is never queued for it.
+A `file:` reference names an absolute file, such as
+`file:/run/devbox/pomb-lead-token`, for a token another tool provisions. The
+file must be readable by its owner alone (mode 0400 or 0600) and hold the
+token, and one trailing newline is dropped. dev never writes it, so `dev config`
+keeps the reference as typed.
+
+A `keychain:`, `age:`, `env:` or `file:` reference is read once per process,
+with no prompt, and skips the lock and the Keychain cache below. A read that
+fails says `Board unavailable: Cannot read the Pomb token from REF: REASON.`
+A bad reference never heals by waiting, so a write is never queued for it.
 
 The three board helpers, `passlock`, `keychain` and `keepalive`, are Luau
 modules of `dev.board`, and `dev __board NAME` is their hidden entry point.
@@ -2239,7 +2245,7 @@ On a Pomb board, a write that cannot reach Pomb, or cannot read the token
 (the password store is locked), goes into a queue. The queued commands are
 `add`, `move`, `note`, `size`, `label`, `link`, `edit` and `outcome`. `check` is
 never queued. Waiting does not mend a token reference that cannot be read from
-`keychain:`, `age:` or `env:`, so a write for it is never queued.
+`keychain:`, `age:`, `env:` or `file:`, so a write for it is never queued.
 
 A timeout or a gateway error may come after Pomb applied the change. For those,
 only a command that is safe to repeat is queued:
@@ -6457,8 +6463,8 @@ or any directory below it means that checkout's `.dev/config.toml` has no
 project, or that project has no `[board]` section.
 
 The Pomb server and the token reference come from `[board.pomb]` (`url`,
-`token` and `lead_token`, each a `pass:`, `keychain:`, `age:` or `env:`
-reference) in the user file `~/.config/dev/config.toml` alone, read with
+`token` and `lead_token`, each a `pass:`, `keychain:`, `age:`, `env:` or
+`file:` reference) in the user file `~/.config/dev/config.toml` alone, read with
 `config.user`. A project file cannot name another server for the token to go
 to.
 
@@ -6485,8 +6491,8 @@ the loop does these in order:
 
 1. It checks that the state file still holds its fence.
 2. It reads a `pass:` token through the same `dev __board passlock` as
-   `dev.board.pomb`, Keychain first, and a `keychain:`, `age:` or `env:`
-   token through `dev.secret`. A token that cannot be read, or has a
+   `dev.board.pomb`, Keychain first, and a `keychain:`, `age:`, `env:` or
+   `file:` token through `dev.secret`. A token that cannot be read, or has a
    character outside `A-Za-z0-9._~+/=-`, skips that renewal and counts as a
    tick.
 3. It sends `POST /api/tasks/{id}/owner/renew` with
@@ -7050,7 +7056,7 @@ On a miss in the Keychain, `dev __board passlock` reads the token with
   A gpg still running after 10 seconds is killed and fails the same way.
 - a lock wait that runs out says `Board unavailable: The password store timed
   out.`
-- a `keychain:`, `age:` or `env:` token is read with
+- a `keychain:`, `age:`, `env:` or `file:` token is read with
   `dev.secret.get(ref, { prompt = false })` and a failed read says
   `Board unavailable: Cannot read the Pomb token from <ref>: <reason>.`
 - a token with any character outside `A-Za-z0-9._~+/=-` is refused without

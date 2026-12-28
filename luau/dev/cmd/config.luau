@@ -20,6 +20,7 @@ local REFERENCE_PREFIXES: { [string]: boolean } = {
     keychain = true,
     age = true,
     env = true,
+    file = true,
 }
 local MAX_PORT = 65535
 local MAX_PORT_DIGITS = 5
@@ -76,7 +77,7 @@ M.KEYS = {
         name = "board.pomb.token",
         kind = Kind.SECRET,
         required = true,
-        ask = "Pomb token, or a pass:, keychain:, age: or env: reference",
+        ask = "Pomb token, or a pass:, keychain:, age:, env: or file: reference",
     },
     { name = "gerrit.host", kind = Kind.STRING, required = false, ask = "Gerrit host" },
     {

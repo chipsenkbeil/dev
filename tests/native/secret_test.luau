@@ -70,10 +70,10 @@ if os.name() == "Linux" then
     end)
 end
 
-check("get names the four prefixes for an unknown one", function()
+check("get names the five prefixes for an unknown one", function()
     local value, reason = secret.get("vault:thing")
     assert(value == nil)
-    for _, prefix in { "pass:", "keychain:", "age:", "env:" } do
+    for _, prefix in { "pass:", "keychain:", "age:", "env:", "file:" } do
         assert(string.find(reason, prefix, 1, true), reason)
     end
 end)

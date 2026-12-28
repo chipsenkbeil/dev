@@ -471,10 +471,10 @@ value in a project's `.dev/config.toml` leaves a key unset to the wizard.
   A key with a default prints it, as `unset, default 3` for the round cap.
 - The token answer is a reference or the token itself. The terminal does not
   echo what is typed for it. An answer that starts with `pass:`, `keychain:`,
-  `age:` or `env:` and has an entry after the colon is a reference, and it is
-  written as typed. A `pass:` or `age:` reference with an absolute entry or a
-  `..` segment is refused, as is a prefix with no entry. Any other answer is the
-  token. The wizard stores it with `dev.secret` at
+  `age:`, `env:` or `file:` and has an entry after the colon is a reference,
+  and it is written as typed. A `pass:` or `age:` reference with an absolute
+  entry or a `..` segment is refused, as is a prefix with no entry. Any other
+  answer is the token. The wizard stores it with `dev.secret` at
   `keychain:dev/board.pomb.token` first, and at `age:dev/board.pomb.token` when
   the platform store takes nothing, and writes the reference that took it,
   never the token. When both stores refuse, it prints
