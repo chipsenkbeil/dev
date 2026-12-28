@@ -15,6 +15,7 @@ local ID_A = board_support.ID_A
 local ID_B = board_support.ID_B
 local ID_C = board_support.ID_C
 local ID_D = board_support.ID_D
+local FLYING_ID = "44444444-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 local fake = board_support.fake
 local sample = board_support.sample
 local COMMENT_1 = board_support.COMMENT_1
@@ -35,7 +36,7 @@ test(
     function()
         -- Seed a Ready card, a card in flight that holds its folder and a Ready card with its file
         local export = board_sandbox_support.export_with_files("src/a.rs", {
-            { id = ID_D, column = "progress", files = "src" },
+            { id = FLYING_ID, column = "progress", files = "src" },
             { id = ID_C, column = "ready", files = "src/a.rs" },
         })
         local root, home = board_sandbox_support.sandbox({ export = export })
@@ -48,7 +49,7 @@ test(
         ok(out:find("11111111  Ready", 1, true), out)
         eq(
             errors,
-            "Warning: card dddddddd in In Progress lists src, which overlaps src/a.rs of this card.\n"
+            "Warning: card 44444444 in In Progress lists src, which overlaps src/a.rs of this card.\n"
         )
     end
 )
@@ -56,7 +57,7 @@ test(
 test("next warns about nothing when no card in flight shares a path", function()
     -- Seed a Ready card with a file and a card in flight with another
     local export = board_sandbox_support.export_with_files("src/a.rs", {
-        { id = ID_D, column = "progress", files = "lib/" },
+        { id = FLYING_ID, column = "progress", files = "lib/" },
     })
     local root, home = board_sandbox_support.sandbox({ export = export })
 

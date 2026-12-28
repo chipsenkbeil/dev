@@ -6652,6 +6652,18 @@ Reads:
   card's checks, files, allow or tests, and `migrate waiting`, which reads the
   stacking field. `flow` is a whole-board report and reads the history of
   every Done card from the export through `Backend:dwell`.
+- These readers once took the export and now read a column or one card. The
+  file overlap warning of `take` and `next` lists the In Progress, Review and
+  Verify columns, then reads each listed card with `GET /api/tasks/ID` for its
+  files. A list or card it cannot read adds no warning and stops nothing. The
+  blocked-chain walk of `next` lists the Ready column and reads each
+  `blocked_by` target on the board by id. The Release proof of
+  `check --expect-fail` lists the Release column only and finds no proof when
+  that read fails. The read-back of `outcome --convert` reads the one card by
+  id. The name lookup behind the `once` option of `Backend:add`, which `init`
+  and the turn card use, lists every column not marked done and ignores a Done
+  card of that name. A failed read of the chain walk, the read-back or the name
+  lookup returns the read's message.
 - A single-card command reads `/api/tasks/WORD` first for a word of at least 8
   characters that holds only hex digits and dashes. Pomb takes a unique id
   prefix on that one route and returns the full task, so the command needs no

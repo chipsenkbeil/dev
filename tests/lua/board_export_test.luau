@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/cmd/board")
 local fs = require("@dev/fs")
+local os = require("@dev/os")
 local support = require("./support")
 local board_support = require("./board_support")
 local board_sandbox_support = require("./board_sandbox_support")
@@ -30,6 +31,28 @@ local far_sandbox = board_sandbox_support.far_sandbox
 local state_file = board_sandbox_support.state_file
 local export_fetches = board_sandbox_support.export_fetches
 local answering = board_sandbox_support.answering
+local DETAIL = board_sandbox_support.DETAIL
+local export_with_files = board_sandbox_support.export_with_files
+local VERIFY_COLUMN = support.column_id(support.Column.VERIFY)
+local RELEASE_COLUMN = support.column_id(support.Column.RELEASE)
+local FLOW_DETAIL = DETAIL:gsub(
+    '{"id":"col%-review","name":"Review"},',
+    '%0{"id":"'
+        .. VERIFY_COLUMN
+        .. '","name":"Verify"},{"id":"'
+        .. RELEASE_COLUMN
+        .. '","name":"Release"},'
+)
+local REVIEW_ID = "22222222-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+local VERIFY_ID = "33333333-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+local RELEASE_ID = "55555555-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+local OVERLAP_FILES = "src/a.rs\\nlib/b.lua"
+local FLIGHT = {
+    { id = ID_B, column = "progress", files = "src" },
+    { id = REVIEW_ID, column = "review", files = "src/a.rs" },
+    { id = VERIFY_ID, column = "verify", files = "lib/" },
+    { id = ID_C, column = "ready", files = "src/a.rs" },
+}
 
 test("a full id skips the list and reads the task detail", function()
     -- Add a note by full id
@@ -455,4 +478,271 @@ test("a permission_denied with a board says the board is not assigned", function
         "Board refused: This token has the tasks.edit permission but is not assigned "
             .. "to board board-9. Add the board to the token.\n"
     )
+end)
+
+local function warnings(errors)
+    local lines = {}
+    for line in errors:gmatch("Warning: [^\n]*") do
+        lines[#lines + 1] = line
+    end
+    table.sort(lines)
+    return lines
+end
+
+local function count(calls, needle)
+    local _, found = calls:gsub(needle:gsub("%p", "%%%0"), "")
+    return found
+end
+
+test("take and next warn of a file overlap from the column lists with no export request", function()
+    -- Ask for the next card on a board with cards in flight in three columns
+    local export = export_with_files(OVERLAP_FILES, FLIGHT)
+    local root, home = sandbox({ export = export, detail = FLOW_DETAIL })
+    local _, code, errors = dev(root, home, { "board", "next" }, { split = true })
+
+    -- Check each card in flight is warned about, read by id, and no export was asked for
+    eq(code, 0, errors)
+    local expected = {
+        "Warning: card 11111111 in In Progress lists src, which overlaps src/a.rs of this card.",
+        "Warning: card 22222222 in Review lists src/a.rs, which overlaps src/a.rs of this card.",
+        "Warning: card 33333333 in Verify lists lib/, which overlaps lib/b.lua of this card.",
+    }
+    eq(warnings(errors), expected)
+    local calls = requests(root)
+    eq(calls:find("export-data", 1, true), nil)
+    ok(calls:find("column_id=" .. PROGRESS_COLUMN, 1, true), calls)
+    ok(calls:find("column_id=" .. VERIFY_COLUMN, 1, true), calls)
+    ok(calls:find("/api/tasks/" .. VERIFY_ID, 1, true), calls)
+    eq(calls:find("/api/tasks/" .. ID_C, 1, true), nil)
+
+    -- Take the same card on a fresh board and check the same warnings
+    root, home = sandbox({ export = export, detail = FLOW_DETAIL })
+    local out
+    out, code, errors = dev(root, home, { "board", "take", ID_A }, { split = true })
+    eq(code, 0, errors)
+    ok(out:find("took 11111111", 1, true), out)
+    eq(warnings(errors), expected)
+
+    -- Run only the warning of take and check it asks for no export
+    root, home = sandbox({ export = export, detail = FLOW_DETAIL })
+    local fetches = export_fetches(
+        root,
+        home,
+        "local read = require('@dev/board/cli/read'); "
+            .. `local card = assert(b:card('{ID_A}')); `
+            .. "b.stages = require('@dev/board/core').stages(b.column_map, b:done_columns() or {}); "
+            .. "read.warn_file_overlaps(b, card)"
+    )
+    eq(fetches, 0)
+    ok(requests(root):find("/api/tasks/" .. VERIFY_ID, 1, true), requests(root))
+end)
+
+test("next names the chain head from the Ready list and each blocker read by id", function()
+    -- Block both Ready cards behind the open Backlog card Early
+    local root, home = sandbox({
+        links = '[{"kind":"blocked_by","target_id":"' .. ID_C .. '"}]',
+    })
+    local out, code = dev(root, home, { "board", "next" })
+
+    -- Check the head is named and the Ready list and the blocker's id were read
+    eq(code, 0, out)
+    ok(out:find("Early", 1, true), out)
+    ok(out:find("head", 1, true), out)
+    local calls = requests(root)
+    ok(calls:find("limit=1000&column_id=" .. READY_COLUMN, 1, true), calls)
+    eq(count(calls, "GET /api/tasks/" .. ID_C .. " "), 1)
+
+    -- Walk the chain on a backend that records what it was asked to read
+    local cards = sample()
+    local backend = fake(cards)
+    local lists = {}
+    local reads = {}
+    function backend:next() end
+    function backend:cards(opts)
+        lists[#lists + 1] = opts and opts.column or "all"
+        return cards
+    end
+    function backend:card(id)
+        reads[#reads + 1] = id
+        return cards[2]
+    end
+    function backend:links(id)
+        return if id == ID_A then { { kind = "blocked_by", id = ID_B } } else {}
+    end
+    local result = board.run("next", {}, backend)
+
+    -- Check the head is named from the Ready column and the blocker read by id
+    ok(result.output:find("Fix lint", 1, true), result.output)
+    eq(lists, { support.COLUMN_NAME.READY })
+    eq(reads, { ID_B })
+end)
+
+local function must(first, second)
+    local code = if type(first) == "number" then first else second
+    assert(code == 0, tostring(first))
+end
+
+local function release_sandbox(overrides)
+    -- Make a git repo of a board whose Release card names the base commit as landed
+    local export = export_with_files(nil, { { id = RELEASE_ID, column = "release", files = "x" } })
+    local root, home = sandbox({ export = export, detail = FLOW_DETAIL })
+    local git = { "git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com" }
+    local function run(...)
+        local argv = table.move(git, 1, #git, 1, {})
+        for _, word in ipairs({ ... }) do
+            argv[#argv + 1] = word
+        end
+        must(os.run(argv, { stdout = "null" }))
+    end
+    must(os.run({ "git", "init", "-q", root }, { stdout = "null" }))
+    assert(fs.write(root .. "/.git/info/exclude", "*\n"))
+    run("commit", "-q", "--allow-empty", "-m", "landed")
+    run("commit", "-q", "--allow-empty", "-m", "head")
+    local base = os.capture({ "git", "-C", root, "rev-parse", "HEAD^" }):gsub("\n$", "")
+
+    -- Answer the Release card's comments with a land note that names the base commit
+    local routes = {
+        {
+            path = `*/api/tasks/{RELEASE_ID}/comments*`,
+            body = `[\{"id":"aaaaaaaa-1111-4111-8111-111111111111","author":"x","actor_kind":"user","token_name":null,"created_at":"2026-10-27T09:30:12Z","body":"Landed commit {base} by a runner"}]`,
+        },
+    }
+
+    -- Let the routes a caller gives win over the default
+    for _, route in ipairs(overrides or {}) do
+        table.insert(routes, 1, route)
+    end
+    override(root, routes)
+    return root, home
+end
+
+test("expect-fail reads only the release column to find its proof", function()
+    -- Check a card against the Release column of a repo whose base commit a card landed
+    local root, home = release_sandbox()
+    local out = dev(root, home, { "board", "check", ID_A, "--expect-fail" })
+
+    -- Check the Release column and its card's comments were read and no export was asked for
+    local calls = requests(root)
+    eq(calls:find("export-data", 1, true), nil)
+    ok(calls:find("column_id=" .. RELEASE_COLUMN, 1, true), out)
+    ok(calls:find(`/api/tasks/{RELEASE_ID}/comments`, 1, true), out)
+    eq(calls:find("column_id=" .. READY_COLUMN, 1, true), nil)
+end)
+
+test("convert reads back one card by id and sends no export request", function()
+    -- Convert the checklist of a card that holds no outcomes
+    local checklist = "Why.\\n\\n## Done when\\n\\n- [ ] It works (check: dev test)\\n"
+    local export = '{"tasks":['
+        .. support.pomb_export_task({
+            id = ID_A,
+            name = "First",
+            column_id = PROGRESS_COLUMN,
+            color_id = "yellow-id",
+            description = checklist,
+        })
+        .. "]}"
+    local root, home = sandbox({ export = export })
+    local out, code = dev(root, home, { "board", "outcome", ID_A, "--convert" })
+
+    -- Check the outcome was added and the read-back, which the fixture cannot satisfy, was refused
+    eq(code, 1, out)
+    ok(out:find("could not be read back", 1, true), out)
+    local calls = requests(root)
+    ok(calls:find("POST /api/tasks/" .. ID_A .. "/subtasks", 1, true), calls)
+    ok(count(calls, "GET /api/tasks/" .. ID_A .. " ") >= 2, calls)
+    eq(calls:find("export-data", 1, true), nil)
+    eq(calls:find("/tasks?limit=1000 ", 1, true), nil)
+end)
+
+test("add once reads the open columns and ignores a Done card of that name", function()
+    -- Seed an open card and a Done card, and look each name up
+    local export = export_with_files(nil, {
+        { id = ID_C, column = "backlog", files = "x" },
+        { id = ID_B, column = "done", files = "x" },
+    })
+    local root, home = sandbox({ export = export })
+    local fetches = export_fetches(
+        root,
+        home,
+        "local open, why, existed = b:add('Other 1', 'Backlog', {once = true}); "
+            .. "assert(existed and open.id == '"
+            .. ID_C
+            .. "', why); local _, _, again = b:add('Other 2', 'Backlog', {once = true}); "
+            .. "assert(again ~= true)"
+    )
+
+    -- Check the open columns were listed, Done was not and no export was asked for
+    eq(fetches, 0)
+    local calls = requests(root)
+    ok(calls:find("column_id=" .. BACKLOG_COLUMN, 1, true), calls)
+    eq(calls:find("column_id=" .. DONE_COLUMN, 1, true), nil)
+    ok(calls:find("POST /api/tasks ", 1, true), calls)
+end)
+
+test("a failed read keeps its result in each of the readers", function()
+    -- Refuse the In Progress list and check the overlap warning stays silent
+    local export = export_with_files(OVERLAP_FILES, FLIGHT)
+    local root, home = sandbox({ export = export, detail = FLOW_DETAIL })
+    override(root, {
+        { path = `*/tasks?limit=1000&column_id={PROGRESS_COLUMN}*`, status = 500, body = "{}" },
+    })
+    local out, code, errors = dev(root, home, { "board", "next" }, { split = true })
+    eq(code, 0, errors)
+    ok(out:find("11111111  Ready", 1, true), out)
+    eq(errors, "")
+
+    -- Refuse the Ready list and check the chain walk returns the message
+    local links = '[{"kind":"blocked_by","target_id":"' .. ID_C .. '"}]'
+    root, home = sandbox({ links = links })
+    override(root, {
+        { path = `*/tasks?limit=1000&column_id={READY_COLUMN}*`, status = 500, body = "{}" },
+    })
+    out, code = dev(root, home, { "board", "next" })
+    eq(code, 1, out)
+    ok(out:find("Pomb answered 500", 1, true), out)
+
+    -- Refuse the blocker's task and check the chain walk returns the message
+    root, home = sandbox({ links = links })
+    override(root, { { path = "/api/tasks/" .. ID_C, status = 500, body = "{}" } })
+    out, code = dev(root, home, { "board", "next" })
+    eq(code, 1, out)
+    ok(out:find("Pomb answered 500", 1, true), out)
+
+    -- Refuse the open columns and check the name lookup returns the message
+    root, home = sandbox()
+    override(root, { { path = "*/tasks?limit=1000&column_id=*", status = 500, body = "{}" } })
+    export_fetches(
+        root,
+        home,
+        "local none, why = b:add('First', 'Backlog', {once = true}); "
+            .. "assert(none == nil and why:find('500', 1, true), why)"
+    )
+
+    -- Refuse the Release list and check the proof read stopped there and no comment was read
+    root, home = release_sandbox({
+        { path = `*/tasks?limit=1000&column_id={RELEASE_COLUMN}*`, status = 500, body = "{}" },
+    })
+    dev(root, home, { "board", "check", ID_A, "--expect-fail" })
+    local calls = requests(root)
+    ok(calls:find("column_id=" .. RELEASE_COLUMN, 1, true), calls)
+    eq(calls:find(`/api/tasks/{RELEASE_ID}/comments`, 1, true), nil)
+end)
+
+test("a failed read-back of a converted card returns the read's message", function()
+    -- Make the card unreadable once an outcome was added
+    local card = sample()[1]
+    card.description = "Why.\n\n## Done when\n\n- [ ] It works (check: dev test)\n"
+    local backend = fake({ card })
+    local read = backend.card
+    function backend:card(id)
+        if #self.calls > 0 then
+            return nil, "boom"
+        end
+        return read(self, id)
+    end
+
+    -- Convert the checklist and check the message is the read's
+    local result = board.run("outcome", { "11111111-a", "--convert" }, backend)
+    eq(result.code, 1)
+    eq(result.message, "Boom.")
 end)

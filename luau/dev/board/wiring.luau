@@ -488,9 +488,10 @@ local function trunk_proof(backend: core.Backend): string?
     if not base then
         return nil
     end
-    local cards = backend:cards()
+    local release = stages_of(backend).release
+    local cards = backend:cards({ column = release })
     for _, card in ipairs(cards or {}) do
-        local comments = card.column == stages_of(backend).release and backend:comments(card.id)
+        local comments = card.column == release and backend:comments(card.id)
         local landed: string? = comments and land.landed_commit(comments) or nil
         if landed and (base:sub(1, #landed) == landed or landed:sub(1, #base) == base) then
             return card.id:sub(1, core.MIN_PREFIX) .. "@" .. land.short(base)

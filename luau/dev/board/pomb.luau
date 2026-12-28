@@ -1765,7 +1765,7 @@ end
 ---@return why the cards could not be read
 ---@private
 function Backend.__open_named(self: Backend, name: string): (core.Card?, string?)
-    local cards, message = self:cards()
+    local cards, message = self:cards({ open = true })
     if not cards then
         return nil, message
     end

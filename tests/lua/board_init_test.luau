@@ -1129,12 +1129,11 @@ local function routes_for(root, created, poll, stages)
     routes[#routes + 1] =
         { method = "POST", path = "/api/boards/board-1/fields", body = '{"id":"field-1"}' }
     routes[#routes + 1] = { path = "/api/boards/board-1/fields", body = control("fields.json") }
-    routes[#routes + 1] = {
-        path = "/api/boards/board-1/tasks?limit=1000",
-        body = '{"items":['
-            .. table.concat(support.export_lines(control("export.json") or ""), ",")
-            .. '],"next_cursor":null}',
-    }
+    local listed = '{"items":['
+        .. table.concat(support.export_lines(control("export.json") or ""), ",")
+        .. '],"next_cursor":null}'
+    routes[#routes + 1] = { path = "*/tasks?limit=1000&column_id=*", body = listed }
+    routes[#routes + 1] = { path = "/api/boards/board-1/tasks?limit=1000", body = listed }
     routes[#routes + 1] =
         { path = "/api/boards/board-1/export-data", body = control("export.json") }
     local list_status, list_body = failing("rolelist.fail", 200, control("rolelist.json"))
@@ -2855,7 +2854,7 @@ test("init sends no waiting stage write to a board whose Waiting column holds it
     local root, home, tmp = sandbox()
     local out, code = dev(root, home, tmp, { "board", "init" })
     eq(code, 0, out)
-    eq(calls_of(root):find(WAITING_ID, 1, true), nil)
+    eq(calls_of(root):find(WAITING_STAGE_PATCH, 1, true), nil)
     eq(writes(root), 0)
 end)
 

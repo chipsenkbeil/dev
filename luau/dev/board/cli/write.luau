@@ -869,12 +869,11 @@ local function convert_outcomes(backend: core.Backend, card: core.Card, opts: Co
             return failure(message)
         end
     end
-    local cards, why = backend:cards()
-    if not cards then
+    local fresh, why = backend:card(card.id)
+    if not fresh then
         return failure(why)
     end
-    local fresh = core.resolve(cards, card.id)
-    if not fresh or #fresh.outcomes ~= #items then
+    if #fresh.outcomes ~= #items then
         return failure("The outcomes were added but could not be read back to tick them.")
     end
     for i, item in ipairs(items) do

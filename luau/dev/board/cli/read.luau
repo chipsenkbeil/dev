@@ -159,15 +159,22 @@ end
 ---@return head the head and the card it holds up, nil when there is none
 ---@return why why the cards or links could not be read
 local function chain_head(backend: core.Backend): (ChainHead?, string?)
-    -- Index the cards by id to follow blocked_by links
-    local cards, message = backend:cards()
+    -- Read the Ready column, and each blocker by id the first time a link names it
+    local stages = stages_of(backend)
+    local cards, message = backend:cards({ column = stages.ready })
     if not cards then
         return nil, message
     end
-    local stages = stages_of(backend)
     local by_id: { [string]: core.Card } = {}
-    for _, card in ipairs(cards) do
-        by_id[card.id] = card
+    local function blocker_card(id: string): (core.Card?, string?)
+        if not by_id[id] then
+            local read, why = backend:card(id)
+            if not read then
+                return nil, why
+            end
+            by_id[id] = read
+        end
+        return by_id[id], nil
     end
 
     -- Name the columns and states a head must be in for a runner to start it
@@ -193,9 +200,14 @@ local function chain_head(backend: core.Backend): (ChainHead?, string?)
                 end
                 local held: core.Card? = nil
                 for _, link in ipairs(links) do
-                    local blocker = link.kind == core.LinkKind.BLOCKED_BY
-                        and not link.board
-                        and by_id[link.id]
+                    local blocker: core.Card? = nil
+                    if link.kind == core.LinkKind.BLOCKED_BY and not link.board then
+                        local read_why: string?
+                        blocker, read_why = blocker_card(link.id)
+                        if read_why then
+                            return nil, read_why
+                        end
+                    end
                     if blocker and not (blocker.done or blocker.column == stages.release) then
                         held = blocker
                         break
@@ -226,14 +238,19 @@ function M.warn_file_overlaps(backend: core.Backend, card: core.Card)
     if #(card.files or {}) == 0 then
         return
     end
-    local cards = backend:cards()
-    if not cards then
-        return
-    end
     local stages = stages_of(backend)
-    local flying = { [stages.progress] = true, [stages.review] = true, [stages.verify] = true }
-    for _, other in ipairs(cards) do
-        if other.id ~= card.id and flying[other.column] then
+    for _, column in ipairs({ stages.progress, stages.review, stages.verify }) do
+        local listed = backend:cards({ column = column })
+        if not listed then
+            return
+        end
+        for _, row in ipairs(listed) do
+            local other = if row.id ~= card.id and row.column == column
+                then backend:card(row.id)
+                else nil
+            if not other then
+                continue
+            end
             for _, pair in ipairs(core.file_overlaps(card.files, other.files or {})) do
                 command.note(
                     `Warning: card {other.id:sub(1, core.MIN_PREFIX)} in {other.column} lists {pair.theirs}, which overlaps {pair.mine} of this card.`
