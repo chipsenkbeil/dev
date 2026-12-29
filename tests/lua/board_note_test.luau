@@ -12,6 +12,53 @@ local COMMENT_1 = board_support.COMMENT_1
 local COMMENT_2 = board_support.COMMENT_2
 local BODY_COLUMN = board_support.BODY_COLUMN
 local with_comments = board_support.with_comments
+local fs = require("@dev/fs")
+local json = require("@dev/json")
+local support = require("./support")
+local dev = board_support.dev
+local pomb = board_support.pomb
+local pomb_dev = board_support.pomb_dev
+local queue_path = board_support.queue_path
+local setup = board_support.setup
+
+local NOTE_LINES = { "First line", '`code` and "quoted" and \\ and *', "- an item" }
+local NOTE_KEPT = table.concat(NOTE_LINES, "\n")
+local NOTE_TEXT = NOTE_KEPT .. "\n\n\n"
+
+local function local_board()
+    local root, home =
+        setup(table.concat({ "[board]", 'backend = "local"', 'name = "mine"', "" }, "\n"))
+    local out, code = dev(root, home, { "board", "init" })
+    eq(code, 0, out)
+    support.drop_turn_card(support.board_file(home, "mine"))
+    out = dev(root, home, {
+        "board",
+        "add",
+        "Card",
+        "--problem",
+        "x",
+        "--change",
+        "x",
+        "--out-of-scope",
+        "y",
+        "--size",
+        "1",
+        "--done-when",
+        "a",
+    })
+    return root, home, assert(out:match("added (%x+)"), out)
+end
+
+local function note_file(text)
+    local path = support.tempdir() .. "/note.txt"
+    assert(fs.write(path, text))
+    return path
+end
+
+local function stored_comments(home)
+    local doc = assert(json.decode(assert(fs.read(support.board_file(home, "mine")))))
+    return doc.cards[1].comments or {}
+end
 
 test("note refuses a stray flag as the first body word", function()
     -- Refuse a stray flag in place of the body
@@ -267,4 +314,111 @@ test("note sends a lowercase kind and a trimmed role, and refuses a bad one", fu
         #board.run("note", { "cccccccc", "--as", string.rep("x", 80), "t" }, backend).output > 0,
         true
     )
+end)
+
+test("board note reads its text from a file and keeps it whole", function()
+    -- Post a file that holds newlines, a backtick, quotes, a backslash and a leading dash
+    local root, home, id = local_board()
+    local out, code = dev(root, home, { "board", "note", id, "--file", note_file(NOTE_TEXT) })
+    eq(code, 0, out)
+    eq(out, "noted " .. id .. "\n")
+    eq(stored_comments(home)[1].body, NOTE_KEPT)
+
+    -- Post a file whose whole text is a flag-like word
+    out, code = dev(root, home, { "board", "note", id, "--file", note_file("--as") })
+    eq(code, 0, out)
+    eq(stored_comments(home)[2].body, "--as")
+
+    -- Refuse a file given beside words, a missing file and an empty file
+    out, code = dev(root, home, { "board", "note", id, "--file", note_file("x"), "more" })
+    eq(code, 2)
+    out, code = dev(root, home, { "board", "note", id, "--file", "/no/such/note.txt" })
+    eq(code, 2)
+    ok(out:find("Cannot read /no/such/note.txt", 1, true), out)
+    out, code = dev(root, home, { "board", "note", id, "--file", note_file("\n\n") })
+    eq(code, 2)
+    ok(out:find("holds no text", 1, true), out)
+    eq(#stored_comments(home), 2)
+end)
+
+test("board note --file takes the equals form and keeps the kind and the role", function()
+    -- Post a file with the equals form, a kind and a role
+    local root, home, id = local_board()
+    local path = note_file(NOTE_TEXT)
+    local out, code = dev(
+        root,
+        home,
+        { "board", "note", id, "--kind", "decision", "--as", "reviewer", "--file=" .. path }
+    )
+    eq(code, 0, out)
+    eq(stored_comments(home)[1].body, NOTE_KEPT)
+
+    -- See the listing show the kind and the role
+    out = dev(root, home, { "board", "notes", id })
+    ok(out:find("decision", 1, true) and out:find("reviewer", 1, true), out)
+
+    -- Refuse a delete that comes with a file
+    local comment = stored_comments(home)[1].id:sub(1, 8)
+    out, code = dev(root, home, { "board", "note", id, "--delete", comment, "--file", path })
+    eq(code, 2, out)
+    eq(#stored_comments(home), 1)
+end)
+
+test("board note --file still refuses a reserved prefix and mostly ids", function()
+    -- Refuse a file whose text starts with a record prefix
+    local root, home, id = local_board()
+    local out, code =
+        dev(root, home, { "board", "note", id, "--file", note_file("dev-check: commit=abc") })
+    eq(code, 1, out)
+
+    -- Refuse a file that holds only ids and paths
+    out, code = dev(root, home, {
+        "board",
+        "note",
+        id,
+        "--file",
+        note_file("a/b.lua 2af0e003 c/d.md e/f.md 3bf0e004 g/h.md"),
+    })
+    eq(code, 2, out)
+    eq(#stored_comments(home), 0)
+end)
+
+test("board note --edit takes its new text from a file", function()
+    -- Post a note and replace it from a file
+    local root, home, id = local_board()
+    dev(root, home, { "board", "note", id, "first thought" })
+    local comment = stored_comments(home)[1].id:sub(1, 8)
+    local out, code =
+        dev(root, home, { "board", "note", id, "--edit", comment, "--file", note_file(NOTE_TEXT) })
+    eq(code, 0, out)
+    eq(out, "edited " .. id .. " " .. comment .. "\n")
+    eq(stored_comments(home)[1].body, NOTE_KEPT)
+
+    -- Refuse a reserved prefix in the new text
+    out, code = dev(root, home, {
+        "board",
+        "note",
+        id,
+        "--edit",
+        comment,
+        "--file",
+        note_file("dev-check: x"),
+    })
+    eq(code, 1, out)
+    eq(stored_comments(home)[1].body, NOTE_KEPT)
+end)
+
+test("a queued note holds the file's text and not its path", function()
+    -- Take Pomb down and post a note from a file
+    local root, home = pomb()
+    assert(fs.write(root .. "/down", ""))
+    local id = board_support.POMB_ID_A:sub(1, 8)
+    local path = note_file(NOTE_TEXT)
+    local out = pomb_dev(root, home, { "board", "note", id, "--file", path })
+    eq(out, "queued: Pomb unreachable, will sync\n")
+
+    -- Read the queue back and see it holds the text after a double dash
+    local entries = assert(json.decode(assert(fs.read(queue_path(home)))))
+    eq(entries[1].sub, "note")
+    eq(entries[1].args, { id, "--", NOTE_KEPT })
 end)

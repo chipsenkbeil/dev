@@ -6,6 +6,7 @@ local common = require("@dev/board/cli/common")
 local config = require("@dev/config")
 local core = require("@dev/board/core")
 local cycle = require("@dev/board/cli/cycle")
+local diff = require("@dev/board/diff")
 local edit = require("@dev/board/cli/edit")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
@@ -159,6 +160,7 @@ commands.flow = read.flow
 commands.show = read.show
 commands.questions = read.questions
 commands["seat need"] = read.seat_need
+commands.diff = diff.run
 commands.add = write.add
 commands.note = write.note
 commands.edit = write.edit
@@ -280,6 +282,47 @@ local function description_args(argv: { string }): ({ string }?, string?)
         return { card, "--board", board, body_text }, nil
     end
     return { card, body_text }, nil
+end
+
+---Read the text of a note from `--file`, kept whole in one word after a double dash.
+---@param argv the words after `note`
+---@param opts the parsed flags
+---@return words the words with the flag replaced by the file's text, nil when refused
+---@return message what is wrong with the words, set when words is nil
+local function note_file_args(argv: { string }, opts: command.Opts): ({ string }?, string?)
+    local file = shape.text(opts.file)
+    if not file then
+        return nil, "The --file flag needs a path."
+    end
+    local kept: { string } = {}
+    local skip = false
+    for _, word in ipairs(argv) do
+        if skip then
+            skip = false
+        elseif word == "--file" then
+            skip = true
+        elseif not word:find("^%-%-file=") then
+            kept[#kept + 1] = word
+        end
+    end
+    local parsed = parse("note", kept)
+    if not parsed then
+        return nil, "The --file flag takes no other text."
+    end
+    if #shape.words(parsed.args.text) > 0 then
+        return nil, "The --file flag takes no other text."
+    end
+    local text, message = fs.read(file)
+    if not text then
+        return nil, `Cannot read {file}: {tostring(message)}.`
+    end
+    text = text:gsub("%s+$", "")
+    if text == "" then
+        return nil, `The file {file} holds no text.`
+    end
+    kept[#kept + 1] = "--"
+    kept[#kept + 1] = text
+    return kept, nil
 end
 
 local function brief(entry: queue.Entry): string
@@ -650,6 +693,14 @@ function M.invoke(sub: string, ctx: command.Ctx): number
             return command.usage_error(ctx, why or "")
         end
         argv = described
+        opts = parse_or_usage(ctx, sub, argv).opts
+    end
+    if sub == "note" and opts.file ~= nil then
+        local filed, why = note_file_args(argv, opts)
+        if not filed then
+            return command.usage_error(ctx, why or "")
+        end
+        argv = filed
         opts = parse_or_usage(ctx, sub, argv).opts
     end
     if sub == "outcome" then

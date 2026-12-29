@@ -20,7 +20,10 @@ dev board stale --days 7
 dev board lint
 dev board note 8af0e001 "Tests pass, landing now."
 dev board note 8af0e001 --kind decision --as reviewer "Keep the two flags separate."
+dev board note 8af0e001 --file note.md
 dev board notes 8af0e001
+dev board diff 8af0e001 luau/dev/board/diff.luau
+dev board diff 8af0e001 --from 1a2b3c4d --stat
 dev board show 8af0e001
 dev board edit 8af0e001 < plan.md
 dev board checks 8af0e001 "dev --remote lint" "dev --remote test"
@@ -5885,6 +5888,15 @@ The text:
 
 - The words after the card, minus the options, are joined with spaces.
 - Any other word is text, one starting with `-` included.
+- `--file PATH` reads the text from a file in place of the words, so the note
+  needs no word on the command line. The file's text is posted as it stands,
+  newlines, backticks, quotes and backslashes included, with the blank lines at
+  its end dropped. It takes no other text, and a missing or empty file is
+  exit 2.
+- The rules for a note still apply to the text from a file: a reserved prefix
+  is exit 1, and a note that is mostly ids, hashes and paths is exit 2.
+- A queued note holds the file's text and not its path, so the file may change
+  or go before the queue replays.
 
 The options:
 
@@ -5923,6 +5935,8 @@ The calls:
 - `COMMENT` is an id prefix from `notes`, 8 hex characters or more and unique
   on the card, else exit 1.
 - A missing text, a missing comment or an extra word is exit 2.
+- `--file PATH` gives the new text with `--edit`, as it gives the text of a new
+  note.
 
 Whose comment:
 
@@ -5930,6 +5944,38 @@ Whose comment:
   wrote.
 - It answers 403 for any other comment and for one written before Pomb 0.5.7.
 - dev prints that as `That comment is not yours to change.` (exit 1).
+
+### diff
+
+`dev board diff CARD [--from REV] [--stat] [PATH...]` prints the diff of the
+card's change, read from the card's workspace. Run it from any folder of the
+project, the primary checkout included. The command reads the workspace and
+never the primary checkout.
+
+The workspace:
+
+- It is the folder named for the card under the workspaces folder, the one
+  `take` made.
+- A card with no workspace is exit 1, and the message names `dev ws new CARD`.
+
+The paths:
+
+- Each `PATH` is read from the workspace root, whatever the folder dev runs in.
+  A quote, a backslash and a glob character in it are literal.
+- In jj dev wraps each path as `land` does, as `root:"PATH"` with the quote and
+  the backslash escaped. In git it passes the paths after a double dash as
+  literal pathspecs from the top of the worktree.
+
+The options:
+
+- With no option it prints the change's own diff, the working-copy commit in
+  jj and `HEAD` in git.
+- `--stat` prints the file list and the counts alone.
+- `--from REV` prints the interdiff from the earlier commit REV to the change
+  as it stands, which shows what a fix changed since a review. In jj it refuses
+  a commit of another change (exit 1). In git a change has no id, so it takes
+  any commit, prints the plain diff from it to `HEAD` and says on standard
+  error that it does not check the change.
 
 ### move
 

@@ -265,6 +265,26 @@ dev board detach [card] [attachment]
 - `[card]`: The card
 - `[attachment]`: The attachment id
 
+## dev board diff
+
+Print the diff of a card's change from its workspace
+
+**Usage**
+
+```
+dev board diff [flags] [card] [path...]
+```
+
+**Flags**
+
+- `--from <string>`: Print the interdiff from this earlier commit of the change
+- `--stat`: Print the file list and counts only
+
+**Arguments**
+
+- `[card]`: The card
+- `[path...]`: A path from the workspace root, read literally (list)
+
 ## dev board discard
 
 Drop a card, labelled discarded, into Done
@@ -626,6 +646,7 @@ dev board note [flags] [card] [text...]
 - `--as <string>`: The role to note as
 - `--edit <string>`: Edit this comment
 - `--delete <string>`: Delete this comment
+- `--file <string>`: Read the note text from this file
 
 **Arguments**
 
