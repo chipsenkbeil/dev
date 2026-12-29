@@ -33,6 +33,8 @@ local FILES = {
     "branch/ls",
     "branch/archive",
     "branch/prune",
+    "baseline/prune",
+    "baseline/adopt",
     "tag/rm",
     "tools/install",
     "tools/check",
@@ -40,6 +42,7 @@ local FILES = {
 }
 local LIBRARIES = {
     "abandon",
+    "baseline",
     "branch",
     "ci",
     "config",

@@ -6,6 +6,7 @@ local json = require("@dev/json")
 local runtime = require("@dev/runtime")
 local selene = require("@dev/selene")
 local standalone = require("@dev/standalone")
+local baseline = require("@dev/lintset/baseline")
 
 type LintFields = {
     ---absolute project root
@@ -16,6 +17,10 @@ type LintFields = {
     skip_hidden: boolean,
     ---the name of each failed check, in order
     failed: { string },
+    ---the hit lines buffered for each baselined check, keyed by the check's name
+    baselined: { [string]: { string } },
+    ---the file that gets the baselined hit counts in place of a verdict, nil in a normal run
+    report: string?,
 }
 
 type LintMethods = {
@@ -23,6 +28,8 @@ type LintMethods = {
     step: (self: Lint, name: string) -> (),
     ---record a failure found by an inline check
     fail: (self: Lint, name: string, message: string) -> (),
+    ---judge the hits of an inline check against `.dev/project/lint-baseline.toml` at finish
+    baseline: (self: Lint, name: string) -> (),
     ---run a command in the project root and record a failure without stopping
     check: (self: Lint, name: string, argv: { string }) -> (),
     ---skip a check whose tool is missing, or fail it under CI
@@ -104,6 +111,12 @@ local CHECK_RUNS = "comment runs"
 local CHECK_WIDTH = "comment width"
 local CHECK_STANZAS = "stanza headers"
 local CHECK_CONCAT = "concat fixtures"
+local CHECK_BASELINE = "lint baseline"
+M.CHECK_SPACING = CHECK_SPACING
+M.CHECK_RUNS = CHECK_RUNS
+M.CHECK_WIDTH = CHECK_WIDTH
+M.CHECK_STANZAS = CHECK_STANZAS
+M.CHECK_CONCAT = CHECK_CONCAT
 local CONCAT_OPEN = "table.concat({"
 export type Kind = "none" | "blank" | "comment" | "doc" | "code" | "open"
 type KindSet = {
@@ -802,6 +815,102 @@ function M.fix_summaries(text: string): string
     return fixed
 end
 
+---Find the hit lines of one in-process check in a file's text.
+export type Scan = (path: string, text: string) -> { string }
+
+type Scanner = (path: string, text: string, marker: Marker) -> { string }
+
+local function marker_of(path: string): Marker
+    if path:find("%.rs$") then
+        return Marker.SLASH
+    end
+    if path:find("%.luau?$") then
+        return Marker.DASH
+    end
+    return Marker.HASH
+end
+
+local function spacing_line(path: string, number: number): string
+    return `{path}:{number}: full-line comment directly after code, add a blank line before it`
+end
+
+local function runs_line(path: string, run: Run): string
+    return `{path}:{run.line}: {run.count} consecutive comment lines, `
+        .. "restructure the code or shrink the comment"
+end
+
+local function width_line(path: string, number: number): string
+    return `{path}:{number}: comment wider than {COMMENT_COLUMNS} columns, wrap it`
+end
+
+local function stanza_line(path: string, number: number): string
+    return `{path}:{number}: stanza with no intent comment above it, add one`
+end
+
+local function concat_line(path: string, number: number): string
+    return `{path}:{number}: a table.concat fixture entry ends in a newline, `
+        .. `drop it and pass "\\n" as the joiner`
+end
+
+local SCANNERS: { [string]: Scanner } = {
+    [CHECK_SPACING] = function(path: string, text: string, marker: Marker): { string }
+        local hits: { string } = {}
+        for _, number in ipairs(M.spacing(text, marker)) do
+            hits[#hits + 1] = spacing_line(path, number)
+        end
+        return hits
+    end,
+    [CHECK_RUNS] = function(path: string, text: string, marker: Marker): { string }
+        local hits: { string } = {}
+        for _, run in ipairs(M.runs(text, marker)) do
+            if run.count >= FAIL_RUN then
+                hits[#hits + 1] = runs_line(path, run)
+            end
+        end
+        return hits
+    end,
+    [CHECK_WIDTH] = function(path: string, text: string, _: Marker): { string }
+        local hits: { string } = {}
+        for _, number in ipairs(M.width(text)) do
+            hits[#hits + 1] = width_line(path, number)
+        end
+        return hits
+    end,
+    [CHECK_STANZAS] = function(path: string, text: string, _: Marker): { string }
+        local hits: { string } = {}
+        for _, number in ipairs(M.unheaded(text)) do
+            hits[#hits + 1] = stanza_line(path, number)
+        end
+        return hits
+    end,
+    [CHECK_CONCAT] = function(path: string, text: string, _: Marker): { string }
+        local hits: { string } = {}
+        if path:find("_test%.luau$") then
+            for _, number in ipairs(M.newline_entries(text)) do
+                hits[#hits + 1] = concat_line(path, number)
+            end
+        end
+        return hits
+    end,
+}
+
+---Give the scan of a built-in in-process check.
+---
+---It returns the hit lines the matching `Lint` method fails on for that file, each as
+---`path:line: message`.
+---@param name the check's name, such as `comment spacing`
+---@param marker the comment marker, taken from the path's extension when nil
+---@return the scan, nil when no built-in check has the name
+function M.scanner(name: string, marker: Marker?): Scan?
+    local scan = SCANNERS[name]
+    if not scan then
+        return nil
+    end
+    return function(path: string, text: string): { string }
+        return scan(path, text, marker or marker_of(path))
+    end
+end
+
 ---Append every file to a command prefix.
 ---@param prefix the command and its leading arguments
 ---@param files the files to add
@@ -817,6 +926,14 @@ function M.with_files(prefix: { string }, files: { string }): { string }
     return argv
 end
 
+local function report_file(): string?
+    local path = os.getenv(baseline.REPORT_ENV)
+    if path == nil or path == "" then
+        return nil
+    end
+    return path
+end
+
 ---Start a lint run for a command.
 ---@param ctx the command's context
 ---@return the run, whose `finish` gives the exit code
@@ -827,6 +944,8 @@ function M.new(ctx: Ctx): Lint
         verbose = ctx.verbose,
         skip_hidden = false,
         failed = {},
+        baselined = {},
+        report = report_file(),
     }, LintImpl) :: any
 end
 
@@ -905,14 +1024,36 @@ end
 ---@param name the check's name
 ---@param message what is wrong, written to standard error
 function LintImpl.fail(self: Lint, name: string, message: string)
+    local buffer = self.baselined[name]
+    if buffer then
+        buffer[#buffer + 1] = message
+        return
+    end
     command.note(message)
     record(self.failed, name)
 end
 
+---Hold the failures of an inline check back and judge them against the baseline at finish.
+---
+---The hit lines of a file are counted by their `file:line:` prefix. A file passes with as many
+---hits as its row allows and fails above it, or with hits and no row.
+---@param name the check's name
+function LintImpl.baseline(self: Lint, name: string)
+    self.baselined[name] = self.baselined[name] or {}
+end
+
 ---Run a command in the project root and record a failure without stopping.
+---
+---A check that runs a tool cannot be baselined, so a baselined name raises.
 ---@param name the check's name
 ---@param argv the command and its arguments
 function LintImpl.check(self: Lint, name: string, argv: { string })
+    if self.baselined[name] then
+        error(`The check {name} runs a tool, so it cannot be baselined.`, 0)
+    end
+    if self.report then
+        return
+    end
     if self.verbose >= 1 then
         command.say(`> {name}: {table.concat(argv, " ")}`)
     else
@@ -1330,7 +1471,10 @@ end
 ---@param files paths of `.lua` and `.luau` files
 function LintImpl.luau_analyze(self: Lint, files: { string })
     local _, luau = M.split_lua(files)
-    if #luau == 0 or not self:have("luau-analyze", "Install luau and put it on PATH.") then
+    if self.report or #luau == 0 then
+        return
+    end
+    if not self:have("luau-analyze", "Install luau and put it on PATH.") then
         return
     end
     self:step("luau-analyze")
@@ -1363,7 +1507,7 @@ end
 ---@param opts config is the config path under the root, selene.toml there when not given
 function LintImpl.selene(self: Lint, files: { string }, opts: { config: string? }?)
     local lua = M.split_lua(files)
-    if #lua == 0 then
+    if self.report or #lua == 0 then
         return
     end
     self:step("selene")
@@ -1478,10 +1622,7 @@ function LintImpl.comment_spacing(self: Lint, file: string, marker: Marker)
         return
     end
     for _, number in ipairs(M.spacing(text, marker)) do
-        self:fail(
-            CHECK_SPACING,
-            `{file}:{number}: full-line comment directly after code, add a blank line before it`
-        )
+        self:fail(CHECK_SPACING, spacing_line(file, number))
     end
 end
 
@@ -1494,12 +1635,10 @@ function LintImpl.comment_runs(self: Lint, file: string, marker: Marker)
         return
     end
     for _, run in ipairs(M.runs(text, marker)) do
-        local message =
-            `{file}:{run.line}: {run.count} consecutive comment lines, restructure the code or shrink the comment`
         if run.count >= FAIL_RUN then
-            self:fail(CHECK_RUNS, message)
+            self:fail(CHECK_RUNS, runs_line(file, run))
         else
-            command.note(message)
+            command.note(runs_line(file, run))
         end
     end
 end
@@ -1512,10 +1651,7 @@ function LintImpl.comment_width(self: Lint, file: string)
         return
     end
     for _, number in ipairs(M.width(text)) do
-        self:fail(
-            CHECK_WIDTH,
-            `{file}:{number}: comment wider than {COMMENT_COLUMNS} columns, wrap it`
-        )
+        self:fail(CHECK_WIDTH, width_line(file, number))
     end
 end
 
@@ -1530,14 +1666,11 @@ function LintImpl.stanza_headers(self: Lint, file: string)
         return
     end
     for _, number in ipairs(M.unheaded(text)) do
-        self:fail(CHECK_STANZAS, `{file}:{number}: stanza with no intent comment above it, add one`)
+        self:fail(CHECK_STANZAS, stanza_line(file, number))
     end
     if file:find("_test%.luau$") then
         for _, number in ipairs(M.newline_entries(text)) do
-            self:fail(
-                CHECK_CONCAT,
-                `{file}:{number}: a table.concat fixture entry ends in a newline, drop it and pass "\\n" as the joiner`
-            )
+            self:fail(CHECK_CONCAT, concat_line(file, number))
         end
     end
 end
@@ -1550,8 +1683,83 @@ function LintImpl.standalone(self: Lint)
     end
 end
 
+local function sorted_names(buffers: { [string]: { string } }): { string }
+    local names: { string } = {}
+    for name in pairs(buffers) do
+        names[#names + 1] = name
+    end
+    table.sort(names)
+    return names
+end
+
+---Write the hit count of each file of each baselined check as JSON to the report file.
+---@param lint the lint run
+---@param path the report file
+---@return 0, or 1 when the report cannot be written
+local function write_report(lint: Lint, path: string): number
+    local counts: { [string]: { [string]: number } } = {}
+    for name, hits in pairs(lint.baselined) do
+        local by_file = baseline.group(hits)
+        local per_file: { [string]: number } = {}
+        for file, list in pairs(by_file) do
+            per_file[file] = #list
+        end
+        counts[name] = per_file
+    end
+    local written, err = fs.write(path, assert(json.encode(counts)))
+    if not written then
+        command.note(`The baseline counts cannot be written to {path}: {err}`)
+        return 1
+    end
+    return 0
+end
+
+---Judge the hits of each baselined check against its rows.
+---@param lint the lint run
+local function settle(lint: Lint)
+    -- Stop when no check is baselined, and read the rows otherwise
+    local names = sorted_names(lint.baselined)
+    if #names == 0 then
+        return
+    end
+    local rows, why = baseline.read(lint.root)
+    if why then
+        command.note(why)
+        record(lint.failed, CHECK_BASELINE)
+        return
+    end
+
+    -- Print each file above its row and every hit of it
+    local fallen = 0
+    for _, name in ipairs(names) do
+        local by_file, loose = baseline.group(lint.baselined[name])
+        local verdict = baseline.judge(name, by_file, baseline.allowed(rows, name))
+        for _, line in ipairs(loose) do
+            command.note(line)
+            record(lint.failed, name)
+        end
+        for _, line in ipairs(verdict.over) do
+            command.note(line)
+            record(lint.failed, name)
+        end
+        fallen += #verdict.fallen
+    end
+
+    -- Name the command that lowers the rows a file has fallen below
+    if fallen > 0 then
+        command.note(
+            `The baseline holds rows above the hits of {fallen} files. `
+                .. "Run dev baseline prune to lower them."
+        )
+    end
+end
+
 ---Give the exit code: 0 when every check passed, else 1 after naming the failed checks.
 function LintImpl.finish(self: Lint): number
+    if self.report then
+        return write_report(self, self.report)
+    end
+    settle(self)
     if #self.failed == 0 then
         return 0
     end

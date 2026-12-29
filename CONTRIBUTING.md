@@ -82,6 +82,39 @@ type errors and syntax errors only.
 selene runs with `--no-exclude`. The set's `exclude = [".*/**"]` would hide
 `.dev` otherwise.
 
+### The lint baseline
+
+A new rule with hits in old code would fail every repo the day it ships. The
+project lint hook baselines such a check by calling `lint:baseline(NAME)`
+before the check runs, for an in-process check or a `lint:grep` step. A step
+that runs a tool through `lint:check` cannot be baselined, and `lint:check`
+raises on a baselined name.
+
+`.dev/project/lint-baseline.toml` holds the allowance as rows of `check`,
+`path` and `count`. The path is the key, with a leading `./` dropped, so a
+file that moves starts at zero and fails on every hit it still has. Lint counts
+each file's hits by the `file:line:` prefix of the failure message:
+
+- A file at its row passes, and a file below it passes too.
+- A file above its row, or with hits and no row, fails. Lint prints every hit
+  of the file and the count its row allows.
+- A file below its row makes lint print one line that names
+  `dev baseline prune`, so fixing an old hit edits no shared file.
+
+`dev baseline adopt CHECK` writes the first rows of a check from the hits lint
+finds now, and exits 1 with a sentence naming the check once it has any row.
+`dev baseline prune` lowers each row to the count lint finds, drops a row at
+zero, and exits 1 without writing when a row would rise or its check is no
+longer baselined. Both run `dev lint` here with the tool steps left out.
+
+The lead runs `dev baseline prune` before each `dev board ship`, so the stored
+rows stay close to the truth. Until then a file below its row keeps the slack:
+a file at 3 hits with a row of 5 admits 2 new hits. The count form also passes
+a swap, where one hit is fixed and another added in the same file. Land's
+comparison with trunk will catch the swap for an in-process check, which
+`lintset.scanner(NAME)` makes callable as `scan(path, text)`. Nothing catches
+the swap in a `lint:grep` check, which runs `rg` on files on disk.
+
 ### dev soak
 
 `dev --remote soak [-- --runs N]` is `.dev/commands/soak.luau`, the job of

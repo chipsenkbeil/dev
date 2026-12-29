@@ -31,7 +31,13 @@ Each `--skip` word leaves one tool check out of this run, and a skipped check ne
 the data fetch and the check.
 
 A project lists more words under `[lint]` `skip` in `.dev/config.toml`, and the project lint hook
-reads the words given in `ctx.skip`.]]
+reads the words given in `ctx.skip`.
+
+A check with old hits is baselined. The hook calls `lint:baseline(NAME)` before the check runs, and
+`.dev/project/lint-baseline.toml` holds a row of check name, path and count for each file. A file at
+or below its row passes. A file above its row, or with hits and no row, fails and prints every hit
+of the file with the count its row allows. A file below its row passes and lint prints one line that
+names `dev baseline prune`. A step that runs a tool cannot be baselined.]]
 
 ---The tool words that --skip accepts.
 local SKIP_WORDS = { "fmt", "stylua", "luau-analyze", "clippy", "ast-grep", "sort", "deny" }

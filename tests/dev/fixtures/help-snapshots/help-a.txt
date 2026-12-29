@@ -8,6 +8,7 @@ Check your work
   lint               project over builtin  Lint the fixture.
   run                builtin               Run the project
   test               builtin               Run the project's tests
+  baseline           builtin               Keep the hits that lint allows in a baseline
   prose              builtin               Check prose against the mechanical voice rules
 
 Share it

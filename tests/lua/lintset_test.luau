@@ -11,8 +11,12 @@ local STYLE = ".dev/lib"
 local here = os.capture({ "pwd" }):gsub("\n$", "")
 
 local lintset = require("@dev/lintset")
+local baseline = require("@dev/lintset/baseline")
+local cmd_baseline = require("@dev/cmd/baseline")
 
 local FIX = `; write the alias in .luaurc with a leading ./, as "./.dev/lib"`
+local WIDE = `-- {("a"):rep(98)}\n`
+local WIDTH, SPACING = lintset.CHECK_WIDTH, lintset.CHECK_SPACING
 
 local function lint_for(root)
     return lintset.new({ root = root, verbose = 0 })
@@ -1525,4 +1529,406 @@ test("a strict consumer calls every Lint method through the dev declarations", f
     local findings = lintset.analyze_findings(out, root, "./.dev/types")
     eq({ code, findings }, { 0, {} })
     fs.remove(root, { recursive = true })
+end)
+
+local function noted(body: () -> ()): { string }
+    local notes: { string } = {}
+    local original = command.note
+    local said = command.say
+    command.note = function(text: string)
+        notes[#notes + 1] = text
+    end
+    command.say = function(text: string)
+        notes[#notes + 1] = text
+    end
+    local passed, err = pcall(body)
+    command.note = original
+    command.say = said
+    assert(passed, err)
+    return notes
+end
+
+local function baseline_root(rows: { baseline.Row }, files: { [string]: string }): string
+    local root = support.tempdir()
+    for path, text in pairs(files) do
+        assert(fs.write(fs.join(root, path), text), "fixture setup failed")
+    end
+    assert(baseline.write(root, rows))
+    return root
+end
+
+local function fixed_counts(counts: baseline.Counts): cmd_baseline.Counter
+    return function(_: string): (baseline.Counts?, string?)
+        return counts, nil
+    end
+end
+
+test("a baselined check fails only a file whose count rose", function()
+    -- Give one file its row, one a rise and one hits with no row
+    local root = baseline_root({
+        { check = WIDTH, path = "a.luau", count = 1 },
+        { check = WIDTH, path = "b.luau", count = 1 },
+    }, { ["a.luau"] = WIDE, ["b.luau"] = WIDE .. WIDE, ["c.luau"] = WIDE })
+    local lint = lint_for(root)
+    lint:baseline(WIDTH)
+    local code
+    local notes = noted(function()
+        for _, file in ipairs({ "a.luau", "b.luau", "c.luau" }) do
+            lint:comment_width(file)
+        end
+        code = lint:finish()
+    end)
+
+    -- Expect each rising file and every one of its hits, and no word on the file at its row
+    eq(code, 1)
+    eq(lint.failed, { WIDTH })
+    eq(notes, {
+        `b.luau: 2 hits of the {WIDTH} check, and the baseline allows 1`,
+        "b.luau:1: comment wider than 100 columns, wrap it",
+        "b.luau:2: comment wider than 100 columns, wrap it",
+        `c.luau: 1 hits of the {WIDTH} check, and the baseline holds no row for it`,
+        "c.luau:1: comment wider than 100 columns, wrap it",
+        `These checks failed: {WIDTH}.`,
+    })
+    fs.remove(root, { recursive = true })
+
+    -- Expect a file at its row to pass in silence
+    local level = baseline_root(
+        { { check = WIDTH, path = "a.luau", count = 1 } },
+        { ["a.luau"] = WIDE }
+    )
+    local quiet = lint_for(level)
+    quiet:baseline(WIDTH)
+    local quiet_code
+    local quiet_notes = noted(function()
+        quiet:comment_width("a.luau")
+        quiet_code = quiet:finish()
+    end)
+    eq({ quiet_code, quiet_notes }, { 0, {} })
+    fs.remove(level, { recursive = true })
+end)
+
+test("a baselined check refuses a tool step and a bad baseline file", function()
+    -- Expect a tool step under a baselined name to raise
+    local lint = lint_for("/")
+    lint:baseline("shellcheck")
+    local passed, err = pcall(lint.check, lint, "shellcheck", { "true" })
+    eq(passed, false)
+    ok(tostring(err):find("runs a tool, so it cannot be baselined", 1, true))
+
+    -- Expect a row with no count to fail the run and name the file
+    local root = support.tempdir()
+    assert(fs.mkdir(root .. "/.dev/project", { parents = true }))
+    assert(fs.write(root .. "/" .. baseline.PATH, '[[row]]\ncheck = "x"\npath = "a"\n'))
+    local broken = lint_for(root)
+    broken:baseline("x")
+    local code
+    local notes = noted(function()
+        code = broken:finish()
+    end)
+    eq(code, 1)
+    ok(notes[1]:find(baseline.PATH .. ": row 1 has no count of one or more", 1, true))
+    fs.remove(root, { recursive = true })
+end)
+
+test("a fallen count passes and names the pruning command", function()
+    -- Give a file a row of three and one hit
+    local root = baseline_root(
+        { { check = WIDTH, path = "a.luau", count = 3 } },
+        { ["a.luau"] = WIDE }
+    )
+    local lint = lint_for(root)
+    lint:baseline(WIDTH)
+    local code
+    local notes = noted(function()
+        lint:comment_width("a.luau")
+        code = lint:finish()
+    end)
+
+    -- Expect a pass with exactly one line, which names dev baseline prune
+    eq(code, 0)
+    eq(#notes, 1)
+    ok(notes[1]:find("dev baseline prune", 1, true))
+    fs.remove(root, { recursive = true })
+end)
+
+test("the pruning command exits non zero rather than raise a row", function()
+    -- Give three rows a fall, a drop to zero and a rise
+    local rows = {
+        { check = WIDTH, path = "a.luau", count = 3 },
+        { check = WIDTH, path = "b.luau", count = 2 },
+        { check = SPACING, path = "a.luau", count = 1 },
+    }
+    local root = baseline_root(rows, {})
+    local before = fs.read(fs.join(root, baseline.PATH))
+    local rising = {
+        [WIDTH] = { ["a.luau"] = 1 },
+        [SPACING] = { ["a.luau"] = 4 },
+    }
+    local code
+    local notes = noted(function()
+        code = cmd_baseline.prune(root, fixed_counts(rising))
+    end)
+
+    -- Expect a refusal that names the rising row and leaves the file as it was
+    eq(code, 1)
+    ok(notes[1]:find(`The row of a.luau allows 1 hits of {SPACING}, lint finds 4`, 1, true))
+    eq(fs.read(fs.join(root, baseline.PATH)), before)
+
+    -- Expect a run with no rise to lower the first row and drop the zero one
+    local falling = {
+        [WIDTH] = { ["a.luau"] = 1 },
+        [SPACING] = { ["a.luau"] = 1 },
+    }
+    noted(function()
+        code = cmd_baseline.prune(root, fixed_counts(falling))
+    end)
+    eq(code, 0)
+    eq(baseline.read(root), {
+        { check = SPACING, path = "a.luau", count = 1 },
+        { check = WIDTH, path = "a.luau", count = 1 },
+    })
+
+    -- Expect a check that lint no longer baselines to refuse as well
+    local only_spacing = { [SPACING] = { ["a.luau"] = 1 } }
+    local gone = noted(function()
+        code = cmd_baseline.prune(root, fixed_counts(only_spacing))
+    end)
+    eq(code, 1)
+    ok(gone[1]:find(`Lint does not baseline the check {WIDTH}`, 1, true))
+    fs.remove(root, { recursive = true })
+end)
+
+test("the pruning command reports the cases that need no write", function()
+    -- Expect a file with no rows to say so and exit 0
+    local empty = baseline_root({}, {})
+    local code
+    local none = noted(function()
+        code = cmd_baseline.prune(empty, fixed_counts({}))
+    end)
+    eq({ code, none }, { 0, { "The baseline has no rows." } })
+    fs.remove(empty, { recursive = true })
+
+    -- Expect rows that match the hits to say the baseline is up to date and keep the file
+    local root = baseline_root({ { check = WIDTH, path = "a.luau", count = 2 } }, {})
+    local before = fs.read(fs.join(root, baseline.PATH))
+    local level = noted(function()
+        code = cmd_baseline.prune(root, fixed_counts({ [WIDTH] = { ["a.luau"] = 2 } }))
+    end)
+    eq({ code, level }, { 0, { "The baseline is up to date." } })
+    eq(fs.read(fs.join(root, baseline.PATH)), before)
+
+    -- Expect a counter that fails to stop the run with its reason and leave the file
+    local failing = noted(function()
+        code = cmd_baseline.prune(root, function(_: string): (baseline.Counts?, string?)
+            return nil, "lint broke"
+        end)
+    end)
+    eq({ code, failing }, { 1, { "lint broke" } })
+    eq(fs.read(fs.join(root, baseline.PATH)), before)
+    fs.remove(root, { recursive = true })
+end)
+
+test("adopting a check writes its first rows beside the rows of another check", function()
+    -- Give another check a row, then adopt a check with two files of hits
+    local root = baseline_root({ { check = SPACING, path = "z.luau", count = 4 } }, {})
+    local counts = { [WIDTH] = { ["a.luau"] = 2, ["b.luau"] = 1 } }
+    local code
+    noted(function()
+        code = cmd_baseline.adopt(root, WIDTH, fixed_counts(counts))
+    end)
+
+    -- Expect the new rows and the row that was there before
+    eq(code, 0)
+    eq(baseline.read(root), {
+        { check = SPACING, path = "z.luau", count = 4 },
+        { check = WIDTH, path = "a.luau", count = 2 },
+        { check = WIDTH, path = "b.luau", count = 1 },
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("adopting a check that has no hits or cannot be counted writes nothing", function()
+    -- Adopt a check that has no hits
+    local root = baseline_root({}, {})
+    local code
+
+    -- Expect a check with no hits to need no rows and leave no file
+    local quiet = noted(function()
+        code = cmd_baseline.adopt(root, WIDTH, fixed_counts({ [WIDTH] = {} }))
+    end)
+    eq(code, 0)
+    eq(quiet, { `The check {WIDTH} has no hits, so it needs no rows.` })
+    eq(baseline.read(root), {})
+
+    -- Expect a counter that fails to stop the run with its reason
+    local failing = noted(function()
+        code = cmd_baseline.adopt(root, WIDTH, function(_: string): (baseline.Counts?, string?)
+            return nil, "lint broke"
+        end)
+    end)
+    eq({ code, failing }, { 1, { "lint broke" } })
+    fs.remove(root, { recursive = true })
+end)
+
+test("adopting a check with rows is refused with a sentence", function()
+    -- Give the check a row and ask to adopt it
+    local root = baseline_root({ { check = WIDTH, path = "a.luau", count = 2 } }, {})
+    local before = fs.read(fs.join(root, baseline.PATH))
+    local code
+    local notes = noted(function()
+        code = cmd_baseline.adopt(root, WIDTH, fixed_counts({}))
+    end)
+
+    -- Expect a refusal that names the check and writes nothing
+    eq(code, 1)
+    eq(#notes, 1)
+    ok(notes[1]:find(`The check {WIDTH} already has rows`, 1, true))
+    eq(fs.read(fs.join(root, baseline.PATH)), before)
+
+    -- Expect a check lint does not baseline to be refused with its name and no write
+    local other = noted(function()
+        code = cmd_baseline.adopt(root, "other", fixed_counts({}))
+    end)
+    eq(code, 1)
+    eq(#other, 1)
+    ok(other[1]:find("Lint does not baseline the check other", 1, true))
+    eq(fs.read(fs.join(root, baseline.PATH)), before)
+    fs.remove(root, { recursive = true })
+end)
+
+local PROJECT_LINT = table.concat({
+    'local command = require("@dev/command")',
+    'local lintset = require("@dev/lintset")',
+    "return command({",
+    '    summary = "Lint a baselined project",',
+    "    remote = false,",
+    "    run = function(_: command.Opts, _: command.Args, ctx: command.Ctx): number",
+    "        local lint = lintset.new({ root = ctx.root, verbose = 0 })",
+    "        lint:baseline(lintset.CHECK_WIDTH)",
+    '        lint:check("failing tool", { "false" })',
+    '        lint:comment_width("a.luau")',
+    '        lint:comment_width("b.luau")',
+    "        return lint:finish()",
+    "    end,",
+    "})",
+    "",
+}, "\n")
+
+local function real_dev(root: string, args: { string }): (string, number?)
+    local argv = { support.DEV, "--local", "-C", root }
+    for _, word in ipairs(args) do
+        argv[#argv + 1] = word
+    end
+    return os.capture(argv, {
+        cwd = root,
+        stderr = "stdout",
+        env = { CI = "", DEV_REMOTE = "0", XDG_CONFIG_HOME = `{root}/config` },
+    })
+end
+
+local function baselined_project(rows: { baseline.Row }): string
+    local root = baseline_root(rows, { ["a.luau"] = WIDE .. WIDE, ["b.luau"] = WIDE })
+    assert(fs.mkdir(`{root}/.dev/commands`, { parents = true }))
+    assert(fs.write(`{root}/.dev/commands/lint.luau`, PROJECT_LINT))
+    return root
+end
+
+test("dev baseline counts a project's hits through a real lint run", function()
+    -- Give a project a row that is too high and one that is exact, with a tool step that fails
+    local root = baselined_project({
+        { check = WIDTH, path = "a.luau", count = 3 },
+        { check = WIDTH, path = "b.luau", count = 1 },
+    })
+
+    -- Expect the pruning run to skip the failing tool step and lower the high row
+    local out, code = real_dev(root, { "baseline", "prune" })
+    eq(code, 0, out)
+    eq(baseline.read(root), {
+        { check = WIDTH, path = "a.luau", count = 2 },
+        { check = WIDTH, path = "b.luau", count = 1 },
+    })
+
+    -- Expect adopting a check that has rows to exit 1 with the sentence
+    local refused, refused_code = real_dev(root, { "baseline", "adopt", WIDTH })
+    eq(refused_code, 1)
+    ok(refused:find(`The check {WIDTH} already has rows`, 1, true), refused)
+    fs.remove(root, { recursive = true })
+end)
+
+test("dev baseline adopt writes rows from a real lint run and keeps other rows", function()
+    -- Give a project one row of another check
+    local root = baselined_project({ { check = SPACING, path = "z.luau", count = 4 } })
+
+    -- Expect the adopted check to get a row per file and the other row to stay
+    local out, code = real_dev(root, { "baseline", "adopt", WIDTH })
+    eq(code, 0, out)
+    eq(baseline.read(root), {
+        { check = SPACING, path = "z.luau", count = 4 },
+        { check = WIDTH, path = "a.luau", count = 2 },
+        { check = WIDTH, path = "b.luau", count = 1 },
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("the counts a lint run reports are the ones the pruning command reads", function()
+    -- Run a lint that reports to a file, as the pruning command asks it to
+    local root = baseline_root({}, { ["a.luau"] = WIDE .. WIDE })
+    local report = fs.join(root, "counts.json")
+    os.setenv(baseline.REPORT_ENV, report)
+    local made, lint = pcall(lint_for, root)
+    os.setenv(baseline.REPORT_ENV, nil)
+    assert(made, lint)
+    lint:baseline(WIDTH)
+    lint:comment_width("a.luau")
+    eq(lint:finish(), 0)
+
+    -- Expect the file to hold the count of the hit file under the check
+    eq(baseline.read_counts(report), { [WIDTH] = { ["a.luau"] = 2 } })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a baselined check scan returns its hit lines", function()
+    local stanzas = table.concat({
+        "local function f()",
+        "    -- Make a",
+        "    local a = 1",
+        "",
+        "    run(a)",
+        "",
+        "    -- Check a",
+        "    check(a)",
+        "end",
+        "",
+    }, "\n")
+    local cases = {
+        { SPACING, "a.luau", "local a = 1\n-- why\nlocal b = 2\n" },
+        { lintset.CHECK_RUNS, "a.luau", ("-- x\n"):rep(7) },
+        { WIDTH, "a.luau", WIDE },
+        { lintset.CHECK_STANZAS, "a.luau", stanzas },
+        { lintset.CHECK_CONCAT, "a_test.luau", 'x = table.concat({ "d", "e\\n" }, "\\n")\n' },
+    }
+    for _, case in ipairs(cases) do
+        -- Buffer the hits of the file through every in-process method
+        local name, path, text = case[1], case[2], case[3]
+        local root = baseline_root({}, { [path] = text })
+        local lint = lint_for(root)
+        lint:baseline(name)
+        noted(function()
+            lint:comment_spacing(path, "--")
+            lint:comment_runs(path, "--")
+            lint:comment_width(path)
+            lint:stanza_headers(path)
+        end)
+
+        -- Expect the scan to return the same lines, and at least one
+        local scan = lintset.scanner(name)
+        ok(scan, name)
+        eq(#scan(path, text) > 0, true)
+        eq(scan(path, text), lint.baselined[name])
+        fs.remove(root, { recursive = true })
+    end
+
+    -- Expect no scanner for a name that is no built-in check
+    eq(lintset.scanner("shellcheck"), nil)
 end)
