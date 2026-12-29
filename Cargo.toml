@@ -52,6 +52,7 @@ keyring-core = "1.1"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 mlua = { version = "0.12", features = ["luau"] }
 nucleo-matcher = { version = "0.3", default-features = false, features = ["unicode-casefold", "unicode-normalization"] }
+proc-macro2 = { version = "1", default-features = false }
 pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"
 regex-syntax = "0.8"

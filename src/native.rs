@@ -65,6 +65,8 @@ pub mod sys;
 pub mod term;
 /// `dev.time`: times, zones and spans.
 pub mod time;
+/// `dev.tokens`: whether two Rust or Luau sources have the same significant tokens.
+pub mod tokens;
 /// `dev.toml`: TOML parsing and editing.
 pub mod toml;
 /// `dev.uuid`: version 4 and version 7 ids.

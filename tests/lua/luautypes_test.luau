@@ -34,6 +34,7 @@ local MODULES = {
     diff = require("@dev/diff"),
     selene = require("@dev/selene"),
     stylua = require("@dev/stylua"),
+    tokens = require("@dev/tokens"),
     fuzzy = require("@dev/fuzzy"),
     dirs = require("@dev/dirs"),
     glob = require("@dev/glob"),

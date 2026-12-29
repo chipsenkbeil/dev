@@ -810,6 +810,7 @@ dependencies = [
  "lzma-rust2",
  "mlua",
  "nucleo-matcher",
+ "proc-macro2",
  "pulldown-cmark",
  "regex",
  "regex-syntax",

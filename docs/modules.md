@@ -435,6 +435,22 @@ Links a package of files into a target folder, as GNU stow does.
   `Lua53`, `Lua54`, `Luau`, `LuaJIT` and `CfxLua` are built in.
 - The output is not parsed again to compare it with the input.
 
+### @dev/tokens
+
+- `equal(kind, old, new)` tells whether two sources have the same significant
+  tokens. `kind` is `rust` or `luau`, and any other kind raises. It returns
+  `true`, or `false` and a one-line reason: the first token that differs, or
+  the source that does not parse. A source that does not parse is never equal
+  to anything.
+- A plain comment, a blank line and spacing are not significant, so a change
+  that touches only those compares equal. Rust is read by `proc-macro2`, which
+  turns a doc comment into a `doc` attribute, so a change of a doc comment, a
+  string or any code token compares unequal.
+- Luau is read by `full_moon`. A `--!` hot comment, a `selene:` or `stylua:`
+  directive, in a line or a block comment, and a `---` doc comment stay
+  significant, and a tool reads each of them.
+- The call reads no file, and both texts must be valid UTF-8.
+
 ### @dev/fuzzy
 
 - `rank(query, candidates)` returns the candidates that match `query`, best
