@@ -32,8 +32,10 @@ local function source_lines()
     local lines = {}
     for _, path in ipairs({ BOARD_SOURCE, table.unpack(MOVED_SOURCES) }) do
         local text = assert(fs.read(path))
+        local number = 0
         for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-            lines[#lines + 1] = line
+            number += 1
+            lines[#lines + 1] = { path = path, number = number, text = line }
         end
     end
     return lines
@@ -41,28 +43,101 @@ end
 
 local function literals(text)
     local found = {}
-    for piece in text:gmatch('"([^"]*)"') do
-        found[#found + 1] = piece
+    local from = 1
+    while true do
+        local start = text:find('["`]', from)
+        if not start then
+            break
+        end
+        local quote = text:sub(start, start)
+        local stop = start + 1
+        while stop <= #text and text:sub(stop, stop) ~= quote do
+            stop += text:sub(stop, stop) == "\\" and 2 or 1
+        end
+        found[#found + 1] = text:sub(start + 1, stop - 1)
+        from = stop + 1
     end
     return found
 end
 
-test("every literal board usage message is a capitalised sentence with a period", function()
+local function usage_failures(lines)
+    local failures = {}
     local checked = 0
-    for number, line in ipairs(source_lines()) do
-        local rest = line:match('[^%w_]usage%((".*)$')
-        if rest then
-            local pieces = literals(rest)
-            local first = pieces[1]
-            if first then
-                local where = BOARD_SOURCE .. ":" .. number .. ": " .. line
-                ok(first:find("^%u"), where)
-                ok(pieces[#pieces]:find("%.$"), where)
-                checked = checked + 1
+    for _, entry in ipairs(lines) do
+        local rest = entry.text:match('[^%w_]usage%(([`"].*)$')
+        local pieces = rest and literals(rest)
+        if pieces and pieces[1] then
+            local where = `{entry.path}:{entry.number}: {entry.text}`
+            if not (pieces[1]:find("^%u") and pieces[#pieces]:find("%.$")) then
+                failures[#failures + 1] = where
+            end
+            checked += 1
+        end
+    end
+    return failures, checked
+end
+
+local function are_join_failures(lines)
+    local failures = {}
+    for _, entry in ipairs(lines) do
+        for _, piece in ipairs(literals(entry.text)) do
+            if piece:find(", the %a+ are ") then
+                failures[#failures + 1] = `{entry.path}:{entry.number}: {piece}`
             end
         end
     end
-    ok(checked >= 40, "only " .. checked .. " usage messages checked")
+    return failures
+end
+
+local function fixture(...)
+    local lines = {}
+    for number, text in ipairs({ ... }) do
+        lines[number] = { path = "fixture.luau", number = number, text = text }
+    end
+    return lines
+end
+
+test("every literal board usage message is a capitalised sentence with a period", function()
+    local failures, checked = usage_failures(source_lines())
+    ok(#failures == 0, table.concat(failures, "\n"))
+    ok(checked >= 40, `only {checked} usage messages checked`)
+end)
+
+test("the usage scan reads a string of either kind whole", function()
+    -- Lines the scan must accept, each counted toward the floor
+    local failures, checked = usage_failures(
+        fixture(
+            "return usage(`Run the card first.`)",
+            'return usage("Run `dev board ls` first.")',
+            'return usage(`Name the {flag or "card"} first.`)',
+            'return usage("Needs " .. flag .. ".")',
+            'return usage("Say \\"hi\\".")'
+        )
+    )
+    ok(#failures == 0, table.concat(failures, "\n"))
+    ok(checked == 5, `counted {checked} of 5 messages`)
+
+    -- Lines the scan must flag, each naming its fixture line
+    local lowercase = usage_failures(fixture("return usage(`run the card first.`)"))
+    ok(#lowercase == 1 and lowercase[1]:find("^fixture.luau:1:"), "lowercase backtick message")
+    local unended = usage_failures(fixture("ok()", "return usage(`Run the card first`)"))
+    ok(#unended == 1 and unended[1]:find("^fixture.luau:2:"), "backtick message without period")
+end)
+
+test("the are-join scan flags a backtick string as it flags a double-quoted one", function()
+    local failures = are_join_failures(
+        fixture(
+            "return usage(`Cards, the cards are {list}.`)",
+            'return usage("Cards, the cards are listed.")',
+            'return usage("Run `dev board ls`, then the cards.")',
+            'return usage(`Name {a or "b"}, then the cards.`)',
+            'return usage(`Pick {a or "b"}, the cards are {list}.`)'
+        )
+    )
+    ok(#failures == 3, `flagged {#failures} of 3 lines`)
+    ok(failures[3]:find("^fixture.luau:5:"), failures[3])
+    ok(failures[1]:find("^fixture.luau:1:"), failures[1])
+    ok(failures[2]:find("^fixture.luau:2:"), failures[2])
 end)
 
 test("no board usage refusal opens with a flag, a variable or a lowercase word", function()
@@ -104,9 +179,6 @@ test("no board usage refusal opens with a flag, a variable or a lowercase word",
 end)
 
 test("no board message joins a lead to a list with a comma and the word are", function()
-    for number, line in ipairs(source_lines()) do
-        for _, piece in ipairs(literals(line)) do
-            ok(not piece:find(", the %a+ are "), BOARD_SOURCE .. ":" .. number .. ": " .. piece)
-        end
-    end
+    local failures = are_join_failures(source_lines())
+    ok(#failures == 0, table.concat(failures, "\n"))
 end)
