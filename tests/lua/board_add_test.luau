@@ -801,3 +801,123 @@ test("add --label may repeat and drops a duplicate", function()
     }, backend)
     eq(backend.calls[2], { "add", "X", support.COLUMN_NAME.BACKLOG, COMPOSED, "green", nil })
 end)
+
+local function titled(name: string, column: string, files: { string }?)
+    return {
+        id = "44444444-dddd-4ddd-8ddd-dddddddddddd",
+        name = name,
+        column = column,
+        size = "unsized",
+        labels = {},
+        checks = {},
+        files = files,
+        outcomes = {},
+    }
+end
+
+local function warned(result: any, needle: string): boolean
+    for _, line in ipairs(result.warnings or {}) do
+        if line:find(needle, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+test("board add names the open cards with a close title", function()
+    local open = support.COLUMN_NAME.READY
+    for _, case in ipairs({
+        { held = "Fix lint comment spacing check", new = "Lint comment spacing check fails" },
+        { held = "Fix lint comment spacing check", new = "Fix the lint comment spacing checks" },
+        { held = "Fix lint", new = "fix lint" },
+    }) do
+        local backend = fake({ titled(case.held, open) })
+        local result = board.run("add", { case.new, "--column", support.Column.ICEBOX }, backend)
+        eq(result.code, nil)
+        ok(result.output:find("^added "), result.output)
+        eq(backend.calls[1][1], "add")
+        ok(
+            warned(result, "Card 44444444 in " .. open .. " is open"),
+            table.concat(result.warnings or {}, "|")
+        )
+        ok(warned(result, case.held), table.concat(result.warnings or {}, "|"))
+    end
+end)
+
+test("board add prints no warning for a distinct title or a closed card", function()
+    local backend = fake({
+        titled("Fix lint comment spacing check", support.COLUMN_NAME.READY),
+        titled("Rename the widget colours", support.COLUMN_NAME.DONE),
+    })
+    local result = board.run(
+        "add",
+        { "Rename the widget colours", "--column", support.Column.ICEBOX },
+        backend
+    )
+    eq(result.code, nil)
+    eq(backend.calls[1][1], "add")
+    eq(result.warnings, {})
+    result = board.run(
+        "add",
+        { "Replace the nightly backup job", "--column", support.Column.ICEBOX },
+        backend
+    )
+    eq(result.warnings, {})
+end)
+
+test("board add warns at half shared words and not below it", function()
+    local held = "Fix lint comment spacing check"
+    local cases = {
+        { new = "Lint widget colours", close = false },
+        { new = "Fix lint widget colour palette theme", close = false },
+        { new = "Fix lint widget", close = true },
+        { held = "Fix this lint bug", new = "Rename this lint widget", close = false },
+    }
+    for _, case in ipairs(cases) do
+        local backend = fake({ titled(case.held or held, support.COLUMN_NAME.READY) })
+        local asked = {}
+        local cards = backend.cards
+        function backend:cards(opts: any)
+            asked[#asked + 1] = opts
+            return cards(self)
+        end
+        local result = board.run("add", { case.new, "--column", support.Column.ICEBOX }, backend)
+        eq(#(result.warnings or {}) > 0, case.close, case.new)
+        eq(asked, { { open = true } })
+    end
+end)
+
+test("board files names the open cards that list the same source path", function()
+    local shared = { "src/a.rs", "tests/a_test.luau", "docs/x.md", "README.md" }
+    local backend = fake({
+        {
+            id = ID_A,
+            name = "Mine",
+            column = support.COLUMN_NAME.PROGRESS,
+            labels = {},
+            checks = {},
+            outcomes = {},
+        },
+        titled("Other open card", support.COLUMN_NAME.READY, shared),
+        titled("Closed card", support.COLUMN_NAME.DONE, { "src/a.rs", "src/gone.rs" }),
+    })
+    local result =
+        board.run("paths", { "11111111-a", "src/a.rs", "docs/x.md", "README.md" }, backend)
+    eq(result.code, nil)
+    eq(#result.warnings, 1)
+    ok(
+        warned(
+            result,
+            "Card 44444444 in " .. support.COLUMN_NAME.READY .. " is open and lists src/a.rs"
+        )
+    )
+    result = board.run(
+        "paths",
+        { "11111111-a", "--add", "tests/a_test.luau", "--reason", "why" },
+        backend
+    )
+    eq(#result.warnings, 1)
+    ok(warned(result, "lists tests/a_test.luau"))
+    result = board.run("paths", { "11111111-a", "docs/x.md", "CLAUDE.md", "src/gone.rs" }, backend)
+    eq(result.warnings, {})
+end)

@@ -127,6 +127,164 @@ local function written_warnings(findings: { string }): { string }
     return lines
 end
 
+---The words a title comparison leaves out, which too many titles share.
+local COMMON_WORDS: { [string]: boolean } = {}
+for _, word in ipairs({
+    "a",
+    "an",
+    "the",
+    "of",
+    "to",
+    "in",
+    "on",
+    "for",
+    "and",
+    "or",
+    "with",
+    "by",
+    "is",
+    "are",
+    "be",
+    "as",
+    "at",
+    "it",
+    "its",
+    "from",
+    "that",
+    "this",
+    "into",
+    "when",
+    "which",
+    "dev",
+    "board",
+    "card",
+}) do
+    COMMON_WORDS[word] = true
+end
+
+---The files fields name these basenames and folder in every card, so a shared one means nothing.
+local UNCOUNTED_FILES: { [string]: boolean } = {
+    ["README.md"] = true,
+    ["CLAUDE.md"] = true,
+    ["AGENTS.md"] = true,
+}
+local UNCOUNTED_FOLDER = "docs/"
+
+---Split a title into its set of lowercase words, with a trailing plural s cut and the common words
+---left out.
+---@param title the card title
+---@return words the set of words
+local function title_words(title: string): { [string]: boolean }
+    local words: { [string]: boolean } = {}
+    for word in title:lower():gmatch("%w+") do
+        if
+            not COMMON_WORDS[word]
+            and #word > 3
+            and word:sub(-1) == "s"
+            and word:sub(-2) ~= "ss"
+        then
+            word = word:sub(1, -2)
+        end
+        if not COMMON_WORDS[word] then
+            words[word] = true
+        end
+    end
+    return words
+end
+
+---Tell whether two titles are close: the same words, or at least two shared words that make up half
+---of the words of both titles together.
+---@param left the word set of one title
+---@param right the word set of the other
+---@return close whether the titles are close
+local function titles_close(left: { [string]: boolean }, right: { [string]: boolean }): boolean
+    local shared, in_left, in_right = 0, 0, 0
+    for word in pairs(left) do
+        in_left += 1
+        if right[word] then
+            shared += 1
+        end
+    end
+    for _ in pairs(right) do
+        in_right += 1
+    end
+    if shared == 0 then
+        return false
+    end
+    if shared == in_left and shared == in_right then
+        return true
+    end
+    return shared >= 2 and shared * 4 >= in_left + in_right
+end
+
+---Name the open cards whose title is close to a new card's title.
+---@param backend the board
+---@param card the card just added
+---@return warnings one line per close open card
+local function close_titles(backend: core.Backend, card: core.Card): { string }
+    local open = backend:cards({ open = true })
+    local lines: { string } = {}
+    if not open then
+        return lines
+    end
+    local mine = title_words(card.name)
+    for _, other in ipairs(open) do
+        if
+            other.id ~= card.id
+            and not other.done
+            and titles_close(mine, title_words(other.name))
+        then
+            lines[#lines + 1] =
+                `Card {other.id:sub(1, core.MIN_PREFIX)} in {other.column} is open and has a close title: {other.name}.`
+        end
+    end
+    return lines
+end
+
+---Tell whether a path of a files field counts for the shared-file warning.
+---@param path the path
+---@return counted false for a docs path and the top-level pointer files
+local function counted_file(path: string): boolean
+    return not UNCOUNTED_FILES[path:match("[^/]+$") or path]
+        and path:sub(1, #UNCOUNTED_FOLDER) ~= UNCOUNTED_FOLDER
+end
+
+---Name the open cards whose files field lists a path the given card just recorded, never refusing.
+---@param backend the board
+---@param word the card the paths were recorded on, an id prefix
+---@param paths the paths recorded
+---@return warnings one line per path and open card
+function M.shared_files(backend: core.Backend, word: string, paths: { string }): { string }
+    local lines: { string } = {}
+    local mine: { string } = {}
+    for _, path in ipairs(paths) do
+        if counted_file(path) then
+            mine[#mine + 1] = path
+        end
+    end
+    if #mine == 0 then
+        return lines
+    end
+    local cards = backend:cards()
+    if not cards then
+        return lines
+    end
+    local card = core.resolve(cards, word)
+    if not card then
+        return lines
+    end
+    for _, other in ipairs(cards) do
+        if other.id ~= card.id and not other.done then
+            for _, pair in ipairs(core.file_overlaps(mine, other.files or {})) do
+                local prefix = other.id:sub(1, core.MIN_PREFIX)
+                lines[#lines + 1] =
+                    `Card {prefix} in {other.column} is open and lists {pair.theirs}, which overlaps {pair.mine}.`
+            end
+        end
+    end
+    return lines
+end
+
 ---Add a card, and record in `held` whether the parsed flags hold the --id-only switch.
 ---@param backend the board to add the card to
 ---@param opts the parsed flags of `add`
@@ -442,6 +600,9 @@ local function add_card(
         prose = `{prose or ""}\n## Done when\n{table.concat(outcomes, "\n")}`
     end
     local warnings = written_warnings(core.prose_warnings(prose))
+    for _, line in ipairs(close_titles(backend, card)) do
+        warnings[#warnings + 1] = line
+    end
     if index_of(labels or {}, core.NEEDS_HUMAN) then
         warnings[#warnings + 1] = `Card {card_prefix} carries {core.NEEDS_HUMAN}`
             .. " with no open question for the owner to answer."

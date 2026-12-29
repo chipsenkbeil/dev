@@ -3202,6 +3202,24 @@ Checks:
   checked after the heading check and before the backend adds anything.
 - An Icebox card is exempt.
 
+Close titles:
+
+- After it adds the card, `add` reads the open cards (one `Backend:cards` call
+  with `{ open = true }`, which a Pomb board answers from the paged list of
+  each column not marked done) and warns about each whose title is close to
+  the new one. It still adds the card and exits 0.
+- A title is a set of lowercase words, each with a trailing plural `s` cut
+  unless the word has three letters or fewer, ends in `ss` or is a common word.
+  The common words `a`, `an`, `the`, `of`, `to`, `in`, `on`, `for`, `and`, `or`,
+  `with`, `by`, `is`, `are`, `be`, `as`, `at`, `it`, `its`, `from`, `that`,
+  `this`, `into`, `when`, `which`, `dev`, `board` and `card` are left out.
+- Two titles are close when their sets are the same, or when they share at
+  least two words and the shared words, counted twice, make up at least half of
+  the words of both sets together (`2 * shared >= (left + right) / 2`).
+- Each warning reads `Card <id prefix> in <column> is open and has a close
+  title: <title>.` A card in a done column, a discarded card included, never
+  matches.
+
 ### label
 
 `dev board label CARD [+]L... [--remove L]...` adds and removes labels.
@@ -5423,6 +5441,15 @@ reason.
   recorded. A replace without `--add` keeps the claim guard, and so does
   `tests`.
 - `--add` without `--reason`, and `--reason` without `--add`, is exit 2.
+
+After either form writes, `paths` reads the board once (`Backend:cards()`) and
+warns about each open card, a card in a done column never counting, whose
+`files` field lists a path that equals or contains one of the recorded paths,
+or sits under it. The line reads `Card <id prefix> in <column> is open and
+lists <theirs>, which overlaps <mine>.` The paths `README.md`, `CLAUDE.md` and
+`AGENTS.md` (at any depth) and every path under `docs/` are left out. The
+shared-file rule never counts them. The write has gone through and the exit
+code stays 0. `add` has no files flag, so it prints no such line.
 
 ### outcome
 

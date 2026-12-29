@@ -12,6 +12,7 @@ local runner = require("@dev/board/runner")
 local setup = require("@dev/board/setup")
 local shape = require("@dev/shape")
 local text = require("@dev/text")
+local write = require("@dev/board/cli/write")
 
 ---The subcommands that change a card: its title, time, due date, fields, links, files and bin.
 local M = {}
@@ -417,13 +418,20 @@ end
 ---@param args the named arguments, `card` and the `names`
 ---@return result the confirmation
 function M.paths(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+    local result: Result
     if opts.add == true then
-        return add_files(backend, opts, args)
-    end
-    if opts.reason ~= nil then
+        result = add_files(backend, opts, args)
+    elseif opts.reason ~= nil then
         return usage("The --reason flag goes with --add.")
+    else
+        result = set_names(backend, args, core.FILES_FIELD, "file")
     end
-    return set_names(backend, args, core.FILES_FIELD, "file")
+    local word = shape.text(args.card)
+    if result.message or not word then
+        return result
+    end
+    result.warnings = write.shared_files(backend, word, listed(args.names) or {})
+    return result
 end
 
 ---Find the two cards a link command joins.
