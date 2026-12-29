@@ -1154,6 +1154,27 @@ of `fallback` when `text` has none, and nil when neither has one.
   `dev.ui.markdown` share, and it leaves a word wider than the width on a line
   of its own.
 
+### Prose checks
+
+- `@dev/prose`: the mechanical prose rules behind `dev prose check`.
+  `check(text, kind)` returns one hit for each place where the text breaks a
+  rule, as `{ line, rule, text }` in line order, where `kind` is `"markdown"`
+  or `"commit"`. `kind_of(path)` names the kind from a file name:
+  `COMMIT_EDITMSG` and a name ending in `.commit` or `.jjdescription` are
+  commit text, and any other file is Markdown. `Rule` maps a constant such as
+  `SEMICOLON` to the rule's name, as `semicolon`.
+  - The 14 rules are `em dash`, `semicolon`, `banned phrase`, `gate word`,
+    `reason word`, `as reason`, `vague recency`, `contrast frame`,
+    `bold header`, `fence gloss`, `attribution`, `subject period`,
+    `subject tense` and `subject case`. The last four apply to commit text
+    only, and `fence gloss` to Markdown only.
+  - A fenced code block, an inline code span, a double-quoted span, a URL and
+    a block quote are never checked. In commit text the `#` comment lines
+    and everything after a scissors line are skipped too.
+  - The checker holds every word list, in the tables at the top of
+    `luau/dev/prose.luau`. A change to what it flags is a change to that
+    file, and `dev prose check` prints advice for each rule beside the hit.
+
 ### Terminal UI
 
 - `@dev/ui`: colors, tables, bars, confirm, paint and spin. Confirm wraps the
@@ -1241,6 +1262,7 @@ fails when a listed module or function goes away.
   `run`, `which`.
 - `@dev/pipelines`: `jobs`.
 - `@dev/project`: `detect_type`, `root`.
+- `@dev/prose`: `check`, `kind_of`.
 - `@dev/registry`: `load`.
 - `@dev/release`: `env`.
 - `@dev/remote`: `ci_runner`, `is_remote_host`.

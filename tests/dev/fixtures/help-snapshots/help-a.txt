@@ -8,6 +8,7 @@ Check your work
   lint               project over builtin  Lint the fixture.
   run                builtin               Run the project
   test               builtin               Run the project's tests
+  prose              builtin               Check prose against the mechanical voice rules
 
 Share it
   abandon            builtin               Abandon an open Gerrit change by its number or Change-Id

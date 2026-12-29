@@ -8,6 +8,7 @@ Check your work
   lint         (override)  Lint the fixture.
   run                      Run the project
   test                     Run the project's tests
+  prose                    Check prose against the mechanical voice rules
 
 Share it
   abandon                  Abandon an open Gerrit change by its number or Change-Id
