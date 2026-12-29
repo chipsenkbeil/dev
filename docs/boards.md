@@ -2183,9 +2183,8 @@ the working-copy change. This is the selection rule:
   `x/y/init.luau`, and a relative `./helper` require resolves against the
   requiring file, or against the parent of its folder for an `init.luau`. A
   Lua module under a `lua/` folder is required by its dotted name, such as
-  `dev.fs`. A suite that requires `dev.testenv`, and a suite that names a
-  fixture, are not picked, and `dev board ship` runs the whole suite as the
-  backstop.
+  `dev.fs`. A suite that names a fixture is not picked, and `dev board ship`
+  runs the whole suite as the backstop.
 - A touched Lua module also picks every suite under `tests/`, outside
   `tests/native/`, whose text holds the module's file name, extension
   included, as a whole name. No letter, digit, `_`, `-` or `.` may come before
@@ -2209,15 +2208,17 @@ the working-copy change. This is the selection rule:
   dev binary, which embeds the module, so such a suite never needs to require
   it. Those are every bats suite, every shell suite, and every Luau
   suite under `tests/` (not `tests/native/`) that requires `@dev/runtime` for
-  the binary's path, directly or through a test helper that does. A change
-  outside `luau/dev/` picks none of them.
+  the binary's path, or `@dev/testenv`, which runs it, directly or through a
+  test helper that does. A change outside `luau/dev/` picks none of them.
 - A touched file that is not a Lua module or a suite, a touched test helper,
   or a touched module that no Lua suite reaches leaves the whole suite running.
 - A touched module that a command file loads, directly or through other
   modules, leaves the whole suite running. A command file is a Lua file under
   `.dev` that is not a module, not a suite and not under `tests/`. Its parity
   suites run it as a subprocess and never require the module, so the map
-  cannot name them.
+  cannot name them. The folder the `dev` alias in `.luaurc` names, which holds
+  the generated type declarations, is left out of the files the rule reads, so
+  none of its copies of an embedded module counts as a command file.
 - A moved or copied file counts at both its old and its new path.
 
 The recorded row stays the card's own plain row, so the checks fingerprint does

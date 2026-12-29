@@ -2,6 +2,7 @@
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
+local luautypes = require("@dev/luautypes")
 local select = require("@dev/board/select")
 local support = require("./support")
 
@@ -140,15 +141,36 @@ test("a module and a suite pick both", function()
     eq(got, { "tests/lua/board_test.luau", "tests/lua/text_test.luau" })
 end)
 
-test("a changed module leaves out a suite that only fakes dev", function()
-    -- Add a suite that fakes dev
+test("pick counts a suite that requires testenv as driving the binary", function()
+    -- Add a suite that requires the test environment and one that requires it through a helper
     local all = sources()
     all["tests/lua/env_test.luau"] = 'local env = require("@dev/testenv")'
+    all["tests/lua/via_test.luau"] = 'local env = require("./env_test")'
 
-    -- Pick the suites for the module and leave the added suite out
+    -- Pick both beside the require walk's suite for an embedded module, and report none as added
     local got, added = select.pick(all, { LIB .. "text.luau" })
-    eq(got, { "tests/lua/text_test.luau" })
+    eq(got, { "tests/lua/env_test.luau", "tests/lua/text_test.luau", "tests/lua/via_test.luau" })
     eq(added, {})
+end)
+
+test("pick leaves out a testenv suite for a change outside the embedded folder", function()
+    -- Add a testenv suite and a module outside luau/dev with its own suite
+    local all = sources()
+    all["tests/lua/env_test.luau"] = 'local env = require("@dev/testenv")'
+    all["lua/dev/text.lua"] = "return {}"
+    all["tests/lua/dotted_test.luau"] = 'local text = require("dev.text")'
+
+    -- Pick only the suite that requires the module
+    eq(select.pick(all, { "lua/dev/text.lua" }), { "tests/lua/dotted_test.luau" })
+end)
+
+test("pick leaves out a native testenv suite for an embedded module", function()
+    -- Add a testenv suite under tests/native
+    local all = sources()
+    all["tests/native/env_test.luau"] = 'local env = require("@dev/testenv")'
+
+    -- Pick only the suite that requires the module
+    eq(select.pick(all, { LIB .. "text.luau" }), { "tests/lua/text_test.luau" })
 end)
 
 test("a changed module picks a suite that reads its source by path and reports it", function()
@@ -542,6 +564,55 @@ test("narrow_rows narrows each plain test row and reports it", function()
     eq(got[2], { "dev", "--remote", "test", "--", "tests/lua/text_test.luau" })
     eq(got[3], negated)
     eq(told, { { 2, 1 } })
+end)
+
+test("pick narrows a module change with the generated declarations in the tree", function()
+    -- Lay out a board module, its suite and a declaration file that requires the module
+    local root = support.sandbox({
+        ["luau/dev/board/cli/write.luau"] = "return {}",
+        ["tests/lua/write_test.luau"] = 'local write = require("@dev/board/cli/write")',
+        [`{luautypes.FOLDER}/cmd/board.luau`] = 'local write = require("@dev/board/cli/write")',
+    }, {})
+
+    -- Read the sources, which leave the declaration file out
+    local all = assert(select.sources(root))
+    eq(all[`{luautypes.FOLDER}/cmd/board.luau`], nil)
+
+    -- Narrow the change to the module's suite instead of leaving the row whole
+    eq(select.pick(all, { "luau/dev/board/cli/write.luau" }), { "tests/lua/write_test.luau" })
+end)
+
+test("pick leaves the row whole when a real command file loads the module", function()
+    -- Lay out a tree whose declaration file loads nothing and whose command file loads the module
+    local root = support.sandbox({
+        ["luau/dev/board/cli/write.luau"] = "return {}",
+        ["tests/lua/write_test.luau"] = 'local write = require("@dev/board/cli/write")',
+        [`{luautypes.FOLDER}/cmd/board.luau`] = "return {}",
+        [".dev/bump.luau"] = 'local write = require("@dev/board/cli/write")',
+    }, {})
+
+    -- Keep the command file in the sources and leave the row whole
+    local all = assert(select.sources(root))
+    ok(all[".dev/bump.luau"])
+    eq(select.pick(all, { "luau/dev/board/cli/write.luau" }), nil)
+end)
+
+test("sources leaves out the folder the dev alias names and keeps the rest", function()
+    -- Point the dev alias at a folder and put files in it and beside it
+    local root = support.sandbox({
+        [".luaurc"] = '{ "aliases": { "dev": "./gen/types/" } }',
+        ["gen/types/a.luau"] = "return 1",
+        ["gen/types_extra/c.luau"] = "return 4",
+        ["gen/other.luau"] = "return 2",
+        [`{luautypes.FOLDER}/b.luau`] = "return 3",
+    }, {})
+
+    -- Drop only the named folder
+    local got = assert(select.sources(root))
+    eq(got["gen/types/a.luau"], nil)
+    eq(got["gen/other.luau"], "return 2")
+    eq(got["gen/types_extra/c.luau"], "return 4")
+    eq(got[`{luautypes.FOLDER}/b.luau`], "return 3")
 end)
 
 test("sources reads the Lua and Luau files and suites under a root", function()

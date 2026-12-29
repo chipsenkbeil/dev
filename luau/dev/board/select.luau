@@ -3,6 +3,7 @@ local config = require("@dev/config")
 local command = require("@dev/command")
 local fs = require("@dev/fs")
 local glob = require("@dev/glob")
+local luautypes = require("@dev/luautypes")
 
 ---The test suites a change touches, which a card's check runs in place of the whole suite.
 local M = {}
@@ -18,6 +19,7 @@ local TESTS_PREFIX = "tests/"
 local NATIVE_PREFIX = "tests/native/"
 local EMBEDDED_PREFIX = "luau/dev/"
 local RUNTIME = "@dev/runtime"
+local TESTENV = "@dev/testenv"
 ---The paths a project holds its tests under when it names none.
 M.DEFAULT_TEST_PATHS = { TESTS_PREFIX }
 local REQUIRE = "require%s*%(?%s*[\"']([%w_%.%-@/]+)[\"']"
@@ -169,7 +171,7 @@ end
 ---Find the suites that drive the dev binary.
 ---
 ---A bats or shell suite runs it. A Luau suite runs it when it requires `@dev/runtime` for the
----binary's path, or requires a test helper that does.
+---binary's path or `@dev/testenv`, which runs it, or requires a test helper that does.
 ---@param sources the text of each Lua file and suite by path from the root
 ---@param users the loaders by required name
 ---@return the suite paths
@@ -177,10 +179,12 @@ local function binary_suites(sources: Sources, users: Users): { string }
     -- Seed the walk with the test files that require the runtime
     local reaching: { [string]: boolean } = {}
     local queue: { string } = {}
-    for path in pairs(users[RUNTIME] or {}) do
-        if path:sub(1, #TESTS_PREFIX) == TESTS_PREFIX and not reaching[path] then
-            reaching[path] = true
-            queue[#queue + 1] = path
+    for _, module in ipairs({ RUNTIME, TESTENV }) do
+        for path in pairs(users[module] or {}) do
+            if path:sub(1, #TESTS_PREFIX) == TESTS_PREFIX and not reaching[path] then
+                reaching[path] = true
+                queue[#queue + 1] = path
+            end
         end
     end
 
@@ -381,6 +385,9 @@ function M.pick(sources: Sources, touched: { string }): ({ string }?, { string }
 end
 
 ---Read the text of every Lua file and suite under a project.
+---
+---The folder that holds the generated type declarations is left out, to keep each declaration
+---file from counting as a command file.
 ---@param root the project root
 ---@return the text by path, nil when the files could not be listed
 function M.sources(root: string): Sources?
@@ -393,9 +400,11 @@ function M.sources(root: string): Sources?
     if not paths then
         return nil
     end
+    local declarations = luautypes.folder(root):gsub("^%./", ""):gsub("/+$", "") .. "/"
     local sources: Sources = {}
     for _, path in ipairs(paths) do
-        if path:match("%.luau?$") or is_suite(path) then
+        local generated = path:sub(1, #declarations) == declarations
+        if not generated and (path:match("%.luau?$") or is_suite(path)) then
             local text = fs.read(fs.join(root, path))
             if text then
                 sources[path] = text
