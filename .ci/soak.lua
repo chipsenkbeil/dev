@@ -16,7 +16,7 @@ return {
                     { title = "install packages" }
                 )
                 ci.sh(CARGO .. "cargo build --locked", { title = "build dev" })
-                ci.sh({ "./target/debug/dev", "soak", table.unpack(ci.args) }, { title = "soak" })
+                ci.sh({ "./target/debug/dev", "soak", unpack(ci.args) }, { title = "soak" })
             end,
         },
     },

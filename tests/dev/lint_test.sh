@@ -12,6 +12,7 @@ mkdir -p "$TMP/.dev/lib/devrepo" "$TMP/.dev/commands" "$TMP/.dev/project" "$TMP/
 cp "$REPO/tests/dev/fixtures/project-harness/lint.luau" "$TMP/.dev/commands/"
 cp "$REPO/.dev/project/lint.luau" "$TMP/.dev/project/"
 cp "$REPO/stylua.toml" "$REPO/selene.toml" "$REPO/sgconfig.yml" "$REPO/ci.yml" "$REPO/.luaurc" "$TMP/"
+cp "$REPO/.ci/selene.toml" "$TMP/.ci/"
 cp "$REPO/.dev/lib/devrepo/checks.luau" "$TMP/.dev/lib/devrepo/"
 cp -R "$REPO/.dev/ast-grep" "$TMP/.dev/"
 printf '#!/usr/bin/env bash\nset -euo pipefail\n\nif true; then\n    echo ok\nfi\n' >"$TMP/scripts/clean.sh"
@@ -178,6 +179,13 @@ if command -v selene >/dev/null 2>&1; then
     out="$(lint)"
     rc=$?
     assert_eq "the tree passes again once the .ci violation is gone" "$rc" "0" "$out"
+
+    printf 'local value: number = 1\nreturn value\n' >"$TMP/.ci/x.lua"
+    out="$(lint)"
+    rc=$?
+    assert_eq "a luau-only construct under ci fails selene" "$((rc != 0))" "1" "$out"
+    assert_contains "a luau-only construct under .ci is named by selene" "$out" ".ci/x.lua"
+    rm "$TMP/.ci/x.lua"
 else
     printf 'skip - the .dev lua violation (needs selene)\n'
 fi

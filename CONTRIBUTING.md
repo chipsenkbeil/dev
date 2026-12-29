@@ -56,8 +56,8 @@ period, and `dev fmt` appends the period.
   the repo's `stylua.toml`, which sets the syntax to Luau
 - the comment checks over the Luau files: no run of three or more consecutive
   prose comment lines, and no comment wider than the limit
-- selene and ast-grep over the `.ci` Lua files, with the repo's `selene.toml`
-  and `sgconfig.yml`
+- selene and ast-grep over the `.ci` Lua files, with `.ci/selene.toml` (std
+  `lua51+ci`, the dialect ci loads them in) and the repo's `sgconfig.yml`
 
 The Luau roots are `luau/dev`, `tests/lua` and `.dev`. `dev fmt` runs here, on
 the box or the laptop, with no ci run, and `dev --remote fmt` exits 2. It

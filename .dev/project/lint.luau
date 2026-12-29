@@ -105,7 +105,7 @@ local function check_lua(lint: Lint, root: string)
     local ci_files = checks.ci_files(root)
     if #ci_files > 0 then
         if lint:have("selene", "Install selene and put it on PATH.") then
-            local prefix = { "selene", "--no-exclude", "--config", "selene.toml" }
+            local prefix = { "selene", "--no-exclude", "--config", ".ci/selene.toml" }
             lint:check("selene", lintset.with_files(prefix, ci_files))
         end
         if lint:have("ast-grep", "Install ast-grep and put it on PATH.", "ast-grep lua") then
