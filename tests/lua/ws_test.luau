@@ -4016,6 +4016,30 @@ if dev_os.which("git") then
         eq(fs.exists(base .. "/" .. fs.basename(root)), false)
     end)
 
+    test("make pins a git worktree detached at the commit with no branch", function()
+        -- Publish a second commit so the pinned commit differs from the fetched trunk
+        local root = git_project()
+        local pinned = support.rev(root, "HEAD")
+        support.git(root, "branch", "side")
+        assert(fs.write(root .. "/next", "2"))
+        support.git(root, "add", "-A")
+        support.git(root, "commit", "-q", "-m", "next")
+        support.git(root, "push", "-q", "origin", "master")
+        local base = assert(fs.realpath(support.tempdir()))
+
+        -- Make a worktree pinned by a branch name, which only the detach flag keeps detached
+        local path, message
+        with_vars({ DEV_WS_ROOT = base, JJ_FORGE = "" }, function()
+            path, message = ws.make(root, "pin", function() end, { at = "side" })
+        end)
+
+        -- Expect HEAD detached at that commit and no branch named after the workspace
+        eq(message, nil)
+        eq(support.rev(path, "HEAD"), pinned)
+        eq(dev_os.capture({ "git", "-C", path, "branch", "--show-current" }), "")
+        eq(dev_os.capture({ "git", "-C", root, "branch", "--list", "pin" }), "")
+    end)
+
     test("work lists a git worktree's changes and commits no branch reaches", function()
         -- Make a git project and a worktree of it under a central root
         local root = git_project()

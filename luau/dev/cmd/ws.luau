@@ -551,19 +551,17 @@ local function plan(root: string, name: string, path: string, opts: PlanOpts): {
         if start == nil then
             error("a git worktree needs a start point")
         end
+        local argv = vcs.with(vcs.base(root, backend), "worktree", "add")
         if opts.detach then
-            return vcs.with(vcs.base(root, backend), "worktree", "add", "--detach", path, start)
+            table.insert(argv, "--detach")
+        else
+            table.insert(argv, "--no-track")
+            table.insert(argv, "-b")
+            table.insert(argv, name)
         end
-        return vcs.with(
-            vcs.base(root, backend),
-            "worktree",
-            "add",
-            "--no-track",
-            "-b",
-            name,
-            path,
-            start
-        )
+        table.insert(argv, path)
+        table.insert(argv, start)
+        return argv
     end
     return nil
 end
