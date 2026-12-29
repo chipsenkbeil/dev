@@ -24,6 +24,12 @@ type Words = {
     lease: string,
     ---the role token file of the holder
     tokenfile: string?,
+    ---the idle limit in seconds
+    idle: string?,
+    ---the activity stamp file of the holder's name
+    seen: string?,
+    ---the activity stamp file of the card
+    card_seen: string?,
 }
 
 return command({
@@ -41,6 +47,9 @@ return command({
         { name = "name", required = true },
         { name = "lease", required = true },
         { name = "tokenfile" },
+        { name = "idle" },
+        { name = "seen" },
+        { name = "card_seen" },
     },
     run = function(_: command.Opts, args: Words)
         return keepalive.run({
@@ -54,6 +63,9 @@ return command({
             name = args.name,
             lease = args.lease,
             tokenfile = args.tokenfile,
+            idle = tonumber(args.idle or ""),
+            seen = args.seen,
+            card_seen = args.card_seen,
         })
     end,
 })

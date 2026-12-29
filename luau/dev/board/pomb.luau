@@ -2,6 +2,7 @@
 local core = require("@dev/board/core")
 local limits = require("@dev/board/limits")
 local box = require("@dev/cmd/box")
+local activity = require("@dev/board/activity")
 local claims = require("@dev/board/claims")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
@@ -1198,6 +1199,12 @@ local function holder(task: Doc): string?
     return name
 end
 
+local function lease_ends(task: Doc): string?
+    local owner = object(task.owner)
+    local expires = owner and present(owner.lease_expires_at)
+    return if type(expires) == "string" then expires else nil
+end
+
 local function last_holder(task: Doc): string?
     local owner = object(task.owner)
     return owner and actor_name(owner.holder)
@@ -1385,6 +1392,7 @@ function Backend.__card(self: Backend, task: Doc): core.Card
         outcomes = outcomes,
         outcomes_unreadable = not readable,
         claimant = holder(task),
+        lease_ends = lease_ends(task),
         last_holder = last_holder(task),
         claim_fence = claim_fence_of(task),
         id = shape.text(task.id) or "",
@@ -3932,6 +3940,9 @@ function Backend.keepalive(
         name,
         string.format("%d", claims.TTL_SECONDS),
         tokenfile.path(name),
+        string.format("%d", activity.IDLE_SECONDS),
+        activity.path(name),
+        activity.card_path(id),
     }, {
         detach = true,
         unset = CHILD_UNSET,

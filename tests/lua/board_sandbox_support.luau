@@ -511,8 +511,19 @@ local function with_security(root, body)
     executable(root .. "/bin/security", body or SECURITY)
 end
 
-local function keepalive(root, ticks, tick_time, tokenfile, reference)
+---Build the line that runs the keep-alive loop on a state file named `state` in the sandbox.
+---@param root the sandbox root
+---@param ticks the most renewals to send
+---@param tick_time the seconds between two renewals
+---@param tokenfile the role token file, nil for none
+---@param reference the token reference, nil for a pass entry
+---@param idle the idle limit in seconds, `seen` and `card_seen` stamp files, nil to run no idle stop
+local function keepalive(root, ticks, tick_time, tokenfile, reference, idle)
     sync(root)
+    local tail = tokenfile and " " .. tokenfile or (idle and ' ""' or "")
+    if idle then
+        tail ..= ` {idle.limit} {idle.seen} {idle.card_seen or '""'}`
+    end
     return BOARD
         .. "keepalive "
         .. root
@@ -525,7 +536,7 @@ local function keepalive(root, ticks, tick_time, tokenfile, reference)
         .. " "
         .. tick_time
         .. " dotfiles/x 900"
-        .. (tokenfile and " " .. tokenfile or "")
+        .. tail
 end
 
 local SUBTASKS_CARD = {

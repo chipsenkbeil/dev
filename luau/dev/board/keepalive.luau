@@ -6,6 +6,7 @@ local gateway = require("@dev/board/gateway")
 local keychain = require("@dev/board/keychain")
 local passlock = require("@dev/board/passlock")
 local secretref = require("@dev/board/secretref")
+local activity = require("@dev/board/activity")
 local tokenorder = require("@dev/board/tokenorder")
 
 local FAILED_SUFFIX = ".failed"
@@ -41,6 +42,12 @@ export type Args = {
     lease: string,
     ---the role token file of the holder
     tokenfile: string?,
+    ---the seconds without a dev command after which the loop ends, nil to run until the ticks end
+    idle: number?,
+    ---the activity stamp file of the holder's name
+    seen: string?,
+    ---the activity stamp file of the card
+    card_seen: string?,
 }
 
 local function holds(state: string, fence: string): boolean
@@ -141,17 +148,33 @@ local function renew_retrying(args: Args, token: string): number?
     return status
 end
 
----Renew a claim until its state file loses the fence, Pomb refuses a renewal
----or the ticks run out, then delete the state file if it still holds the fence.
+local function stamps(args: Args): { string }
+    local paths: { string } = {}
+    for _, path in ipairs({ args.seen, args.card_seen }) do
+        if path and path ~= "" then
+            paths[#paths + 1] = path
+        end
+    end
+    return paths
+end
+
+---Renew a claim until its state file loses the fence, Pomb refuses a renewal, nobody worked on
+---it for the idle limit or the ticks run out, then delete the state file if it still holds the
+---fence.
 ---@param args what the loop renews and how often
 ---@return code 0, while TERM, INT or HUP raise the interrupt out of it
 function M.run(args: Args): number
     local healed = false
     local n = 0
+    local started = os.time()
+    local watched = if args.idle then stamps(args) else {}
     while n < args.ticks do
         nap(args.tick)
         if not holds(args.state, args.fence) then
             return 0
+        end
+        if args.idle and #watched > 0 and activity.quiet(watched, started, args.idle) then
+            break
         end
         local read = read_token(args)
         local token, origin = read.token, read.origin

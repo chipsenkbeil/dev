@@ -2621,13 +2621,18 @@ A client that posts through the claim's token, such as a dispatcher, satisfies
 the check with any text. A card with no claim record for its claimant is not
 checked. A move after the note releases the claim as before.
 
-The loop stops in four cases:
+The loop stops in five cases:
 
 - you `release` the card.
 - you `move` the card to any column but In Progress or Blocked.
 - Pomb refuses a renewal (the claim is gone).
 - twice the card's size has passed: 50 minutes for 1 Pomodoro, 100 for 2
   Pomodori and 150 for the rest. Every renewal restarts that count.
+- nobody worked on the card for 30 minutes. Every dev command run under an
+  agent name stamps that name, and when the name is `REPO/ROLE/CARD` it stamps
+  the card too, so a reviewer or a verifier of the card counts as work on it.
+  The loop ends only when the claimant's stamp and the card's stamp are both
+  older than 30 minutes and no dev command that wrote one still runs.
 
 A crashed agent therefore loses its claim within 15 minutes of the loop's end. A
 network failure does not stop the loop.
@@ -4824,7 +4829,10 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
 
 - The card is in the verify column and no other agent claims it. `move`
   releases the claim, so `land` refuses a card claimed by another agent and
-  lets any agent with `DEV_AGENT` set land an unclaimed one.
+  lets any agent with `DEV_AGENT` set land an unclaimed one. The refusal reads
+  `It is claimed by NAME, and only that claimant lands it, not YOU.` and adds
+  the end of the lease, the time of the claimant's newest comment and, when the
+  claimant ran a dev command on this machine, the time of its last one.
 - Every outcome is ticked (the same count `move CARD done` refuses on). The
   verifier ticks after the checks pass and before `land`.
 - The working-copy commit is non-empty, has a description and has no conflicts.
@@ -6724,6 +6732,15 @@ The loop ends when:
   ends the loop at once, with no second request.
 - twice the card's size in 5-minute ticks have passed: 10 for 1 Pomodoro, 20
   for 2 Pomodori and 30 for any other size, unsized included.
+- the claimant's activity file and the card's activity file are both older than
+  1800 seconds and no pid they name is alive. The files sit beside the state
+  file as `<name with / written as @>.seen` and `<first 8 characters of the
+  card id>.cardseen`, each with an `at=` epoch second and the `pid=` of the dev
+  process that wrote it. `cli.main` stamps the name `DEV_AGENT` holds at the
+  start of every command except the loop itself, and the card too when the
+  name's third segment is a card id. `take` and each renewal stamp both. A
+  missing file counts as idle only once 1800 seconds have passed since the
+  loop began.
 
 A renewal that gets no answer or a gateway status (502, 503 or 504) is tried
 up to 3 times in its tick, after a wait of 2 and then 4 seconds that never

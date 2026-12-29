@@ -3,7 +3,7 @@
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/cmd/board")
-local os = require("@dev/os")
+local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local pomb = require("@dev/board/pomb")
 local support = require("./support")
@@ -41,6 +41,13 @@ local state_file = board_sandbox_support.state_file
 local loop_pid = board_sandbox_support.loop_pid
 local loop_gone = board_sandbox_support.loop_gone
 local settle = board_sandbox_support.settle
+local occurrences = board_sandbox_support.occurrences
+local shell = board_sandbox_support.shell
+local with_security = board_sandbox_support.with_security
+local keepalive = board_sandbox_support.keepalive
+
+local IDLE_LIMIT_SECONDS = 1800
+local LONG_AGO_SECONDS = 3600
 
 ---Make a sandbox whose claim loops outlive the test, unless `opts.long_loop` is false.
 local function sandbox(opts)
@@ -398,7 +405,7 @@ test("a refused move into progress frees the owner", function()
 
     -- Check the loop stopped renewing
     local stopped = heartbeats(root)
-    os.run({ "sleep", "0.6" })
+    dev_os.run({ "sleep", "0.6" })
     eq(heartbeats(root), stopped)
 end)
 
@@ -791,7 +798,7 @@ test("the token never reaches argv, the environment, the state or the output", f
     end))
 
     -- Capture the process list, then release the claim verbosely
-    local ps = os.capture({ "ps", "-ax", "-o", "command=" })
+    local ps = dev_os.capture({ "ps", "-ax", "-o", "command=" })
     out = out .. dev(root, home, { "-vv", "board", "release", "11111111-a" })
 
     -- Check the token shows up nowhere
@@ -858,4 +865,127 @@ test("next skips live owned cards and takes lapsed ones", function()
     out, code = dev(root, home, { "board", "next" })
     eq(code, 0, out)
     ok(out:find("^11111111  Ready  1 Pomodoro  docs  First"), out)
+end)
+
+---Run two ticks of the loop beside the activity stamps `stamps` describes, and count its renewals.
+---@param stamps the `claimant` and `card` stamps as `{ age, pid }`, nil for a missing file
+---@return root the sandbox root
+---@return renewals how many renewals the loop sent
+local function stamped_loop(stamps)
+    -- A claim state file and the stamps the test asks for
+    local root = make_sandbox({})
+    with_security(root)
+    assert(fs.write(root .. "/state", "fence=7\n"))
+    local files = { claimant = root .. "/name.seen", card = root .. "/card.cardseen" }
+    for key, stamp in pairs(stamps) do
+        assert(fs.write(files[key], `at={os.time() - stamp.age}\npid={stamp.pid or 0}\n`))
+    end
+
+    -- Run the loop and count what it sent
+    local line = keepalive(root, 2, 0, nil, nil, {
+        limit = IDLE_LIMIT_SECONDS,
+        seen = files.claimant,
+        card_seen = files.card,
+    })
+    shell(root, root .. "/pass.lock", line, "600")
+    return root, occurrences(requests(root), "/owner/renew")
+end
+
+test("a keep-alive loop ends when its claimant has been idle past the limit", function()
+    -- Run the loop with both stamps older than the limit
+    local root, renewals = stamped_loop({
+        claimant = { age = LONG_AGO_SECONDS },
+        card = { age = LONG_AGO_SECONDS },
+    })
+
+    -- Expect no renewal and no state file
+    eq(renewals, 0)
+    eq(fs.exists(root .. "/state"), false)
+end)
+
+test("a keep-alive loop ends when the process that stamped it has exited", function()
+    -- A process id that ran and was reaped
+    local child = assert(dev_os.spawn({ "true" }))
+    child:wait()
+
+    -- Both stamps are old and name that process
+    local _, renewals = stamped_loop({
+        claimant = { age = LONG_AGO_SECONDS, pid = child.pid },
+        card = { age = LONG_AGO_SECONDS, pid = child.pid },
+    })
+    eq(renewals, 0)
+end)
+
+test("a keep-alive loop goes on while its claimant is active", function()
+    -- A claimant that ran a command a moment ago
+    local _, renewals = stamped_loop({
+        claimant = { age = 1 },
+        card = { age = LONG_AGO_SECONDS },
+    })
+    eq(renewals, 2)
+
+    -- A claimant whose old stamp names a dev process that still runs
+    _, renewals = stamped_loop({
+        claimant = { age = LONG_AGO_SECONDS, pid = dev_os.getpid() },
+        card = { age = LONG_AGO_SECONDS },
+    })
+    eq(renewals, 2)
+
+    -- No stamp yet, since the loop has not run for the limit
+    _, renewals = stamped_loop({})
+    eq(renewals, 2)
+
+    -- One old stamp and one missing file, with the limit not yet passed since the start
+    _, renewals = stamped_loop({ claimant = { age = LONG_AGO_SECONDS } })
+    eq(renewals, 2)
+end)
+
+test("a keep-alive loop goes on while another agent of the same card is active", function()
+    -- The claimant is quiet and a reviewer of its card ran a command a moment ago
+    local _, renewals = stamped_loop({
+        claimant = { age = LONG_AGO_SECONDS },
+        card = { age = 1 },
+    })
+    eq(renewals, 2)
+end)
+
+test("a dev command under an agent name stamps that name as active", function()
+    -- Run a command as a helper whose name ends in a card id
+    local root, home = make_sandbox({})
+    dev(root, home, { "board", "ls" }, { agent = "dotfiles/helper/ffd319f0" })
+
+    -- Expect both the name and the card stamped with the epoch second and a pid
+    local stamp = read(home, "state/dev/board/dotfiles@helper@ffd319f0.seen")
+    ok(stamp:find("^at=%d+\npid=%d+\n$"), stamp)
+    stamp = read(home, "state/dev/board/ffd319f0.cardseen")
+    ok(stamp:find("^at=%d+\npid=%d+\n$"), stamp)
+
+    -- A name with no card id stamps only its own file
+    dev(root, home, { "board", "ls" }, { agent = "dotfiles/lander" })
+    ok(fs.exists(home .. "/state/dev/board/dotfiles@lander.seen"))
+end)
+
+test("a take under an agent name starts the claim with fresh stamps", function()
+    -- Take the card as a lander
+    local root, home = sandbox({ export = PLANNED_EXPORT })
+    dev(root, home, { "board", "take", "11111111-a" }, { agent = "dotfiles/lander" })
+
+    -- Expect the name and the card stamped
+    ok(read(home, "state/dev/board/dotfiles@lander.seen"):find("^at=%d+\n"))
+    ok(read(home, "state/dev/board/11111111.cardseen"):find("^at=%d+\n"))
+    dev(root, home, { "board", "release", "11111111-a" }, { agent = "dotfiles/lander" })
+end)
+
+test("the keep-alive loop stamps nobody as active", function()
+    -- Run the loop for one tick under an agent name
+    local root = make_sandbox({})
+    with_security(root)
+    assert(fs.write(root .. "/state", "fence=7\n"))
+    shell(root, root .. "/pass.lock", keepalive(root, 1, 0), "600", {
+        DEV_AGENT = "dotfiles/loop",
+        XDG_STATE_HOME = root .. "/xdg",
+    })
+
+    -- Expect no stamp for the loop's name
+    eq(fs.exists(root .. "/xdg/dev/board/dotfiles@loop.seen"), false)
 end)

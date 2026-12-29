@@ -1,6 +1,7 @@
 --!strict
 local core = require("@dev/board/core")
 local check = require("@dev/board/check")
+local activity = require("@dev/board/activity")
 local claims = require("@dev/board/claims")
 local config = require("@dev/config")
 local fs = require("@dev/fs")
@@ -1475,6 +1476,34 @@ local function rebased_change_run(root: string, ignore: string?): string?
     return noted_run_problem(land.rebased_run_problem(root, state.commit))
 end
 
+local function minute_of(stamp: string): string
+    local moment = stamp:sub(1, 16):gsub("T", " ")
+    return moment
+end
+
+---Say how long another claimant's claim lasts and when its holder was last heard from.
+---@param card the card, which a claimant holds
+---@param comments the card's comments, oldest first
+---@return trail the sentences, empty when nothing is known
+local function claimant_trail(card: core.Card, comments: { core.Comment }): string
+    local claimant = card.claimant or ""
+    local trail = ""
+    if card.lease_ends then
+        trail ..= ` Its lease ends {minute_of(card.lease_ends)} UTC.`
+    end
+    for index = #comments, 1, -1 do
+        if comments[index].agent == claimant then
+            trail ..= ` Its newest comment is from {minute_of(comments[index].at)}.`
+            break
+        end
+    end
+    local stamp = activity.read(activity.path(claimant))
+    if stamp then
+        trail ..= ` It last ran a dev command on this machine at {activity.clock(stamp.at)} UTC.`
+    end
+    return trail
+end
+
 ---List what keeps the card from landing under the caller.
 ---@param backend the board backend
 ---@param card the card
@@ -1500,6 +1529,7 @@ local function card_problems(backend: core.Backend, card: core.Card, who: LandWh
             .. ", and only that claimant lands it, not "
             .. who.name
             .. "."
+            .. claimant_trail(card, who.comments)
     end
     local open = guards.done_refusal(card, stages:done_column())
     if open then

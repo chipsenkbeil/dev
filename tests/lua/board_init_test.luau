@@ -1435,7 +1435,7 @@ test("the device token never reaches argv, the environment, a file or the output
 
     -- Check no file in the temp or state directories holds the token
     eq(fs.list(tmp), {})
-    eq(fs.list(home .. "/state") == nil or #fs.list(home .. "/state") == 0, true)
+    eq(os.capture({ "find", home .. "/state", "-type", "f", "!", "-name", "*.seen" }), "")
     local found = os.capture({ "grep", "-rl", ADMIN_TOKEN, home, tmp })
     eq(found, "")
 end)

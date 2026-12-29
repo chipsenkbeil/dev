@@ -49,6 +49,9 @@ export type Card = {
     description: string?,
     ---who holds the card while its owner lease is live
     claimant: string?,
+    ---the stamp, such as `2026-12-29T20:28:00Z`, at which the owner lease ends, nil when the card
+    ---has none
+    lease_ends: string?,
     ---the name on the card's newest claim, live or not, nil when none was ever taken
     last_holder: string?,
     ---the fence of that claim, nil when no claim is live

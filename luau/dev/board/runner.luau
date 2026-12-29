@@ -1,5 +1,6 @@
 --!strict
 local core = require("@dev/board/core")
+local activity = require("@dev/board/activity")
 local claims = require("@dev/board/claims")
 local gateway = require("@dev/board/gateway")
 local os = require("@dev/os")
@@ -198,6 +199,7 @@ local function claim_card(backend: core.Backend, card: core.Card, name: string?)
         return failure(message), nil
     end
     claims.stop(card.id)
+    activity.touch(who, card.id)
     local fresh = not (held and held.fence == fence)
     local past, why = backend:comments(card.id)
     local ok: boolean?
@@ -311,6 +313,7 @@ local function renew_claim(
     if not fence then
         return message
     end
+    activity.touch(who, card.id)
     local ticks = claims.cap(card.size, seconds)
     local ok: boolean?
     local reason: core.FileReason?

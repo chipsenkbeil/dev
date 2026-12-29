@@ -1,4 +1,5 @@
 --!strict
+local activity = require("@dev/board/activity")
 local command = require("@dev/command")
 local config = require("@dev/config")
 local os = require("@dev/os")
@@ -744,6 +745,10 @@ function M.main(parsed: Globals): number?
     root_gate(parsed.args)
     if os.getuid() == 0 then
         return run_as_root(parsed)
+    end
+    local agent = os.getenv("DEV_AGENT") or ""
+    if agent ~= "" and not (parsed.args[1] == "__board" and parsed.args[2] == "keepalive") then
+        activity.touch(agent)
     end
     local on_remote_host = remote.is_remote_host()
     if on_remote_host then

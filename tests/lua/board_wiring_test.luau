@@ -2,6 +2,7 @@
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
+local activity = require("@dev/board/activity")
 local board = require("@dev/board")
 local check = require("@dev/board/check")
 local claims = require("@dev/board/claims")
@@ -808,4 +809,88 @@ test("take releases the claim when the keepalive cannot start", function()
     eq(result.message, "Keepalive refused.")
     eq(fence, nil)
     eq(stub.released, 1)
+end)
+
+test(
+    "a land refusal for a card claimed by another name shows the lease end and last activity",
+    function()
+        -- A card in Verify that dotfiles/builder holds, and a stamp for it from this machine
+        local backend = backend_at(board_home())
+        local card = {
+            id = "cccc3333",
+            column = backend.stages.verify,
+            claimant = "dotfiles/builder",
+            lease_ends = "2026-12-29T20:28:00Z",
+            outcomes = {},
+            labels = {},
+        }
+        activity.touch("dotfiles/builder")
+        local stamp = activity.read(activity.path("dotfiles/builder"))
+        local ran = os.date("!%Y-%m-%d %H:%M", stamp.at)
+
+        -- The builder's comments among the lander's
+        local comments = {
+            { agent = "dotfiles/builder", at = "2026-12-29T19:02:11Z" },
+            { agent = "dotfiles/builder", at = "2026-12-29T20:13:09Z" },
+            { agent = "dotfiles/lander", at = "2026-12-29T20:20:00Z" },
+        }
+
+        -- The refusal names the claimant and the three moments
+        local problems = wiring.card_problems(backend, card, {
+            name = "dotfiles/lander",
+            comments = comments,
+        })
+        eq(#problems, 1)
+        eq(
+            problems[1],
+            "It is claimed by dotfiles/builder, and only that claimant lands it, not "
+                .. "dotfiles/lander. Its lease ends 2026-12-29 20:28 UTC. Its newest comment is "
+                .. "from 2026-12-29 20:13. It last ran a dev command on this machine at "
+                .. ran
+                .. " UTC."
+        )
+    end
+)
+
+test("a land refusal for a claim with no trace names only the claimant", function()
+    -- A claimed card whose holder left no trace on this machine
+    local backend = backend_at(board_home())
+    local card = {
+        id = "cccc3333",
+        column = backend.stages.verify,
+        claimant = "dotfiles/builder",
+        outcomes = {},
+        labels = {},
+    }
+
+    -- Only the sentence that names the claimant comes back
+    local problems = wiring.card_problems(backend, card, {
+        name = "dotfiles/lander",
+        comments = { { agent = "dotfiles/lander", at = "2026-12-29T20:20:00Z" } },
+    })
+    eq(problems, {
+        "It is claimed by dotfiles/builder, and only that claimant lands it, "
+            .. "not dotfiles/lander.",
+    })
+end)
+
+test("a renewal under a name with no card id stamps the card", function()
+    -- A claimed card and a backend that accepts the renewal
+    backend_at(board_home())
+    local card = { id = "cccc3333", size = "2 Pomodori", claimant = "dotfiles/a" }
+    assert(claims.write({ card = card.id, fence = 3 }))
+    local stub = {
+        claim = function(_: core.Backend, _: string, _: string, opts: core.ClaimOpts)
+            return opts.fence
+        end,
+        keepalive = function()
+            return 0
+        end,
+    }
+
+    -- Renew as a name that holds no card id
+    eq(runner.renew_claim(stub, card, "dotfiles/a"), nil)
+
+    -- Expect the card's stamp
+    ok(activity.read(activity.card_path(card.id)))
 end)

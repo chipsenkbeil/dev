@@ -2,9 +2,8 @@
 local core = require("@dev/board/core")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
-local dirs = require("@dev/dirs")
+local activity = require("@dev/board/activity")
 
-local STATE_NAME = "dev/board"
 local LOOP_MARK = "__board keepalive"
 local CAP_MINUTES = { ["1 pomodoro"] = 50, ["2 pomodori"] = 100 }
 local CAP_DEFAULT_MINUTES = 150
@@ -35,7 +34,7 @@ M.TTL_SECONDS = 900
 ---Find the directory that holds the state files.
 ---@return dir the `dev/board` directory under the state home
 function M.dir(): string
-    return dirs.state() .. "/" .. STATE_NAME
+    return activity.dir()
 end
 
 ---Name the state file of a card.
