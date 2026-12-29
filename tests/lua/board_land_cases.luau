@@ -6853,6 +6853,29 @@ if has_jj then
         })
     end)
 
+    test(
+        "a jj review at an earlier commit that differs by an executable bit asks for a recheck",
+        function()
+            -- Review one commit, then rewrite it with the same patch and a changed file mode
+            local project = jj_project()
+            local first = head(project.root)
+            local reviews = {}
+            for _, kind in ipairs({ review.Kind.CODE, review.Kind.STYLE }) do
+                reviews[#reviews + 1] = {
+                    body = `dev-review: kind={kind} by=r commit={first} change=-`,
+                }
+            end
+            jj(project.root, "describe", "-m", "feat: work again")
+            local state = { commit = head(project.root), change = "-" }
+            eq(land.missing_reviews(reviews, state, project.root), {})
+
+            -- Flip the executable bit and expect both reviews to go missing
+            must(dev_os.run({ "chmod", "755", project.root .. "/work.txt" }))
+            state = { commit = head(project.root), change = "-" }
+            eq(#land.missing_reviews(reviews, state, project.root), 2)
+        end
+    )
+
     test("a held recheck seat passes beside seats at an identical earlier commit", function()
         -- Approve one commit, then land its identical rewording with the recheck seats held
         local project = jj_project()
@@ -9023,6 +9046,58 @@ if has_jj then
         -- Rebase it onto a trunk move
         trunk_moves(project, { ["lib/extra.txt"] = "extra\n" })
         rebased_and_checked(project, id)
+
+        -- Refuse for that review
+        refused(project, id, { "The code review by rev2", "says needs-work" })
+    end)
+
+    local function rerun_after(project, id, change)
+        -- Review a commit, then check a rewritten one and push it to trunk
+        tick_all(project, id)
+        approve_reviews(project, id)
+        change(project)
+        must(dev(project, { "board", "check", id }))
+        reached_trunk(project)
+    end
+
+    test("a rerun of land counts reviews at an earlier commit with an empty interdiff", function()
+        -- Check a re-described commit that trunk holds
+        local project = jj_project()
+        local id = reviewed_card(project)
+        rerun_after(project, id, function()
+            jj(project.root, "describe", "-m", "feat: work again")
+        end)
+
+        -- Settle with no recheck
+        local out, code = dev(project, { "board", "land", id })
+        eq(code, 0, out)
+        ok(out:find("settled " .. id, 1, true), out)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
+    end)
+
+    test("a rerun of land asks for a recheck when the interdiff is not empty", function()
+        -- Check an edited commit that trunk holds
+        local project = jj_project()
+        local id = reviewed_card(project)
+        rerun_after(project, id, function()
+            assert(fs.write(project.root .. "/work.txt", "two\n"), "write failed")
+        end)
+
+        -- Refuse for the reviews of an earlier commit
+        refused(project, id, {
+            "The code review is of an earlier commit",
+            "The style review is of an earlier commit",
+        })
+    end)
+
+    test("a rerun of land refuses a needs-work review at an identical earlier commit", function()
+        -- Add a needs-work review, then check a re-described commit that trunk holds
+        local project = jj_project()
+        local id = reviewed_card(project)
+        rerun_after(project, id, function()
+            must(record_review(project, id, { by = "rev2", verdict = review.Verdict.NEEDS_WORK }))
+            jj(project.root, "describe", "-m", "feat: work again")
+        end)
 
         -- Refuse for that review
         refused(project, id, { "The code review by rev2", "says needs-work" })

@@ -181,6 +181,29 @@ test("git reviews carry across an unchanged patch", function()
     eq(#land.missing_reviews(comments, state, root), 2)
 end)
 
+test(
+    "git review at an earlier commit that differs by an executable bit asks for a recheck",
+    function()
+        -- Review a commit, then amend its description and expect the reviews to carry
+        local root = repo({ ["f.txt"] = "one\n" })
+        git(root, "checkout", "-q", "-b", "work")
+        write(root, "f.txt", "two\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "feat: f")
+        local first = head(root)
+        local comments = { review_of("code", first), review_of("style", first) }
+        git(root, "commit", "-q", "--amend", "-m", "feat: f again")
+        local state = { commit = head(root), change = "-" }
+        eq(land.missing_reviews(comments, state, root), {})
+
+        -- Flip the executable bit and expect both reviews to go missing
+        git(root, "update-index", "--chmod=+x", "f.txt")
+        git(root, "commit", "-q", "--amend", "-m", "feat: f again")
+        state = { commit = head(root), change = "-" }
+        eq(#land.missing_reviews(comments, state, root), 2)
+    end
+)
+
 test("git test review of an identical earlier patch meets a commit that edits a test", function()
     -- Edit a test on a work branch and replay it over a moved trunk
     local root = repo({ ["tests/a_test.lua"] = "one\n" })

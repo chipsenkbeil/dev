@@ -2443,8 +2443,8 @@ local function settle(opts: SettleOpts): clock.Result?
     end
     local state: check.State = { commit = record.commit, change = record.change }
     local waiver = land.review_waiver(root_of(backend), card.checks)
-    local problems = land.missing_reviews(opts.comments, state, nil, waiver)
-    for _, line in ipairs(land.refused_reviews(opts.comments, state)) do
+    local problems = land.missing_reviews(opts.comments, state, root_of(backend), waiver)
+    for _, line in ipairs(land.refused_reviews(opts.comments, state, root_of(backend))) do
         problems[#problems + 1] = line
     end
     local unproven = land.checks_problem(opts.comments, state, card.checks)
