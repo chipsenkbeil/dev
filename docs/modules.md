@@ -118,10 +118,15 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   handle at most ten times a second and once more at the end, so the final
   count is the number of bytes passed. A `progress` that is not a handle
   raises, and so does a handle that already finished. `stdin` and `stdout`
-  raise, since the pipe owns them. When `to` exits first, dev closes the pipe,
-  so `from` ends at its next write (141 on Unix, a SIGPIPE), and still waits
-  for both. A command that cannot start gives 127 or 126, and the other one
-  still runs against an empty pipe.
+  raise, since the pipe owns them. A thread reads the pipe into a bounded
+  queue, so a slow `to` holds `from` back, and dev feeds `progress` on the
+  calling thread. When `to` exits first or cannot start, dev closes the pipe
+  and gives `from` one second to end, which one that keeps writing does at its
+  next write (141 on Unix, a SIGPIPE). Then dev sends TERM to `from` alone
+  (143 on Unix) and KILL a second later (137), and waits for both. Processes
+  that `from` started keep running, and the bytes `to` cannot take are dropped
+  and not counted. A command that cannot start gives 127 or 126, and the other
+  one still runs against an empty pipe.
 - A SIGINT, SIGTERM or SIGHUP to dev reaches these children:
   - A `run`, `capture` or `capture_input` child shares dev's process group. It
     gets SIGTERM always. It gets SIGINT or SIGHUP when another process sends
@@ -134,8 +139,8 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
     still counts as the terminal's and not as another process's.
     A signal that another process sends to dev's whole group reaches it twice.
   - Both `pipe` children share dev's process group, and a signal that dev
-    forwards goes to `to`. Once `to` ends, the pipe closes and `from` ends at
-    its next write.
+    forwards goes to `to`. Once `to` ends, the pipe closes, and `from` ends at
+    its next write or after the TERM that dev then sends to it alone.
   - A `capture_timed` child joins a group that a watcher process leads, and
     dev signals that whole group with the same signal. The child is not its
     group's leader, so `kill -- -$$` in it finds no group.

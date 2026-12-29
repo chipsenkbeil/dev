@@ -930,9 +930,12 @@ native_fn! {
     ///
     /// Dev carries the bytes across, and `opts.progress`, a `@dev/progress` handle, gets the
     /// running count of them. The `env`, `unset`, `cwd` and `stderr` options apply to both
-    /// commands. When `to` ends first, dev closes the pipe, `from` stops at its next write, and
-    /// dev waits for both. A command that cannot start gives 127 or 126 after a message on
-    /// standard error.
+    /// commands. A slow `to` holds `from` back. When `to` ends first or cannot start, dev closes
+    /// the pipe and gives `from` one second to end, which one that keeps writing does at its next
+    /// write (141 on Unix). Then dev sends TERM to `from` alone (143), and KILL a second later
+    /// (137), and waits for both. The processes `from` started keep running, and the bytes `to`
+    /// cannot take are dropped and left out of the count. A command that cannot start gives 127
+    /// or 126 after a message on standard error.
     ///
     /// # Errors
     ///

@@ -6,6 +6,9 @@ local os = require("@dev/os")
 local MEGABYTE = 1000000
 local LINES_PER_WRITE = 10000
 local HANG_SECS = 30
+local BIG_LINE_BYTES = 1023
+local BIG_LINES_PER_WRITE = 1000
+local BIG_WRITES = 8
 
 local function finish(code)
     os.stdout:flush()
@@ -77,6 +80,23 @@ end
 function modes.hang(text)
     os.stdout:write(text):flush()
     os.nap(HANG_SECS)
+    finish(0)
+end
+
+function modes.big(marker)
+    local line = ("z"):rep(BIG_LINE_BYTES) .. "\n"
+    for _ = 1, BIG_WRITES do
+        os.stdout:write(line:rep(BIG_LINES_PER_WRITE)):flush()
+    end
+    assert(fs.write(marker, "x"))
+    finish(0)
+end
+
+function modes.gate(path, marker)
+    os.stdin:read("*l")
+    os.nap(1)
+    assert(fs.write(path, if fs.is_file(marker) then "done" else "blocked"))
+    os.stdin:read("*a")
     finish(0)
 end
 

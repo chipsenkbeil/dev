@@ -11,6 +11,7 @@ local EXIT_NOT_FOUND = 127
 local EXIT_NOT_EXECUTABLE = 126
 local EXIT_TIMEOUT = 124
 local EXIT_TERM = 143
+local EXIT_KILL = 137
 local EXIT_INT = 130
 local EXIT_HUP = 129
 local EXIT_PIPE = 141
@@ -18,6 +19,7 @@ local POLLS = 100
 local SHORT_POLLS = 20
 local POLL_SECONDS = 0.1
 local MEGABYTE = 1000000
+local PIPE_STOP_SECONDS = 10
 
 local function check(name, body)
     local ok, err = pcall(body)
@@ -451,6 +453,61 @@ check("pipe runs the other command when one cannot start", function()
     from_code, to_code = os.pipe(child("emit", "", "0"), { "no-such-program-anywhere" })
     same(from_code, 0)
     same(to_code, EXIT_NOT_FOUND)
+    discard(dir)
+end)
+
+check("pipe stops a napping from when to cannot start", function()
+    local started = os.monotonic()
+    local from_code, to_code = os.pipe(child("hang", ""), { "no-such-program-anywhere" })
+    same(os.monotonic() - started < PIPE_STOP_SECONDS, true)
+    same(to_code, EXIT_NOT_FOUND)
+    if not WINDOWS then
+        same(from_code, EXIT_TERM)
+    end
+end)
+
+check("pipe stops a napping from when to exits at once", function()
+    local started = os.monotonic()
+    local from_code, to_code = os.pipe(child("hang", "x"), child("emit", "", "5"))
+    same(os.monotonic() - started < PIPE_STOP_SECONDS, true)
+    same(to_code, 5)
+    if not WINDOWS then
+        same(from_code, EXIT_TERM)
+    end
+end)
+
+unix_only("pipe stops from when a background sleep holds the pipe open", GROUPS, function()
+    local unique = 3000000 + os.getpid()
+    local started = os.monotonic()
+    local from_code, to_code = os.pipe(
+        { "sh", "-c", ("echo x; sleep %d & wait"):format(unique) },
+        child("emit", "", "5")
+    )
+    local elapsed = os.monotonic() - started
+    same(os.run({ "pkill", "-f", ("^sleep %d$"):format(unique) }), 0)
+    same(elapsed < PIPE_STOP_SECONDS, true)
+    same(from_code, EXIT_TERM)
+    same(to_code, 5)
+end)
+
+unix_only("pipe kills a from that ignores TERM", SIGNALS, function()
+    local started = os.monotonic()
+    local from_code, to_code = os.pipe(
+        { "sh", "-c", "trap '' TERM; echo x; while :; do sleep 1; done" },
+        child("emit", "", "5")
+    )
+    same(os.monotonic() - started < PIPE_STOP_SECONDS, true)
+    same(from_code, EXIT_KILL)
+    same(to_code, 5)
+end)
+
+check("pipe holds a fast from back behind a slow to", function()
+    local dir = scratch()
+    local from_code, to_code =
+        os.pipe(child("big", dir .. "/marker"), child("gate", dir .. "/seen", dir .. "/marker"))
+    same(from_code, 0)
+    same(to_code, 0)
+    same(fs.read(dir .. "/seen"), "blocked")
     discard(dir)
 end)
 

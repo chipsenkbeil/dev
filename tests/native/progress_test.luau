@@ -151,6 +151,11 @@ check("a pipe whose to exits early still ends the handle with a last line", func
     assert(string.match(out, "^early: %d+ in %ds, mean [%d.]+/s\n141 5\n$"), out)
 end)
 
+check("a pipe leaves the bytes its to could not take out of the count", function()
+    local out = run("dropped")
+    assert(string.match(out, "^dropped: [%d.]+ K?i?B in %ds, mean [%d.]+ [KMG]?i?B/s\n141 5\n$"), out)
+end)
+
 check("a pipe raises when its handle already finished", function()
     local step = start("pipe", { unit = "bytes" })
     step:finish()

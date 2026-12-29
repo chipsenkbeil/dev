@@ -32,6 +32,15 @@ elseif mode == "early" then
     local from_code, to_code = os.pipe({ "yes" }, { "sh", "-c", "exit 5" }, { progress = step })
     step:finish()
     os.stdout:write(from_code, " ", to_code, "\n")
+elseif mode == "dropped" then
+    local step = progress.start("dropped", { unit = "bytes" })
+    local from_code, to_code = os.pipe(
+        { "head", "-c", "50000000", "/dev/zero" },
+        { "sh", "-c", "exit 5" },
+        { progress = step }
+    )
+    step:finish()
+    os.stdout:write(from_code, " ", to_code, "\n")
 elseif mode == "download" then
     local dir = assert(fs.mktemp({ prefix = "progress-fixture", dir = true }))
     assert(fs.write(dir .. "/in.bin", string.rep("x", 2048)))

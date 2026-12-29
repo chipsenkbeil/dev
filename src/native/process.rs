@@ -46,6 +46,9 @@ const DRAIN_GRACE: Duration = Duration::from_secs(1);
 /// Bytes a pipe between two commands moves at a time.
 const PIPE_CHUNK_BYTES: usize = 64 * 1024;
 
+/// Pieces a pipe between two commands holds ahead of the command that reads.
+const PIPE_QUEUE_CHUNKS: usize = 4;
+
 /// Shortest time between two reports of the running count of a pipe between two commands.
 const REPORT_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -419,44 +422,134 @@ fn finish(child: Result<Child>, spec: &Spec, started: Instant) -> Result<i32> {
     Ok(code)
 }
 
-/// Copies what `reader` yields into `sink` until either side ends, calling `on_bytes` with the
+/// What ended the copy of a [`pipe`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Copied {
+    /// The writer closed its end, so every byte it wrote went across.
+    Drained,
+    /// The reader ended, could not start or closed its input, and bytes may be left over.
+    SinkEnded,
+}
+
+/// Reads `reader` in a thread and sends each piece to the returned channel until it ends.
+///
+/// A read error is sent last.
+fn read_chunks(mut reader: PipeReader) -> mpsc::Receiver<io::Result<Vec<u8>>> {
+    let (sender, receiver) = mpsc::sync_channel(PIPE_QUEUE_CHUNKS);
+    thread::spawn(move || {
+        let mut buffer = vec![0; PIPE_CHUNK_BYTES];
+        loop {
+            let piece = match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(count) => Ok(buffer[..count].to_vec()),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => Err(error),
+            };
+            let failed = piece.is_err();
+            if sender.send(piece).is_err() || failed {
+                break;
+            }
+        }
+    });
+    receiver
+}
+
+/// Copies what `chunks` yields into `sink` until either side ends, calling `on_bytes` with the
 /// running total at most every [`REPORT_INTERVAL`] and once at the end.
 ///
-/// A `sink` that closes early ends the copy without an error.
+/// With no `sink`, or once `to` has exited or the `sink` closes, the copy ends without an error and
+/// leaves the bytes it did not write out of the total. It never waits on `chunks` for longer than
+/// [`WAIT_POLL`] before it looks at `to` again.
 fn copy(
-    reader: &mut PipeReader,
+    chunks: &mpsc::Receiver<io::Result<Vec<u8>>>,
     mut sink: Option<ChildStdin>,
+    mut to: Option<&mut Child>,
     on_bytes: &mut dyn FnMut(u64) -> Result<()>,
-) -> Result<()> {
-    let mut buffer = vec![0; PIPE_CHUNK_BYTES];
+) -> Result<Copied> {
     let mut total = 0_u64;
     let mut reported = Instant::now();
-    while let Some(stdin) = sink.as_mut() {
-        let count = match reader.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(count) => count,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(Error::io("read the command's output", error)),
+    let ended = loop {
+        let Some(stdin) = sink.as_mut() else {
+            break Copied::SinkEnded;
         };
-        match stdin.write_all(&buffer[..count]) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => break,
-            Err(error) => return Err(Error::io("write the command's input", error)),
+        match chunks.recv_timeout(WAIT_POLL) {
+            Ok(Ok(piece)) => {
+                match stdin.write_all(&piece) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
+                        break Copied::SinkEnded;
+                    }
+                    Err(error) => return Err(Error::io("write the command's input", error)),
+                }
+                total = total.saturating_add(u64::try_from(piece.len()).unwrap_or(u64::MAX));
+                if reported.elapsed() >= REPORT_INTERVAL {
+                    reported = Instant::now();
+                    on_bytes(total)?;
+                }
+            }
+            Ok(Err(error)) => return Err(Error::io("read the command's output", error)),
+            Err(RecvTimeoutError::Disconnected) => break Copied::Drained,
+            Err(RecvTimeoutError::Timeout) => {}
         }
-        total = total.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
-        if reported.elapsed() >= REPORT_INTERVAL {
-            reported = Instant::now();
-            on_bytes(total)?;
+        if let Some(child) = to.as_deref_mut() {
+            let status = child
+                .try_wait()
+                .map_err(|error| Error::io("wait for the command", error))?;
+            if status.is_some() {
+                break Copied::SinkEnded;
+            }
         }
+    };
+    on_bytes(total)?;
+    Ok(ended)
+}
+
+/// Waits up to `grace` for `child` to end, returning whether it did.
+fn ends_within(child: &mut Child, grace: Duration) -> Result<bool> {
+    let deadline = Instant::now() + grace;
+    loop {
+        let status = child
+            .try_wait()
+            .map_err(|error| Error::io("wait for the command", error))?;
+        if status.is_some() {
+            return Ok(true);
+        }
+        if Instant::now() >= deadline {
+            return Ok(false);
+        }
+        thread::sleep(WAIT_POLL);
     }
-    on_bytes(total)
+}
+
+/// Stops the writer of a [`pipe`] whose reader is gone.
+///
+/// The writer gets [`KILL_GRACE`] to end on its own, which a writer that is still writing does at
+/// the closed pipe. Then it gets TERM to its pid alone, since it shares the group of dev with the
+/// reader, and KILL after another grace. Without a writer, it does nothing.
+fn stop_writer(writer: &mut Result<Child>) -> Result<()> {
+    let Ok(child) = writer else {
+        return Ok(());
+    };
+    if ends_within(child, KILL_GRACE)? {
+        return Ok(());
+    }
+    let _ = signal_process(child, signals::TERM);
+    if ends_within(child, KILL_GRACE)? {
+        return Ok(());
+    }
+    let _ = signal_process(child, signals::KILL);
+    ends_within(child, KILL_GRACE).map(drop)
 }
 
 /// Runs `from` and `to` with the standard output of `from` feeding the standard input of `to`,
 /// and waits for both.
 ///
-/// Dev carries the bytes across and gives `on_bytes` the running count. When `to` ends first, the
-/// pipe closes behind it and `from` stops at its next write. A command that cannot start gives
+/// Dev carries the bytes across on the calling thread and gives `on_bytes` the running count. A
+/// thread reads the pipe into a bounded queue, so a slow `to` holds `from` back. Once `to` has
+/// ended or could not start, dev stops reading, drops the bytes `to` cannot take and leaves them
+/// out of the count. `from` then gets [`KILL_GRACE`] to end, which one that keeps writing does at
+/// the closed pipe, then TERM to its pid alone and KILL after another grace, so its status is 141,
+/// 143 or 137 on Unix. The processes `from` started keep running. A command that cannot start gives
 /// its error in [`Piped`], and the other one still runs against a pipe with nothing in it.
 ///
 /// # Errors
@@ -464,10 +557,10 @@ fn copy(
 /// Returns the error of the pipe, of a wait, or of `on_bytes`.
 pub fn pipe(from: &Spec, to: &Spec, on_bytes: &mut dyn FnMut(u64) -> Result<()>) -> Result<Piped> {
     // Start both commands with the pipe between them
-    let (mut reader, writer) = io::pipe().map_err(|error| Error::io("open a pipe", error))?;
+    let (reader, writer) = io::pipe().map_err(|error| Error::io("open a pipe", error))?;
     let pending = runtime::interrupted();
     let from_started = Instant::now();
-    let upstream = start_writer(from, writer);
+    let mut upstream = start_writer(from, writer);
     let to_started = Instant::now();
     let mut downstream = start_reader(to);
     let sink = downstream
@@ -477,15 +570,22 @@ pub fn pipe(from: &Spec, to: &Spec, on_bytes: &mut dyn FnMut(u64) -> Result<()>)
     let leader = downstream.as_ref().or(upstream.as_ref()).ok().map(pid_of);
     let foreground = leader.map(|pid| enter_foreground(pid, Group::Shared, pending));
 
-    // Carry the bytes across, then close both ends of the pipe
-    let copied = copy(&mut reader, sink, on_bytes);
-    drop(reader);
+    // Carry the bytes across, then close the pipe and stop a writer whose reader is gone
+    let chunks = read_chunks(reader);
+    let copied = copy(&chunks, sink, downstream.as_mut().ok(), on_bytes);
+    drop(chunks);
+    let stopped = if matches!(copied, Ok(Copied::Drained)) {
+        Ok(())
+    } else {
+        stop_writer(&mut upstream)
+    };
 
     // Wait for both commands
     let from_code = finish(upstream, from, from_started);
     let to_code = finish(downstream, to, to_started);
     drop(foreground);
     copied?;
+    stopped?;
     raise_interrupt()?;
     Ok(Piped {
         from: from_code,
@@ -512,19 +612,23 @@ fn signal_group(child: &mut Child, _pgid: i32, signal: i32) -> bool {
     matches!(signal, signals::TERM | signals::KILL) && child.kill().is_ok()
 }
 
+/// Sends `signal` to `child` alone, returning whether it was delivered.
+#[cfg(unix)]
+fn signal_process(child: &mut Child, signal: i32) -> bool {
+    signals::send(pid_of(child), signal)
+}
+
+/// Ends `child` for TERM or KILL, returning whether it was ended.
+#[cfg(windows)]
+fn signal_process(child: &mut Child, signal: i32) -> bool {
+    let pid = pid_of(child);
+    signal_group(child, pid, signal)
+}
+
 /// Sends TERM to the group, gives the leader a second to end, then sends KILL.
 fn stop_group(child: &mut Child, pgid: i32) -> Result<()> {
     let _ = signal_group(child, pgid, signals::TERM);
-    let deadline = Instant::now() + KILL_GRACE;
-    while Instant::now() < deadline {
-        let ended = child
-            .try_wait()
-            .map_err(|error| Error::io("wait for the command", error))?;
-        if ended.is_some() {
-            break;
-        }
-        thread::sleep(WAIT_POLL);
-    }
+    ends_within(child, KILL_GRACE)?;
     let _ = signal_group(child, pgid, signals::KILL);
     child
         .wait()
