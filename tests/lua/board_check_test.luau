@@ -3126,6 +3126,36 @@ test("check --rows naming one test row prints only that row's narrowing note", f
     ok(log:find("test -- tests/b_test.lua", 1, true), log)
 end)
 
+test("check names the suites that only a touched module file name added to the row", function()
+    -- Touch a module that one suite requires and another suite reads by its path
+    local out, code, _, log = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "2",
+        own = "exit 0",
+        rows = { "dev --remote lint", "dev --remote test", "true" },
+        files = {
+            ["lua/m.lua"] = "return 1\n",
+            ["tests/a_test.lua"] = 'local m = require("m")\n',
+            ["tests/x_test.lua"] = 'local text = fs.read("lua/m.lua")\n',
+        },
+        touch = "lua/m.lua",
+    })
+
+    -- Expect both suites to run, and the note to name only the one the name match added
+    eq(code, 0, out)
+    ok(
+        out:find(
+            "Row 2 narrowed to 2 suites. 1 of them only because their text names a changed file: "
+                .. "tests/x_test.lua.",
+            1,
+            true
+        ),
+        out
+    )
+    ok(log:find("test -- tests/a_test.lua tests/x_test.lua", 1, true), log)
+end)
+
 test("check --rows prints the mac-only note only for a mac row it names", function()
     -- List two mac-only suites and name the first of their rows
     local other = "tests/lua/other_mac_test.lua"

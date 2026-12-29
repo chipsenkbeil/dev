@@ -208,20 +208,68 @@ local function binary_suites(sources: Sources, users: Users): { string }
     return out
 end
 
+---Say whether a text holds a file name as a whole name.
+---
+---No letter, digit, `_`, `-` or `.` may come before it, and no letter, digit or `_` after it.
+local function names_file(text: string, file: string): boolean
+    local from = 1
+    while true do
+        local first, last = text:find(file, from, true)
+        if not first or not last then
+            return false
+        end
+        local before = text:sub(first - 1, first - 1)
+        local after = text:sub(last + 1, last + 1)
+        if not before:match("[%w_%-%.]") and not after:match("[%w_]") then
+            return true
+        end
+        from = first + 1
+    end
+end
+
+---Find the suites outside `tests/native/` that name a file and no walk picked.
+---@param sources the text of each Lua file and suite by path from the root
+---@param selected the suites the walks picked
+---@param files the touched module file names
+---@return the sorted suite paths
+local function named_suites(
+    sources: Sources,
+    selected: { [string]: boolean },
+    files: { string }
+): { string }
+    local found: { string } = {}
+    for suite, text in pairs(sources) do
+        local native = suite:sub(1, #NATIVE_PREFIX) == NATIVE_PREFIX
+        if is_suite(suite) and not native and not selected[suite] then
+            for _, file in ipairs(files) do
+                if names_file(text, file) then
+                    found[#found + 1] = suite
+                    break
+                end
+            end
+        end
+    end
+    table.sort(found)
+    return found
+end
+
 ---Pick the suites that cover a change from the text of every Lua file and suite.
 ---
 ---A touched suite is picked itself. A touched Lua module picks every Lua suite that requires it,
 ---directly, through the modules that require it, or through a concatenated require, and no other.
 ---A touched module under `luau/dev/` also picks every suite that drives the dev binary, which
----embeds it.
+---embeds it. A touched module also picks every suite outside `tests/native/` whose text names the
+---module's file name as a whole name, which catches a suite that reads the source by path.
 ---A touched file that is not a Lua module or a suite, a touched test helper, or a touched module
 ---that no Lua suite reaches or that a command file loads leaves the map unsure.
 ---@param sources the text of each Lua file and suite by path from the root
 ---@param touched the paths the change touches
 ---@return the sorted suite paths, nil when the whole suite should run
-function M.pick(sources: Sources, touched: { string }): { string }?
+---@return the sorted suite paths that only the file name match added
+function M.pick(sources: Sources, touched: { string }): ({ string }?, { string })
+    local added: { string } = {}
     if #touched == 0 then
-        return nil
+        return nil, added
     end
     local names: Names = {}
     for path in pairs(sources) do
@@ -233,6 +281,7 @@ function M.pick(sources: Sources, touched: { string }): { string }?
     local users, prefix_users = loaders(sources, names)
     local selected: { [string]: boolean } = {}
     local changed: { string } = {}
+    local files: { string } = {}
     local embedded = false
     for _, path in ipairs(touched) do
         local name = names[path]
@@ -242,16 +291,17 @@ function M.pick(sources: Sources, touched: { string }): { string }?
             end
         elseif name and path:sub(1, #TESTS_PREFIX) ~= TESTS_PREFIX then
             changed[#changed + 1] = name
+            files[#files + 1] = path:match("[^/]+$") or path
             embedded = embedded or path:sub(1, #EMBEDDED_PREFIX) == EMBEDDED_PREFIX
         else
-            return nil
+            return nil, added
         end
     end
     for _, name in ipairs(changed) do
         local closure = closure_of(name, users, prefix_users)
         for member in pairs(closure) do
             if sources[member] and is_command(member) then
-                return nil
+                return nil, added
             end
         end
         local reached = false
@@ -268,7 +318,7 @@ function M.pick(sources: Sources, touched: { string }): { string }?
             end
         end
         if not reached then
-            return nil
+            return nil, added
         end
     end
     if embedded then
@@ -276,15 +326,19 @@ function M.pick(sources: Sources, touched: { string }): { string }?
             selected[suite] = true
         end
     end
+    added = named_suites(sources, selected, files)
+    for _, suite in ipairs(added) do
+        selected[suite] = true
+    end
     local out: { string } = {}
     for path in pairs(selected) do
         out[#out + 1] = path
     end
     if #out == 0 then
-        return nil
+        return nil, added
     end
     table.sort(out)
-    return out
+    return out, added
 end
 
 ---Read the text of every Lua file and suite under a project.
@@ -336,30 +390,39 @@ end
 ---@param touched the paths the change touches, called for a plain test row only
 ---@return the row with `-- SUITES` after it, or the row as given when unsure
 ---@return how many suites the row names, 0 when it is unchanged
-function M.narrow(root: string, argv: { string }, touched: () -> { string }?): ({ string }, number)
+---@return the suites only the file name match added
+function M.narrow(
+    root: string,
+    argv: { string },
+    touched: () -> { string }?
+): ({ string }, number, { string })
+    local none: { string } = {}
     if #argv ~= #ROW then
-        return argv, 0
+        return argv, 0, none
     end
     for i, word in ipairs(ROW) do
         if argv[i] ~= word then
-            return argv, 0
+            return argv, 0, none
         end
     end
     if not M.enabled(root) then
-        return argv, 0
+        return argv, 0, none
     end
     local paths = touched()
     local sources = paths and M.sources(root)
-    local suites = if paths and sources then M.pick(sources, paths) else nil
+    local suites, added = nil, none
+    if paths and sources then
+        suites, added = M.pick(sources, paths)
+    end
     if not suites then
-        return argv, 0
+        return argv, 0, none
     end
     local out = { table.unpack(argv) }
     out[#out + 1] = "--"
     for _, suite in ipairs(suites) do
         out[#out + 1] = suite
     end
-    return out, #suites
+    return out, #suites, added
 end
 
 ---Narrow every plain test row of a card's checks, leaving a negated row as it is.
@@ -374,17 +437,18 @@ function M.narrow_rows(
     commands: { string },
     argvs: { { string } },
     touched: () -> { string }?,
-    note: (row: number, count: number) -> ()
+    note: (row: number, count: number, added: { string }) -> ()
 ): { { string } }
     local out: { { string } } = {}
     for i, argv in ipairs(argvs) do
         local count = 0
+        local added: { string } = {}
         out[i] = argv
         if not commands[i]:match("^! ") then
-            out[i], count = M.narrow(root, argv, touched)
+            out[i], count, added = M.narrow(root, argv, touched)
         end
         if count > 0 then
-            note(i, count)
+            note(i, count, added)
         end
     end
     return out

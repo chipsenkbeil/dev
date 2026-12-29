@@ -2178,9 +2178,17 @@ the working-copy change. This is the selection rule:
   `x/y/init.luau`, and a relative `./helper` require resolves against the
   requiring file, or against the parent of its folder for an `init.luau`. A
   Lua module under a `lua/` folder is required by its dotted name, such as
-  `dev.fs`. A suite that requires `dev.testenv`, and a suite that
-  names a fixture or reads the source, are not picked, and `dev board ship`
-  runs the whole suite as the backstop.
+  `dev.fs`. A suite that requires `dev.testenv`, and a suite that names a
+  fixture, are not picked, and `dev board ship` runs the whole suite as the
+  backstop.
+- A touched Lua module also picks every suite under `tests/`, outside
+  `tests/native/`, whose text holds the module's file name, extension
+  included, as a whole name. No letter, digit, `_`, `-` or `.` may come before
+  it, and no letter, digit or `_` after it, so `rewrite.luau` does not name
+  `write.luau`. This picks a suite that reads the module source by path. It
+  only adds suites: a module that no suite requires, or that a command file
+  loads, still leaves the whole suite running. The check note names the suites
+  that only this match added.
 - A touched module under `luau/dev/` also picks every suite that drives the
   dev binary, which embeds the module, so such a suite never needs to require
   it. Those are every bats suite, every shell suite, and every Luau

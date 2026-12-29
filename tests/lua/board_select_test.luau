@@ -129,17 +129,134 @@ test("a module and a suite pick both", function()
     eq(got, { "tests/lua/board_test.luau", "tests/lua/text_test.luau" })
 end)
 
-test("a changed module leaves out a suite that only fakes dev or reads its source", function()
-    -- Add a suite that fakes dev and one that reads a source
+test("a changed module leaves out a suite that only fakes dev", function()
+    -- Add a suite that fakes dev
     local all = sources()
     all["tests/lua/env_test.luau"] = 'local env = require("@dev/testenv")'
-    all["tests/lua/reads_test.luau"] = 'local text = fs.read(dir .. "/text.luau")'
 
-    -- Pick the suites for the module
-    local got = select.pick(all, { LIB .. "text.luau" })
-
-    -- Leave both added suites out
+    -- Pick the suites for the module and leave the added suite out
+    local got, added = select.pick(all, { LIB .. "text.luau" })
     eq(got, { "tests/lua/text_test.luau" })
+    eq(added, {})
+end)
+
+test("a changed module picks a suite that reads its source by path and reports it", function()
+    -- Add a suite that names the file, and one that names another
+    local all = sources()
+    all["tests/lua/reads_test.luau"] = 'local text = fs.read(dir .. "/text.luau")'
+    all["tests/lua/other_test.luau"] = 'local text = fs.read(dir .. "/fs.luau")'
+
+    -- Expect the suite that names the file picked beside the require walk's suite
+    local got, added = select.pick(all, { LIB .. "text.luau" })
+    eq(got, { "tests/lua/reads_test.luau", "tests/lua/text_test.luau" })
+    eq(added, { "tests/lua/reads_test.luau" })
+end)
+
+test("the file name match picks a bats suite that names a module outside luau/dev", function()
+    -- Add a bats suite that names the Lua module file
+    local all = {
+        ["lua/dev/fs.lua"] = "return {}",
+        ["tests/lua/fs_test.lua"] = 'local fs = require("dev.fs")',
+        ["tests/dev/fs.bats"] = "cat lua/dev/fs.lua",
+    }
+
+    -- Expect it added, and the binary suites not involved
+    local got, added = select.pick(all, { "lua/dev/fs.lua" })
+    eq(got, { "tests/dev/fs.bats", "tests/lua/fs_test.lua" })
+    eq(added, { "tests/dev/fs.bats" })
+end)
+
+test("a suite the binary walk picks is not reported as added by the file name match", function()
+    -- Name the file in a binary suite
+    local all = with_binary_suites()
+    all["tests/dev/help.bats"] = "cat luau/dev/text.luau"
+
+    -- Expect the bats suite picked and no suite reported
+    local got, added = select.pick(all, { LIB .. "text.luau" })
+    eq(got, {
+        "tests/dev/dev_test.sh",
+        "tests/dev/help.bats",
+        "tests/dev/test-pkg.sh",
+        "tests/lua/helper_test.luau",
+        "tests/lua/spawn_test.luau",
+        "tests/lua/text_test.luau",
+    })
+    eq(added, {})
+end)
+
+test("the file name match takes the name whole and leaves out a longer name holding it", function()
+    -- Name only longer names that hold the file name
+    local all = sources()
+    local longer = {
+        "context.luau",
+        "my-text.luau",
+        "my_text.luau",
+        "x.text.luau",
+        "text.luaux",
+        "text.luau_old",
+    }
+    for i, name in ipairs(longer) do
+        all["tests/lua/longer" .. i .. "_test.luau"] = 'local p = "' .. name .. '"'
+    end
+
+    -- Expect none of them picked
+    local got, added = select.pick(all, { LIB .. "text.luau" })
+    eq(got, { "tests/lua/text_test.luau" })
+    eq(added, {})
+
+    -- Name the file at the start of the text, after a quote, a slash, a space and a bracket
+    all["tests/lua/start_test.luau"] = "text.luau is read"
+    all["tests/lua/quote_test.luau"] = "'text.luau'"
+    all["tests/lua/space_test.luau"] = "cat text.luau."
+    all["tests/lua/bracket_test.luau"] = "{text.luau}"
+    all["tests/lua/later_test.luau"] = "context.luau text.luau"
+    got, added = select.pick(all, { LIB .. "text.luau" })
+    eq(added, {
+        "tests/lua/bracket_test.luau",
+        "tests/lua/later_test.luau",
+        "tests/lua/quote_test.luau",
+        "tests/lua/space_test.luau",
+        "tests/lua/start_test.luau",
+    })
+end)
+
+test("the file name match skips tests/native and adds only suites", function()
+    -- Name the file in a native suite, in a test helper and in a file that is no suite
+    local all = sources()
+    all["tests/native/reads_test.luau"] = '"text.luau"'
+    all["tests/lua/helper.luau"] = '"text.luau"'
+    all["notes/text.luau.md"] = "text.luau"
+
+    -- Expect only the require walk's suite
+    local got, added = select.pick(all, { LIB .. "text.luau" })
+    eq(got, { "tests/lua/text_test.luau" })
+    eq(added, {})
+end)
+
+test("the file name match leaves the map unsure for a module no suite requires", function()
+    -- Name an orphan module and a command-loaded module in a suite
+    local all = sources()
+    all["tests/lua/reads_test.luau"] = '"orphan.luau" "fs.luau"'
+    eq(select.pick(all, { LIB .. "orphan.luau" }), nil)
+    all[".dev/bump.luau"] = 'local fs = require("@dev/fs")'
+    eq(select.pick(all, { LIB .. "fs.luau" }), nil)
+end)
+
+test("the file name match adds a suite for each touched module", function()
+    -- Name each module in its own suite
+    local all = sources()
+    all["tests/lua/reads_text_test.luau"] = '"text.luau"'
+    all["tests/lua/reads_apt_test.luau"] = '"apt.luau"'
+
+    -- Expect both suites reported
+    local got, added = select.pick(all, { LIB .. "text.luau", LIB .. "drv/apt.luau" })
+    eq(got, {
+        "tests/lua/driver_test.luau",
+        "tests/lua/reads_apt_test.luau",
+        "tests/lua/reads_text_test.luau",
+        "tests/lua/text_test.luau",
+    })
+    eq(added, { "tests/lua/reads_apt_test.luau", "tests/lua/reads_text_test.luau" })
 end)
 
 test("a changed luau/dev module also picks the bats, shell and Luau suites that run dev", function()
@@ -224,6 +341,42 @@ test("a plain remote test row is narrowed to the picked suites", function()
     -- Name the picked suite on the row
     eq(argv, { "dev", "--remote", "test", "--", "tests/lua/text_test.luau" })
     eq(count, 1)
+end)
+
+test("narrow and narrow_rows pass on the suites only the file name match added", function()
+    -- Stand in for the source reader, with a suite that reads the module by path
+    local all = sources()
+    all["tests/lua/reads_test.luau"] = 'local text = fs.read(dir .. "/text.luau")'
+    local original = select.sources
+    select.sources = function()
+        return all
+    end
+    local function touched()
+        return { LIB .. "text.luau" }
+    end
+
+    -- Narrow the row alone, and as one of the card's rows
+    local argv, count, added = select.narrow("/x", { "dev", "--remote", "test" }, touched)
+    local told = {}
+    select.narrow_rows(
+        "/x",
+        { "dev --remote test" },
+        { { "dev", "--remote", "test" } },
+        touched,
+        function(row, total, names)
+            told[#told + 1] = { row, total, names }
+        end
+    )
+    select.sources = original
+
+    -- Expect both suites on the row and the added one reported both ways
+    eq(
+        argv,
+        { "dev", "--remote", "test", "--", "tests/lua/reads_test.luau", "tests/lua/text_test.luau" }
+    )
+    eq(count, 2)
+    eq(added, { "tests/lua/reads_test.luau" })
+    eq(told, { { 1, 2, { "tests/lua/reads_test.luau" } } })
 end)
 
 test("a row that names suites or runs another command is left whole", function()

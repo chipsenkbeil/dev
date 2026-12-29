@@ -914,10 +914,15 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     local narrowed: { [number]: number } = {}
     argvs = select.narrow_rows(root_of(backend), commands, argvs, function()
         return land.card_touched(root_of(backend))
-    end, function(row, count)
+    end, function(row, count, added)
         narrowed[row] = count
         if not named or named[row] then
-            command.note(string.format("Row %d narrowed to %d suites.", row, count))
+            local text = `Row {row} narrowed to {count} suites.`
+            if #added > 0 then
+                local names = table.concat(added, ", ")
+                text ..= ` {#added} of them only because their text names a changed file: {names}.`
+            end
+            command.note(text)
         end
     end)
     ---suites narrowing added per row, which `record` writes as ran=
