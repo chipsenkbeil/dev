@@ -1283,12 +1283,12 @@ type Child = {
     path: string,
 }
 
-local function child_workspaces(root: string): { Child }?
+local function child_workspaces(root: string, revset: string?): { Child }?
     local out = jj_out(
         root,
         "log",
         "-r",
-        "descendants(@) ~ @",
+        revset or "descendants(@) ~ @",
         "--no-graph",
         "-T",
         'working_copies.map(|w| w.name() ++ "\\n").join("")'
@@ -1738,6 +1738,263 @@ function M.touched(root: string, rev: string): { string }?
     end
     local TOUCHED_TEMPLATE = 'self.diff().files().map(|f| f.target().path() ++ "\\n").join("")'
     return sorted_paths(root, rev, TOUCHED_TEMPLATE)
+end
+
+export type StackEntry = {
+    ---the card's id
+    card: string,
+    ---the card's verified commit
+    commit: string,
+}
+
+export type StackKept = {
+    ---the card's id
+    card: string,
+    ---the card's commit on the stack
+    commit: string,
+    ---the verified commit the stacked one came from
+    verified: string,
+}
+
+export type StackDropped = {
+    ---the card's id
+    card: string,
+    ---why the card is left out, as a sentence
+    reason: string,
+    ---the cause: `unreadable`, `overlap`, `conflict` or `failed`
+    kind: string,
+}
+
+export type Stacked = {
+    ---the cards on the stack, bottom first
+    kept: { StackKept },
+    ---the cards left out, in the order given
+    dropped: { StackDropped },
+    ---one sentence for each workspace the stack moved or left alone
+    notes: { string },
+}
+
+type Stacker = {
+    ---put a commit on top of the stack, giving its new id, or why it cannot and the kind
+    add: (commit: string) -> (string?, string?, string?),
+    ---remove what the stack was built in
+    finish: () -> (),
+}
+
+local KIND_UNREADABLE = "unreadable"
+local KIND_OVERLAP = "overlap"
+local KIND_CONFLICT = "conflict"
+local KIND_FAILED = "failed"
+
+---The root files that never count as a path clash, as `docs/` does not either.
+local SHARED_NAMES: { [string]: boolean } = {
+    ["README.md"] = true,
+    ["CLAUDE.md"] = true,
+    ["AGENTS.md"] = true,
+}
+
+local function shared_path(path: string): boolean
+    return path:find("^docs/") ~= nil or SHARED_NAMES[path] == true
+end
+
+local function trimmed(text: string): string
+    return (text:gsub("%s+$", ""))
+end
+
+local function jj_stacker(root: string, notes: { string }): Stacker
+    local tip = TRUNK_REVSET
+    local broken = false
+    local function add(commit: string): (string?, string?, string?)
+        -- Refuse once an earlier revert failed
+        if broken then
+            return nil,
+                "an earlier card left the repo in a state that could not be restored",
+                KIND_FAILED
+        end
+
+        -- Read the change id and the workspaces on the commit
+        local change = jj_out(root, "log", "-r", commit, "--no-graph", "-T", "change_id")
+        if change == nil or change:match("^%w+$") == nil then
+            return nil, "its commit could not be read", KIND_UNREADABLE
+        end
+        local children = child_workspaces(root, `{commit}:: ~ @`)
+        if children == nil then
+            return nil, "the workspaces that sit on its commit could not be read", KIND_FAILED
+        end
+
+        -- Rebase the change with its descendants onto the tip and read whether it conflicts
+        local out, code =
+            os.capture(jj(root, "rebase", "-s", change, "-d", tip), { stderr = "stdout" })
+        if code ~= 0 then
+            return nil, "its rebase failed: " .. trimmed(out), KIND_FAILED
+        end
+        local made = jj_out(
+            root,
+            "--ignore-working-copy",
+            "op",
+            "log",
+            "--limit",
+            "1",
+            "--no-graph",
+            "-T",
+            "id"
+        )
+        local state = jj_out(
+            root,
+            "log",
+            "-r",
+            change,
+            "--no-graph",
+            "-T",
+            'commit_id ++ " " ++ conflict ++ "\\n"'
+        )
+        local moved, conflicted = (state or ""):match("^(%x+) (%a+)\n$")
+
+        -- Revert the rebase operation of a change that conflicts or cannot be read
+        if moved == nil or conflicted ~= "false" then
+            if made == nil or made:match("^%x+$") == nil then
+                broken = true
+                return nil,
+                    "its rebase could not be undone: its operation could not be read",
+                    KIND_FAILED
+            end
+            out, code = os.capture(jj(root, "op", "revert", made), { stderr = "stdout" })
+            if code ~= 0 then
+                broken = true
+                return nil, "its rebase could not be undone: " .. trimmed(out), KIND_FAILED
+            end
+            if moved then
+                return nil, "it conflicts with the stack", KIND_CONFLICT
+            end
+            return nil, "its rebased commit could not be read", KIND_FAILED
+        end
+
+        -- Move the workspaces onto the rebased commit and make it the new tip
+        for _, child in ipairs(children) do
+            notes[#notes + 1] = update_child(root, child)
+        end
+        tip = moved
+        return moved, nil, nil
+    end
+    return { add = add, finish = function() end }
+end
+
+local function git_stacker(root: string): Stacker
+    -- Make a stacker that drops every card for one reason
+    local function refuse(why: string): Stacker
+        return {
+            add = function(_: string): (string?, string?, string?)
+                return nil, why, KIND_FAILED
+            end,
+            finish = function() end,
+        }
+    end
+
+    -- Find remote trunk and make a detached worktree on it
+    local found, why = forge.resolve(root)
+    if not found then
+        return refuse("trunk cannot be compared: " .. command.vcs_sentence(why or "", root))
+    end
+    local ref, ref_why = vcs.remote_trunk(root, found.remote)
+    if not ref then
+        return refuse("the remote " .. (ref_why or "has no trunk"))
+    end
+    local dir = fs.mktemp({ prefix = "dev-stack", dir = true })
+    if not dir then
+        return refuse("a folder to build the stack in could not be made")
+    end
+    local out, code = os.capture(
+        vcs.with(vcs.base(root, vcs.GIT), "worktree", "add", "--detach", dir, ref),
+        { stderr = "stdout" }
+    )
+    if code ~= 0 then
+        os.capture({ "rmdir", dir }, { stderr = "null" })
+        return refuse("the stack worktree could not be made: " .. trimmed(out))
+    end
+
+    -- Cherry-pick a commit onto the tip, aborting when it conflicts
+    local function add(commit: string): (string?, string?, string?)
+        local base = vcs.base(dir, vcs.GIT)
+        local picked, picked_code =
+            os.capture(vcs.with(base, "cherry-pick", commit), { stderr = "stdout" })
+        if picked_code ~= 0 then
+            os.capture(vcs.with(base, "cherry-pick", "--abort"), { stderr = "stdout" })
+            return nil, "it conflicts with the stack: " .. trimmed(picked), KIND_CONFLICT
+        end
+        local head = git_out(dir, "rev-parse", "HEAD")
+        local moved = head and head:match("^(%x+)\n$")
+        if not moved then
+            return nil, "its stacked commit could not be read", KIND_FAILED
+        end
+        return moved, nil, nil
+    end
+
+    -- Remove the worktree the stack was built in
+    local function finish()
+        os.capture(
+            vcs.with(vcs.base(root, vcs.GIT), "worktree", "remove", "--force", dir),
+            { stderr = "stdout" }
+        )
+    end
+    return { add = add, finish = finish }
+end
+
+---Stack the verified commits of cards on trunk in order, leaving out any that cannot go.
+---
+---A card is left out when its real diff shares a path with a card already on the stack, a moved
+---file counting at both paths, or when its commit conflicts with the stack. A shared `README.md`,
+---`CLAUDE.md`, `AGENTS.md` or path under `docs/` leaves no card out, and a real clash in one
+---shows as a conflict. Each left-out card names its cause in `kind`. The kept commits go in the
+---order given and the caller owns them (a git stack leaves them unreferenced).
+---@param root the project root
+---@param entries the cards with their verified commits, in landing order
+---@return the cards that went onto the stack and the ones left out
+function M.stack(root: string, entries: { StackEntry }): Stacked
+    local result: Stacked = { kept = {}, dropped = {}, notes = {} }
+    local stacker = if vcs.backend(root) == vcs.GIT
+        then git_stacker(root)
+        else jj_stacker(root, result.notes)
+    local claimed: { [string]: string } = {}
+    local function drop(entry: StackEntry, kind: string, why: string)
+        local reason = sentence(`card {entry.card} is left out: {why}`)
+        result.dropped[#result.dropped + 1] = { card = entry.card, reason = reason, kind = kind }
+    end
+    for _, entry in ipairs(entries) do
+        -- Leave out a card whose files cannot be read
+        local paths = M.touched_with_sources(root, entry.commit)
+        if paths == nil then
+            drop(entry, KIND_UNREADABLE, "the files of its commit could not be read")
+            continue
+        end
+
+        -- Leave out a card that shares a path with an earlier kept card
+        local clash: string?, other: string?
+        for _, path in ipairs(paths) do
+            if claimed[path] and not shared_path(path) then
+                clash, other = path, claimed[path]
+                break
+            end
+        end
+        if clash then
+            local why = `it touches {clash}, which the earlier card {other} also touches`
+            drop(entry, KIND_OVERLAP, why)
+            continue
+        end
+
+        -- Put the card on the stack and claim its paths
+        local moved, why, kind = stacker.add(entry.commit)
+        if not moved then
+            drop(entry, kind or KIND_FAILED, why or "it could not be stacked")
+            continue
+        end
+        for _, path in ipairs(paths) do
+            claimed[path] = entry.card
+        end
+        result.kept[#result.kept + 1] =
+            { card = entry.card, commit = moved, verified = entry.commit }
+    end
+    stacker.finish()
+    return result
 end
 
 local TEST_PATHS_KEY = "board.test_paths"
