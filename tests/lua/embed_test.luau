@@ -92,6 +92,21 @@ test("embed rewrites both files on a second run", function()
     ok(fs.is_exec(bin))
 end)
 
+-- Check the pin keeps its own mode when dev embed runs under a tight umask
+test("embed writes VERSION with mode 0644 under a 077 umask", function()
+    local project = support.tempdir()
+    local out, code = os.capture(
+        { "sh", "-c", 'umask 077; exec "$0" "$@"', support.DEV, "embed", project, "--tag", TAG },
+        {
+            cwd = support.tempdir(),
+            stderr = "stdout",
+            env = { DEV_BOARD_TOKEN = "", XDG_CONFIG_HOME = support.tempdir() },
+        }
+    )
+    eq(code, 0, out)
+    eq(bit32.band(assert(fs.stat(`{project}/vendor/dev/VERSION`)).mode, 511), READ_WRITE)
+end)
+
 -- Check a file and a missing folder are both refused with a sentence
 test("embed refuses a DIR that is not a directory", function()
     local file = support.tempdir() .. "/plain"
