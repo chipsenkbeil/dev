@@ -218,7 +218,6 @@ type CreateOpts = {
 
 ---Render a decoded value for a message, null as `null`.
 ---@param value a decoded value
----@return the value as text
 local function interp(value: unknown): string
     local shown: unknown = present(value)
     if shown == nil then
@@ -229,7 +228,6 @@ end
 
 ---Render a decoded value for a table cell, null as nothing.
 ---@param value a decoded value
----@return the value as text, or an empty string
 local function cell(value: unknown): string
     local shown: unknown = present(value)
     if shown == nil then
@@ -346,7 +344,6 @@ end
 ---Say a box in one line.
 ---@param label the leading word, such as `created`
 ---@param box the box as ci gives it
----@return the summary line
 function M.summary(label: string, box: Box): string
     local left = M.left(box, os.time())
     return string.format(
@@ -372,7 +369,6 @@ end
 ---@param ctx the subcommand's context, whose `name` heads the messages
 ---@param opts the flags the spec parsed
 ---@param args the arguments the spec parsed
----@return the flags and the positional arguments
 function M.gather(ctx: command.Ctx, opts: Flags, args: Words): Args
     local parsed: Args = {
         keep = opts.keep == true,
@@ -430,7 +426,6 @@ end
 ---Take the one positional argument as a checked box name.
 ---@param ctx the subcommand's context
 ---@param parsed the parsed arguments
----@return the box name
 function M.one_name(ctx: command.Ctx, parsed: Args): string
     if #parsed.pos == 0 then
         command.usage_error(ctx, "needs a box name")
@@ -643,7 +638,6 @@ end
 ---@param sub the subcommand's name, for the messages
 ---@param args the arguments after `ci box`
 ---@param opts the label a spinner says while ci runs
----@return the box in ci's document
 function M.one(sub: string, args: { string }, opts: CallOpts?): Box
     local found = M.call(sub, args, opts).box
     if found == nil or type(found) ~= "table" then
@@ -730,7 +724,6 @@ end
 
 ---Create a box and print its summary.
 ---@param opts what to create
----@return the created box
 function M.create(opts: CreateOpts): Box
     local args = { "create" }
     append_flag(args, "--target", opts.target)
@@ -838,7 +831,6 @@ type BarLine = {
 ---Draw a bar and the words beside it, or the words alone off a terminal.
 ---@param screen drawing settings
 ---@param opts the fill and the words
----@return the bar, a space and the words
 local function bar_line(screen: ui.Context, opts: BarLine): string
     local bar = ui.bar(screen, { used = opts.used, total = opts.total, width = BAR_WIDTH })
     return bar == "" and opts.words or bar .. " " .. opts.words
@@ -847,7 +839,6 @@ end
 ---Draw the room lines: the hub's Boxes line, then each machine's.
 ---@param screen drawing settings
 ---@param doc ci's document
----@return the room lines
 local function room_lines(screen: ui.Context, doc: Doc): { string }
     local machines: { Machine } = {}
     if doc.machines then
@@ -1076,7 +1067,6 @@ end
 
 ---List the machines the targets run on, in the order they first appear.
 ---@param targets the targets ci lists
----@return the machine names
 local function machines_of(targets: { Target }): { string }
     local seen: { [string]: boolean } = {}
     local names: { string } = {}
@@ -1094,7 +1084,6 @@ end
 ---Tell whether a list holds a name.
 ---@param list the names
 ---@param name the name to look for
----@return whether the list has it
 local function has(list: { string }, name: string): boolean
     for _, item in ipairs(list) do
         if item == name then
@@ -1300,7 +1289,6 @@ end
 
 ---Ask which target the box should run.
 ---@param project the project the box is for
----@return the picked target's name
 local function pick_target(project: string?): string
     local doc, shapes = M.fleet("create")
     local targets = doc.targets or {}
@@ -1340,7 +1328,6 @@ end
 
 ---Ask which shape the box should have.
 ---@param target the target the box runs
----@return the picked shape's name
 local function pick_shape(target: string): string
     local _, doc = M.fleet("create", { target = target })
     local items: { picker.Item } = {}
@@ -1531,7 +1518,6 @@ end
 
 ---Make a filter for boxes in one state.
 ---@param state the state a box must be in
----@return the filter, which says whether a box is in that state
 local function in_state(state: string): (Box) -> boolean
     return function(candidate: Box): boolean
         return present(candidate.state) == state
@@ -1539,7 +1525,6 @@ local function in_state(state: string): (Box) -> boolean
 end
 
 ---Keep every box.
----@return always true
 local function any_box(): boolean
     return true
 end
@@ -1743,7 +1728,6 @@ end
 ---Tell whether a tmux session is attached to a box.
 ---@param boxes the boxes ci lists
 ---@param name the box's name
----@return whether any session of that box has a client
 local function is_attached(boxes: { Box }, name: string): boolean
     for _, candidate in ipairs(boxes) do
         if candidate.name == name then
