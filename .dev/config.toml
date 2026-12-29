@@ -16,3 +16,6 @@ compile = ["dev --remote lint"]
 [board.release]
 checks = ["dev --remote lint", "dev --remote test", "dev release tag"]
 pipeline = "platforms"
+
+[sync]
+hold = [".dev/commands/lint.luau", ".dev/commands/fmt.luau", ".dev/commands/test.luau"]

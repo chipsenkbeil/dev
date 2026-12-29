@@ -2310,6 +2310,7 @@ end
 M.CHECK_DEFINITIONS = {
     ".dev/commands/lint.luau",
     ".dev/commands/test.luau",
+    "luau/dev/lintset/**",
     ".luaurc",
     ".dev/project/**",
     ".dev/ast-grep/**",

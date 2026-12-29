@@ -5252,7 +5252,8 @@ The settings:
   its context lines and without hunk headers and blob ids. When they are equal,
   whatever files trunk touched, `land` keeps the check and the reviews and runs
   no row, unless the change edits a check definition: `.dev/commands/lint.luau`,
-  `.dev/commands/test.luau`, `.luaurc`, anything under `.dev/project`,
+  `.dev/commands/test.luau`, anything under `luau/dev/lintset`, `.luaurc`,
+  anything under `.dev/project`,
   `.dev/ast-grep` or `.ci`, `.dev/lint-ignore`, `deny.toml`, `clippy.toml`,
   `rustfmt.toml`, `selene.toml`, `stylua.toml` or `sgconfig.yml`. Such a
   change sets what every file must pass, so the rows run at the rebased commit

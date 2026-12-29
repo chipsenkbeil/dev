@@ -19,18 +19,24 @@ drive a pty through `tests/dev/pty.bash`.
 
 `dev test` runs them and prints `SKIP` for a suite that ran no case.
 
-This repo's own `dev lint`, `dev fmt` and `dev test` are the dotfiles Rust
-templates in `.dev/commands/lint.luau`, `fmt.luau` and `test.luau`, which
-`dev sync` replaces, so never edit them here. What the templates do not cover
-is in `.dev/project/lint.luau`, `fmt.luau` and `test.luau`. Each templated
-command loads its project file with `runtime.dofile` after its own steps, and
-`dev sync` never writes, merges or reports it. The shared code is in
+This repo's own `dev lint`, `dev fmt` and `dev test` are the Rust set in
+`luau/dev/lintset/rust.luau`, which `@dev/lintset/rust` exports as `lint`,
+`fmt` and `test`. `.dev/commands/lint.luau`, `fmt.luau` and `test.luau` are
+few-line calls such as `return require("@dev/lintset/rust").lint()`, and
+`.dev/config.toml` lists them under `[sync] hold`, so a `dev sync` leaves them
+alone. Another repo that calls the module needs a `[dev] min_version` that
+names the first dev release carrying it. This repo holds its own scripts.
+Its ci runs the dev built from the change, so a new step in the module reaches
+dev's own lint in the same change. What the set does not cover is in
+`.dev/project/lint.luau`, `fmt.luau` and `test.luau`. Each command loads its
+project file with `runtime.dofile` after its own steps, and `dev sync` never
+writes, merges or reports it. The shared code is in
 `.dev/lib/devrepo/checks.luau`, and the root `.luaurc` aliases `lib` to
 `.dev/lib`, so a project file loads it with `require("@lib/devrepo/checks")`.
 
 ### dev lint and dev fmt
 
-The template half of `dev lint` is the dotfiles Rust set: nightly rustfmt,
+The shared half of `dev lint` is the Rust set: nightly rustfmt,
 clippy, ast-grep and its rule tests, cargo-sort, cargo-deny, the manifest and
 source checks, the comment checks on `.rs`, `.lua`, `.luau` and `.sh` files,
 stylua and luau-analyze over the `.dev` and `.ci` Lua, the stanza header and
@@ -38,7 +44,8 @@ strict directive checks, the fixture check over every `*_test.luau`
 file, `.dev/tests` included (the `"\n"` joiner supplies every break, so no
 `table.concat` entry ends in a newline), and the standalone shell check.
 The fixture check runs inside `lint:stanza_headers`, which every synced
-template calls.
+template calls. The set also fails a Luau doc summary that has no closing
+period, and `dev fmt` appends the period.
 
 `.dev/project/lint.luau` adds:
 
@@ -54,10 +61,10 @@ template calls.
 
 The Luau roots are `luau/dev`, `tests/lua` and `.dev`. `dev fmt` runs here, on
 the box or the laptop, with no ci run, and `dev --remote fmt` exits 2. It
-needs nightly rustfmt and stylua on PATH. The template runs cargo fmt on the
+needs nightly rustfmt and stylua on PATH. The set runs cargo fmt on the
 dated nightly in `.dev/rust-nightly`, which ci's format checks read too, and
-stylua over `.dev` and `.ci`. Then `.dev/project/fmt.luau` appends the period
-to each Luau doc summary that lacks one, which `dev lint` requires, and runs
+stylua over `.dev` and `.ci`, then appends the period to each Luau doc summary
+that lacks one, which `dev lint` requires. Then `.dev/project/fmt.luau` runs
 stylua over the rest of the Luau files with the same config.
 
 `dev lock` is `.dev/commands/lock.luau`, which works the same way. Its ci job
@@ -294,6 +301,12 @@ adds count as not yet baked. The order is: land the dev change, rebuild the
 ci images, set `sync.baked_rev` to a rev that holds the entries, then land
 the template change. The runner blocks the template card on the card for that
 rebuild.
+
+A change that adds or tightens a check in a shared body, such as
+`luau/dev/lintset/rust.luau`, also lists what the check finds in every repo
+that calls the set. It runs the new check on each calling repo and names the
+repo, the file and the line of each finding in a card note. Each repo meets the
+check when its host upgrades dev.
 
 The project files in `.dev/project` are not templates, so the rule never reads
 them and they may call any dev module the repo's own dev holds. A template

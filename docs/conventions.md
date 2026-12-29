@@ -111,7 +111,15 @@ A repo that syncs the lint-set templates never edits
 Its own checks go in `.dev/project/lint.luau`, `fmt.luau` and
 `test.luau`, each optional. A template command loads its file with
 `runtime.dofile` once its own steps have run, and a sync never writes,
-merges or reports the file. Each file returns one function:
+merges or reports the file.
+
+Where the Rust set lives in dev, the three scripts are few-line calls such as
+`return require("@dev/lintset/rust").lint()`, and the shared steps run from
+the dev that the repo's `[dev] min_version` names. A repo whose dev holds the
+module needs no template copy of them. This repo holds its own three scripts
+under `[sync] hold` in `.dev/config.toml`. Its ci runs the dev built from the
+change, so a new step reaches dev's own lint at once. Each file returns one
+function:
 
 - `lint.luau` returns `(lint, ctx) -> ()`. It reports with `lint:fail` and runs
   a tool with `lint:check`, and the template then ends with `lint:finish()`.

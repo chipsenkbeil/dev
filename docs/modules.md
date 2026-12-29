@@ -1073,10 +1073,9 @@ of `fallback` when `text` has none, and nil when neither has one.
   `export type` or `M.name = function` line, and it is not a `---@` tag. A
   field doc inside a type, a summary of more than one line and one that ends
   in `?`, `!` or `:` are not flagged. `fix_summaries` appends the period and
-  keeps every other line. dev's own lint and `dev fmt` run the pair. The lint
-  commands of other repos call `@dev/lintset` but run only the helpers they
-  name, so none runs this one until card 0ee1ea99 moves their checks into
-  the shared module.
+  keeps every other line. `@dev/lintset/rust` runs the pair, in `dev lint` and
+  `dev fmt`. The lint commands of other repos call `@dev/lintset` but run only
+  the helpers they name, so none runs this one until it calls the Rust set.
   `project_module(root, command)` returns the function that
   `.dev/project/COMMAND.luau` returns, nil when the file is absent, and fails
   naming the file when it returns anything else. `LintProject`, `FmtProject`
@@ -1086,6 +1085,18 @@ of `fallback` when `text` has none, and nil when neither has one.
   `verbose`, a number from 0 to 4 after the `-v` flags, and `skip`, a map from
   every `--skip` word given, tool words included, to true. `LintCtx` stays the
   plain root and verbose ctx the lint command itself gets.
+- `@dev/lintset/rust`: the Rust lint set as three commands. `lint(overrides)`,
+  `fmt(overrides)` and `test(overrides)` each return the spec the dotfiles
+  Rust template builds for `dev lint`, `dev fmt` and `dev test`, so a repo's
+  `.dev/commands/lint.luau`, `fmt.luau` and `test.luau` are one line each,
+  `return require("@dev/lintset/rust").lint()`. The optional `overrides` table
+  replaces spec fields, such as `see_also` or `summary`, and a repo keeps its
+  own checks in `.dev/project/lint.luau`, `fmt.luau` and `test.luau`, which
+  the shared commands load as before. The shared `lint` also fails a Luau doc
+  summary with no closing period (the `luau summaries` step), and the shared
+  `fmt` appends the missing periods. A repo needs a dev that holds the module,
+  so its `[dev] min_version` names the first release that does. A check added
+  to the module reaches every repo that calls it when its dev upgrades.
 - `@dev/version`: `current` reads `dev.runtime.version`, and `compare` orders
   two semantic versions through `@dev/semver`. `dev.cli` refuses a project
   whose `[dev] min_version` is newer (`dev help flags`).
@@ -1264,6 +1275,7 @@ fails when a listed module or function goes away.
   `fix_comment_periods`, `fix_periods`, `fix_summaries`, `fix_summary_periods`,
   `new`, `periods`, `project_module`, `runs`, `spacing`, `split_lua`,
   `summaries`, `test_filters`, `unheaded`, `width`, `with_files`.
+- `@dev/lintset/rust`: `fmt`, `lint`, `test`.
 - `@dev/os`: `capture`, `capture_input`, `capture_timed`, `command`, `exec`,
   `getenv`, `getpid`, `getuid`, `isatty`, `name`, `nap`, `on_exit`, `quote`,
   `run`, `which`.

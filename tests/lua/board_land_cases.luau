@@ -5470,6 +5470,9 @@ if has_jj then
             local path = glob:gsub("%*%*", "x/y")
             ok(land.edits_check_definition({ "docs/a.md", path }), path)
         end
+        ok(land.edits_check_definition({ "luau/dev/lintset/init.luau" }))
+        ok(land.edits_check_definition({ "luau/dev/lintset/rust.luau" }))
+        ok(not land.edits_check_definition({ "luau/dev/lintsets.luau", "luau/dev/lintset" }))
         ok(not land.edits_check_definition({ "docs/a.md", "luau/dev/board/land.luau" }))
         ok(not land.edits_check_definition({ ".dev/projects/x.luau", "crates/deny.toml" }))
         ok(

@@ -224,6 +224,24 @@ whose `.luaurc` sets `"lib": ".dev/lib"` writes it as `"./.dev/lib"`. The
 with it, and without it every `@lib` require comes back as `Unknown require:
 unsupported path`.
 
+### Calling the Rust lint set
+
+A Rust repo that does not need a copy of the lint, fmt and test scripts makes
+each one a few-line call of `@dev/lintset/rust`:
+
+```luau
+--!strict
+return require("@dev/lintset/rust").lint()
+```
+
+`fmt()` and `test()` do the same for `.dev/commands/fmt.luau` and
+`test.luau`. Each takes an optional table that replaces spec fields, such as
+`see_also`. The repo keeps its own checks in `.dev/project/lint.luau`,
+`fmt.luau` and `test.luau`. Set `[dev] min_version` in `.dev/config.toml` to
+the first dev release that carries `@dev/lintset/rust`, to make an older dev
+refuse the repo with a clear message. The dev repo holds its own three scripts
+under `[sync] hold`. Its ci runs the dev built from the change.
+
 ### Type-checking dev modules
 
 The dev modules are built in, so luau-analyze has no file to read for
