@@ -121,8 +121,10 @@ function M.run(
     now: number?,
     screen: ui.Context?
 ): Result
-    local finished = backend:done_columns() or {}
-    core.retarget(backend, backend.column_map, backend.root, finished)
+    if not backend.loaded then
+        local finished = backend:done_columns() or {}
+        core.retarget(backend, backend.column_map, backend.root, finished)
+    end
     if internal[sub] then
         return internal[sub](backend, argv, now, screen)
     end

@@ -165,6 +165,8 @@ type BackendFields = {
     root: string?,
     ---the column set of this run, which the runner sets before a command
     stages: core.Stages?,
+    ---whether `open.open` already read the board and built the stages from it
+    loaded: boolean?,
 }
 
 local Backend = {}

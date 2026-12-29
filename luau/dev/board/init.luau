@@ -97,7 +97,6 @@ function M.find(workspace: { root: string }): (Board?, string?)
     if not backend then
         return nil, message
     end
-    core.retarget(backend, backend.column_map, backend.root, backend:done_columns() or {})
     local settings = open.settings({ root = workspace.root })
     return setmetatable({ backend = backend, name = settings.name, kind = settings.backend }, Board),
         nil

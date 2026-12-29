@@ -8,6 +8,7 @@ local trunk = require("@dev/board/trunk")
 local pombcli = require("@dev/board/pombcli")
 local core = require("@dev/board/core")
 local land = require("@dev/board/land")
+local open = require("@dev/board/open")
 local support = require("./support")
 local board_support = require("./board_support")
 local board_sandbox_support = require("./board_sandbox_support")
@@ -412,11 +413,11 @@ test("status names the failed trunk run and files no card when the board cannot 
 end)
 
 ---Run the trunk verdict against the stub ci of a sandbox.
-local function trunk_report(root, open, add, holds)
+local function trunk_report(root, opener, add, holds)
     local line
     support.with_env("ROOT", root, function()
         support.with_env("PATH", `{root}/bin:{os.getenv("PATH")}`, function()
-            line = trunk.report(root, "mine", open, add, holds)
+            line = trunk.report(root, "mine", opener, add, holds)
         end)
     end)
     return line
@@ -747,6 +748,51 @@ test("trunk report files one Ready card with the run, the range and the cards", 
     eq(board.linked, {
         { "aaaaaaaa-1", core.LinkKind.BLOCKED_BY, "card-1" },
         { "cccccccc-3", core.LinkKind.BLOCKED_BY, "card-1" },
+    })
+end)
+
+test("trunk report counts a card waiting in the gate column of a Pomb board", function()
+    -- Fail the newest run on a board whose gate column is Landed
+    local root, home = sandbox({ detail = board_sandbox_support.GATED_DETAIL })
+    runs_file(root, "trunk", {
+        { run = "r3", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local waiting = { id = "cccccccc-3", name = "Waiting", column = "Landed", landed = IN_RANGE }
+    local board = fake_board({ waiting })
+    board_sandbox_support.sync(root)
+
+    -- Open the board through open.open and read its cards from the fake
+    local line
+    support.with_env("HOME", home, function()
+        support.with_env("DEV_BOARD_TOKEN", "pomb_SECRETtoken0123456789", function()
+            line = trunk_report(root, function()
+                local backend = assert(open.open({
+                    backend = core.Backend.POMB,
+                    name = "dotfiles",
+                    root = root,
+                    columns = {},
+                }))
+                for name, method in pairs(board.open()) do
+                    if type(method) == "function" then
+                        backend[name] = method
+                    end
+                end
+                return backend
+            end, board.add, held_by_range)
+        end)
+    end)
+
+    -- Expect the card in the range and its verdict noted on it
+    eq(line, "trunk: run r3 failed at bbbbbbbb, card card-1")
+    ok(flag(board.added[1], "--problem"):find("cccccccc Waiting.", 1, true))
+    eq(board.linked, { { "cccccccc-3", core.LinkKind.BLOCKED_BY, "card-1" } })
+    eq(board.noted, {
+        {
+            id = "cccccccc-3",
+            text = `dev-trunk: pipeline=trunk run=r3 from={GREEN} to={RED} verdict=failed`,
+            kind = core.NoteKind.STATUS,
+        },
     })
 end)
 
@@ -1295,9 +1341,9 @@ test("trunk report links the cards after one the board refused", function()
         { id = "aaaaaaaa-1", name = "First", column = done, done = true, landed = IN_RANGE },
         { id = "bbbbbbbb-2", name = "Second", column = done, done = true, landed = IN_RANGE },
     })
-    local open = board.open()
-    local link = open.link
-    function open.link(self, id, kind, other)
+    local refusing = board.open()
+    local link = refusing.link
+    function refusing.link(self, id, kind, other)
         if id == "aaaaaaaa-1" then
             return nil, "Pomb said no."
         end
@@ -1306,7 +1352,7 @@ test("trunk report links the cards after one the board refused", function()
 
     -- Expect the second card linked and the first named
     local line = trunk_report(root, function()
-        return open
+        return refusing
     end, board.add, held_by_range)
     eq(
         line,
@@ -1839,14 +1885,14 @@ test("trunk report reads no card that finished before the last green run began",
         { id = "bbbbbbbb-2", name = "New", column = done, done = true, landed = IN_RANGE },
     })
     board.done_at = { ["aaaaaaaa-1"] = 1000, ["bbbbbbbb-2"] = 99999 }
-    local open = board.open()
-    function open.dwell()
+    local guarded = board.open()
+    function guarded.dwell()
         error("the trunk range must not read the history of every card")
     end
 
     -- Expect only the card done after it to be read and linked
     trunk_report(root, function()
-        return open
+        return guarded
     end, board.add, held_by_range)
     eq(board.read, { "bbbbbbbb-2" })
     eq(board.linked, { { "bbbbbbbb-2", core.LinkKind.BLOCKED_BY, "card-1" } })

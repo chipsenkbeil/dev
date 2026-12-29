@@ -119,7 +119,8 @@ local function open_backend(
     return backend, nil
 end
 
----Build the backend a project's board uses.
+---Build the backend a project's board uses, reading the board first so its stages hold the gate,
+---waiting and finished columns.
 ---@param settings the board's backend and name
 ---@param opts the token key to read, token when nil
 ---@return the backend
@@ -129,7 +130,8 @@ function M.open(settings: Settings, opts: OpenOpts?): (core.Backend?, string?)
     local token_key = opts and opts.token_key or TOKEN_KEY
     local backend, message = open_backend(settings, token_key, opts and opts.named)
     if backend then
-        core.retarget(backend, settings.columns, settings.root)
+        core.retarget(backend, settings.columns, settings.root, backend:done_columns() or {})
+        backend.loaded = true
     end
     return backend, message
 end

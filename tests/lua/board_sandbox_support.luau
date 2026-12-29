@@ -31,6 +31,11 @@ local DETAIL = '{"id":"board-1","name":"dotfiles","swimlanes":[],"columns":['
     .. '{"id":"col-review","name":"Review"},{"id":"col-blocked","name":"Blocked"},'
     .. '{"id":"col-done","name":"Done","is_done":true}]}'
 
+local GATED_DETAIL = '{"id":"board-1","name":"dotfiles","swimlanes":[],"columns":['
+    .. '{"id":"col-ready","name":"Ready"},{"id":"col-parked","name":"Parked","stage":"waiting"},'
+    .. '{"id":"col-landed","name":"Landed","gate_pending":true},'
+    .. '{"id":"col-shipped","name":"Shipped","is_done":true}]}'
+
 local COLORS = '[{"id":"yellow-id","value":"yellow","label":"1 Pomodoro"},'
     .. '{"id":"green-id","value":"green","label":"Two"},{"id":"blue-id","value":"blue","label":"Three"},'
     .. '{"id":"red-id","value":"red","label":"More"},{"id":"white-id","value":"white","label":"Unsized"}]'
@@ -850,6 +855,7 @@ end
 
 return {
     DETAIL = DETAIL,
+    GATED_DETAIL = GATED_DETAIL,
     COLORS = COLORS,
     FIRST_CARD = FIRST_CARD,
     export_with_first_card = export_with_first_card,
@@ -874,6 +880,7 @@ return {
     curl_with = curl_with,
     queue_file = queue_file,
     sandbox = sandbox,
+    sync = sync,
     dev = dev,
     read = read,
     TRUNK = TRUNK,

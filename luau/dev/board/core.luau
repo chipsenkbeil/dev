@@ -310,6 +310,8 @@ export type Backend = {
     root: string?,
     ---the column set of this run, which the runner sets before a command
     stages: Stages?,
+    ---whether `open.open` already read the board and built the stages from it
+    loaded: boolean?,
     ---whether the board keeps time entries, false on a local board
     read timed: boolean?,
     ---the card with that id, or nil and a message

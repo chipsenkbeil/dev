@@ -573,7 +573,7 @@ local function init_local(ctx: command.Ctx, name: string?, admin: boolean, dry: 
         return command.die(message or "")
     end
     local changes, why, reason = initboard.run(layout_of(backend), found.name, command.say, {
-        stages = backend.stages,
+        stages = core.stages(found.columns, nil, nil, core.gate_of(backend)),
         limit_stages = setup.config_limit_stages(ctx),
         lanes = setup.config_lanes(ctx),
         warn_first_lane = false,

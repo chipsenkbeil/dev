@@ -6,6 +6,8 @@ local board = require("@dev/board")
 local box = require("@dev/cmd/box")
 local cmd_board = require("@dev/cmd/board")
 local fs = require("@dev/fs")
+local dev_os = require("@dev/os")
+local json = require("@dev/json")
 local pomb = require("@dev/board/pomb")
 local support = require("./support")
 local board_support = require("./board_support")
@@ -361,6 +363,53 @@ test("a retargeted pomb board takes its gate column as the release stage", funct
     board.retarget(backend, nil, nil, backend:done_columns() or {})
     eq(backend.stages.gate, "Landed")
     eq(backend.stages.release, "Landed")
+end)
+
+test("a board opened through open.open carries its gate, waiting and finished columns", function()
+    -- Open a Pomb board whose detail flags Landed as the gate and puts the waiting stage on Parked
+    local root, home =
+        board_sandbox_support.sandbox({ detail = board_sandbox_support.GATED_DETAIL })
+    local script = "local open = require('@dev/board/open'); local json = require('@dev/json'); "
+        .. "local b = assert(open.open({backend = 'pomb', name = 'dotfiles', root = '"
+        .. root
+        .. "', columns = {}})); "
+        .. "print(json.encode({release = b.stages.release, waiting = b.stages.waiting, "
+        .. "finished = b.stages.finished}))"
+    local out, code =
+        dev_os.capture(support.eval(board_sandbox_support.pomb_script(root, script)), {
+            env = {
+                PASSWORD_STORE_DIR = root .. "/store",
+                PATH = root .. "/bin:" .. dev_os.getenv("PATH"),
+                HOME = home,
+                ROOT = root,
+                DEV_PASS_LOCK = root .. "/pass.lock",
+            },
+            stderr = "stdout",
+        })
+    eq(code, 0, out)
+
+    -- Expect the stages to name those columns before any command reads the board again
+    eq(json.decode(out), { release = "Landed", waiting = "Parked", finished = { "Shipped" } })
+end)
+
+test("a subcommand reads the board detail once when the read fails", function()
+    -- Make the board detail unreadable
+    local root, home = board_sandbox_support.sandbox()
+    board_sandbox_support.override(root, {
+        { path = "/api/boards/board-1", status = 500, body = '{"message":"down"}' },
+    })
+
+    -- Run a subcommand that reads nothing else of the board
+    dev(root, home, { "board", "boards" })
+
+    -- Expect one failed read of the detail, from the opener, and none from the runner
+    local reads = 0
+    for line in board_sandbox_support.requests(root):gmatch("[^\n]+") do
+        if line:find("GET /api/boards/board-1 ", 1, true) then
+            reads += 1
+        end
+    end
+    eq(reads, 1)
 end)
 
 test("pomb columns carry the gate_pending flag of each column", function()
