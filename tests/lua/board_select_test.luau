@@ -374,7 +374,7 @@ test("narrow and narrow_rows pass on the suites only the file name match added",
         { "dev --remote test" },
         { { "dev", "--remote", "test" } },
         touched,
-        function(row, total, names)
+        function(row: number, total: number, names: { string })
             told[#told + 1] = { row, total, names }
         end
     )
@@ -465,7 +465,7 @@ test("narrow_rows narrows each plain test row and reports it", function()
         function()
             return { "tests/lua/text_test.luau" }
         end,
-        function(row, count)
+        function(row: number, count: number)
             told[#told + 1] = { row, count }
         end
     )

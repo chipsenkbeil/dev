@@ -453,7 +453,7 @@ function M.run(path: string, ctx: Ctx, loaded: Spec?): number
 end
 
 setmetatable(M, {
-    __call = function(_, given_spec)
+    __call = function(_: unknown, given_spec: { [any]: any })
         local checked, reason, code = spec.validate(given_spec)
         if not checked then
             error(setmetatable({ reason = reason, code = code }, REFUSAL), 0)

@@ -8,7 +8,7 @@ return command({
     long = "Lists the open questions that Pomb addresses to the calling token, oldest first. The owner sees the questions with no addressee, and a role token sees its role's. `dev board ask` asks one and `dev board answer` answers one.",
     flags = {},
     args = {},
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("questions", ctx)
     end,
 })

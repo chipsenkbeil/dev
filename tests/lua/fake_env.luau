@@ -20,7 +20,7 @@ end
 local hidden = os.getenv("FAKE_HIDE")
 if hidden then
     local which = os.which
-    os.which = function(tool)
+    os.which = function(tool: string)
         if (" " .. hidden .. " "):find(" " .. tool .. " ", 1, true) then
             return nil
         end
@@ -30,13 +30,14 @@ end
 
 local pick = os.getenv("FAKE_PICK")
 if pick then
+    local ui = require("@dev/ui")
     local picker = require("@dev/ui/picker")
     local queue = {}
     for word in pick:gmatch("%S+") do
         queue[#queue + 1] = word
     end
     local used = 0
-    picker.run = function(_, items, opts)
+    picker.run = function(_: ui.Context, items: { picker.Item }, opts: picker.Opts)
         -- Log the picker and its rows when asked
         local log = os.getenv("PICK_LOG")
         if log then
@@ -92,7 +93,7 @@ if tty then
         return tty == "1"
     end
     local real_isatty = os.isatty
-    os.isatty = function(fd)
+    os.isatty = function(fd: number)
         if fd == 0 then
             return tty == "1"
         end

@@ -383,8 +383,9 @@ WORDS=(tests/a/pass_test.sh tests/a/other_test.sh)
 out="$(real_dev FAKE_NEXTEST_EXIT=4 FAKE_DOC_EXIT=7 "FAKE_CARGO_LOG=$TMP/paths.log")"
 rc=$?
 assert_eq "a filtered run naming only suite paths passes" "$rc" "0"
-assert_line "a filtered run naming only suite paths still runs nextest" "$(cat "$TMP/paths.log")" "nextest run --all-features tests/a/pass_test.sh tests/a/other_test.sh"
-assert_not_contains "a filtered run naming only suite paths runs no doctest step" "$(cat "$TMP/paths.log")" "test --doc"
+cargo_ran=ran
+[[ -e "$TMP/paths.log" ]] || cargo_ran=skipped
+assert_eq "a filtered run naming only suite paths skips nextest and the doctest step" "$cargo_ran" "skipped"
 
 WORDS=()
 out="$(real_dev FAKE_NEXTEST_EXIT=4)"

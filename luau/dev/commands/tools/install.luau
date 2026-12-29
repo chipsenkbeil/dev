@@ -15,7 +15,7 @@ return command({
         { name = "user", kind = "boolean", help = "Install into the user's home" },
     },
     args = { { name = "tool", list = true, help = "Tools to install" } },
-    run = function(opts, args, ctx)
+    run = function(opts: command.Opts, args: command.Args, ctx: command.Ctx)
         return tools.install(opts, args.tool or {}, ctx)
     end,
 })

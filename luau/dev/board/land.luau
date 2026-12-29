@@ -3295,7 +3295,7 @@ function M.range(root: string, tip: string, base: string): { [string]: boolean }
         set[id] = true
     end
     return setmetatable(set, {
-        __index = function(_, short: string): boolean?
+        __index = function(_: { [string]: boolean }, short: string): boolean?
             if #short < MIN_SHORT_COMMIT_CHARS then
                 return nil
             end

@@ -124,7 +124,7 @@ end
 local function approve(tree)
     -- Move the card to Review as its builder
     local id = tree.id
-    must(support.to_review(function(args)
+    must(support.to_review(function(args: { string })
         return dev(tree, args, { DEV_AGENT = "dotfiles/builder" })
     end, id))
 

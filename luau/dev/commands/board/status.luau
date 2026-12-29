@@ -8,7 +8,7 @@ return command({
     flags = {
         { name = "all", kind = "boolean", help = "List every needs:human card" },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("status", ctx)
     end,
 })

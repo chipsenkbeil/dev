@@ -191,7 +191,7 @@ end)
 check("capture_timed hands output to on_text as it arrives", function()
     local chunks = {}
     local out = os.capture_timed(child("slow"), 30, {
-        on_text = function(text)
+        on_text = function(text: string)
             table.insert(chunks, text)
         end,
     })

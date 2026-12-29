@@ -587,7 +587,7 @@ end)
 
 refresh_test(
     "refresh rewrites an older folder whole when the project is on another filesystem",
-    function(data)
+    function(data: string)
         -- Put the project in /dev/shm where it exists, which a link may not cross
         local root
         if fs.is_dir("/dev/shm") then
@@ -651,107 +651,120 @@ refresh_test("refresh names the reason when the folder cannot be written", funct
     fs.remove(root, { recursive = true })
 end)
 
-refresh_test("refresh builds real folders of hard links into one shared copy", function(data)
-    -- Refresh a project that sets the alias
-    local root = support.tempdir()
-    assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
-    eq(luautypes.refresh(root), nil)
+refresh_test(
+    "refresh builds real folders of hard links into one shared copy",
+    function(data: string)
+        -- Refresh a project that sets the alias
+        local root = support.tempdir()
+        assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+        eq(luautypes.refresh(root), nil)
 
-    -- The shared copy sits under the data home, named for the running dev
-    local shared = `{data}/dev/types/{runtime.version}`
-    eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
-    eq(fs.read(`{shared}/{luautypes.STAMP}`), `{runtime.version}\n`)
+        -- The shared copy sits under the data home, named for the running dev
+        local shared = `{data}/dev/types/{runtime.version}`
+        eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+        eq(fs.read(`{shared}/{luautypes.STAMP}`), `{runtime.version}\n`)
 
-    -- The project holds real folders and files, never a link
-    local dest = `{root}/.dev/types`
-    eq(fs.is_link(dest), false)
-    eq(fs.is_link(`{dest}/os.luau`), false)
-    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
-    for path in pairs(luautypes.files()) do
-        eq(fs.read(`{dest}/{path}`), fs.read(`{shared}/{path}`), path)
+        -- The project holds real folders and files, never a link
+        local dest = `{root}/.dev/types`
+        eq(fs.is_link(dest), false)
+        eq(fs.is_link(`{dest}/os.luau`), false)
+        eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+        for path in pairs(luautypes.files()) do
+            eq(fs.read(`{dest}/{path}`), fs.read(`{shared}/{path}`), path)
+        end
+
+        -- The shared files are read-only, so a write through the project's link fails, except for
+        -- root
+        eq(permissions(`{shared}/os.luau`), READ_ONLY)
+        if running_uid() ~= 0 then
+            eq((fs.write(`{dest}/os.luau`, "return {}\n")), nil)
+        end
+        eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+        eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+
+        -- The project's file and the shared file are one, so a mode change shows in both
+        assert(fs.chmod(`{dest}/os.luau`, WRITABLE))
+        eq(permissions(`{shared}/os.luau`), WRITABLE)
+        assert(fs.chmod(`{dest}/os.luau`, READ_ONLY))
+
+        -- A project refresh under an older stamp replaces the file, never writing through the link
+        replace(`{dest}/os.luau`, "return {}\n")
+        replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
+        eq(luautypes.refresh(root), nil)
+        eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+        eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+        fs.remove(root, { recursive = true })
     end
+)
 
-    -- The shared files are read-only, so a write through the project's link fails, except for root
-    eq(permissions(`{shared}/os.luau`), READ_ONLY)
-    if running_uid() ~= 0 then
-        eq((fs.write(`{dest}/os.luau`, "return {}\n")), nil)
+refresh_test(
+    "refresh writes an edited shared copy again under a current stamp",
+    function(data: string)
+        -- Link a project's folder to the shared copy
+        local root = support.tempdir()
+        assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+        eq(luautypes.refresh(root), nil)
+        local shared = `{data}/dev/types/{runtime.version}`
+        local dest = `{root}/.dev/types`
+
+        -- Edit a shared file the way a tool that saved through a link would, the stamp left current
+        replace(`{shared}/os.luau`, "return {}\n")
+        replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
+
+        -- The next refresh of the stale project heals the shared copy and the project
+        eq(luautypes.refresh(root), nil)
+        eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+        eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+        eq(permissions(`{shared}/os.luau`), READ_ONLY)
+        fs.remove(root, { recursive = true })
     end
-    eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
-    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+)
 
-    -- The project's file and the shared file are one, so a mode change shows in both
-    assert(fs.chmod(`{dest}/os.luau`, WRITABLE))
-    eq(permissions(`{shared}/os.luau`), WRITABLE)
-    assert(fs.chmod(`{dest}/os.luau`, READ_ONLY))
+refresh_test(
+    "refresh writes a missing shared file again under a current stamp",
+    function(data: string)
+        -- Link a project's folder to the shared copy
+        local root = support.tempdir()
+        assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+        eq(luautypes.refresh(root), nil)
+        local shared = `{data}/dev/types/{runtime.version}`
+        local dest = `{root}/.dev/types`
 
-    -- A project refresh under an older stamp replaces the file, never writing through the link
-    replace(`{dest}/os.luau`, "return {}\n")
-    replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
-    eq(luautypes.refresh(root), nil)
-    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
-    eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
-    fs.remove(root, { recursive = true })
-end)
+        -- Lose a shared file, the stamp left current
+        assert(fs.remove(`{shared}/os.luau`))
+        replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
 
-refresh_test("refresh writes an edited shared copy again under a current stamp", function(data)
-    -- Link a project's folder to the shared copy
-    local root = support.tempdir()
-    assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
-    eq(luautypes.refresh(root), nil)
-    local shared = `{data}/dev/types/{runtime.version}`
-    local dest = `{root}/.dev/types`
+        -- The next refresh of the stale project writes it again
+        eq(luautypes.refresh(root), nil)
+        eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
+        eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+        fs.remove(root, { recursive = true })
+    end
+)
 
-    -- Edit a shared file the way a tool that saved through a link would, the stamp left current
-    replace(`{shared}/os.luau`, "return {}\n")
-    replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
+refresh_test(
+    "write replaces a hard-linked file without writing through the link",
+    function(data: string)
+        -- Link a project's folder to the shared copy, then change the file both name
+        local root = support.tempdir()
+        assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+        eq(luautypes.refresh(root), nil)
+        local shared = `{data}/dev/types/{runtime.version}`
+        local dest = `{root}/.dev/types`
+        assert(fs.chmod(`{shared}/os.luau`, WRITABLE))
+        assert(fs.write(`{shared}/os.luau`, "return {}\n"))
 
-    -- The next refresh of the stale project heals the shared copy and the project
-    eq(luautypes.refresh(root), nil)
-    eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
-    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
-    eq(permissions(`{shared}/os.luau`), READ_ONLY)
-    fs.remove(root, { recursive = true })
-end)
-
-refresh_test("refresh writes a missing shared file again under a current stamp", function(data)
-    -- Link a project's folder to the shared copy
-    local root = support.tempdir()
-    assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
-    eq(luautypes.refresh(root), nil)
-    local shared = `{data}/dev/types/{runtime.version}`
-    local dest = `{root}/.dev/types`
-
-    -- Lose a shared file, the stamp left current
-    assert(fs.remove(`{shared}/os.luau`))
-    replace(`{dest}/{luautypes.STAMP}`, "0.0.0\n")
-
-    -- The next refresh of the stale project writes it again
-    eq(luautypes.refresh(root), nil)
-    eq(fs.read(`{shared}/os.luau`), luautypes.files()["os.luau"])
-    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
-    fs.remove(root, { recursive = true })
-end)
-
-refresh_test("write replaces a hard-linked file without writing through the link", function(data)
-    -- Link a project's folder to the shared copy, then change the file both name
-    local root = support.tempdir()
-    assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
-    eq(luautypes.refresh(root), nil)
-    local shared = `{data}/dev/types/{runtime.version}`
-    local dest = `{root}/.dev/types`
-    assert(fs.chmod(`{shared}/os.luau`, WRITABLE))
-    assert(fs.write(`{shared}/os.luau`, "return {}\n"))
-
-    -- A write to the project folder puts the declaration back in the project only
-    eq(luautypes.write(dest), 1)
-    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
-    eq(fs.read(`{shared}/os.luau`), "return {}\n")
-    fs.remove(root, { recursive = true })
-end)
+        -- A write to the project folder puts the declaration back in the project only
+        eq(luautypes.write(dest), 1)
+        eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+        eq(fs.read(`{shared}/os.luau`), "return {}\n")
+        fs.remove(root, { recursive = true })
+    end
+)
 
 refresh_test(
     "refresh gives the project its own copy when the shared copy cannot be written",
-    function(data)
+    function(data: string)
         -- Make the data home a file, so no shared copy can be written
         assert(fs.remove(data, { recursive = true }))
         assert(fs.write(data, "a file where the data home should go\n"))
@@ -769,7 +782,7 @@ refresh_test(
 
 refresh_test(
     "refresh prunes every older shared version but the newest and keeps newer ones",
-    function(data)
+    function(data: string)
         -- Hold three older versions, a newer one and a folder that is no version
         local shared = `{data}/dev/types`
         for _, name in ipairs({ "0.0.1", "0.0.2", "0.0.3", "9999.0.0", "notes" }) do
@@ -946,7 +959,7 @@ if os.which("luau-analyze") then
 
     refresh_test(
         "luau-analyze reads a hard-linked .dev/types, also after the shared copy is pruned",
-        function(data)
+        function(data: string)
             -- Link a project's folder to the shared copy
             local root = support.tempdir()
             assert(fs.write(`{root}/.luaurc`, ALIAS_RC))

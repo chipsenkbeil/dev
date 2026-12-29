@@ -76,19 +76,19 @@ end)
 
 check("walk lists files as relative paths in sorted order", function()
     local files = { ["b.txt"] = "", ["a/z.txt"] = "", ["a/y.txt"] = "", ["c/d/e.txt"] = "" }
-    with_tree(files, function(root)
+    with_tree(files, function(root: string)
         same(glob.walk(root), { "a/y.txt", "a/z.txt", "b.txt", "c/d/e.txt" })
     end)
 end)
 
 check("walk writes a name with a space and non-ASCII letters as it is", function()
-    with_tree({ ["a b/é.txt"] = "", ["日本.txt"] = "" }, function(root)
+    with_tree({ ["a b/é.txt"] = "", ["日本.txt"] = "" }, function(root: string)
         same(glob.walk(root), { "a b/é.txt", "日本.txt" })
     end)
 end)
 
 check("walk lists no folder and no link", function()
-    with_tree({ ["a/f.txt"] = "" }, function(root)
+    with_tree({ ["a/f.txt"] = "" }, function(root: string)
         assert(fs.mkdir(fs.join(root, "empty")))
         assert(fs.symlink(fs.join(root, "a/f.txt"), fs.join(root, "link.txt")))
         same(glob.walk(root), { "a/f.txt" })
@@ -96,14 +96,14 @@ check("walk lists no folder and no link", function()
 end)
 
 check("walk does not enter a link to a folder", function()
-    with_tree({ ["real/f.txt"] = "" }, function(root)
+    with_tree({ ["real/f.txt"] = "" }, function(root: string)
         assert(fs.symlink(fs.join(root, "real"), fs.join(root, "linked")))
         same(glob.walk(root), { "real/f.txt" })
     end)
 end)
 
 check("walk follows a link given as the root", function()
-    with_tree({ ["real/f.txt"] = "" }, function(root)
+    with_tree({ ["real/f.txt"] = "" }, function(root: string)
         assert(fs.symlink(fs.join(root, "real"), fs.join(root, "linked")))
         same(glob.walk(fs.join(root, "linked")), { "f.txt" })
     end)
@@ -117,7 +117,7 @@ check("walk skips what a gitignore file excludes", function()
         ["kept.txt"] = "",
         ["src/ignored.txt"] = "",
     }
-    with_tree(files, function(root)
+    with_tree(files, function(root: string)
         same(glob.walk(root), { "kept.txt" })
     end)
 end)
@@ -129,33 +129,33 @@ check("walk honours a gitignore file of a folder below the root", function()
         ["sub/a.txt"] = "",
         ["b.log"] = "",
     }
-    with_tree(files, function(root)
+    with_tree(files, function(root: string)
         same(glob.walk(root), { "b.log", "sub/a.txt" })
     end)
 end)
 
 check("walk reads no gitignore file above its root", function()
-    with_tree({ [".gitignore"] = "*.txt\n", ["sub/a.txt"] = "" }, function(root)
+    with_tree({ [".gitignore"] = "*.txt\n", ["sub/a.txt"] = "" }, function(root: string)
         same(glob.walk(fs.join(root, "sub")), { "a.txt" })
     end)
 end)
 
 check("walk reads no ignore file that is not a gitignore file", function()
-    with_tree({ [".ignore"] = "a.txt\n", ["a.txt"] = "" }, function(root)
+    with_tree({ [".ignore"] = "a.txt\n", ["a.txt"] = "" }, function(root: string)
         same(glob.walk(root), { "a.txt" })
     end)
 end)
 
 check("walk lists what a gitignore file excludes when asked not to read it", function()
     local files = { [".gitignore"] = "ignored.txt\n", ["ignored.txt"] = "", ["kept.txt"] = "" }
-    with_tree(files, function(root)
+    with_tree(files, function(root: string)
         same(glob.walk(root, { gitignore = false }), { "ignored.txt", "kept.txt" })
     end)
 end)
 
 check("walk leaves hidden files and folders out until asked", function()
     local files = { [".env"] = "", [".cache/a.txt"] = "", ["a.txt"] = "", ["sub/.hidden"] = "" }
-    with_tree(files, function(root)
+    with_tree(files, function(root: string)
         same(glob.walk(root), { "a.txt" })
         same(glob.walk(root, { hidden = false }), { "a.txt" })
         same(glob.walk(root, { hidden = true }), { ".cache/a.txt", ".env", "a.txt", "sub/.hidden" })
@@ -164,13 +164,13 @@ end)
 
 check("walk applies a gitignore file to hidden entries it lists", function()
     local files = { [".gitignore"] = ".secret\n", [".secret"] = "", [".env"] = "" }
-    with_tree(files, function(root)
+    with_tree(files, function(root: string)
         same(glob.walk(root, { hidden = true }), { ".env", ".gitignore" })
     end)
 end)
 
 check("walk stops at max_depth, 1 being the entries of the root", function()
-    with_tree({ ["a.txt"] = "", ["x/b.txt"] = "", ["x/y/c.txt"] = "" }, function(root)
+    with_tree({ ["a.txt"] = "", ["x/b.txt"] = "", ["x/y/c.txt"] = "" }, function(root: string)
         same(glob.walk(root, { max_depth = 1 }), { "a.txt" })
         same(glob.walk(root, { max_depth = 2 }), { "a.txt", "x/b.txt" })
         same(glob.walk(root, { max_depth = 3 }), { "a.txt", "x/b.txt", "x/y/c.txt" })
@@ -179,7 +179,7 @@ end)
 
 check("walk keeps only the files an include glob matches", function()
     local files = { ["a.lua"] = "", ["b.sh"] = "", ["c.txt"] = "", ["d/e.lua"] = "" }
-    with_tree(files, function(root)
+    with_tree(files, function(root: string)
         same(glob.walk(root, { include = { "*.lua", "*.sh" } }), { "a.lua", "b.sh", "d/e.lua" })
         same(glob.walk(root, { include = { "d/*.lua" } }), { "d/e.lua" })
         same(glob.walk(root, { include = {} }), { "a.lua", "b.sh", "c.txt", "d/e.lua" })
@@ -193,27 +193,27 @@ check("walk skips a folder an exclude glob matches with all it holds", function(
         ["x/vendor/c.lua"] = "",
         ["x/d.lua"] = "",
     }
-    with_tree(files, function(root)
+    with_tree(files, function(root: string)
         same(glob.walk(root, { exclude = { "vendor" } }), { "a.lua", "x/d.lua" })
     end)
 end)
 
 check("walk matches an exclude glob with a slash from the root only", function()
     local files = { ["x/vendor/c.lua"] = "", ["y/x/vendor/d.lua"] = "", ["x/e.lua"] = "" }
-    with_tree(files, function(root)
+    with_tree(files, function(root: string)
         same(glob.walk(root, { exclude = { "x/vendor" } }), { "x/e.lua", "y/x/vendor/d.lua" })
     end)
 end)
 
 check("walk skips a file an exclude glob matches", function()
-    with_tree({ ["a.lua"] = "", ["b.sh"] = "" }, function(root)
+    with_tree({ ["a.lua"] = "", ["b.sh"] = "" }, function(root: string)
         same(glob.walk(root, { exclude = { "*.sh" } }), { "a.lua" })
     end)
 end)
 
 check("walk applies include and exclude together, with hidden folders pruned by name", function()
     local files = { [".git/config.lua"] = "", [".dev/c.lua"] = "", ["a.lua"] = "", ["b.txt"] = "" }
-    with_tree(files, function(root)
+    with_tree(files, function(root: string)
         local opts = { hidden = true, include = { "*.lua" }, exclude = { ".git" } }
         same(glob.walk(root, opts), { ".dev/c.lua", "a.lua" })
     end)
@@ -226,7 +226,7 @@ check("walk refuses a root that is no folder", function()
 end)
 
 check("walk names the glob it refuses", function()
-    with_tree({ ["a.txt"] = "" }, function(root)
+    with_tree({ ["a.txt"] = "" }, function(root: string)
         local paths, reason = glob.walk(root, { include = { "[a" } })
         assert(paths == nil)
         assert(string.find(reason, 'invalid glob "[a"', 1, true), reason)

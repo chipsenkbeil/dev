@@ -313,7 +313,7 @@ local function ticking(naps)
         random = function()
             return 0
         end,
-        nap = function(seconds)
+        nap = function(seconds: number)
             naps[#naps + 1] = seconds
             clock = clock + seconds
         end,

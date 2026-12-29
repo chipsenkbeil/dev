@@ -11,7 +11,7 @@ return command({
         { name = "attachment", help = "The attachment id" },
         { name = "file", help = "The file whose bytes replace the attachment's" },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("replace", ctx)
     end,
 })

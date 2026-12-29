@@ -7,7 +7,7 @@ os.exit(source.main({
     tool = "bats",
     binary = "bats",
     needs = { "bash" },
-    build = function(prefix)
+    build = function(prefix: string)
         return { { "bash", "./install.sh", prefix } }
     end,
 }, arg))

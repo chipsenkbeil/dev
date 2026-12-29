@@ -54,7 +54,7 @@ return command({
         "`not in this profile`, never PASS, and `queue` still runs. The default profile is ",
         "`full`.",
     }, "\n"),
-    run = function(opts, _, ctx)
+    run = function(opts: command.Opts, _: command.Args, ctx: command.Ctx)
         return doctor.run(opts, ctx)
     end,
 })

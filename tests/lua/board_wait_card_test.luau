@@ -65,7 +65,7 @@ local function wait_card(script, args, listing_errors)
     local backend, seen = fake(script, listing_errors)
     local result = cmd_board.wait(backend, args or { card = CARD_ID:sub(1, 8) }, {
         stem = "unused",
-        nap = function(seconds)
+        nap = function(seconds: number)
             seen.naps[#seen.naps + 1] = seconds
         end,
         random = function()

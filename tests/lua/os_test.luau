@@ -859,7 +859,7 @@ test("capture_timed hands output to on_text while the command runs", function()
         30,
         {
             cwd = dir,
-            on_text = function(text)
+            on_text = function(text: string)
                 chunks[#chunks + 1] = text
                 assert(fs.write(dir .. "/seen", "x"))
             end,

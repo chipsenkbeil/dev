@@ -155,7 +155,7 @@ local function with_holder(body)
 end
 
 check("a lock another dev process holds refuses try_lock and times out", function()
-    with_holder(function(path)
+    with_holder(function(path: string)
         -- Try the lock once
         local try, try_reason = lock.try_lock(path)
         assert(try == nil)
@@ -171,7 +171,7 @@ check("a lock another dev process holds refuses try_lock and times out", functio
 end)
 
 check("a killed holder releases the lock for another process", function()
-    with_holder(function(path, holder)
+    with_holder(function(path: string, holder: dev_os.Process)
         -- Kill the holder without a clean exit
         assert(lock.try_lock(path) == nil)
         holder:kill("KILL")
@@ -185,7 +185,7 @@ end)
 
 if dev_os.name() ~= "Windows" then
     check("a holder that runs its cleanup on TERM releases the lock", function()
-        with_holder(function(path, holder, log)
+        with_holder(function(path: string, holder: dev_os.Process, log: string)
             -- End the holder with a signal it handles
             holder:kill("TERM")
             assert(holder:wait(HOLDER_EXIT_WAIT_SECS) ~= nil)

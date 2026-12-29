@@ -8,15 +8,6 @@ local project = require("@dev/project")
 
 type Lint = lintset.Lint
 
-type HookCtx = {
-    ---the project root, an absolute path
-    root: string,
-    ---0 to 4, after the `-v` flags
-    verbose: number,
-    ---mapping of every --skip word given, tool words included -> true
-    skip: { [string]: boolean },
-}
-
 type State = {
     ---the dev lint module that reports findings
     lint: Lint,
@@ -29,21 +20,22 @@ type State = {
 }
 
 local LONG = [[
-Cargo fmt, clippy, ast-grep, cargo-sort and cargo-deny run first, then the manifest and source
-checks. Every failed check is named at the end, and the exit code is non-zero when any failed.
+Cargo fmt, stylua, luau-analyze, clippy, ast-grep, cargo-sort and cargo-deny run first, then the
+manifest and source checks. Every failed check is named at the end, and the exit code is non-zero
+when any failed.
 
-Each `--skip` word leaves one tool check out of this run, and a skipped check needs no tool. `clippy`
-covers the debug and the release pass, `ast-grep` the scan and the rule tests, and `deny` the data
-fetch and the check.
+Each `--skip` word leaves one tool check out of this run, and a skipped check needs no tool.
+`clippy` covers the debug and the release pass, `ast-grep` the scan and the rule tests, and `deny`
+the data fetch and the check.
 
-A project lists more words under `[lint]` `skip` in `.dev/config.toml`, and the project lint hook reads
-the words given in `ctx.skip`.]]
+A project lists more words under `[lint]` `skip` in `.dev/config.toml`, and the project lint hook
+reads the words given in `ctx.skip`.]]
 
 ---The tool words that --skip accepts.
 local SKIP_WORDS = { "fmt", "stylua", "luau-analyze", "clippy", "ast-grep", "sort", "deny" }
 
-local PROJECT_SKIP_MESSAGE =
-    "The lint.skip setting in .dev/config.toml must be a list of words of lowercase letters, digits and hyphens, none of them a tool word."
+local PROJECT_SKIP_MESSAGE = "The lint.skip setting in .dev/config.toml must be a list of "
+    .. "words of lowercase letters, digits and hyphens, none of them a tool word."
 
 local function project_skip_words(root: string): { string }
     -- Accept a missing key as no project words
@@ -69,6 +61,8 @@ local function project_skip_words(root: string): { string }
             typeof(key) ~= "number"
             or typeof(word) ~= "string"
             or not string.match(word, "^[%l%d][%l%d%-]*$")
+            or string.find(word, "--", 1, true) ~= nil
+            or string.sub(word, -1) == "-"
             or tool_words[word]
         then
             error(PROJECT_SKIP_MESSAGE, 0)
@@ -167,8 +161,17 @@ end
 
 local function typed_description(description: string): boolean
     ---Builtin type words a description must not open with
-    local TYPE_WORDS =
-        { "string", "number", "boolean", "table", "function", "thread", "buffer", "userdata" }
+    local TYPE_WORDS = {
+        "string",
+        "number",
+        "integer",
+        "boolean",
+        "table",
+        "function",
+        "thread",
+        "buffer",
+        "userdata",
+    }
     ---Type words that are a violation only when they are the whole description
     local LONE_WORDS = { "nil", "any", "never", "unknown" }
 
@@ -189,6 +192,10 @@ local function typed_description(description: string): boolean
     -- Flag a typed form
     return description:find("^[%w_.]+%?") ~= nil
         or description:find("^[%w_.]+|[%w_.]+") ~= nil
+        or description:find("^[%w_.]+%[%]") ~= nil
+        or description:find("^[%w_.]+<") ~= nil
+        or description:find("^fun%(") ~= nil
+        or description:find("^[%w_.]*%.%u") ~= nil
         or description:find("^{") ~= nil
         or description:find("^%([^)]*%)%s*%->") ~= nil
 end
@@ -259,9 +266,14 @@ local function split_params(inner: string): { string }
     local start = 1
     for index = 1, #inner do
         local char = inner:sub(index, index)
-        if char == "(" or char == "{" or char == "[" then
+        if char == "(" or char == "{" or char == "[" or char == "<" then
             depth += 1
-        elseif char == ")" or char == "}" or char == "]" then
+        elseif
+            char == ")"
+            or char == "}"
+            or char == "]"
+            or (char == ">" and inner:sub(index - 1, index - 1) ~= "-")
+        then
             depth -= 1
         elseif char == "," and depth == 0 then
             params[#params + 1] = inner:sub(start, index - 1)
@@ -304,6 +316,99 @@ local function opts_name_problems(lines: { string }): { string }
     return problems
 end
 
+local function long_bracket_finish(text: string, index: number): number?
+    local level = text:match("^%[(=*)%[", index)
+    if not level then
+        return nil
+    end
+    local _, close = text:find(`]{level}]`, index, true)
+    return close or #text
+end
+
+local function quoted_finish(text: string, index: number): number
+    local quote = text:sub(index, index)
+    local cursor = index + 1
+    while cursor <= #text do
+        local char = text:sub(cursor, cursor)
+        if char == "\\" then
+            cursor += 2
+        elseif char == quote then
+            return cursor
+        elseif char == "\n" and quote ~= "`" then
+            return cursor - 1
+        else
+            cursor += 1
+        end
+    end
+    return #text
+end
+
+local function blank_text(text: string): string
+    local parts: { string } = {}
+    local index = 1
+    while index <= #text do
+        local char = text:sub(index, index)
+        local finish: number? = nil
+        if text:find("^%-%-", index) then
+            finish = long_bracket_finish(text, index + 2)
+                or (text:find("\n", index, true) or #text + 1) - 1
+        elseif char == "[" then
+            finish = long_bracket_finish(text, index)
+        elseif char == '"' or char == "'" or char == "`" then
+            finish = quoted_finish(text, index)
+        end
+        if finish then
+            parts[#parts + 1] = (text:sub(index, finish):gsub("[^\n]", " "))
+            index = finish + 1
+        else
+            parts[#parts + 1] = char
+            index += 1
+        end
+    end
+    return table.concat(parts)
+end
+
+local function callback_type_problems(text: string): { string }
+    local problems: { string } = {}
+    local blanked = blank_text(text)
+    local line = 1
+    local counted = 1
+    local init = 1
+    while true do
+        local start, finish = blanked:find("%f[%w_]function%f[^%w_]", init)
+        if not start or not finish then
+            break
+        end
+        init = finish + 1
+        local _, breaks = blanked:sub(counted, start - 1):gsub("\n", "")
+        line += breaks
+        counted = start
+        local signature = blanked:match("^%s*(%b())", init)
+            or blanked:match("^%s*%b<>%s*(%b())", init)
+        if signature then
+            local names: { string } = {}
+            for _, param in ipairs(split_params(signature:sub(2, -2))) do
+                local trimmed = param:match("^%s*(.-)%s*$") or ""
+                if
+                    trimmed ~= ""
+                    and not trimmed:find("^[%a_][%w_]*%s*:")
+                    and not trimmed:find("^%.%.%.%s*:")
+                then
+                    names[#names + 1] = trimmed:match("^[%a_][%w_]*") or "..."
+                end
+            end
+            if #names > 0 then
+                problems[#problems + 1] =
+                    `{line}: an anonymous function has untyped parameters: {table.concat(
+                        names,
+                        ", "
+                    )} (C-L19)`
+            end
+        end
+    end
+    return problems
+end
+
 local function summary_period_problems(lines: { string }): { string }
     local problems: { string } = {}
     local is_spec = false
@@ -332,9 +437,11 @@ local function check_luau_docs(state: State, files: { string })
     lint:step("luau param docs")
     lint:step("luau field docs")
     lint:step("luau opts")
+    lint:step("luau callback types")
     lint:step("luau summary")
     for _, file in ipairs(files) do
-        local lines = split_lines(read(state, file))
+        local text = read(state, file)
+        local lines = split_lines(text)
         for _, problem in ipairs(param_doc_problems(lines)) do
             lint:fail("luau param docs", `{file}:{problem}`)
         end
@@ -343,6 +450,9 @@ local function check_luau_docs(state: State, files: { string })
         end
         for _, problem in ipairs(opts_name_problems(lines)) do
             lint:fail("luau opts", `{file}:{problem}`)
+        end
+        for _, problem in ipairs(callback_type_problems(text)) do
+            lint:fail("luau callback types", `{file}:{problem}`)
         end
         for _, problem in ipairs(summary_period_problems(lines)) do
             lint:fail("luau summary", `{file}:{problem}`)
@@ -474,6 +584,46 @@ local function check_require_names(state: State, files: { string })
             for _, problem in ipairs(testing_line_problems(lines)) do
                 lint:fail("require names", `{file}:{problem}`)
             end
+        end
+    end
+end
+
+type RuleId = {
+    ---the repo-relative path of the YAML file
+    file: string,
+    ---the rule id the file names
+    id: string,
+}
+
+local function rule_ids(state: State, dir: string): { RuleId }
+    local found: { RuleId } = {}
+    local names: { string } = fs.list(fs.join(state.root, dir)) or {}
+    table.sort(names)
+    for _, name in ipairs(names) do
+        local text = if name:find("%.yml$") then fs.read(fs.join(state.root, dir, name)) else nil
+        local id = if text then ("\n" .. text):match("\nid:[ \t]*([%w_%-]+)") else nil
+        if id then
+            table.insert(found, { file = `{dir}/{name}`, id = id })
+        end
+    end
+    return found
+end
+
+local function check_rule_test_ids(state: State)
+    local RULES_DIR = ".dev/ast-grep/rules"
+    local RULE_TEST_DIR = ".dev/ast-grep/rule-test"
+    local lint = state.lint
+    lint:step("ast-grep rule ids")
+    local defined: { [string]: boolean } = {}
+    for _, rule in ipairs(rule_ids(state, RULES_DIR)) do
+        defined[rule.id] = true
+    end
+    for _, test in ipairs(rule_ids(state, RULE_TEST_DIR)) do
+        if not defined[test.id] then
+            lint:fail(
+                "ast-grep rule ids",
+                `{test.file}: rule test names id {test.id}, which no file under rules/ defines`
+            )
         end
     end
 end
@@ -861,6 +1011,7 @@ local function check_rust_tools(state: State)
             lint:check("ast-grep scan", lintset.with_files(scan, state.rs_files))
         end
         lint:check("ast-grep test", { "ast-grep", "test", "--config", "sgconfig.yml" })
+        check_rule_test_ids(state)
     end
 
     -- Check that the manifests are sorted
@@ -972,22 +1123,41 @@ return command({
             kind = "string",
             repeatable = true,
             choices = ALL_SKIP_WORDS,
-            help = "leave one check out of this run (repeat the flag for more, and a project adds words under [lint] skip)",
+            help = "leave one check out of this run (repeat the flag for more, "
+                .. "and a project adds words under [lint] skip)",
         },
     },
     run = function(opts: { skip: { string }? }, _: unknown, ctx: lintset.LintCtx): number
+        -- Sort the skip words given into tool words and project words
         local lint = lintset.new(ctx)
         local skip: { [string]: boolean } = {}
         local skipped: { string } = {}
+        local project_words: { string } = {}
+        local tool_words: { [string]: boolean } = {}
+        for _, word in ipairs(SKIP_WORDS) do
+            tool_words[word] = true
+        end
         for _, word in ipairs(opts.skip or {}) do
             if not skip[word] then
                 skip[word] = true
-                skipped[#skipped + 1] = word
+                if tool_words[word] then
+                    skipped[#skipped + 1] = word
+                else
+                    project_words[#project_words + 1] = word
+                end
             end
         end
         if #skipped > 0 then
             command.note(`Lint skips these checks on request: {table.concat(skipped, ", ")}.`)
         end
+        if #project_words > 0 then
+            command.note(
+                `Project skip words given: {table.concat(project_words, ", ")}. `
+                    .. "The project lint hook decides what they skip."
+            )
+        end
+
+        -- Gather the Rust files and check the tools, the manifests and the sources
         local state: State = {
             lint = lint,
             root = ctx.root,
@@ -999,6 +1169,7 @@ return command({
         check_manifests(state)
         check_sources(state)
 
+        -- Check the stanza headers of the Lua files
         lint:step("stanza headers")
         lint.skip_hidden = true
         for _, file in ipairs(lint:all_lua()) do
@@ -1006,6 +1177,7 @@ return command({
         end
         lint.skip_hidden = false
 
+        -- Check the strict directive of the dev Lua files
         check_strict_directive(state, lint:dev_lua())
 
         -- Check the descriptions, the type fields and the parameter names of the Luau files
@@ -1017,6 +1189,7 @@ return command({
         -- Check the names of the require locals and the testing picks of the Luau files
         check_require_names(state, luau_files)
 
+        -- Refuse a ---@ type line in a Luau file
         if lint:have("rg", "Install rg and put it on PATH.", "luau annotations") then
             lint:step("luau annotations")
             for _, hit in ipairs(lint:grep(ANNOTATION, luau_files)) do
@@ -1027,12 +1200,18 @@ return command({
             end
         end
 
+        -- Check the standalone files
         lint:standalone()
 
+        -- Run the project lint module and report a raise as one failure
         local ok, err = pcall(function()
             local run_project: lintset.LintProject? = lintset.project_module(ctx.root, "lint")
             if run_project then
-                local hook_ctx: HookCtx = { root = ctx.root, verbose = ctx.verbose, skip = skip }
+                local hook_ctx: lintset.LintProjectCtx = {
+                    root = ctx.root,
+                    verbose = ctx.verbose,
+                    skip = skip,
+                }
                 run_project(lint, hook_ctx)
             end
         end)

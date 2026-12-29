@@ -12,7 +12,7 @@ return command({
         { name = "lane", kind = "string", help = "Show cards of this lane" },
         { name = "group", kind = "boolean", help = "Group the cards by column" },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("ls", ctx)
     end,
 })

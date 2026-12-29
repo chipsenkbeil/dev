@@ -704,7 +704,7 @@ local function answering(root, cases)
     end
     override(root, {
         prepend = routes,
-        transform = function(route)
+        transform = function(route: support.Route)
             route.body = ""
             route.status = 200
             return route
@@ -810,7 +810,7 @@ local function waited(replies, args, opts)
     local path = opts.path or support.tempdir() .. "/wait"
     local result = board.wait(backend, wait_flags(args), {
         stem = path,
-        nap = function(seconds)
+        nap = function(seconds: number)
             seen.naps[#seen.naps + 1] = seconds
         end,
         random = function()
@@ -822,7 +822,7 @@ local function waited(replies, args, opts)
             end
             return opts.now or 0
         end,
-        notice = function(line)
+        notice = function(line: string)
             seen.notices[#seen.notices + 1] = line
         end,
     })

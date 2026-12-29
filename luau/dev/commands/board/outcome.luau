@@ -24,7 +24,7 @@ return command({
         { name = "text", help = "The outcome text, or the new text of --rename" },
         { name = "rest", list = true, help = "More words of the reason" },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("outcome", ctx)
     end,
 })

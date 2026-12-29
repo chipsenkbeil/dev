@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/cmd/board")
+local core = require("@dev/board/core")
 local json = require("@dev/json")
 local pomb = require("@dev/board/pomb")
 local support = require("./support")
@@ -261,7 +262,7 @@ test("link to BOARD:CARD resolves the card on the other board", function()
         cards = function()
             return { far_card }
         end,
-        card = function(_, id)
+        card = function(_: core.Backend, id: string)
             if id == far_card.id then
                 return far_card
             end

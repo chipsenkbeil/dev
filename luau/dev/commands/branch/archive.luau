@@ -10,7 +10,7 @@ return command({
         { name = "to", kind = "string", help = "Archive to this one remote" },
     },
     args = { { name = "rev", required = true, help = "The revision to archive" } },
-    run = function(opts, args, ctx)
+    run = function(opts: { to: string? }, args: { rev: string }, ctx: command.Ctx)
         return branch.archive(args.rev, opts.to, ctx)
     end,
 })

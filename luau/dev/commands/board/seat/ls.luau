@@ -8,7 +8,7 @@ return command({
     flags = {
         { name = "board", kind = "string", help = "The board to read, when not this one" },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("seat ls", ctx)
     end,
 })

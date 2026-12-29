@@ -21,7 +21,7 @@ end
 local function trusting(fn, link_mode)
     -- Make root own every path the body stats, and give a link the mode macOS reports
     local stat, fstat = fs.stat, fs.fstat
-    fs.stat = function(path)
+    fs.stat = function(path: string)
         local real = stat(path)
         if real then
             real.uid = 0
@@ -31,7 +31,7 @@ local function trusting(fn, link_mode)
         end
         return real
     end
-    fs.fstat = function(fd)
+    fs.fstat = function(fd: number)
         local real = fstat(fd)
         if real then
             real.uid = 0
@@ -231,7 +231,7 @@ test("a manifest swapped for a symlink after the directory checks is refused", f
     local none, message, reason, detail
     trusting(function()
         local trusted_stat = fs.stat
-        fs.stat = function(path)
+        fs.stat = function(path: string)
             local result = trusted_stat(path)
             if path == "/" then
                 assert(fs.remove(manifest))
@@ -318,7 +318,7 @@ local function run_as_root(dir, handler, opts)
     os.getuid = function()
         return 0
     end
-    os.run = function(argv, run_opts)
+    os.run = function(argv: { string }, run_opts: os.RunOpts?)
         if not is_wrapper(argv) then
             return run(argv, run_opts)
         end
@@ -451,7 +451,11 @@ test("the copy is gone after the driver exits nonzero or is terminated", functio
     for _, script in ipairs({ "exit 3", "kill -TERM $PPID; sleep 1" }) do
         local gone, copy
         local code = run_as_root(dir, "tools check", {
-            hook = function(argv, opts, run)
+            hook = function(
+                argv: { string },
+                opts: os.RunOpts?,
+                run: (argv: { string }, opts: os.RunOpts?) -> number
+            )
                 -- Remember where the wrapper put the copy
                 copy = argv[WRAPPER]
 
@@ -510,7 +514,7 @@ end)
 local function with_mktemp(stub, fn)
     -- Route mktemp to the stub and everything else to the real capture
     local capture = os.capture
-    os.capture = function(argv, ...)
+    os.capture = function(argv: { string }, ...: os.RunOpts?)
         if argv[1] == "mktemp" then
             return stub()
         end
@@ -541,7 +545,7 @@ local function noting(fn)
     -- Collect the notes the body writes
     local note = command.note
     local lines = {}
-    command.note = function(text)
+    command.note = function(text: string)
         lines[#lines + 1] = text
     end
 
@@ -886,7 +890,11 @@ test("a root run hands the driver the pins file beside the manifest copy", funct
     -- Run the check with a driver that prints the pins file beside the copy
     local seen_pins, mode
     local code = run_as_root(dir, "tools check", {
-        hook = function(argv, opts, run)
+        hook = function(
+            argv: { string },
+            opts: os.RunOpts?,
+            run: (argv: { string }, opts: os.RunOpts?) -> number
+        )
             -- Replace the driver with a script that prints the pins file
             local copy = argv[WRAPPER]
             local real = { table.unpack(argv, 1, WRAPPER) }

@@ -264,7 +264,7 @@ end
 test("claim_card writes one dev-claim record for a second take under one name", function()
     local previous = os.getenv("XDG_STATE_HOME") or ""
     os.setenv("XDG_STATE_HOME", support.tempdir())
-    local stub = claim_counter(function(opts)
+    local stub = claim_counter(function(opts: board.ClaimOpts)
         return opts.fence or 1
     end)
     local card = { id = "cccc3333", size = "1 Pomodoro" }
@@ -510,7 +510,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end
 
         test(kind .. " take makes the card's workspace and reuses it", function()
-            within(function(root)
+            within(function(root: string)
                 -- Take a Ready card on a board whose project root is the primary checkout
                 local card = colored("green")
                 card.column = support.COLUMN_NAME.READY
@@ -536,7 +536,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end)
 
         test(kind .. " move to Blocked removes an empty workspace", function()
-            within(function(root)
+            within(function(root: string)
                 local path = workspace(root)
                 local result =
                     cmd_board.move(in_progress(root), { SHORT, support.COLUMN_NAME.BLOCKED })
@@ -547,7 +547,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end)
 
         test(kind .. " move to Blocked keeps a workspace that holds work", function()
-            within(function(root)
+            within(function(root: string)
                 local path = workspace(root)
                 assert(fs.write(path .. "/draft", "x"))
                 local backend = in_progress(root)
@@ -564,7 +564,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end)
 
         test(kind .. " move to Done closes a no-change card and removes its workspace", function()
-            within(function(root)
+            within(function(root: string)
                 local path = workspace(root)
                 local backend = in_progress(path, support.COLUMN_NAME.VERIFY)
                 backend:cards()[1].labels = { board.NO_CHANGE }
@@ -581,7 +581,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end)
 
         test(kind .. " move to Done refuses an unlabelled empty card", function()
-            within(function(root)
+            within(function(root: string)
                 local path = workspace(root)
                 local backend = in_progress(path, support.COLUMN_NAME.VERIFY)
                 backend.listed = {}
@@ -598,7 +598,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end)
 
         test(kind .. " move to Done refuses a workspace that holds work", function()
-            within(function(root)
+            within(function(root: string)
                 local path = workspace(root)
                 assert(fs.write(path .. "/draft", "x"))
                 local backend = in_progress(root, support.COLUMN_NAME.VERIFY)
@@ -614,7 +614,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end)
 
         test(kind .. " discard refuses a workspace that holds work", function()
-            within(function(root)
+            within(function(root: string)
                 local path = workspace(root)
                 assert(fs.write(path .. "/draft", "x"))
                 local backend = in_progress(root)
@@ -628,7 +628,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end)
 
         test(kind .. " discard removes an empty workspace", function()
-            within(function(root)
+            within(function(root: string)
                 local path = workspace(root)
                 local result = cmd_board.run("discard", { SHORT }, in_progress(root))
                 eq(result.code, nil, result.message)
@@ -637,7 +637,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end)
 
         test(kind .. " ask removes an empty workspace", function()
-            within(function(root)
+            within(function(root: string)
                 local path = workspace(root)
                 local result = cmd_board.run("ask", {
                     SHORT,
@@ -704,7 +704,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end
 
         test(kind .. " take --on starts the workspace on the other card's change", function()
-            within(function(root)
+            within(function(root: string)
                 local a, b = stacked(root)
                 eq(fs.read(b .. "/a.txt"), "one\n")
                 eq(stack.read(b).on, SHORT)
@@ -726,7 +726,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         local function noted(run)
             local seen = {}
             local original = command.note
-            command.note = function(text)
+            command.note = function(text: string)
                 seen[#seen + 1] = text
             end
             local passed, err = pcall(run)
@@ -736,7 +736,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end
 
         test(kind .. " take prints the local trunk notice when the fetch fails", function()
-            within(function(root)
+            within(function(root: string)
                 -- Take a Ready card while the fetch of the remote of record fails
                 break_remote(root)
                 local card = colored("green")
@@ -770,7 +770,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         test(
             kind .. " take --on makes the workspace despite a failed fetch with no notice",
             function()
-                within(function(root)
+                within(function(root: string)
                     -- Make the workspace to start on, then break the remote
                     workspace(root)
                     break_remote(root)
@@ -790,7 +790,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         )
 
         test(kind .. " a workspace on a card with no workspace is not made", function()
-            within(function(root)
+            within(function(root: string)
                 local path, why = cmd_board.new_workspace(root, UNDER, SHORT)
                 eq(path, nil)
                 ok(why:find("does not exist", 1, true), why)
@@ -800,7 +800,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end)
 
         test(kind .. " take --on refuses a card with no workspace before it claims", function()
-            within(function(root)
+            within(function(root: string)
                 local under = colored("green")
                 under.column = support.COLUMN_NAME.PROGRESS
                 under.outcomes = outcomes(1, 1)
@@ -823,7 +823,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end)
 
         test(kind .. " a rewrite of the other card leaves the workspace fresh", function()
-            within(function(root)
+            within(function(root: string)
                 local a, b = stacked(root)
                 rewrite_in(a, "a.txt", "two\n")
                 local out, code = run_dev(b)
@@ -833,7 +833,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end)
 
         test(kind .. " a rewrite that conflicts is reported and the land is refused", function()
-            within(function(root)
+            within(function(root: string)
                 local a, b = stacked(root)
                 commit_in(b, "a.txt", "from b\n", "feat: b")
                 local before = support.rev(b, "HEAD")
@@ -859,7 +859,7 @@ for _, kind in ipairs({ "jj", "git" }) do
 
         if kind == "git" then
             test("git a stacked worktree follows trunk when the other card landed", function()
-                within(function(root)
+                within(function(root: string)
                     local a, b = stacked(root)
                     commit_in(b, "b.txt", "b\n", "feat: b")
                     assert(fs.write(root .. "/t.txt", "t\n"))
@@ -894,7 +894,7 @@ for _, kind in ipairs({ "jj", "git" }) do
             end)
 
             test("git a stacked worktree with uncommitted changes refuses to follow", function()
-                within(function(root)
+                within(function(root: string)
                     local a, b = stacked(root)
                     rewrite_in(a, "a.txt", "two\n")
                     assert(fs.write(b .. "/a.txt", "dirty\n"))
@@ -906,7 +906,7 @@ for _, kind in ipairs({ "jj", "git" }) do
             end)
 
             test("git a stacked worktree keeps its marker in its own git directory", function()
-                within(function(root)
+                within(function(root: string)
                     local _, b = stacked(root)
                     eq(fs.is_dir(b .. "/.git"), false)
                     local out = os.capture({ "git", "-C", b, "rev-parse", "--git-dir" })
@@ -918,7 +918,7 @@ for _, kind in ipairs({ "jj", "git" }) do
             end)
 
             test("git a detached stacked worktree is left alone", function()
-                within(function(root)
+                within(function(root: string)
                     local a, b = stacked(root)
                     support.git(b, "checkout", "-q", "--detach")
                     local before = support.rev(b, "HEAD")
@@ -931,7 +931,7 @@ for _, kind in ipairs({ "jj", "git" }) do
         end
 
         test(kind .. " land refuses the stacked card while the other has not landed", function()
-            within(function(root)
+            within(function(root: string)
                 local _, b = stacked(root)
                 commit_in(b, "b.txt", "b\n", "feat: b")
                 local moved, why = land.rebase(b)
@@ -944,7 +944,7 @@ end
 
 test("take prints the workspace it made", function()
     local asked
-    local result = taken(function(root, short)
+    local result = taken(function(root: string, short: string)
         asked = { root, short }
         return "/w/cccccccc"
     end)

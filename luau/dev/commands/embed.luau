@@ -36,7 +36,7 @@ return command({
         "dev embed --tag v0.1.0 ../app",
         "```",
     }, "\n"),
-    run = function(opts, args)
+    run = function(opts: { tag: string? }, args: { dir: string })
         return embed.run(args.dir, opts.tag)
     end,
 })

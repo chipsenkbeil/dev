@@ -651,7 +651,7 @@ local function owner_question_with_claim(release)
     end
     local notes = {}
     local original = command.note
-    command.note = function(text)
+    command.note = function(text: string)
         notes[#notes + 1] = text
     end
     local result

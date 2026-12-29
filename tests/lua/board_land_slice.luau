@@ -16,7 +16,7 @@ end
 ---Wrap `register` to take only the cases in the chosen range, counted in file order.
 ---@param register the function that registers a case
 function M.gate(register)
-    return function(name, body)
+    return function(name: string, body: () -> ())
         seen += 1
         if seen >= first and seen <= last then
             register(name, body)

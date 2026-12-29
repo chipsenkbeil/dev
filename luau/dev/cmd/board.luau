@@ -450,9 +450,14 @@ function M.say_trunk(
     found: open.Settings,
     board_opener: () -> (core.Backend?, string?)
 )
-    local line = trunk.report(ctx.root, found.name, board_opener, function(on, argv)
-        return M.run("add", argv, on)
-    end)
+    local line = trunk.report(
+        ctx.root,
+        found.name,
+        board_opener,
+        function(on: core.Backend, argv: { string })
+            return M.run("add", argv, on)
+        end
+    )
     if line then
         command.say(line)
     end
@@ -466,7 +471,11 @@ local OPENERS: session.Openers = {
     open_lead = open_lead,
     open_configured = open_configured,
     replay = replay,
-    say_trunk = function(ctx, found, board_opener)
+    say_trunk = function(
+        ctx: command.Ctx,
+        found: open.Settings,
+        board_opener: () -> (core.Backend?, string?)
+    )
         return M.say_trunk(ctx, found, board_opener)
     end,
 }

@@ -29,7 +29,7 @@ return command({
             help = "The words typed after dev, the last being completed",
         },
     },
-    run = function(opts, args, ctx)
+    run = function(opts: command.Opts, args: command.Args, ctx: command.Ctx)
         local refresh = opts.refresh_cards
         if type(refresh) == "string" then
             return if board_card.refresh(ctx.root, refresh) then 0 else 1

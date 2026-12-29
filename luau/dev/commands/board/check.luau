@@ -26,7 +26,7 @@ return command({
             complete = "board-card",
         },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("check", ctx)
     end,
 })

@@ -255,7 +255,7 @@ local function landing(root)
         outcomes = {},
         checks = {},
     }
-    return function(comments)
+    return function(comments: { board.Comment })
         local who = { name = "dev/implementer/x", comments = comments }
         return table.concat(wiring.land_problems(backend, card, who), "\n")
     end
@@ -860,7 +860,7 @@ test("git recheck narrows a plain remote test row to the suites the change cover
     -- Recheck with check.run recording the rows it is asked to run
     local ran = {}
     local original = check.run
-    check.run = function(opts)
+    check.run = function(opts: check.RunOpts)
         ran[#ran + 1] = { run = opts.run, argv = opts.argv }
         return { result = check.Result.PASS, run_id = "-", run = opts.run, tail = "" }
     end

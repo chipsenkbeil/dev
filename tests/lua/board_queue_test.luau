@@ -31,7 +31,7 @@ test("discard queues each step it could not take, move first, in order, once", f
     override(root, {
         steps = {
             {
-                advance = function(route)
+                advance = function(route: support.Route)
                     return route.path:find("/api/tasks/", 1, true) ~= nil
                 end,
             },

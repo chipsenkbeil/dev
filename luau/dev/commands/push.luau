@@ -11,7 +11,7 @@ return command({
         { name = "tag", kind = "string", repeatable = true, help = "Push only this tag" },
     },
     args = { { name = "remote", list = true, help = "Remotes to push to" } },
-    run = function(opts, args, ctx)
+    run = function(opts: command.Opts, args: command.Args, ctx: command.Ctx)
         return push.run(opts, args.remote or {}, ctx)
     end,
 })

@@ -3467,7 +3467,7 @@ if dev_os.which("jj") then
     end
 
     test("rm refuses a listed jj workspace at the wrong depth", function()
-        refuses_listed(function(base)
+        refuses_listed(function(base: string)
             return base .. "/deep/er"
         end)
     end)
@@ -3479,7 +3479,7 @@ if dev_os.which("jj") then
     end)
 
     test("rm refuses a listed jj workspace through a link to outside the root", function()
-        refuses_listed(function(base)
+        refuses_listed(function(base: string)
             local outside = assert(fs.realpath(support.tempdir()))
             assert(fs.symlink(outside, base .. "/linked"))
             return base .. "/linked"
@@ -3829,7 +3829,7 @@ if dev_os.which("jj") and dev_os.which("git") then
         )
         local notices = {}
         opts = opts or {}
-        opts.warn = function(line)
+        opts.warn = function(line: string)
             notices[#notices + 1] = line
         end
         local vars =
@@ -3945,7 +3945,7 @@ if dev_os.which("git") then
         support.git(root, "remote", "set-url", "origin", "/nonexistent")
         local notices = {}
         opts = opts or {}
-        opts.warn = function(line)
+        opts.warn = function(line: string)
             notices[#notices + 1] = line
         end
         local path, message

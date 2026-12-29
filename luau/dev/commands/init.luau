@@ -11,7 +11,7 @@ return command({
         { name = "name", kind = "string", help = "The project's name" },
         { name = "dry-run", kind = "boolean", help = "Print what would be created" },
     },
-    run = function(opts, _, ctx)
+    run = function(opts: command.Opts, _: command.Args, ctx: command.Ctx)
         return setup.run(opts, ctx)
     end,
 })

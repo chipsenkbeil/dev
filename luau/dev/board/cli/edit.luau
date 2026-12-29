@@ -286,14 +286,19 @@ function M.allow(backend: core.Backend, _opts: command.Opts, args: command.Args)
     if refused then
         return refused
     end
-    local short, failed = write_field(backend, word, core.ALLOW_FIELD, function(id, fence)
-        return backend:set_field(
-            id,
-            core.ALLOW_FIELD,
-            if choice.none then json.null else choice.words,
-            fence
-        )
-    end)
+    local short, failed = write_field(
+        backend,
+        word,
+        core.ALLOW_FIELD,
+        function(id: string, fence: number?)
+            return backend:set_field(
+                id,
+                core.ALLOW_FIELD,
+                if choice.none then json.null else choice.words,
+                fence
+            )
+        end
+    )
     if not short then
         return failed or failure(nil)
     end
@@ -329,7 +334,7 @@ local function set_names(
     if refused then
         return refused
     end
-    local short, failed = write_field(backend, word, key, function(id, fence)
+    local short, failed = write_field(backend, word, key, function(id: string, fence: number?)
         return backend:set_field(id, key, table.concat(names, "\n"), fence)
     end)
     if not short then
@@ -394,18 +399,23 @@ local function add_files(backend: core.Backend, opts: command.Opts, args: comman
     local body = `Added files: {table.concat(added, ", ")}. Reason: {reason}`
 
     -- Write the list, then the note
-    local short, failed = write_field(backend, word, core.FILES_FIELD, function(id, fence)
-        local joined = table.concat(merged, "\n")
-        local ok, message = backend:set_field(id, core.FILES_FIELD, joined, fence)
-        if not ok then
-            return ok, message
+    local short, failed = write_field(
+        backend,
+        word,
+        core.FILES_FIELD,
+        function(id: string, fence: number?)
+            local joined = table.concat(merged, "\n")
+            local ok, message = backend:set_field(id, core.FILES_FIELD, joined, fence)
+            if not ok then
+                return ok, message
+            end
+            ok, message = backend:note(id, body, fence, { kind = core.NoteKind.STATUS })
+            if not ok then
+                return ok, `The files were added, but the note failed. {message} It read "{body}".`
+            end
+            return true, nil
         end
-        ok, message = backend:note(id, body, fence, { kind = core.NoteKind.STATUS })
-        if not ok then
-            return ok, `The files were added, but the note failed. {message} It read "{body}".`
-        end
-        return true, nil
-    end)
+    )
     if not short then
         return failed or failure(nil)
     end

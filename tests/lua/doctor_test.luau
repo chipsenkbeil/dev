@@ -222,20 +222,20 @@ test("doctor sorts a whoami failure by its reason, whatever its sentence says", 
     -- Fail the credential read two ways, the board down and the credential refused
     local cases = {
         {
-            stage = function(root)
+            stage = function(root: string)
                 assert(fs.write(root .. "/down", ""))
             end,
             expect = { "FAIL board-reachable", "UNPROVEN token-valid", "UNPROVEN token-scope" },
         },
         {
-            stage = function(root)
+            stage = function(root: string)
                 assert(fs.write(root .. "/who.json", '{"code":"not_found","message":"no such"}'))
                 assert(fs.write(root .. "/who_status", "404"))
             end,
             expect = { "PASS board-reachable", "FAIL token-valid", "UNPROVEN token-scope" },
         },
         {
-            stage = function(root)
+            stage = function(root: string)
                 assert(
                     fs.write(root .. "/who.json", '{"code":"token_expired","message":"too old"}')
                 )

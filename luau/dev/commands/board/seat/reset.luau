@@ -9,7 +9,7 @@ return command({
         { name = "card", help = "The card", complete = "board-card" },
         { name = "seat", help = "The seat, such as code, style, test or recheck-code" },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("seat reset", ctx)
     end,
 })

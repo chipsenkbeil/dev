@@ -6,7 +6,7 @@ return command({
     summary = "List branches, remote branches and anonymous jj heads as landed or unlanded",
     group = "Share it",
     remote = false,
-    run = function(_, _, ctx)
+    run = function(_: command.Opts, _: command.Args, ctx: command.Ctx)
         return branch.ls(ctx)
     end,
 })

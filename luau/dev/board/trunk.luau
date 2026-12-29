@@ -544,7 +544,7 @@ function M.newest_at(
         if not read then
             return {}, false, {}
         end
-        local at, skips = newest_ran(root, pipeline, runs, function(run)
+        local at, skips = newest_ran(root, pipeline, runs, function(run: Run)
             if finished and run.status ~= M.PASSED and run.status ~= M.FAILED then
                 return false
             end

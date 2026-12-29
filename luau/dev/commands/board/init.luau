@@ -18,7 +18,7 @@ return command({
             help = "List the changes without writing them, reading with the lead token",
         },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("init", ctx)
     end,
 })

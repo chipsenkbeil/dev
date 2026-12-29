@@ -138,7 +138,7 @@ end)
 
 local function dying(body)
     local original = command.die
-    command.die = function(msg)
+    command.die = function(msg: string)
         error(msg, 0)
     end
     local passed, err = pcall(body)

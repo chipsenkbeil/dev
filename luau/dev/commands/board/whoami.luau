@@ -13,7 +13,7 @@ return command({
         },
     },
     args = {},
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("whoami", ctx)
     end,
 })

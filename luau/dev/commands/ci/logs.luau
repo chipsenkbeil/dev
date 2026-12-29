@@ -10,7 +10,7 @@ return command({
         { name = "job", kind = "string", help = "The job whose log to print" },
     },
     args = { { name = "run", required = true, help = "The ci run id" } },
-    run = function(opts, args, ctx)
+    run = function(opts: { job: string? }, args: { run: string }, ctx: command.Ctx)
         return ci.logs(args.run, opts.job, ctx)
     end,
 })

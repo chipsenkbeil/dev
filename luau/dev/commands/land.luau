@@ -16,7 +16,7 @@ return command({
             help = "Land past a change run, with the reason",
         },
     },
-    run = function(opts, _, ctx)
+    run = function(opts: command.Opts, _: command.Args, ctx: command.Ctx)
         return land.run(opts, ctx)
     end,
 })

@@ -134,7 +134,7 @@ test("select keeps the rows of one group, comma lists included", function()
         "dd d dd-f -",
         "",
     }, "\n"))
-    local names = function(group)
+    local names = function(group: string?)
         local out = {}
         for _, row in ipairs(assert(select_all(rows, 3, group))) do
             out[#out + 1] = row.name

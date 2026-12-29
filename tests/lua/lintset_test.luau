@@ -676,7 +676,7 @@ test("files says why when jj file list fails and still lists the files", functio
     -- Record the notes the lint raises instead of printing them
     local notes = {}
     local note = command.note
-    command.note = function(text)
+    command.note = function(text: string)
         notes[#notes + 1] = text
     end
 
@@ -866,7 +866,7 @@ test("finish names the failed checks and returns 1", function()
     lint.failed = { "a", "b" }
     local original = command.note
     local notes = {}
-    command.note = function(text)
+    command.note = function(text: string)
         notes[#notes + 1] = text
     end
     local passed, code = pcall(lint.finish, lint)
@@ -915,7 +915,7 @@ end)
 local function quiet_finish(lint)
     local original = command.note
     local notes = {}
-    command.note = function(text)
+    command.note = function(text: string)
         notes[#notes + 1] = text
     end
     local passed, code = pcall(lint.finish, lint)
@@ -1043,7 +1043,7 @@ test("stanza headers flags the unheaded stanza of a three-stanza function", func
     local lint = lint_for(root)
     local original = command.note
     local notes = {}
-    command.note = function(text)
+    command.note = function(text: string)
         notes[#notes + 1] = text
     end
     local passed, err = pcall(lint.stanza_headers, lint, "mixed.luau")
@@ -1083,7 +1083,7 @@ test("stanza headers fails a newline entry in a _test.luau file only", function(
     local lint = lint_for(root)
     local original = command.note
     local notes = {}
-    command.note = function(text)
+    command.note = function(text: string)
         notes[#notes + 1] = text
     end
     for _, file in ipairs({ "tests/x_test.luau", "tests/x.luau", ".dev/tests/z_test.luau" }) do
@@ -1227,7 +1227,7 @@ local function analyze_in(root: string, output: string): ({ string }, { string }
         return output, output == "" and 0 or 1
     end
     command.say = function() end
-    command.note = function(text)
+    command.note = function(text: string)
         notes[#notes + 1] = text
     end
     local passed, err = pcall(lint.luau_analyze, lint, { "a.luau" })
@@ -1270,10 +1270,10 @@ local function selene_in(
     local say, note = command.say, command.note
     local notes: { string } = {}
     local said: { string } = {}
-    command.say = function(text)
+    command.say = function(text: string)
         said[#said + 1] = text
     end
-    command.note = function(text)
+    command.note = function(text: string)
         notes[#notes + 1] = text
     end
     local passed, err = pcall(lint.selene, lint, listed, opts)

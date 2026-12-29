@@ -343,14 +343,14 @@ end
 
 local function run(layout, limit_stages, waiting)
     local lines, warnings, warned = {}, {}, {}
-    local changes, message, reason = initboard.run(layout, "demo", function(line)
+    local changes, message, reason = initboard.run(layout, "demo", function(line: string)
         if line ~= UNCHANGED_LINE then
             lines[#lines + 1] = line
         end
     end, {
         limit_stages = limit_stages,
         waiting = waiting,
-        warn = function(line, _, warning_reason)
+        warn = function(line: string, _: string?, warning_reason: initboard.Reason?)
             warnings[#warnings + 1] = line
             warned[#warned + 1] = warning_reason
         end,
@@ -916,7 +916,7 @@ test("run returns the needs-admin reason on a 403", function()
 
     -- Run init and collect what it reports
     local lines = {}
-    local changes, message, reason = initboard.run(layout, "demo", function(line)
+    local changes, message, reason = initboard.run(layout, "demo", function(line: string)
         if line ~= UNCHANGED_LINE then
             lines[#lines + 1] = line
         end
@@ -2173,7 +2173,7 @@ test("an unreadable roles list warns with the warning and the read failure", fun
     -- Run init and record each warning
     local calls = {}
     local changes = initboard.run(layout, "demo", function() end, {
-        warn = function(...)
+        warn = function(...: string?)
             calls[#calls + 1] = { ... }
         end,
     })
@@ -2241,7 +2241,7 @@ test("default-seats: the step names the seats it created and says nothing on a r
     -- Run init on a board without the default seats
     local layout = fake_layout({ columns = template_columns() })
     local lines = {}
-    initboard.run(layout, "demo", function(line)
+    initboard.run(layout, "demo", function(line: string)
         lines[#lines + 1] = line
     end)
 
@@ -2255,7 +2255,7 @@ test("default-seats: the step names the seats it created and says nothing on a r
     -- Run again and check it changes and says nothing
     lines = {}
     eq(
-        initboard.run(layout, "demo", function(line)
+        initboard.run(layout, "demo", function(line: string)
             lines[#lines + 1] = line
         end),
         0
@@ -2360,7 +2360,7 @@ test("agent-roles-create: the step runs once through a layout", function()
     -- Run init on a board without the roles
     local layout = fake_layout({ columns = template_columns() })
     local lines = {}
-    local changes = initboard.run(layout, "demo", function(line)
+    local changes = initboard.run(layout, "demo", function(line: string)
         lines[#lines + 1] = line
     end)
 
@@ -2375,7 +2375,7 @@ test("agent-roles-create: the step runs once through a layout", function()
     -- Run again and check it changes nothing
     lines = {}
     eq(
-        initboard.run(layout, "demo", function(line)
+        initboard.run(layout, "demo", function(line: string)
             lines[#lines + 1] = line
         end),
         0
@@ -2386,7 +2386,7 @@ end)
 test("a board with no roles says nothing about them", function()
     local layout = fake_layout({ columns = template_columns(), roles = false })
     local lines = {}
-    initboard.run(layout, "demo", function(line)
+    initboard.run(layout, "demo", function(line: string)
         lines[#lines + 1] = line
     end)
     for _, line in ipairs(lines) do
@@ -3598,12 +3598,12 @@ test("init warns when the first lane is not in the lanes list", function()
     -- Expect no warning from a local board, even with an unlisted first lane
     local lines, warnings = {}, {}
     local layout = fake_layout({ columns = template_columns(), lanes = { "Default", "Parity" } })
-    initboard.run(layout, "demo", function(line)
+    initboard.run(layout, "demo", function(line: string)
         lines[#lines + 1] = line
     end, {
         lanes = { "Parity" },
         warn_first_lane = false,
-        warn = function(line)
+        warn = function(line: string)
             warnings[#warnings + 1] = line
         end,
     })

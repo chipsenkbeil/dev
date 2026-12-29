@@ -12,13 +12,13 @@ local function run_lock(words)
     local artifacts = {}
     local fake = {
         args = words,
-        sh = function(command)
+        sh = function(command: string)
             steps[#steps + 1] = command
         end,
         capture = function()
             return "/work"
         end,
-        artifact = function(path)
+        artifact = function(path: string)
             artifacts[#artifacts + 1] = path
         end,
     }

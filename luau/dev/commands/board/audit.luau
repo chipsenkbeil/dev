@@ -14,7 +14,7 @@ return command({
         { name = "since", kind = "string", help = "With --ticks, only the last DAYS days" },
     },
     args = {},
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("audit", ctx)
     end,
 })

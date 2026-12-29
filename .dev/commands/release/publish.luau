@@ -41,7 +41,7 @@ local function artifacts(dir, tag)
             end
         end
     end
-    table.sort(found, function(a, b)
+    table.sort(found, function(a: { name: string }, b: { name: string })
         return a.name < b.name
     end)
     if #found == 0 then

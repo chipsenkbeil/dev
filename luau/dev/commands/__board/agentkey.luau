@@ -162,7 +162,7 @@ return command({
         { name = "kind", required = true },
         { name = "agent", required = true },
     },
-    run = function(_, args, ctx)
+    run = function(_: command.Opts, args: command.Args, ctx: command.Ctx)
         local kind, agent = tostring(args.kind), tostring(args.agent)
         if args.subcommand == "mint" then
             return mint(ctx, kind, agent)

@@ -107,7 +107,7 @@ test("a .sh command beats a .ps1 command and a .lua file is refused", function()
     -- Load the project while collecting every warning it raises
     local warned = {}
     local reg = registry.load(root, {
-        warn = function(message)
+        warn = function(message: string)
             warned[#warned + 1] = message
         end,
     })
@@ -212,7 +212,7 @@ test("a global script answers a command the project lacks", function()
     with_global({
         ["hello.sh"] = described("Say hello."),
         ["g/sub.sh"] = described("Global sub."),
-    }, function(dir)
+    }, function(dir: string)
         local reg = registry.load(root)
         local row = reg:find({ "hello" })
         eq(row.source, registry.Source.GLOBAL)
@@ -322,10 +322,10 @@ test("a project script shadowing a global folder warns with the global folder's 
     scripted(root, ".dev/commands/g.sh", described("Project g."))
     with_global({
         ["g/sub.sh"] = described("Global sub."),
-    }, function(dir)
+    }, function(dir: string)
         local warned = {}
         local reg = registry.load(root, {
-            warn = function(message)
+            warn = function(message: string)
                 warned[#warned + 1] = message
             end,
         })
@@ -349,7 +349,7 @@ test("a global word skips the project script of its name", function()
     with_global({
         ["both.sh"] = described("Global both."),
         ["n/more.sh"] = described("Global more."),
-    }, function(dir)
+    }, function(dir: string)
         -- Reach the global script that a project script shadows
         local reg = registry.load(root)
         local row = reg:find({ "global:both" })
@@ -484,7 +484,7 @@ test("a flat script takes the whole name from a directory of the same name", fun
     -- Load the project while collecting every warning it raises
     local warned = {}
     local reg = registry.load(root, {
-        warn = function(message)
+        warn = function(message: string)
             warned[#warned + 1] = message
         end,
     })
@@ -508,7 +508,7 @@ test("a directory with no flat script of the same name gives no warning", functi
     local root = make_project()
     local warned = {}
     local reg = registry.load(root, {
-        warn = function(message)
+        warn = function(message: string)
             warned[#warned + 1] = message
         end,
     })

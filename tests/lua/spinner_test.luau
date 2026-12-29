@@ -66,7 +66,7 @@ local function on_terminal(handlers, body)
     os.isatty = function()
         return true
     end
-    fs.mktemp = function(opts)
+    fs.mktemp = function(opts: { prefix: string?, dir: boolean? }?)
         if handlers.mktemp then
             handlers.mktemp(#made)
         end
@@ -117,7 +117,7 @@ test("a second ctrl-c during cleanup still kills the job and removes the files",
         spawn = function()
             return job
         end,
-    }, function(ctx, made)
+    }, function(ctx: ui.Context, made: { string })
         eq(ui.spin(ctx, "x", { "sleep", "9" }), INTERRUPTED_CODE)
         eq(job.kills, { "TERM", "KILL" })
         ok(gone(made), "a temp file is still there")
@@ -126,7 +126,7 @@ end)
 
 test("a ctrl-c during the second mktemp exits 130 and leaves no temp file", function()
     on_terminal({
-        mktemp = function(count)
+        mktemp = function(count: number)
             if count == 1 then
                 interrupt()
             end
@@ -134,7 +134,7 @@ test("a ctrl-c during the second mktemp exits 130 and leaves no temp file", func
         spawn = function()
             error("the job should not start")
         end,
-    }, function(ctx, made)
+    }, function(ctx: ui.Context, made: { string })
         eq(ui.spin(ctx, "x", { "sleep", "9" }, { capture = true }), INTERRUPTED_CODE)
         ok(gone(made), "a temp file is still there")
     end)
@@ -153,7 +153,7 @@ test("a ctrl-c while the job runs stops it once and removes the files", function
         spawn = function()
             return job
         end,
-    }, function(ctx, made)
+    }, function(ctx: ui.Context, made: { string })
         eq(ui.spin(ctx, "x", { "sleep", "9" }), INTERRUPTED_CODE)
         eq(job.kills, { "TERM" })
         ok(gone(made), "a temp file is still there")
@@ -165,7 +165,7 @@ test("a job that cannot start returns 126 and leaves no temp file", function()
         spawn = function()
             return nil, "no such program"
         end,
-    }, function(ctx, made)
+    }, function(ctx: ui.Context, made: { string })
         eq(ui.spin(ctx, "x", { "sleep", "9" }), os.EXEC_FAILED)
         ok(gone(made), "a temp file is still there")
     end)

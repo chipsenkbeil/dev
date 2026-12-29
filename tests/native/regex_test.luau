@@ -131,7 +131,7 @@ end)
 
 check("replace calls a function with each match table", function()
     local re = assert(regex.compile("(?P<n>\\d+)"))
-    local out = re:replace("1 and 22", function(found)
+    local out = re:replace("1 and 22", function(found: { [number | string]: string })
         return `<{tonumber(found.n) * 2}>`
     end)
     assert(out == "<2> and <44>", out)
@@ -139,7 +139,7 @@ end)
 
 check("replace with a function honours the limit", function()
     local re = assert(regex.compile("\\d"))
-    local out = re:replace("1 2 3", function(_found)
+    local out = re:replace("1 2 3", function(_found: { [number | string]: string })
         return "#"
     end, 2)
     assert(out == "# # 3", out)
@@ -147,7 +147,7 @@ end)
 
 check("replace with a function calls it for an empty match", function()
     local re = assert(regex.compile("x*"))
-    local out = re:replace("ab", function(_found)
+    local out = re:replace("ab", function(_found: { [number | string]: string })
         return "-"
     end)
     assert(out == "-a-b-", out)

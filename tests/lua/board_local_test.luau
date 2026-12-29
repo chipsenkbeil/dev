@@ -406,7 +406,7 @@ test("add, ls, next, move, size and label work on a local board", function()
     -- Offer the next ready card, then move it out of Ready
     out = dev(root, home, { "board", "next" })
     eq(out, a .. "  Ready  2 Pomodori  docs,needs:lead  Write docs  0 comments, 0 the owner's\n")
-    out = support.to_review(function(args)
+    out = support.to_review(function(args: { string })
         return dev(root, home, args)
     end, a)
     eq(out, "moved " .. a .. " to Review\n")
@@ -2784,7 +2784,7 @@ test("move out of progress releases the claim and warns about nothing", function
     ok(document(file_of(home)).cards[1].claim ~= nil, "claim held")
 
     -- Move it to Review and expect the claim released
-    local out, code = support.to_review(function(args)
+    local out, code = support.to_review(function(args: { string })
         return dev(root, home, args)
     end, a)
     eq(code, 0, out)
@@ -3119,7 +3119,7 @@ test("a claimed card with a note moves to Review and a Verify card moves back", 
     dev(root, home, { "board", "take", a })
 
     -- Move it to Review with a note
-    local out, code = support.to_review(function(args)
+    local out, code = support.to_review(function(args: { string })
         return dev(root, home, args)
     end, a)
     eq(code, 0, out)
@@ -3141,7 +3141,7 @@ end)
 local function in_review(root, home)
     local a = card_in(root, home, Column.READY)
     dev(root, home, { "board", "take", a })
-    local out, code = support.to_review(function(args)
+    local out, code = support.to_review(function(args: { string })
         return dev(root, home, args)
     end, a)
     eq(code, 0, out)
@@ -5504,9 +5504,11 @@ local function export_with_run(task)
         claim_fence = task.holder and 1 or 0,
         position = 0,
     })
-    return (EXPORT:gsub('^{"tasks":%[', function(head)
-        return head .. run .. ","
-    end))
+    return (
+        EXPORT:gsub('^{"tasks":%[', function(head: string)
+            return head .. run .. ","
+        end)
+    )
 end
 
 test("session on a Pomb board starts, resumes and ends a run card", function()
@@ -6261,7 +6263,7 @@ test("a local epic moves through the columns", function()
     ok(out:find("1 of 1 children are open", 1, true), out)
 
     -- Finish the child and then the epic
-    out, code = support.to_review(function(args)
+    out, code = support.to_review(function(args: { string })
         return dev(root, home, args)
     end, epic)
     eq(code, 0, out)
@@ -6943,7 +6945,7 @@ test("an epic closes while its outcomes are open", function()
     -- Walk the epic through Ready and review into Done
     out, code = dev(root, home, { "board", "move", epic, Column.READY })
     eq(code, 0, out)
-    out, code = support.to_review(function(args)
+    out, code = support.to_review(function(args: { string })
         return dev(root, home, args)
     end, epic)
     eq(code, 0, out)

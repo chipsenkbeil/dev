@@ -7,7 +7,7 @@ return command({
     hidden = true,
     remote = false,
     args = { { name = "subcommand" }, { name = "entry" } },
-    run = function(_, args)
+    run = function(_: command.Opts, args: { subcommand: string?, entry: string? })
         return keychain.main(args.subcommand, args.entry)
     end,
 })

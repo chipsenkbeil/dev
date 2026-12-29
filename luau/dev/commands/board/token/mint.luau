@@ -11,7 +11,7 @@ return command({
         { name = "hours", kind = "string", help = "Hours the token lasts" },
         { name = "renew", kind = "boolean", help = "Renew a token that is already issued" },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("token mint", ctx)
     end,
 })

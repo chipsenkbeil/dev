@@ -7,7 +7,7 @@ local suitepath = require("@lib/devrepo/suitepath")
 local PIPELINES = { soak = "soak" }
 local USAGE = 2
 
-return function(run)
+return function(run: remote.Run)
     local opts = { verbosity = run.verbose }
     if #run.words == 1 then
         opts.pipeline = PIPELINES[run.words[1]]

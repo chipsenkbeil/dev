@@ -11,7 +11,7 @@ return command({
     args = {
         { name = "cards", help = "The cards, in order", complete = "board-card", list = true },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("order", ctx)
     end,
 })

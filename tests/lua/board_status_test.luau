@@ -448,7 +448,7 @@ end
 ---Make a range reader that counts its calls over `HELD_BY`.
 local function counting_range()
     local reader = { calls = 0 }
-    reader.read = function(...)
+    reader.read = function(...: string)
         reader.calls += 1
         return held_by_range(...)
     end
@@ -556,7 +556,7 @@ local function fake_board(cards, links)
     board.open = function()
         return backend
     end
-    board.add = function(_, argv)
+    board.add = function(_: core.Backend, argv: { string })
         board.added[#board.added + 1] = argv
         return { output = `card-{#board.added}` }
     end
@@ -659,7 +659,7 @@ test("trunk uncovered names each trunk pipeline with no green run holding the co
     runs_file(root, "gamma", { { run = "g1", commit = GREEN, status = "failed" } })
 
     -- Expect only the trunk pipelines with no passed run that holds RED, in name order
-    local holds = function(_, commit, rev)
+    local holds = function(_: string, commit: string, rev: string)
         return commit == RED and (rev == GREEN or rev == RED)
     end
     local waiting, readable = uncovered(root, holds)
@@ -1797,7 +1797,7 @@ test("trunk report files the card of a failed run through the local board", func
     -- Report the run with the real board command filing the card
     local line = trunk_report(root, function()
         return backend
-    end, function(on, argv)
+    end, function(on: core.Backend, argv: { string })
         return require("@dev/cmd/board").run("add", argv, on)
     end, held_by_range)
 

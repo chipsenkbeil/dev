@@ -152,7 +152,7 @@ end
 -- Pack a tree in each format and unpack it again with its content, permissions and link intact
 for _, name in FORMATS do
     check(`create and extract round trip a tree through {name}`, function()
-        with_dir(function(root)
+        with_dir(function(root: string)
             local src = sample_tree(root)
             local file = fs.join(root, name)
             assert(archive.create(file, src))
@@ -173,7 +173,7 @@ end
 -- Pack the same tree twice and see the same bytes
 for _, name in { "a.tar.gz", "a.zip" } do
     check(`create writes the same bytes for the same tree in {name}`, function()
-        with_dir(function(root)
+        with_dir(function(root: string)
             local src = sample_tree(root)
             assert(archive.create(fs.join(root, "one-" .. name), src))
             assert(archive.create(fs.join(root, "two-" .. name), src))
@@ -184,7 +184,7 @@ end
 
 -- List an archive and see each entry's kind, size, mode and link target
 check("list names each entry with its kind, size, mode and target", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local src = sample_tree(root)
         for _, name in FORMATS do
             local file = fs.join(root, name)
@@ -204,7 +204,7 @@ end)
 
 -- Drop leading folders and see the files under the rest
 check("extract strips leading folders with strip_components", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local src = fs.join(root, "src")
         put(src, "pkg-1/bin/tool", "t")
         put(src, "pkg-1/README", "r")
@@ -220,7 +220,7 @@ end)
 
 -- Read a download with no ending by naming its format
 check("extract and list take a format for a file whose name gives none", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local file = fs.join(root, "a.tar.gz")
         assert(archive.create(file, sample_tree(root)))
         local download = fs.join(root, "download")
@@ -235,7 +235,7 @@ end)
 
 -- Refuse an entry that climbs out with .. and see nothing written outside
 check("extract refuses a tar entry with .. and names it", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local done, reason, out = extract_bytes(root, "a.tar", tar_of({ { "../evil", "0" } }))
         assert(done == nil and string.find(reason, '"../evil"', 1, true), reason)
         assert(not exists(fs.join(root, "evil")) and not exists(fs.join(out, "evil")))
@@ -244,7 +244,7 @@ end)
 
 -- Refuse a .. in the middle of a path
 check("extract refuses a .. after a folder name", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local done, reason = extract_bytes(root, "a.tar", tar_of({ { "a/../../evil", "0" } }))
         assert(done == nil and string.find(reason, '"a/../../evil"', 1, true), reason)
         assert(not exists(fs.join(root, "evil")))
@@ -253,7 +253,7 @@ end)
 
 -- Refuse an absolute path, which would write anywhere
 check("extract refuses a tar entry with an absolute path and names it", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local target = fs.join(root, "abs-target")
         local done, reason = extract_bytes(root, "a.tar", tar_of({ { target, "0" } }))
         assert(done == nil and string.find(reason, target, 1, true), reason)
@@ -263,7 +263,7 @@ end)
 
 -- Refuse the same two entries in a zip
 check("extract refuses a zip entry with .. or an absolute path and names it", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local done, reason = extract_bytes(root, "a.zip", zip_of({ "../evil" }))
         assert(done == nil and string.find(reason, '"../evil"', 1, true), reason)
         done, reason = extract_bytes(root, "b.zip", zip_of({ "/evil" }))
@@ -274,7 +274,7 @@ end)
 
 -- Refuse .. even when strip_components would drop the folder before it
 check("extract checks the whole path before it strips", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local bytes = tar_of({ { "../evil", "0" } })
         local done, reason = extract_bytes(root, "a.tar", bytes, { strip_components = 1 })
         assert(done == nil and string.find(reason, "../evil", 1, true), reason)
@@ -290,7 +290,7 @@ for _, case in {
     { "a hard link to a path outside", "1", "../outside" },
 } do
     check(`extract refuses {case[1]} and names it`, function()
-        with_dir(function(root)
+        with_dir(function(root: string)
             local bytes = tar_of({ { "l", case[2], case[3] } })
             local done, reason, out = extract_bytes(root, "a.tar", bytes)
             assert(done == nil and string.find(reason, case[3], 1, true), reason)
@@ -301,7 +301,7 @@ end
 
 -- Refuse a device node
 check("extract refuses a device entry", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local done, reason = extract_bytes(root, "a.tar", tar_of({ { "dev0", "3" } }))
         assert(done == nil and string.find(reason, '"dev0"', 1, true), reason)
     end)
@@ -309,7 +309,7 @@ end)
 
 -- Name the endings that are not supported
 check("extract and create refuse an archive whose ending is no format", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local done, reason = archive.extract(fs.join(root, "a.tar.bz2"), fs.join(root, "out"))
         assert(done == nil and string.find(reason, "a.tar.bz2", 1, true), reason)
         local made, why = archive.create(fs.join(root, "a.7z"), root)
@@ -319,7 +319,7 @@ end)
 
 -- Read xz but never write it
 check("create refuses a .tar.xz it cannot write", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local target = fs.join(root, "a.tar.xz")
         local made, why = archive.create(target, root)
         assert(made == nil and string.find(why, "a.tar.xz", 1, true), why)
@@ -329,7 +329,7 @@ end)
 
 -- Name a file that is missing or not an archive
 check("list and extract name an archive they cannot read", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local listed, reason = archive.list(fs.join(root, "missing.tar"))
         assert(listed == nil and string.find(reason, "missing.tar", 1, true), reason)
         assert(fs.write(fs.join(root, "bad.zip"), "not a zip"))
@@ -340,7 +340,7 @@ end)
 
 -- Keep the archive out of the folder it packs
 check("create refuses an archive that would sit inside the folder it packs", function()
-    with_dir(function(root)
+    with_dir(function(root: string)
         local made, reason = archive.create(fs.join(root, "a.tar"), root)
         assert(made == nil and string.find(reason, "inside the folder", 1, true), reason)
         assert(not exists(fs.join(root, "a.tar")))

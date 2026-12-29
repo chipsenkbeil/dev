@@ -353,7 +353,7 @@ local function follow_napping(root: string, env: { [string]: string })
     local naps = {}
     os.defaults.env = env
     local out, code = follow.follow(root, nil, {
-        nap = function(seconds)
+        nap = function(seconds: number)
             table.insert(naps, seconds)
         end,
     })

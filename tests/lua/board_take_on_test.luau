@@ -79,7 +79,7 @@ test("take --on starts the workspace on the card and notes both cards", function
     local asked
     local result, backend = taken_on({
         column = support.COLUMN_NAME.REVIEW,
-        maker = function(root, short, on)
+        maker = function(root: string, short: string, on: string?)
             asked = { root, short, on }
             return "/w/dddddddd", nil, true
         end,
@@ -112,7 +112,7 @@ end)
 test("take --on for a card that already has a workspace notes it and stacks nothing", function()
     local seen = {}
     local original = command.note
-    command.note = function(text)
+    command.note = function(text: string)
         seen[#seen + 1] = text
     end
     local passed, result, backend = pcall(taken_on, {

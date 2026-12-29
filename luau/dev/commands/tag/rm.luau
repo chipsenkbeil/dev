@@ -8,7 +8,7 @@ return command({
     remote = false,
     requires = { "workspace" },
     args = { { name = "name", required = true, help = "The tag to delete" } },
-    run = function(_, args, ctx)
+    run = function(_: command.Opts, args: { name: string }, ctx: command.Ctx)
         return tag.rm(args.name, ctx)
     end,
 })

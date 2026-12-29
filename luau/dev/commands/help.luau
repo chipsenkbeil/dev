@@ -32,7 +32,7 @@ return command({
             short = "k",
             kind = "string",
             help = "Print one help page",
-            complete = function(ctx)
+            complete = function(ctx: command.CompleteCtx)
                 return complete.topics(ctx.root)
             end,
         },
@@ -52,7 +52,7 @@ return command({
             complete = targets,
         },
     },
-    run = function(_, _, ctx)
+    run = function(_: command.Opts, _: command.Args, ctx: command.Ctx)
         local forwarded = table.clone(ctx)
         forwarded.args = ctx.argv
         return help.run(forwarded, registry.load(ctx.root))

@@ -9,7 +9,7 @@ return command({
         { name = "card", help = "The card", complete = "board-card" },
         { name = "rows", help = "The commands, one per row", list = true },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("checks", ctx)
     end,
 })

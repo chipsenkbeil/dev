@@ -7,7 +7,7 @@ return command({
     remote = false,
     requires = { "workspace" },
     args = { { name = "name", required = true, help = "The branch to delete" } },
-    run = function(_, args, ctx)
+    run = function(_: command.Opts, args: { name: string }, ctx: command.Ctx)
         return branch.prune(args.name, ctx)
     end,
 })

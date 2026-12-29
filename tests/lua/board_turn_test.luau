@@ -786,7 +786,7 @@ end
 local function count_lists(backend)
     local lists = { n = 0 }
     local listed = backend.cards
-    backend.cards = function(self, ...)
+    backend.cards = function(self: unknown, ...: board.CardsOpts?)
         lists.n = lists.n + 1
         return listed(self, ...)
     end
@@ -957,7 +957,7 @@ test("a waiter whose card moves to Done leaves the queue within one retry", func
     local naps = 0
     local result
     local nap = dev_os.nap
-    dev_os.nap = function(seconds)
+    dev_os.nap = function(seconds: number)
         naps = naps + 1
         assert(naps == 1, "the waiter kept polling after its card was done")
         advance(seconds)
@@ -987,7 +987,7 @@ test("a waiter whose card is done is not handed a turn that frees meanwhile", fu
 
     -- Free the turn and finish the waiter's card during its nap
     local nap = dev_os.nap
-    dev_os.nap = function(seconds)
+    dev_os.nap = function(seconds: number)
         advance(seconds)
         turn.release(backend, first)
         assert(backend:move(id, board.DEFAULT_NAMES.done))
@@ -1012,7 +1012,7 @@ test("turn stops on a failed renewal that leaves the hold in place", function()
     assert(turn.take(backend, "alpha", short, { hold = true, seconds = 600 }))
     local claim = backend.claim
     local claims = 0
-    backend.claim = function(self, ...)
+    backend.claim = function(self: unknown, ...: string | board.ClaimOpts)
         claims = claims + 1
         if claims == 1 then
             return nil, "the board is down"
@@ -1039,7 +1039,7 @@ test("a failed renewal of a hold that is gone takes the turn again", function()
     local first = assert(turn.take(backend, "alpha", short, { hold = true, seconds = 600 }))
     local claim = backend.claim
     local claims = 0
-    backend.claim = function(self, ...)
+    backend.claim = function(self: unknown, ...: string | board.ClaimOpts)
         claims = claims + 1
         if claims == 1 then
             assert(backend:release(first.card, first.fence))
@@ -1523,13 +1523,13 @@ test("a Pomb hold is found by the claim fence and lost when the fence differs", 
 
     -- Accept a record of the same fence as the live hold
     assert(fs.write(root .. "/comments.json", hold_record(7)))
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         eq(assert(turn.held(backend, "alpha", "aaaa1111")).fence, 7)
     end)
 
     -- Treat a record of an older fence as lost
     assert(fs.write(root .. "/comments.json", hold_record(6)))
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         local found, _, lost = turn.held(backend, "alpha", "aaaa1111")
         eq(found, nil)
         eq(lost, true)
@@ -1538,7 +1538,7 @@ end)
 
 test("a Pomb turn taken with a hold is found as held from the remembered card", function()
     local root = pomb_root()
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         -- Take a hold
         local taken = assert(turn.take(backend, "alpha", "aaaa1111", { hold = true }))
 
@@ -1568,7 +1568,7 @@ end)
 
 test("taking the turn on Pomb grabs the owner with the turn lease", function()
     local root = pomb_root()
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         assert(turn.take(backend, "alpha", "aaaa1111"))
     end)
     local owner = call_to(root, "/api/tasks/" .. ID_A .. "/owner")
@@ -1591,7 +1591,7 @@ test(
     "a fresh claim on a Pomb card adds its code, style, test and per-kind recheck seats",
     function()
         local root = pomb_root()
-        on_pomb(root, function(backend)
+        on_pomb(root, function(backend: pomb.Backend)
             eq(backend:claim(ID_A, "alpha", { ttl = 900 }), 7)
         end)
         local seats = seat_calls(root)
@@ -1612,7 +1612,7 @@ test(
 
 test("a renewed claim and a turn lease add no seat", function()
     local root = pomb_root()
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         eq(backend:claim(ID_A, "alpha", { ttl = 900, fence = 7 }), 7)
         eq(backend:claim(ID_A, "alpha", { ttl = 900, lease = true }), 7)
     end)
@@ -1622,7 +1622,7 @@ end)
 test("a claim still succeeds when Pomb refuses a seat", function()
     local root = pomb_root()
     assert(fs.write(root .. "/seat_refused", "1"))
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         eq(backend:claim(ID_A, "alpha", { ttl = 900 }), 7)
     end)
 end)
@@ -1631,7 +1631,7 @@ test("a review names the seat the card lacks when Pomb refuses to add it", funct
     local root = pomb_root()
     assert(fs.write(root .. "/no_seat", "1"))
     assert(fs.write(root .. "/seat_refused", "1"))
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         local seated, _, reason = backend:seat_verdict(ID_A, "style", "r", "approved", "abc")
         eq(seated, nil)
         eq(reason, board.SeatReason.NO_SEAT)
@@ -1659,7 +1659,7 @@ test("the default seats are PUT as the union of the stored seats and the wanted 
     )
 
     -- Add the wanted seats and see only the missing ones added
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         eq(backend:add_seats(WANTED_SEATS), { "style", "recheck" })
     end)
 
@@ -1682,7 +1682,7 @@ test("no seats PUT goes out when every wanted seat is held", function()
                 .. '{"name":"style","role":"reviewer"},{"name":"recheck","role":"reviewer"}]}'
         )
     )
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         eq(backend:add_seats(WANTED_SEATS), {})
     end)
     eq(#seat_writes(root), 0)
@@ -1691,7 +1691,7 @@ end)
 test("a 403 on the seats PUT names seats.manage", function()
     local root = pomb_root()
     assert(fs.write(root .. "/board_seats_status", "403"))
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         local added, message, missing = backend:add_seats(WANTED_SEATS)
         eq(added, nil)
         ok(message ~= nil)
@@ -1702,7 +1702,7 @@ end)
 test("any other refusal of the seats PUT names no permission", function()
     local root = pomb_root()
     assert(fs.write(root .. "/board_seats_status", "500"))
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         local added, message, missing = backend:add_seats(WANTED_SEATS)
         eq(added, nil)
         ok(message ~= nil)
@@ -1719,7 +1719,7 @@ test("renewing the Pomb turn sends its fence as If-Owner-Fence", function()
     local root = pomb_root()
 
     -- Take the turn and renew it
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         local held = assert(turn.take(backend, "alpha", "aaaa1111"))
         eq(turn.renew(backend, held).ok, true)
     end)
@@ -1734,7 +1734,7 @@ test("ending the Pomb turn releases its owner with the fence", function()
     local root = pomb_root()
 
     -- Take the turn, show the server its owner and release it
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         local held = assert(turn.take(backend, "alpha", "aaaa1111"))
         assert(fs.write(root .. "/owner_name", "alpha"))
         support.pomb_sync(root)
@@ -1749,7 +1749,7 @@ end)
 
 test("a Pomb turn card is listed from the task list, never the export", function()
     local root = pomb_root()
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         eq(turn.holder(backend), nil)
     end)
     local calls = SERVERS[root]:requests()
@@ -1774,7 +1774,7 @@ test("a summary row with an owner fence gives the turn card's claim fence", func
     assert(fs.write(root .. "/comments.json", hold_record(7)))
 
     -- Read the claim from the summary row and find the hold under its fence
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         local cards = assert(backend:cards({ summary = true }))
         eq(cards[1].claimant, "alpha")
         eq(cards[1].claim_fence, 7)
@@ -1795,7 +1795,7 @@ test("a summary row with child counts gives the card its epic counts", function(
                 .. '"children_done":1}]}'
         )
     )
-    on_pomb(root, function(backend)
+    on_pomb(root, function(backend: pomb.Backend)
         local cards = assert(backend:cards({ summary = true }))
         eq(cards[1].epic, { done = 1, total = 2 })
     end)

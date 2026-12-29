@@ -668,7 +668,7 @@ if os.which("jj") then
 
     test("move to Done keeps a gate column card whose only trunk run failed", function()
         -- Fail the one run, which tested the landed commit
-        local root, home, id, ci = gated_card(function(base)
+        local root, home, id, ci = gated_card(function(base: string)
             return { { run = "r1", commit = base, status = "failed" } }
         end)
 
@@ -701,7 +701,7 @@ if os.which("jj") then
 
     test("move to Done passes a gate card a green run of its trunk pipeline holds", function()
         -- Pass a run of the landed commit
-        local root, home, id, ci = gated_card(function(base)
+        local root, home, id, ci = gated_card(function(base: string)
             return { { run = "r1", commit = base, status = "passed" } }
         end)
 
@@ -762,7 +762,7 @@ if os.which("jj") then
 
     test("move to Done keeps a gate column card and names ci when ci cannot be read", function()
         -- Make the stub ci fail
-        local root, home, id, ci = gated_card(function(base)
+        local root, home, id, ci = gated_card(function(base: string)
             return { { run = "r1", commit = base, status = "passed" } }
         end)
         assert(fs.write(`{ci.CI_DIR}/down`, ""))
@@ -844,7 +844,7 @@ if os.which("jj") then
         "move to Done with --landed-with passes a gate card with no land note a green run",
         function()
             -- Hold the commit of the partner with a green run
-            local root, home, id, partner, ci = partnered_card(nil, function(base)
+            local root, home, id, partner, ci = partnered_card(nil, function(base: string)
                 return { { run = "r1", commit = base, status = "passed" } }
             end)
 
@@ -875,9 +875,9 @@ if os.which("jj") then
 
     test("move to Done with --landed-with keeps a gate card newer than its partner", function()
         -- Land the card after the partner and hold only the partner commit with a green run
-        local root, home, id, partner, ci, base = partnered_card(function(_, later)
+        local root, home, id, partner, ci, base = partnered_card(function(_: string, later: string)
             return later
-        end, function(base)
+        end, function(base: string)
             return { { run = "r1", commit = base, status = "passed" } }
         end)
 
@@ -894,7 +894,7 @@ if os.which("jj") then
 
     test("move to Release with --landed-with keeps a card newer than its partner", function()
         -- Land the card after the partner, with the card in Verify
-        local root, home, id, partner, ci = partnered_card(function(_, later)
+        local root, home, id, partner, ci = partnered_card(function(_: string, later: string)
             return later
         end, function()
             return {}
@@ -917,9 +917,9 @@ if os.which("jj") then
             `move to Done with --landed-with passes a gate card whose own commit is {name}`,
             function()
                 -- Land the card at the base, with the partner at the base or after it
-                local root, home, id, partner, ci = partnered_card(function(base)
+                local root, home, id, partner, ci = partnered_card(function(base: string)
                     return base
-                end, function(base, later)
+                end, function(base: string, later: string)
                     return {
                         {
                             run = "r1",
@@ -967,7 +967,7 @@ if os.which("jj") then
 
     test("ship keeps a gate column card and names ci when ci cannot be read", function()
         -- Make the stub ci fail
-        local root, home, id, ci = gated_card(function(base)
+        local root, home, id, ci = gated_card(function(base: string)
             return { { run = "r1", commit = base, status = "passed" } }
         end)
         assert(fs.write(`{ci.CI_DIR}/down`, ""))
@@ -1859,7 +1859,7 @@ if os.which("jj") then
         -- Make the row raise and ship into a scratch workspace root
         local ran_in
         local run = check.run
-        check.run = function(opts)
+        check.run = function(opts: check.RunOpts)
             ran_in = opts.root
             assert(fs.exists(ran_in), "the workspace was missing during the row")
             error("the row blew up", 0)

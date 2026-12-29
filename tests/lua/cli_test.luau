@@ -199,7 +199,7 @@ test(
     "on Windows a .sh command runs through the first bash.exe outside the Windows folder",
     function()
         -- Put the WSL launcher first on PATH and Git Bash after it
-        local root, env = windows_host("s.sh", SAY_SH, function(base)
+        local root, env = windows_host("s.sh", SAY_SH, function(base: string)
             return {
                 fake_program(base, "Windows/System32", "bash.exe", "wsl"),
                 fake_program(base, "git/bin", "bash.exe", "git-bash"),
@@ -220,7 +220,7 @@ test(
 
 test("on Windows a .sh command is refused when only the WSL launcher is left", function()
     -- Leave the launcher in the Windows folder as the only bash.exe on PATH
-    local root, env = windows_host("s.sh", SAY_SH, function(base)
+    local root, env = windows_host("s.sh", SAY_SH, function(base: string)
         return { fake_program(base, "Windows/System32", "bash.exe", "wsl") }
     end)
 
@@ -233,7 +233,7 @@ end)
 
 test("on Windows a .ps1 command runs through the absolute path of the pwsh on PATH", function()
     -- Put a pwsh on PATH and write the command
-    local root, env = windows_host("p.ps1", SAY_PS1, function(base)
+    local root, env = windows_host("p.ps1", SAY_PS1, function(base: string)
         return { fake_program(base, "ps", "pwsh", "$0") }
     end)
 
@@ -255,7 +255,7 @@ end)
 
 test("on Windows a .ps1 command is refused when no pwsh is on PATH", function()
     -- Leave PATH with a folder that holds no pwsh
-    local root, env = windows_host("p.ps1", SAY_PS1, function(base)
+    local root, env = windows_host("p.ps1", SAY_PS1, function(base: string)
         return { fake_program(base, "ps", "other", "other") }
     end)
 
@@ -267,7 +267,7 @@ end)
 
 test("on Windows a sibling folder of the Windows folder still holds a usable bash.exe", function()
     -- Name the Windows folder Windows and put a bash.exe in Windows2, which is outside it
-    local root, env = windows_host("s.sh", SAY_SH, function(base)
+    local root, env = windows_host("s.sh", SAY_SH, function(base: string)
         return { fake_program(base, "Windows2/bin", "bash.exe", "sibling") }
     end)
 
@@ -279,7 +279,7 @@ end)
 
 test("on Windows a PATH folder that links into the Windows folder is barred", function()
     -- Link a PATH folder to the Windows folder that holds the launcher
-    local root, env = windows_host("s.sh", SAY_SH, function(base)
+    local root, env = windows_host("s.sh", SAY_SH, function(base: string)
         fake_program(base, "Windows/System32", "bash.exe", "wsl")
         assert(fs.symlink(`{base}/Windows/System32`, `{base}/alias`))
         return { `{base}/alias` }
@@ -294,7 +294,7 @@ end)
 
 test("on Windows a relative PATH folder is resolved before the Windows folder is barred", function()
     -- Name the launcher folder by a relative entry, which dev resolves from the project folder
-    local root, env = windows_host("s.sh", SAY_SH, function(base)
+    local root, env = windows_host("s.sh", SAY_SH, function(base: string)
         fake_program(base, "Windows/System32", "bash.exe", "wsl")
         return { "Windows/System32" }
     end)
@@ -308,7 +308,7 @@ end)
 
 test("on Windows a PATH folder that does not resolve is skipped", function()
     -- Put a missing folder before Git Bash on PATH
-    local root, env = windows_host("s.sh", SAY_SH, function(base)
+    local root, env = windows_host("s.sh", SAY_SH, function(base: string)
         return { `{base}/missing`, fake_program(base, "git/bin", "bash.exe", "git-bash") }
     end)
 
@@ -320,7 +320,7 @@ end)
 
 test("on Windows an empty SystemRoot refuses the command and names SystemRoot", function()
     -- Leave SystemRoot empty while a bash.exe sits on PATH
-    local root, env = windows_host("s.sh", SAY_SH, function(base)
+    local root, env = windows_host("s.sh", SAY_SH, function(base: string)
         return { fake_program(base, "git/bin", "bash.exe", "git-bash") }
     end)
     env.SystemRoot = ""

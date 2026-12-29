@@ -9,7 +9,7 @@ return command({
     args = {
         { name = "board", help = "The board name" },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("columns", ctx)
     end,
 })

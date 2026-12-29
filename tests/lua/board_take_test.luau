@@ -765,7 +765,7 @@ test("take keeps the claim and warns when the card cannot be read after it", fun
     override(root, {
         steps = {
             {
-                advance = function(route)
+                advance = function(route: support.Route)
                     return route.path == "*/api/tasks/" .. ID_A
                         or route.path == "/api/tasks/11111111-a"
                 end,

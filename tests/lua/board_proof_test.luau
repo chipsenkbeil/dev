@@ -143,7 +143,7 @@ end
 test("a landed card asks whether trunk holds the commit its note names", function()
     local backend = proof_backend({ ticked = true, landed = true })
     local asked
-    local result = empty_move(backend, nil, function(_, commit, rev)
+    local result = empty_move(backend, nil, function(_: string, commit: string, rev: string)
         asked = { commit = commit, rev = rev }
         return true
     end)
@@ -216,7 +216,7 @@ test("a no-change card moved to Done removes its workspace", function()
         workspace_problem = function()
             return nil
         end,
-        clean_up = function(root, short)
+        clean_up = function(root: string, short: string)
             cleaned[#cleaned + 1] = { root, short }
             return table.concat({
                 "",
@@ -292,7 +292,7 @@ end
 test("a move to Done refuses a workspace that holds unlanded work", function()
     local backend = proven_backend()
     local result = done_move(backend, {
-        workspace_work = function(root, short)
+        workspace_work = function(root: string, short: string)
             eq({ root, short }, { "/proof", "cccccccc" })
             return { path = WORKSPACE, work = UNLANDED }
         end,
@@ -372,7 +372,7 @@ test("a move to Done removes an empty workspace", function()
         workspace_work = function()
             return { path = WORKSPACE, work = {} }
         end,
-        clean_up = function(root, short)
+        clean_up = function(root: string, short: string)
             removed[#removed + 1] = { root, short }
             return "\nThe workspace is gone."
         end,
@@ -442,7 +442,7 @@ for _, column in ipairs({
             workspace_work = function()
                 return { path = WORKSPACE, work = {} }
             end,
-            clean_up = function(root, short)
+            clean_up = function(root: string, short: string)
                 removed[#removed + 1] = { root, short }
                 return "\nThe workspace is gone."
             end,
@@ -480,7 +480,7 @@ test("a move from In Progress to Ready removes an empty workspace", function()
         workspace_work = function()
             return { path = WORKSPACE, work = {} }
         end,
-        clean_up = function(root, short)
+        clean_up = function(root: string, short: string)
             removed[#removed + 1] = { root, short }
             return "\nThe workspace is gone."
         end,
@@ -973,10 +973,14 @@ for _, column in ipairs({ support.COLUMN_NAME.RELEASE, support.COLUMN_NAME.DONE 
         local asked
         local result
         support.with_env("DEV_AGENT", nil, function()
-            result = partner_move(backend, { [2] = column }, function(_, commit, rev)
-                asked = { commit = commit, rev = rev }
-                return true
-            end)
+            result = partner_move(
+                backend,
+                { [2] = column },
+                function(_: string, commit: string, rev: string)
+                    asked = { commit = commit, rev = rev }
+                    return true
+                end
+            )
         end)
         eq(result.code, nil, result.message)
         eq(result.output, `moved cccccccc to {column}`)
@@ -1057,10 +1061,14 @@ for _, column in ipairs({ support.COLUMN_NAME.RELEASE, support.COLUMN_NAME.DONE 
         -- Name an own landed commit that the commit of the other card does not hold
         local backend = partner_backend({ own = "1234567890" })
         local asked
-        local result = partner_move(backend, { [2] = column }, function(_, commit, rev)
-            asked = asked or { commit = commit, rev = rev }
-            return rev == "trunk()"
-        end)
+        local result = partner_move(
+            backend,
+            { [2] = column },
+            function(_: string, commit: string, rev: string)
+                asked = asked or { commit = commit, rev = rev }
+                return rev == "trunk()"
+            end
+        )
 
         -- Expect the refusal to name both commits, to read the ancestry at the other commit
         -- and to write nothing
@@ -1075,10 +1083,14 @@ for _, column in ipairs({ support.COLUMN_NAME.RELEASE, support.COLUMN_NAME.DONE 
         -- Name an own landed commit that the commit of the other card holds
         local backend = partner_backend({ own = "1234567890" })
         local seen = {}
-        local result = partner_move(backend, { [2] = column }, function(_, commit, rev)
-            seen[#seen + 1] = { commit = commit, rev = rev }
-            return true
-        end)
+        local result = partner_move(
+            backend,
+            { [2] = column },
+            function(_: string, commit: string, rev: string)
+                seen[#seen + 1] = { commit = commit, rev = rev }
+                return true
+            end
+        )
 
         -- Expect the move and the ancestry read of the own commit at the other commit
         eq(result.code, nil, result.message)
@@ -1089,7 +1101,7 @@ end
 
 test("a --landed-with move passes when its own commit equals the other commit", function()
     local backend = partner_backend({ own = "abcdef1234" })
-    local result = partner_move(backend, nil, function(_, commit, rev)
+    local result = partner_move(backend, nil, function(_: string, commit: string, rev: string)
         return rev == "trunk()" or commit == rev
     end)
     eq(result.code, nil, result.message)

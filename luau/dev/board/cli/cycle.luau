@@ -207,9 +207,14 @@ local function check_union(
     if not name then
         return nil, usage("Needs DEV_AGENT, the name that claims the cards.")
     end
-    local others, refused = extra_cards(backend, words, primary, function(card, short)
-        return check_joiner_refusal(backend, card, short, name)
-    end)
+    local others, refused = extra_cards(
+        backend,
+        words,
+        primary,
+        function(card: core.Card, short: string)
+            return check_joiner_refusal(backend, card, short, name)
+        end
+    )
     if not others then
         return nil, refused
     end
@@ -588,7 +593,7 @@ end
 ---@return err the refusal, nil when every other card may land with the first
 local function companion_cards(opts: CompanionOpts): ({ core.Card }?, Result?)
     local backend, name = opts.backend, opts.name
-    return extra_cards(backend, opts.words, opts.primary, function(card, short)
+    return extra_cards(backend, opts.words, opts.primary, function(card: core.Card, short: string)
         local list, message = backend:comments(card.id)
         if not list then
             return failure(message)

@@ -5,7 +5,7 @@ local command = require("@dev/command")
 return command({
     summary = "Print the context",
     args = { { name = "words", list = true } },
-    run = function(_, args, ctx)
+    run = function(_: command.Opts, args: command.Args, ctx: command.Ctx)
         local vars = {}
         for key, value in pairs(ctx.vars) do
             vars[#vars + 1] = key .. "=" .. value

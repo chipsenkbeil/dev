@@ -17,7 +17,7 @@ return command({
         { name = "card", help = "The card", complete = "board-card" },
         { name = "rest", help = "Labels to add, with an optional + in front", list = true },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("label", ctx)
     end,
 })

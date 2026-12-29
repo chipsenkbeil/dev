@@ -2,6 +2,30 @@
 local command = require("@dev/command")
 local keepalive = require("@dev/board/keepalive")
 
+---The words the command takes, which the run turns into the keepalive's args.
+type Words = {
+    ---the claim's state file
+    state: string,
+    ---the card's full id
+    card: string,
+    ---the fence of the claim
+    fence: string,
+    ---the most renewals to send
+    ticks: string,
+    ---the server's base URL
+    url: string,
+    ---the reference of the token
+    reference: string,
+    ---the seconds between two renewals
+    tick: string,
+    ---the holder's name
+    name: string,
+    ---the lease in seconds each renewal asks for
+    lease: string,
+    ---the role token file of the holder
+    tokenfile: string?,
+}
+
 return command({
     summary = "Renew a claim on Pomb every tick while its state file holds the fence",
     hidden = true,
@@ -18,7 +42,7 @@ return command({
         { name = "lease", required = true },
         { name = "tokenfile" },
     },
-    run = function(_, args)
+    run = function(_: command.Opts, args: Words)
         return keepalive.run({
             state = args.state,
             card = args.card,

@@ -7,7 +7,7 @@ return command({
     summary = "List the names of the boards the token sees",
     flags = {},
     args = {},
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("boards", ctx)
     end,
 })

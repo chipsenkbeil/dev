@@ -1069,7 +1069,7 @@ test("resume drops every passed row of a run that did not end passed", function(
 
     -- Resume asking whether each run passed
     local asked = {}
-    local kept = check.resume({ run }, state.commit, commands, {}, function(run_id)
+    local kept = check.resume({ run }, state.commit, commands, {}, function(run_id: string)
         asked[#asked + 1] = run_id
         return run_id == "9dd700"
     end)
@@ -1427,7 +1427,7 @@ test("check.run hands each ci run id to on_run_id before the row ends", function
                 "echo run 8cb600; echo run ffffff; while [ ! -e seen ]; do sleep 0.1; done",
             },
             seconds = 30,
-            on_run_id = function(run_id)
+            on_run_id = function(run_id: string)
                 seen[#seen + 1] = run_id
                 assert(fs.write(dir .. "/seen", "x"))
             end,
@@ -2101,7 +2101,7 @@ test("a row that keeps waiting in the queue calls on_wait before each watch", fu
     local row, watches = limit_row({
         doc = RUNNING_DOC:format(1),
         ends_on = 2,
-        on_wait = function(seconds)
+        on_wait = function(seconds: number)
             windows[#windows + 1] = seconds
         end,
     })
@@ -2137,7 +2137,7 @@ test("a waited-on shared run calls on_wait before each watch past its limit", fu
         plan = { rows = { { index = 1, job = "test", run = "dev --remote test" } }, args = {} },
         seconds = 2,
         attach = "8cb600",
-        on_wait = function(seconds)
+        on_wait = function(seconds: number)
             windows[#windows + 1] = seconds
         end,
     })
@@ -4740,7 +4740,7 @@ local function gateway_check(backend, args)
     -- Stub the nap so the retries record their pauses and sleep never
     local nap = os.nap
     local naps = {}
-    os.nap = function(seconds)
+    os.nap = function(seconds: number)
         naps[#naps + 1] = seconds
     end
 
@@ -6571,7 +6571,7 @@ local function patch_check(backend, args, path)
     -- Check through the command with the notes collected, and restore both after it
     local command = require("@dev/command")
     local notes, original = {}, command.note
-    command.note = function(text)
+    command.note = function(text: string)
         notes[#notes + 1] = text
     end
     local previous, saved = os.getenv("DEV_AGENT"), os.getenv("PATH")

@@ -82,7 +82,7 @@ test("mark draws the glyphs", function()
 end)
 
 local function env_of(vars)
-    return function(name)
+    return function(name: string)
         return vars[name]
     end
 end
@@ -92,7 +92,7 @@ local function tty(...)
     for _, fd in ipairs({ ... }) do
         set[fd] = true
     end
-    return function(fd)
+    return function(fd: number)
         return set[fd] == true
     end
 end

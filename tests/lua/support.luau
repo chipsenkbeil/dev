@@ -608,7 +608,7 @@ end
 ---@param run the body to run
 function M.with_tools(tools, run)
     local previous = os.which
-    os.which = function(tool)
+    os.which = function(tool: string)
         local answer = tools[tool]
         if answer == nil then
             return previous(tool)

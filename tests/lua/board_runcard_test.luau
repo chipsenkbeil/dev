@@ -20,7 +20,7 @@ local function deps(find_card)
             return { output = "added 2dfac56f" }
         end,
         find_card = find_card,
-        card_line = function(card)
+        card_line = function(card: board.Card)
             return card.id
         end,
         name_chars = 80,

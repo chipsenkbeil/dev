@@ -75,7 +75,7 @@ local function waiting(run)
     turn.LEASE_SECONDS = HOLD_SECONDS
 
     -- A nap that records its length and moves the clock instead of sleeping
-    dev_os.nap = function(seconds)
+    dev_os.nap = function(seconds: number)
         naps[#naps + 1] = seconds
         clock = clock + seconds
     end
@@ -180,10 +180,10 @@ test("a renewal keeps the loop for the longer of the cap and the row's seconds",
     -- A backend that records the tick count each keepalive starts with
     local ticks
     local stub = {
-        claim = function(_, _, _, opts)
+        claim = function(_: core.Backend, _: string, _: string, opts: core.ClaimOpts)
             return opts.fence
         end,
-        keepalive = function(_, _, _, count)
+        keepalive = function(_: core.Backend, _: string, _: number, count: number)
             ticks = count
             return 0
         end,
@@ -752,7 +752,7 @@ test("a land whose release is refused with a reason prints the sentence", functi
     -- A note that records its text instead of printing
     local notes = {}
     local original = command.note
-    command.note = function(text)
+    command.note = function(text: string)
         notes[#notes + 1] = text
     end
 

@@ -12,7 +12,7 @@ return command({
         { name = "kind", help = "The kind of link" },
         { name = "other", help = "The other card", complete = "board-card" },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("unlink", ctx)
     end,
 })

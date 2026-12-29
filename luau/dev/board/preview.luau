@@ -60,7 +60,7 @@ function M.wrap(backend: pomb.Backend): core.Layout
         find = function()
             return source:find()
         end,
-        failure = function(_, message)
+        failure = function(_: core.Layout, message: string?)
             return source:failure(message)
         end,
         board_seats = function()
@@ -91,7 +91,7 @@ function M.wrap(backend: pomb.Backend): core.Layout
         end,
 
         -- Remember a column the run adds, with the flags a new column has
-        add_column = function(_, name, is_done)
+        add_column = function(_: core.Layout, name: string, is_done: boolean)
             added[#added + 1] = {
                 id = `added:{name}`,
                 name = name,
@@ -101,23 +101,23 @@ function M.wrap(backend: pomb.Backend): core.Layout
             }
             return true, nil
         end,
-        rename_column = function(_, id, name)
+        rename_column = function(_: core.Layout, id: string, name: string)
             patch(id).name = name
             return true, nil
         end,
-        mark_done = function(_, id)
+        mark_done = function(_: core.Layout, id: string)
             patch(id).is_done = true
             return true, nil
         end,
-        mark_blocked = function(_, id)
+        mark_blocked = function(_: core.Layout, id: string)
             patch(id).is_blocked = true
             return true, nil, true
         end,
-        set_stage = function(_, id, stage)
+        set_stage = function(_: core.Layout, id: string, stage: string)
             patch(id).stage = stage
             return true, nil, true
         end,
-        lock_outcomes = function(_, id)
+        lock_outcomes = function(_: core.Layout, id: string)
             patch(id).outcomes_locked = true
             return true, nil, true
         end,
@@ -135,7 +135,7 @@ function M.wrap(backend: pomb.Backend): core.Layout
         add_lane = written,
 
         -- Find the open card of that name, else answer with a card that was never made
-        add = function(_, name, _, opts)
+        add = function(_: core.Layout, name: string, _: string, opts: core.AddOpts?)
             if opts and opts.once then
                 local cards, message = backend:cards({ summary = true })
                 if not cards then
@@ -151,7 +151,7 @@ function M.wrap(backend: pomb.Backend): core.Layout
         end,
 
         -- Name the highlights the board lacks, from the label settings
-        add_highlights = function(_, wanted)
+        add_highlights = function(_: core.Layout, wanted: { core.Highlight })
             local held, message = backend:highlights()
             if not held then
                 return nil, message
@@ -181,7 +181,7 @@ function M.wrap(backend: pomb.Backend): core.Layout
         end,
 
         -- Name the seats the board lacks, from its seat list
-        add_seats = function(_, names)
+        add_seats = function(_: core.Layout, names: { string })
             local seats, message = backend:board_seats()
             if not seats then
                 local refused = core.forbidden(backend:failure(message))

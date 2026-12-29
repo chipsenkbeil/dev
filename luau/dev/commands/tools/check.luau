@@ -8,7 +8,7 @@ return command({
     flags = {
         { name = "group", kind = "string", help = "Keep only this group" },
     },
-    run = function(opts, _, ctx)
+    run = function(opts: command.Opts, _: command.Args, ctx: command.Ctx)
         return tools.check(opts, ctx)
     end,
 })

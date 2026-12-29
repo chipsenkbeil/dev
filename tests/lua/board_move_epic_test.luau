@@ -534,7 +534,7 @@ test("a request the fake resets and stops on reads as a refused connect", functi
         override(root, {
             steps = {
                 {
-                    advance = function(route)
+                    advance = function(route: support.Route)
                         return route.path:find("/colors", 1, true) ~= nil
                     end,
                 },

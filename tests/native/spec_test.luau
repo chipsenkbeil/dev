@@ -138,7 +138,7 @@ local function project()
     os.setenv("XDG_CONFIG_HOME", here .. "/fixtures/spec_config")
     local seen = {}
     local reg = registry.load(here .. "/fixtures/spec_project", {
-        warn = function(message)
+        warn = function(message: string)
             seen[#seen + 1] = message
         end,
     })

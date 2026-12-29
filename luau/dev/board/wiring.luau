@@ -466,7 +466,7 @@ local function run_shared(
         env = run_env,
         attach = attach,
         on_wait = queue_renewer(opts),
-        on_run_id = function(run_id)
+        on_run_id = function(run_id: string)
             command.note(string.format("rows %s run %s", places_text, run_id))
         end,
     })
@@ -815,7 +815,7 @@ local function settle_guests(settle: SettleGuestsOpts): number?
                 expect_fail = flags.expect_fail,
                 env = settle.env,
                 on_wait = queue_renewer(opts),
-                on_run_id = function(run_id)
+                on_run_id = function(run_id: string)
                     command.note(string.format("row %d run %s", place, run_id))
                 end,
             }),
@@ -914,7 +914,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
     local narrowed: { [number]: number } = {}
     argvs = select.narrow_rows(root_of(backend), commands, argvs, function()
         return land.card_touched(root_of(backend))
-    end, function(row, count, added)
+    end, function(row: number, count: number, added: { string })
         narrowed[row] = count
         if not named or named[row] then
             local text = `Row {row} narrowed to {count} suites.`
@@ -1216,7 +1216,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
                     expect_fail = flags.expect_fail,
                     env = env,
                     on_wait = queue_renewer(opts),
-                    on_run_id = function(run_id)
+                    on_run_id = function(run_id: string)
                         command.note(string.format("row %d run %s", i, run_id))
                     end,
                 }),
@@ -2122,7 +2122,7 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
         }
 end
 
-type LandHeldOpts = {
+export type LandHeldOpts = {
     ---the board backend
     backend: core.Backend,
     ---the card that lands

@@ -245,7 +245,7 @@ test("storing a token tries the keychain first and falls back to age", function(
     -- A keychain that takes the value is the only store asked
     local calls = {}
     local keychain = {
-        set = function(reference, value)
+        set = function(reference: string, value: string)
             table.insert(calls, { reference, value })
             return true
         end,
@@ -256,7 +256,7 @@ test("storing a token tries the keychain first and falls back to age", function(
     -- A failing keychain sends the value to age
     calls = {}
     local broken = {
-        set = function(reference, value)
+        set = function(reference: string, value: string)
             table.insert(calls, { reference, value })
             if reference:find("^keychain:") then
                 return nil, "No Secret Service is reachable."
@@ -272,7 +272,7 @@ end)
 test("storing a token names both reasons without the token when both stores fail", function()
     local config = require("@dev/cmd/config")
     local failing = {
-        set = function(reference)
+        set = function(reference: string)
             return nil, reference:find("^keychain:") and "no bus." or "no folder"
         end,
     }
@@ -289,7 +289,7 @@ test("storing a token withholds a store reason that holds the token", function()
     -- Fail both stores with a reason that echoes the value they were given
     local config = require("@dev/cmd/config")
     local echoing = {
-        set = function(_, value)
+        set = function(_: string, value: string)
             return nil, `cannot keep {value} here`
         end,
     }

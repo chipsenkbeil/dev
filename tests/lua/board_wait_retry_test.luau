@@ -146,7 +146,7 @@ test("wait spreads the pause with the random source and never passes the step", 
     -- Wait with the random source and the nap recorded
     board.wait(backend, {}, {
         stem = support.tempdir() .. "/wait",
-        nap = function(seconds)
+        nap = function(seconds: number)
             naps[#naps + 1] = seconds
         end,
         random = function()

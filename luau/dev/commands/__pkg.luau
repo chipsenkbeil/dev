@@ -19,7 +19,7 @@ return command({
         { name = "tool", list = true, help = "Tools to install" },
     },
     passthrough = true,
-    run = function(_, _, ctx)
+    run = function(_: command.Opts, _: command.Args, ctx: command.Ctx)
         return pkg.main(ctx.argv)
     end,
 })

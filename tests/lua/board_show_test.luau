@@ -29,7 +29,7 @@ test("show prints the card line, its description and its comments", function()
     backend.cards = function()
         return cards
     end
-    backend.card = function(_, id)
+    backend.card = function(_: board.Backend, id: string)
         for _, card in ipairs(cards) do
             if card.id == id then
                 return card
@@ -203,7 +203,7 @@ end)
 test("show prints one fixed line per seat with a dash for each missing value", function()
     -- Give the card a decided seat, an unanswered one and a holder with a space in it
     local backend = fake(sample())
-    backend.seats = function(_, id)
+    backend.seats = function(_: board.Backend, id: string)
         eq(id, ID_B)
         return {
             {

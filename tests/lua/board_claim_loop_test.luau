@@ -76,7 +76,7 @@ local function grab_then_refuse(root, holder)
         steps = {
             {
                 prepend = { refusal },
-                advance = function(route)
+                advance = function(route: support.Route)
                     return route.path == "*/owner"
                 end,
             },

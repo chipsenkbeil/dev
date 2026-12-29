@@ -7,7 +7,7 @@ os.exit(source.main({
     tool = "stow",
     binary = "stow",
     needs = { "make", "perl" },
-    build = function(prefix)
+    build = function(prefix: string)
         return {
             { "./configure", "--prefix=" .. prefix },
             { "make" },

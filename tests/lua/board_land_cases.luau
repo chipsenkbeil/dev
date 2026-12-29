@@ -1847,7 +1847,7 @@ local function to_review(project, id, extra)
     for name, value in pairs(extra or {}) do
         env[name] = value
     end
-    must(support.to_review(function(args)
+    must(support.to_review(function(args: { string })
         return dev(project, args, env)
     end, id))
 end
@@ -2609,14 +2609,14 @@ if has_jj then
     test(
         "board land with --ignore-change-run lands and puts the reason in the done note",
         function()
-            lands_with_reason(function(id)
+            lands_with_reason(function(id: string)
                 return { "board", "land", id }
             end)
         end
     )
 
     test("dev land passes --ignore-change-run on to the board land", function()
-        lands_with_reason(function(id)
+        lands_with_reason(function(id: string)
             return { "land", "--card", id }
         end)
     end)
@@ -2741,7 +2741,7 @@ if has_jj then
     end)
 
     test("land lands past a trigger-only row when ci cannot list the pipelines", function()
-        with_trigger_ci(trigger_runs("passed"), function(stubs)
+        with_trigger_ci(trigger_runs("passed"), function(stubs: string)
             local project = jj_project()
             local id = row_card(project, TRIGGER_ROW)
             assert(fs.write(stubs .. "/down", ""), "write failed")
@@ -2788,7 +2788,7 @@ if has_jj then
     end)
 
     test("with freeze_on_red, land refuses while the newest trigger run is red", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             -- Verify a card under the freeze and fail the run at trunk
             local project = jj_project(FREEZE_SETTING)
             local id = verified_card(project)
@@ -2831,7 +2831,7 @@ if has_jj then
     end
 
     test("with freeze_on_red, land skips a run that failed at placement and says so", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             -- Refuse the newest run at placement
             local project = jj_project(FREEZE_SETTING)
             set_runs(stubs, project, "failed")
@@ -2858,7 +2858,7 @@ if has_jj then
     end)
 
     test("with freeze_on_red, land refuses a run with a real failure beside a refusal", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             local project = jj_project(FREEZE_SETTING)
             set_runs(stubs, project, "failed")
             set_jobs(stubs, REFUSED_JOB .. "," .. FAILED_JOB)
@@ -2868,7 +2868,7 @@ if has_jj then
     end)
 
     test("with freeze_on_red, land lands a trunk-blocker card past a red run", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             local project = jj_project(FREEZE_SETTING)
             set_runs(stubs, project, "failed")
             local id = new_card(project)
@@ -2885,7 +2885,7 @@ if has_jj then
     end)
 
     test("with freeze_on_red, land lands when ci cannot list the pipelines", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             local project = jj_project(FREEZE_SETTING)
             set_runs(stubs, project, "failed")
             local id = verified_card(project)
@@ -2908,7 +2908,7 @@ if has_jj then
     end)
 
     test("with freeze_on_red, land lands and says so when trunk cannot be fetched", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             -- Refuse the freeze's own fetch twice, after the first ci read
             local project = jj_project(FREEZE_SETTING)
             set_runs(stubs, project, "failed")
@@ -2932,7 +2932,7 @@ if has_jj then
     test(
         "with freeze_on_red, land refuses and says so when trunk's config cannot be read",
         function()
-            with_trigger_ci(nil, function(stubs)
+            with_trigger_ci(nil, function(stubs: string)
                 -- Fail every jj call that names the config file
                 local project = jj_project(FREEZE_SETTING)
                 set_runs(stubs, project, "failed")
@@ -2959,7 +2959,7 @@ if has_jj then
     )
 
     test("with freeze_on_red, land says so when the working copy lacks trunk's tip", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             -- Verify a card and fail the run at the trunk commit the working copy holds
             local project = jj_project(FREEZE_SETTING)
             set_runs(stubs, project, "failed")
@@ -3000,7 +3000,7 @@ if has_jj then
     end)
 
     test("without freeze_on_red, an unreadable trunk config refuses with no freeze line", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             -- Fail every jj call that names the config file, with the key unset
             local project = jj_project()
             set_runs(stubs, project, "failed")
@@ -3038,7 +3038,7 @@ if has_jj then
     end
 
     test("with freeze_on_red, a newer running run does not lift a failed one's stop", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             -- Put a running run above a failed one
             local project = jj_project(FREEZE_SETTING)
             local id = verified_card(project)
@@ -3053,7 +3053,7 @@ if has_jj then
     end)
 
     test("with freeze_on_red, a newer passed run lifts the stop of a failed one", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             -- Put a passed run above a failed one and expect the land to go on
             local project = jj_project(FREEZE_SETTING)
             local id = verified_card(project)
@@ -3068,7 +3068,7 @@ if has_jj then
     end)
 
     test("with freeze_on_red, land lands when only a queued run exists", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             -- Leave the pipeline with one queued run and no finished one
             local project = jj_project(FREEZE_SETTING)
             local id = verified_card(project)
@@ -3086,7 +3086,7 @@ if has_jj then
     end)
 
     test("with freeze_on_red, land lands once the newest trigger run is green", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             local project = jj_project(FREEZE_SETTING)
             set_runs(stubs, project, "passed")
             local id = verified_card(project)
@@ -3113,7 +3113,7 @@ if has_jj then
     end)
 
     test("without freeze_on_red, land lands past a red trigger run", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             local project = jj_project()
             set_runs(stubs, project, "failed")
             local id = verified_card(project)
@@ -3139,7 +3139,7 @@ if has_jj then
     test(
         "with freeze_on_red, the freeze passes a red pipeline that only the nightly trigger starts",
         function()
-            with_trigger_ci(nil, function(stubs)
+            with_trigger_ci(nil, function(stubs: string)
                 -- List the platforms pipeline as nightly only and fail its run at trunk
                 local project = jj_project(FREEZE_SETTING)
                 list_platforms(stubs, '{"change":false,"nightly":true,"trunk":false}')
@@ -3165,7 +3165,7 @@ if has_jj then
                 '{"change":false,"nightly":false,"trunk":true}',
                 '{"change":false,"nightly":true,"trunk":true}',
             }) do
-                with_trigger_ci(nil, function(stubs)
+                with_trigger_ci(nil, function(stubs: string)
                     -- Fail the run of a pipeline the trunk trigger starts, alone or with nightly
                     local project = jj_project(FREEZE_SETTING)
                     list_platforms(stubs, on)
@@ -3178,7 +3178,7 @@ if has_jj then
     )
 
     test("land ignores a freeze_on_red that only the change sets", function()
-        with_trigger_ci(nil, function(stubs)
+        with_trigger_ci(nil, function(stubs: string)
             -- Leave trunk without the key and add it in the card's own working copy
             local project = jj_project()
             set_runs(stubs, project, "failed")
@@ -4356,7 +4356,7 @@ if has_jj then
         store.now = function()
             return clock
         end
-        dev_os.nap = function(secs)
+        dev_os.nap = function(secs: number)
             naps[#naps + 1] = secs
             clock = clock + math.ceil(secs)
         end
@@ -5407,7 +5407,7 @@ if has_jj then
             note = function()
                 events[#events + 1] = "row"
             end,
-            renew = function(seconds)
+            renew = function(seconds: number)
                 events[#events + 1] = `renew {seconds}`
             end,
         })
@@ -7757,7 +7757,7 @@ if has_jj then
         local id = verified_card(project)
 
         -- Land it with a board that drops the color of a landed card
-        local result = land_through_stub(project, id, function(backend)
+        local result = land_through_stub(project, id, function(backend: board.Backend)
             local cards = backend.cards
             function backend:cards()
                 local list, message = cards(self)
@@ -7804,7 +7804,7 @@ if has_jj then
             approve(project, id)
 
             -- Land it with a board that cannot read the family afterwards
-            local result = land_through_stub(project, id, function(backend)
+            local result = land_through_stub(project, id, function(backend: board.Backend)
                 local family = backend.family
                 function backend:family(...)
                     if has_landed(project) then
@@ -7862,7 +7862,7 @@ if has_jj then
         local first, second = two_cards(project)
         local held = wiring.land_held
         local attempts = 0
-        wiring.land_held = function(opts)
+        wiring.land_held = function(opts: wiring.LandHeldOpts)
             attempts = attempts + 1
             if attempts == 1 then
                 trunk_moves(project, { ["docs.txt"] = "docs\n" })
@@ -7901,15 +7901,20 @@ if has_jj then
         local first, second = two_cards(project)
 
         -- Land both with a board that fails the second note
-        local result = land_through_stub(project, { first, second }, function(backend)
-            local note = backend.note
-            function backend:note(id, ...)
-                if has_landed(project) and id:sub(1, #second) == second then
-                    return nil, "board unavailable: note timed out"
+        local result = land_through_stub(
+            project,
+            { first, second },
+            function(backend: board.Backend)
+                local note = backend.note
+                function backend:note(id, ...)
+                    if has_landed(project) and id:sub(1, #second) == second then
+                        return nil, "board unavailable: note timed out"
+                    end
+                    return note(self, id, ...)
                 end
-                return note(self, id, ...)
-            end
-        end, { env = { LAND_TRUNK = LAND_TRUNK_KEEP } })
+            end,
+            { env = { LAND_TRUNK = LAND_TRUNK_KEEP } }
+        )
 
         -- Name the missing note
         eq(result.code, 1, result.message)
@@ -8470,7 +8475,7 @@ if has_jj then
         store.now = function()
             return clock
         end
-        dev_os.nap = function(secs)
+        dev_os.nap = function(secs: number)
             naps = naps + 1
             clock = clock + math.ceil(secs)
         end
@@ -9585,7 +9590,7 @@ local function git_approve(project)
     -- Send the card to review as its builder
     local id = project.id
     local builder = { DEV_AGENT = "dotfiles/builder" }
-    must(support.to_review(function(args)
+    must(support.to_review(function(args: { string })
         return git_dev(project, args, builder)
     end, id))
     tick_all(project, id, { run = git_dev })
@@ -9796,7 +9801,7 @@ test("no-change move to Done removes a real git worktree", function()
     local tree = at_root(project, path)
 
     -- Send the card to review and label it as needing no change
-    must(support.to_review(function(args)
+    must(support.to_review(function(args: { string })
         return git_dev(tree, args, { DEV_AGENT = "dotfiles/builder", DEV_WS_ROOT = base })
     end, id))
     tick_all(tree, id, { run = git_dev, extra = { DEV_WS_ROOT = base } })
@@ -9837,7 +9842,7 @@ local function land_kept_worktree(prepare)
 end
 
 test("land git worktree keeps a locked worktree and says why", function()
-    local out, path = land_kept_worktree(function(main, _, tree)
+    local out, path = land_kept_worktree(function(main: string, _: string, tree: string)
         support.git(main, "worktree", "lock", tree)
     end)
     local reason = path .. " is a locked git worktree. Run git worktree unlock first."
@@ -9855,7 +9860,7 @@ end)
 test("land git worktree keeps one beside a prunable sibling and says why", function()
     -- Land a card beside a sibling worktree whose folder is gone
     local sibling
-    local out = land_kept_worktree(function(main, folder)
+    local out = land_kept_worktree(function(main: string, folder: string)
         sibling = folder .. "/sibling"
         support.git(main, "worktree", "add", "-q", "-b", "sibling", sibling, "work")
         assert(fs.remove(sibling, { recursive = true }))

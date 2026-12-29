@@ -7,7 +7,7 @@ return command({
     group = "Share it",
     remote = false,
     requires = { "workspace" },
-    run = function(_, _, ctx)
+    run = function(_: command.Opts, _: command.Args, ctx: command.Ctx)
         return follow.run(ctx)
     end,
 })

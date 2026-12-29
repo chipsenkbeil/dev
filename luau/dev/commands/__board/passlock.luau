@@ -7,7 +7,7 @@ return command({
     hidden = true,
     remote = false,
     args = { { name = "entry", required = true } },
-    run = function(_, args)
+    run = function(_: command.Opts, args: { entry: string })
         return passlock.main(args.entry)
     end,
 })

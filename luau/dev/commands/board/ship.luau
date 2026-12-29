@@ -10,7 +10,7 @@ return command({
         { name = "rev", kind = "string", help = "The revision to ship" },
     },
     args = {},
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("ship", ctx)
     end,
 })

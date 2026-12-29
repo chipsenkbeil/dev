@@ -92,7 +92,7 @@ return command({
     flags = {
         { name = "runs", kind = "number", default = DEFAULT_RUNS, help = "Runs of each case" },
     },
-    run = function(opts, _, ctx)
+    run = function(opts: command.Opts, _: command.Args, ctx: command.Ctx)
         local runs = opts.runs
         if runs < 1 or runs % 1 ~= 0 then
             command.usage_error(ctx, "The --runs flag takes a whole number of 1 or more.")

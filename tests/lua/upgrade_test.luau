@@ -98,7 +98,7 @@ test("upgrade refuses a dev built under a cargo target folder and names it", fun
 end)
 
 test("cargo_build reads a Windows path and needs the Cargo.toml beside target", function()
-    local with = function(path)
+    local with = function(path: string)
         return path == "C:/src/dev/Cargo.toml"
     end
     ok(upgrade.cargo_build("C:\\src\\dev\\target\\release\\dev.exe", with))
@@ -177,7 +177,7 @@ local function swap_fixture()
 end
 
 local function refuse_placing(dir, back_from)
-    return function(from, to)
+    return function(from: string, to: string)
         if from == dir .. "/dev.new" and to == dir .. "/dev" then
             return nil, "placing refused"
         end
@@ -235,7 +235,7 @@ test("swap moves the old binary back from dev.old.N when the new one cannot be p
 end)
 
 local function record_aside(dir, asides)
-    return function(from, to)
+    return function(from: string, to: string)
         if from == dir .. "/dev" then
             asides[#asides + 1] = to
         end

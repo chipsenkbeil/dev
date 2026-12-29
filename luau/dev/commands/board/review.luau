@@ -46,7 +46,7 @@ return command({
     args = {
         { name = "card", help = "The card", complete = "board-card" },
     },
-    run = function(opts, args, ctx)
+    run = function(opts: command.Opts, args: command.Args, ctx: command.Ctx)
         local card_word, rev_word = shape.text(args.card), shape.text(opts.rev)
         if card_word and rev_word then
             local refusal = round_refusal(ctx.root, card_word, rev_word)

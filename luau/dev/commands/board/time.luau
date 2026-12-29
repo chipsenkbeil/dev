@@ -18,7 +18,7 @@ return command({
         { name = "first", help = "The card, or start or stop" },
         { name = "second", help = "The minutes, or the card after start or stop" },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("time", ctx)
     end,
 })

@@ -10,7 +10,7 @@ return command({
         { name = "card", help = "The card", complete = "board-card" },
         { name = "files", help = "Files to upload", list = true },
     },
-    run = function(_opts, _args, ctx)
+    run = function(_opts: command.Opts, _args: command.Args, ctx: command.Ctx)
         return require("@dev/cmd/board").invoke("attach", ctx)
     end,
 })

@@ -779,7 +779,7 @@ function M.card_view(
         local width = math.min(drawn.width, MARKDOWN_WIDTH_COLS)
         local rendered = markdown(description, { width = width, color = true })
         description = (rendered:gsub("\n+$", ""))
-        kin = kin:gsub("[^\n]+", function(line)
+        kin = kin:gsub("[^\n]+", function(line: string)
             return ui.paint(drawn, line, "dim")
         end)
         if link ~= "" then

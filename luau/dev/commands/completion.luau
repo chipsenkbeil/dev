@@ -15,7 +15,7 @@ return command({
             complete = scripts.SHELLS,
         },
     },
-    run = function(_, args, ctx): number
+    run = function(_: command.Opts, args: command.Args, ctx: command.Ctx): number
         local shell = args.shell
         local script: string? = if type(shell) == "string" then scripts.for_shell(shell) else nil
         if not script then
