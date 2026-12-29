@@ -31,8 +31,8 @@ end
 
 check("every board command file loads and returns a valid spec", function()
     local found = specs(DIR, {})
-    if #found ~= 68 then
-        error(`expected 68 board command files, found {#found}`)
+    if #found ~= 69 then
+        error(`expected 69 board command files, found {#found}`)
     end
     for _, path in ipairs(found) do
         local chunk, why = runtime.load(

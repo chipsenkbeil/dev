@@ -4,7 +4,9 @@ local command = require("@dev/command")
 local common = require("@dev/board/cli/common")
 local core = require("@dev/board/core")
 local guards = require("@dev/board/guards")
+local land = require("@dev/board/land")
 local render = require("@dev/board/render")
+local review = require("@dev/board/review")
 local runner = require("@dev/board/runner")
 local shape = require("@dev/shape")
 local text = require("@dev/text")
@@ -540,6 +542,105 @@ function M.notes(backend: core.Backend, _opts: command.Opts, args: command.Args)
         return failure(message)
     end
     return { output = comment_lines(list, { whole = true, checks = card.checks }) }
+end
+
+---The exit code of `seat need --seat` for a seat that already counts or is past its cap.
+M.SEAT_REFUSED = 3
+
+---Say what a seat's newest review is and whether it counts at the commit.
+---@param record the newest review of the seat, nil when none is recorded
+---@param counted true when the review counts at the commit
+---@return the words that follow `review:`
+local function seat_review_words(record: review.Record?, counted: boolean): string
+    if not record then
+        return "none"
+    end
+    return string.format(
+        "%s at %s, %s",
+        record.verdict or "no verdict",
+        land.short(record.commit),
+        if counted then "counts" else "does not count"
+    )
+end
+
+---Say which seats a commit of a card still needs, as `dev board seat need` does.
+---
+---With `--seat` it answers for one seat by its exit code: 0 when a dispatch is allowed, 3 when the
+---seat's review already counts or the round cap is reached, and the error code for any failure.
+---@param backend the board
+---@param opts the flags of `seat need`
+---@param args the named arguments
+---@return result the seats, or the reason a dispatch is refused
+function M.seat_need(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+    local card_word = shape.text(args.card)
+    if not card_word then
+        return usage("Needs a card.")
+    end
+    local only = shape.text(opts.seat)
+    if only and not text.index_of(review.OF_KINDS, only) then
+        return usage(`Unknown seat {only}. The seats are {table.concat(review.OF_KINDS, ", ")}.`)
+    end
+    local card, err = find_card(backend, card_word)
+    if not card then
+        return err or failure(nil)
+    end
+    local root = backend.root
+    if not root then
+        return failure("The project's root is missing, and `dev board seat need` needs it.")
+    end
+    local comments, why = backend:comments(card.id)
+    if not comments then
+        return failure(why)
+    end
+    local landing, message = land.state(root)
+    if not landing then
+        return failure(command.vcs_sentence(message or "", root))
+    end
+    local state = land.resolved(comments, landing, root)
+    local short = card.id:sub(1, core.MIN_PREFIX)
+    local cap = review.round_cap(root)
+    local seats: { core.Seat }? = nil
+    if type(backend.seats) == "function" then
+        local held, held_why = backend:seats(card.id)
+        if not held then
+            return failure(held_why or "The card's seats could not be read.")
+        end
+        seats = held
+    end
+    local lines = { `card {short} at commit {land.short(state.commit)}` }
+    if only then
+        local reason = land.seat_refusal(comments, state, root, only, short, cap, seats)
+        if reason then
+            return { output = reason, code = M.SEAT_REFUSED }
+        end
+        return { output = `dispatch of the {only} review allowed` }
+    end
+    local waiver = land.review_waiver(root, card.checks)
+    local waived = land.reviews_waived(comments, state, waiver)
+    local tests, tests_why = land.test_need(root, state.commit)
+    if not tests then
+        return failure(tests_why)
+    end
+    for _, kind in ipairs(review.OF_KINDS) do
+        local required = land.seat_required(kind, waived, tests)
+        local record, counted = land.seat_review(comments, state, root, kind)
+        local reason = land.seat_refusal(comments, state, root, kind, short, cap, seats)
+        lines[#lines + 1] = string.format(
+            "%s: %s, review: %s, dispatch: %s",
+            kind,
+            if required then "required" else "not required",
+            seat_review_words(record, counted),
+            reason or "allowed"
+        )
+    end
+    local rounds = review.standing(comments, state.commit)
+    local round_reason = review.cap_refusal(short, comments, state.commit, cap)
+    lines[#lines + 1] =
+        string.format("rounds: %d of %d, dispatch: %s", rounds, cap, round_reason or "allowed")
+    local linted = land.row_passed(comments, state, { prefix = check.LINT_ROW, rows = card.checks })
+    lines[#lines + 1] =
+        `lint: {if linted then "passed" else "not passed"} at commit {land.short(state.commit)}`
+    return { output = table.concat(lines, "\n") }
 end
 
 ---Print a card's history.

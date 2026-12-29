@@ -4578,6 +4578,19 @@ commit that is already in a round is never refused, and a value that is not a
 whole number from 1 up ends the command with exit 1. The count reads the card's
 `dev-review` comments.
 
+`review` also refuses a recheck of a seat whose newest review already counts and
+is `clean` at the commit the recheck names. Land counts that review there
+without one. A review counts at the same commit and over an empty interdiff, as
+land counts it, so a rebase or a change of the description keeps it and any
+other change does not. The command exits 1, records nothing, and says
+which review is clean at which commit. A review of the seat, a recheck of a seat
+with no counting review and a recheck of a seat whose counting review is `minor`
+or `needs-work` are never refused. A project that sets `require_recheck` under
+`[board.land]` needs a recheck after a clean review, so none is refused there.
+On a board with seats, a recheck seat that holds a verdict of another patch is
+cleared only by a recheck, so none is refused then either.
+`dev board seat need` tells a runner the same before it starts a reviewer.
+
 `dev board lift CARD --reason TEXT` lifts the cap for that one card, so a
 capped card whose last fix is a new commit can still be reviewed and landed.
 It writes one `status` comment that begins with a reserved first line and has
@@ -4877,6 +4890,28 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   that holds none. `--board B` reads the named Pomb board from any repo, as
   `add` and `show` do. A local board has no board-level seats, so it exits 1.
   `init` reads the same seats before it adds the missing ones.
+- `dev board seat need CARD [--seat KIND]` says which review seats the card's
+  commit still needs, to dispatch no reviewer that land would not
+  use. It reads the card's `dev-review` comments at the working-copy commit and
+  prints one line per seat (`code`, `style` and `test`) with whether the diff
+  requires it, the verdict and commit of its newest review, whether that review
+  counts, and whether a dispatch is allowed. The code and style seats are
+  required unless a passed `review_exempt_check` row waives them, and the test
+  seat is required when the commit edits a test, by the rule `review` above
+  gives and land applies. A review counts where land counts it: at the same
+  commit or at an earlier one over an empty interdiff, whatever its verdict.
+  Both read the same function, so the command and land never disagree. A
+  rebase or a description change keeps a review, and a whitespace or comment
+  change does not. A last `rounds: N of CAP` line gives the counted review
+  rounds against the cap, with the round cap refusal in place of `allowed`
+  once the card is past it, and a `lint:` line says whether a row that starts
+  with `dev --remote lint` passed in the newest check at the commit. With
+  `--seat KIND` (`code`, `style` or `test`) the command prints one line and
+  answers by its exit code: 0 when a dispatch is allowed, 3 when the seat's
+  newest review is `clean` and already counts or the card is past its round
+  cap, with the reason as the line, and 1 or 2 for any error, so a hook that
+  reads the code fails open on anything else than 3. A seat that is not
+  required still reads 0. The command changes nothing on the board.
 - `dev board seat reset CARD SEAT` frees a seat that another credential holds,
   so the next review takes it. A review refused with `seat_held` names this
   command. The reset reads the seat, drops it with `DELETE` on

@@ -459,6 +459,24 @@ function M.review(backend: core.Backend, opts: command.Opts, args: command.Args)
             `Card {short} records change {recorded} but this commit is change {rev.change}. Run \`dev board review\` from the change's workspace, or run \`dev board check\` at this commit first to re-point the card.`
         )
     end
+    if kind == review.Kind.RECHECK and of then
+        local seats: { core.Seat }? = nil
+        if type(backend.seats) == "function" then
+            seats = backend:seats(card.id)
+        end
+        local settled = if type(backend.seats) == "function" and not seats
+            then nil
+            else land.seat_settled(
+                past,
+                { commit = rev.commit, change = rev.change },
+                root,
+                of,
+                seats
+            )
+        if settled then
+            return failure(`{settled} A recheck of the {of} seat has nothing to cover.`)
+        end
+    end
     local ok: boolean?
     local seat_message: string?
     local warnings: { string }?

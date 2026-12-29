@@ -159,8 +159,9 @@ local DOUBLE_DASH = "--"
 local STATE_SECONDS = 20
 local STANDARD_TEST = "test"
 local STANDARD_JOBS: { [string]: boolean } = { lint = true, [STANDARD_TEST] = true }
-local STANDARD_ROWS: { [string]: boolean } =
-    { ["dev --remote lint"] = true, ["dev --remote test"] = true }
+---The checks row that runs the lint
+M.LINT_ROW = "dev --remote lint"
+local STANDARD_ROWS: { [string]: boolean } = { [M.LINT_ROW] = true, ["dev --remote test"] = true }
 local LOGS_SECONDS = 60
 local TREE_SHOWN = 12
 local PASSED_STATE = "passed"

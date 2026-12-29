@@ -1147,7 +1147,7 @@ Finds the role and every board by name, then sends one grant for each board. An 
 
 ## dev board seat
 
-List a board's reviewer seats or free one a credential holds: ls, reset
+List a board's reviewer seats, say which a commit needs or free one a credential holds: ls, need, reset
 
 ### dev board seat ls
 
@@ -1162,6 +1162,24 @@ dev board seat ls [flags]
 **Flags**
 
 - `--board <string>`: The board to read, when not this one
+
+### dev board seat need
+
+Say which reviewer seats a commit of the card still needs
+
+**Usage**
+
+```
+dev board seat need [flags] [card]
+```
+
+**Flags**
+
+- `--seat <string>`: Answer for one seat by exit code: 0 dispatch allowed, 3 already counts or past the cap, 1 or 2 an error
+
+**Arguments**
+
+- `[card]`: The card
 
 ### dev board seat reset
 

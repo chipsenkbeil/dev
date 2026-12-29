@@ -124,6 +124,9 @@ local function same_patch(root: string?, state: check.State): (commit: string) -
     end
 end
 
+---The setting that makes land ask for a clean recheck of every required kind
+M.REQUIRE_RECHECK_KEY = "board.land.require_recheck"
+
 local function count_lines(text: string): number
     local n = 0
     for _ in text:gmatch("[^\n]+") do
@@ -330,7 +333,7 @@ function M.review_waiver(root: string, rows: { string }): Waiver?
     return { prefix = prefix, rows = rows }
 end
 
----Say whether the recorded check at a commit passed every row that starts with the waiver prefix.
+---Say whether the recorded check at a commit passed every row that starts with a prefix.
 ---
 ---A row starts with the prefix when it equals the prefix or continues it after a space, so the
 ---prefix `dev bump check` matches `dev bump check --all` and never `dev bump checkout`.
@@ -342,9 +345,9 @@ end
 ---give false. A per-card record written by a union check reads the same as a single-card one.
 ---@param comments the card's comments, oldest first
 ---@param state the commit that would land
----@param waiver the waiver, nil when the key is unset
----@return exempt true when the code and style reviews are waived
-function M.reviews_waived(comments: { core.Comment }, state: check.State, waiver: Waiver?): boolean
+---@param waiver the row prefix and the card's rows
+---@return passed true when a row starts with the prefix and every such row passed
+function M.row_passed(comments: { core.Comment }, state: check.State, waiver: Waiver?): boolean
     if not waiver or waiver.prefix == "" then
         return false
     end
@@ -374,6 +377,36 @@ function M.reviews_waived(comments: { core.Comment }, state: check.State, waiver
         end
     end
     return matched
+end
+
+---Say whether the recorded check at a commit passed the rows the review waiver names.
+---
+---`row_passed` reads the check against the waiver's prefix.
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@param waiver the waiver, nil when the key is unset
+---@return exempt true when the code and style reviews are waived
+function M.reviews_waived(comments: { core.Comment }, state: check.State, waiver: Waiver?): boolean
+    return M.row_passed(comments, state, waiver)
+end
+
+---Say whether a recorded review counts at the commit that would land.
+---
+---It counts when it is of the same change and sits at the commit, at an earlier commit with the
+---same patch, or at the carried commit, whatever its verdict. A verdict that is not clean is
+---`refused_reviews`' to name.
+---@param record the review record
+---@param state the commit that would land
+---@param same whether a commit holds the same patch, from `same_patch`
+---@param carried the commit whose reviews carry over, nil for none
+---@return counts true when the review is current at the commit
+function M.counts(
+    record: review.Record,
+    state: check.State,
+    same: (commit: string) -> boolean,
+    carried: string?
+): boolean
+    return of_change(record, state) and (same(record.commit) or record.commit == carried)
 end
 
 ---List what the recorded reviews still lack for a commit.
@@ -425,7 +458,12 @@ function M.missing_reviews(
         end)
     end
     local function has_here(kind: string, of: string?): boolean
-        return has_kind(kind, same, of)
+        for _, record in ipairs(reviews) do
+            if record.kind == kind and record.of == of and M.counts(record, state, same) then
+                return true
+            end
+        end
+        return false
     end
     local missing: { string } = {}
     for _, kind in ipairs(review.OF_KINDS) do
@@ -459,6 +497,42 @@ function M.missing_reviews(
     return missing
 end
 
+---Say whether a record is a review of a seat or a recheck of it.
+---@param record the review record
+---@param seat the review kind the seat holds
+---@return true for a review of the kind and a recheck that covers it
+local function is_seat_record(record: review.Record, seat: string): boolean
+    return record.kind == seat or (record.kind == review.Kind.RECHECK and record.of == seat)
+end
+
+---List the files that make a commit need a test review.
+---
+---A touched path under a test path counts, and so does a Rust file in `rust_tests`. Land and
+---`dev board seat need` both decide the test seat through this list.
+---@param touched the paths the commit touches
+---@param test_paths the path prefixes that hold tests, which default to `tests/`
+---@param rust_tests the Rust files whose test code the commit changes
+---@return tests the test files, empty when the commit needs no test review
+function M.test_files(
+    touched: { string }?,
+    test_paths: { string }?,
+    rust_tests: { string }?
+): { string }
+    local tests: { string }, listed: { [string]: boolean } = {}, {}
+    for _, path in ipairs(touched or {}) do
+        if select.is_test_path(path, test_paths) then
+            tests[#tests + 1] = path
+            listed[path] = true
+        end
+    end
+    for _, path in ipairs(rust_tests or {}) do
+        if not listed[path] then
+            tests[#tests + 1] = path
+        end
+    end
+    return tests
+end
+
 export type MissingTestReviewOpts = {
     ---the project root, which lets an identical earlier patch count
     root: string?,
@@ -488,34 +562,17 @@ function M.missing_test_review(
     state: check.State,
     opts: MissingTestReviewOpts
 ): string?
-    local tests: { string }, listed: { [string]: boolean } = {}, {}
-    for _, path in ipairs(opts.touched or {}) do
-        if select.is_test_path(path, opts.test_paths) then
-            tests[#tests + 1] = path
-            listed[path] = true
-        end
-    end
-    for _, path in ipairs(opts.rust_tests or {}) do
-        if not listed[path] then
-            tests[#tests + 1] = path
-        end
-    end
+    local tests = M.test_files(opts.touched, opts.test_paths, opts.rust_tests)
     if #tests == 0 then
         return nil
     end
     local same = same_patch(opts.root, state)
     for _, comment in ipairs(comments) do
         local record: review.Record? = review.parse(comment.body)
-        local is_test = record
-            and (
-                record.kind == review.Kind.TEST
-                or (record.kind == review.Kind.RECHECK and record.of == review.Kind.TEST)
-            )
         if
-            is_test
-            and record
-            and of_change(record, state)
-            and (same(record.commit) or record.commit == opts.carried)
+            record
+            and is_seat_record(record, review.Kind.TEST)
+            and M.counts(record, state, same, opts.carried)
         then
             return nil
         end
@@ -530,6 +587,119 @@ function M.missing_test_review(
         label,
         M.short(state.commit)
     )
+end
+
+---Find the newest review of a seat, and say whether it counts at the commit that would land.
+---
+---A review of the seat or a recheck of it counts as `counts` says. The newest one that counts is
+---preferred over a newer one that does not.
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@param root the project root, which lets an identical earlier patch count
+---@param seat the review kind the seat holds
+---@return record the review, nil when the seat has none on the change
+---@return counted true when the review counts at the commit
+function M.seat_review(
+    comments: { core.Comment },
+    state: check.State,
+    root: string?,
+    seat: string
+): (review.Record?, boolean)
+    state = M.resolved(comments, state, root)
+    local same = same_patch(root, state)
+    local newest: review.Record? = nil
+    local current: review.Record? = nil
+    for _, comment in ipairs(comments) do
+        local record: review.Record? = review.parse(comment.body)
+        if record and of_change(record, state) and is_seat_record(record, seat) then
+            newest = record
+            if M.counts(record, state, same) then
+                current = record
+            end
+        end
+    end
+    return current or newest, current ~= nil
+end
+
+---Say whether the diff requires a seat.
+---
+---The test seat is required when the commit edits a test, as `missing_test_review` reads it. The
+---code and style seats are required unless the review waiver dropped them.
+---@param seat the review kind the seat holds
+---@param waived true when `reviews_waived` accepts the waiver
+---@param tests the test files from `test_files`
+---@return required true when land asks for the seat
+function M.seat_required(seat: string, waived: boolean, tests: { string }): boolean
+    if seat == review.Kind.TEST then
+        return #tests > 0
+    end
+    return not waived
+end
+
+---Say why a recheck of a seat has nothing to cover at a commit, if it has not.
+---
+---A seat whose newest counting review is clean has nothing to redo. A project that sets
+---`require_recheck` needs a recheck after a clean review, so none is refused there. A recheck seat
+---that holds a verdict of another patch is only cleared by a recheck, so none is refused then.
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@param root the project root, which lets an identical earlier patch count
+---@param seat the review kind the seat holds
+---@param seats the card's seats, nil when they are not read
+---@return the reason, nil when a recheck is wanted
+function M.seat_settled(
+    comments: { core.Comment },
+    state: check.State,
+    root: string?,
+    seat: string,
+    seats: { core.Seat }?
+): string?
+    if root and config.get(root, M.REQUIRE_RECHECK_KEY) == true then
+        return nil
+    end
+    local same = same_patch(root, state)
+    for _, held in ipairs(seats or {}) do
+        local revision = held.revision
+        if
+            held.name == review.seat(review.Kind.RECHECK, seat)
+            and held.verdict ~= nil
+            and not (revision ~= nil and same(revision))
+        then
+            return nil
+        end
+    end
+    local record, counted = M.seat_review(comments, state, root, seat)
+    if not record or not counted or record.verdict ~= review.Verdict.CLEAN then
+        return nil
+    end
+    return `The {seat} review by {record.by} is clean at commit {M.short(record.commit)} and counts at commit {M.short(
+        state.commit
+    )}.`
+end
+
+---Say why a review of a seat is not worth dispatching at a commit, if it is not.
+---
+---A seat that `seat_settled` names has nothing to redo, and a card past its round cap takes no
+---review at a commit that holds none.
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@param root the project root, which lets an identical earlier patch count
+---@param seat the review kind the seat holds
+---@param short the card's short id
+---@param cap the review round cap
+---@param seats the card's seats, nil when they are not read
+---@return the reason, nil when a dispatch is allowed
+function M.seat_refusal(
+    comments: { core.Comment },
+    state: check.State,
+    root: string?,
+    seat: string,
+    short: string,
+    cap: number,
+    seats: { core.Seat }?
+): string?
+    return M.seat_settled(comments, state, root, seat, seats)
+        or review.cap_refusal(short, comments, state.commit, cap)
 end
 
 ---Build the key of a review slot from its kind and the kind it rechecks.
@@ -562,7 +732,7 @@ function M.refused_reviews(
     local cleared: { [string]: boolean } = {}
     for _, comment in ipairs(comments) do
         local record: review.Record? = review.parse(comment.body)
-        if record and of_change(record, state) and same(record.commit) then
+        if record and M.counts(record, state, same) then
             latest[slot_key(record.kind, record.of)] = record
             if record.kind == review.Kind.RECHECK and record.of then
                 cleared[record.of] = record.verdict == review.Verdict.CLEAN
@@ -2102,6 +2272,28 @@ function M.rust_tests(root: string, commit: string, touched: { string }): { stri
         )
     end
     return patch and M.rust_test_files(patch)
+end
+
+---List the files that make a commit need a test review, reading the inputs as land reads them.
+---@param root the project root
+---@param commit the revset of one jj commit or the id of one git commit
+---@return tests the test files, nil when an input could not be read
+---@return why what could not be read
+function M.test_need(root: string, commit: string): ({ string }?, string?)
+    local tool = vcs.LABEL[vcs.backend(root) or vcs.JJ]
+    local touched = M.touched(root, commit)
+    if not touched then
+        return nil, `{tool} could not list the files the commit touches.`
+    end
+    local test_paths, why = M.test_paths(root)
+    if not test_paths then
+        return nil, why
+    end
+    local rust_tests = M.rust_tests(root, commit, touched)
+    if not rust_tests then
+        return nil, `{tool} could not read the diff of the Rust files.`
+    end
+    return M.test_files(touched, test_paths, rust_tests), nil
 end
 
 ---Turn a path glob into a Lua pattern, where `**` crosses a slash and `*` and `?` stay inside one

@@ -158,6 +158,7 @@ commands.history = read.history
 commands.flow = read.flow
 commands.show = read.show
 commands.questions = read.questions
+commands["seat need"] = read.seat_need
 commands.add = write.add
 commands.note = write.note
 commands.edit = write.edit

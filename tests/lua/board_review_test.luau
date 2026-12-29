@@ -3,6 +3,8 @@
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
+local check = require("@dev/board/check")
+local land = require("@dev/board/land")
 local tokenfile = require("@dev/board/tokenfile")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
@@ -49,6 +51,25 @@ end
 local function must(first, second)
     local code = type(first) == "number" and first or second
     assert(code == 0, tostring(first))
+end
+
+local function git_in(root, ...)
+    must(os.run({
+        "git",
+        "-C",
+        root,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        ...,
+    }, { stdout = "null" }))
+end
+
+local function head_of(root)
+    return (os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):gsub("\n$", ""))
 end
 
 local function card_in(root, home)
@@ -220,7 +241,11 @@ test("review on a local board answers the seat and a later review replaces it", 
         revision = newer,
     })
 
-    -- Record a recheck of the code seat and expect its own seat answered, not the code seat
+    -- Change the patch so the clean review no longer counts, and recheck the code seat
+    assert(fs.write(root .. "/changed.txt", "changed\n"))
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-q", "-m", "changed")
+    local changed = head_of(root)
     out, code = record("HEAD", review.Verdict.NEEDS_WORK, review.Kind.RECHECK, review.Kind.CODE)
     eq(code, 0, out)
     eq(seat_named(RECHECK_SEAT), {
@@ -228,7 +253,7 @@ test("review on a local board answers the seat and a later review replaces it", 
         holder = "rev1",
         role = review.SEAT_ROLE,
         verdict = review.SEAT_VERDICTS[review.Verdict.NEEDS_WORK],
-        revision = newer,
+        revision = changed,
     })
     eq(code_seat().verdict, review.SEAT_VERDICTS[review.Verdict.CLEAN])
 end)
@@ -639,7 +664,7 @@ test("review recheck needs of code, style or test, and of goes with no other kin
     -- Make a card and a way to spell a review with or without --of
     local root, home = git_root()
     local id = card_in(root, home)
-    local function review_args(kind, of)
+    local function review_args(kind, of, verdict)
         local args = {
             "board",
             "review",
@@ -651,7 +676,7 @@ test("review recheck needs of code, style or test, and of goes with no other kin
             "--rev",
             "HEAD",
             "--verdict",
-            "clean",
+            verdict or "clean",
         }
         if of then
             args[#args + 1] = "--of"
@@ -679,7 +704,7 @@ test("review recheck needs of code, style or test, and of goes with no other kin
     eq(#comments(home), 1)
 
     -- Accept a test review and a recheck of test, and record each as its own kind
-    out, code = dev(root, home, review_args("test"))
+    out, code = dev(root, home, review_args("test", nil, "minor"))
     eq(code, 0, out)
     out, code = dev(root, home, review_args("recheck", "test"))
     eq(code, 0, out)
@@ -814,7 +839,7 @@ test("review refuses a fourth commit after three rounds with a code or test find
     local ids = commit_ids(root, head, 4)
     local out, code = review_commit(root, home, id, ids[1], "test", nil, "minor")
     eq(code, 0, out)
-    out, code = review_commit(root, home, id, ids[2], "test", nil, "clean")
+    out, code = review_commit(root, home, id, ids[2], "test", nil, "minor")
     eq(code, 0, out)
     out, code = review_commit(root, home, id, ids[2], "recheck", "test", "minor")
     eq(code, 0, out)
@@ -881,6 +906,247 @@ test("review refuses a second commit at a cap of 1 once one round holds a findin
     out, code = review_commit(root, home, id, ids[2], "code")
     eq(code, 1, out)
     ok(out:find("past its review round cap of 1", 1, true), out)
+end)
+
+local KIND, VERDICT = review.Kind, review.Verdict
+
+local function need(root, home, id, ...)
+    return dev(root, home, { "board", "seat", "need", id, ... })
+end
+
+local function comment_list(home)
+    local list = {}
+    for _, comment in ipairs(comments(home)) do
+        list[#list + 1] = { body = comment.body }
+    end
+    return list
+end
+
+test("seat need prints each seat and whether its review counts", function()
+    -- Record a clean code review at the commit
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    local out, code = review_commit(root, home, id, head, KIND.CODE, nil, VERDICT.CLEAN)
+    eq(code, 0, out)
+
+    -- Print the seat with its verdict, its commit and that it counts
+    out, code = need(root, home, id)
+    eq(code, 0, out)
+    local short = land.short(head)
+    ok(
+        out:find(
+            `code: required, review: clean at {short}, counts, dispatch: The code review`,
+            1,
+            true
+        ),
+        out
+    )
+    ok(out:find("style: required, review: none, dispatch: allowed", 1, true), out)
+
+    -- Answer for one seat by exit code
+    out, code = need(root, home, id, "--seat", KIND.CODE)
+    eq(code, 3, out)
+    ok(out:find("is clean at commit", 1, true), out)
+    out, code = need(root, home, id, "--seat", KIND.STYLE)
+    eq(code, 0, out)
+    out, code = need(root, home, id, "--seat", "docs")
+    eq(code, 2, out)
+end)
+
+test("seat need and land agree on when a review counts", function()
+    -- Review the commit, then change only its description
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    for _, kind in ipairs({ KIND.CODE, KIND.STYLE }) do
+        local out, code = review_commit(root, home, id, head, kind, nil, VERDICT.CLEAN)
+        eq(code, 0, out)
+    end
+    git_in(root, "commit", "-q", "--amend", "-m", "base again")
+    local state = assert(land.state(root))
+    ok(state.commit ~= head)
+
+    -- Expect land to miss nothing and the command to count both reviews
+    eq(land.missing_reviews(comment_list(home), state, root), {})
+    local out, code = need(root, home, id)
+    eq(code, 0, out)
+    ok(
+        out:find("code: required, review: clean at " .. land.short(head) .. ", counts", 1, true),
+        out
+    )
+    ok(
+        out:find("style: required, review: clean at " .. land.short(head) .. ", counts", 1, true),
+        out
+    )
+end)
+
+test("any non empty interdiff still needs every seat", function()
+    -- Review the commit, then change only whitespace in a file
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    for _, kind in ipairs({ KIND.CODE, KIND.STYLE }) do
+        local out, code = review_commit(root, home, id, head, kind, nil, VERDICT.CLEAN)
+        eq(code, 0, out)
+    end
+    local config = assert(fs.read(root .. "/.dev/config.toml"))
+    assert(fs.write(root .. "/.dev/config.toml", config .. "\n"))
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-q", "--amend", "-m", "base again")
+    local state = assert(land.state(root))
+
+    -- Expect land to miss both reviews and the command to count neither
+    eq(#land.missing_reviews(comment_list(home), state, root), 2)
+    local out, code = need(root, home, id)
+    eq(code, 0, out)
+    ok(
+        out:find(
+            "code: required, review: clean at " .. land.short(head) .. ", does not count",
+            1,
+            true
+        ),
+        out
+    )
+    ok(
+        out:find(
+            "style: required, review: clean at " .. land.short(head) .. ", does not count",
+            1,
+            true
+        ),
+        out
+    )
+    out, code = need(root, home, id, "--seat", KIND.CODE)
+    eq(code, 0, out)
+end)
+
+test("seat need names required seats rounds and lint state", function()
+    -- Edit a test in the commit and record a finding on it
+    local root, home = git_root()
+    local id = card_in(root, home)
+    assert(fs.mkdir(root .. "/tests", { parents = true }))
+    assert(fs.write(root .. "/tests/a_test.lua", "one\n"))
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-q", "--amend", "-m", "test: a")
+    local head = head_of(root)
+    local out, code = review_commit(root, home, id, head, KIND.CODE, nil, VERDICT.NEEDS_WORK)
+    eq(code, 0, out)
+
+    -- Expect the test seat required, one round of three and no lint pass
+    out, code = need(root, home, id)
+    eq(code, 0, out)
+    ok(out:find("test: required, review: none", 1, true), out)
+    ok(out:find("rounds: 1 of 3, dispatch: allowed", 1, true), out)
+    ok(out:find("lint: not passed at commit " .. land.short(head), 1, true), out)
+
+    -- Append a passing check record for the card's lint row and expect the lint line to pass
+    local file = support.board_file(home, "mine")
+    local doc = assert(json.decode(assert(fs.read(file))))
+    local record = {}
+    for key, value in pairs(doc.cards[1].comments[1]) do
+        record[key] = value
+    end
+    record.body = check.record(
+        { commit = head, change = "-" },
+        { { run = support.READY_CHECKS[1], result = check.Result.PASS, run_id = "abc123" } }
+    )
+    table.insert(doc.cards[1].comments, record)
+    assert(fs.write(file, assert(json.encode(doc))))
+    out, code = need(root, home, id)
+    eq(code, 0, out)
+    ok(out:find("lint: passed at commit " .. land.short(head), 1, true), out)
+
+    -- Drop the code and style seats under a waiver and keep the test seat for a test edit
+    eq(land.seat_required(review.Kind.CODE, true, { "tests/a_test.lua" }), false)
+    eq(land.seat_required(review.Kind.STYLE, true, {}), false)
+    eq(land.seat_required(review.Kind.TEST, true, { "tests/a_test.lua" }), true)
+    eq(land.seat_required(review.Kind.TEST, false, {}), false)
+end)
+
+test("seat need marks the test seat not required for a commit with no test", function()
+    local root, home = git_root()
+    local id = card_in(root, home)
+    local out, code = need(root, home, id)
+    eq(code, 0, out)
+    ok(out:find("test: not required, review: none", 1, true), out)
+end)
+
+test("seat need refuses a dispatch past the round cap", function()
+    -- Set a cap of 1, record a finding and move to a commit with another patch
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    assert(fs.write(
+        root .. "/.dev/config.toml",
+        table.concat({
+            "[board]",
+            'backend = "local"',
+            'name = "mine"',
+            "[board.review]",
+            "round_cap = 1",
+            "",
+        }, "\n")
+    ))
+    local out, code = review_commit(root, home, id, head, KIND.CODE, nil, VERDICT.NEEDS_WORK)
+    eq(code, 0, out)
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-q", "--amend", "-m", "base again")
+
+    -- Expect the exit code of a refusal with the cap in the reason
+    out, code = need(root, home, id, "--seat", review.Kind.STYLE)
+    eq(code, 3, out)
+    ok(out:find("past its review round cap of 1", 1, true), out)
+
+    -- Print the refusal on the rounds line and on every seat line
+    out, code = need(root, home, id)
+    eq(code, 0, out)
+    ok(out:find("rounds: 1 of 1, dispatch: Card", 1, true), out)
+    ok(out:find("style: required, review: none, dispatch: Card", 1, true), out)
+end)
+
+test("review refuses a recheck for a seat that already counts", function()
+    -- Record a clean code review
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    local out, code = review_commit(root, home, id, head, KIND.CODE, nil, VERDICT.CLEAN)
+    eq(code, 0, out)
+
+    -- Refuse the recheck at the same commit and record nothing
+    out, code = review_commit(root, home, id, head, KIND.RECHECK, KIND.CODE, VERDICT.CLEAN)
+    eq(code, 1, out)
+    ok(out:find("The code review by rev1 is clean at commit", 1, true), out)
+    ok(out:find("nothing to cover", 1, true), out)
+    eq(#comments(home), 1)
+
+    -- Refuse it after a description-only change too
+    git_in(root, "commit", "-q", "--amend", "-m", "base again")
+    local moved = head_of(root)
+    out, code = review_commit(root, home, id, moved, KIND.RECHECK, KIND.CODE, VERDICT.CLEAN)
+    eq(code, 1, out)
+    eq(#comments(home), 1)
+
+    -- Take a recheck of a seat with no review, and a full review of the seat that counts
+    out, code = review_commit(root, home, id, moved, KIND.RECHECK, KIND.STYLE, VERDICT.CLEAN)
+    eq(code, 0, out)
+    out, code = review_commit(root, home, id, moved, KIND.CODE, nil, VERDICT.CLEAN)
+    eq(code, 0, out)
+end)
+
+test("a recheck seat holding a verdict of another patch keeps a recheck allowed", function()
+    -- Record a clean code review at the commit
+    local state = { commit = "c2c2c2c2c2c2", change = "-" }
+    local body = review.record(KIND.CODE, "r", state, VERDICT.CLEAN)
+    local comments_of = { { body = body } }
+
+    -- Refuse a recheck for a seat that no recheck seat holds a stale verdict on
+    ok(land.seat_settled(comments_of, state, nil, KIND.CODE, {}), "settled")
+    local fresh = { { name = "recheck-code", verdict = "approved", revision = state.commit } }
+    ok(land.seat_settled(comments_of, state, nil, KIND.CODE, fresh), "settled")
+
+    -- Allow it when the recheck seat answered another patch. Only a recheck clears that seat
+    local stale =
+        { { name = "recheck-code", verdict = "changes_needed", revision = "b1b1b1b1b1b1" } }
+    eq(land.seat_settled(comments_of, state, nil, KIND.CODE, stale), nil)
+
+    -- Tell `seat need` the same through its refusal
+    ok(land.seat_refusal(comments_of, state, nil, KIND.CODE, "abc", 3, fresh), "refused")
+    eq(land.seat_refusal(comments_of, state, nil, KIND.CODE, "abc", 3, stale), nil)
 end)
 
 local function lift(root, home, id, agent, reason, extra)

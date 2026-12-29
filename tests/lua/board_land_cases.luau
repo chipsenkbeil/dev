@@ -3949,7 +3949,7 @@ if has_jj then
         }
         for _, verdict in ipairs({ review.Verdict.NEEDS_WORK, review.Verdict.MINOR }) do
             for _, case in ipairs(cases) do
-                local project = jj_project()
+                local project = jj_project(REQUIRE_RECHECK)
                 local id = verified_card(project)
                 must(
                     record_review(
