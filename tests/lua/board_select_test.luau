@@ -124,6 +124,17 @@ test("a changed suite alone picks only itself", function()
     eq(got, { "tests/lua/text_test.luau" })
 end)
 
+test("pick leaves the row whole for a touched native suite", function()
+    -- Touch a native suite alone, then beside a module
+    local all = with_binary_suites()
+    local alone = select.pick(all, { "tests/native/os_test.luau" })
+    local beside = select.pick(all, { LIB .. "text.luau", "tests/native/os_test.luau" })
+
+    -- Expect the whole row in both cases
+    eq(alone, nil)
+    eq(beside, nil)
+end)
+
 test("a module and a suite pick both", function()
     local got = select.pick(sources(), { LIB .. "text.luau", "tests/lua/board_test.luau" })
     eq(got, { "tests/lua/board_test.luau", "tests/lua/text_test.luau" })

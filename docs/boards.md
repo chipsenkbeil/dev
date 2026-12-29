@@ -2170,7 +2170,9 @@ source_tree_rows = ["dev regress", "dev oracle check"]
 `dev --remote test` row, one with no words after it, to the suites that cover
 the working-copy change. This is the selection rule:
 
-- A touched suite is picked itself.
+- A touched suite is picked itself. A touched suite under `tests/native/`
+  leaves the whole row running, alone or beside a Lua module. A path-filtered
+  run refuses that path.
 - A touched Lua module picks every Lua suite that requires it, directly,
   through the modules that require it, or through a concatenated require such
   as `require("@dev/pkg/" .. name)`, and no other suite. A Luau module is a

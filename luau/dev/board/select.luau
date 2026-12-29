@@ -255,8 +255,10 @@ end
 
 ---Pick the suites that cover a change from the text of every Lua file and suite.
 ---
----A touched suite is picked itself. A touched Lua module picks every Lua suite that requires it,
----directly, through the modules that require it, or through a concatenated require, and no other.
+---A touched suite is picked itself, except one under `tests/native/`, which leaves the map unsure.
+---A path-filtered test run refuses that path. A touched Lua module picks every Lua suite that
+---requires it, directly, through the modules that require it, or through a concatenated require,
+---and no other.
 ---A touched module under `luau/dev/` also picks every suite that drives the dev binary, which
 ---embeds it. A touched module also picks every suite outside `tests/native/` whose text names the
 ---module's file name as a whole name, which catches a suite that reads the source by path.
@@ -286,6 +288,9 @@ function M.pick(sources: Sources, touched: { string }): ({ string }?, { string }
     for _, path in ipairs(touched) do
         local name = names[path]
         if is_suite(path) then
+            if path:sub(1, #NATIVE_PREFIX) == NATIVE_PREFIX then
+                return nil, added
+            end
             if sources[path] then
                 selected[path] = true
             end
