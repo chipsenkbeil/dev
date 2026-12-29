@@ -716,6 +716,180 @@ test("trunk uncovered reads as unreadable when ci is down or missing", function(
     eq(bare[2], false)
 end)
 
+---Make `root` a git checkout that sits behind an origin holding files it lacks.
+---@param root the sandbox root, which becomes the checkout
+---@param files the text of each file the newer commits add, by path
+---@param commits how many commits the origin holds past the checkout, the first adding the files
+---@return tip the full id of the origin's newest commit
+local function checkout_behind(root, files, commits)
+    -- Push a base commit to a bare origin
+    local origin = `{support.tempdir()}/origin.git`
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "commit", "-q", "--allow-empty", "-m", "base")
+    support.git(root, "init", "-q", "--bare", "-b", "master", origin)
+    support.git(root, "remote", "add", "origin", origin)
+    support.git(root, "push", "-q", "origin", "master")
+
+    -- Push the newer commits, the first holding the files
+    for i = 1, commits do
+        if i == 1 then
+            for path, text in pairs(files) do
+                assert(fs.mkdir(fs.dirname(`{root}/{path}`), { parents = true }))
+                assert(fs.write(`{root}/{path}`, text))
+                support.git(root, "add", path)
+            end
+        end
+        support.git(root, "commit", "-q", "--allow-empty", "-m", `ahead {i}`)
+        support.git(root, "push", "-q", "origin", "master")
+    end
+
+    -- Leave the checkout on the base commit
+    local tip = os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):match("^%x+")
+    support.git(root, "reset", "-q", "--hard", `HEAD~{commits}`)
+    return tip
+end
+
+test("the trunk report reads the pipelines of trunk, which the working copy lacks", function()
+    -- Give trunk a nightly pipeline file the checkout lacks and fail its newest run
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(`{root}/ci_pipelines`, ""))
+    local files = {
+        [".ci/nightly"] = pipeline_json("nightly", { nightly = true }) .. "\n",
+        [".ci/deep"] = pipeline_json("deep", { nightly = true }) .. "\n",
+    }
+    local tip = checkout_behind(root, files, 1)
+    runs_file(root, "nightly", { { run = "n1", commit = tip, status = "failed" } })
+    runs_file(root, "deep", { { run = "d1", commit = tip, status = "passed" } })
+    local board = fake_board({})
+
+    -- Expect the card for the run, though the working copy holds no `.ci` folder
+    local line = trunk_report(root, board.open, board.add)
+    eq(fs.exists(`{root}/.ci`), false)
+    eq(line, `nightly: run n1 failed at {tip:sub(1, 8)}, card card-1`)
+    eq(board.added[1][1], `nightly run n1 failed at {tip:sub(1, 8)}`)
+
+    -- Expect ci to list a scratch copy of every file under trunk's folder, removed afterwards
+    local calls = board_sandbox_support.read(root, "ci_calls")
+    eq(calls:find(`-C {root} run --list`, 1, true), nil, calls)
+    ok(calls:find("--pipeline deep", 1, true), calls)
+    local scratch = calls:match("%-C (%S+) run %-%-list %-%-all %-%-json")
+    ok(scratch, calls)
+    eq(fs.exists(scratch), false)
+end)
+
+test("the trunk report lists no pipeline trunk removed", function()
+    -- Leave a pipeline in the working copy listing that trunk's files no longer hold
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(`{root}/ci_pipelines`, pipeline_json("old", { nightly = true }) .. "\n"))
+    local files = { [".ci/new"] = pipeline_json("new", { nightly = true }) .. "\n" }
+    local tip = checkout_behind(root, files, 1)
+    runs_file(root, "old", { { run = "o1", commit = tip, status = "failed" } })
+    runs_file(root, "new", { { run = "n1", commit = tip, status = "passed" } })
+
+    -- Expect no line and no read of the removed pipeline's runs
+    local board = fake_board({})
+    eq(trunk_report(root, board.open, board.add), nil)
+    local calls = board_sandbox_support.read(root, "ci_calls")
+    eq(calls:find("--pipeline old", 1, true), nil, calls)
+    ok(calls:find("--pipeline new", 1, true), calls)
+end)
+
+test("the freeze reads the pipelines of trunk, which the working copy lacks", function()
+    -- Turn the freeze on in trunk's config and fail the newest run of a pipeline only trunk holds
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(`{root}/ci_pipelines`, ""))
+    local files = {
+        [".ci/gate"] = pipeline_json("gate", { trunk = true }) .. "\n",
+        [".dev/config.toml"] = "[board.trunk]\nfreeze_on_red = true\n",
+    }
+    local tip = checkout_behind(root, files, 1)
+    runs_file(root, "gate", { { run = "g1", commit = tip, status = "failed" } })
+    local board = fake_board({})
+
+    -- Expect the freeze to name the run, with no line that the working copy is behind
+    local problem
+    support.with_env("ROOT", root, function()
+        support.with_env("PATH", `{root}/bin:{os.getenv("PATH")}`, function()
+            problem = trunk.freeze_problem(root, "mine", board.open(), nil)
+        end)
+    end)
+    eq(
+        problem,
+        "Trunk is red and `freeze_on_red` is set: the gate pipeline's run g1 failed at "
+            .. `{tip:sub(1, 8)}. Land waits until a newer run of it passes. Only a card `
+            .. "labelled `trunk-blocker` lands past the freeze."
+    )
+end)
+
+test("the main checkout behind trunk is counted in commits and says dev follow", function()
+    -- Leave a checkout two commits behind its origin, then one
+    local root = board_sandbox_support.sandbox()
+    checkout_behind(root, { ["a.txt"] = "a\n" }, 2)
+    eq(trunk.behind_line(root, "mine"), "main checkout: 2 commits behind trunk, run dev follow")
+    support.git(root, "merge", "-q", "--ff-only", "origin/master~1")
+    eq(trunk.behind_line(root, "mine"), "main checkout: 1 commit behind trunk, run dev follow")
+
+    -- Expect no line once it holds trunk
+    support.git(root, "merge", "-q", "--ff-only", "origin/master")
+    eq(trunk.behind_line(root, "mine"), nil)
+end)
+
+test("the main checkout on the commit of the last ship is no warning", function()
+    -- Leave a checkout one commit behind and record a ship onto its own commit
+    local root, home = board_sandbox_support.sandbox()
+    checkout_behind(root, { ["a.txt"] = "a\n" }, 1)
+    local head = os.capture({ "git", "-C", root, "rev-parse", "HEAD" }):match("^%x+")
+    local line, recorded, after
+    support.with_env("XDG_STATE_HOME", `{home}/state`, function()
+        line = trunk.behind_line(root, "mine")
+        recorded = trunk.record_ship("mine", head)
+        after = trunk.behind_line(root, "mine")
+    end)
+
+    -- Expect the line before the ship and none once it names the checkout's commit
+    eq(line, "main checkout: 1 commit behind trunk, run dev follow")
+    eq(recorded, true)
+    eq(after, nil)
+end)
+
+test("the main checkout line is left out when trunk cannot be read", function()
+    -- Make a checkout with a commit and no origin
+    local root = board_sandbox_support.sandbox()
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "commit", "-q", "--allow-empty", "-m", "base")
+    eq(trunk.behind_line(root, "mine"), nil)
+end)
+
+test("the main checkout behind a commit other than the last ship is still counted", function()
+    -- Record a ship onto a commit the checkout is not on
+    local root, home = board_sandbox_support.sandbox()
+    local tip = checkout_behind(root, { ["a.txt"] = "a\n" }, 1)
+    local line
+    support.with_env("XDG_STATE_HOME", `{home}/state`, function()
+        trunk.record_ship("mine", tip)
+        line = trunk.behind_line(root, "mine")
+    end)
+    eq(line, "main checkout: 1 commit behind trunk, run dev follow")
+end)
+
+test(
+    "board status says when the main checkout is behind trunk, and not with no checkout",
+    function()
+        -- Run status in a sandbox with no checkout
+        local root, home = board_sandbox_support.local_sandbox()
+        eq(dev(root, home, { "board", "status" }), "backend: local\nboard: mine\n")
+
+        -- Leave the sandbox one commit behind its origin
+        checkout_behind(root, { ["a.txt"] = "a\n" }, 1)
+        local out, code = dev(root, home, { "board", "status" })
+        eq(code, 0, out)
+        eq(
+            out,
+            "backend: local\nboard: mine\nmain checkout: 1 commit behind trunk, run dev follow\n"
+        )
+    end
+)
+
 test("trunk report files one Ready card with the run, the range and the cards", function()
     -- Fail the newest run, with an interrupted run between it and the last green one
     local root = board_sandbox_support.sandbox()

@@ -354,6 +354,7 @@ local function sandbox(opts)
             '[ ! -e "$ROOT/ci_down" ] || exit 1',
             'case "$*" in',
             '*"run --list"*)',
+            '    if [ "$1" = -C ] && [ -d "$2/.ci" ]; then cat "$2"/.ci/*; exit 0; fi',
             [[    cat "$ROOT/ci_pipelines" 2>/dev/null || echo '{"name":"trunk","on":{"change":false,"nightly":true,"trunk":true}}']],
             "    exit 0",
             "    ;;",

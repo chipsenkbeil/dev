@@ -2695,6 +2695,13 @@ writes. It then replays them, as every other Pomb command does, and prints
   is there. The exit code stays 0 either way, and a local board prints no such
   line (see The pomb binary, below).
 - It then prints the trunk verdict, if any (below).
+- Last it prints `main checkout: N commits behind trunk, run dev follow` when
+  the repo's main checkout, which `dev follow` moves, sits on a commit that
+  lacks N commits of the trunk this clone knows. The count reads no fetch, and
+  `dev follow` fetches before it moves. It prints nothing when the checkout is
+  on trunk, when it is on the commit the last `dev board ship` moved it onto,
+  or when the checkout or trunk cannot be read. A board that deploys keeps the
+  checkout on the shipped commit between ships, so that case is no warning.
 
 `dev board status --all` then asks Pomb for every card labelled `needs:human`
 on the boards the token sees, the one inbox across boards.
@@ -2742,11 +2749,18 @@ dev run it in place of calling the Pomb API itself. No verb calls it yet, and
 `dev board status` and `dev board next` read the newest run of every pipeline
 that ci starts on a trunk move or nightly, to surface a broken trunk to the
 agents that work the board for a fix forward. dev keeps no list of those
-pipelines. It runs `ci -C ROOT run --list --all --json`, which prints one JSON
+pipelines. It runs `ci -C DIR run --list --all --json`, which prints one JSON
 object per pipeline, and keeps each one whose `on` table sets `trunk` or
 `nightly`. For each it runs `ci -C ROOT ps -a --repo BOARD --pipeline NAME
 --json -n 50`, which names the repo by the board's name. Each call has a 20
 second limit, and dev holds no credential for them.
+
+- DIR is a scratch copy of the `.ci` files as trunk holds them, so the list
+  never depends on how old the working copy is. A pipeline that landed on
+  trunk since the checkout moved is listed, and one trunk removed is not. dev
+  reads the files the way `land` reads its config keys, and removes the copy
+  when ci has listed it. Where trunk holds no `.ci` file or cannot be read,
+  DIR is ROOT and ci lists the working copy's pipelines.
 
 - The verdict reads every pipeline whose `on` table sets `trunk` or `nightly`.
   A red run of a nightly-only pipeline files its card and refuses a ship, but
@@ -5225,9 +5239,11 @@ The settings:
   or a ci it cannot read leaves the landing open and prints one line on
   standard error, `The freeze was not checked:` and the reason. When trunk's
   config is the unreadable part, the line prints only if the working copy or
-  the user config sets the key. The line also prints when the working copy
-  does not hold trunk's tip, and it names both commits. Ci lists the working
-  copy's pipelines, which may lack one that trunk has. A run skipped for
+  the user config sets the key. The pipelines come from the `.ci` files trunk
+  holds, as the trunk verdict reads them, so a working copy behind trunk
+  still stops for a pipeline it lacks. Where trunk holds no `.ci` file, ci
+  lists the working copy's, and the line also prints when the working copy
+  does not hold trunk's tip, naming both commits. A run skipped for
   failing at placement (see the trunk verdict) is named on standard error and
   counts as no run. This repo leaves it unset.
 - `board.land.command` names the repo's own land command, as the words to type.

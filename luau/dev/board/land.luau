@@ -2714,11 +2714,13 @@ end
 
 local CONFIG_PATH = ".dev/config.toml"
 
----Read the project config file as trunk holds it.
+---Read the files at a path as trunk holds them.
 ---@param root the project root
----@return text the file's text, empty when trunk has no such file
----@return problem why trunk or its file could not be read
-function M.trunk_config(root: string): (string?, string?)
+---@param path a file, or a folder whose files are all read, relative to the root
+---@return files each file's text keyed by its path, empty when trunk has none there
+---@return problem why trunk or one of its files could not be read
+function M.trunk_files(root: string, path: string): ({ [string]: string }?, string?)
+    local files: { [string]: string } = {}
     if vcs.backend(root) == vcs.GIT then
         local found, why = forge.resolve(root)
         if not found then
@@ -2728,32 +2730,83 @@ function M.trunk_config(root: string): (string?, string?)
         if not ref then
             return nil, "Trunk cannot be read. The remote " .. (ref_why or "") .. "."
         end
-        local listed = git_out(root, "ls-tree", "--name-only", ref, "--", CONFIG_PATH)
+        local listed = git_out(root, "ls-tree", "-r", "--name-only", ref, "--", path)
         if listed == nil then
-            return nil, "Git could not list " .. CONFIG_PATH .. " at " .. ref .. "."
+            return nil, `Git could not list {path} at {ref}.`
         end
-        if listed == "" then
-            return "", nil
+        for name in listed:gmatch("[^\n]+") do
+            local text = git_out(root, "show", `{ref}:{name}`)
+            if text == nil then
+                return nil, `Git could not read {name} at {ref}.`
+            end
+            files[name] = text
         end
-        local text = git_out(root, "show", ref .. ":" .. CONFIG_PATH)
-        if text == nil then
-            return nil, "Git could not read " .. CONFIG_PATH .. " at " .. ref .. "."
-        end
-        return text, nil
+        return files, nil
     end
-    local fileset = `root:"{CONFIG_PATH}"`
-    local listed = jj_out(root, "file", "list", "-r", TRUNK_REVSET, fileset)
+    local listed =
+        jj_out(root, "file", "list", "-r", TRUNK_REVSET, "-T", 'path ++ "\\n"', `root:"{path}"`)
     if listed == nil then
-        return nil, "The `jj` command could not list " .. CONFIG_PATH .. " at trunk."
+        return nil, `The \`jj\` command could not list {path} at trunk.`
     end
-    if listed == "" then
-        return "", nil
+    for name in listed:gmatch("[^\n]+") do
+        local text = jj_out(root, "file", "show", "-r", TRUNK_REVSET, `root:"{name}"`)
+        if text == nil then
+            return nil, `The \`jj\` command could not read {name} at trunk.`
+        end
+        files[name] = text
     end
-    local text = jj_out(root, "file", "show", "-r", TRUNK_REVSET, fileset)
-    if text == nil then
-        return nil, "The `jj` command could not read " .. CONFIG_PATH .. " at trunk."
+    return files, nil
+end
+
+---Read the project config file as trunk holds it.
+---@param root the project root
+---@return text the file's text, empty when trunk has no such file
+---@return problem why trunk or its file could not be read
+function M.trunk_config(root: string): (string?, string?)
+    local files, why = M.trunk_files(root, CONFIG_PATH)
+    if not files then
+        return nil, why
     end
-    return text, nil
+    return files[CONFIG_PATH] or "", nil
+end
+
+---Count the commits trunk holds that a checkout's base commit lacks.
+---
+---It reads the trunk this clone already knows and fetches nothing. `dev follow` fetches before it
+---moves the checkout.
+---@param main the checkout's absolute path
+---@return behind the number of commits, nil when the base or trunk cannot be read
+---@return base the checkout's full base commit id, nil when it cannot be read
+function M.behind_trunk(main: string): (number?, string?)
+    if vcs.backend(main) == vcs.GIT then
+        local head = git_out(main, "rev-parse", "HEAD")
+        local base = head and head:match("^(%x+)\n$")
+        local found = forge.resolve(main)
+        local ref = if found then vcs.remote_trunk(main, found.remote) else nil
+        local counted = nil
+        if base and ref then
+            counted = git_out(main, "rev-list", "--count", `{base}..{ref}`)
+        end
+        return counted and tonumber(counted:match("^(%d+)\n$")), base
+    end
+    local out = jj_out(main, "log", "-r", "@-", "--no-graph", "-T", COMMIT_TEMPLATE)
+    local base = out and out:match("^(%x+)\n$")
+    local listed = if base
+        then jj_out(
+            main,
+            "log",
+            "-r",
+            `{base}..{TRUNK_REVSET}`,
+            "--no-graph",
+            "-T",
+            COMMIT_TEMPLATE
+        )
+        else nil
+    if listed == nil then
+        return nil, base
+    end
+    local _, count = listed:gsub("\n", "")
+    return count, base
 end
 
 local function patch_text(root: string, commit: string?): string?

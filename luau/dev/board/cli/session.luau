@@ -13,6 +13,7 @@ local setup = require("@dev/board/cli/setup")
 local shape = require("@dev/shape")
 local stale = require("@dev/board/stale")
 local tokenfile = require("@dev/board/tokenfile")
+local trunk = require("@dev/board/trunk")
 local unanswered = require("@dev/board/unanswered")
 local wait = require("@dev/board/wait")
 
@@ -640,6 +641,10 @@ function M.status(
     openers.say_trunk(ctx, found, function()
         return open.open(found)
     end)
+    local behind = trunk.behind_line(ctx.root, found.name)
+    if behind then
+        command.say(behind)
+    end
     return 0
 end
 

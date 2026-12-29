@@ -644,6 +644,7 @@ function M.ship(backend: core.Backend, opts: Opts, deps: Deps): guards.Result
     end
     local main = follow.main(root)
     if main then
+        trunk.record_ship(opts.repo, commit)
         lines[#lines + 1] = follow.launch(main, commit)
     end
     local text = table.concat(lines, "\n") .. left

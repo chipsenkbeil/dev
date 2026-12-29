@@ -4,13 +4,17 @@ local core = require("@dev/board/core")
 local land = require("@dev/board/land")
 local box = require("@dev/cmd/box")
 local command = require("@dev/command")
+local follow = require("@dev/cmd/follow")
+local fs = require("@dev/fs")
 local os = require("@dev/os")
 local json = require("@dev/json")
+local store = require("@dev/board/store")
 
 ---Read the newest run of every pipeline ci starts on trunk and file a card when one failed.
 local M = {}
 
 local CI_COMMAND = "ci"
+local CI_DIR = ".ci"
 local READ_SECONDS = 20
 local RUN_LIMIT = 50
 local LOCAL_SOURCE = "local"
@@ -154,6 +158,51 @@ function M.title(pipeline: string, run: string, commit: string): string
     return `{pipeline} run {run} failed at {commit:sub(1, SHORT_COMMIT_CHARS)}`
 end
 
+---Name the file that holds the commit the last ship moved a board's main checkout onto.
+---@param name the board's name
+---@return path the file under the board state folder
+function M.shipped_path(name: string): string
+    local stem = name:gsub("[^%w._-]", "_")
+    return `{store.dir()}/{stem}.shipped`
+end
+
+---Record the commit a ship tested, so status expects the main checkout there.
+---@param name the board's name
+---@param commit the full commit id the ship moved, or tried to move, the main checkout onto
+---@return recorded false when the file could not be written
+function M.record_ship(name: string, commit: string): boolean
+    local made = fs.mkdir(store.dir(), { parents = true })
+    if not made then
+        return false
+    end
+    local written = fs.write(M.shipped_path(name), commit .. "\n")
+    return written == true
+end
+
+---Say when the main checkout is behind trunk.
+---
+---A checkout on trunk or on the commit of the last ship has no line. A board that deploys keeps it
+---on the shipped commit until the next ship.
+---@param root the project root, the main checkout or one of its workspaces
+---@param name the board's name
+---@return line the commit count and the command that moves the checkout, nil when not behind
+function M.behind_line(root: string, name: string): string?
+    local main = follow.main(root)
+    if not main then
+        return nil
+    end
+    local behind, base = land.behind_trunk(main)
+    if not behind or behind == 0 then
+        return nil
+    end
+    local shipped = fs.read(M.shipped_path(name))
+    if shipped and base and shipped:match("^%x+") == base then
+        return nil
+    end
+    local noun = if behind == 1 then "commit" else "commits"
+    return `main checkout: {behind} {noun} behind trunk, run dev follow`
+end
+
 ---Read every pipeline ci lists, which it prints as one JSON object per line.
 ---@param root the project root
 ---@return docs each pipeline's `name`, `pipeline` path and `on` table, in listing order
@@ -186,6 +235,37 @@ local function listed(root: string): ({ Pipeline }, boolean)
     return docs, true
 end
 
+---Read the pipelines of the `.ci` files trunk holds, which ci lists from a scratch copy of them.
+---@param root the project root
+---@return docs each pipeline ci lists, nil when trunk holds no `.ci` file or it could not be read
+local function listed_at_trunk(root: string): { Pipeline }?
+    local files = land.trunk_files(root, CI_DIR)
+    if not files or next(files) == nil then
+        return nil
+    end
+    local dir = fs.mktemp({ prefix = "dev-trunk-ci", dir = true })
+    if not dir then
+        return nil
+    end
+
+    -- Copy the files under the same names and let ci list them
+    local copied = true
+    for name, text in pairs(files) do
+        local path = `{dir}/{name}`
+        local made = fs.mkdir(fs.dirname(path), { parents = true })
+        if not made or not fs.write(path, text) then
+            copied = false
+            break
+        end
+    end
+    local docs, readable = {}, false
+    if copied then
+        docs, readable = listed(dir)
+    end
+    fs.remove(dir, { recursive = true })
+    return if readable then docs else nil
+end
+
 ---Say whether a pipeline's `on` table sets a key.
 ---@param doc the pipeline as ci lists it
 ---@param key the trigger, `change`, `trunk` or `nightly`
@@ -196,14 +276,26 @@ local function triggers(doc: Pipeline, key: string): boolean
 end
 
 ---List the pipelines ci starts on a trunk move or nightly.
+---
+---The list comes from the `.ci` files as trunk holds them, so a working copy behind trunk neither
+---misses a new pipeline nor lists a removed one. Where trunk holds no `.ci` file or cannot be read,
+---the working copy's files give it.
 ---@param root the project root
 ---@param trunk_only set to keep only the pipelines the `trunk` trigger starts
 ---@return names the declared names in name order, empty when none runs on a trigger
 ---@return readable false when ci could not be reached or its output not read
-function M.pipelines(root: string, trunk_only: boolean?): ({ string }, boolean)
-    local docs, readable = listed(root)
-    if not readable then
-        return {}, false
+---@return from_trunk true when the list comes from trunk's `.ci` files, false for the working copy's
+function M.pipelines(root: string, trunk_only: boolean?): ({ string }, boolean, boolean)
+    local at_trunk = listed_at_trunk(root)
+    local from_trunk = at_trunk ~= nil
+    local own: { Pipeline } = {}
+    local own_readable = true
+    if not at_trunk then
+        own, own_readable = listed(root)
+    end
+    local docs: { Pipeline } = at_trunk or own
+    if not own_readable then
+        return {}, false, false
     end
 
     -- Keep each pipeline the trunk trigger starts, and the nightly ones unless trunk_only is set
@@ -214,7 +306,7 @@ function M.pipelines(root: string, trunk_only: boolean?): ({ string }, boolean)
         end
     end
     table.sort(names)
-    return names, true
+    return names, true, from_trunk
 end
 
 ---Say whether a check row runs a pipeline, as `ci run NAME` or `ci run PATH` does.
@@ -520,29 +612,30 @@ end
 ---@return readings each pipeline's `pipeline` and its `run`, in pipeline name order
 ---@return readable false when ci could not be reached or its output not read
 ---@return skips each run skipped for failing at placement, in pipeline name order
+---@return from_trunk true when the pipelines come from the `.ci` files trunk holds
 function M.newest_at(
     root: string,
     repo: string,
     commit: string,
     finished: boolean?,
     trunk_only: boolean?
-): ({ Reading }, boolean, { Skip })
+): ({ Reading }, boolean, { Skip }, boolean)
     -- Treat a machine without the runner as a repo with no trigger pipeline
     if not os.which(CI_COMMAND) then
-        return {}, true, {}
+        return {}, true, {}, false
     end
 
     -- Keep the first run of each pipeline whose commit the given commit holds and that ran
-    local names, readable = M.pipelines(root, trunk_only)
+    local names, readable, from_trunk = M.pipelines(root, trunk_only)
     if not readable then
-        return {}, false, {}
+        return {}, false, {}, false
     end
     local readings: { Reading } = {}
     local skipped: { Skip } = {}
     for _, pipeline in ipairs(names) do
         local runs, read = runs_of(root, repo, pipeline)
         if not read then
-            return {}, false, {}
+            return {}, false, {}, false
         end
         local at, skips = newest_ran(root, pipeline, runs, function(run: Run)
             if finished and run.status ~= M.PASSED and run.status ~= M.FAILED then
@@ -556,7 +649,7 @@ function M.newest_at(
             readings[#readings + 1] = { pipeline = pipeline, run = run }
         end
     end
-    return readings, true, skipped
+    return readings, true, skipped, from_trunk
 end
 
 ---Name each pipeline that runs on a trunk move and has no green run holding a commit.
@@ -640,8 +733,9 @@ end
 ---the red card that fixes or reverts the run, may land. A run skipped for failing at placement is
 ---named on standard error and reads as no run. A trunk config, a fetch or a ci that cannot be
 ---read gives no problem and prints one line on standard error, saying the freeze was not checked
----and why. So does a working copy that does not hold trunk's tip. Ci lists the pipelines of the
----working copy, which may lack one that trunk has.
+---and why. Ci lists the pipelines of the `.ci` files trunk holds, so a working copy behind trunk
+---still sees a new pipeline. Where trunk holds none, ci lists the working copy's, and a working
+---copy that does not hold trunk's tip gives the same line, as its list may lack one trunk has.
 ---@param root the project root
 ---@param repo the repo name ci knows the runs by
 ---@param backend the board, to find the card filed for the red run
@@ -676,21 +770,21 @@ function M.freeze_problem(
         return nil
     end
 
-    -- Stop when the working copy is behind the tip, which leaves ci a stale pipeline list
-    if not land.holds(root, tip, "@") then
+    -- Read each trigger pipeline's newest finished run at or before trunk, and find a red one
+    local readings, readable, skipped, from_trunk = M.newest_at(root, repo, tip, true, true)
+    if not readable then
+        command.note(`{NOT_CHECKED} Trigger runs could not be read from ci.`)
+        return nil
+    end
+
+    -- Stop when the pipelines came from a working copy that is behind the tip, so they are stale
+    if not from_trunk and not land.holds(root, tip, "@") then
         local base = land.base_commit(root)
         local behind = if base then base:sub(1, SHORT_COMMIT_CHARS) else "an unreadable commit"
         command.note(
             `{NOT_CHECKED} The working copy, on {behind}, does not hold trunk at `
                 .. `{tip:sub(1, SHORT_COMMIT_CHARS)}.`
         )
-        return nil
-    end
-
-    -- Read each trigger pipeline's newest finished run at or before trunk, and find a red one
-    local readings, readable, skipped = M.newest_at(root, repo, tip, true, true)
-    if not readable then
-        command.note(`{NOT_CHECKED} Trigger runs could not be read from ci.`)
         return nil
     end
     for _, skip in ipairs(skipped) do

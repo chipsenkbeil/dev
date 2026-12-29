@@ -4,7 +4,9 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local check = require("@dev/board/check")
+local land = require("@dev/board/land")
 local ship = require("@dev/board/ship")
+local trunk = require("@dev/board/trunk")
 local revert = require("@dev/board/revert")
 local cmd_board = require("@dev/cmd/board")
 local builtin_os: any = os
@@ -1185,6 +1187,30 @@ if os.which("jj") then
         ok(out:find(root .. " is on " .. tested:sub(1, 12), 1, true), out)
         eq(jj(root, "log", "-r", "@-", "--no-graph", "-T", "commit_id"), tested)
         eq(fs.exists(root .. "/later.txt"), false)
+
+        -- Expect status to take the checkout as on the last ship, though trunk is a commit ahead
+        local shipped
+        support.with_env("XDG_STATE_HOME", `{home}/state`, function()
+            shipped = trunk.shipped_path(BOARD)
+        end)
+        eq(fs.read(shipped), tested .. "\n")
+        local quiet = dev(root, home, { "board", "status" })
+        eq(quiet:find("behind trunk", 1, true), nil, quiet)
+
+        -- Expect the line once the record is gone
+        assert(fs.remove(shipped))
+        local behind = dev(root, home, { "board", "status" })
+        ok(behind:find("main checkout: 1 commit behind trunk, run dev follow", 1, true), behind)
+    end)
+
+    test("trunk files reads every file under a folder of a jj trunk", function()
+        -- Commit two files, one nested, to a trunk that the checkout also holds
+        local root = project(nil, { [".ci/a"] = "a\n", [".ci/sub/b"] = "b\n" })
+
+        -- Expect both files with their text, read from outside the folder
+        local files, why = land.trunk_files(root, ".ci")
+        eq(why, nil)
+        eq(files, { [".ci/a"] = "a\n", [".ci/sub/b"] = "b\n" })
     end)
 
     test("ship skips follow when a release row fails", function()
