@@ -7,6 +7,7 @@ local check = require("@dev/board/check")
 local ship = require("@dev/board/ship")
 local revert = require("@dev/board/revert")
 local cmd_board = require("@dev/cmd/board")
+local builtin_os: any = os
 local os = require("@dev/os")
 local localboard = require("@dev/board/localboard")
 local fs = require("@dev/fs")
@@ -1875,6 +1876,52 @@ if os.which("jj") then
         ok(ran_in and ran_in:find("/" .. ship.WORKSPACE_PREFIX, 1, true), tostring(ran_in))
         ok(not fs.exists(ran_in), "the workspace stayed")
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
+    test("ship makes a second rows workspace in the same second", function()
+        -- Start a project with a ticked card in Release
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local backend = localboard.new({
+            name = BOARD,
+            path = support.board_file(home, BOARD),
+            private = true,
+        })
+        backend.root = root
+        backend.stages = board.stages(nil, {})
+
+        -- Pin the clock and ship again from inside the first ship's row
+        local spots: { string } = {}
+        local inner: any
+        local run = check.run
+        local time = builtin_os.time
+        check.run = function(opts: check.RunOpts)
+            spots[#spots + 1] = opts.root
+            assert(fs.exists(opts.root), "the workspace was missing during the row")
+            if #spots == 1 then
+                local _, code = pcall(cmd_board.run, "ship", { "--", "true" }, backend)
+                inner = code
+            end
+            error("the row stopped", 0)
+        end
+        builtin_os.time = function(): number
+            return 1000
+        end
+        os.setenv("DEV_WS_ROOT", support.tempdir())
+        pcall(cmd_board.run, "ship", { "--", "true" }, backend)
+        os.setenv("DEV_WS_ROOT", nil)
+        builtin_os.time = time
+        check.run = run
+
+        -- Expect both ships to reach their rows in different workspaces with the ship prefix
+        eq(#spots, 2, tostring(inner))
+        ok(spots[1] ~= spots[2], spots[1])
+        for _, spot in ipairs(spots) do
+            ok(spot:find("/" .. ship.WORKSPACE_PREFIX, 1, true), spot)
+            ok(not fs.exists(spot), "the workspace stayed")
+        end
     end)
 
     test("ship removes its workspace when a row is interrupted with SIGINT", function()

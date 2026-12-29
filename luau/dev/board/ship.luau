@@ -590,7 +590,12 @@ function M.ship(backend: core.Backend, opts: Opts, deps: Deps): guards.Result
         return refusal
     end
     local ws = require("@dev/cmd/ws")
-    local name = `{M.WORKSPACE_PREFIX}{land.short(commit)}-{os.time()}`
+    local stem = `{M.WORKSPACE_PREFIX}{land.short(commit)}-{os.time()}`
+    local name, taken = stem, 1
+    while ws.path(root, name) do
+        taken += 1
+        name = `{stem}-{taken}`
+    end
     local path, why, code = ws.make(root, name, function() end, { at = commit })
     if not path then
         return failure(
