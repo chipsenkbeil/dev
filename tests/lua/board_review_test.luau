@@ -32,7 +32,7 @@ local function setup()
     return root, home
 end
 
-local function dev(root, home, args, cwd)
+local function dev(root, home, args, cwd, extra)
     local env = {
         HOME = home,
         XDG_STATE_HOME = home .. "/state",
@@ -40,6 +40,9 @@ local function dev(root, home, args, cwd)
         JJ_EMAIL = "t@example.com",
         DEV_AGENT = "",
     }
+    for key, value in pairs(extra or {}) do
+        env[key] = value
+    end
     return support.dev(root, args, { env = env, cwd = cwd })
 end
 
@@ -880,13 +883,17 @@ test("review refuses a second commit at a cap of 1 once one round holds a findin
     ok(out:find("past its review round cap of 1", 1, true), out)
 end)
 
-local function lift(root, home, id, agent, reason)
-    local args = { "--agent", agent, "board", "lift", id }
+local function lift(root, home, id, agent, reason, extra)
+    local args = { "board", "lift", id }
+    if agent then
+        table.insert(args, 1, agent)
+        table.insert(args, 1, "--agent")
+    end
     if reason then
         args[#args + 1] = "--reason"
         args[#args + 1] = reason
     end
-    return dev(root, home, args)
+    return dev(root, home, args, nil, extra)
 end
 
 local function lift_bodies(home)
@@ -959,6 +966,62 @@ test("a lift is refused for a name that is not a lead", function()
             eq(out:find(rule, 1, true), nil, out)
         end
     end
+    eq(#lift_bodies(home), 0)
+end)
+
+local function terminal(tty)
+    return { FAKE_DEV = "1", FAKE_TTY = tty, CLAUDE_SESSION_ID = "sess1" }
+end
+
+test("a lift by a slashless --agent name at a terminal is recorded under that name", function()
+    -- Lift the cap under a name with no role, with a terminal behind it
+    local root, home = git_root()
+    local id = card_in(root, home)
+    local out, code = lift(root, home, id, "project-lead", "one LOW finding", terminal("1"))
+
+    -- Expect one lift record by that name
+    eq(code, 0, out)
+    ok(out:find(`lifted the review round cap of {id:sub(1, 8)} for project-lead`, 1, true), out)
+    local bodies = lift_bodies(home)
+    eq(#bodies, 1)
+    eq(bodies[1], "dev-lift: by=project-lead reason=one LOW finding")
+end)
+
+test("a lift with no agent name at a terminal is recorded under the host and session", function()
+    -- Lift the cap with no --agent and an empty DEV_AGENT, with a terminal behind it
+    local root, home = git_root()
+    local id = card_in(root, home)
+    local out, code = lift(root, home, id, nil, "one LOW finding", terminal("1"))
+
+    -- Expect one lift record under the dev@HOST:SESSION name the output names
+    eq(code, 0, out)
+    local name = out:match("for (dev@%S+:sess1)")
+    ok(name, out)
+    ok(not name:find("/", 1, true), name)
+    local bodies = lift_bodies(home)
+    eq(#bodies, 1)
+    eq(bodies[1], `dev-lift: by={name} reason=one LOW finding`)
+end)
+
+test("a lift by a roleless name is refused when stdin is no terminal", function()
+    -- Make a card with no terminal behind any caller
+    local root, home = git_root()
+    local id = card_in(root, home)
+
+    -- Refuse a slashless --agent name with exit 1
+    local out, code = lift(root, home, id, "project-lead", "one LOW finding", terminal("0"))
+    eq(code, 1, out)
+    ok(out:find("project-lead cannot lift the review round cap", 1, true), out)
+    ok(out:find("Only a lead lifts it", 1, true), out)
+
+    -- Refuse the unnamed caller, whose name the output gives
+    out, code = lift(root, home, id, nil, "one LOW finding", terminal("0"))
+    eq(code, 1, out)
+    local name = out:match("(dev@%S+:sess1) cannot lift the review round cap")
+    ok(name, out)
+    ok(out:find("Only a lead lifts it", 1, true), out)
+
+    -- Write no record for either
     eq(#lift_bodies(home), 0)
 end)
 
