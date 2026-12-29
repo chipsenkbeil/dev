@@ -791,6 +791,129 @@ if os.which("jj") then
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
+    ---Make a gated project with a partner card landed at the base commit and a ticked gate card.
+    ---@param own the commit of the gate card's own land note, a function of the base commit, nil for none
+    ---@param runs the runs of the one trunk pipeline, a function of the base and the later commit
+    ---@param partner_later true to land the partner at the later commit, else at the base
+    ---@return root the project root
+    ---@return home the home that holds the board
+    ---@return id the gate card's id
+    ---@return partner the partner card's id
+    ---@return ci the variables that point dev at the stub ci
+    ---@return base the commit the partner landed in
+    local function partnered_card(own, runs, partner_later)
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        support.flag_gate(support.board_file(home, BOARD), support.COLUMN_NAME.RELEASE)
+        local base = trunk_commit(root)
+        local later = push_commit(root, "later")
+        local at = if partner_later then later else base
+        local partner = release_card(root, home, "Partner", { "It works" }, at)
+        local landed = if own then own(base, later) else false
+        local id = release_card(root, home, "Own", { "It works" }, landed)
+        tick(root, home, id)
+        local ci = trigger_ci(root, { { name = "trunk", runs = runs(base, later) } })
+        return root, home, id, partner, ci, base
+    end
+
+    test(
+        "move to Done with --landed-with passes a gate card with no land note a green run",
+        function()
+            -- Hold the commit of the partner with a green run
+            local root, home, id, partner, ci = partnered_card(nil, function(base)
+                return { { run = "r1", commit = base, status = "passed" } }
+            end)
+
+            -- Expect the card to move
+            local out, code =
+                dev(root, home, { "board", "move", id, "done", "--landed-with", partner }, ci)
+            eq(code, 0, out)
+            eq((state(home, id)), support.COLUMN_NAME.DONE)
+        end
+    )
+
+    test(
+        "move to Done with --landed-with keeps a gate card with no land note and no run",
+        function()
+            -- Give the trunk pipeline no run at all
+            local root, home, id, partner, ci = partnered_card(nil, function()
+                return {}
+            end)
+
+            -- Expect the refusal to name the pipeline and the card to stay
+            local out, code =
+                dev(root, home, { "board", "move", id, "done", "--landed-with", partner }, ci)
+            eq(code, 1, out)
+            ok(out:find("No green run of the trunk pipeline trunk holds", 1, true), out)
+            eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+        end
+    )
+
+    test("move to Done with --landed-with keeps a gate card newer than its partner", function()
+        -- Land the card after the partner and hold only the partner commit with a green run
+        local root, home, id, partner, ci, base = partnered_card(function(_, later)
+            return later
+        end, function(base)
+            return { { run = "r1", commit = base, status = "passed" } }
+        end)
+
+        -- Expect the refusal to name both commits, the card to stay and no done note
+        local out, code =
+            dev(root, home, { "board", "move", id, "done", "--landed-with", partner }, ci)
+        eq(code, 1, out)
+        ok(out:find("Its own landed commit", 1, true), out)
+        ok(out:find(base:sub(1, 12), 1, true), out)
+        local column, comments = state(home, id)
+        eq(column, support.COLUMN_NAME.RELEASE)
+        eq(#done_notes(comments), 0)
+    end)
+
+    test("move to Release with --landed-with keeps a card newer than its partner", function()
+        -- Land the card after the partner, with the card in Verify
+        local root, home, id, partner, ci = partnered_card(function(_, later)
+            return later
+        end, function()
+            return {}
+        end)
+        support.place(support.board_file(home, BOARD), id, support.COLUMN_NAME.VERIFY)
+
+        -- Expect the refusal to name both commits and no move
+        local out, code =
+            dev(root, home, { "board", "move", id, "release", "--landed-with", partner }, ci)
+        eq(code, 1, out)
+        ok(out:find("Its own landed commit", 1, true), out)
+        local column, comments = state(home, id)
+        eq(column, support.COLUMN_NAME.VERIFY)
+        eq(#done_notes(comments), 0)
+    end)
+
+    for _, case in ipairs({ { "equal", false }, { "ancestor", true } }) do
+        local name, partner_later = case[1], case[2]
+        test(
+            `move to Done with --landed-with passes a gate card whose own commit is {name}`,
+            function()
+                -- Land the card at the base, with the partner at the base or after it
+                local root, home, id, partner, ci = partnered_card(function(base)
+                    return base
+                end, function(base, later)
+                    return {
+                        {
+                            run = "r1",
+                            commit = if partner_later then later else base,
+                            status = "passed",
+                        },
+                    }
+                end, partner_later)
+
+                -- Expect the card to move
+                local out, code =
+                    dev(root, home, { "board", "move", id, "done", "--landed-with", partner }, ci)
+                eq(code, 0, out)
+                eq((state(home, id)), support.COLUMN_NAME.DONE)
+            end
+        )
+    end
+
     test("ship keeps the cards no trunk run covers and moves the rest", function()
         -- Land one card at the base and one later, and pass a run of the base only
         local root, home = project(PASSING_RELEASE)

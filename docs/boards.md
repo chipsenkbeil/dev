@@ -5987,14 +5987,16 @@ The refusals run in this order:
   second card of a shared commit has an empty working copy and no land note.
   The flag takes the commit from OTHER's newest land note and refuses, exit 1
   and nothing written, unless OTHER is another card in Release or Done and
-  trunk holds that commit. It skips the proof of the working copy, which the
-  empty copy cannot give, and the card still needs every outcome ticked. After
-  the move it writes the done note `Landed commit <commit> on trunk, in the
-  commit of card <OTHER>, run by <NAME>.`, NAME the `DEV_AGENT` value, left
-  out when `DEV_AGENT` is unset. `ship` reads it like a land note, so the card
-  ships with the release that carries OTHER's commit. The flag goes with a move
-  into Release or Done only, and not with `--no-change` or `--to-board`, which
-  exit 2.
+  trunk holds that commit. It refuses the same way when the card's own newest
+  land note names a commit that OTHER's commit does not hold. The gate column
+  check of a move into Done reads OTHER's commit. It skips the proof of the
+  working copy, which the empty copy cannot give, and the card still needs
+  every outcome ticked. After the move it writes the done note `Landed commit
+  <commit> on trunk, in the commit of card <OTHER>, run by <NAME>.`, NAME the
+  `DEV_AGENT` value, left out when `DEV_AGENT` is unset. `ship` reads it like
+  a land note, so the card ships with the release that carries OTHER's
+  commit. The flag goes with a move into Release or Done only, and not with
+  `--no-change` or `--to-board`, which exit 2.
 - A move into Review is refused unless the card is in In Progress under a claim
   or comes back from Verify, and a move into Verify is always refused. A card
   outside Review reads ``Card <id prefix> cannot move to <column> from

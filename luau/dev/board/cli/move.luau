@@ -421,7 +421,8 @@ end
 ---Read the commit another card landed, for a card whose change sits in that commit.
 ---
 ---The other card must sit in Release or Done, and its newest land note must name a commit that
----trunk holds.
+---trunk holds. A card whose own land note names a commit needs the commit of the other card to hold
+---it.
 ---@param backend the board
 ---@param card the card being moved
 ---@param word the id prefix or name of the other card
@@ -464,6 +465,24 @@ local function landed_with(
         return nil,
             nil,
             failure(`{head} Trunk does not hold its landed commit {land.short(commit)}.`)
+    end
+    local root = backend.root
+    local own_comments, own_why = backend:comments(card.id)
+    if not own_comments then
+        return nil, nil, failure(own_why)
+    end
+    local own = land.landed_commit(own_comments)
+    if own and root then
+        local holds = opts and opts.holds or land.holds
+        if not holds(root, own, commit) then
+            return nil,
+                nil,
+                failure(
+                    `{head} Its own landed commit {land.short(own)} is not in the commit {land.short(
+                        commit
+                    )} of {named}.`
+                )
+        end
     end
     return commit, named, nil
 end

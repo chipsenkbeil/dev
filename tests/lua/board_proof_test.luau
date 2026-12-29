@@ -933,6 +933,9 @@ local function partner_backend(parts)
         if id == board_support.ID_D and parts.landed ~= false then
             return { { body = PARTNER_NOTE } }
         end
+        if id == ID_C and parts.own then
+            return { { body = `Landed commit {parts.own} on trunk.` } }
+        end
         return {}
     end
     return backend
@@ -1046,6 +1049,64 @@ test("a --landed-with move is refused when the other card has no land note", fun
     local result = partner_move(backend)
     eq(result.code, 1)
     ok(result.message:find("names no commit", 1, true), result.message)
+    ok(not moved(backend), "the card moved or was noted")
+end)
+
+for _, column in ipairs({ support.COLUMN_NAME.RELEASE, support.COLUMN_NAME.DONE }) do
+    test(`a --landed-with move into {column} is refused when its own commit is not held`, function()
+        -- Name an own landed commit that the commit of the other card does not hold
+        local backend = partner_backend({ own = "1234567890" })
+        local asked
+        local result = partner_move(backend, { [2] = column }, function(_, commit, rev)
+            asked = asked or { commit = commit, rev = rev }
+            return rev == "trunk()"
+        end)
+
+        -- Expect the refusal to name both commits, to read the ancestry at the other commit
+        -- and to write nothing
+        eq(result.code, 1)
+        ok(result.message:find("Its own landed commit 1234567890", 1, true), result.message)
+        ok(result.message:find("commit abcdef1234 of dddddddd", 1, true), result.message)
+        ok(not moved(backend), "the card moved or was noted")
+        eq(asked, { commit = "abcdef1234", rev = "trunk()" })
+    end)
+
+    test(`a --landed-with move into {column} passes when the other commit holds its own`, function()
+        -- Name an own landed commit that the commit of the other card holds
+        local backend = partner_backend({ own = "1234567890" })
+        local seen = {}
+        local result = partner_move(backend, { [2] = column }, function(_, commit, rev)
+            seen[#seen + 1] = { commit = commit, rev = rev }
+            return true
+        end)
+
+        -- Expect the move and the ancestry read of the own commit at the other commit
+        eq(result.code, nil, result.message)
+        eq(seen[#seen], { commit = "1234567890", rev = "abcdef1234" })
+        ok(moved(backend), "the card did not move")
+    end)
+end
+
+test("a --landed-with move passes when its own commit equals the other commit", function()
+    local backend = partner_backend({ own = "abcdef1234" })
+    local result = partner_move(backend, nil, function(_, commit, rev)
+        return rev == "trunk()" or commit == rev
+    end)
+    eq(result.code, nil, result.message)
+end)
+
+test("a --landed-with move is refused when the card's own notes cannot be read", function()
+    local backend = partner_backend({})
+    local comments = backend.comments
+    function backend:comments(id)
+        if id == ID_C then
+            return nil, "notes are down"
+        end
+        return comments(self, id)
+    end
+    local result = partner_move(backend)
+    eq(result.code, 1)
+    ok(result.message:find("Notes are down.", 1, true), result.message)
     ok(not moved(backend), "the card moved or was noted")
 end)
 
