@@ -192,6 +192,13 @@ it runs prints a line starting `SKIP real-root` (a case that needs real root or
 the real pacman). A line starting `SKIP user-only` (a case that runs as a user
 through `FAKE_UID` or `FAKE_OS`) still passes.
 
+`Cargo.toml` builds every dependency at `opt-level = 2` in the dev profile
+(`[profile.dev.package."*"]`) and leaves dev's own crate unoptimised. The
+suites start the debug build of dev about ten times per case, and an
+unoptimised Luau VM made each start take hundreds of milliseconds. The first
+build after a change to a dependency compiles them afresh, and sccache holds
+them after that.
+
 ## Review
 
 A code reviewer of a change that removes or renames a public `@dev` module,
