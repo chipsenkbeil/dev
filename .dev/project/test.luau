@@ -14,6 +14,7 @@ local POLL_SECS = 0.1
 local ALIVE_POLLS = 50
 local DEFAULT_TIMEOUT_SECS = 2400
 local DIRECTIVE_LINES = 20
+local SLOWEST_SHOWN = 10
 
 ---The suites that cannot run beside another one.
 local SERIAL = {
@@ -50,19 +51,19 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
     local failed_names = {}
 
     -- Count a suite as passed, skipped or failed by its exit code
-    local function record_result(name, code, why)
+    local function record_result(name, code, why, secs)
         if why then
             command.say(`FAIL {name} ({why})`)
             failed += 1
             failed_names[#failed_names + 1] = name
         elseif code == 0 then
-            command.say(`PASS {name}`)
+            command.say(`PASS {name} in {secs}s`)
             passed += 1
         elseif code == SKIPPED then
-            command.say(`SKIP {name} (every case skipped)`)
+            command.say(`SKIP {name} (every case skipped) in {secs}s`)
             skipped += 1
         else
-            command.say(`FAIL {name}`)
+            command.say(`FAIL {name} in {secs}s`)
             failed += 1
             failed_names[#failed_names + 1] = name
         end
@@ -78,7 +79,7 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
         return false
     end
 
-    -- Default the pool to CI_CPUS or the core count unless DEV_TEST_JOBS sets it
+    -- Size the pool from DEV_TEST_JOBS, CI_CPUS or the core count, and name which one set it
     local function job_count()
         local set = os.getenv("DEV_TEST_JOBS")
         if set and set ~= "" then
@@ -86,17 +87,17 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
             if not jobs or jobs < 1 then
                 command.die(`DEV_TEST_JOBS must be a whole number of 1 or more, got {set}.`)
             end
-            return jobs
+            return jobs, "DEV_TEST_JOBS"
         end
         local width = os.getenv("CI_CPUS")
         local ci_jobs = width and width:match("^%d+$") and tonumber(width)
         if ci_jobs and ci_jobs >= 1 then
-            return ci_jobs
+            return ci_jobs, "CI_CPUS"
         end
         local probe = if os.name() == "Darwin" then { "sysctl", "-n", "hw.ncpu" } else { "nproc" }
         local out, code = os.capture(probe, { stderr = "null" })
         local cores = if code == 0 then tonumber(out:match("%d+")) or 1 else 1
-        return math.max(cores, 1)
+        return math.max(cores, 1), "the core count"
     end
 
     -- Refuse a limit that is not a whole number of seconds, which would never fire
@@ -206,8 +207,13 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
     end
 
     -- Size the worker pool and start the process supervisor
-    local jobs = job_count()
+    local jobs, jobs_source = job_count()
     local supervisor = supervise.new(root)
+
+    -- Say how many suites run and how wide the pool is before the first one starts
+    local noun = if #suites == 1 then "suite" else "suites"
+    command.say(`Running {#suites} {noun}, {jobs} at a time, set by {jobs_source}.`)
+    stdout:flush()
 
     -- Print a finished suite and count it, treating a bats file that ran no case as skipped
     local function report(suite, code)
@@ -220,7 +226,7 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
             code = SKIPPED
         end
         local why = if suite.timed_out then `timed out after {suite.timeout}s` else nil
-        record_result(suite.name, code, why)
+        record_result(suite.name, code, why, suite.seconds)
     end
 
     -- Poll the running suites, start more up to the job limit and print results in order
@@ -239,6 +245,7 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
                         suite.code = 1
                     end
                     if suite.code then
+                        suite.seconds = math.floor(os.monotonic() - suite.started_at)
                         running = running - 1
                         done = done + 1
                         serial_busy = serial_busy and not suite.serial
@@ -281,6 +288,25 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
 
     -- Summarize the run and say what the laptop could not cover
     command.say(string.format("\n%d passed, %d failed, %d skipped", passed, failed, skipped))
+
+    -- List the slowest suites of a long run, slowest first, breaking ties by discovery order
+    if #suites > SLOWEST_SHOWN then
+        local ranked = table.clone(suites)
+        local position = {}
+        for index, suite in ipairs(suites) do
+            position[suite] = index
+        end
+        table.sort(ranked, function(a: any, b: any): boolean
+            if a.seconds ~= b.seconds then
+                return a.seconds > b.seconds
+            end
+            return position[a] < position[b]
+        end)
+        command.say(`\nThe {SLOWEST_SHOWN} slowest suites:`)
+        for rank = 1, SLOWEST_SHOWN do
+            command.say(`{ranked[rank].name} in {ranked[rank].seconds}s`)
+        end
+    end
     stdout:flush()
     if os.getuid() ~= 0 or os.name() ~= "Linux" then
         command.note(

@@ -34,6 +34,28 @@ assert_line() {
     esac
 }
 
+assert_timed() {
+    local line secs found=0
+    while IFS= read -r line; do
+        case "$line" in
+        "$3 in "*s)
+            secs="${line#"$3 in "}"
+            secs="${secs%s}"
+            case "$secs" in
+            '' | *[!0-9]*) ;;
+            *) found=1 ;;
+            esac
+            ;;
+        esac
+    done <<<"$2"
+    if [ "$found" = 1 ]; then
+        printf 'ok   - %s\n' "$1"
+    else
+        printf 'FAIL - %s\n       missing line: %q in Ns\n       in:           %q\n' "$1" "$3" "$2"
+        fails=$((fails + 1))
+    fi
+}
+
 assert_not_contains() {
     case "$2" in
     *"$3"*)
@@ -60,13 +82,14 @@ printf '#!/usr/bin/env bats\n@test "ok" { true; }\n' >"$TMP/tests/a/runs.bats"
 out="$(cd "$TMP" && "$DEV" test 2>&1)"
 rc=$?
 assert_eq "a failing suite makes dev test exit 1" "$rc" "1"
-assert_line "a passing script is PASS" "$out" "PASS tests/a/pass_test.sh"
-assert_line "an exit 1 script is FAIL" "$out" "FAIL tests/a/fail_test.sh"
-assert_line "an exit 3 script is SKIP" "$out" "SKIP tests/a/skip_test.sh (every case skipped)"
-assert_line "an exit 4 script is FAIL" "$out" "FAIL tests/a/four_test.sh"
-assert_line "a script that kills itself is FAIL" "$out" "FAIL tests/a/killed_test.sh"
-assert_line "a bats file whose only case skips is SKIP" "$out" "SKIP tests/a/skips.bats (every case skipped)"
-assert_line "a bats file with a passing case is PASS" "$out" "PASS tests/a/runs.bats"
+assert_timed "a passing suite line ends with its seconds" "$out" "PASS tests/a/pass_test.sh"
+assert_timed "an exit 1 script is FAIL" "$out" "FAIL tests/a/fail_test.sh"
+assert_timed "an exit 3 script is SKIP with its seconds after the reason" "$out" "SKIP tests/a/skip_test.sh (every case skipped)"
+assert_timed "an exit 4 script is FAIL" "$out" "FAIL tests/a/four_test.sh"
+assert_timed "a script that kills itself is FAIL" "$out" "FAIL tests/a/killed_test.sh"
+assert_timed "a bats file whose only case skips is SKIP" "$out" "SKIP tests/a/skips.bats (every case skipped)"
+assert_timed "a bats file with a passing case is PASS" "$out" "PASS tests/a/runs.bats"
+assert_not_contains "a run of ten suites or fewer prints no slowest list" "$out" "slowest suites"
 assert_line "the summary counts every suite" "$out" "2 passed, 3 failed, 2 skipped"
 assert_line "a failed run names how to rerun the failed suites" "$out" "Rerun only the failed suites with \`dev --remote test -- PATHS\`:"
 assert_line "the failed block lists every failed suite on one line" "$out" "tests/a/fail_test.sh tests/a/four_test.sh tests/a/killed_test.sh"
@@ -88,13 +111,13 @@ rm -r "$TMP/tests/sp"
 out="$(cd "$TMP" && "$DEV" test tests/a/pass_test.sh 2>&1)"
 rc=$?
 assert_eq "a named suite exits 0" "$rc" "0"
-assert_line "a named suite runs only that suite" "$out" "PASS tests/a/pass_test.sh"
+assert_timed "a named suite runs only that suite" "$out" "PASS tests/a/pass_test.sh"
 assert_line "a named suite is the only one counted" "$out" "1 passed, 0 failed, 0 skipped"
 
 mkdir -p "$TMP/tests/env"
 printf '%s\n' "[ \"\$DEV_FROM\" = checkout ]" >"$TMP/tests/env/from_test.sh"
 out="$(cd "$TMP" && DEV_FROM='' "$DEV" test tests/env/from_test.sh 2>&1)"
-assert_line "a suite runs with DEV_FROM=checkout" "$out" "PASS tests/env/from_test.sh"
+assert_timed "a suite runs with DEV_FROM=checkout" "$out" "PASS tests/env/from_test.sh"
 
 out="$(cd "$TMP" && "$DEV" test tests/a/pass_test.sh tests/a/runs.bats 2>&1)"
 assert_line "two named suites are both counted" "$out" "2 passed, 0 failed, 0 skipped"
@@ -108,7 +131,7 @@ assert_eq "a path that names no suite exits 2" "$rc" "2"
 assert_line "a path that names no suite is refused" "$out" "dev test: There is no suite at tests/a/missing_test.sh."
 
 out="$(cd "$TMP" && "$DEV" test ./tests/a/pass_test.sh 2>&1)"
-assert_line "a dot slash path names the same suite as the plain path" "$out" "PASS tests/a/pass_test.sh"
+assert_timed "a dot slash path names the same suite as the plain path" "$out" "PASS tests/a/pass_test.sh"
 
 out="$(cd "$TMP" && "$DEV" test tests/a/ 2>&1)"
 assert_line "a trailing slash path names the same suite as the plain path" "$out" "2 passed, 0 failed, 2 skipped"
@@ -130,7 +153,7 @@ assert_not_contains "a bare filter word runs no suite" "$out" "passed"
 
 printf 'exit 0\n' >"$TMP/tests/a/sp ace_test.sh"
 out="$(cd "$TMP" && "$DEV" test "tests/a/sp ace_test.sh" 2>&1)"
-assert_line "a path with a space is one word" "$out" "PASS tests/a/sp ace_test.sh"
+assert_timed "a path with a space is one word" "$out" "PASS tests/a/sp ace_test.sh"
 rm "$TMP/tests/a/sp ace_test.sh"
 
 mkdir -p "$TMP/tests/slow"
@@ -142,8 +165,10 @@ rc=$?
 assert_eq "a suite past its limit makes dev test exit 1" "$rc" "1"
 assert_line "a suite past its limit is FAIL with the limit" "$out" "FAIL tests/slow/hang_test.sh (timed out after 2s)"
 assert_line "a suite past its limit shows what it printed" "$out" "started"
-assert_line "a suite with a longer directive outlives the default" "$out" "PASS tests/slow/long_test.sh"
-assert_line "the other suites still finish" "$out" "PASS tests/slow/quick_test.sh"
+assert_timed "a suite with a longer directive outlives the default" "$out" "PASS tests/slow/long_test.sh"
+assert_timed "the other suites still finish" "$out" "PASS tests/slow/quick_test.sh"
+assert_not_contains "a timed out line and the rerun line carry no suite time" "$out" "timed out after 2s) in"
+assert_not_contains "a timed out suite has no in Ns tail on its FAIL line" "$out" "FAIL tests/slow/hang_test.sh in"
 assert_line "the summary counts the timed out suite as failed" "$out" "2 passed, 1 failed, 0 skipped"
 assert_line "the failed block lists the timed out suite" "$out" "tests/slow/hang_test.sh"
 child="$(cat "$TMP/tests/slow/child.pid" 2>/dev/null)"
@@ -181,7 +206,7 @@ assert_line "a directive past line 20 is ignored" "$out" "FAIL tests/dir/late_te
 
 printf '%s\n' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '#' '# dev-test-timeout: 20' 'sleep 4' >"$TMP/tests/dir/edge_test.sh"
 out="$(cd "$TMP" && DEV_TEST_TIMEOUT=2 "$DEV" test tests/dir/edge_test.sh 2>&1)"
-assert_line "a directive on line 20 is honoured" "$out" "PASS tests/dir/edge_test.sh"
+assert_timed "a directive on line 20 is honoured" "$out" "PASS tests/dir/edge_test.sh"
 
 printf '%s\n' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '' '# dev-test-timeout: 20' 'sleep 4' >"$TMP/tests/dir/blank_test.sh"
 out="$(cd "$TMP" && DEV_TEST_TIMEOUT=2 "$DEV" test tests/dir/blank_test.sh 2>&1)"
@@ -189,10 +214,10 @@ assert_line "blank lines count toward the 20 line window" "$out" "FAIL tests/dir
 
 printf -- '-- dev-test-timeout: 20\nsleep 4\n' >"$TMP/tests/dir/dash_test.sh"
 out="$(cd "$TMP" && DEV_TEST_TIMEOUT=2 "$DEV" test tests/dir/dash_test.sh 2>&1)"
-assert_line "a dash directive is honoured" "$out" "PASS tests/dir/dash_test.sh"
+assert_timed "a dash directive is honoured" "$out" "PASS tests/dir/dash_test.sh"
 
 out="$(cd "$TMP" && DEV_TEST_TIMEOUT='' "$DEV" test tests/slow/quick_test.sh 2>&1)"
-assert_line "an empty limit means the default" "$out" "PASS tests/slow/quick_test.sh"
+assert_timed "an empty limit means the default" "$out" "PASS tests/slow/quick_test.sh"
 for bad in -1 1.5; do
     out="$(cd "$TMP" && DEV_TEST_TIMEOUT=$bad "$DEV" test tests/slow/quick_test.sh 2>&1)"
     assert_line "the limit $bad is refused" "$out" "DEV_TEST_TIMEOUT must be a whole number of 1 or more, got $bad."
@@ -219,6 +244,40 @@ assert_eq "with no CI_CPUS the pool is the core count" "$(pool_width -u DEV_TEST
 for bad in 0 x 1.5 -2 ''; do
     assert_eq "CI_CPUS of '$bad' falls back to the core count" "$(pool_width -u DEV_TEST_JOBS "CI_CPUS=$bad" "PATH=$TMP/stub:$PATH")" "2"
 done
+
+pool_line() {
+    (cd "$TMP" && env "$@" "$DEV" test tests/a/pass_test.sh tests/a/runs.bats 2>&1)
+}
+
+assert_line "the run says how many suites run at a time under DEV_TEST_JOBS" "$(pool_line DEV_TEST_JOBS=3 CI_CPUS=5)" "Running 2 suites, 3 at a time, set by DEV_TEST_JOBS."
+assert_line "the run says how many suites run at a time under CI_CPUS" "$(pool_line -u DEV_TEST_JOBS CI_CPUS=2)" "Running 2 suites, 2 at a time, set by CI_CPUS."
+assert_line "the run says how many suites run at a time under the core count" "$(pool_line -u DEV_TEST_JOBS -u CI_CPUS "PATH=$TMP/stub:$PATH")" "Running 2 suites, 2 at a time, set by the core count."
+out="$(cd "$TMP" && DEV_TEST_JOBS=1 "$DEV" test tests/a/pass_test.sh 2>&1)"
+assert_line "the run says how many suites run at a time for one suite" "$out" "Running 1 suite, 1 at a time, set by DEV_TEST_JOBS."
+assert_eq "the pool line comes before the first suite" "${out%%$'\n'*}" "Running 1 suite, 1 at a time, set by DEV_TEST_JOBS."
+
+mkdir -p "$TMP/tests/many"
+for n in 1 2 3 4 5 6 7 8; do
+    printf 'exit 0\n' >"$TMP/tests/many/q${n}_test.sh"
+done
+printf 'sleep 1\n' >"$TMP/tests/many/mid_test.sh"
+printf 'sleep 3\n' >"$TMP/tests/many/slow_test.sh"
+out="$(cd "$TMP" && DEV_TEST_JOBS=11 "$DEV" test tests/many 2>&1)"
+assert_not_contains "a run of exactly ten suites prints no slowest list" "$out" "slowest suites"
+printf 'exit 0\n' >"$TMP/tests/many/q9_test.sh"
+out="$(cd "$TMP" && DEV_TEST_JOBS=11 "$DEV" test tests/many 2>&1)"
+slowest="$(printf '%s\n' "$out" | grep -A10 '^The 10 slowest suites:$' | tail -n +2)"
+names="$(printf '%s\n' "$slowest" | sed 's/ in [0-9]*s$//' | tr '\n' ' ')"
+assert_eq "a full run ends with its ten slowest suites, slowest first" "$names" "tests/many/slow_test.sh tests/many/mid_test.sh tests/many/q1_test.sh tests/many/q2_test.sh tests/many/q3_test.sh tests/many/q4_test.sh tests/many/q5_test.sh tests/many/q6_test.sh tests/many/q7_test.sh tests/many/q8_test.sh "
+case "$(printf '%s\n' "$slowest" | sed -n 1p)" in
+'tests/many/slow_test.sh in '[3-9]s | 'tests/many/slow_test.sh in '[1-9][0-9]s) printf 'ok   - the slowest suite shows at least its sleep in seconds\n' ;;
+*)
+    printf 'FAIL - the slowest suite shows at least its sleep in seconds\n       got: %q\n' "$slowest"
+    fails=$((fails + 1))
+    ;;
+esac
+assert_line "the tally of a long run still counts every suite" "$out" "11 passed, 0 failed, 0 skipped"
+rm -r "$TMP/tests/many"
 
 mkdir -p "$TMP/tests/stubborn"
 printf "trap '' TERM\nsleep 300 &\necho \$! >\"\$(dirname \"\$0\")/child.pid\"\nwait\n" >"$TMP/tests/stubborn/trap_test.sh"
@@ -282,7 +341,7 @@ WORDS=(tests/a/pass_test.sh)
 out="$(real_dev FAKE_NEXTEST_EXIT=4)"
 rc=$?
 assert_eq "a filter that selects only a suite passes" "$rc" "0"
-assert_line "a filter that selects only a suite runs it" "$out" "PASS tests/a/pass_test.sh"
+assert_timed "a filter that selects only a suite runs it" "$out" "PASS tests/a/pass_test.sh"
 
 WORDS=(tests/a/pas_test.sh)
 out="$(real_dev FAKE_NEXTEST_EXIT=0)"
@@ -346,7 +405,7 @@ out="$(ROOT="$NATIVE" real_dev "FAKE_CARGO_LOG=$TMP/native.log")"
 rc=$?
 assert_eq "an unfiltered run with a Cargo.toml passes when the native suites pass" "$rc" "0"
 assert_line "an unfiltered run with a Cargo.toml runs the native suites on the default features" "$(cat "$TMP/native.log")" "nextest run --locked every_native_suite_should_pass"
-assert_line "an unfiltered run with a Cargo.toml still runs the suites" "$out" "PASS tests/a/pass_test.sh"
+assert_timed "an unfiltered run with a Cargo.toml still runs the suites" "$out" "PASS tests/a/pass_test.sh"
 
 WORDS=()
 out="$(ROOT="$NATIVE" real_dev FAKE_NATIVE_EXIT=5)"

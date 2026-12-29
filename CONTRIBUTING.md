@@ -161,6 +161,16 @@ These suites run one at a time beside the pool:
 - `tests/dev/help_test.sh`
 - `tests/lua/help_test.luau`
 
+A run reports its time in three places:
+
+- Before the first suite, `Running N suites, M at a time, set by SOURCE.`,
+  where SOURCE is `DEV_TEST_JOBS`, `CI_CPUS` or `the core count`.
+- On each suite's result line, its whole seconds from start to finish, as
+  `PASS tests/lua/vcs_test.luau in 12s`. A `SKIP` reason comes before the time,
+  and a timed out `FAIL` line keeps its limit and takes no time.
+- After the summary line of a run of more than ten suites, the heading
+  `The 10 slowest suites:` and ten lines of `PATH in Ns`, slowest first.
+
 `dev test` prints each suite's output whole with its `PASS`, `FAIL` or `SKIP`
 line in discovery order, then a summary line. When the uid is not 0 or the OS
 is not Linux it adds ``The real-root cases of tests/dev/root_test.sh
