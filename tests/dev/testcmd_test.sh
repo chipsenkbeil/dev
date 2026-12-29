@@ -224,7 +224,7 @@ for bad in -1 1.5; do
 done
 
 mkdir -p "$TMP/pool" "$TMP/tests/pool"
-for n in 1 2 3 4; do
+for n in 1 2 3 4 5 6; do
     printf "P=%q\ntouch \"\$P/run.\$\$\"\nsleep 1\nls \"\$P\" | grep -c '^run\\\\.' >>\"\$P/counts\"\nrm \"\$P/run.\$\$\"\n" "$TMP/pool" >"$TMP/tests/pool/s${n}_test.sh"
 done
 
@@ -234,8 +234,8 @@ pool_width() {
     sort -n "$TMP/pool/counts" | tail -n 1
 }
 
-assert_eq "CI_CPUS sizes the pool when DEV_TEST_JOBS is unset" "$(pool_width -u DEV_TEST_JOBS CI_CPUS=2)" "2"
-assert_eq "DEV_TEST_JOBS wins over CI_CPUS" "$(pool_width DEV_TEST_JOBS=1 CI_CPUS=3)" "1"
+assert_eq "ci cpus sizes the pool at one and a half suites per cpu" "$(pool_width -u DEV_TEST_JOBS CI_CPUS=4)" "6"
+assert_eq "dev test jobs overrides the pool ratio" "$(pool_width DEV_TEST_JOBS=1 CI_CPUS=4)" "1"
 mkdir -p "$TMP/stub"
 printf '#!/bin/sh\necho 2\n' >"$TMP/stub/nproc"
 printf '#!/bin/sh\necho 2\n' >"$TMP/stub/sysctl"
@@ -250,7 +250,8 @@ pool_line() {
 }
 
 assert_line "the run says how many suites run at a time under DEV_TEST_JOBS" "$(pool_line DEV_TEST_JOBS=3 CI_CPUS=5)" "Running 2 suites, 3 at a time, set by DEV_TEST_JOBS."
-assert_line "the run says how many suites run at a time under CI_CPUS" "$(pool_line -u DEV_TEST_JOBS CI_CPUS=2)" "Running 2 suites, 2 at a time, set by CI_CPUS."
+assert_line "the run says how many suites run at a time under CI_CPUS" "$(pool_line -u DEV_TEST_JOBS CI_CPUS=4)" "Running 2 suites, 6 at a time, set by CI_CPUS."
+assert_line "an odd CI_CPUS rounds the pool down" "$(pool_line -u DEV_TEST_JOBS CI_CPUS=3)" "Running 2 suites, 4 at a time, set by CI_CPUS."
 assert_line "the run says how many suites run at a time under the core count" "$(pool_line -u DEV_TEST_JOBS -u CI_CPUS "PATH=$TMP/stub:$PATH")" "Running 2 suites, 2 at a time, set by the core count."
 out="$(cd "$TMP" && DEV_TEST_JOBS=1 "$DEV" test tests/a/pass_test.sh 2>&1)"
 assert_line "the run says how many suites run at a time for one suite" "$out" "Running 1 suite, 1 at a time, set by DEV_TEST_JOBS."

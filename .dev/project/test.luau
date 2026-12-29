@@ -16,6 +16,10 @@ local DEFAULT_TIMEOUT_SECS = 2400
 local DIRECTIVE_LINES = 20
 local SLOWEST_SHOWN = 10
 
+---Suites run per reserved ci CPU. A suite is a chain of short child processes and uses about 0.73
+---of a CPU, and four of them side by side use 2.5 of 4 CPUs, so one per CPU leaves the job idle.
+local SUITES_PER_CPU = 1.5
+
 ---The suites that cannot run beside another one.
 local SERIAL = {
     ["tests/dev/term.bats"] = true,
@@ -92,7 +96,7 @@ local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
         local width = os.getenv("CI_CPUS")
         local ci_jobs = width and width:match("^%d+$") and tonumber(width)
         if ci_jobs and ci_jobs >= 1 then
-            return ci_jobs, "CI_CPUS"
+            return math.max(math.floor(ci_jobs * SUITES_PER_CPU), 1), "CI_CPUS"
         end
         local probe = if os.name() == "Darwin" then { "sysctl", "-n", "hw.ncpu" } else { "nproc" }
         local out, code = os.capture(probe, { stderr = "null" })

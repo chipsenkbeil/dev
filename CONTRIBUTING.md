@@ -128,9 +128,14 @@ selection rule and the `[board.check] narrow` setting that turns it off.
 
 The suites run in parallel:
 
-- The worker pool is `CI_CPUS` when it is a whole number of 1 or more, else the
-  core count from `nproc` or `sysctl -n hw.ncpu`. `DEV_TEST_JOBS` overrides
-  both, and 1 runs one after another.
+- The worker pool is one and a half suites per `CI_CPUS`, rounded down, when it
+  is a whole number of 1 or more, else the core count from `nproc` or
+  `sysctl -n hw.ncpu`. `DEV_TEST_JOBS` overrides both, and 1 runs one after
+  another.
+
+  A suite is a chain of short child processes and uses about 0.73 of a CPU, so
+  the pool is wider than the CPU count. Four suites on four CPUs left the job
+  idle, and six passed every suite with the same peak memory.
 - Each suite runs in its own `TMPDIR` with its output in a file.
 - The scratch directory `dt.XXXXXX` sits under `TMPDIR` when that is an
   absolute path of at most 40 characters, else under `/tmp`. A suite's
