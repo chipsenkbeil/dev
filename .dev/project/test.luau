@@ -4,6 +4,7 @@ local checks = require("@lib/devrepo/checks")
 local command = require("@dev/command")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local lintset = require("@dev/lintset")
 local runtime = require("@dev/runtime")
 local supervise = require("@lib/devrepo/supervise")
 local suitepath = require("@lib/devrepo/suitepath")
@@ -33,7 +34,10 @@ local SERIAL = {
 
 local function execute(ctx: command.Ctx, words: { string }): (number?, boolean?)
     -- Run the native suites once on the default features, which nextest's --all-features skips
-    if #words == 0 and fs.is_file(fs.join(ctx.root, "Cargo.toml")) then
+    if
+        (#words == 0 or table.find(lintset.test_filters(words), lintset.MANIFEST_WORD))
+        and fs.is_file(fs.join(ctx.root, "Cargo.toml"))
+    then
         local argv = { "cargo", "nextest", "run", "--locked", "every_native_suite_should_pass" }
         local code = os.run(argv, { cwd = ctx.root })
         if code ~= 0 then

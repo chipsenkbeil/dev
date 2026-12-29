@@ -4,6 +4,7 @@ local config = require("@dev/config")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
+local lintset = require("@dev/lintset")
 local registry = require("@dev/registry")
 local review = require("@dev/board/review")
 local secretref = require("@dev/board/secretref")
@@ -2297,18 +2298,22 @@ end
 ---@param argv the row's words
 ---@param listed the listed files as a set
 ---@param own from `runs_own`, nil to take every name as a job
----@return named true when the row has words after the double dash and all are listed
+---@return named true when the words after the double dash are all listed, bar `Cargo.toml`
 function M.mac_only(argv: { string }, listed: { [string]: boolean }, own: Own?): boolean
     local job, words = M.job_row(argv, own)
-    if job ~= STANDARD_TEST or not words or #words == 0 then
+    if job ~= STANDARD_TEST or not words then
         return false
     end
+    local named = 0
     for _, word in ipairs(words) do
-        if not listed[word] then
-            return false
+        if word ~= lintset.MANIFEST_WORD then
+            if not listed[word] then
+                return false
+            end
+            named += 1
         end
     end
-    return true
+    return named > 0
 end
 
 ---Make the row for a command that was never started.

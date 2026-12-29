@@ -501,6 +501,56 @@ test("a plain remote test row is narrowed to the picked suites", function()
     eq(count, 1)
 end)
 
+test("a narrowed row names the manifest first in a project with native suites", function()
+    -- Stand in for the source reader, with a suite under tests/native
+    local all = sources()
+    all["tests/native/probe_test.luau"] = "return {}"
+    local original = select.sources
+    select.sources = function()
+        return all
+    end
+    local touched = function(): { string }
+        return { "tests/lua/text_test.luau" }
+    end
+
+    -- Narrow the row alone, and as one of the card's rows
+    local argv, count = select.narrow("/x", { "dev", "--remote", "test" }, touched)
+    local rows = select.narrow_rows(
+        "/x",
+        { "dev --remote test" },
+        { { "dev", "--remote", "test" } },
+        touched,
+        function() end
+    )
+    select.sources = original
+
+    -- Expect the manifest word ahead of the suite and the count of suites only
+    eq(argv, { "dev", "--remote", "test", "--", "Cargo.toml", "tests/lua/text_test.luau" })
+    eq(count, 1)
+    eq(rows[1], argv)
+end)
+
+test("a row that pick leaves whole stays whole in a project with native suites", function()
+    -- Stand in for the source reader, with a suite under tests/native
+    local all = sources()
+    all["tests/native/probe_test.luau"] = "return {}"
+    local original = select.sources
+    select.sources = function()
+        return all
+    end
+
+    -- Touch a file the map cannot place
+    local row = { "dev", "--remote", "test" }
+    local argv, count = select.narrow("/x", row, function(): { string }
+        return { "src/main.rs" }
+    end)
+    select.sources = original
+
+    -- Expect the row unchanged with no manifest word
+    eq(argv, row)
+    eq(count, 0)
+end)
+
 test("narrow and narrow_rows pass on the suites only the file name match added", function()
     -- Stand in for the source reader, with a suite that reads the module by path
     local all = sources()

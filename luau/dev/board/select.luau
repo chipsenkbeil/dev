@@ -3,6 +3,7 @@ local config = require("@dev/config")
 local command = require("@dev/command")
 local fs = require("@dev/fs")
 local glob = require("@dev/glob")
+local lintset = require("@dev/lintset")
 local luautypes = require("@dev/luautypes")
 
 ---The test suites a change touches, which a card's check runs in place of the whole suite.
@@ -38,6 +39,10 @@ local function is_suite(path: string): boolean
         or base:match("%.bats$") ~= nil
         or base:match("_test%.sh$") ~= nil
         or base:match("^test%-.*%.sh$") ~= nil
+end
+
+local function is_native(path: string): boolean
+    return path:sub(1, #NATIVE_PREFIX) == NATIVE_PREFIX
 end
 
 ---Say whether a path sits under one of the test paths.
@@ -209,8 +214,7 @@ local function binary_suites(sources: Sources, users: Users): { string }
     local out: { string } = {}
     for path in pairs(sources) do
         local luau = path:match("%.luau?$") ~= nil
-        local native = path:sub(1, #NATIVE_PREFIX) == NATIVE_PREFIX
-        if is_suite(path) and not native and (not luau or reaching[path]) then
+        if is_suite(path) and not is_native(path) and (not luau or reaching[path]) then
             out[#out + 1] = path
         end
     end
@@ -266,8 +270,7 @@ local function named_suites(
 ): { string }
     local found: { string } = {}
     for suite, text in pairs(sources) do
-        local native = suite:sub(1, #NATIVE_PREFIX) == NATIVE_PREFIX
-        if is_suite(suite) and not native and not selected[suite] then
+        if is_suite(suite) and not is_native(suite) and not selected[suite] then
             local hit = false
             for _, file in ipairs(files) do
                 hit = hit or names_file(text, file)
@@ -338,7 +341,7 @@ function M.pick(sources: Sources, touched: { string }): ({ string }?, { string }
     for _, path in ipairs(touched) do
         local name = names[path]
         if is_suite(path) then
-            if path:sub(1, #NATIVE_PREFIX) == NATIVE_PREFIX then
+            if is_native(path) then
                 return nil, added
             end
             if sources[path] then
@@ -447,7 +450,19 @@ function M.enabled(root: string): boolean
     return value
 end
 
+local function has_native_suite(sources: Sources): boolean
+    for path in pairs(sources) do
+        if is_suite(path) and is_native(path) then
+            return true
+        end
+    end
+    return false
+end
+
 ---Narrow a plain `dev --remote test` row to the suites a change covers.
+---
+---A project that holds a suite under `tests/native/` also gets the word `Cargo.toml` ahead of the
+---suites, which makes the run start every Rust test and is no filter.
 ---@param root the project root
 ---@param argv the row's words
 ---@param touched the paths the change touches, called for a plain test row only
@@ -477,11 +492,14 @@ function M.narrow(
     if paths and sources then
         suites, added = M.pick(sources, paths)
     end
-    if not suites then
+    if not suites or not sources then
         return argv, 0, none
     end
     local out = { table.unpack(argv) }
     out[#out + 1] = "--"
+    if has_native_suite(sources) then
+        out[#out + 1] = lintset.MANIFEST_WORD
+    end
     for _, suite in ipairs(suites) do
         out[#out + 1] = suite
     end

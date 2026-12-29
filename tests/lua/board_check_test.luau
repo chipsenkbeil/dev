@@ -1989,6 +1989,9 @@ test("mac_only names a dev test row with a listed file after the double dash", f
     eq(check.mac_only({ "dev", "--remote", "test", "--", MAC_FILE }, listed), true)
     eq(check.mac_only({ "dev", "--remote", "test", "--", MAC_FILE, MAC_FILE }, listed), true)
     eq(check.mac_only({ "dev", "--remote", "test", "--", "a", MAC_FILE }, listed), false)
+    eq(check.mac_only({ "dev", "--remote", "test", "--", "Cargo.toml", MAC_FILE }, listed), true)
+    eq(check.mac_only({ "dev", "--remote", "test", "--", "Cargo.toml", "a" }, listed), false)
+    eq(check.mac_only({ "dev", "--remote", "test", "--", "Cargo.toml" }, listed), false)
     eq(check.mac_only({ "dev", "--remote", "test" }, listed), false)
     eq(check.mac_only({ "dev", "--remote", "test", "--", "tests/a.lua" }, listed), false)
     eq(check.mac_only({ "dev", "--remote", "lint", "--", MAC_FILE }, listed), false)
@@ -3766,6 +3769,24 @@ test("a narrowed test run also runs the files of the named rows", function()
     ok(body:find("1 pass 075b00 ran=tests/b_test.lua", 1, true), body)
     ok(log:find("-- tests/b_test.lua tests/x_test.lua", 1, true), log)
     ok(out:find("2 pass 075b00 dev --remote test -- tests/x_test.lua", 1, true), out)
+end)
+
+test("check records the manifest in ran ahead of the narrowed suites", function()
+    -- Check a change that touches one suite in a project that holds a native suite
+    local out, code, body, log = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        rows = { "dev --remote test" },
+        own = OWN_RUN,
+        touch = "tests/b_test.lua",
+        files = { ["tests/native/probe_test.lua"] = "x\n" },
+    })
+
+    -- Expect the manifest word first in ran, and the note to count the suite alone
+    eq(code, 0, out)
+    ok(body:find("1 pass 075b00 ran=Cargo.toml,tests/b_test.lua", 1, true), body)
+    ok(log:find("test -- Cargo.toml tests/b_test.lua", 1, true), log)
+    ok(out:find("Row 1 narrowed to 1 suites.", 1, true), out)
 end)
 
 test("the unlisted-row refusal of a narrowed own run names the card's row", function()

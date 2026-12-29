@@ -1310,6 +1310,12 @@ skips nextest when the project has a `.dev/project/test.luau`, so no nextest err
 with no filter word still fails when nextest finds no tests. Nextest runs with `INSTA_UPDATE=new`,
 so a failed run prints the path and text of each pending `.snap.new` file.
 
+The filter word `Cargo.toml` names the crate and is no filter. A run that gives it runs the Rust
+tests of the crate in full, as a run with no filter word does: nextest with no filter word, every
+doctest, then the project module. Every word still reaches the project module, so a suite path
+beside it still selects that suite, and the word alone selects none. Board check puts it ahead of
+the suites it narrows a row to, so a narrowed row still runs every Rust test.
+
 The project module may return a table with a `run` function and a `flags` list of dev flag tables
 instead of a function. Each flag is declared on this command, and `run` gets the given values as its
 third argument, keyed by flag name with each hyphen as an underscore. A flag with `remote = false`
@@ -1471,8 +1477,10 @@ local function run_test(
     local root = ctx.root
     local words = args.nextest or {}
     local values, local_only = given_values(flags, opts)
+    local flag_words, filters = lintset.split_test_words(words)
+    local manifest = table.find(filters, lintset.MANIFEST_WORD) ~= nil
     local argv = { "cargo", "nextest", "run", "--all-features" }
-    for _, word in ipairs(words) do
+    for _, word in ipairs(if manifest then flag_words else words) do
         argv[#argv + 1] = word
     end
 
@@ -1483,7 +1491,7 @@ local function run_test(
     end
 
     -- Refuse a suite path that does not exist before anything builds
-    local missing = missing_suite(root, lintset.test_filters(words))
+    local missing = missing_suite(root, filters)
     if missing then
         command.note(`There is no suite at {missing}.`)
         return 2
@@ -1491,14 +1499,14 @@ local function run_test(
 
     -- Pick the filter words that name no path, which the doctests take
     local doc_filters: { string } = {}
-    for _, word in ipairs(lintset.test_filters(words)) do
+    for _, word in ipairs(if manifest then {} else filters) do
         if not fs.exists(fs.join(root, word)) then
             doc_filters[#doc_filters + 1] = word
         end
     end
 
     -- Skip nextest when the project module owns every filter word
-    local suite_only = run_project ~= nil and all_suite_paths(lintset.test_filters(words))
+    local suite_only = run_project ~= nil and all_suite_paths(filters)
 
     -- Run nextest and stop on its failure
     local code = 0
@@ -1509,7 +1517,8 @@ local function run_test(
         code = os.run(argv, { cwd = root, env = env }) or 1
         if
             code == NO_TESTS_RUN
-            and #lintset.test_filters(words) > 0
+            and not manifest
+            and #filters > 0
             and (run_project or #doc_filters > 0)
         then
             nextest_empty = true
@@ -1521,8 +1530,8 @@ local function run_test(
         return code
     end
 
-    -- Run every doctest when the run has no words
-    if #words == 0 then
+    -- Run every doctest when the run has no words or names the manifest
+    if #words == 0 or manifest then
         local doc = os.run({ "cargo", "test", "--doc", "--all-features" }, { cwd = root })
         if doc ~= 0 then
             return doc or 1

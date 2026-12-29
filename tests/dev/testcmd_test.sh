@@ -421,6 +421,58 @@ rc=$?
 assert_eq "a run naming a suite path skips the native suites" "$rc" "0"
 assert_not_contains "a run naming a suite path never calls the native suites" "$(cat "$TMP/named.log")" "every_native_suite_should_pass"
 
+WORDS=(-- Cargo.toml tests/a/pass_test.sh -j 1)
+out="$(ROOT="$NATIVE" real_dev "FAKE_CARGO_LOG=$TMP/manifest.log")"
+rc=$?
+assert_eq "a run naming the manifest beside a suite path passes" "$rc" "0"
+steps="$(cat "$TMP/manifest.log")"
+assert_line "a run naming the manifest starts the cargo steps of an unfiltered run: nextest keeps its flags and no filter word" "$steps" "nextest run --all-features -j 1"
+assert_line "a run naming the manifest starts the cargo steps of an unfiltered run: every doctest" "$steps" "test --doc --all-features"
+assert_line "a run naming the manifest starts the cargo steps of an unfiltered run: the native suites on the default features" "$steps" "nextest run --locked every_native_suite_should_pass"
+assert_timed "a run naming the manifest starts only the suites its paths name: the named suite runs" "$out" "PASS tests/a/pass_test.sh"
+assert_not_contains "a run naming the manifest starts only the suites its paths name: no other suite runs" "$out" "PASS tests/a/other_test.sh"
+
+WORDS=(Cargo.toml)
+out="$(ROOT="$NATIVE" real_dev "FAKE_CARGO_LOG=$TMP/alone.log")"
+rc=$?
+assert_eq "a run naming only the manifest passes" "$rc" "0"
+assert_line "a run naming only the manifest still runs the native suites" "$(cat "$TMP/alone.log")" "nextest run --locked every_native_suite_should_pass"
+assert_not_contains "a run naming only the manifest starts no suite" "$out" "PASS"
+
+WORDS=(Cargo.toml)
+out="$(ROOT="$NATIVE" real_dev FAKE_NEXTEST_EXIT=4)"
+rc=$?
+assert_eq "a run naming the manifest fails when nextest finds no test" "$rc" "4"
+
+mkdir -p "$NATIVE/tests/native" "$NATIVE/docs"
+printf 'return nil\n' >"$NATIVE/tests/native/probe_test.luau"
+printf '# A page\n' >"$NATIVE/docs/page.md"
+cat >"$TMP/narrow_words.luau" <<'EOF'
+local select = require("@dev/board/select")
+local argv = select.narrow(".", { "dev", "--remote", "test" }, function(): { string }
+    return { "docs/page.md" }
+end)
+print(table.concat(argv, " ", 5))
+EOF
+narrowed="$(cd "$NATIVE" && "$DEV" -l "$TMP/narrow_words.luau" 2>&1)"
+assert_eq "narrowing a touched docs page in a project with a native suite names the manifest first" "${narrowed%% *}" "Cargo.toml"
+read -r -a WORDS <<<"$narrowed"
+out="$(ROOT="$NATIVE" real_dev FAKE_NEXTEST_EXIT=101)"
+rc=$?
+assert_eq "a failing Rust test fails the row narrowing gives a touched docs page" "$rc" "101"
+assert_not_contains "a failing Rust test fails the row narrowing gives a touched docs page before any suite runs" "$out" "PASS"
+
+out="$(ROOT="$NATIVE" real_dev FAKE_NATIVE_EXIT=5)"
+rc=$?
+assert_eq "a failing native suite fails the row narrowing gives a touched docs page" "$rc" "5"
+assert_not_contains "a failing native suite fails the row narrowing gives a touched docs page before any suite runs" "$out" "PASS"
+
+WORDS=(-- -j 1 Cargo.toml)
+out="$(ROOT="$NATIVE" real_dev "FAKE_CARGO_LOG=$TMP/flagfirst.log")"
+rc=$?
+assert_eq "a run with a flag before the manifest passes" "$rc" "0"
+assert_line "a flag with its value before the manifest stays on the nextest call" "$(cat "$TMP/flagfirst.log")" "nextest run --all-features -j 1"
+
 if [ "$fails" -gt 0 ]; then
     printf '\n%d failure(s)\n' "$fails"
     exit 1

@@ -2145,7 +2145,8 @@ seconds = 14400
 The same table takes a `mac_only` list of test files that only run on macOS. A
 `dev --remote test -- FILE` row whose words after the double dash all name
 listed files is never started, as the Linux ci container would run no tests and
-fail it. A row that names any other suite too runs as usual. `dev board check`
+fail it. The word `Cargo.toml` that narrowing adds does not count as a name
+here. A row that names any other suite too runs as usual. `dev board check`
 records the row as `not-run` with no ci run id, and the summary counts it as
 neither passed nor failed. A `mac_only` that is not a list of file paths makes
 `dev board check` exit 1 and name `board.check.mac_only`:
@@ -2231,6 +2232,12 @@ the working-copy change. This is the selection rule:
   the generated type declarations, is left out of the files the rule reads, so
   none of its copies of an embedded module counts as a command file.
 - A moved or copied file counts at both its old and its new path.
+- In a project that holds a suite under `tests/native/`, the row also gets the
+  word `Cargo.toml` ahead of the picked suites. The word is no filter. It makes
+  the test command run the crate's Rust tests in full: nextest with no filter
+  word, every doctest, and the native suites on the default features. It
+  selects no suite, so the count in the check note stays the number of suites,
+  and a row that the rules above leave whole stays whole.
 
 The recorded row stays the card's own plain row, so the checks fingerprint does
 not change. A row that names suites and every other row run as written, and
@@ -4407,8 +4414,11 @@ stored.
 A plain `dev --remote test` row that `check` narrowed to the suites the change
 touches has a fourth field, as in
 `1 pass 8cb600 ran=a_test.lua,b_test.lua`.
-`ran=` lists the suites that ran, appears only on a narrowed row, and `show`
-prints that row's command as `dev --remote test -- SUITE SUITE`.
+`ran=` lists the words narrowing added, appears only on a narrowed row, and
+`show` prints that row's command as `dev --remote test -- WORD WORD`. In a
+project that holds a native suite the list starts with `Cargo.toml`, as in
+`ran=Cargo.toml,a_test.lua`. That word is no filter and no suite: it runs the
+Rust tests of the crate in full.
 A row whose run reported a tree carries `tree=ID` after `ran=`, the git tree the
 run tested, and a row whose job took its result from another run carries
 `reused=RUN` after it, as in `1 pass 8cb600 tree=ID reused=5ea111`. Both fields

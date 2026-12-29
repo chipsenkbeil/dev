@@ -913,6 +913,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
         end
     end
     local narrowed: { [number]: number } = {}
+    local plain = argvs
     argvs = select.narrow_rows(root_of(backend), commands, argvs, function()
         return land.card_touched(root_of(backend))
     end, function(row: number, count: number, added: { string })
@@ -927,10 +928,10 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
             command.note(text)
         end
     end)
-    ---suites narrowing added per row, which `record` writes as ran=
+    ---words narrowing added per row after the `--`, which `record` writes as ran=
     local ran: { [number]: { string } } = {}
-    for row, count in pairs(narrowed) do
-        ran[row] = { table.unpack(argvs[row], #argvs[row] - count + 1) }
+    for row in pairs(narrowed) do
+        ran[row] = { table.unpack(argvs[row], #plain[row] + 2) }
     end
     local expected = land.tree_id(root_of(backend), before.commit)
     local env: { [string]: string | number } = {

@@ -1321,22 +1321,37 @@ for _, flag in ipairs({
     VALUE_FLAGS[flag] = true
 end
 
----Pick the test-name filters out of a `dev test` argument list, the one split a project's test
----module and the test template share.
+---The filter word that names the crate and runs its Rust tests in full. It is no filter.
+M.MANIFEST_WORD = "Cargo.toml"
+
+---Split a `dev test` argument list into its flag words and its test-name filters.
 ---@param words the words after `dev test`
+---@return the flags and the values of the flags that take one, in order
 ---@return the words that are not flags and not the value of a flag that takes one, in order
-function M.test_filters(words: { string }): { string }
+function M.split_test_words(words: { string }): ({ string }, { string })
+    local flags: { string } = {}
     local filters: { string } = {}
     local skip = false
     for _, word in ipairs(words) do
         if skip then
             skip = false
+            flags[#flags + 1] = word
         elseif word:sub(1, 1) ~= "-" then
             filters[#filters + 1] = word
         else
+            flags[#flags + 1] = word
             skip = VALUE_FLAGS[word] == true
         end
     end
+    return flags, filters
+end
+
+---Pick the test-name filters out of a `dev test` argument list, the one split a project's test
+---module and the test template share.
+---@param words the words after `dev test`
+---@return the words that are not flags and not the value of a flag that takes one, in order
+function M.test_filters(words: { string }): { string }
+    local _, filters = M.split_test_words(words)
     return filters
 end
 
