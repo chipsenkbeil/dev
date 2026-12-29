@@ -197,18 +197,19 @@ end
 
 ---List the pipelines ci starts on a trunk move or nightly.
 ---@param root the project root
+---@param trunk_only set to keep only the pipelines the `trunk` trigger starts
 ---@return names the declared names in name order, empty when none runs on a trigger
 ---@return readable false when ci could not be reached or its output not read
-function M.pipelines(root: string): ({ string }, boolean)
+function M.pipelines(root: string, trunk_only: boolean?): ({ string }, boolean)
     local docs, readable = listed(root)
     if not readable then
         return {}, false
     end
 
-    -- Keep each pipeline whose `on` table names a trunk or nightly trigger
+    -- Keep each pipeline the trunk trigger starts, and the nightly ones unless trunk_only is set
     local names: { string } = {}
     for _, doc in ipairs(docs) do
-        if triggers(doc, "trunk") or triggers(doc, "nightly") then
+        if triggers(doc, "trunk") or (not trunk_only and triggers(doc, "nightly")) then
             names[#names + 1] = doc.name
         end
     end
@@ -515,6 +516,7 @@ end
 ---@param repo the repo name ci knows the runs by
 ---@param commit the commit the runs must precede or equal
 ---@param finished set to count only passed and failed runs
+---@param trunk_only set to read only the pipelines the `trunk` trigger starts
 ---@return readings each pipeline's `pipeline` and its `run`, in pipeline name order
 ---@return readable false when ci could not be reached or its output not read
 ---@return skips each run skipped for failing at placement, in pipeline name order
@@ -522,7 +524,8 @@ function M.newest_at(
     root: string,
     repo: string,
     commit: string,
-    finished: boolean?
+    finished: boolean?,
+    trunk_only: boolean?
 ): ({ Reading }, boolean, { Skip })
     -- Treat a machine without the runner as a repo with no trigger pipeline
     if not os.which(CI_COMMAND) then
@@ -530,7 +533,7 @@ function M.newest_at(
     end
 
     -- Keep the first run of each pipeline whose commit the given commit holds and that ran
-    local names, readable = M.pipelines(root)
+    local names, readable = M.pipelines(root, trunk_only)
     if not readable then
         return {}, false, {}
     end
@@ -631,13 +634,14 @@ end
 ---Name why a red trigger run stops every landing, when the project asks for the freeze.
 ---
 ---Only `[board.trunk] freeze_on_red = true` as trunk holds it turns it on, so the landing change
----cannot set it. Each trigger pipeline's newest finished run counts, and a newer finished green run
----lifts the stop. A run still queued or running neither sets nor lifts it. A card with the
----`trunk-blocker` label, the red card that fixes or reverts the run, may land. A run skipped for
----failing at placement is named on standard error and reads as no run. A trunk config, a fetch or
----a ci that cannot be read gives no problem and prints one line on standard error, saying the
----freeze was not checked and why. So does a working copy that does not hold trunk's tip. Ci lists
----the pipelines of the working copy, which may lack one that trunk has.
+---cannot set it. The newest finished run of each pipeline the `trunk` trigger starts counts, one
+---that only the `nightly` trigger starts never, and a newer finished green run lifts the stop. A
+---run still queued or running neither sets nor lifts it. A card with the `trunk-blocker` label,
+---the red card that fixes or reverts the run, may land. A run skipped for failing at placement is
+---named on standard error and reads as no run. A trunk config, a fetch or a ci that cannot be
+---read gives no problem and prints one line on standard error, saying the freeze was not checked
+---and why. So does a working copy that does not hold trunk's tip. Ci lists the pipelines of the
+---working copy, which may lack one that trunk has.
 ---@param root the project root
 ---@param repo the repo name ci knows the runs by
 ---@param backend the board, to find the card filed for the red run
@@ -684,7 +688,7 @@ function M.freeze_problem(
     end
 
     -- Read each trigger pipeline's newest finished run at or before trunk, and find a red one
-    local readings, readable, skipped = M.newest_at(root, repo, tip, true)
+    local readings, readable, skipped = M.newest_at(root, repo, tip, true, true)
     if not readable then
         command.note(`{NOT_CHECKED} Trigger runs could not be read from ci.`)
         return nil

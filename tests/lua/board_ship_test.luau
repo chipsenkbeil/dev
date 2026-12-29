@@ -336,8 +336,10 @@ if os.which("jj") then
         local listed = {}
         for i, pipeline in ipairs(pipelines) do
             listed[i] = string.format(
-                '{"name":"%s","on":{"change":false,"nightly":false,"trunk":true}}',
-                pipeline.name
+                '{"name":"%s","on":{"change":false,"nightly":%s,"trunk":%s}}',
+                pipeline.name,
+                tostring(pipeline.nightly_only == true),
+                tostring(pipeline.nightly_only ~= true)
             )
             local runs = {}
             for j, run in ipairs(pipeline.runs) do
@@ -424,6 +426,28 @@ if os.which("jj") then
         eq(out:find("Ship went red", 1, true), nil)
         eq((state(home, waiting)), support.COLUMN_NAME.RELEASE)
         eq(red_notes(home, waiting), 0)
+    end)
+
+    test("ship refuses on a red nightly-only pipeline", function()
+        -- Fail the newest run of a pipeline that only the nightly trigger starts
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        local trunk = trunk_commit(root)
+        local ci = trigger_ci(root, {
+            {
+                name = "soak",
+                nightly_only = true,
+                runs = { { run = "n1", commit = trunk, status = "failed" } },
+            },
+        })
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+
+        -- Expect the refusal to name the run and no card to have moved
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+        eq(code, 1, out)
+        ok(out:find("soak run n1 failed at " .. trunk:sub(1, 8), 1, true), out)
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
     test("ship refuses on a red run at an ancestor of its commit", function()

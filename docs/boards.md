@@ -2724,6 +2724,9 @@ object per pipeline, and keeps each one whose `on` table sets `trunk` or
 --json -n 50`, which names the repo by the board's name. Each call has a 20
 second limit, and dev holds no credential for them.
 
+- The verdict reads every pipeline whose `on` table sets `trunk` or `nightly`.
+  A red run of a nightly-only pipeline files its card and refuses a ship, but
+  `freeze_on_red` leaves that pipeline out, so no land waits for it.
 - The verdict reads the newest run by its run id and commit. The last green run
   is the newest older `passed` run among the 50 read.
 - The verdict skips every run whose `follow` is not null, which is a bisect
@@ -4755,8 +4758,9 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   label with `dev board label CARD +platform-only`. The refusal names the row
   and the pipeline. A machine with no ci, or a listing dev cannot read, never
   refuses.
-- With `[board.trunk] freeze_on_red = true` (below), no trigger pipeline's
-  newest finished run at or before trunk has failed. The refusal names the
+- With `[board.trunk] freeze_on_red = true` (below), no pipeline started by the
+  `trunk` trigger has a failed newest finished run at or before trunk. A
+  nightly-only pipeline is left out. The refusal names the
   pipeline, the run, the first 8 characters of its commit and the red card the
   trunk verdict filed for it, and a newer finished run that passes lifts it.
   The red card itself, which carries the `trunk-blocker` label, lands past the
@@ -5133,19 +5137,22 @@ The settings:
   reviews, and a trunk it cannot read leaves the reviews required.
 - `freeze_on_red` under `[board.trunk]` is a boolean, false by default. When it
   is `true`, `land` refuses while the newest finished run at or before trunk
-  of any pipeline that ci starts on trunk or nightly has failed, until a newer
-  finished run of that pipeline passes. A run still queued or running neither
-  sets nor lifts the stop. Without the key a red trunk is fixed forward and
-  lands go on. A card labelled `trunk-blocker` is no refusal. `land` reads the
-  key as trunk holds it, then from the user config, so the landing change
-  cannot set it. A trunk, a fetch or a ci it cannot read leaves the landing
-  open and prints one line on standard error, `The freeze was not checked:`
-  and the reason. When trunk's config is the unreadable part, the line prints
-  only if the working copy or the user config sets the key. The line also
-  prints when the working copy does not hold trunk's tip, and it names both
-  commits. Ci lists the working copy's pipelines, which may lack one that
-  trunk has. A run skipped for failing at placement (see the trunk verdict) is
-  named on standard error and counts as no run. This repo leaves it unset.
+  of any pipeline whose `on` table sets `trunk` has failed, until a newer
+  finished run of that pipeline passes. A pipeline that sets both `trunk` and
+  `nightly` counts. One that only `nightly` starts never does: its red run
+  files a `trunk-blocker` card and refuses a ship, and no land waits for it. A
+  run still queued or running neither sets nor lifts the stop. Without the key
+  a red trunk is fixed forward and lands go on. A card labelled
+  `trunk-blocker` is no refusal. `land` reads the key as trunk holds it, then
+  from the user config, so the landing change cannot set it. A trunk, a fetch
+  or a ci it cannot read leaves the landing open and prints one line on
+  standard error, `The freeze was not checked:` and the reason. When trunk's
+  config is the unreadable part, the line prints only if the working copy or
+  the user config sets the key. The line also prints when the working copy
+  does not hold trunk's tip, and it names both commits. Ci lists the working
+  copy's pipelines, which may lack one that trunk has. A run skipped for
+  failing at placement (see the trunk verdict) is named on standard error and
+  counts as no run. This repo leaves it unset.
 - `board.land.command` names the repo's own land command, as the words to type.
   When it is a non-empty string, `dev board land` and `dev land`
   refuse before any turn, push or move and print that command, to keep a

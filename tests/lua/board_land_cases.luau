@@ -3126,6 +3126,57 @@ if has_jj then
         end)
     end)
 
+    local function list_platforms(stubs, on)
+        assert(
+            fs.write(
+                stubs .. "/pipelines.json",
+                '{"name":"platforms","pipeline":"/p/.ci/platforms.lua","on":' .. on .. "}\n"
+            ),
+            "write failed"
+        )
+    end
+
+    test(
+        "with freeze_on_red, the freeze passes a red pipeline that only the nightly trigger starts",
+        function()
+            with_trigger_ci(nil, function(stubs)
+                -- List the platforms pipeline as nightly only and fail its run at trunk
+                local project = jj_project(FREEZE_SETTING)
+                list_platforms(stubs, '{"change":false,"nightly":true,"trunk":false}')
+                set_runs(stubs, project, "failed")
+                local id = verified_card(project)
+
+                -- Expect the land to go on with no freeze line
+                local out, code = dev(
+                    project,
+                    { "board", "land", id },
+                    { LAND_TRUNK = LAND_TRUNK_KEEP }
+                )
+                eq(code, 0, out)
+                eq(out:find("freeze_on_red", 1, true), nil, out)
+            end)
+        end
+    )
+
+    test(
+        "with freeze_on_red, the freeze still holds on a red pipeline the trunk trigger starts",
+        function()
+            for _, on in ipairs({
+                '{"change":false,"nightly":false,"trunk":true}',
+                '{"change":false,"nightly":true,"trunk":true}',
+            }) do
+                with_trigger_ci(nil, function(stubs)
+                    -- Fail the run of a pipeline the trunk trigger starts, alone or with nightly
+                    local project = jj_project(FREEZE_SETTING)
+                    list_platforms(stubs, on)
+                    set_runs(stubs, project, "failed")
+                    local id = verified_card(project)
+                    refused(project, id, { "Trunk is red and `freeze_on_red` is set" })
+                end)
+            end
+        end
+    )
+
     test("land ignores a freeze_on_red that only the change sets", function()
         with_trigger_ci(nil, function(stubs)
             -- Leave trunk without the key and add it in the card's own working copy

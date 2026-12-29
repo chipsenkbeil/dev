@@ -616,6 +616,19 @@ test("trunk report reads each pipeline that runs on trunk or nightly and no othe
     eq(calls:find("--pipeline macos", 1, true), nil)
 end)
 
+test("the verdict files a card for a red nightly-only pipeline", function()
+    -- List a pipeline that only the nightly trigger starts and fail its newest run
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(`{root}/ci_pipelines`, pipeline_json("soak", { nightly = true }) .. "\n"))
+    runs_file(root, "soak", { { run = "s1", commit = RED, status = "failed" } })
+    local board = fake_board({})
+
+    -- Expect one card and one line for it
+    local line = trunk_report(root, board.open, board.add)
+    eq(line, "soak: run s1 failed at bbbbbbbb, card card-1")
+    eq(board.added[1][1], "soak run s1 failed at bbbbbbbb")
+end)
+
 ---Read the pipelines with no green run that holds RED, against the stub ci of a sandbox.
 local function uncovered(root, holds)
     local waiting, readable
