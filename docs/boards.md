@@ -2210,8 +2210,19 @@ the working-copy change. This is the selection rule:
   suite under `tests/` (not `tests/native/`) that requires `@dev/runtime` for
   the binary's path, or `@dev/testenv`, which runs it, directly or through a
   test helper that does. A change outside `luau/dev/` picks none of them.
-- A touched file that is not a Lua module or a suite, a touched test helper,
-  or a touched module that no Lua suite reaches leaves the whole suite running.
+- The dev binary embeds a page as a help topic, so a touched Markdown page
+  under `docs/` is placed too. It picks the suites that drive the dev binary, as
+  above, and every suite under `tests/`, outside `tests/native/`, that names
+  its file name as a whole name or quotes `docs` or a folder below it as a whole
+  quoted string, by the same two matches. A page in a subfolder also matches the
+  folders on its path. A suite that builds the path of a page from pieces and
+  quotes neither is reached only when it drives the binary. The page needs no
+  requiring suite: with no binary suite and no match, the whole suite runs.
+  The rule reads paths only, so any list of touched files is placed this way.
+- A touched file that is not a Lua module, a suite or a Markdown page under
+  `docs/`, a touched test helper, or a touched module that no Lua suite reaches
+  leaves the whole suite running. A Markdown file outside `docs/` is such a
+  file.
 - A touched module that a command file loads, directly or through other
   modules, leaves the whole suite running. A command file is a Lua file under
   `.dev` that is not a module, not a suite and not under `tests/`. Its parity

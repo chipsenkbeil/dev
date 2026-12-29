@@ -378,7 +378,66 @@ test("a change outside luau/dev picks no suite that only runs dev", function()
 end)
 
 test("a file that is not a Luau module leaves the map unsure", function()
-    eq(select.pick(sources(), { LIB .. "text.luau", "docs/dev/modules.md" }), nil)
+    eq(select.pick(sources(), { LIB .. "text.luau", "notes/modules.md" }), nil)
+end)
+
+test("pick places a touched docs page on the binary suites and the suites that read it", function()
+    -- Add a suite that walks the docs folder, one that names a page, and one that reads neither
+    local all = with_binary_suites()
+    all["tests/lua/walk_test.luau"] = 'local files = glob.walk(REPO .. "/docs")'
+    all["tests/lua/names_test.luau"] = 'local text = fs.read(dir .. "/boards.md")'
+    all["tests/lua/deep_test.luau"] = 'local files = glob.walk(REPO .. "/docs/commands/")'
+    all["tests/lua/other_test.luau"] = 'local text = fs.read("notes/x.md")'
+
+    -- Expect every binary suite, the folder walk and the file name match for a top-level page
+    local got, added = select.pick(all, { "docs/boards.md" })
+    eq(got, {
+        "tests/dev/dev_test.sh",
+        "tests/dev/help.bats",
+        "tests/dev/test-pkg.sh",
+        "tests/lua/helper_test.luau",
+        "tests/lua/names_test.luau",
+        "tests/lua/spawn_test.luau",
+        "tests/lua/walk_test.luau",
+    })
+    eq(added, { "tests/lua/names_test.luau", "tests/lua/walk_test.luau" })
+
+    -- Expect a page in a docs subfolder to add the suite that quotes that folder as well
+    got, added = select.pick(all, { "docs/commands/run.md" })
+    eq(got, {
+        "tests/dev/dev_test.sh",
+        "tests/dev/help.bats",
+        "tests/dev/test-pkg.sh",
+        "tests/lua/deep_test.luau",
+        "tests/lua/helper_test.luau",
+        "tests/lua/spawn_test.luau",
+        "tests/lua/walk_test.luau",
+    })
+    eq(added, { "tests/lua/deep_test.luau", "tests/lua/walk_test.luau" })
+end)
+
+test("pick places a docs page beside a module and a suite", function()
+    local got = select.pick(with_binary_suites(), { LIB .. "text.luau", "docs/boards.md" })
+    eq(got, {
+        "tests/dev/dev_test.sh",
+        "tests/dev/help.bats",
+        "tests/dev/test-pkg.sh",
+        "tests/lua/helper_test.luau",
+        "tests/lua/spawn_test.luau",
+        "tests/lua/text_test.luau",
+    })
+end)
+
+test("pick leaves the row whole when no suite drives the binary or reads a docs page", function()
+    eq(select.pick(sources(), { "docs/boards.md" }), nil)
+end)
+
+test("pick leaves the row whole for a non lua file outside docs", function()
+    local paths = { "README.md", "notes/boards.md", "docs/flags.txt", "Cargo.toml", "docs" }
+    for _, path in ipairs(paths) do
+        eq(select.pick(with_binary_suites(), { path }), nil)
+        eq(select.pick(with_binary_suites(), { "docs/boards.md", path }), nil)
+    end
 end)
 
 test("a change that touches a non-Luau file runs the whole suite", function()

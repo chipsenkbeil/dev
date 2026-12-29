@@ -18,6 +18,7 @@ local ROW = { "dev", "--remote", "test" }
 local TESTS_PREFIX = "tests/"
 local NATIVE_PREFIX = "tests/native/"
 local EMBEDDED_PREFIX = "luau/dev/"
+local DOCS_PREFIX = "docs/"
 local RUNTIME = "@dev/runtime"
 local TESTENV = "@dev/testenv"
 ---The paths a project holds its tests under when it names none.
@@ -66,6 +67,10 @@ local function module_name(path: string): string?
         return nil
     end
     return (tail:gsub("/init$", ""):gsub("/", "."))
+end
+
+local function is_doc_page(path: string): boolean
+    return path:sub(1, #DOCS_PREFIX) == DOCS_PREFIX and path:match("%.md$") ~= nil
 end
 
 local function is_command(path: string): boolean
@@ -290,8 +295,12 @@ end
 ---module's file name as a whole name, which catches a suite that reads the source by path. It
 ---also picks every such suite whose text holds, as a whole quoted string, a folder on the module's
 ---path below the root, which catches a suite that walks a folder.
----A touched file that is not a Lua module or a suite, a touched test helper, or a touched module
----that no Lua suite reaches or that a command file loads leaves the map unsure.
+---The binary embeds a Markdown page under `docs/`, so a touched page picks every suite that drives
+---the dev binary, every suite that names the page's file name and every suite that quotes a folder
+---on its path.
+---A touched file that is not a Lua module, a suite or a page under `docs/`, a touched test helper,
+---or a touched module that no Lua suite reaches or that a command file loads leaves the map
+---unsure.
 ---@param sources the text of each Lua file and suite by path from the root
 ---@param touched the paths the change touches
 ---@return the sorted suite paths, nil when the whole suite should run
@@ -315,6 +324,17 @@ function M.pick(sources: Sources, touched: { string }): ({ string }?, { string }
     local folders: { string } = {}
     local seen: { [string]: boolean } = {}
     local embedded = false
+    local function note_file(path: string)
+        files[#files + 1] = path:match("[^/]+$") or path
+        local folder = ""
+        for part in path:gmatch("([^/]+)/") do
+            folder = folder == "" and part or folder .. "/" .. part
+            if not seen[folder] then
+                seen[folder] = true
+                folders[#folders + 1] = folder
+            end
+        end
+    end
     for _, path in ipairs(touched) do
         local name = names[path]
         if is_suite(path) then
@@ -326,16 +346,11 @@ function M.pick(sources: Sources, touched: { string }): ({ string }?, { string }
             end
         elseif name and path:sub(1, #TESTS_PREFIX) ~= TESTS_PREFIX then
             changed[#changed + 1] = name
-            files[#files + 1] = path:match("[^/]+$") or path
-            local folder = ""
-            for part in path:gmatch("([^/]+)/") do
-                folder = folder == "" and part or folder .. "/" .. part
-                if not seen[folder] then
-                    seen[folder] = true
-                    folders[#folders + 1] = folder
-                end
-            end
+            note_file(path)
             embedded = embedded or path:sub(1, #EMBEDDED_PREFIX) == EMBEDDED_PREFIX
+        elseif is_doc_page(path) then
+            note_file(path)
+            embedded = true
         else
             return nil, added
         end
