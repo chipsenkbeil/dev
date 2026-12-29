@@ -247,6 +247,11 @@ which reads each file's `--!strict` or `--!nonstrict` line and the project's
 `.dev/lint-ignore` stays out. The `dev` alias of the `.luaurc` gives the files
 their declarations of the dev modules (`dev help porting`).
 
+`dev check` reports no finding inside the folder the `dev` alias names, which
+holds dev's own modules that the project does not edit. It hands luau-lsp
+`--ignore` with that folder's glob, and `dev lint` drops the findings under the
+folder the same way.
+
 A user command type-checks non-strict unless it opens with a mode line such as
 `--!strict`, so a file with no mode line gets the loose check. dev's own
 modules under `luau/dev` are all strict, and `dev lint` in the dev repo fails a

@@ -27,7 +27,14 @@ function M.run(ctx: command.Ctx): number
         return 0
     end
     table.sort(files)
-    local argv = lintset.with_files({ BINARY, "analyze", "--platform=standard" }, files)
+    local base = { BINARY, "analyze", "--platform=standard" }
+    local folder = lintset.dev_alias(ctx.root)
+    if folder then
+        table.insert(base, "--ignore")
+        local bare = folder:gsub("^%./", "")
+        table.insert(base, `{bare}/**`)
+    end
+    local argv = lintset.with_files(base, files)
     command.show(ctx, argv)
     local out, code = os.capture(argv, { cwd = ctx.root, stderr = "stdout" })
     local findings: { string } = {}

@@ -96,6 +96,49 @@ test("check leaves a path of lint-ignore out of the files it hands luau-lsp", fu
     fs.remove(root, { recursive = true })
 end)
 
+test(
+    "check ignores the folder of the dev alias, named in the .luaurc, when it hands files over",
+    function()
+        -- Fake a luau-lsp in a project whose alias is the default folder
+        local root = support.sandbox({
+            ["a.luau"] = CLEAN,
+            [".luaurc"] = '{ "aliases": { "dev": "./.dev/types" } }',
+        }, {})
+        stub(root, { "exit 0" })
+        local _, code = support.dev(
+            root,
+            { "check" },
+            { env = { PATH = stub_path(root) }, split = true }
+        )
+
+        -- Hand luau-lsp the folder's glob before the files
+        eq(code, 0)
+        local args = assert(fs.read(`{root}/bin/luau-lsp.args`))
+        eq(args, "analyze --platform=standard --ignore .dev/types/** a.luau\n")
+        fs.remove(root, { recursive = true })
+    end
+)
+
+test("check ignores the folder of another dev alias without its leading dot slash", function()
+    -- Fake a luau-lsp in a project whose alias names another folder
+    local root = support.sandbox({
+        ["a.luau"] = CLEAN,
+        [".luaurc"] = '{ "aliases": { "dev": "vendor/dev" } }',
+    }, {})
+    stub(root, { "exit 0" })
+    local _, code = support.dev(
+        root,
+        { "check" },
+        { env = { PATH = stub_path(root) }, split = true }
+    )
+
+    -- Hand luau-lsp that folder's glob
+    eq(code, 0)
+    local args = assert(fs.read(`{root}/bin/luau-lsp.args`))
+    eq(args, "analyze --platform=standard --ignore vendor/dev/** a.luau\n")
+    fs.remove(root, { recursive = true })
+end)
+
 test("check says there is nothing to check and runs no luau-lsp without a .luau file", function()
     -- Run in a project that holds Lua and no Luau
     local root = support.sandbox({ ["a.lua"] = "return 1\n" }, {})
@@ -147,5 +190,65 @@ test("check exits 0 on a clean project with a real luau-lsp", function()
     -- Pass with no findings
     eq(code, 0, out)
     eq(out, "")
+    fs.remove(root, { recursive = true })
+end)
+
+local function consumer(source: string): string
+    -- Write the dev declarations into a project that keeps them out of its file list
+    local root = support.sandbox({
+        [".luaurc"] = '{ "aliases": { "dev": "./.dev/types" } }',
+        [".dev/lint-ignore"] = ".dev/types/**\n",
+        ["use.luau"] = source,
+    }, {})
+    assert(require("@dev/luautypes").write(`{root}/.dev/types`))
+    return root
+end
+
+test("check passes a consumer that requires dev modules with a real luau-lsp", function()
+    -- Skip on a machine without the analyzer
+    if not os.which("luau-lsp") then
+        testing.skip("the real analysis needs luau-lsp on PATH")
+    end
+
+    -- Require the modules whose own findings could fail the consumer
+    local root = consumer(table.concat({
+        'local vcs = require("@dev/vcs")',
+        'local command = require("@dev/command")',
+        'local standalone = require("@dev/standalone")',
+        'local testing = require("@dev/testing")',
+        'local testrun = require("@dev/testrun")',
+        "return { vcs, command, standalone, testing, testrun }",
+        "",
+    }, "\n"))
+    local out, code = support.dev(root, { "check" }, {
+        env = { PATH = `{root}/bin:{os.getenv("PATH")}` },
+    })
+
+    -- Pass with no findings from the dev folder
+    eq(code, 0, out)
+    eq(out, "")
+    fs.remove(root, { recursive = true })
+end)
+
+test("check names the consumer file and no dev module when a dev call is wrong", function()
+    -- Skip on a machine without the analyzer
+    if not os.which("luau-lsp") then
+        testing.skip("the real analysis needs luau-lsp on PATH")
+    end
+
+    -- Call os.run with a number through the dev module
+    local root = consumer(table.concat({
+        'local os = require("@dev/os")',
+        "os.run(42)",
+        "",
+    }, "\n"))
+    local out, code = support.dev(root, { "check" }, {
+        env = { PATH = `{root}/bin:{os.getenv("PATH")}` },
+    })
+
+    -- Report the consumer file and nothing under the dev folder
+    eq(code, 1, out)
+    ok(out:find("use.luau(", 1, true), out)
+    eq(out:find(".dev/types", 1, true), nil, out)
     fs.remove(root, { recursive = true })
 end)
