@@ -3146,14 +3146,44 @@ test("check names the suites that only a touched module file name added to the r
     eq(code, 0, out)
     ok(
         out:find(
-            "Row 2 narrowed to 2 suites. 1 of them only because their text names a changed file: "
-                .. "tests/x_test.lua.",
+            "Row 2 narrowed to 2 suites. 1 of them only because their text names a changed file"
+                .. " or quotes a folder that holds it: tests/x_test.lua.",
             1,
             true
         ),
         out
     )
     ok(log:find("test -- tests/a_test.lua tests/x_test.lua", 1, true), log)
+end)
+
+test("narrowing note names the suites the folder rule added", function()
+    -- Touch a module that one suite requires and another suite reaches by a quoted folder
+    local out, code, _, log = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "2",
+        own = "exit 0",
+        rows = { "dev --remote lint", "dev --remote test", "true" },
+        files = {
+            ["lua/m.lua"] = "return 1\n",
+            ["tests/a_test.lua"] = 'local m = require("m")\n',
+            ["tests/w_test.lua"] = 'local all = fs.walk("lua")\n',
+        },
+        touch = "lua/m.lua",
+    })
+
+    -- Expect both suites to run, and the note to name the one the folder rule added
+    eq(code, 0, out)
+    ok(
+        out:find(
+            "Row 2 narrowed to 2 suites. 1 of them only because their text names a changed file"
+                .. " or quotes a folder that holds it: tests/w_test.lua.",
+            1,
+            true
+        ),
+        out
+    )
+    ok(log:find("test -- tests/a_test.lua tests/w_test.lua", 1, true), log)
 end)
 
 test("check --rows prints the mac-only note only for a mac row it names", function()

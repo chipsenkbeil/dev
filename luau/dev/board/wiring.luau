@@ -920,7 +920,8 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
             local text = `Row {row} narrowed to {count} suites.`
             if #added > 0 then
                 local names = table.concat(added, ", ")
-                text ..= ` {#added} of them only because their text names a changed file: {names}.`
+                text ..= ` {#added} of them only because their text names a changed file`
+                text ..= ` or quotes a folder that holds it: {names}.`
             end
             command.note(text)
         end

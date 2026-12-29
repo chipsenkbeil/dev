@@ -227,25 +227,47 @@ local function names_file(text: string, file: string): boolean
     end
 end
 
----Find the suites outside `tests/native/` that name a file and no walk picked.
+---Say whether a text holds a folder as a whole quoted string.
+---
+---Single or double quotes may wrap it, and a leading or trailing slash may sit inside them.
+local function quotes_folder(text: string, folder: string): boolean
+    for _, quote in ipairs({ '"', "'" }) do
+        for _, lead in ipairs({ "", "/" }) do
+            for _, trail in ipairs({ "", "/" }) do
+                if text:find(quote .. lead .. folder .. trail .. quote, 1, true) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+---Find the suites outside `tests/native/` that name a file or quote a folder and no walk picked.
 ---@param sources the text of each Lua file and suite by path from the root
 ---@param selected the suites the walks picked
 ---@param files the touched module file names
+---@param folders the folders on the path of a touched module, the root left out
 ---@return the sorted suite paths
 local function named_suites(
     sources: Sources,
     selected: { [string]: boolean },
-    files: { string }
+    files: { string },
+    folders: { string }
 ): { string }
     local found: { string } = {}
     for suite, text in pairs(sources) do
         local native = suite:sub(1, #NATIVE_PREFIX) == NATIVE_PREFIX
         if is_suite(suite) and not native and not selected[suite] then
+            local hit = false
             for _, file in ipairs(files) do
-                if names_file(text, file) then
-                    found[#found + 1] = suite
-                    break
-                end
+                hit = hit or names_file(text, file)
+            end
+            for _, folder in ipairs(folders) do
+                hit = hit or quotes_folder(text, folder)
+            end
+            if hit then
+                found[#found + 1] = suite
             end
         end
     end
@@ -261,13 +283,15 @@ end
 ---and no other.
 ---A touched module under `luau/dev/` also picks every suite that drives the dev binary, which
 ---embeds it. A touched module also picks every suite outside `tests/native/` whose text names the
----module's file name as a whole name, which catches a suite that reads the source by path.
+---module's file name as a whole name, which catches a suite that reads the source by path. It
+---also picks every such suite whose text holds, as a whole quoted string, a folder on the module's
+---path below the root, which catches a suite that walks a folder.
 ---A touched file that is not a Lua module or a suite, a touched test helper, or a touched module
 ---that no Lua suite reaches or that a command file loads leaves the map unsure.
 ---@param sources the text of each Lua file and suite by path from the root
 ---@param touched the paths the change touches
 ---@return the sorted suite paths, nil when the whole suite should run
----@return the sorted suite paths that only the file name match added
+---@return the sorted suite paths that only the file name or folder match added
 function M.pick(sources: Sources, touched: { string }): ({ string }?, { string })
     local added: { string } = {}
     if #touched == 0 then
@@ -284,6 +308,8 @@ function M.pick(sources: Sources, touched: { string }): ({ string }?, { string }
     local selected: { [string]: boolean } = {}
     local changed: { string } = {}
     local files: { string } = {}
+    local folders: { string } = {}
+    local seen: { [string]: boolean } = {}
     local embedded = false
     for _, path in ipairs(touched) do
         local name = names[path]
@@ -297,6 +323,14 @@ function M.pick(sources: Sources, touched: { string }): ({ string }?, { string }
         elseif name and path:sub(1, #TESTS_PREFIX) ~= TESTS_PREFIX then
             changed[#changed + 1] = name
             files[#files + 1] = path:match("[^/]+$") or path
+            local folder = ""
+            for part in path:gmatch("([^/]+)/") do
+                folder = folder == "" and part or folder .. "/" .. part
+                if not seen[folder] then
+                    seen[folder] = true
+                    folders[#folders + 1] = folder
+                end
+            end
             embedded = embedded or path:sub(1, #EMBEDDED_PREFIX) == EMBEDDED_PREFIX
         else
             return nil, added
@@ -331,7 +365,7 @@ function M.pick(sources: Sources, touched: { string }): ({ string }?, { string }
             selected[suite] = true
         end
     end
-    added = named_suites(sources, selected, files)
+    added = named_suites(sources, selected, files, folders)
     for _, suite in ipairs(added) do
         selected[suite] = true
     end

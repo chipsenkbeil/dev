@@ -231,6 +231,72 @@ test("the file name match takes the name whole and leaves out a longer name hold
     })
 end)
 
+test("pick adds a suite that quotes a folder holding the touched module", function()
+    -- Quote each folder on the module's path in its own suite
+    local all = sources()
+    all["tests/lua/top_test.luau"] = 'local dirs = { "luau" }'
+    all["tests/lua/mid_test.luau"] = 'local dirs = { "luau/dev" }'
+    all["tests/lua/deep_test.luau"] = 'local dirs = { "luau/dev/board" }'
+    all["tests/lua/twice_test.luau"] = 'local dirs = { "luau", "luau/dev/board" }; "init.luau"'
+
+    -- Expect each added once beside the require walk's suite, for a module in the deepest folder
+    local got, added = select.pick(all, { LIB .. "board/init.luau" })
+    eq(got, {
+        "tests/lua/board_test.luau",
+        "tests/lua/cmd_test.luau",
+        "tests/lua/deep_test.luau",
+        "tests/lua/mid_test.luau",
+        "tests/lua/top_test.luau",
+        "tests/lua/twice_test.luau",
+    })
+    eq(added, {
+        "tests/lua/deep_test.luau",
+        "tests/lua/mid_test.luau",
+        "tests/lua/top_test.luau",
+        "tests/lua/twice_test.luau",
+    })
+end)
+
+test("pick does not add a suite that quotes only the root or another folder", function()
+    -- Quote the root, a sibling folder, a longer folder name, a deeper folder and a bare word
+    local all = sources()
+    all["tests/lua/root_test.luau"] = 'local dirs = { ".", "", "/", "./" }'
+    all["tests/lua/tests_test.luau"] = 'local dirs = { "tests", "tests/lua", "lua" }'
+    all["tests/lua/sibling_test.luau"] = 'local dirs = { "luau/dev/board", "luau/other" }'
+    all["tests/lua/longer_test.luau"] = 'local dirs = { "luau/devs", "luaus", "luau/dev/boards" }'
+    all["tests/lua/bare_test.luau"] = "local lang = luau and luau/dev/ and the luau folder"
+    all["tests/lua/open_test.luau"] = 'local dirs = { "xluau/dev", "luau/dev/x" }'
+
+    -- Expect only the require walk's suite for a module in luau/dev
+    local got, added = select.pick(all, { LIB .. "text.luau" })
+    eq(got, { "tests/lua/text_test.luau" })
+    eq(added, {})
+end)
+
+test("pick matches a folder in single quotes or with a trailing slash", function()
+    -- Quote the folder in each string form the rule sees
+    local all = sources()
+    all["tests/lua/single_test.luau"] = "local d = 'luau'"
+    all["tests/lua/trail_test.luau"] = 'local d = "luau/"'
+    all["tests/lua/lead_test.luau"] = 'local d = "/luau"'
+    all["tests/lua/both_test.luau"] = "local d = '/luau/dev/'"
+
+    -- Name the forms the rule does not see
+    all["tests/lua/concat_test.luau"] = 'local d = "lua" .. "u/dev"'
+    all["tests/lua/long_test.luau"] = "local d = [[luau/dev]]"
+    all["tests/lua/mixed_test.luau"] = "local d = \"luau'"
+    all["tests/lua/list_test.luau"] = 'local d = "luau/dev text"'
+
+    -- Expect the four quoted forms added, and none of the others
+    local _, added = select.pick(all, { LIB .. "text.luau" })
+    eq(added, {
+        "tests/lua/both_test.luau",
+        "tests/lua/lead_test.luau",
+        "tests/lua/single_test.luau",
+        "tests/lua/trail_test.luau",
+    })
+end)
+
 test("the file name match skips tests/native and adds only suites", function()
     -- Name the file in a native suite, in a test helper and in a file that is no suite
     local all = sources()

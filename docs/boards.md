@@ -2190,7 +2190,18 @@ the working-copy change. This is the selection rule:
   `write.luau`. This picks a suite that reads the module source by path. It
   only adds suites: a module that no suite requires, or that a command file
   loads, still leaves the whole suite running. The check note names the suites
-  that only this match added.
+  that only this match or the folder match below added.
+- A touched Lua module also picks every suite under `tests/`, outside
+  `tests/native/`, whose text holds a folder on the module's path as a whole
+  quoted string, such as `"luau"` or `"luau/dev/board/"` for
+  `luau/dev/board/cli/write.luau`. Single or double quotes may wrap the folder,
+  and a leading or trailing slash may sit inside them. The root alone never
+  matches. This picks a suite that walks a source folder and checks each file in
+  it. The rule does not see a long-bracket string, a folder built by
+  concatenation, or a quote that does not match its closing quote. A suite that
+  finds its files by a glob over the whole tree and quotes no folder is still
+  left to `dev board ship`. A suite that quotes a folder only as a word, such as
+  `"luau"` as a language name, is picked as well, and costs one extra suite.
 - A touched module under `luau/dev/` also picks every suite that drives the
   dev binary, which embeds the module, so such a suite never needs to require
   it. Those are every bats suite, every shell suite, and every Luau
