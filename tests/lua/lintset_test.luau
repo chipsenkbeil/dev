@@ -252,6 +252,72 @@ test("spacing opens no long string from a bracket pair inside a quoted literal",
     end
 end)
 
+test(
+    "spacing opens nothing from a bracket pair on a line a backslash newline carries on",
+    function()
+        for _, quote in ipairs({ '"', "'", "`" }) do
+            for _, opener in ipairs({ "[[", "--[[" }) do
+                eq(
+                    lintset.spacing(
+                        table.concat({
+                            `local a = {quote}x\\`,
+                            `{opener} y{quote}`,
+                            "-- note",
+                            "local b",
+                            "",
+                        }, "\n"),
+                        "--"
+                    ),
+                    { 3 }
+                )
+            end
+        end
+    end
+)
+
+test("spacing opens nothing from a bracket pair after a z escape and blank lines", function()
+    for _, quote in ipairs({ '"', "'", "`" }) do
+        for _, gap in ipairs({ {}, { "" }, { "", "  " } }) do
+            local lines = { `local a = {quote}x\\z  `, table.unpack(gap) }
+            table.insert(lines, `  [[ y{quote}`)
+            table.insert(lines, "-- note")
+            table.insert(lines, "local b")
+            table.insert(lines, "")
+            eq(lintset.spacing(table.concat(lines, "\n"), "--"), { #gap + 3 })
+        end
+    end
+end)
+
+test("spacing opens a long string after a line that ends in an escaped backslash", function()
+    local lines = { 'local a = "x\\\\', "local b = [[", "-- text", "]]", "" }
+    eq(lintset.spacing(table.concat(lines, "\n"), "--"), {})
+end)
+
+test("spacing opens a long string after the closing quote on a continued line", function()
+    local lines = { 'local a = "x\\', 'y" .. [[', "-- text", "]]", "local b", "" }
+    eq(lintset.spacing(table.concat(lines, "\n"), "--"), {})
+end)
+
+test("spacing keeps the line numbers below a quoted string carried over two line ends", function()
+    local lines =
+        { 'local a = "x\\', "y\\", 'z"', "local b = [[", "x", "-- last ]]", "local c", "" }
+    eq(lintset.spacing(table.concat(lines, "\n"), "--"), {})
+end)
+
+test("spacing keeps the line numbers below a z escape that crosses blank lines", function()
+    local lines =
+        { 'local a = "x\\z', "", "  ", 'y"', "local b = [[", "x", "-- last ]]", "local c", "" }
+    eq(lintset.spacing(table.concat(lines, "\n"), "--"), {})
+end)
+
+test("spacing and runs skip continued lines of help text that start with a dash", function()
+    local lines =
+        { 'local help = "usage\\z', "--flag a\\z", "--flag b\\z", '--flag c"', "local b", "" }
+    local text = table.concat(lines, "\n")
+    eq(lintset.spacing(text, "--"), {})
+    eq(lintset.runs(text, "--"), {})
+end)
+
 test("spacing and runs treat an unclosed long opener and a --[=[ comment as data", function()
     eq(lintset.spacing(table.concat({ "local a = [[", "-- text", "" }, "\n"), "--"), {})
     eq(lintset.runs(table.concat({ "-- a", "-- b", "--[=[", "x", "]=]", "" }, "\n"), "--"), {})

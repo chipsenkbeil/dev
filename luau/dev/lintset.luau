@@ -189,34 +189,51 @@ local function classify(body: string, marker: Marker): Kind
     return Kind.CODE
 end
 
----The line numbers that begin inside a long string or a long comment, each with which one.
+---The line numbers that begin inside a long string, a long comment or a quoted string carried
+---over a line end, each with `string` or `comment`.
 type LongLines = { [number]: string }
 
 local LONG_STRING, LONG_COMMENT = "string", "comment"
 
----Skip a quoted literal that starts at `at`, to the line end when it never closes.
-local function quote_end(text: string, at: number): number
+---Skip a quoted literal that starts at `at`, the way the Luau lexer reads it. A backslash before
+---a newline and a `\z` over white space carry the string onto the next line, and a string that
+---never closes ends at its line end.
+---@param text the file's text
+---@param at the index of the opening quote
+---@return the index after the literal
+---@return how many newlines the literal crossed
+local function quote_end(text: string, at: number): (number, number)
     local quote = text:sub(at, at)
     local i = at + 1
+    local crossed = 0
     while i <= #text do
         local c = text:sub(i, i)
-        if c == "\\" and text:sub(i + 1, i + 1) ~= "\n" then
+        if c == "\\" then
+            local escaped = text:sub(i + 1, i + 1)
+            if escaped == "\n" then
+                crossed += 1
+            elseif escaped == "z" then
+                local space: string = text:match("^%s*", i + 2) or ""
+                local _, lines = space:gsub("\n", "")
+                crossed += lines
+                i += #space
+            end
             i += 2
-        elseif c == "\\" then
-            i += 1
         elseif c == quote then
-            return i + 1
+            return i + 1, crossed
         elseif c == "\n" then
-            return i
+            return i, crossed
         else
             i += 1
         end
     end
-    return i
+    return i, crossed
 end
 
 ---Find the lines of a Luau text that begin inside a `[[ ]]` long string or a `--[[ ]]` long
----comment, with any `=` level. A pair that closes on its own line opens nothing past that line.
+---comment, with any `=` level, or inside a quoted string that a backslash newline or `\z`
+---carries over a line end. Such a line counts as `string`. A pair that closes on its own line
+---opens nothing past that line.
 ---@param text the file's text
 ---@param marker the comment marker, and only `--` has long tokens
 ---@return the line numbers, each with `string` or `comment`
@@ -248,7 +265,12 @@ local function long_lines(text: string, marker: Marker): LongLines
                 i += 1
             end
         elseif c == '"' or c == "'" or c == "`" then
-            i = quote_end(text, i)
+            local crossed: number
+            i, crossed = quote_end(text, i)
+            for _ = 1, crossed do
+                line += 1
+                inside[line] = LONG_STRING
+            end
         else
             if c == "\n" then
                 line += 1
