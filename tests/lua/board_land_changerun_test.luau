@@ -14,6 +14,7 @@ local GERRIT = "ssh://c@g:29418/dotfiles"
 local STUB = table.concat({
     "#!/bin/sh",
     'dir=$(dirname "$0")',
+    '[ "$*" != "--json --version" ] || { echo \'{"protocol":132}\'; exit 0; }',
     'echo "$*" >>"$dir/calls"',
     'case "$*" in',
     '*"ps -a"*) cat "$dir/all.json" ;;',

@@ -88,7 +88,7 @@ local COMMANDS = {
     { { "box", "resume" }, "Resume which box?", "resume stop-a --json" },
     { { "box", "extend", "--keep" }, "Extend which box?", "extend run-a --keep --json" },
     { { "box", "tools", "install" }, "Install tools on which box?", "tools install run-a --json" },
-    { { "box", "delete", "-y" }, "Delete which box?", "delete run-a --json" },
+    { { "box", "rm", "-y" }, "Delete which box?", "delete run-a --json" },
 }
 
 for _, case in ipairs(COMMANDS) do
@@ -136,8 +136,8 @@ test("a missing name without a terminal is exit 2 with a hint", function()
             "dev box show: No box given and no terminal to pick one. Pass a name, like dev box show ci-example.\nusage: dev box show [--json] [box]\n",
         },
         {
-            { "box", "delete" },
-            "dev box delete: No box given and no terminal to pick one. Pass a name, like dev box delete ci-example -y.\nusage: dev box delete [--yes] [--no-archive] [box]\n",
+            { "box", "rm" },
+            "dev box rm: No box given and no terminal to pick one. Pass a name, like dev box rm ci-example -y.\nusage: dev box rm [--yes] [--no-archive] [box]\n",
         },
         {
             { "box", "resume" },
@@ -186,10 +186,10 @@ test("the delete question names what would be lost", function()
     })
 end)
 
-test("delete prints the final line with the archive", function()
+test("rm prints the final line with the archive", function()
     -- Delete a box
     local root = sandbox()
-    local out, code = support.dev(root, { "box", "delete", "run-a", "-y" }, env(root))
+    local out, code = support.dev(root, { "box", "rm", "run-a", "-y" }, env(root))
     eq(code, 0)
 
     -- Print the box with its archive
@@ -197,6 +197,20 @@ test("delete prints the final line with the archive", function()
 
     -- Remove the project
     fs.remove(root, { recursive = true })
+end)
+
+test("dev picks every ci form by the client protocol for box rm", function()
+    -- Delete a box through each client
+    for protocol, word in pairs({ ["132"] = "delete", ["134"] = "rm" }) do
+        local root = sandbox()
+        local out, code =
+            support.dev(root, { "box", "rm", "run-a", "-y" }, env(root, { CI_PROTOCOL = protocol }))
+        eq(code, 0, out)
+
+        -- Ask ci for the word that client knows
+        ok(read(root, "log"):find("box " .. word .. " run-a", 1, true), read(root, "log"))
+        fs.remove(root, { recursive = true })
+    end
 end)
 
 test("retag runs ci box retag with the target and prints the move", function()

@@ -633,6 +633,7 @@ if [ "$1" = -C ]; then
     shift 2
 fi
 case "$1 ${2:-}" in
+"--json --version") printf '{"protocol":132}\n' ;;
 "run --list"*) printf '{"jobs":[{"name":"lint","targets":["%s"]},{"name":"test","targets":["%s"]},{"name":"widget-save","targets":["%s"]},{"name":"check","targets":["%s"]},{"name":"gadget","targets":["%s"]}]}\n' "$JOB_TARGET" "$JOB_TARGET" "$JOB_TARGET" "$JOB_TARGET" "$JOB_TARGET" ;;
 run*)
     printf 'ci -C %s' "$root" >>"$STUB_LOG"
@@ -698,7 +699,9 @@ out="$(cirun "$cip" --priority test 2>&1)"
 assert_eq "--priority without --remote exits 2" "$?" "2"
 assert_eq "--priority without --remote runs nothing" "$(log)" ""
 cirun "$cip" --remote --job-timeout 3600 test >/dev/null 2>&1
-assert_contains "--job-timeout 3600 hands ci run --timeout 3600" "$(log)" "[--job] [test] [--timeout] [3600] [--]"
+assert_contains "--job-timeout 3600 hands ci run --timeout 3600s" "$(log)" "[--job] [test] [--timeout] [3600s] [--]"
+cirun "$cip" --remote --job-timeout 4h test >/dev/null 2>&1
+assert_contains "--job-timeout 4h hands ci run --timeout 4h as it is" "$(log)" "[--job] [test] [--timeout] [4h] [--]"
 out="$(cirun "$cip" --job-timeout 3600 test 2>&1)"
 assert_eq "--job-timeout without --remote exits 2" "$?" "2"
 assert_contains "--job-timeout without --remote says so" "$out" "The flag \`--job-timeout\` needs \`--remote\`."

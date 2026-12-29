@@ -214,19 +214,23 @@ confirm_lines() {
     [[ "$(cat "$OUT.pty")" == *$'\e[33mDelete box?\e[0m [y/\e[1mN\e[0m] '* ]] || false
 }
 
-@test "dev box delete on a terminal shows the Deleting label and the Deleted line" {
+@test "dev box rm on a terminal shows the Deleting label and the Deleted line" {
     local stubs="$BATS_TEST_TMPDIR/stubs" inner="$BATS_TEST_TMPDIR/inner.sh"
     local dev="${DEV_BIN:-${BATS_TEST_DIRNAME}/../../target/debug/dev}" out
     mkdir -p "$stubs"
     cat >"$stubs/ci" <<'STUB'
 #!/bin/sh
+if [ "$*" = "--json --version" ]; then
+    printf '%s\n' '{"protocol":132}'
+    exit 0
+fi
 sleep 0.5
 printf '%s\n' '{"ok":true,"box":{"name":"ci-abc","archive":null}}'
 STUB
     chmod +x "$stubs/ci"
     {
         printf 'cd "%s" || exit 1\n' "$BATS_TEST_TMPDIR"
-        printf 'PATH="%s:$PATH" DEV_REMOTE=0 TERM=xterm "%s" box delete ci-abc -y\n' "$stubs" "$dev"
+        printf 'PATH="%s:$PATH" DEV_REMOTE=0 TERM=xterm "%s" box rm ci-abc -y\n' "$stubs" "$dev"
         printf 'echo $? >"%s"\n' "$OUT.status"
     } >"$inner"
     pty_run '' 0 2 "$inner" "" "$OUT.status" >"$OUT.pty"

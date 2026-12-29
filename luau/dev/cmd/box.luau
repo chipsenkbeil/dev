@@ -1,4 +1,5 @@
 --!strict
+local ciclient = require("@dev/ciclient")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
@@ -382,24 +383,26 @@ function M.gather(ctx: command.Ctx, opts: Flags, args: Words): Args
         shape = opts.shape,
         arch = opts.arch,
         by = opts.by,
-        wait = opts.wait,
+        wait = if opts.wait ~= nil then ciclient.duration(opts.wait) else nil,
         pos = {},
     }
     local ttl = opts.ttl
+    if ttl ~= nil and parsed.keep then
+        command.usage_error(ctx, "--ttl and --keep cannot be combined")
+    end
     if ttl ~= nil then
-        if not ttl:find("^[1-9]%d*$") then
-            command.usage_error(ctx, "--ttl is a whole number of hours, not " .. ttl)
+        M.need_ci()
+        local lifetime, refusal = ciclient.ttl(ttl)
+        if lifetime == nil then
+            command.usage_error(ctx, refusal or "The `--ttl` value is not a duration.")
         end
-        parsed.ttl = ttl
+        parsed.ttl = lifetime
     end
     if args.box ~= nil then
         parsed.pos[1] = args.box
     end
     for _, word in ipairs(args.rest or args.projects or {}) do
         parsed.pos[#parsed.pos + 1] = word
-    end
-    if parsed.ttl and parsed.keep then
-        command.usage_error(ctx, "--ttl and --keep cannot be combined")
     end
     return parsed
 end
@@ -583,13 +586,13 @@ type ShapesDoc = {
     cap: Cap?,
 }
 
-type FleetOpts = {
+type TargetsOpts = {
     ---the target the shapes document is limited to
     target: string?,
 }
 
----Run `ci fleet targets --box --json`, which prints the targets document
----and then the shapes document, one per line.
+---Run `ci box targets --json`, or `ci fleet targets --box --json` on a client before protocol 134,
+---which prints the targets document and then the shapes document, one per line.
 ---
 ---A failure ends the run with ci's code, after each failing request's error
 ---message goes to standard error.
@@ -598,9 +601,12 @@ type FleetOpts = {
 ---@return the decoded targets document
 ---@return the decoded shapes document
 ---@return ci's output exactly as it printed it
-function M.fleet(sub: string, opts: FleetOpts?): (TargetsDoc, ShapesDoc, string)
-    local FLEET_DOCS = 2
-    local argv = { "ci", "fleet", "targets", "--box" }
+function M.ci_targets(sub: string, opts: TargetsOpts?): (TargetsDoc, ShapesDoc, string)
+    local TARGETS_DOCS = 2
+    local argv = if ciclient.new_forms()
+        then { "ci", "box", "targets" }
+        else { "ci", "fleet", "targets", "--box" }
+    local shown = table.concat(argv, " ")
     local target = opts and opts.target
     if target then
         argv[#argv + 1] = "--target"
@@ -624,9 +630,9 @@ function M.fleet(sub: string, opts: FleetOpts?): (TargetsDoc, ShapesDoc, string)
         end
         dev_os.exit(code or Exit.FAILED)
     end
-    for i = 1, FLEET_DOCS do
+    for i = 1, TARGETS_DOCS do
         if field(docs[i], "ok") ~= true then
-            command.die("The command `ci fleet targets --box` printed no ok document.")
+            command.die(`The command \`{shown}\` printed no ok document.`)
         end
     end
 
@@ -725,7 +731,7 @@ end
 ---Create a box and print its summary.
 ---@param opts what to create
 function M.create(opts: CreateOpts): Box
-    local args = { "create" }
+    local args = { if ciclient.new_forms() then "new" else "create" }
     append_flag(args, "--target", opts.target)
     append_flag(args, "--shape", opts.shape)
     append_flag(args, "--arch", opts.arch)
@@ -741,7 +747,7 @@ function M.create(opts: CreateOpts): Box
             args[#args + 1] = project
         end
     end
-    local created = M.one("create", args)
+    local created = M.one("new", args)
     print(M.created_line(created))
     return created
 end
@@ -1127,7 +1133,7 @@ function M.targets(opts: Flags, args: Words, ctx: command.Ctx): number
         command.usage_error(ctx, "unexpected argument " .. parsed.pos[1])
     end
     M.need_ci()
-    local doc, shapes, raw = M.fleet("targets")
+    local doc, shapes, raw = M.ci_targets("targets")
     if parsed.json then
         dev_os.stdout:write(raw:match("^[^\n]*\n?") or "")
         return 0
@@ -1178,7 +1184,7 @@ end
 ---@param opts what found no room, and the machines to look at
 local function nothing_fits(opts: NothingFitsOpts): never
     local running: { string } = {}
-    for _, listed in ipairs(M.call("create", { "ls", "--json" }).boxes or {}) do
+    for _, listed in ipairs(M.call("new", { "ls", "--json" }).boxes or {}) do
         local on: unknown = present(listed.machine)
         if present(listed.state) == State.RUNNING and on then
             for _, name in ipairs(opts.machines) do
@@ -1188,16 +1194,11 @@ local function nothing_fits(opts: NothingFitsOpts): never
             end
         end
     end
-    command.note(
-        "dev box create: "
-            .. opts.what
-            .. " fits now, "
-            .. (
-                #running > 0
-                    and "stop a running box to make room: " .. table.concat(running, ", ")
-                or "no box is running on its machines"
-            )
-    )
+    local advice = if #running > 0
+        then `Stop a running box to make room: {table.concat(running, ", ")}.`
+        else "No box is running on its machines."
+    local what = opts.what:sub(1, 1):upper() .. opts.what:sub(2)
+    command.note(`{what} fits now. {advice}`)
     return dev_os.exit(Exit.FAILED)
 end
 
@@ -1208,7 +1209,7 @@ end
 local function choose(items: { picker.Item }, opts: picker.Opts): string
     local ok, picked = pcall(picker.run, ui.context(), items, opts)
     if not ok then
-        command.note("dev box create: " .. tostring(picked))
+        command.note(tostring(picked))
         dev_os.exit(Exit.FAILED)
     end
     if type(picked) == "string" and picked ~= "" then
@@ -1290,7 +1291,7 @@ end
 ---Ask which target the box should run.
 ---@param project the project the box is for
 local function pick_target(project: string?): string
-    local doc, shapes = M.fleet("create")
+    local doc, shapes = M.ci_targets("new")
     local targets = doc.targets or {}
     local items: { picker.Item } = {}
     local enabled = 0
@@ -1314,7 +1315,7 @@ local function pick_target(project: string?): string
     end
     local names = machines_of(targets)
     if #targets == 0 then
-        command.note("dev box create: ci lists no targets")
+        command.note("The ci client lists no targets.")
         dev_os.exit(Exit.FAILED)
     end
     if enabled == 0 then
@@ -1329,7 +1330,7 @@ end
 ---Ask which shape the box should have.
 ---@param target the target the box runs
 local function pick_shape(target: string): string
-    local _, doc = M.fleet("create", { target = target })
+    local _, doc = M.ci_targets("new", { target = target })
     local items: { picker.Item } = {}
     local enabled = 0
     local initial: string? = nil
@@ -1385,7 +1386,7 @@ local function pick_shape(target: string): string
     })
 end
 
----Ask which target to run and then which shape, as `box create` does on a terminal.
+---Ask which target to run and then which shape, as `box new` does on a terminal.
 ---@param project the project the box is for
 ---@return the picked target
 ---@return the picked shape
@@ -1767,16 +1768,13 @@ end
 function M.delete(opts: Flags, args: Words, ctx: command.Ctx): number
     local parsed = M.gather(ctx, opts, args)
     local name, boxes = pick_name(ctx, parsed, {
-        sub = "delete",
+        sub = "rm",
         title = "Delete which box?",
         keep = any_box,
         none = "There are no boxes to delete.",
         example = " -y",
         auto = false,
     })
-    local ci_args = { "delete", name }
-    append_flag(ci_args, "--no-archive", parsed.no_archive)
-    ci_args[#ci_args + 1] = "--json"
     if not parsed.yes then
         if not can_ask() then
             command.usage_error(ctx, "no terminal to ask on, pass -y to delete " .. name)
@@ -1802,7 +1800,10 @@ function M.delete(opts: Flags, args: Words, ctx: command.Ctx): number
         end
     end
     M.need_ci()
-    local deleted = M.one("delete", ci_args, { label = "Deleting " .. name })
+    local ci_args = { if ciclient.new_forms() then "rm" else "delete", name }
+    append_flag(ci_args, "--no-archive", parsed.no_archive)
+    ci_args[#ci_args + 1] = "--json"
+    local deleted = M.one("rm", ci_args, { label = "Deleting " .. name })
     local archive: unknown = present(deleted.archive)
     print(
         "Deleted "

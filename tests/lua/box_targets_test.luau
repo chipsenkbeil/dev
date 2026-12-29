@@ -98,6 +98,29 @@ test("targets reads the structured list and --json prints ci's document", functi
     fs.remove(root, { recursive = true })
 end)
 
+test("dev picks every ci form by the client protocol for box targets", function()
+    -- Ask a protocol 134 client for box targets and read the version once
+    local root = sandbox({ targets = TARGETS, shapes = SHAPES })
+    local out, code = support.dev(
+        root,
+        { "box", "targets", "--json" },
+        { env = { CI_PROTOCOL = "134" } }
+    )
+    eq(code, 0, out)
+    eq(assert(fs.read(root .. "/log")), "box targets --json\n")
+    eq(assert(fs.read(root .. "/log.version")), "version\n")
+
+    -- Ask a protocol 132 client the old way
+    fs.remove(root, { recursive = true })
+    root = sandbox({ targets = TARGETS, shapes = SHAPES })
+    out, code = support.dev(root, { "box", "targets", "--json" }, { env = { CI_PROTOCOL = "132" } })
+    eq(code, 0, out)
+    eq(assert(fs.read(root .. "/log")), "fleet targets --box --json\n")
+
+    -- Remove the projects
+    fs.remove(root, { recursive = true })
+end)
+
 test("targets says when ci lists none", function()
     -- List the targets of a ci with none
     local root = sandbox({ targets = '{"ok":true,"targets":[]}', shapes = SHAPES })

@@ -7,7 +7,7 @@ return command({
     group = "Boxes",
     remote = false,
     flags = {
-        { name = "ttl", kind = "string", help = "Hours to live, a whole number" },
+        { name = "ttl", kind = "string", help = "Hours to live, or a duration on a new ci" },
         { name = "keep", kind = "boolean", help = "Keep the box with no expiry" },
     },
     args = {

@@ -86,7 +86,7 @@ test("create asks for the target, then the shape, then creates", function()
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
     local out, code = support.dev(
         root,
-        { "box", "create", "--keep", "proj" },
+        { "box", "new", "--keep", "proj" },
         env(root, { FAKE_PICK = "linux-dev medium" })
     )
 
@@ -120,11 +120,8 @@ end)
 test("a shape below the target's minimum is greyed", function()
     -- Pick a target whose minimum is above the small shape
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
-    local _, code = support.dev(
-        root,
-        { "box", "create", "proj" },
-        env(root, { FAKE_PICK = "linux-mid medium" })
-    )
+    local _, code =
+        support.dev(root, { "box", "new", "proj" }, env(root, { FAKE_PICK = "linux-mid medium" }))
     eq(code, 0)
 
     -- Grey the small shape
@@ -138,8 +135,7 @@ end)
 test("--target skips both pickers and takes ci's default shape", function()
     -- Create a box with the target given
     local root = sandbox({ create = CREATED })
-    local _, code =
-        support.dev(root, { "box", "create", "--target", "linux-dev", "proj" }, env(root))
+    local _, code = support.dev(root, { "box", "new", "--target", "linux-dev", "proj" }, env(root))
     eq(code, 0)
 
     -- Pass no shape to ci and show no picker
@@ -158,7 +154,7 @@ test("--shape skips the second picker only", function()
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "create", "--shape", "large", "proj" },
+        { "box", "new", "--shape", "large", "proj" },
         env(root, { FAKE_PICK = "linux-dev" })
     )
     eq(code, 0)
@@ -177,7 +173,7 @@ test("--arch passes the architecture to ci box create", function()
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "create", "--arch", "aarch64", "--target", "linux-dev", "proj" },
+        { "box", "new", "--arch", "aarch64", "--target", "linux-dev", "proj" },
         env(root)
     )
     eq(code, 0)
@@ -197,7 +193,7 @@ test("--priority passes the flag to ci box create", function()
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(root, {
         "box",
-        "create",
+        "new",
         "--wait",
         "30m",
         "--priority",
@@ -220,8 +216,7 @@ end)
 test("without --priority ci gets no --priority flag", function()
     -- Create a box with no priority
     local root = sandbox({ create = CREATED })
-    local _, code =
-        support.dev(root, { "box", "create", "--target", "linux-dev", "proj" }, env(root))
+    local _, code = support.dev(root, { "box", "new", "--target", "linux-dev", "proj" }, env(root))
     eq(code, 0)
 
     -- Pass no priority to ci
@@ -234,11 +229,11 @@ test("without --priority ci gets no --priority flag", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("box create completes --priority", function()
-    -- Complete the flags of box create
+test("box new completes --priority", function()
+    -- Complete the flags of box new
     local root = sandbox({})
     local out = os.capture(
-        { runtime.exe, "__complete", "--", "box", "create", "--" },
+        { runtime.exe, "__complete", "--", "box", "new", "--" },
         { cwd = root, stderr = "null" }
     )
 
@@ -252,8 +247,7 @@ end)
 test("without --arch ci gets no --arch flag", function()
     -- Create a box with no architecture
     local root = sandbox({ create = CREATED })
-    local _, code =
-        support.dev(root, { "box", "create", "--target", "linux-dev", "proj" }, env(root))
+    local _, code = support.dev(root, { "box", "new", "--target", "linux-dev", "proj" }, env(root))
     eq(code, 0)
 
     -- Pass no architecture to ci
@@ -271,7 +265,7 @@ test("create at a terminal falls back to LOGNAME when USER is unset", function()
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "create", "--target", "linux-dev", "proj" },
+        { "box", "new", "--target", "linux-dev", "proj" },
         env(root, { FAKE_TTY = "1", USER = "", DEV_AGENT = "", LOGNAME = "tester2" })
     )
     eq(code, 0)
@@ -291,7 +285,7 @@ test("without a terminal there are no pickers and ci applies its defaults", func
     local root = sandbox({ create = CREATED })
     local out, code = support.dev(
         root,
-        { "box", "create", "proj" },
+        { "box", "new", "proj" },
         env(root, { FAKE_TTY = "0", DEV_AGENT = "dotfiles/runner/x" })
     )
     eq(code, 0)
@@ -311,7 +305,7 @@ test("create labels the box with DEV_AGENT when --by is missing", function()
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "create", "--target", "linux-dev", "proj" },
+        { "box", "new", "--target", "linux-dev", "proj" },
         env(root, { DEV_AGENT = "dotfiles/runner/x" })
     )
     eq(code, 0)
@@ -331,7 +325,7 @@ test("--by wins over DEV_AGENT", function()
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "create", "--target", "linux-dev", "--by", "agent:y", "proj" },
+        { "box", "new", "--target", "linux-dev", "--by", "agent:y", "proj" },
         env(root, { DEV_AGENT = "dotfiles/runner/x" })
     )
     eq(code, 0)
@@ -346,7 +340,7 @@ end)
 test("create without a terminal or DEV_AGENT refuses and names --by human:$USER", function()
     -- Create a box with no terminal and no agent
     local root = sandbox({ create = CREATED })
-    local out, code = support.dev(root, { "box", "create", "proj" }, env(root, { FAKE_TTY = "0" }))
+    local out, code = support.dev(root, { "box", "new", "proj" }, env(root, { FAKE_TTY = "0" }))
 
     -- Refuse and name the flag to pass
     eq(code, 1)
@@ -362,8 +356,7 @@ end)
 test("cancelling a picker exits 1 and creates nothing", function()
     -- Cancel the first picker
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
-    local _, code =
-        support.dev(root, { "box", "create", "proj" }, env(root, { FAKE_PICK = "CANCEL" }))
+    local _, code = support.dev(root, { "box", "new", "proj" }, env(root, { FAKE_PICK = "CANCEL" }))
     eq(code, 1)
 
     -- Leave out any create call
@@ -386,11 +379,8 @@ test("a target that waits for room can be picked and says why", function()
 
     -- Pick the waiting target
     local root = sandbox({ targets = waiting, shapes = shapes, create = CREATED })
-    local _, code = support.dev(
-        root,
-        { "box", "create", "proj" },
-        env(root, { FAKE_PICK = "linux-wait medium" })
-    )
+    local _, code =
+        support.dev(root, { "box", "new", "proj" }, env(root, { FAKE_PICK = "linux-wait medium" }))
     eq(code, 0)
 
     -- Say why the target waits
@@ -413,11 +403,11 @@ test("when no target fits, dev names the running box to stop", function()
 
     -- Create a box when no target fits
     local root = sandbox({ targets = only, shapes = SHAPES, ls = LISTING, create = CREATED })
-    local out, code = support.dev(root, { "box", "create", "proj" }, env(root))
+    local out, code = support.dev(root, { "box", "new", "proj" }, env(root))
 
     -- Refuse and name the running box to stop
     eq(code, 1)
-    eq(out, "dev box create: no target fits now, stop a running box to make room: b1\n")
+    eq(out, "No target fits now. Stop a running box to make room: b1.\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -428,11 +418,140 @@ test("a machine ci could not ask makes every shape unpickable", function()
     local down = SHAPES:gsub('"fits":"start"', '"fits":null'):gsub('"fits":"wait"', '"fits":null')
     local root = sandbox({ targets = TARGETS, shapes = down, ls = LISTING, create = CREATED })
     local out, code =
-        support.dev(root, { "box", "create", "proj" }, env(root, { FAKE_PICK = "linux-dev" }))
+        support.dev(root, { "box", "new", "proj" }, env(root, { FAKE_PICK = "linux-dev" }))
 
     -- Refuse and name the running box to stop
     eq(code, 1)
-    eq(out, "dev box create: no shape of linux-dev fits now, stop a running box to make room: b1\n")
+    eq(out, "No shape of linux-dev fits now. Stop a running box to make room: b1.\n")
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("dev picks every ci form by the client protocol for box new", function()
+    -- Create a box through a protocol 134 client
+    local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
+    local out, code = support.dev(
+        root,
+        { "box", "new", "--target", "linux-dev", "proj" },
+        env(root, { CI_PROTOCOL = "134" })
+    )
+    eq(code, 0, out)
+
+    -- Ask ci the new way, with the protocol read once
+    eq(lines_of(root .. "/log"), { "box new --target linux-dev --by human:tester --json -- proj" })
+    eq(lines_of(root .. "/log.version"), { "version" })
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("dev passes every ci time flag a duration with a unit for a box lifetime", function()
+    -- Hand the old form whole hours bare
+    local root = sandbox({ create = CREATED })
+    local out, code = support.dev(
+        root,
+        { "box", "new", "--target", "linux-dev", "--ttl", "8", "--wait", "30", "proj" },
+        env(root)
+    )
+    eq(code, 0, out)
+    eq(
+        lines_of(root .. "/log"),
+        { "box create --target linux-dev --by human:tester --ttl 8 --wait 30s --json -- proj" }
+    )
+
+    -- Hand the old form a duration as its hours
+    fs.remove(root, { recursive = true })
+    root = sandbox({ create = CREATED })
+    out, code = support.dev(
+        root,
+        { "box", "new", "--target", "linux-dev", "--ttl", "90m", "proj" },
+        env(root)
+    )
+    eq(code, 0, out)
+    eq(
+        lines_of(root .. "/log"),
+        { "box create --target linux-dev --by human:tester --ttl 2 --json -- proj" }
+    )
+
+    -- Hand the new form hours with an h and a wait with its unit
+    fs.remove(root, { recursive = true })
+    root = sandbox({ create = CREATED })
+    out, code = support.dev(
+        root,
+        { "box", "new", "--target", "linux-dev", "--ttl", "8", "--wait", "30", "proj" },
+        env(root, { CI_PROTOCOL = "134" })
+    )
+    eq(code, 0, out)
+    eq(
+        lines_of(root .. "/log"),
+        { "box new --target linux-dev --by human:tester --ttl 8h --wait 30s --json -- proj" }
+    )
+
+    -- Hand the new form a duration as given
+    fs.remove(root, { recursive = true })
+    root = sandbox({ create = CREATED })
+    out, code = support.dev(
+        root,
+        { "box", "new", "--target", "linux-dev", "--ttl", "1h30m", "proj" },
+        env(root, { CI_PROTOCOL = "134" })
+    )
+    eq(code, 0, out)
+    eq(
+        lines_of(root .. "/log"),
+        { "box new --target linux-dev --by human:tester --ttl 1h30m --json -- proj" }
+    )
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("a box lifetime the ci client cannot take is a usage error before ci runs", function()
+    -- Refuse a word on the old form and name the value
+    local root = sandbox({ create = CREATED })
+    local out, code = support.dev(
+        root,
+        { "box", "new", "--target", "linux-dev", "--ttl", "soon", "proj" },
+        env(root)
+    )
+    eq(code, 2)
+    local refusal = "The `--ttl` value must be whole hours or terms such as 1h30m, not soon."
+    ok(out:find(refusal, 1, true), out)
+
+    -- Refuse zero and a word on the new form too
+    for _, given in ipairs({ "0", "soon" }) do
+        out, code = support.dev(
+            root,
+            { "box", "new", "--target", "linux-dev", "--ttl", given, "proj" },
+            env(root, { CI_PROTOCOL = "134" })
+        )
+        eq(code, 2, out)
+    end
+
+    -- Run no create
+    eq(lines_of(root .. "/log"), {})
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("--ttl with --keep is a usage error even when ci gives no protocol", function()
+    -- Put a ci on the path that fails every call, the protocol read included
+    local root = sandbox({ create = CREATED })
+    assert(fs.write(root .. "/bin/ci", "#!/bin/sh\nexit 127\n"))
+    assert(os.run({ "chmod", "755", root .. "/bin/ci" }) == 0, "chmod failed")
+
+    -- Ask for both flags
+    local out, code = support.dev(
+        root,
+        { "box", "new", "--target", "linux-dev", "--ttl", "8", "--keep", "proj" },
+        env(root)
+    )
+
+    -- Expect the usage error and no word about the protocol
+    eq(code, 2, out)
+    ok(out:find("--ttl and --keep cannot be combined", 1, true), out)
+    eq(out:find("protocol", 1, true), nil, out)
 
     -- Remove the project
     fs.remove(root, { recursive = true })

@@ -2,6 +2,7 @@
 local abandon = require("@dev/cmd/abandon")
 local core = require("@dev/board/core")
 local check = require("@dev/board/check")
+local ciclient = require("@dev/ciclient")
 local config = require("@dev/config")
 local command = require("@dev/command")
 local os = require("@dev/os")
@@ -1341,7 +1342,11 @@ function M.change_run_problem(
                 .. " is not ssh://host/project.",
             nil
     end
-    local runs = shape.field(ci_ps(root, "-a", "--repo", project, "-n", RUN_HISTORY), "runs")
+    if not ciclient.reachable() then
+        return nil, "No change run was looked up. `ci --json --version` gave no protocol.", nil
+    end
+    local project_flag = ciclient.project_flag()
+    local runs = shape.field(ci_ps(root, "-a", project_flag, project, "-n", RUN_HISTORY), "runs")
     if type(runs) ~= "table" then
         return nil, "No change run was looked up. `ci ps -a` failed.", nil
     end

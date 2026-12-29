@@ -143,7 +143,7 @@ local FNV_HIGH = 16777216
 local FNV_LOW = 403
 local DRAIN_REFUSAL = "is draining"
 local DRAIN_NOTHING_NEW = "nothing new starts"
-local DRAIN_OFF = "`ci fleet drain off"
+local DRAIN_OFF = { "`ci fleet drain off", "`ci hub drain off" }
 local ERROR_PREFIX = "^error: "
 local TIMEOUT_EXIT = 124
 local NEGATED_PASS_EXIT = 1
@@ -623,12 +623,21 @@ local function last_line(output: string): string?
     return last and last:match("^%s*(.-)%s*$")
 end
 
+local function names_drain_off(line: string): boolean
+    for _, name in ipairs(DRAIN_OFF) do
+        if line:find(name, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
 local function drain_refusal(output: string): string?
     for line in output:gmatch("[^\n]+") do
         if
             line:find(DRAIN_REFUSAL, 1, true)
             and line:find(DRAIN_NOTHING_NEW, 1, true)
-            and line:find(DRAIN_OFF, 1, true)
+            and names_drain_off(line)
         then
             return (line:gsub("^%s+", ""):gsub(ERROR_PREFIX, ""))
         end

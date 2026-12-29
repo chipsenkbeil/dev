@@ -370,6 +370,7 @@ if os.which("jj") then
         assert(fs.write(`{dir}/pipelines`, table.concat(listed, "\n")))
         local body = table.concat({
             "#!/bin/sh",
+            [[[ "$*" != "--json --version" ] || { echo '{"protocol":132}'; exit 0; }]],
             '[ ! -e "$CI_DIR/down" ] || exit 1',
             'case "$*" in',
             '*"run --list"*)',
@@ -2150,6 +2151,7 @@ if os.which("jj") then
         assert(fs.write(`{logs}/ps.json`, artifacts))
         local ci = table.concat({
             "#!/bin/sh",
+            [[[ "$*" != "--json --version" ] || { echo '{"protocol":132}'; exit 0; }]],
             'echo "$*" >> "$LOGS/ci"',
             'case "$*" in *"run --list"*) exit 0 ;; esac',
             'dir=""',

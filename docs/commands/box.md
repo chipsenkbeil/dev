@@ -20,50 +20,6 @@ dev box connect [flags] [box]
 
 - `[box]`
 
-## dev box create
-
-Create a box for 4 hours by default and wait until it runs
-
-**Usage**
-
-```
-dev box create [flags] [projects...]
-```
-
-**Flags**
-
-- `--target <string>`: The target to run
-- `--shape <string>`: The shape of the box
-- `--arch <string>`: The architecture
-- `--by <string>`: A label for who made it
-- `--ttl <string>`: Hours to live, a whole number
-- `--keep`: Keep the box with no expiry
-- `--wait <string>`: Wait this long for room, such as 30m
-- `--priority`: Queue the box ahead of normal jobs (needs ci deploy 15 or later)
-
-**Arguments**
-
-- `[projects...]` (list)
-
-## dev box delete
-
-Archive a box's projects and delete it
-
-**Usage**
-
-```
-dev box delete [flags] [box]
-```
-
-**Flags**
-
-- `-y, --yes`: Do not ask first
-- `--no-archive`: Delete without archiving projects
-
-**Arguments**
-
-- `[box]`
-
 ## dev box extend
 
 Replace a running box's lifetime, counted from now
@@ -76,7 +32,7 @@ dev box extend [flags] [box]
 
 **Flags**
 
-- `--ttl <string>`: Hours to live, a whole number
+- `--ttl <string>`: Hours to live, or a duration on a new ci
 - `--keep`: Keep the box with no expiry
 
 **Arguments**
@@ -98,6 +54,31 @@ dev box ls [flags]
 - `--all`: Include every box
 - `--json`: Print the ci document
 
+## dev box new
+
+Create a box for 4 hours by default and wait until it runs
+
+**Usage**
+
+```
+dev box new [flags] [projects...]
+```
+
+**Flags**
+
+- `--target <string>`: The target to run
+- `--shape <string>`: The shape of the box
+- `--arch <string>`: The architecture
+- `--by <string>`: A label for who made it
+- `--ttl <string>`: Hours to live, or a duration on a new ci
+- `--keep`: Keep the box with no expiry
+- `--wait <string>`: Wait this long for room, such as 30m
+- `--priority`: Queue the box ahead of normal jobs (needs ci deploy 15 or later)
+
+**Arguments**
+
+- `[projects...]` (list)
+
 ## dev box resume
 
 Start a stopped box again
@@ -110,7 +91,7 @@ dev box resume [flags] [box]
 
 **Flags**
 
-- `--ttl <string>`: Hours to live, a whole number
+- `--ttl <string>`: Hours to live, or a duration on a new ci
 - `--keep`: Keep the box with no expiry
 
 **Arguments**
@@ -130,6 +111,25 @@ dev box retag [flags] [box]
 **Flags**
 
 - `--target <string>`: The target to move to
+
+**Arguments**
+
+- `[box]`
+
+## dev box rm
+
+Archive a box's projects and delete it
+
+**Usage**
+
+```
+dev box rm [flags] [box]
+```
+
+**Flags**
+
+- `-y, --yes`: Do not ask first
+- `--no-archive`: Delete without archiving projects
 
 **Arguments**
 

@@ -29,8 +29,10 @@ also count after it.
   the job ahead of every normal job waiting for room on the hub. Alone it is a
   usage error.
 - `--job-timeout DURATION`: with `--remote`, add `--timeout DURATION` to the
-  `ci run`, which bounds the run. Alone, with no duration, or with a duration
-  that starts with `-`, it is a usage error.
+  `ci run`, which bounds the run. A bare number such as `3600` goes to ci as
+  seconds (`3600s`), and a duration with a unit such as `4h` goes as it is,
+  so ci at protocol 134 takes it. Alone, with no duration, or
+  with a duration that starts with `-`, it is a usage error.
 - `-C DIR`: run as if dev started in `DIR`. dev enters `DIR` before
   any Luau runs, so the project root, the config and a `--remote` run all
   come from `DIR`.
@@ -285,13 +287,14 @@ beats the project file and a host picks its own default.
 Any other value is ``The `remote.default` setting must be "remote" or
 "local", not X.`` (exit 1).
 
-The default applies only to a command whose job `ci run --list --json` lists in
-the default pipeline. It never applies to a command that declares
+The default applies only to a command whose job `ci run ls --json` lists in the
+default pipeline (`ci run --list --json` on a client below protocol 134, which
+`dev help boxes` explains). It never applies to a command that declares
 `remote: false` (see `# remote: false` above) or as root, which reads no
 config. A project with no `.ci/*.lua` pipeline file has no job and ci is not
 asked, and a command the listing does not name runs here with no message.
 
-A missing `ci` on PATH, or a `ci run --list` that exits non-zero or answers
+A missing `ci` on PATH, or a `ci run ls` that exits non-zero or answers
 badly, fails the command with ci's error (exit code kept) and the hint
 ``Rerun it, or pass `--local` to run it here.`` A ci deploy never moves every
 run onto the laptop.
@@ -371,7 +374,7 @@ The runner is `.dev/helpers/remote.luau` when the project has one, else `ci`. A
 `.dev/helpers/remote.luau` is a chunk returning `function(run) -> integer`, with
 `run = {words, args, detach, priority, job_timeout, root, verbose}`.
 
-The ci runner needs `ci` on PATH and checks `ci -C <root> run --list --json`
+The ci runner needs `ci` on PATH and checks `ci -C <root> run ls --json`
 for the job. The job is `<command>`, or the words joined by a hyphen for a
 subcommand (`<command>-<sub>`, and `<command>-<sub>-<sub2>` one level
 deeper). It then runs

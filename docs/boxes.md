@@ -7,14 +7,35 @@ never talks to Incus, ssh-keys or Tailscale itself.
 dev box ls
 dev box ls --json
 dev box targets
-dev box create --shape large --ttl 8 myproject
+dev box new --shape large --ttl 8 myproject
 dev box stop myproject-k3x
 dev box resume myproject-k3x --keep
 dev box extend myproject-k3x --ttl 2
 dev box tools install myproject-k3x myproject
-dev box delete myproject-k3x -y
-dev box delete myproject-k3x -y --no-archive
+dev box rm myproject-k3x -y
+dev box rm myproject-k3x -y --no-archive
 ```
+
+## Which ci forms dev uses
+
+ci deploy 86 (protocol 134) renamed commands and flags with no alias, and
+every client installed before it speaks protocol 132. dev reads the client's
+protocol once per process from `ci --json --version` and picks one form for
+every call by it, never by trying one form and falling back. Protocol 134 or
+above gets the new forms:
+
+| dev calls | protocol 132 | protocol 134 or above |
+|---|---|---|
+| list jobs | `ci run --list` | `ci run ls` |
+| box targets | `ci fleet targets --box` | `ci box targets` |
+| make a box | `ci box create` | `ci box new` |
+| remove a box | `ci box delete` | `ci box rm` |
+| a project's runs | `ci ps --repo` | `ci ps --project` |
+
+A read that fails, or whose answer holds no protocol, ends the run with an
+error naming the command and its output. Card 4651446f removes the old forms
+after ci LIVE 86. `dev box new` and `dev box rm` replace the old `create` and
+`delete` subcommands with no alias, whatever the client.
 
 ## Listing and targets
 
@@ -56,26 +77,33 @@ is `✓ fits` or ci's reason in dim. `--json` prints ci's document unchanged.
 
 ## Creating
 
-`dev box create` blocks until the box runs. Projects are positional:
+`dev box new` calls `ci box new` and blocks until the box runs. Projects are
+positional:
 
 ```
-dev box create [--target T] [--shape S] [--arch ARCH] [--by LABEL]
+dev box new [--target T] [--shape S] [--arch ARCH] [--by LABEL]
 [--ttl HOURS | --keep] [--wait DURATION] [PROJECT...]
 ```
 
 Inside a project with no project named, dev passes the project root's
-directory name. `--arch` takes `x86_64` or `aarch64` and goes to `ci box create`
+directory name. `--arch` takes `x86_64` or `aarch64` and goes to `ci box new`
 as it is. Without it ci gets no `--arch` flag and picks `x86_64`.
 
 The lifetime is 4 hours unless you pass `--ttl HOURS` or `--keep`. `--ttl`
-takes a whole number of hours, and `--ttl` with `--keep` exits 2.
+takes a whole number of hours. A client at protocol 134 or above refuses a
+bare number, so dev hands it a duration such as `8h`, and it also takes a
+duration with its own unit, such as `90m`, which dev passes as given and ci
+rounds up to whole hours. An older client takes the hours bare, so dev turns
+a duration such as `90m` into its hours, rounded up. `--wait` follows the same
+rule as `--job-timeout`: a bare number goes as seconds. `--ttl` with `--keep`
+exits 2.
 
-`--priority` goes to `ci box create` as it is and queues the box ahead of
+`--priority` goes to `ci box new` as it is and queues the box ahead of
 normal jobs. Use it for a kept box that a release waits on. It needs ci at
 deploy 15 or later, and an older ci prints its own refusal.
 
-`--wait DURATION`, such as `30m`, goes to `ci box create` as it is, so ci
-queues the create behind a full box cap or a busy host for that long. Without
+`--wait DURATION`, such as `30m`, goes to `ci box new` as it is, so ci
+queues the new box behind a full box cap or a busy host for that long. Without
 it ci gets no `--wait` flag, and dev retries nothing itself.
 
 `--by` defaults to `$DEV_AGENT`, else `human:$USER` (or `human:$LOGNAME`) when
@@ -92,7 +120,7 @@ Created <name> · <target> @ <machine> · <shape> · <time left>
 
 ### The pickers
 
-On a terminal, `create` asks two questions, target first. A target's minimum
+On a terminal, `new` asks two questions, target first. A target's minimum
 rules shapes out.
 
 - The target picker lists each target with its OS, image and smallest shape. A
@@ -125,12 +153,12 @@ removes that folder when the work ends. Projects live under `/srv/projects`.
 ### Leaving the box out
 
 Leave the box out of `show`, `stop`, `resume`, `extend`, `tools install` or
-`delete` and a terminal gets the same box picker `dev connect` uses. It lists
+`rm` and a terminal gets the same box picker `dev connect` uses. It lists
 only the boxes the command can act on: running ones for `stop`, `extend` and
 `tools install`, stopped ones for `resume`.
 
 Without a terminal a missing name exits 2 and says to pass a name, with an
-example command such as `dev box delete ci-example -y`.
+example command such as `dev box rm ci-example -y`.
 
 ### show
 
@@ -164,10 +192,10 @@ project. A box that is not running exits 6.
 `dev box extend` needs `--ttl HOURS` or `--keep`. It prints the same summary
 line as `resume`, led by `extended`.
 
-### delete
+### rm
 
-`dev box delete` asks on `/dev/tty` unless you pass `-y`, and exits 2 with no
-terminal. Answering no prints `not deleted` and exits 1.
+`dev box rm` calls `ci box rm`. It asks on `/dev/tty` unless you pass `-y`,
+and exits 2 with no terminal. Answering no prints `not deleted` and exits 1.
 
 The prompt wraps its consequence to the terminal width on lines above the
 `[y/N]` question. It says `You're attached to it.` when a tmux session of the
@@ -176,7 +204,7 @@ box is attached.
 The command ends with `Deleted <name> · archive <path>` or
 `Deleted <name> · no archive`.
 
-`dev box delete --no-archive` deletes the box without archiving its projects,
+`dev box rm --no-archive` deletes the box without archiving its projects,
 so anything not pushed is lost, and its question says so.
 
 ### Names and limits
@@ -210,7 +238,7 @@ dev connect myproject-k3x --ssh
 lists the boxes, the current project's first, and you pick one.
 
 Inside a project the last item, `new box for <project>`, asks for the target
-and the shape as `dev box create` does, then creates a box and attaches. A
+and the shape as `dev box new` does, then creates a box and attaches. A
 stopped box is resumed first.
 
 Any other state than running or stopped exits 6, as does a box with no
@@ -298,8 +326,8 @@ Every box is named by ci, and dev takes the host only from the box's
     a stopped one, and `-` for other states.
   - `no boxes` follows the room when there are none.
   - `--json` prints ci's document byte for byte and draws nothing.
-- `targets [--json]`: reads `ci fleet targets --box --json`, then prints one
-  block per machine.
+- `targets [--json]`: reads `ci box targets --json` (`ci fleet targets --box
+  --json` below protocol 134), then prints one block per machine.
   - It reads the targets document, then the shapes document for the room, one
     per line, never the text.
   - Each block holds the machine name and its room (`8 GiB free · 2 more
@@ -310,9 +338,9 @@ Every box is named by ci, and dev takes the host only from the box's
     `✓ fits` when `can_take_box_now`, else `reason` dim.
   - `--json` prints ci's targets document (the first line) unchanged, without
     the shapes document.
-- `create [--target T] [--shape S] [--arch ARCH] [--by LABEL] [--ttl HOURS or
-  --keep] [--priority] [--wait DURATION] [PROJECT...]`: creates a box and
-  prints its line.
+- `new [--target T] [--shape S] [--arch ARCH] [--by LABEL] [--ttl HOURS or
+  --keep] [--priority] [--wait DURATION] [PROJECT...]`: makes a box with
+  `ci box new` (`ci box create` below protocol 134) and prints its line.
   - On a terminal (standard input and output are both terminals) with no
     `--target`, it asks which target to run (`What should the <project> box
     run?`). Rows are `<target>  <OS> · <image>  from <min shape>  @ <machines>`
@@ -322,7 +350,7 @@ Every box is named by ci, and dev takes the host only from the box's
     shape can never fit, or whose machine ci could not ask, is greyed with
     ci's `reason`.
   - With no `--shape`, it then asks which shape, from the shapes document of
-    `ci fleet targets --box --target T --json` (`Pick a shape for T on
+    `ci box targets --target T --json` (`Pick a shape for T on
     <machine>`). Rows are `<name>  <cpu> CPU  <memory_gib> GiB  <notes>`, and
     the cursor starts on `default: true`. A `warning` shows beside a
     pickable row.
@@ -356,7 +384,7 @@ Every box is named by ci, and dev takes the host only from the box's
   the days to the box's `delete_after`, rounded up.
 - `resume [BOX] [--ttl HOURS or --keep]`: keeps the box's lifetime unless a
   flag changes it. It prints `resumed <name> (<target>, <shape>, <projects>),
-  <time left>, host <tailnet_name>`, the line `create` used to print.
+  <time left>, host <tailnet_name>`, the line `new` used to print.
 - `extend [BOX] (--ttl HOURS or --keep)`: one of the two is required.
 - `retag BOX --target T`: moves the box to target T through
   `ci box retag BOX --target T --json` and prints `retagged BOX to T`.
@@ -371,8 +399,9 @@ Every box is named by ci, and dev takes the host only from the box's
     `no projects` when ci installed none.
   - A box that is not running exits with ci's 6, and a ci error prints as
     dev box tools install: <message>.
-- `delete [BOX] [-y] [--no-archive]`: asks on `/dev/tty`, with the consequence
-  wrapped to the terminal width on lines above the question.
+- `rm [BOX] [-y] [--no-archive]`: runs `ci box rm` (`ci box delete` below
+  protocol 134). It asks on `/dev/tty`, with the consequence wrapped to the
+  terminal width on lines above the question.
   - The consequence is `Its projects are archived first.` then
     `Delete <box>? [y/N]`. With `--no-archive` it is `Anything not pushed is
     lost.` then `Delete <box> without an archive? [y/N]`, and `--no-archive`
@@ -387,25 +416,25 @@ Every box is named by ci, and dev takes the host only from the box's
 ### Picking a box
 
 When the box is left out, `show`, `stop`, `resume`, `extend`, `tools install`
-and `delete` pick one with the shared picker (`dev.ui.picker`, rows as in
+and `rm` pick one with the shared picker (`dev.ui.picker`, rows as in
 `ls`). It runs when standard input and output are both terminals. Typing
 filters its rows, and the arrow keys move the cursor.
 
 - titles: `Show which box?`, `Stop which box?` and so on.
-- rows: every box for `show` and `delete`, only the boxes the command can act
+- rows: every box for `show` and `rm`, only the boxes the command can act
   on for the others (running ones for `stop`, `extend` and `tools install`,
   stopped ones for `resume`).
-- skipped screen: `stop` and `delete` always show the screen, and the others
+- skipped screen: `stop` and `rm` always show the screen, and the others
   skip it when one row is left.
 - no such box: dev prints `There are no running boxes to stop.` (or the
   matching words) and exits 1.
 
 Without a terminal a missing name is a usage error with exit 2. The line ends
-like this, in the command's own words, with `-y` only for `delete`:
+like this, in the command's own words, with `-y` only for `rm`:
 
 ```
 No box given and no terminal to pick one. Pass a name,
-like dev box delete ci-example -y.
+like dev box rm ci-example -y.
 ```
 
 ### Errors and data
@@ -434,12 +463,12 @@ one with the shared picker (`dev.ui.picker`, titled `Connect to a box`). Outside
 a project the picker skips the screen when exactly one row would be left.
 
 Inside a project it offers a last item `new box for <project>`. That item asks
-for the target and the shape with the pickers of `create`, then creates and
+for the target and the shape with the pickers of `new`, then creates and
 attaches.
 
 With no name and no terminal, once boxes exist, it is a usage error like the
 other box commands (exit 2). With no boxes outside a project it prints
-`There are no boxes. Create one with dev box create.` and exits 1.
+`There are no boxes. Create one with dev box new.` and exits 1.
 
 A stopped box is resumed first. Any state other than running or stopped exits
 6, as does a box whose `tailnet_name` is still null.

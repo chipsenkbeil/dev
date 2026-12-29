@@ -74,7 +74,7 @@ The user file wins over the project file, so a host chooses its own default.
 With neither set the default is remote, and any other value exits 1. With
 `"local"`, only `--remote` and `DEV_REMOTE` go to ci.
 
-The default applies only to a command whose job `ci run --list --json` lists.
+The default applies only to a command whose job `ci run ls --json` lists.
 It never applies to a command that declares `remote: false` (see "What it
 refuses") or as root, which reads no config.
 
@@ -160,7 +160,7 @@ with no ci call, and so does a ci job or a dev box.
 ### When ci cannot be asked
 
 The default fails instead of running here, to keep a ci deploy from moving
-every run onto the laptop. A missing `ci` on PATH, or a `ci run --list` that
+every run onto the laptop. A missing `ci` on PATH, or a `ci run ls` that
 exits non-zero, fails with ci's error and exit code and the hint
 ``Rerun it, or pass `--local` to run it here.``
 
@@ -222,7 +222,7 @@ is `<command>-<sub>-<sub2>`, with a hyphen between every word. ci refuses a
 dot in a job name. A word holding a dot or an underscore is no job, and ci is
 not asked.
 
-dev checks `ci run --list --json` first. A command with no such job exits 1 with
+dev checks `ci run ls --json` first. A command with no such job exits 1 with
 ``No job named <job> exists in the project's default pipeline (.ci/jobs.lua).
 Add one to run it with `--remote`.``, and nothing runs. It never falls back to a
 local run.
@@ -337,11 +337,24 @@ rows, and `dev board ship` sets it on the `[board.release] checks` rows.
 `dev board check` and a plain `dev --remote` run leave it unset, so they pass
 no `--priority`.
 
+## The ci client's forms
+
+ci deploy 86 (protocol 134) renamed `ci run --list` to `ci run ls` with no
+alias, and every installed client before it speaks protocol 132. dev reads the
+client's protocol once per process from `ci --json --version` and lists jobs
+with `ci run ls` at protocol 134 or above, else with `ci run --list`. It never
+tries one form and falls back to the other. A read that fails ends the run
+with an error naming the command and its output. Card 4651446f removes the old
+form after ci LIVE 86, and `dev help boxes` lists every form dev picks this
+way.
+
 ## Job timeout
 
 To bound a remote run the way a `dev board check` row is, the ci runner adds
 `--timeout DURATION` to `ci run`, before the `--`, when
-`dev --remote --job-timeout 3600 test` is given. `--job-timeout` without
+`dev --remote --job-timeout 1h test` is given. A bare number such as `3600`
+goes as seconds (`3600s`), which ci at protocol 134 requires, and any other
+duration goes as it is. `--job-timeout` without
 `--remote`, with no duration, or with a duration that starts with `-`, such as
 `--`, is a usage error and runs nothing. A plain `dev --remote` run passes no
 `--timeout`.

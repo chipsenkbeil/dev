@@ -11,7 +11,7 @@ return command({
         { name = "shape", kind = "string", help = "The shape of the box" },
         { name = "arch", kind = "string", help = "The architecture" },
         { name = "by", kind = "string", help = "A label for who made it" },
-        { name = "ttl", kind = "string", help = "Hours to live, a whole number" },
+        { name = "ttl", kind = "string", help = "Hours to live, or a duration on a new ci" },
         { name = "keep", kind = "boolean", help = "Keep the box with no expiry" },
         { name = "wait", kind = "string", help = "Wait this long for room, such as 30m" },
         {

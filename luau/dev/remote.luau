@@ -1,4 +1,5 @@
 --!strict
+local ciclient = require("@dev/ciclient")
 local config = require("@dev/config")
 local runtime = require("@dev/runtime")
 local dev_os = require("@dev/os")
@@ -132,8 +133,11 @@ end
 ---@param root the project root
 ---@return the job names in `ci` order, nil when `ci` cannot list them
 function M.default_jobs(root: string): { string }?
+    if not ciclient.reachable() then
+        return nil
+    end
     local out, code = dev_os.capture(
-        { "ci", "-C", root, "run", "--list", "--json" },
+        { "ci", "-C", root, "run", ciclient.run_list(), "--json" },
         { stderr = "null" }
     )
     local doc: unknown = code == 0 and json.decode(out)
@@ -157,8 +161,9 @@ end
 ---@param pipeline a pipeline under `.ci/`, else the default one
 ---@param hint text added to the error line of a failed listing
 function M.has_job(root: string, job: string, pipeline: string?, hint: string?): boolean
+    local list_word = ciclient.run_list()
     local errfile = fs.mktemp({ prefix = "dev-remote" })
-    local list = { "ci", "-C", root, "run", "--list" }
+    local list = { "ci", "-C", root, "run", list_word }
     if pipeline then
         list[#list + 1] = pipeline
     end
@@ -173,7 +178,7 @@ function M.has_job(root: string, job: string, pipeline: string?, hint: string?):
     if code ~= 0 or type(jobs) ~= "table" then
         detail = detail:gsub("%s+$", "")
         stderr:write(
-            "The command `ci run --list` failed.",
+            `The command \`ci run {list_word}\` failed.`,
             detail ~= "" and (" The error was: " .. detail .. ".") or "",
             hint and (" " .. hint) or "",
             "\n"
@@ -380,7 +385,7 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
     end
     if run.job_timeout then
         words[#words + 1] = "--timeout"
-        words[#words + 1] = run.job_timeout
+        words[#words + 1] = ciclient.duration(run.job_timeout)
     end
     words[#words + 1] = "--"
     for _, word in ipairs(words) do

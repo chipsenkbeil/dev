@@ -1527,6 +1527,22 @@ test("check prints the refusal reason of a refused run and exits 1", function()
     eq(out:find("passed", 1, true), nil, out)
 end)
 
+test("check reads a refusal that names ci hub drain off as the hub's too", function()
+    -- Give a card a row that calls a ci stub the renamed hub refuses
+    local renamed = REFUSED_STUB:gsub("fleet drain off", "hub drain off")
+    local root, home = git_root({ ["stub-ci.sh"] = renamed })
+    local id = card_with(root, home, { "sh stub-ci.sh" })
+
+    -- Check the card
+    local out, code = dev(root, home, { "board", "check", id })
+    eq(code, 1, out)
+
+    -- Check the output carries the hub's reason and no pass
+    ok(out:find("The ci hub refused row 1 (sh stub-ci.sh).", 1, true), out)
+    ok(out:find("`ci hub drain off`", 1, true), out)
+    eq(out:find("passed", 1, true), nil, out)
+end)
+
 test("check records no row for a run a draining target refused", function()
     -- Give a card a row that calls a ci stub whose target is draining
     local root, home = git_root({ ["stub-ci.sh"] = TARGET_STUB })
@@ -2301,6 +2317,7 @@ local function group_ci(opts, head, checked_tree)
     end
     local script = table.concat({
         'case "$1" in',
+        [[--json) echo '{"protocol":132}' ;;]],
         "-C)",
         '    case "$3" in',
         '    ps) echo "watch $4 $5" >> "$CI_LOG"; %s ;;',
@@ -5635,6 +5652,7 @@ local function detach_check(opts)
     local ci_script = table.concat({
         "#!/bin/sh",
         'case "$1" in',
+        [[--json) echo '{"protocol":132}' ;;]],
         "-C)",
         '    case "$3" in',
         '    ps) echo "watch $4" >> "$CI_LOG"; ' .. (opts.watch or "exit 0") .. " ;;",

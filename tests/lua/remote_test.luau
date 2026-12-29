@@ -13,7 +13,25 @@ local STUB = table.concat({
     'root=""',
     'if [ "$1" = -C ]; then root="$2"; shift 2; fi',
     'case "$1 ${2:-}" in',
-    '"run --list")',
+    '"--json --version")',
+    "    printf 'version\\n' >>\"$STUB_LOG.version\"",
+    '    case "${CI_STUB_VERSION:-}" in',
+    '    fail) echo "ci is broken" >&2; exit 7 ;;',
+    '    bad) echo "not json"; exit 0 ;;',
+    "    esac",
+    '    printf \'{"protocol":%s}\\n\' "${CI_PROTOCOL:-132}"',
+    "    ;;",
+    '"run --list"|"run ls")',
+    "    form=$2",
+    '    if [ "$form" = ls ] && [ "${CI_PROTOCOL:-132}" -lt 134 ]; then',
+    '        echo "error: no pipeline named ls" >&2',
+    "        exit 2",
+    "    fi",
+    '    if [ "$form" = --list ] && [ "${CI_PROTOCOL:-132}" -ge 134 ]; then',
+    '        echo "error: unexpected argument --list" >&2',
+    "        exit 2",
+    "    fi",
+    '    printf \'%s\\n\' "$*" >>"$STUB_LOG.list"',
     '    if [ "$3" = --all ] && [ "${CI_STUB_UNPINNED:-}" = 1 ]; then',
     '        printf \'{"jobs":[{"name":"client","targets":["%s"]}],\' "${CI_DEFAULT_TARGET:-ci-default}"',
     '        printf \'"pipeline":"%s/.ci/client.lua"}\\n\' "$root"',
@@ -192,6 +210,8 @@ local function dev(root, base, args, env)
 
     -- Start each run with an empty ci log
     fs.remove(base .. "/log")
+    fs.remove(base .. "/log.list")
+    fs.remove(base .. "/log.version")
 
     -- Run dev from the project with the sandboxed environment
     local out, code = os.capture(
@@ -1905,4 +1925,65 @@ test("a signal during a custom remote helper exits quietly with the signal's sta
     local out, code = dev(root, base, { "--remote", "test" })
     eq(code, 143)
     eq(out, "")
+end)
+
+local function lines_of(path: string): { string }
+    local lines = {}
+    for line in (fs.read(path) or ""):gmatch("[^\n]+") do
+        lines[#lines + 1] = line
+    end
+    return lines
+end
+
+test("dev picks every ci form by the client protocol for the job listings", function()
+    -- List jobs with the old form at protocol 132 and the new one at 134
+    local forms = { ["132"] = "run --list", ["134"] = "run ls", ["135"] = "run ls" }
+    for protocol, form in pairs(forms) do
+        local root, base = setup()
+        local out, code = dev(root, base, { "--remote", "test" }, { CI_PROTOCOL = protocol })
+        eq(code, 0, out)
+        eq(lines_of(base .. "/log.list"), { form .. " --json" })
+
+        -- List every pipeline for a fetch command the same way
+        root, base = fetch_setup()
+        out, code = dev(root, base, { "show" }, { CI_PROTOCOL = protocol })
+        eq(code, 0, out)
+        eq(lines_of(base .. "/log.list"), { form .. " --all --json" })
+    end
+end)
+
+test("dev reads the ci protocol once per process", function()
+    -- Make two listing calls in one run, one for the default and one for the runner
+    local root, base = setup()
+    local out, code = dev(root, base, { "test" }, { CI_PROTOCOL = "134" })
+    eq(code, 0, out)
+    eq(lines_of(base .. "/log.list"), { "run ls --json", "run ls --json" })
+    eq(lines_of(base .. "/log.version"), { "version" })
+end)
+
+test("dev stops with the ci command and its output when the protocol read fails", function()
+    -- Refuse a client that exits with an error
+    local root, base = setup()
+    local out, code = dev(root, base, { "--remote", "test" }, { CI_STUB_VERSION = "fail" })
+    eq(code, 1)
+    ok(out:find("The command `ci --json --version` gave no protocol.", 1, true), out)
+    ok(out:find("It exited 7", 1, true), out)
+    eq(lines_of(base .. "/log.list"), {})
+
+    -- Refuse an answer that holds no protocol
+    out, code = dev(root, base, { "--remote", "test" }, { CI_STUB_VERSION = "bad" })
+    eq(code, 1)
+    ok(out:find("It exited 0 and printed: not json", 1, true), out)
+    eq(lines_of(base .. "/log.list"), {})
+end)
+
+test("dev passes every ci time flag a duration with a unit for the run timeout", function()
+    -- Turn a bare number into seconds and leave a duration with a unit alone
+    local root, base = setup()
+    local cases = { ["3600"] = "3600s", ["4h"] = "4h", ["90m"] = "90m" }
+    for given, sent in pairs(cases) do
+        local out, code, log = dev(root, base, { "--remote", "--job-timeout", given, "test" })
+        eq(code, 0, out)
+        ok(log:find(`[--job] [test] [--timeout] [{sent}] [--]`, 1, true), log)
+    end
 end)

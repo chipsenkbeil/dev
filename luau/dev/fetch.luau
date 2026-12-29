@@ -1,5 +1,6 @@
 --!strict
 local os = require("@dev/os")
+local ciclient = require("@dev/ciclient")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local remote = require("@dev/remote")
@@ -51,7 +52,7 @@ local function pipeline_of(doc: unknown): string
 end
 
 ---Find the pipeline and target that run a job on a kernel.
----@param listing the lines of `ci run --list --all --json`, one document per pipeline
+---@param listing the lines of `ci run ls --all --json`, one document per pipeline
 ---@param job the job name
 ---@param kernel the kernel from `M.platform`
 ---@return the pipeline's declared name, nil when none runs the job on the kernel
@@ -73,7 +74,7 @@ function M.pick(listing: string, job: string, kernel: string): (string?, string?
 end
 
 ---Find the pipeline and first target that run a job, whatever the target's OS.
----@param listing the lines of `ci run --list --all --json`, one document per pipeline
+---@param listing the lines of `ci run ls --all --json`, one document per pipeline
 ---@param job the job name
 ---@return the pipeline's declared name, nil when none lists the job
 ---@return the first target the job lists, nil when there is none
@@ -121,9 +122,10 @@ local function start(root: string, spec: command.Fetch, opts: Opts): (string, st
         run_env = run_env or {}
         run_env.CI_DEFAULT_TARGET = default
     end
+    local list_word = ciclient.run_list()
     local errfile = fs.mktemp({ prefix = "dev-fetch" })
     local listing, listed = os.capture(
-        { "ci", "-C", root, "run", "--list", "--all", "--json" },
+        { "ci", "-C", root, "run", list_word, "--all", "--json" },
         { stderr = errfile, env = list_env }
     )
     local detail = errfile and fs.read(errfile) or ""
@@ -133,7 +135,8 @@ local function start(root: string, spec: command.Fetch, opts: Opts): (string, st
     if listed ~= 0 then
         detail = detail:gsub("%s+$", "")
         local reason = if detail ~= "" then ` The error was: {detail}.` else ""
-        return command.die(`The command \`ci run --list --all\` failed.{reason} {LOCAL_HINT}`), ""
+        local message = `The command \`ci run {list_word} --all\` failed.{reason} {LOCAL_HINT}`
+        return command.die(message), ""
     end
     local pipeline: string?
     local target: string?

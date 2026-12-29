@@ -433,7 +433,7 @@ local function choose(
 ): string
     local items = items_for(boxes, others, project)
     if #items == 0 then
-        command.note("There are no boxes. Create one with dev box create.")
+        command.note("There are no boxes. Create one with dev box new.")
         dev_os.exit(Exit.FAILED)
     end
     if not box.interactive() then

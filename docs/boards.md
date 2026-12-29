@@ -2761,10 +2761,12 @@ dev run it in place of calling the Pomb API itself. No verb calls it yet, and
 `dev board status` and `dev board next` read the newest run of every pipeline
 that ci starts on a trunk move or nightly, to surface a broken trunk to the
 agents that work the board for a fix forward. dev keeps no list of those
-pipelines. It runs `ci -C DIR run --list --all --json`, which prints one JSON
+pipelines. It runs `ci -C DIR run ls --all --json`, which prints one JSON
 object per pipeline, and keeps each one whose `on` table sets `trunk` or
-`nightly`. For each it runs `ci -C ROOT ps -a --repo BOARD --pipeline NAME
---json -n 50`, which names the repo by the board's name. Each call has a 20
+`nightly`. For each it runs `ci -C ROOT ps -a --project BOARD --pipeline NAME
+--json -n 50`, which names the project by the board's name. A client below
+protocol 134 gets `run --list` and `--repo` in their place, picked by the
+client's protocol (`dev help boxes`, which forms dev uses). Each call has a 20
 second limit, and dev holds no credential for them.
 
 - DIR is a scratch copy of the `.ci` files as trunk holds them, so the list
@@ -4371,9 +4373,10 @@ command.
   a negated row and a row that timed out add none.
 - A run the ci hub refused while it drains is not a failed row. The hub's
   refusal is a line that says it `is draining`, that `nothing new starts` and
-  that names the `ci fleet drain off` command, for the whole hub or for one
-  target. When a row that printed no run id exits nonzero with that line, a
-  negated row included, dev stops at that row, records no comment, prints
+  that names the `ci fleet drain off` or `ci hub drain off` command, for the
+  whole hub or for one target. When a row that printed no run id exits
+  nonzero with that line, a negated row included, dev stops at that row,
+  records no comment, prints
   `The ci hub refused row N (ROW). Nothing was recorded on card CARD. The hub
   said: ` and the refusal line, and exits 1. A negated row the hub refused is
   a fail wherever a row runs. Rows that already ran are not recorded either,
@@ -4829,7 +4832,7 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   `standalone-ok` label.
 - None of the card's own check rows runs a trigger-only pipeline, unless the
   card carries the `platform-only` label. A pipeline is trigger-only when
-  `ci -C ROOT run --list --all --json` shows its `on` table setting `trunk` or
+  `ci -C ROOT run ls --all --json` shows its `on` table setting `trunk` or
   `nightly` and not `change`, so only a trunk move or the nightly run starts
   it, and a row runs it when a word after `ci run` and before `--` is the
   pipeline's name or the path of its file. A trigger pipeline
@@ -4862,7 +4865,7 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   guard reads the parent commit's list), or `sync.baked_rev` set to a rev
   that holds it.
 - In a Gerrit project the ci change run of the landing commit has not failed.
-  `land` reads `ci ps -a --json --repo PROJECT`, with PROJECT the name in the
+  `land` reads `ci ps -a --json --project PROJECT`, with PROJECT the name in the
   remote's `ssh://host/project` URL, and takes the newest run whose source
   ends in the commit's first 12 digits. A failed run refuses and names the run
   and its failed jobs from `ci ps RUN --json`. A run still going passes with a
@@ -5651,7 +5654,7 @@ The trigger check:
 
 - Before it makes the workspace, `ship` reads each trigger pipeline's newest
   run at or before the commit REV names. A trigger pipeline is one that ci
-  starts on a trunk move or nightly, which `ci run --list --all --json` shows
+  starts on a trunk move or nightly, which `ci run ls --all --json` shows
   in each pipeline's `on` table. A run counts as at or before the commit when
   the commit holds the run's commit.
 - When one of those runs failed, `ship` exits 1 before any row runs and moves

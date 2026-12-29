@@ -2490,6 +2490,7 @@ if has_jj then
         "#!/bin/sh",
         'dir=$(dirname "$0")',
         'case "$*" in',
+        '"--json --version") echo \'{"protocol":132}\' ;;',
         '*"ps -a"*) cat "$dir/runs.json" ;;',
         '*) echo \'{"jobs":[{"job":"test:windows:1","state":"failed"}]}\' ;;',
         "esac",
@@ -2655,6 +2656,7 @@ if has_jj then
         "#!/bin/sh",
         'dir=$(dirname "$0")',
         'case "$*" in',
+        '"--json --version") echo \'{"protocol":132}\' ;;',
         '*"run --list"*) : >"$dir/listed"; [ ! -e "$dir/down" ] || exit 1; cat "$dir/pipelines.json" ;;',
         '*"--pipeline platforms"*) cat "$dir/runs.json" ;;',
         '*"ps r7 --json"*) cat "$dir/run.json" || exit 1 ;;',
@@ -6237,6 +6239,7 @@ if has_jj then
             ci = {
                 "#!/bin/sh",
                 'case "$*" in',
+                [[--json\ --version) echo '{"protocol":132}' ;;]],
                 `*logs*) echo "{log_line}" ;;`,
                 [[*ps*) echo '{"status":"passed","jobs":[{"name":"test","state":"passed"}]}' ;;]],
                 "*) exit 1 ;;",

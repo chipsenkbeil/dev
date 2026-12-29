@@ -3,6 +3,7 @@ local config = require("@dev/config")
 local core = require("@dev/board/core")
 local land = require("@dev/board/land")
 local box = require("@dev/cmd/box")
+local ciclient = require("@dev/ciclient")
 local command = require("@dev/command")
 local follow = require("@dev/cmd/follow")
 local fs = require("@dev/fs")
@@ -44,7 +45,7 @@ local PLACEMENT_CAUSES: { [string]: boolean } = {
     agent_unavailable = true,
 }
 
----One pipeline as `ci run --list --all --json` prints it, with `name`, `pipeline` and `on`.
+---One pipeline as `ci run ls --all --json` prints it, with `name`, `pipeline` and `on`.
 type Pipeline = {
     ---the pipeline's declared name
     name: string,
@@ -209,7 +210,7 @@ end
 ---@return readable false when ci could not be reached or its output not read
 local function listed(root: string): ({ Pipeline }, boolean)
     local out, code = os.capture_timed(
-        { CI_COMMAND, "-C", root, "run", "--list", "--all", "--json" },
+        { CI_COMMAND, "-C", root, "run", ciclient.run_list(), "--all", "--json" },
         READ_SECONDS
     )
     if code ~= 0 then
@@ -417,7 +418,7 @@ local function runs_of(root: string, repo: string, pipeline: string): ({ Run }, 
         root,
         "ps",
         "-a",
-        "--repo",
+        ciclient.project_flag(),
         repo,
         "--pipeline",
         pipeline,

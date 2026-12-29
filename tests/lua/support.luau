@@ -706,21 +706,45 @@ end
 
 ---Write the fake `ci` into a sandbox's `bin`.
 ---
----It logs its arguments to `log` under root, prints the `<second argument>.json` file and, for
----`fleet`, the `shapes.json` file after it, then exits with the number in an `rc` file under
----root when one exists.
+---It answers `--json --version` with the protocol in `CI_PROTOCOL`, 132 when unset, and counts the
+---call in `log.version`. Any other call logs its arguments to `log` under root, prints the
+---`<second argument>.json` file, `create.json` for `new` and `delete.json` for `rm`, and for
+---`targets` the `shapes.json` file after it, then exits with the number in an `rc` file under
+---root when one exists. Like each real client, it refuses the other protocol's forms with 2, and
+---that includes a `--ttl` with a unit before 134 and a bare number on `--ttl` or `--wait` from it.
 ---@param root the project's real path from `sandbox`
 function M.fake_ci(root)
     local body = table
         .concat({
             "#!/bin/sh",
+            'protocol="${CI_PROTOCOL:-132}"',
+            'if [ "$*" = "--json --version" ]; then',
+            '    echo version >> "%s/log.version"',
+            '    printf \'{"protocol":%%s}\\n\' "$protocol"',
+            "    exit 0",
+            "fi",
+            'case "$1 $2" in',
+            '"box new"|"box rm"|"box targets") [ "$protocol" -ge 134 ] || exit 2 ;;',
+            '"box create"|"box delete"|"fleet targets") [ "$protocol" -lt 134 ] || exit 2 ;;',
+            "esac",
+            'prev=""',
+            'for arg in "$@"; do',
+            '    case "$prev:$arg" in',
+            '    --ttl:*[!0-9]*) [ "$protocol" -ge 134 ] || exit 2 ;;',
+            "    --wait:*[!0-9]*) ;;",
+            '    --ttl:*|--wait:*) [ "$protocol" -lt 134 ] || exit 2 ;;',
+            "    esac",
+            '    prev="$arg"',
+            "done",
             'echo "$*" >> "%s/log"',
-            'cat "%s/$2.json"',
-            '[ "$1" != fleet ] || cat "%s/shapes.json"',
+            'doc="$2"',
+            'case "$doc" in new) doc=create ;; rm) doc=delete ;; esac',
+            'cat "%s/$doc.json"',
+            '[ "$2" != targets ] || cat "%s/shapes.json"',
             '[ ! -f "%s/rc" ] || exit "$(cat "%s/rc")"',
             "",
         }, "\n")
-        :format(root, root, root, root, root)
+        :format(root, root, root, root, root, root)
     assert(fs.write(root .. "/bin/ci", body))
     assert(os.run({ "chmod", "755", root .. "/bin/ci" }) == 0, "chmod failed")
 end
