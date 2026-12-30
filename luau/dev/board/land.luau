@@ -802,8 +802,8 @@ end
 
 ---List the reviews at a commit whose latest verdict of their kind is minor or needs-work.
 ---
----A first-round review of an earlier commit with the same patch is superseded by a later clean
----recheck of its kind, which holds across a rebase that kept the patch.
+---A first-round review of the commit or of an earlier commit with the same patch is superseded by
+---a later clean recheck of its kind, which holds across a rebase that kept the patch.
 ---
 ---A git state that names no change is resolved against the card's records first, as `resolved`
 ---does, when `root` is given, and a state already resolved comes back as it was.
@@ -840,7 +840,6 @@ function M.refused_reviews(
     for _, slot in ipairs(slots) do
         local record = latest[slot]
         local superseded = record
-            and record.commit ~= state.commit
             and record.kind ~= review.Kind.RECHECK
             and cleared[record.kind] == true
         if
@@ -1079,9 +1078,8 @@ end
 ---when `root` is given) is as current as one that answered the commit. A seat of the code or
 ---style kind that approved or asked for changes at any other earlier commit counts as met when
 ---a clean recheck of its kind is recorded at the commit, at the carried commit or at an earlier
----commit with the same patch. A seat that asks for changes at an earlier commit, the carried one
----and one with the same patch included, is met in the same way. A seat that asks for changes at
----the commit itself still refuses.
+---commit with the same patch. A seat that asks for changes at the commit, at an earlier commit,
+---the carried one and one with the same patch included, is met in the same way.
 ---A recheck seat of a kind, named `recheck-` and the kind, is met by a recheck of that kind in the
 ---same way. A seat named `recheck`, which a board made before the per-kind seats still copies onto
 ---each card, is met when the newest recheck of every kind is clean.
@@ -1119,9 +1117,9 @@ function M.seats_problem(seats: { core.Seat }, commit: string, opts: SeatsProble
         local revision = seat.revision
         local stale = revision ~= nil and revision ~= opts.carried and not same(revision)
         local covers = seat.name and seat.name:match("^" .. review.Kind.RECHECK .. "%-(.+)$")
-        local earlier = revision ~= nil and revision ~= commit
-        local covered = earlier and rechecked[covers or seat.name] == true
-        if earlier and seat.name == review.Kind.RECHECK then
+        local held = revision ~= nil
+        local covered = held and rechecked[covers or seat.name] == true
+        if held and seat.name == review.Kind.RECHECK then
             covered = true
             for _, kind in ipairs(review.REQUIRED_KINDS) do
                 covered = covered and rechecked[kind] == true

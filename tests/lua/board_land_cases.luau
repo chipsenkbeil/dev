@@ -1348,7 +1348,7 @@ test("land takes the newest recheck of a kind", function()
     })
 end)
 
-test("land refuses a recheck that cannot cover a seat", function()
+test("a recheck meets a seat only when it is clean, of its kind and at the commit", function()
     -- Seat an approval at an older commit and word the stale problem
     local approved = seat(review.Kind.CODE, review.SeatVerdict.APPROVED, OTHER)
     local stale = "The reviewer seat code approved commit "
@@ -1387,14 +1387,14 @@ test("land refuses a recheck that cannot cover a seat", function()
         { stale }
     )
 
-    -- Keep a changes-requested seat refused despite a clean recheck
+    -- Meet a changes-requested seat at the commit by a clean recheck of its kind
     eq(
         land.seats_problem(
             { seat(review.Kind.CODE, review.SeatVerdict.CHANGES_NEEDED, COMMIT) },
             COMMIT,
             seat_opts(nil, { rechecked_as(review.Kind.CODE, COMMIT, review.Verdict.CLEAN) })
         ),
-        { "The reviewer seat code asks for changes." }
+        {}
     )
 end)
 
@@ -3931,6 +3931,25 @@ if has_jj then
 
             -- Land once a later review says clean
             judge("fine", "clean")
+            local out, code = dev(project, { "board", "land", id })
+            eq(code, 0, out)
+            eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        end
+    )
+
+    test(
+        "land accepts a minor test review once a clean test recheck follows at its commit",
+        function()
+            -- Record a minor test review at the commit that would land
+            local project = jj_project()
+            local id = verified_card(project)
+            must(
+                record_review(project, id, { kind = "test", by = "test-picky", verdict = "minor" })
+            )
+            refused(project, id, { "test review by test-picky", "says minor" })
+
+            -- Land with no fresh test review once the test recheck is clean
+            must(record_review(project, id, { kind = "recheck", of = "test", by = "test-again" }))
             local out, code = dev(project, { "board", "land", id })
             eq(code, 0, out)
             eq(column_of(project.home), support.COLUMN_NAME.DONE)
@@ -7656,14 +7675,52 @@ if has_jj then
         eq(#later, 1)
         ok(later[1]:find("says minor", 1, true), later[1])
 
-        -- Refuse a minor at the landing commit itself despite a clean recheck there
-        local here = judge(review.Kind.TEST, landing, review.Verdict.MINOR)
-        local cleared_here =
-            judge(review.Kind.RECHECK, landing, review.Verdict.CLEAN, review.Kind.TEST)
-        eq(#land.refused_reviews({ here, cleared_here }, state, project.root), 1)
+        -- Refuse a minor test review recorded before a minor recheck of the same kind
+        local second = judge(review.Kind.RECHECK, landing, review.Verdict.MINOR, review.Kind.TEST)
+        local second_refused = land.refused_reviews({ minor, clean, second }, state, project.root)
+        eq(#second_refused, 2)
+        ok(second_refused[2]:find("recheck review of test by r", 1, true), second_refused[2])
     end)
 
-    test("a recheck covers an earlier changes seat of its own kind only", function()
+    test("a clean recheck supersedes a first-round review at the landing commit", function()
+        local project = jj_project()
+        local landing = head(project.root)
+        local state = { commit = landing, change = "chg" }
+        local function judge(kind, verdict, of)
+            return judged(kind, landing, { by = "r", verdict = verdict, of = of })
+        end
+
+        -- Accept a minor or needs-work review of each kind once its clean recheck follows
+        for _, kind in ipairs({ review.Kind.CODE, review.Kind.STYLE, review.Kind.TEST }) do
+            local clean = judge(review.Kind.RECHECK, review.Verdict.CLEAN, kind)
+            for _, verdict in ipairs({ review.Verdict.MINOR, review.Verdict.NEEDS_WORK }) do
+                local asks = judge(kind, verdict)
+                eq(land.refused_reviews({ asks, clean }, state, project.root), {})
+
+                -- Refuse the review recorded after the clean recheck
+                local later = land.refused_reviews({ clean, asks }, state, project.root)
+                eq(#later, 1)
+                ok(later[1]:find(kind .. " review by r", 1, true), later[1])
+
+                -- Refuse it beside a clean recheck of another kind only
+                local other = kind == review.Kind.CODE and review.Kind.STYLE or review.Kind.CODE
+                local beside = judge(review.Kind.RECHECK, review.Verdict.CLEAN, other)
+                eq(#land.refused_reviews({ asks, beside }, state, project.root), 1)
+            end
+
+            -- Refuse a newest recheck of the kind that is minor or needs work
+            local minor = judge(kind, review.Verdict.MINOR)
+            for _, verdict in ipairs({ review.Verdict.MINOR, review.Verdict.NEEDS_WORK }) do
+                local again = judge(review.Kind.RECHECK, verdict, kind)
+                local refused = land.refused_reviews({ minor, clean, again }, state, project.root)
+                eq(#refused, 2)
+                ok(refused[1]:find(kind .. " review by r", 1, true), refused[1])
+                ok(refused[2]:find("recheck review of " .. kind, 1, true), refused[2])
+            end
+        end
+    end)
+
+    test("a recheck covers a changes seat of its own kind only", function()
         -- Reword a reviewed commit and recheck both kinds clean at the landing commit
         local project = jj_project()
         local reviewed = head(project.root)
@@ -7682,11 +7739,32 @@ if has_jj then
         }
         eq(land.seats_problem(seats, landing, opts), {})
 
-        -- Refuse a changes seat at the landing commit itself despite the recheck
+        -- Meet a changes seat at the landing commit itself from its own kind's recheck
         local here = { seat(review.Kind.STYLE, changes, landing) }
-        eq(land.seats_problem(here, landing, opts), {
+        eq(land.seats_problem(here, landing, opts), {})
+
+        -- Refuse it when only the other kind holds a clean recheck
+        local code_only = { rechecked_as(review.Kind.CODE, landing, review.Verdict.CLEAN) }
+        eq(land.seats_problem(here, landing, { comments = code_only, root = project.root }), {
             "The reviewer seat style asks for changes.",
         })
+    end)
+
+    test("a changes seat at the landing commit is met by each kind's clean recheck", function()
+        local project = jj_project()
+        local landing = head(project.root)
+        local changes = review.SeatVerdict.CHANGES_NEEDED
+        for _, kind in ipairs({ review.Kind.CODE, review.Kind.STYLE, review.Kind.TEST }) do
+            local seats = { seat(kind, changes, landing) }
+            local clean = { rechecked_as(kind, landing, review.Verdict.CLEAN) }
+            eq(land.seats_problem(seats, landing, { comments = clean, root = project.root }), {})
+
+            -- Refuse it again once a later recheck of the kind needs work
+            local worse = { clean[1], rechecked_as(kind, landing, review.Verdict.NEEDS_WORK) }
+            eq(land.seats_problem(seats, landing, { comments = worse, root = project.root }), {
+                `The reviewer seat {kind} asks for changes.`,
+            })
+        end
     end)
 
     test("a minor seat with no clean recheck still refuses after a rebase", function()
