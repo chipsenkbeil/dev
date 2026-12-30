@@ -833,10 +833,22 @@ screen) while a step is live.
   through ci, and the Icebox card they file for a failed run.
 - `@dev/board/wiring`: the flag parsing and rows behind `board check`, and the
   landing problems, turn wait and held landing behind `board land`.
-- `@dev/board/pomb`: that interface over curl. The token comes from
+- `@dev/board/pomb`: that interface over curl. The token goes to curl on
+  standard input. Its token mint, limits, answer and layout calls are one-line
+  wrappers over the modules below, which take a record of closures and never
+  name the backend type.
+- `@dev/board/pombanswer`: the owner's answer to a question card, with the
+  checks and the label and comment writes that follow it.
+- `@dev/board/pombauth`: the token a board request sends. It comes from
   `DEV_BOARD_TOKEN`, then the file for `DEV_AGENT`, then the `[board.pomb]
-  token` reference read through `dev.secret`, and goes to curl on standard
-  input.
+  token` reference read through `dev.secret`, and the Keychain copy of a
+  `pass:` token is forgotten when Pomb refuses it.
+- `@dev/board/pomblayout`: the board layout `board init` reads and writes, and
+  the admin check before it: lanes, card fields, highlights, roles, seats and
+  columns.
+- `@dev/board/pomblimits`: the column list, the WIP limits and their groups.
+- `@dev/board/pombmint`: the child role tokens `board token mint` issues and
+  `board token revoke` deletes.
 - `@dev/board/pombretry`: the naps a Pomb GET takes after a 502, 503 or 504 and
   the 6 second budget per process that bounds them.
 - `@dev/board/pombroles`: the calls behind `board role add`, `board role grant`

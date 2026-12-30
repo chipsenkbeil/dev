@@ -1,6 +1,5 @@
 --!strict
 local core = require("@dev/board/core")
-local json = require("@dev/json")
 local shape = require("@dev/shape")
 
 ---The cross-board owner inbox, the cards that wait on the owner.
@@ -22,29 +21,9 @@ export type Source = {
 local HUMAN_QUERY = "/api/search?q=label:needs:human&limit=100"
 local NO_EPIC = "-"
 
-local function object(value: unknown): Doc?
-    if type(value) ~= "table" then
-        return nil
-    end
-
-    -- A table was proved by type(), and a string key reads nil or a value from any table
-    return value :: Doc
-end
-
-local function present(value: unknown): unknown
-    return json.present(value)
-end
-
-local function list(value: unknown): { Doc }
-    local found: { Doc } = {}
-    for _, item in ipairs(shape.items(value)) do
-        local row = object(item)
-        if row then
-            found[#found + 1] = row
-        end
-    end
-    return found
-end
+local object = shape.object
+local present = shape.present
+local list = shape.rows
 
 local function epic_name(task: Doc): string
     for _, key in ipairs({ "parent", "umbrella" }) do

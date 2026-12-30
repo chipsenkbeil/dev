@@ -132,6 +132,19 @@ rc=$?
 assert_eq "a tree of strict dev modules exits 0" "$rc" "0" "$out"
 rm -r "$TMP/luau"
 
+# A dev module past 4000 lines fails the size step, while 4000 lines and a test file of any size pass
+mkdir -p "$TMP/luau/dev" "$TMP/tests/lua"
+awk 'BEGIN { print "--!strict"; for (i = 2; i <= 4001; i++) print "" }' >"$TMP/luau/dev/over.luau"
+awk 'BEGIN { print "--!strict"; for (i = 2; i <= 4000; i++) print "" }' >"$TMP/luau/dev/edge.luau"
+awk 'BEGIN { print "--!strict"; for (i = 2; i <= 4001; i++) print "" }' >"$TMP/tests/lua/big.luau"
+out="$(lint)"
+rc=$?
+assert_eq "a dev module of 4001 lines exits non-zero" "$((rc != 0))" "1" "$out"
+assert_contains "a dev module of 4001 lines is named with its count and the fix" "$out" "luau/dev/over.luau: 4001 lines, past the 4000 a dev module may hold, move a cohesive part to a sibling module"
+assert_not_contains "a dev module of 4000 lines passes" "$out" "luau/dev/edge.luau: "
+assert_not_contains "a test file of 4001 lines passes" "$out" "tests/lua/big.luau: "
+rm -r "$TMP/luau" "$TMP/tests/lua"
+
 if command -v stylua >/dev/null 2>&1; then
     mkdir -p "$TMP/luau/dev"
     printf -- '--!strict\nlocal x:number=1\nreturn x\n' >"$TMP/luau/dev/x.luau"

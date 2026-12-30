@@ -1,18 +1,19 @@
 --!strict
 local core = require("@dev/board/core")
-local limits = require("@dev/board/limits")
 local box = require("@dev/cmd/box")
 local activity = require("@dev/board/activity")
 local claims = require("@dev/board/claims")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
-local hash = require("@dev/hash")
 local http = require("@dev/http")
 local inbox = require("@dev/board/inbox")
 local json = require("@dev/json")
-local keychain = require("@dev/board/keychain")
-local passlock = require("@dev/board/passlock")
+local pombanswer = require("@dev/board/pombanswer")
+local pombauth = require("@dev/board/pombauth")
 local pombcomment = require("@dev/board/pombcomment")
+local pomblayout = require("@dev/board/pomblayout")
+local pomblimits = require("@dev/board/pomblimits")
+local pombmint = require("@dev/board/pombmint")
 local pombretry = require("@dev/board/pombretry")
 local pombroles = require("@dev/board/pombroles")
 local review = require("@dev/board/review")
@@ -23,34 +24,11 @@ local store = require("@dev/board/store")
 local tokenfile = require("@dev/board/tokenfile")
 local tokenorder = require("@dev/board/tokenorder")
 
----A decoded JSON object whose values are not checked yet, or a request body.
-type Doc = { read [string]: unknown }
+type Doc = shape.Doc
 
----Narrow a decoded value to an object.
----@param value the decoded value
----@return the value when it is a table, nil otherwise
-local function object(value: unknown): Doc?
-    if type(value) ~= "table" then
-        return nil
-    end
-
-    -- A table was proved by type(), and a string key reads nil or a value from any table
-    return value :: Doc
-end
-
----Collect the objects of a decoded list, leaving out the entries that are no table.
----@param value the decoded list
----@return the objects in order
-local function rows(value: unknown): { Doc }
-    local found: { Doc } = {}
-    for _, item in ipairs(shape.items(value)) do
-        local row = object(item)
-        if row then
-            found[#found + 1] = row
-        end
-    end
-    return found
-end
+local object = shape.object
+local rows = shape.rows
+local present = shape.present
 
 ---Write each entry of a decoded list as a string.
 ---@param value the decoded list
@@ -63,29 +41,17 @@ local function names_of(value: unknown): { string }
     return names
 end
 
----Turn the json.null sentinel into nil.
----@param value the decoded value
----@return the value, nil for a null
-local function present(value: unknown): unknown
-    return json.present(value)
-end
-
 local UNAUTHORIZED = 401
 local ISSUED_VARIABLE = tokenorder.ISSUED_VARIABLE
 local ISSUED_REFUSED = tokenorder.ISSUED_REFUSED
 local KEY_REFUSED = tokenorder.KEY_REFUSED
-local FILE_BAD = "The token file for DEV_AGENT holds a token that is not plain text."
 local FILE_REFUSED = tokenorder.FILE_REFUSED
-local FILE_EXPIRED =
-    "The role token file for DEV_AGENT expired. Mint it again with `dev board token mint`."
-local AGENT_VARIABLE = "DEV_AGENT"
+local AGENT_VARIABLE = pombauth.AGENT_VARIABLE
 local ROLES_LIST_PATH = pombroles.ROLES_PATH
 local FORM_TYPE = "application/x-www-form-urlencoded"
-local CHILDREN_PATH = "/api/v1/auth/tokens/children"
 local CONFLICT = 409
 local LIMIT_REACHED = "wip_limit_reached"
 local NOT_FOUND = 404
-local UNKNOWN_ROLE = pombroles.CODES.UNKNOWN_ROLE
 local CONNECT_SECONDS = 10
 local RETRY_AFTER = "retry-after"
 local CURL_WRITE_FAILED = 23
@@ -101,20 +67,13 @@ local RATE_DEFAULT_SECONDS = 1
 local RATE_PAUSE_SECONDS = 5
 ---The retries and seconds of waiting a 429 may cost a request.
 local RATE_BUDGET = { retries = 3, total_seconds = 10 }
----The retries and seconds of waiting a 429 may cost a mint.
-local MINT_BUDGET = { retries = 30, total_seconds = 60 }
-local TIMED_OUT = 124
-local TOKEN_PATTERN = "^[%w%._~%+/=-]+$"
-local ENTRY_PATTERN = "^[%w_./][%w_. /-]*$"
 local URL_PATTERN = "^https?://[%w%.%-]+:?%d*[%w%._~/%-]*$"
 local CHILD_UNSET = { "BASH_ENV", "ENV", "PS4", "VERBOSE" }
 local HTTP_ERROR = 400
 local TOP = 0
 local COMMENT_KIND = core.ACTOR.AGENT
 local ACTORS: { [string]: string } = { user = core.ACTOR.HUMAN, api_token = core.ACTOR.AGENT }
-local BAD_REF = "Set [board.pomb] %s in ~/.config/dev/config.toml to a reference that starts with"
-    .. " pass:, keychain:, age:, env:, file: or sops:."
-local TEMPLATE = "agent project"
+local BAD_REF = pombauth.BAD_REF
 local UTC_STAMP = "!%Y-%m-%dT%H:%M:%S"
 local STAMP_CHARS = 19
 local PAGE_LIMIT = 500
@@ -124,62 +83,19 @@ local MINUTES_PER_DAY = 1440
 local SUMMARY_LIMIT = 1000
 local FORBIDDEN = 403
 local NO_SEAT = "the task has no such seat"
-local SEAT_ROLE = "reviewer"
+local SEAT_ROLE = pomblayout.SEAT_ROLE
+local SEATS_MANAGE = pomblayout.SEATS_MANAGE
 local PERMISSION_DENIED = pombroles.CODES.PERMISSION_DENIED
 local EXCEEDS_GRANT = pombroles.CODES.EXCEEDS_GRANT
-local QUOTA_EXCEEDED = pombroles.CODES.QUOTA_EXCEEDED
 local TOKEN_EXPIRED = "token_expired"
-local WHOAMI_PATH = "/api/v1/auth/whoami"
-local PERMISSIONS_PATH = "/api/v1/auth/permissions"
-local ROLES_PATH = "/api/v1/agent-roles/standard"
+local WHOAMI_PATH = pomblayout.WHOAMI_PATH
+local PERMISSIONS_PATH = pomblayout.PERMISSIONS_PATH
 local CARD_LOCKED = "card_locked"
 local LINKS_DELETE = "links.delete"
 local SUBTASKS_DELETE = "subtasks.delete"
 local ATTACHMENTS_REPLACE = "attachments.replace"
 local NEEDS_ADMIN_REPLACE = "Pomb refused the replace. The token lacks Pomb's attachments.replace "
     .. "permission, which only the Admin preset holds unless the owner adds it."
-local ROLES_GRANT = "roles.grant"
-local ROLES_UNREADABLE = "roles.unreadable"
-local SEATS_MANAGE = "seats.manage"
-local ADMIN = "admin"
-local ALL_BOARDS = "all"
-local NEEDS_LEAD_LANE = "Making a lane needs swimlanes.create, which only the lead token holds. "
-    .. "Set [board.pomb] lead_token in ~/.config/dev/config.toml, "
-    .. "then run `dev board init` without `--admin`."
-local function checks_definition(): Doc
-    return {
-        key = core.field_key(core.CHECKS_FIELD),
-        label = "Checks",
-        kind = "table",
-        required = true,
-        columns = {
-            { key = core.CHECKS_RUN, label = "Run", kind = "text", options = {}, required = true },
-            {
-                key = "on",
-                label = "On",
-                kind = "multiselect",
-                options = { "local" },
-                required = false,
-            },
-        },
-    }
-end
-
-type CardField = {
-    ---the field's label
-    label: string,
-    ---the field's kind
-    kind: string,
-    ---the words the field offers
-    options: { string },
-}
-
----The definitions of the allow, tests and files card fields, by name
-local CARD_FIELDS: { [string]: CardField } = {
-    [core.ALLOW_FIELD] = { label = "Allow", kind = "multiselect", options = core.ALLOW_WORDS },
-    [core.TESTS_FIELD] = { label = "Tests", kind = "multiline", options = {} },
-    [core.FILES_FIELD] = { label = "Files", kind = "multiline", options = {} },
-}
 
 ---Pomb over its HTTP API, through `dev.http`.
 ---
@@ -188,10 +104,10 @@ local CARD_FIELDS: { [string]: CardField } = {
 local M = {}
 
 ---The most hours Pomb lets a role token live.
-M.MAX_TOKEN_HOURS = 8
+M.MAX_TOKEN_HOURS = pombmint.MAX_TOKEN_HOURS
 
 ---The keys of the standard agent roles a board grants.
-M.STANDARD_ROLE_KEYS = { "planner", "implementer", "reviewer", "verifier", "release", "lead" }
+M.STANDARD_ROLE_KEYS = pomblayout.STANDARD_ROLE_KEYS
 
 ---The standard agent roles that review work, by name
 M.REVIEW_ROLES = { REVIEWER = "reviewer", VERIFIER = "verifier" }
@@ -241,12 +157,7 @@ export type Failure = {
     text: string,
 }
 
-export type TokenFailure = {
-    ---why the token could not be read
-    reason: core.TransportReason,
-    ---what the reason names
-    detail: core.TransportDetail,
-}
+export type TokenFailure = pombauth.TokenFailure
 
 type BackendFields = {
     ---the `[board.columns]` map the runner resolves into `stages`
@@ -343,10 +254,6 @@ local CURL_TIMED_OUT = 28
 ---Statuses a gateway answers with while Pomb is down
 local GATEWAY_STATUSES = pombretry.GATEWAY_STATUSES
 local FAILURES_KEPT = 8
-local SEEN_PREFIX_CHARS = core.SEEN_PREFIX_CHARS
-local DESCRIPTION_UPDATED = "description_updated"
-local HISTORY_COMMENT = "comment"
-local COMMENT_ADDED = "comment_added"
 
 ---Tell whether a failure means Pomb could not be asked, as opposed to Pomb
 ---refusing the request.
@@ -378,40 +285,6 @@ function M.unreachable(failure: core.TransportFailure?, idempotent: boolean?): b
     return reason == Reason.UNREADABLE and idempotent == true
 end
 
----Tokens already read in this process, by `pass` entry.
-local tokens: { [string]: string } = {}
----Entry -> true when the token came from the macOS Keychain.
-local from_keychain: { [string]: boolean } = {}
-
-local function entry_of(ref: string?): string?
-    local entry = if type(ref) == "string" then ref:match("^pass:(.+)$") else nil
-    if entry and entry:find(ENTRY_PATTERN) and not entry:find("..", 1, true) then
-        return entry
-    end
-    return nil
-end
-
----The role token the file for the current `DEV_AGENT` holds.
----@return the token, nil when there is no agent name or no file
----@return why the file is not usable
-local function filed(): (string?, string?)
-    local name = dev_os.getenv(AGENT_VARIABLE)
-    if not name or name == "" then
-        return nil, nil
-    end
-    local found, _, reason, detail = tokenfile.read(name)
-    if not found then
-        return nil, reason and core.file_refusal(reason, nil, detail)
-    end
-    if found.expires > 0 and found.expires <= os.time() then
-        return nil, FILE_EXPIRED
-    end
-    if not found.token:find(TOKEN_PATTERN) then
-        return nil, FILE_BAD
-    end
-    return found.token, nil
-end
-
 ---Read the worker token from a `pass:`, `keychain:`, `age:`, `env:`, `file:` or `sops:` reference,
 ---without a prompt.
 ---
@@ -424,55 +297,7 @@ end
 ---@return the token
 ---@return why it could not be read
 ---@return the reason and detail, nil when the reference is bad
-function M.token(ref: string?, setting: string?): (string?, string?, TokenFailure?)
-    local other = secretref.of(ref)
-    if other then
-        return secretref.read(other)
-    end
-    local entry = entry_of(ref)
-    if not entry then
-        return nil, BAD_REF:format(setting or "token"), nil
-    end
-    if tokens[entry] then
-        return tokens[entry], nil, nil
-    end
-    local token, code, source = passlock.read(entry)
-    local Reason = core.TransportReason
-    if code == TIMED_OUT then
-        return nil,
-            core.transport_refusal(Reason.PASS_TIMEOUT),
-            { reason = Reason.PASS_TIMEOUT, detail = {} }
-    elseif code ~= 0 then
-        local detail: core.TransportDetail = { entry = entry }
-        return nil,
-            core.transport_refusal(Reason.PASS_ENTRY, detail),
-            { reason = Reason.PASS_ENTRY, detail = detail }
-    end
-    if not token or not token:find(TOKEN_PATTERN) then
-        return nil,
-            core.transport_refusal(Reason.PASS_EMPTY),
-            { reason = Reason.PASS_EMPTY, detail = {} }
-    end
-    tokens[entry] = token
-    from_keychain[entry] = source == passlock.Source.KEYCHAIN
-    return token, nil, nil
-end
-
----Forget a token that came from the Keychain, to send the next read to the password store.
----@param ref the `pass:<entry>` reference, the only one the Keychain holds
----@return whether the cached item was deleted and the token forgotten
-local function forget(ref: string?): boolean
-    local entry = entry_of(ref)
-    if not entry or not from_keychain[entry] then
-        return false
-    end
-    if keychain.drop(entry) ~= 0 then
-        return false
-    end
-    tokens[entry] = nil
-    from_keychain[entry] = nil
-    return true
-end
+M.token = pombauth.token
 
 ---Build a Pomb backend.
 ---@param opts the server, the token reference and the board
@@ -535,7 +360,7 @@ function Backend.__request(
         local message: string?
         local why: TokenFailure?
         local configured = self.__opts.lead or self.__opts.standing
-        local picked = tokenorder.pick(filed, { configured = configured })
+        local picked = tokenorder.pick(pombauth.filed, { configured = configured })
         if picked.message then
             return nil, picked.message, nil, nil
         end
@@ -650,7 +475,7 @@ function Backend.__request(
     local expired = status == UNAUTHORIZED and code == TOKEN_EXPIRED
     if expired and self.__filed and not self.__reread then
         self.__reread = true
-        local fresh = filed()
+        local fresh = pombauth.filed()
         if fresh and fresh ~= self.__secret then
             self.__secret = fresh
             return self:__request(method, path, body, fence, seconds, file, save, form)
@@ -666,7 +491,7 @@ function Backend.__request(
         end
         return nil, message, status, doc
     end
-    if status == UNAUTHORIZED and not self.__healed and forget(self.__opts.token) then
+    if status == UNAUTHORIZED and not self.__healed and pombauth.forget(self.__opts.token) then
         self.__healed = true
         self.__secret = nil
         return self:__request(method, path, body, fence, seconds, file, save, form)
@@ -1026,6 +851,54 @@ local function detail_of(self: Backend): Detail
         error("the board's detail is read before `__load` succeeded", 2)
     end
     return detail
+end
+
+---Wrap the backend's calls for the layout module, which keeps their types out of this module.
+---@param self the backend
+---@return the calls pomblayout needs
+local function layout_calls(self: Backend): pomblayout.Calls
+    return {
+        name = self.__opts.name,
+        lead = self.__opts.lead,
+        request = function(
+            method: string,
+            path: string,
+            body: Doc?
+        ): (unknown?, string?, number?, unknown?)
+            return self:__request(method, path, body)
+        end,
+        object = function(
+            method: string,
+            path: string,
+            body: Doc?
+        ): (Doc?, string?, number?, unknown?)
+            return self:__object(method, path, body)
+        end,
+        rows = function(method: string, path: string): ({ Doc }?, string?)
+            return self:__rows(method, path)
+        end,
+        summaries = function(id: string, columns: { string }?): ({ Doc }?, string?)
+            return self:__summaries(id, columns)
+        end,
+        fields = function(id: string): ({ Doc }?, string?)
+            return self:__fields(id)
+        end,
+        role = function(): string?
+            return self:__role()
+        end,
+        load = function(): (boolean?, string?)
+            return self:__load()
+        end,
+        column_id = function(name: string): string?
+            return self:__column_id(name)
+        end,
+        board_id = function(): (string?, string?)
+            return self:__board_id()
+        end,
+        id = function(): string?
+            return self.__id
+        end,
+    }
 end
 
 function Backend.__column_id(self: Backend, name: string): string?
@@ -2245,250 +2118,6 @@ function Backend.ask(
     return true, nil
 end
 
----Compare the choices of two questions.
----@param first the first question
----@param other the second question
----@return whether both menus hold the same labels and columns
-local function same_menu(first: core.Question?, other: core.Question?): boolean
-    local mine = if first then first.choices else {}
-    local theirs = if other then other.choices else {}
-    if #mine ~= #theirs then
-        return false
-    end
-    for index, choice in ipairs(mine) do
-        local mate = theirs[index]
-        if choice.label ~= mate.label or choice.column_id ~= mate.column_id then
-            return false
-        end
-    end
-    return true
-end
-
----List each open question's id prefix and text.
----@param open the open question comments
----@return the entries, comma separated
-local function listed_questions(open: { core.Comment }): string
-    local texts: { string } = {}
-    for index, comment in ipairs(open) do
-        local asked = comment.question
-        texts[index] = comment.id:sub(1, core.MIN_PREFIX)
-            .. ' "'
-            .. tostring(asked and asked.text)
-            .. '"'
-    end
-    return table.concat(texts, ", ")
-end
-
----Record an owner answer on a needs:human card that holds no question record.
----@param id the card id
----@param comments the card's comments
----@param answer the choice or other text
----@param quote the owner's words
----@param fence the claim's fence
----@return whether the label is gone and the note posted
----@return message why it failed
-function Backend.__answer_unasked(
-    self: Backend,
-    id: string,
-    comments: { core.Comment },
-    answer: { choice: number?, other: string? },
-    quote: string?,
-    fence: number?
-): (boolean?, string?)
-    -- Refuse a card that was ever asked a question or lacks needs:human
-    local asked = false
-    for _, comment in ipairs(comments) do
-        asked = asked or comment.question ~= nil
-    end
-    local card, message = self:card(id)
-    if not card then
-        return nil, message
-    end
-    if asked or not core.labelled(card, core.NEEDS_HUMAN) then
-        return nil, "The card holds no open question to answer."
-    end
-
-    -- Drop needs:human first, since Pomb refuses a comment on a labelled card
-    local labels: { string } = {}
-    for _, label in ipairs(card.labels) do
-        if label ~= core.NEEDS_HUMAN then
-            labels[#labels + 1] = label
-        end
-    end
-    local done
-    done, message = self:set_labels(id, labels, fence)
-    if not done then
-        return nil, message
-    end
-
-    -- Post the quote as the decision record
-    local how = if answer.choice then `choice {answer.choice}` else `other: {answer.other}`
-    local text = `Owner's answer: {how}, quote: {quote}`
-    done, message = self:note(id, text, fence, { kind = core.NoteKind.DECISION })
-    if not done then
-        local prefix = id:sub(1, core.MIN_PREFIX)
-        local post = `Post the answer with: dev board note {prefix} --kind decision TEXT`
-        return nil, `{message} The label is gone. {post}`
-    end
-    return true, nil
-end
-
----Refuse an answer to a question the description changed under, unless the caller saw it.
----
----The history keeps a `description_updated` event for each change and at most 500 events, so a
----history whose oldest event is newer than the question cannot say what changed since.
----@param id the card id
----@param open the questions the answer settles
----@param seen the caller's prefix of the description's sha256, nil when it passed none
----@return whether the answer may go through
----@return why it may not
----@private
-function Backend.__bind(
-    self: Backend,
-    id: string,
-    open: { core.Comment },
-    seen: string?
-): (boolean?, string?)
-    -- Let a caller through who names the current description
-    local current: string?
-    if seen then
-        local card, message = self:card(id)
-        if not card then
-            return nil, message
-        end
-        current = hash.sha256(card.description or "")
-        if #seen >= SEEN_PREFIX_CHARS and current:sub(1, #seen) == seen:lower() then
-            return true, nil
-        end
-    end
-    local events, why = self:history(id)
-    if not events then
-        return nil, why
-    end
-
-    -- Find when the oldest question was asked
-    local asked: number?
-    local asked_text = ""
-    for _, comment in ipairs(open) do
-        local at = box.parse_time(comment.at)
-        if at and (not asked or at < asked) then
-            asked, asked_text = at, comment.at
-        end
-    end
-
-    -- Find the newest description change and the oldest event the history kept
-    local changed: number?
-    local changed_text = ""
-    local oldest: number?
-    for _, event in ipairs(events) do
-        local at = box.parse_time(event.at)
-        if at and event.kind ~= HISTORY_COMMENT and event.kind ~= COMMENT_ADDED then
-            oldest = if oldest then math.min(oldest, at) else at
-            if event.kind == DESCRIPTION_UPDATED and (not changed or at > changed) then
-                changed, changed_text = at, event.at
-            end
-        end
-    end
-    local reason: string
-    if not asked then
-        reason =
-            "The question's time is unreadable, so dev cannot tell whether the description changed since."
-    elseif changed and changed > asked then
-        reason =
-            `The description changed at {changed_text}, after the question was asked at {asked_text}.`
-    elseif not oldest or oldest > asked then
-        reason =
-            `Pomb keeps no history event as old as the question, asked at {asked_text}, so dev cannot tell whether the description changed since.`
-    else
-        return true, nil
-    end
-
-    -- Name the description the caller must have read
-    local digest: string
-    if current then
-        digest = current
-    else
-        local card, message = self:card(id)
-        if not card then
-            return nil, message
-        end
-        digest = hash.sha256(card.description or "")
-    end
-    local prefix = digest:sub(1, SEEN_PREFIX_CHARS)
-    return nil,
-        `{reason} The description's sha256 starts {prefix}. Read the card, then answer again with --seen {prefix}.`
-end
-
----Name a stored answer in words.
----@param given the answer a question holds
----@return the choice number or the other text
-local function stored_words(given: { choice: number?, other: string? }): string
-    if given.choice then
-        return `choice {given.choice}`
-    end
-    return `other text {given.other}`
-end
-
----Read the answered questions again and check each stores the answer that was sent.
----@param id the card id
----@param open the questions the answer settled
----@param answer the choice or other text that was sent
----@param quote the quote that was sent
----@param cause what the POST reported when Pomb sent no reply, nil when Pomb accepted it
----@return the stored answers, nil when one question does not store the answer it was sent
----@return why one does not
----@private
-function Backend.__read_back(
-    self: Backend,
-    id: string,
-    open: { core.Comment },
-    answer: { choice: number?, other: string? },
-    quote: string?,
-    cause: string?
-): ({ core.AnswerReceipt }?, string?)
-    local lead = if cause then `{cause} Pomb sent no reply.` else "Pomb accepted the answer."
-    local comments, message = self:comments(id)
-    if not comments then
-        return nil,
-            `{lead} Reading the question again failed, so dev cannot tell what is stored: {message}`
-    end
-    local receipts: { core.AnswerReceipt } = {}
-    for _, asked in ipairs(open) do
-        local short = asked.id:sub(1, core.MIN_PREFIX)
-        local given: core.Question? = nil
-        for _, comment in ipairs(comments) do
-            if comment.id == asked.id then
-                given = comment.question
-            end
-        end
-        local stored = given and given.answer
-        if not stored then
-            if cause then
-                return nil,
-                    `{lead} Question {short} is still open, so the answer did not land. Nothing was posted twice, so answer again to retry.`
-            end
-            return nil, `{lead} Question {short} reads back open, so the answer is not stored.`
-        end
-        if stored.choice ~= answer.choice or stored.other ~= answer.other then
-            return nil,
-                `{lead} Question {short} stores {stored_words(stored)}, not the {stored_words(
-                    answer
-                )} that was sent.`
-        end
-        if quote ~= nil and stored.quote ~= quote then
-            return nil,
-                `{lead} Question {short} stores the quote {tostring(stored.quote)}, not the quote that was sent.`
-        end
-        receipts[#receipts + 1] = {
-            id = asked.id,
-            answered_by = stored.answered_by,
-            answered_at = stored.answered_at,
-            recovered = cause ~= nil,
-        }
-    end
-    return receipts, nil
-end
-
 ---Record an owner or role answer on the open questions it settles.
 ---@param id the card id
 ---@param answer the choice or other text
@@ -2507,68 +2136,42 @@ function Backend.answer(
     question: string?,
     seen: string?
 ): ({ core.AnswerReceipt }?, string?)
-    local comments, message = self:comments(id)
-    if not comments then
-        return nil, message
-    end
-    local open: { core.Comment } = {}
-    for _, comment in ipairs(comments) do
-        if comment.question and not present(comment.question.answer) then
-            open[#open + 1] = comment
-        end
-    end
-    if #open == 0 then
-        local posted, why = self:__answer_unasked(id, comments, answer, quote, fence)
-        if not posted then
-            return nil, why
-        end
-        return {}, nil
-    end
-    if question then
-        local wanted = question:lower()
-        local matched: { core.Comment } = {}
-        for _, comment in ipairs(open) do
-            if comment.id:lower():sub(1, #wanted) == wanted then
-                matched[#matched + 1] = comment
-            end
-        end
-        if #matched ~= 1 then
-            local lead = if #matched == 0
-                then "No open question matches "
-                else "More than one open question matches "
-            return nil, lead .. question .. ". Open questions: " .. listed_questions(open) .. "."
-        end
-        open = matched
-    end
-    for _, comment in ipairs(open) do
-        if not same_menu(open[1].question, comment.question) then
-            return nil,
-                "The card holds open questions with different menus. Answer one with --question ID: "
-                    .. listed_questions(open)
-                    .. "."
-        end
-    end
-    local bound
-    bound, message = self:__bind(id, open, seen)
-    if not bound then
-        return nil, message
-    end
-    for _, comment in ipairs(open) do
-        local done, status
-        done, message, status = self:__request(
-            "POST",
-            "/api/tasks/" .. id .. "/comments/" .. comment.id .. "/answer",
-            { choice = answer.choice, other = answer.other, quote = quote },
-            fence
-        )
-        if not done then
-            if status ~= nil and not GATEWAY_STATUSES[status] then
-                return nil, message
-            end
-            return self:__read_back(id, open, answer, quote, message or "Pomb did not answer.")
-        end
-    end
-    return self:__read_back(id, open, answer, quote, nil)
+    local calls: pombanswer.Calls = {
+        card = function(card_id: string): (core.Card?, string?)
+            return self:card(card_id)
+        end,
+        comments = function(card_id: string): ({ core.Comment }?, string?)
+            return self:comments(card_id)
+        end,
+        history = function(card_id: string): ({ core.HistoryEvent }?, string?)
+            return self:history(card_id)
+        end,
+        set_labels = function(
+            card_id: string,
+            labels: { string },
+            labels_fence: number?
+        ): (boolean?, string?)
+            return self:set_labels(card_id, labels, labels_fence)
+        end,
+        note = function(
+            card_id: string,
+            body: string,
+            note_fence: number?,
+            opts: core.NoteOpts?
+        ): (boolean?, string?)
+            return self:note(card_id, body, note_fence, opts)
+        end,
+        request = function(
+            method: string,
+            path: string,
+            body: { [string]: unknown }?,
+            request_fence: number?
+        ): (unknown?, string?, number?)
+            local reply, message, status = self:__request(method, path, body, request_fence)
+            return reply, message, status
+        end,
+    }
+    return pombanswer.answer(calls, id, answer, quote, fence, question, seen)
 end
 
 ---Return a history row's old or new value, or nil when it is unset.
@@ -2603,7 +2206,7 @@ function Backend.history(self: Backend, id: string): ({ core.HistoryEvent }?, st
     for index = #events, 1, -1 do
         local row = events[index]
         local kind = shape.text(present(row.kind)) or ""
-        if kind ~= COMMENT_ADDED then
+        if kind ~= pombanswer.COMMENT_ADDED then
             local user = shape.text(present(row.user)) or "unknown"
             local actor, token = user:match("^(.-) %((.*)%)$")
             found[#found + 1] = {
@@ -3430,182 +3033,48 @@ function Backend.boards(self: Backend): ({ string }?, string?)
     return names, nil
 end
 
+local function limit_calls(home: Backend): pomblimits.Calls
+    return {
+        board_id = function(): (string?, string?)
+            return home:__board_id()
+        end,
+        object = function(method: string, path: string): (Doc?, string?)
+            local found, message = home:__object(method, path)
+            return found, message
+        end,
+        request = function(method: string, path: string, body: Doc): (unknown?, string?)
+            local reply, message = home:__request(method, path, body)
+            return reply, message
+        end,
+    }
+end
+
 function Backend.columns(self: Backend, name: string?): ({ core.ColumnRow }?, string?)
     local home = self
     if name and name ~= self.__opts.name then
         home = self:__board(name)
     end
-    local id, message = home:__board_id()
-    if not id then
-        return nil, message
-    end
-    local detail
-    detail, message = home:__object("GET", "/api/boards/" .. id)
-    if not detail then
-        return nil, message
-    end
-    local found: { core.ColumnRow } = {}
-    for _, column in ipairs(rows(detail.columns)) do
-        local column_name = shape.text(column.name)
-        if column_name == nil then
-            continue
-        end
-        local stage = shape.text(column.stage)
-        found[#found + 1] = {
-            name = column_name,
-            is_done = column.is_done == true,
-            clears_blockers = column.clears_blockers == true,
-            gate_pending = column.gate_pending == true,
-            is_blocked = column.is_blocked == true,
-            stage = if stage ~= "" then stage else nil,
-            wip_limit = shape.number(column.wip_limit),
-            outcomes_locked = if type(column.outcomes_locked) == "boolean"
-                then column.outcomes_locked
-                else nil,
-        }
-    end
-    return found, nil
-end
-
-local function limit_mode_of(detail: Doc): string
-    if detail.limit_mode == core.LimitMode.REFUSE then
-        return core.LimitMode.REFUSE
-    end
-    return core.LimitMode.WARN
+    return pomblimits.columns(limit_calls(home))
 end
 
 function Backend.limits(self: Backend, name: string?): (core.Limits?, string?)
-    -- Limits change on Pomb at any time, so each call reads the board fresh
     local home = self
     if name and name ~= self.__opts.name then
         home = self:__board(name)
     end
-    local id, message = home:__board_id()
-    if not id then
-        return nil, message
-    end
-    local detail
-    detail, message = home:__object("GET", "/api/boards/" .. id)
-    if not detail then
-        return nil, message
-    end
-
-    -- Pomb names columns by id, so keep each column's name and board position to read the groups
-    local found_limits: core.Limits = { columns = {}, units = {}, groups = {} }
-    local names: { [string]: string } = {}
-    local order: { [string]: number } = {}
-    for index, column in ipairs(rows(detail.columns)) do
-        local column_id, column_name = shape.text(column.id), shape.text(column.name)
-        if column_id == nil or column_name == nil then
-            continue
-        end
-        names[column_id] = column_name
-        order[column_id] = index
-        local wip_limit = shape.number(column.wip_limit)
-        if wip_limit then
-            found_limits.columns[column_name] = wip_limit
-            found_limits.units[column_name] = shape.text(column.limit_unit) or limits.COUNT
-        end
-    end
-
-    -- A group lists column ids in any order, and dev reports them by name in board order
-    for _, group in ipairs(rows(detail.limit_groups)) do
-        local ids: { string } = {}
-        for _, column_id in ipairs(shape.words(group.column_ids)) do
-            if names[column_id] then
-                ids[#ids + 1] = column_id
-            end
-        end
-        table.sort(ids, function(a: string, b: string): boolean
-            return order[a] < order[b]
-        end)
-        local columns: { string } = {}
-        for _, column_id in ipairs(ids) do
-            columns[#columns + 1] = names[column_id]
-        end
-        local group_limit = shape.number(group.limit)
-        if #columns > 0 and group_limit then
-            found_limits.groups[#found_limits.groups + 1] = {
-                columns = columns,
-                limit = group_limit,
-                count = shape.number(group.count),
-            }
-        end
-    end
-    found_limits.mode = limit_mode_of(detail)
-    return found_limits, nil
+    return pomblimits.limits(limit_calls(home))
 end
 
 function Backend.limit_groups(self: Backend): ({ core.LimitGroupRow }?, string?)
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message
-    end
-    local detail
-    detail, message = self:__object("GET", "/api/boards/" .. id)
-    if not detail then
-        return nil, message
-    end
-    local groups: { core.LimitGroupRow } = {}
-    for _, group in ipairs(rows(detail.limit_groups)) do
-        local group_id, group_limit = shape.text(group.id), shape.number(group.limit)
-        if group_id and group_limit then
-            groups[#groups + 1] = {
-                id = group_id,
-                column_ids = shape.words(group.column_ids),
-                limit = group_limit,
-            }
-        end
-    end
-    return groups, nil
+    return pomblimits.limit_groups(limit_calls(self))
 end
 
 function Backend.limit_mode(self: Backend): (string?, string?)
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message
-    end
-    local detail
-    detail, message = self:__object("GET", "/api/boards/" .. id)
-    if not detail then
-        return nil, message
-    end
-    return limit_mode_of(detail), nil
+    return pomblimits.limit_mode(limit_calls(self))
 end
 
 function Backend.set_limit_mode(self: Backend, mode: string): (boolean?, string?)
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message
-    end
-    local done
-    done, message =
-        self:__request("PUT", "/api/boards/" .. id .. "/limit-mode", { limit_mode = mode })
-    if not done then
-        return nil, message
-    end
-    return true, nil
-end
-
----Find the ids of the columns a limit group names, matched without case.
----@param detail the board
----@param names the column names
----@return the ids in the order of the names, nil when the board lacks a column
-local function ids_named(detail: Doc, names: { string }): { string }?
-    local ids: { string } = {}
-    for _, wanted in ipairs(names) do
-        for _, column in ipairs(rows(detail.columns)) do
-            local column_id, column_name = shape.text(column.id), shape.text(column.name)
-            if column_id and column_name and column_name:lower() == wanted:lower() then
-                ids[#ids + 1] = column_id
-                break
-            end
-        end
-    end
-    if #ids ~= #names then
-        return nil
-    end
-    return ids
+    return pomblimits.set_limit_mode(limit_calls(self), mode)
 end
 
 function Backend.add_limit_group(
@@ -3613,29 +3082,7 @@ function Backend.add_limit_group(
     names: { string },
     limit: number
 ): (boolean?, string?)
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message
-    end
-    local detail
-    detail, message = self:__object("GET", "/api/boards/" .. id)
-    if not detail then
-        return nil, message
-    end
-    local ids = ids_named(detail, names)
-    if not ids then
-        return nil, "The board lacks a column of " .. table.concat(names, ", ") .. "."
-    end
-    local made
-    made, message = self:__request(
-        "POST",
-        "/api/boards/" .. id .. "/limit-groups",
-        { column_ids = ids, limit = limit }
-    )
-    if not made then
-        return nil, message
-    end
-    return true, nil
+    return pomblimits.add_limit_group(limit_calls(self), names, limit)
 end
 
 function Backend.set_limit_group(
@@ -3643,43 +3090,7 @@ function Backend.set_limit_group(
     names: { string },
     limit: number
 ): (boolean?, string?)
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message
-    end
-    local detail
-    detail, message = self:__object("GET", "/api/boards/" .. id)
-    if not detail then
-        return nil, message
-    end
-    local wanted = ids_named(detail, names)
-    if not wanted then
-        return nil, "The board lacks a column of " .. table.concat(names, ", ") .. "."
-    end
-    for _, group in ipairs(rows(detail.limit_groups)) do
-        local held: { [string]: boolean } = {}
-        for _, column_id in ipairs(shape.words(group.column_ids)) do
-            held[column_id] = true
-        end
-        local covers = true
-        for _, column_id in ipairs(wanted) do
-            covers = covers and held[column_id] == true
-        end
-        local group_id = shape.text(group.id)
-        if covers and group_id then
-            local done
-            done, message = self:__request(
-                "PATCH",
-                "/api/boards/" .. id .. "/limit-groups/" .. group_id,
-                { column_ids = group.column_ids, limit = limit }
-            )
-            if not done then
-                return nil, message
-            end
-            return true, nil
-        end
-    end
-    return nil, "The board has no limit group that holds " .. table.concat(names, ", ") .. "."
+    return pomblimits.set_limit_group(limit_calls(self), names, limit)
 end
 
 function Backend.narrow_limit_group(
@@ -3688,32 +3099,7 @@ function Backend.narrow_limit_group(
     names: { string },
     limit: number
 ): (boolean?, string?)
-    -- Read the board to find the ids of the columns named
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message
-    end
-    local detail
-    detail, message = self:__object("GET", "/api/boards/" .. id)
-    if not detail then
-        return nil, message
-    end
-    local ids = ids_named(detail, names)
-    if not ids then
-        return nil, "The board lacks a column of " .. table.concat(names, ", ") .. "."
-    end
-
-    -- Set the group to those columns at its own limit
-    local done
-    done, message = self:__request(
-        "PATCH",
-        "/api/boards/" .. id .. "/limit-groups/" .. group_id,
-        { column_ids = ids, limit = limit }
-    )
-    if not done then
-        return nil, message
-    end
-    return true, nil
+    return pomblimits.narrow_limit_group(limit_calls(self), group_id, names, limit)
 end
 
 ---Build the backend of another board on the same server, which shares this one's token and
@@ -3923,7 +3309,7 @@ function Backend.keepalive(
     name: string
 ): (number?, string?)
     local reference = self.__opts.token
-    if not reference or not (entry_of(reference) or secretref.of(reference)) then
+    if not reference or not (pombauth.entry_of(reference) or secretref.of(reference)) then
         return nil, BAD_REF:format(self.__opts.setting or "token")
     end
     local proc = dev_os.spawn({
@@ -4070,138 +3456,18 @@ function Backend.mint(
     name: string,
     opts: MintOpts?
 ): ({ role: string, label: string, expires: number }?, string?)
-    local chosen: MintOpts = opts or {}
-    local hours = chosen.hours
-    local id, message = self:__role_id(role)
-    if not id then
-        return nil, message
-    end
-    local deleted = false
-    if chosen.renew then
-        local dropped, why = self:__drop_child(name)
-        if dropped == nil then
-            return nil, why
-        end
-        deleted = dropped
-    end
-    local reply, status, doc
-    self.__rate = MINT_BUDGET
-    reply, message, status, doc = self:__request(
-        "POST",
-        CHILDREN_PATH,
-        { name = name, role_id = id, expires_in_hours = hours or M.MAX_TOKEN_HOURS }
-    )
-    self.__rate = nil
-    local code = shape.field(doc, "code")
-    local refusal = shape.text(present(shape.field(doc, "message"))) or ""
-    local limit = refusal:match("(%d+) hours at most")
-    local failed
-    if status == HTTP_ERROR and limit and chosen.file then
-        failed = "Pomb refused the agent key. It asked for "
-            .. (hours or M.MAX_TOKEN_HOURS)
-            .. " hours, and the issuer allows "
-            .. limit
-            .. " hours at most. The owner raises child_lifetime_hours of the lead token in the browser."
-    elseif status == HTTP_ERROR and limit then
-        failed = "Pomb refused the lifetime. The owner allows "
-            .. limit
-            .. " hours at most. Pass a lower --hours."
-    elseif status == CONFLICT and chosen.file then
-        failed = "Another agent key already has the name " .. name .. "."
-    elseif status == CONFLICT then
-        failed = "Another token already has the name "
-            .. name
-            .. ". Pick another --as or wait for that token to expire."
-    elseif status == TOO_MANY_REQUESTS then
-        failed = "Pomb's mint limit held through every wait dev allowed. Pomb lets an issuer"
-            .. " mint 20 tokens and then one every 2 seconds. Try again in a minute."
-    elseif status == HTTP_ERROR and code == UNKNOWN_ROLE then
-        failed = "Pomb has no agent role named " .. role .. "."
-    elseif status == FORBIDDEN and code == EXCEEDS_GRANT then
-        failed = "The token in use cannot issue the "
-            .. role
-            .. " role: it asks for more than this token holds or the role is granted on a board this token lacks ("
-            .. (shape.text(present(shape.field(doc, "message"))) or "no message")
-            .. ")."
-    elseif not reply then
-        failed = message
-    end
-    if failed then
-        local said = failed :: string
-        if deleted then
-            said = said .. " The old token was already deleted, so mint again without --renew."
-        end
-        return nil, said
-    end
-    local raw = shape.text(present(shape.field(reply, "raw_token")))
-    if not raw or not raw:find(TOKEN_PATTERN) then
-        return nil, core.transport_refusal(core.TransportReason.NO_TOKEN)
-    end
-    local expires = tonumber(shape.field(reply, "expires_at")) or 0
-    tokenfile.sweep(os.time())
-    local ok
-    local reason, detail
-    ok, message, reason, detail =
-        tokenfile.write(chosen.file or name, raw, expires, if chosen.file then nil else role)
-    if not ok then
-        return self:__undo_mint(name, core.file_refusal(reason, message, detail))
-    end
+    return pombmint.mint(self:__mint_calls(), role, name, opts)
+end
+
+---Wrap the backend's calls for the mint module, which keeps their types out of this module.
+---@return the calls pombmint needs
+function Backend.__mint_calls(self: Backend): pombmint.Calls
     return {
-        role = shape.text(present(shape.field(reply, "role_name"))) or role,
-        label = shape.text(present(shape.field(reply, "label"))) or "none",
-        expires = expires,
-    },
-        nil
-end
-
----Revoke the token that `mint` issued as `name` after its file could not be written.
----@param name the agent name the token was issued as
----@param kept the refusal that says why the file was not written
----@return the refusal and what became of the issued token
----@private
-function Backend.__undo_mint(self: Backend, name: string, kept: string): (nil, string)
-    local undone, why, gone = self:revoke(name)
-    if gone then
-        return nil, kept .. " " .. (why or "")
-    end
-    if not undone then
-        return nil, kept .. " The token stays issued. " .. (why or "")
-    end
-    if not undone.revoked then
-        return nil, kept .. " Pomb listed no token to revoke."
-    end
-    return nil, kept .. " The token was revoked."
-end
-
----Delete the child token of the token in use that was issued as `name` on
----Pomb, and leave its file alone.
----@param name the agent name the token was issued as
----@return whether a token was deleted, false when none was left
----@return why it failed
----@private
-function Backend.__drop_child(self: Backend, name: string): (boolean?, string?)
-    local children, message = self:__rows("GET", CHILDREN_PATH)
-    if not children then
-        return nil, message
-    end
-    local id: string?
-    for _, row in ipairs(children) do
-        if row.name == name then
-            id = shape.text(present(row.id))
-            break
-        end
-    end
-    local revoked = false
-    if id then
-        local reply, status
-        reply, message, status = self:__request("DELETE", CHILDREN_PATH .. "/" .. id)
-        if reply then
-            revoked = true
-        elseif status ~= NOT_FOUND then
-            return nil, message
-        end
-    end
-    return revoked, nil
+        transport = self:__roles_transport(),
+        pace = function(budget: pombmint.Budget?)
+            self.__rate = budget
+        end,
+    }
 end
 
 ---Revoke the child token of the token in use that was issued as `name`, and
@@ -4215,18 +3481,7 @@ end
 ---@return why it failed
 ---@return whether Pomb holds no token of `name` any more and only the file delete failed
 function Backend.revoke(self: Backend, name: string): ({ revoked: boolean }?, string?, boolean?)
-    local revoked, message = self:__drop_child(name)
-    if revoked == nil then
-        return nil, message, nil
-    end
-    local ok
-    local reason, detail
-    ok, message, reason, detail = tokenfile.remove(name)
-    if not ok then
-        local lead = if revoked then "Revoked the token. " else "Pomb listed no token to revoke. "
-        return nil, lead .. core.file_refusal(reason, message, detail), true
-    end
-    return { revoked = revoked }, nil, nil
+    return pombmint.revoke(self:__mint_calls(), name)
 end
 
 ---Use a token already in hand instead of reading one from its reference.
@@ -4243,50 +3498,7 @@ end
 ---@return whether the token is admin
 ---@return why not, or why it could not be read
 function Backend.admin(self: Backend): (boolean?, string?)
-    local who, message = self:__object("GET", WHOAMI_PATH)
-    if not who then
-        return nil, message
-    end
-    if type(who.permissions) ~= "table" then
-        local scope = shape.text(present(who.scope)) or "none"
-        if scope ~= ADMIN then
-            return nil, "The approved token has the " .. scope .. " scope, init needs admin."
-        end
-        return true, nil
-    end
-    local catalog
-    catalog, message = self:__rows("GET", PERMISSIONS_PATH)
-    if not catalog then
-        return nil, message
-    end
-    local held: { [string]: boolean } = {}
-    for _, name in ipairs(shape.words(who.permissions)) do
-        held[name] = true
-    end
-    local missing: { string } = {}
-    local wanted = 0
-    for _, entry in ipairs(catalog) do
-        local entry_name = shape.text(present(entry.name))
-        if entry_name and listed(shape.words(entry.presets), ADMIN) then
-            wanted = wanted + 1
-            if not held[entry_name] then
-                missing[#missing + 1] = entry_name
-            end
-        end
-    end
-    if wanted == 0 then
-        return nil, "The permission catalog lists no admin preset, so the token cannot be checked."
-    end
-    if #missing > 0 then
-        return nil,
-            "The approved token lacks the "
-                .. table.concat(missing, ", ")
-                .. " permission, init needs the admin preset."
-    end
-    if who.boards ~= ALL_BOARDS then
-        return nil, "The approved token is assigned only some boards, init needs all of them."
-    end
-    return true, nil
+    return pomblayout.admin(layout_calls(self))
 end
 
 ---Say why the board is not in the list the token sees.
@@ -4296,19 +3508,7 @@ end
 ---@private
 ---@return the reason
 function Backend.__missing(self: Backend): string
-    local name = self.__opts.name
-    local who = self:__object("GET", WHOAMI_PATH)
-    if who and type(who.boards) == "table" then
-        local names: { string } = {}
-        for _, entry in ipairs(rows(who.boards)) do
-            names[#names + 1] = tostring(present(entry.name) or present(entry.id))
-        end
-        return core.transport_refusal(
-            core.TransportReason.UNLISTED_BOARD,
-            { name = name, names = names }
-        )
-    end
-    return core.transport_refusal(core.TransportReason.NO_BOARD, { name = name })
+    return pomblayout.missing(layout_calls(self))
 end
 
 ---Find the board's id by name, asking once.
@@ -4319,468 +3519,114 @@ function Backend.__board_id(self: Backend): (string?, string?)
     if self.__id then
         return self.__id, nil
     end
-    local boards, message = self:__rows("GET", "/api/boards")
-    if not boards then
-        return nil, message
+    local id, message = pomblayout.board_id(layout_calls(self))
+    if id then
+        self.__id = id
     end
-    for _, entry in ipairs(boards) do
-        local entry_id = shape.text(entry.id)
-        if entry.name == self.__opts.name and entry_id then
-            self.__id = entry_id
-            return entry_id, nil
-        end
-    end
-    return nil, self:__missing()
+    return id, message
 end
 
 function Backend.find(self: Backend): (boolean?, string?)
-    local boards, message = self:__rows("GET", "/api/boards")
-    if not boards then
-        return nil, message
+    local id, message = pomblayout.find(layout_calls(self))
+    if id then
+        self.__id = id
+        return true, nil
     end
-    for _, entry in ipairs(boards) do
-        local entry_id = shape.text(entry.id)
-        if entry.name == self.__opts.name and entry_id then
-            self.__id = entry_id
-            return true, nil
-        end
+    if message then
+        return nil, message
     end
     return false, nil
 end
 
 function Backend.create(self: Backend): (boolean?, string?)
-    local templates, message = self:__rows("GET", "/api/templates")
-    if not templates then
-        return nil, message
-    end
-    local body: { [string]: unknown } = { name = self.__opts.name }
-    local used: string?
-    for _, template in ipairs(templates) do
-        if template.name == TEMPLATE then
-            body.template_id = template.id
-            used = shape.text(template.name)
-        end
-    end
-    local made
-    made, message = self:__object("POST", "/api/boards", body)
+    local made, message = pomblayout.create(layout_calls(self))
     if not made then
         return nil, message
     end
-    self.__id = shape.text(made.id)
+    self.__id = made.id
     self.__detail = nil
     self.__field_keys = nil
-    return true, used
+    return true, made.used
 end
 
 function Backend.read(self: Backend): (core.LayoutState?, string?)
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message
-    end
-    local detail
-    detail, message = self:__object("GET", "/api/boards/" .. id)
-    if not detail then
-        return nil, message
-    end
-    local palette
-    palette, message = self:__rows("GET", "/api/boards/" .. id .. "/colors")
-    if not palette then
-        return nil, message
-    end
-    local tasks
-    tasks, message = self:__summaries(id, nil)
-    if not tasks then
-        return nil, message
-    end
-    local fields
-    fields, message = self:__fields(id)
-    if not fields then
-        return nil, message
-    end
-    local has_checks = false
-    local card_fields: { [string]: boolean } = {}
-    for _, item in ipairs(fields) do
-        has_checks = has_checks or item.key == core.field_key(core.CHECKS_FIELD)
-        for name in pairs(CARD_FIELDS) do
-            if item.key == core.field_key(name) then
-                card_fields[name] = true
-            end
-        end
-    end
-    local columns: { core.LayoutColumn } = {}
-    local colors: { core.LayoutColor } = {}
-    local cards: { { id: string, name: string, color_id: string? } } = {}
-    for _, column in ipairs(rows(detail.columns)) do
-        local column_id, column_name = shape.text(column.id), shape.text(column.name)
-        if column_id == nil or column_name == nil then
-            continue
-        end
-        local stage = shape.text(column.stage)
-        columns[#columns + 1] = {
-            id = column_id,
-            name = column_name,
-            is_done = column.is_done == true,
-            is_blocked = if type(column.is_blocked) == "boolean" then column.is_blocked else nil,
-            stage = if stage ~= "" then stage else nil,
-            outcomes_locked = if type(column.outcomes_locked) == "boolean"
-                then column.outcomes_locked
-                else nil,
-        }
-    end
-    for _, color in ipairs(palette) do
-        local color_id, value = shape.text(color.id), shape.text(color.value)
-        local label = shape.text(color.label)
-        if color_id and value and label then
-            colors[#colors + 1] = {
-                id = color_id,
-                value = value,
-                label = label,
-                description = shape.text(color.description) or "",
-                is_default = color.is_default == true,
-                enabled = color.enabled ~= false,
-            }
-        end
-    end
-    for _, task in ipairs(tasks) do
-        local task_id, task_name = shape.text(task.id), shape.text(task.name)
-        if task_id and task_name then
-            cards[#cards + 1] = {
-                id = task_id,
-                name = task_name,
-                color_id = shape.text(present(task.color_id)),
-            }
-        end
-    end
-    local lanes: { string } = {}
-    for _, lane in ipairs(rows(detail.swimlanes)) do
-        local lane_name = shape.text(lane.name)
-        if lane_name then
-            lanes[#lanes + 1] = lane_name
-        end
-    end
-    return {
-        columns = columns,
-        colors = colors,
-        cards = cards,
-        has_checks = has_checks,
-        card_fields = card_fields,
-        lanes = lanes,
-    },
-        nil
+    return pomblayout.read(layout_calls(self))
 end
 
 function Backend.add_lane(self: Backend, name: string): (boolean?, string?)
-    if not self.__opts.lead then
-        return nil, NEEDS_LEAD_LANE
+    local made, message = pomblayout.add_lane(layout_calls(self), name)
+    if made then
+        self.__detail = nil
     end
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message
-    end
-    local made
-    made, message = self:__request("POST", "/api/swimlanes", { board_id = id, name = name })
-    if not made then
-        return nil, message
-    end
-    self.__detail = nil
-    return true, nil
+    return made, message
 end
 
 function Backend.add_checks_field(self: Backend): (boolean?, string?)
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message
+    local made, message = pomblayout.add_checks_field(layout_calls(self))
+    if made then
+        self.__field_keys = nil
     end
-    local made
-    made, message = self:__request("POST", "/api/boards/" .. id .. "/fields", checks_definition())
-    if not made then
-        return nil, message
-    end
-    self.__field_keys = nil
-    return true, nil
+    return made, message
 end
 
 function Backend.add_card_field(self: Backend, name: string): (boolean?, string?)
-    local definition = CARD_FIELDS[name]
-    if not definition then
-        return nil, "No card field is named " .. tostring(name) .. "."
+    local made, message = pomblayout.add_card_field(layout_calls(self), name)
+    if made then
+        self.__field_keys = nil
     end
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message
-    end
-    local made
-    made, message = self:__request("POST", "/api/boards/" .. id .. "/fields", {
-        key = core.field_key(name),
-        label = definition.label,
-        kind = definition.kind,
-        options = definition.options,
-        required = false,
-    })
-    if not made then
-        return nil, message
-    end
-    self.__field_keys = nil
-    return true, nil
-end
-
-function Backend.__label_settings(self: Backend): (Doc?, string?, string?)
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message, nil
-    end
-    local path = "/api/boards/" .. id .. "/label-settings"
-    local current
-    current, message = self:__object("GET", path)
-    if not current then
-        return nil, message or "Pomb sent label settings that dev cannot read.", nil
-    end
-    return current, nil, path
-end
-
-local function held_labels(current: Doc): { [string]: boolean }
-    local held: { [string]: boolean } = {}
-    for _, highlight in ipairs(rows(current.highlights)) do
-        local label = shape.text(highlight.label)
-        if label then
-            held[label] = true
-        end
-    end
-    return held
+    return made, message
 end
 
 function Backend.highlights(self: Backend): ({ [string]: boolean }?, string?)
-    local current, message = self:__label_settings()
-    if not current then
-        return nil, message
-    end
-    return held_labels(current), nil
+    return pomblayout.highlights(layout_calls(self))
 end
 
 function Backend.add_highlights(
     self: Backend,
     wanted: { core.Highlight }
 ): ({ string } | false | nil, string?)
-    local current, message, path = self:__label_settings()
-    if not current or not path then
-        return nil, message
-    end
-    local highlights: { Doc } = rows(current.highlights)
-    local held = held_labels(current)
-    local added: { string } = {}
-    for _, highlight in ipairs(wanted) do
-        if not held[highlight.label] then
-            highlights[#highlights + 1] = { label = highlight.label, color = highlight.color }
-            added[#added + 1] = highlight.label
-        end
-    end
-    if #added == 0 then
-        return added, nil
-    end
-    local put
-    put, message = self:__request("PUT", path, {
-        highlights = highlights,
-        show_all = current.show_all == true,
-        added = if type(current.added) == "table" then current.added else {},
-    })
-    if not put then
-        return nil, message
-    end
-    return added, nil
+    return pomblayout.add_highlights(layout_calls(self), wanted)
 end
 
 function Backend.roles_held(self: Backend): ({ [string]: boolean }?, string?)
-    local board_id, message = self:__board_id()
-    if not board_id then
-        return nil, message
-    end
-    local reply
-    reply, message = self:__request("GET", ROLES_LIST_PATH)
-    if type(reply) ~= "table" then
-        return nil, message or "Pomb sent a roles list dev cannot read."
-    end
-    local held: { [string]: boolean } = {}
-    for _, row in ipairs(rows(reply)) do
-        local standard = shape.text(row.standard)
-        for _, id in ipairs(shape.items(row.boards)) do
-            if id == board_id and standard then
-                held[standard] = true
-            end
-        end
-    end
-    return held, nil
-end
-
-function Backend.__roles_granted(self: Backend): (boolean, string?)
-    local held, message = self:roles_held()
-    if not held then
-        return false, message
-    end
-    for _, key in ipairs(M.STANDARD_ROLE_KEYS) do
-        if not held[key] then
-            return false, nil
-        end
-    end
-    return true, nil
+    return pomblayout.roles_held(layout_calls(self))
 end
 
 function Backend.add_roles(self: Backend): (({ string } | false)?, string?, string?)
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message, nil
-    end
-    local granted, unread = self:__roles_granted()
-    if granted then
-        return {}, nil, nil
-    end
-    local reply, status, doc
-    reply, message, status, doc = self:__request("POST", ROLES_PATH, { boards = { id } })
-    if not reply then
-        if status == FORBIDDEN and shape.field(doc, "code") == EXCEEDS_GRANT then
-            local role = self:__role()
-            return nil,
-                core.transport_refusal(
-                    core.TransportReason.ROLES_NOT_HELD,
-                    { role = role, name = self.__opts.name, id = id }
-                ),
-                nil
-        end
-        local detail = shape.text(present(shape.field(doc, "message"))) or "no message"
-        if status == NOT_FOUND then
-            return nil,
-                core.transport_refusal(
-                    core.TransportReason.ROLES_NO_BOARD,
-                    { name = self.__opts.name, message = detail }
-                ),
-                nil
-        end
-        if status == CONFLICT and shape.field(doc, "code") == QUOTA_EXCEEDED then
-            return nil,
-                core.transport_refusal(core.TransportReason.ROLES_QUOTA, { message = detail }),
-                nil
-        end
-        local no_grant = status == FORBIDDEN
-            and shape.field(doc, "code") == PERMISSION_DENIED
-            and shape.field(doc, "permission") == ROLES_GRANT
-            and present(shape.field(doc, "board_id")) == nil
-        if no_grant and unread then
-            return nil, unread, ROLES_UNREADABLE
-        end
-        if no_grant then
-            return nil, message, ROLES_GRANT
-        end
-        return nil, message, nil
-    end
-    local created: { string } = {}
-    for _, entry in ipairs(shape.items(shape.field(reply, "created"))) do
-        local named = if type(entry) == "table" then shape.field(entry, "name") else entry
-        if type(named) == "string" then
-            created[#created + 1] = named
-        end
-    end
-    return created, nil, nil
+    return pomblayout.add_roles(layout_calls(self))
 end
 
 function Backend.board_seats(
     self: Backend
 ): ({ { name: string, role: string? } }?, string?, number?)
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message, nil
-    end
-    local reply, status
-    reply, message, status = self:__object("GET", "/api/boards/" .. id .. "/seats")
-    if not reply then
-        return nil, message, status
-    end
-    local seats: { { name: string, role: string? } } = {}
-    for _, seat in ipairs(rows(reply.seats)) do
-        local name = shape.text(seat.name)
-        if name then
-            seats[#seats + 1] = { name = name, role = shape.text(seat.role) }
-        end
-    end
-    return seats, nil, nil
+    return pomblayout.board_seats(layout_calls(self))
 end
 
 function Backend.add_seats(
     self: Backend,
     names: { string }
 ): ({ string } | false | nil, string?, string?)
-    local seats, message, status = self:board_seats()
-    if not seats then
-        return nil, message, if status == FORBIDDEN then SEATS_MANAGE else nil
-    end
-    local path = "/api/boards/" .. tostring(self.__id) .. "/seats"
-    local held: { [string]: boolean } = {}
-    for _, seat in ipairs(seats) do
-        held[seat.name:lower()] = true
-    end
-    local reply
-    local added: { string } = {}
-    for _, name in ipairs(names) do
-        if not held[name:lower()] then
-            held[name:lower()] = true
-            seats[#seats + 1] = { name = name, role = SEAT_ROLE }
-            added[#added + 1] = name
-        end
-    end
-    if #added == 0 then
-        return added, nil, nil
-    end
-    reply, message, status = self:__request("PUT", path, { seats = seats })
-    if not reply then
-        return nil, message, if status == FORBIDDEN then SEATS_MANAGE else nil
-    end
-    return added, nil, nil
+    return pomblayout.add_seats(layout_calls(self), names)
 end
 
 function Backend.add_column(self: Backend, name: string, is_done: boolean): (boolean?, string?)
-    local id, message = self:__board_id()
-    if not id then
-        return nil, message
-    end
-    local made
-    made, message =
-        self:__request("POST", "/api/columns", { board_id = id, name = name, is_done = is_done })
-    if not made then
-        return nil, message
-    end
-    return true, nil
+    return pomblayout.add_column(layout_calls(self), name, is_done)
 end
 
 function Backend.rename_column(self: Backend, id: string, name: string): (boolean?, string?)
-    local renamed, message = self:__request("PATCH", "/api/columns/" .. id, { name = name })
-    if not renamed then
-        return nil, message
-    end
-    return true, nil
+    return pomblayout.rename_column(layout_calls(self), id, name)
 end
 
 function Backend.move_column(self: Backend, id: string, position: number): (boolean?, string?)
-    local moved, message = self:__request("POST", "/api/columns/" .. id .. "/move", {
-        position = position,
-    })
-    if not moved then
-        return nil, message
-    end
-    return true, nil
+    return pomblayout.move_column(layout_calls(self), id, position)
 end
 
 function Backend.mark_done(self: Backend, id: string): (boolean?, string?)
-    local done, message = self:__request("PATCH", "/api/columns/" .. id, { is_done = true })
-    if not done then
-        return nil, message
-    end
-    return true, nil
+    return pomblayout.mark_done(layout_calls(self), id)
 end
 
 function Backend.mark_blocked(self: Backend, id: string): (boolean?, string?, boolean?)
-    local done, message = self:__request("PATCH", "/api/columns/" .. id, { is_blocked = true })
-    if not done then
-        return nil, message, nil
-    end
-    return true, nil, true
+    return pomblayout.mark_blocked(layout_calls(self), id)
 end
 
 ---Set flags on the column named `name`.
@@ -4793,55 +3639,19 @@ function Backend.set_column(
     name: string,
     fields: { [string]: boolean }
 ): (boolean?, string?)
-    local ok, message = self:__load()
-    if not ok then
-        return nil, message
-    end
-    local id = self:__column_id(name)
-    if not id then
-        return nil, "The board has no column " .. name .. "."
-    end
-    local done
-    done, message = self:__request("PATCH", "/api/columns/" .. id, fields)
-    if not done then
-        return nil, message
-    end
-    return true, nil
+    return pomblayout.set_column(layout_calls(self), name, fields)
 end
 
 function Backend.set_stage(self: Backend, id: string, stage: string): (boolean?, string?, boolean?)
-    local done, message = self:__request("PATCH", "/api/columns/" .. id, { stage = stage })
-    if not done then
-        return nil, message, nil
-    end
-    return true, nil, true
+    return pomblayout.set_stage(layout_calls(self), id, stage)
 end
 
 function Backend.lock_outcomes(self: Backend, id: string): (boolean?, string?, boolean?)
-    local done, message = self:__request("PATCH", "/api/columns/" .. id, { outcomes_locked = true })
-    if not done then
-        return nil, message, nil
-    end
-    return true, nil, true
+    return pomblayout.lock_outcomes(layout_calls(self), id)
 end
 
 function Backend.set_color(self: Backend, id: string, fields: core.ColorFields): (boolean?, string?)
-    local board_id, message = self:__board_id()
-    if not board_id then
-        return nil, message
-    end
-    local body: Doc = {
-        label = fields.label,
-        description = fields.description,
-        is_default = fields.is_default,
-        enabled = fields.enabled,
-    }
-    local done
-    done, message = self:__request("PATCH", "/api/boards/" .. board_id .. "/colors/" .. id, body)
-    if not done then
-        return nil, message
-    end
-    return true, nil
+    return pomblayout.set_color(layout_calls(self), id, fields)
 end
 
 function Backend.bin(self: Backend, id: string): (boolean?, string?)

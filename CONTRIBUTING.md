@@ -109,6 +109,13 @@ The `lint` job of ci passes the words of the run to `dev lint`, each quoted, so
   prose comment lines, and no comment wider than the limit
 - selene and ast-grep over the `.ci` Lua files, with `.ci/selene.toml` (std
   `lua51+ci`, the dialect ci loads them in) and the repo's `sgconfig.yml`
+- the strict modules check: every `luau/dev` module opens with `--!strict`
+- the module size check: no `luau/dev` module holds more than 4000 lines, 15%
+  under the 4716 lines at which luau-analyze stopped typechecking one, and the
+  line it prints names the file, its count and the fix, which is to move a
+  cohesive part to a sibling module
+- the default features check: the default build's dependency tree holds no
+  crate that only a feature may pull in, which today means `syntect`
 
 The Luau roots are `luau/dev`, `tests/lua` and `.dev`. `dev fmt` runs here, on
 the box or the laptop, with no ci run, and `dev --remote fmt` exits 2. It

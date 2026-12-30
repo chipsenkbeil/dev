@@ -11,6 +11,7 @@ type Lint = lintset.Lint
 type Ctx = lintset.LintProjectCtx
 
 local DOC_COLUMNS = 80
+local MODULE_LINES = 4000
 local FLOOR = "floor types"
 
 local function trim(text: string): string
@@ -291,6 +292,23 @@ local function check_strict_modules(lint: Lint, root: string)
     end
 end
 
+---Fail a dev module past the line count that keeps luau-analyze clear of its type budget.
+---@param lint the lint run
+---@param root the project root
+local function check_module_size(lint: Lint, root: string)
+    lint:step("module size")
+    for _, file in ipairs(checks.find(root, { "luau/dev" }, { "*.luau" })) do
+        local _, count = read(root, file):gsub("\n", "")
+        if count > MODULE_LINES then
+            lint:fail(
+                "module size",
+                `{file}: {count} lines, past the {MODULE_LINES} a dev module may hold,`
+                    .. " move a cohesive part to a sibling module"
+            )
+        end
+    end
+end
+
 ---Fail when the default build's dependency tree holds a crate only a feature may pull in.
 ---@param lint the lint run
 ---@param root the project root
@@ -324,4 +342,5 @@ return function(lint: Lint, ctx: Ctx)
     check_docs(lint, root)
     check_lua(lint, root)
     check_strict_modules(lint, root)
+    check_module_size(lint, root)
 end

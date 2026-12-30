@@ -1,4 +1,6 @@
 --!strict
+local json = require("@dev/json")
+
 local M = {}
 
 type Entries = { [unknown]: unknown }
@@ -14,6 +16,42 @@ function M.field(value: unknown, key: unknown): unknown
 
     -- type() proved a table, and a lookup in any table is safe
     return (value :: Entries)[key]
+end
+
+---A decoded JSON object whose values are not checked yet, or a request body.
+export type Doc = { read [string]: unknown }
+
+---Narrow a decoded value to an object.
+---@param value the decoded value
+---@return found the value when it is a table, nil otherwise
+function M.object(value: unknown): Doc?
+    if type(value) ~= "table" then
+        return nil
+    end
+
+    -- A table was proved by type(), and a string key reads nil or a value from any table
+    return value :: Doc
+end
+
+---Turn the json.null sentinel into nil.
+---@param value the decoded value
+---@return found the value, nil for a null
+function M.present(value: unknown): unknown
+    return json.present(value)
+end
+
+---Collect the objects of a decoded list, leaving out the entries that are no table.
+---@param value the decoded list
+---@return found the objects in order
+function M.rows(value: unknown): { Doc }
+    local found: { Doc } = {}
+    for _, item in ipairs(M.items(value)) do
+        local row = M.object(item)
+        if row then
+            found[#found + 1] = row
+        end
+    end
+    return found
 end
 
 ---List the array part of a value that arrived untyped, such as a decoded JSON document.
