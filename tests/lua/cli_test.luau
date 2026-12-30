@@ -889,8 +889,79 @@ test("a project that needs a newer dev is refused", function()
     -- Expect the message to name the needed and the current version
     local text = "This project needs dev 99.0.0 or newer, and this dev is "
         .. assert(version.current())
-        .. "."
+        .. ". Run dev upgrade.\n"
     ok(out:find(text, 1, true), out)
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("a project that needs a newer dev still refuses a built-in that reads the project", function()
+    -- Write a project whose minimum is a far future version
+    local config = table.concat({ "[dev]", 'min_version = "99.0.0"', "" }, "\n")
+    local root = project({ ["config.toml"] = config })
+
+    -- Expect lint to refuse and to end by naming dev upgrade
+    local out, code = dev(root, { "lint" })
+    eq(code, 1)
+    ok(out:find("This project needs dev 99.0.0 or newer", 1, true), out)
+    ok(out:find("Run dev upgrade.\n", 1, true), out)
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("a project that needs a newer dev never stops the commands that act on dev", function()
+    -- Write a project whose minimum is a far future version
+    local config = table.concat({ "[dev]", 'min_version = "99.0.0"', "" }, "\n")
+    local root = project({ ["config.toml"] = config })
+
+    -- Read the version line the binary prints with no project around it
+    local printed = os.capture({ support.DEV, "--version" })
+
+    -- Name each command with its exit code and text, and send upgrade to an unreachable address
+    local calls = {
+        { args = { "help" }, code = 0, marker = "Run `dev help -a` for all" },
+        { args = { "help", "lint" }, code = 0, marker = "dev lint" },
+        { args = { "completion", "bash" }, code = 0, marker = "complete -F _dev_complete dev" },
+        { args = { "config", "--help" }, code = 0, marker = "dev config" },
+        { args = { "doctor", "--help" }, code = 0, marker = "dev doctor" },
+        { args = { "--version" }, code = 0, marker = printed },
+        {
+            args = { "upgrade" },
+            code = 1,
+            marker = "",
+            env = { DEV_RELEASE_API = "http://127.0.0.1:1/latest" },
+        },
+    }
+
+    -- Collect every command that was refused, got another exit code or printed the wrong text
+    local failed = {}
+    for _, call in ipairs(calls) do
+        local out, code = dev(root, call.args, call.env)
+        if
+            code ~= call.code
+            or not out:find(call.marker, 1, true)
+            or out:find("This project needs dev", 1, true)
+        then
+            failed[#failed + 1] = `{table.concat(call.args, " ")} (exit {code}): {out}`
+        end
+    end
+    eq(table.concat(failed, "\n"), "")
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("a project command named like a dev command that acts on dev is still gated", function()
+    -- Write a project that overrides upgrade and needs a far future dev
+    local config = table.concat({ "[dev]", 'min_version = "99.0.0"', "" }, "\n")
+    local root = project({ ["upgrade.luau"] = "@v.luau", ["config.toml"] = config })
+
+    -- Expect the override to be refused
+    local out, code = dev(root, { "upgrade" })
+    eq(code, 1)
+    ok(out:find("This project needs dev 99.0.0 or newer", 1, true), out)
 
     -- Remove the project
     fs.remove(root, { recursive = true })

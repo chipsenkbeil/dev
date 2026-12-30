@@ -101,9 +101,17 @@ local function require_min_version(project_root: string)
     end
     if order < 0 then
         command.die(
-            "This project needs dev " .. wanted .. " or newer, and this dev is " .. current .. "."
+            `This project needs dev {wanted} or newer, and this dev is {current}. Run dev upgrade.`
         )
     end
+end
+
+---Built-in command names that act on dev itself and read no project command.
+local ACTS_ON_DEV: { [string]: boolean } =
+    { upgrade = true, config = true, doctor = true, completion = true, help = true }
+
+local function acts_on_dev(row: registry.Row?, name: string): boolean
+    return row ~= nil and row.kind == registry.Kind.BUILTIN and ACTS_ON_DEV[name] == true
 end
 
 local function remote_default(
@@ -924,7 +932,6 @@ function M.main(parsed: Globals): number?
         name = "help"
     end
     local project_root = project.root()
-    require_min_version(project_root)
     local reg = registry.load(project_root)
     local source, bare = registry.split(name)
     if source then
@@ -941,6 +948,9 @@ function M.main(parsed: Globals): number?
     end
     local words = { name }
     local row, rest = descend(reg, words, tail(args, 2), parsed)
+    if not acts_on_dev(row, words[1]) then
+        require_min_version(project_root)
+    end
     if not parsed.dashed and #rest == 0 then
         local exported, refusal = remote.exported_args(words)
         if refusal then

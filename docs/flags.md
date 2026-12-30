@@ -346,10 +346,16 @@ dev's own version is `dev.runtime.version`, the `MAJOR.MINOR.PATCH` core of
 the release tag, else the crate version.
 A project names the
 oldest dev it works with as `[dev] min_version = "MAJOR.MINOR.PATCH"` in
-`.dev/config.toml`. When this dev is older, dev exits 1 before it runs
-anything, with ``This project needs dev 0.2.0 or newer, and this dev is
-0.1.0.`` (the real versions). A value that is not `MAJOR.MINOR.PATCH` exits 1
-with ``The `dev.min_version` setting must be MAJOR.MINOR.PATCH, not X.``
+`.dev/config.toml`. When this dev is older, dev exits 1 before it runs a
+command, with ``This project needs dev 0.2.0 or newer, and this dev is 0.1.0.
+Run dev upgrade.`` (the real versions). A value that is not `MAJOR.MINOR.PATCH`
+exits 1 with ``The `dev.min_version` setting must be MAJOR.MINOR.PATCH, not X.``
+
+This check never stops the commands that act on dev itself and read no project
+command: `dev upgrade`, `dev config`, `dev doctor`, `dev completion`,
+`dev help` and `dev --version`. Every other command is refused, a project
+command and a built-in such as `dev lint` or `dev board` alike, and so is a
+project command that replaces one of the five.
 
 ## Upgrade
 
