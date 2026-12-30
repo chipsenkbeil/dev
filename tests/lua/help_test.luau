@@ -171,6 +171,26 @@ test("a project page named like another built-in page is still refused", functio
     ok(out:find("help page flags is also a built-in help page", 1, true), out)
 end)
 
+test("no help page comes from the design folder", function()
+    -- Put a design file in the project root, beside the .dev folder
+    local root = project({})
+    assert(fs.mkdir(root .. "/design", { parents = true }))
+    assert(fs.write(root .. "/design/record.md", "# record: A design record\n"))
+
+    -- Expect the page list and the topic check to leave it out
+    local out, code = dev(root, { "help", "--topics" })
+    eq(code, 0, out)
+    ok(not out:find("\nrecord\t", 1, true), out)
+    ok(not out:find("\noutput-contract\t", 1, true), out)
+    out, code = dev(root, { "help", "--check-topics" })
+    eq(code, 0, out)
+
+    -- Expect no page named for the record to open
+    out, code = dev(root, { "help", "record" })
+    eq(out, "dev help: Unknown command record, and no help page has that name.\n")
+    eq(code, 2)
+end)
+
 test("a source prefix is refused with --remote", function()
     local env = { CI = "", DEV_BOX_MARKER = "/nonexistent/box-marker" }
     local out, code = dev(project({}), { "--remote", "builtin:lint" }, env)

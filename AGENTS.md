@@ -13,6 +13,7 @@ it wins.
 | The board and its subcommands | `docs/boards.md` |
 | Running a command elsewhere | `docs/remote.md` |
 | Porting a bash command to Luau | `docs/porting.md` |
+| The design of record for dev's command tree, help, output, lint and test | `design/cli.md` |
 
 Every `docs/*.md` page is also a help topic, so `dev help conventions` prints
 `docs/conventions.md`. The exception is a page the lint sync manages, which
