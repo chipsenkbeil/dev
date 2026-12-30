@@ -78,9 +78,9 @@ The default applies only to a command whose job `ci run ls --json` lists.
 It never applies to a command that declares `remote: false` (see "What it
 refuses") or as root, which reads no config.
 
-A project with no `.ci/*.lua` pipeline file has no job, and ci is not asked. A
-command the listing does not name runs here with no message, so `dev board ls`
-is the same under either default.
+A project with no `.ci/*.lua` or `.ci/*.luau` pipeline file has no job, and ci
+is not asked. A command the listing does not name runs here with no message,
+so `dev board ls` is the same under either default.
 
 The default passes every argument to the job, as an explicit `--remote` does.
 A command with no job is not an error.
@@ -401,7 +401,7 @@ exit code.` and exit 1. A Lua error is printed as `<message>` with exit 1.
 A runner can reuse the default one with
 `require("@dev/remote").ci_runner(run, opts)`. `opts.verbosity` is the `-v`
 level. `opts.pipeline` names a pipeline under `.ci/`, so the job runs from
-`.ci/<pipeline>.lua` instead of the default pipeline.
+`.ci/<pipeline>.lua` or `.ci/<pipeline>.luau` instead of the default pipeline.
 
 This repo's `.dev/helpers/remote.luau` sends `soak` to `.ci/soak.lua`
 (`dev --remote soak`, the signal tests in a loop under CPU load) and

@@ -48,7 +48,7 @@ local function pipeline_of(doc: unknown): string
         return declared
     end
     local path = shape.field(doc, "pipeline")
-    return (fs.basename(if type(path) == "string" then path else ""):gsub("%.lua$", ""))
+    return (fs.basename(if type(path) == "string" then path else ""):gsub("%.luau?$", ""))
 end
 
 ---Find the pipeline and target that run a job on a kernel.

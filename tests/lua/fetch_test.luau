@@ -26,6 +26,13 @@ test("pick falls back to the file stem when the name is missing", function()
     eq(pipeline, "jobs")
 end)
 
+-- A pipeline file ending in .luau loses that suffix too
+test("a luau pipeline path is named without its suffix", function()
+    local listing = document('"pipeline":"/repo/.ci/jobs.luau",')
+    local pipeline = fetch.pick(listing, "lint", "Linux")
+    eq(pipeline, "jobs")
+end)
+
 -- A null name is what ci prints for a pipeline it did not find by a declared name
 test("pick falls back to the file stem when the name is null", function()
     local listing = document('"name":null,"pipeline":"/repo/.ci/jobs.lua",')

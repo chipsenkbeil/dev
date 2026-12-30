@@ -291,8 +291,9 @@ The default applies only to a command whose job `ci run ls --json` lists in the
 default pipeline (`ci run --list --json` on a client below protocol 134, which
 `dev help boxes` explains). It never applies to a command that declares
 `remote: false` (see `# remote: false` above) or as root, which reads no
-config. A project with no `.ci/*.lua` pipeline file has no job and ci is not
-asked, and a command the listing does not name runs here with no message.
+config. A project with no `.ci/*.lua` or `.ci/*.luau` pipeline file has no job
+and ci is not asked, and a command the listing does not name runs here with no
+message.
 
 A missing `ci` on PATH, or a `ci run ls` that exits non-zero or answers
 badly, fails the command with ci's error (exit code kept) and the hint

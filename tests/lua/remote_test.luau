@@ -1211,6 +1211,21 @@ test("--remote passes --priority to ci run only when DEV_CI_PRIORITY is 1", func
     ok(log:find("[--job] [test] [--priority] [--]", 1, true), log)
 end)
 
+test("a ci folder of luau files has a default job", function()
+    -- Call ci when the folder holds only a .luau pipeline
+    local root, base = setup()
+    assert(os.run({ "mv", root .. "/.ci/jobs.lua", root .. "/.ci/jobs.luau" }) == 0, "mv failed")
+    local _, code, log = dev(root, base, { "--remote", "test" })
+    eq(code, 0)
+    ok(log:find("[--job] [test]", 1, true), log)
+
+    -- Call ci when the folder holds only a .lua pipeline
+    root, base = setup()
+    _, code, log = dev(root, base, { "--remote", "test" })
+    eq(code, 0)
+    ok(log:find("[--job] [test]", 1, true), log)
+end)
+
 test("a word holding a dot or an underscore is not a job", function()
     local remote = require("@dev/remote")
     local root = setup()

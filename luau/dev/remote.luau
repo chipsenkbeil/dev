@@ -108,7 +108,7 @@ function M.has_default_job(root: string, words: { string }, hint: string?): bool
     local pipelines: { string } = fs.list(root .. "/.ci") or {}
     local found = false
     for _, name in ipairs(pipelines) do
-        found = found or name:find("%.lua$") ~= nil
+        found = found or name:find("%.luau?$") ~= nil
     end
     if not found then
         return false
