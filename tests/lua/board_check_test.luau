@@ -2484,6 +2484,8 @@ type GroupCheckOpts = {
     narrow: string?,
     ---the value of `source_tree_rows` under `[board.check]`, as TOML text, unset when nil
     source_rows: string?,
+    ---the value of `checks` under `[board.release]`, as TOML array text, unset when nil
+    release: string?,
     ---the shell a fake `dev` runs for a row that runs on its own, which notes its call in the
     ---ci log
     own: string?,
@@ -2507,7 +2509,7 @@ local function group_check(opts)
     for path, text in pairs(opts.files or {}) do
         files[path] = text
     end
-    if opts.narrow or opts.source_rows then
+    if opts.narrow or opts.source_rows or opts.release then
         local settings = {}
         if opts.narrow then
             settings[#settings + 1] = "narrow = " .. opts.narrow
@@ -2515,7 +2517,7 @@ local function group_check(opts)
         if opts.source_rows then
             settings[#settings + 1] = "source_tree_rows = " .. opts.source_rows
         end
-        files[".dev/config.toml"] = table.concat({
+        local lines = {
             "[board]",
             'backend = "local"',
             'name = "mine"',
@@ -2523,7 +2525,13 @@ local function group_check(opts)
             "[board.check]",
             table.concat(settings, "\n"),
             "",
-        }, "\n")
+        }
+        if opts.release then
+            lines[#lines + 1] = "[board.release]"
+            lines[#lines + 1] = "checks = " .. opts.release
+            lines[#lines + 1] = ""
+        end
+        files[".dev/config.toml"] = table.concat(lines, "\n")
     end
     local root, home, head = git_root(files)
 
@@ -3213,6 +3221,72 @@ test("check --rows prints no narrowing note for a test row it leaves out", funct
     })
     eq(code, 0, out)
     ok(out:find("Row 2 narrowed to 1 suites.", 1, true), out)
+end)
+
+test("a narrowed row note names ship when the release rows hold the test row", function()
+    -- Narrow the test row in a project whose release rows run the plain test row
+    local out, code = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "2",
+        own = "exit 0",
+        release = '["dev --remote lint", "dev --remote test"]',
+        rows = { "dev --remote lint", "dev --remote test", "true" },
+        touch = "tests/b_test.lua",
+    })
+
+    -- Expect the note to say ship runs the whole suite
+    eq(code, 0, out)
+    ok(out:find("Row 2 narrowed to 1 suites. That is not a full test run.", 1, true), out)
+    ok(out:find("`dev board ship` runs the whole suite.", 1, true), out)
+    ok(not out:find("No later step", 1, true), out)
+end)
+
+test(
+    "a narrowed row note says no later step runs the whole suite without a release test row",
+    function()
+        -- Narrow the test row in a project whose release rows hold no plain test row
+        local out, code = group_check({
+            jobs = PASSED,
+            run = group_run(0),
+            only = "2",
+            own = "exit 0",
+            release = '["dev --remote lint"]',
+            rows = { "dev --remote lint", "dev --remote test", "true" },
+            touch = "tests/b_test.lua",
+        })
+
+        -- Expect the note to send the lead to the plain test row
+        eq(code, 0, out)
+        ok(out:find("Row 2 narrowed to 1 suites. That is not a full test run.", 1, true), out)
+        ok(
+            out:find(
+                "No later step runs the whole suite, so run plain `dev --remote test` first"
+                    .. " when the card needs one.",
+                1,
+                true
+            ),
+            out
+        )
+        ok(not out:find("ship", 1, true), out)
+    end
+)
+
+test("a narrowed row note says no later step runs the whole suite with no release rows", function()
+    -- Narrow the test row in a project that sets no release rows at all
+    local out, code = group_check({
+        jobs = PASSED,
+        run = group_run(0),
+        only = "2",
+        own = "exit 0",
+        rows = { "dev --remote lint", "dev --remote test", "true" },
+        touch = "tests/b_test.lua",
+    })
+
+    -- Expect the note to send the lead to the plain test row
+    eq(code, 0, out)
+    ok(out:find("No later step runs the whole suite", 1, true), out)
+    ok(not out:find("ship", 1, true), out)
 end)
 
 test("check --rows naming one test row prints only that row's narrowing note", function()

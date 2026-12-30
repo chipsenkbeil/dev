@@ -2244,6 +2244,12 @@ The recorded row stays the card's own plain row, so the checks fingerprint does
 not change. A row that names suites and every other row run as written, and
 `dev board ship` runs its release rows whole.
 
+A narrowed row is not a full run, and the check note says so. `dev board ship`
+runs the whole suite only where the `[board.release]` checks hold the plain
+`dev --remote test` row. Where they do not, the note says no later step runs
+it. A lead who wants a full run first runs plain `dev --remote test`, or sets
+`narrow = false`.
+
 Every repo on a board gets this. A repo that wants the whole suite before each
 land sets `narrow` to `false` in `[board.check]`. Then `check` and the land
 recheck run every row as written and record no `ran=` field. With no setting,

@@ -925,6 +925,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
                 text ..= ` {#added} of them only because their text names a changed file`
                 text ..= ` or quotes a folder that holds it: {names}.`
             end
+            text ..= " " .. select.full_run_note(root_of(backend))
             command.note(text)
         end
     end)

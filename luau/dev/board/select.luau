@@ -459,6 +459,22 @@ local function has_native_suite(sources: Sources): boolean
     return false
 end
 
+---Say that a narrowed row is not a full test run, and which step runs the whole suite.
+---@param root the project root
+---@return the sentences that follow a narrowing note
+function M.full_run_note(root: string): string
+    local rows: unknown = config.get(root, "board.release.checks")
+    if type(rows) == "table" then
+        for _, row in pairs(rows :: { unknown }) do
+            if type(row) == "string" and row:match("^%s*dev%s+%-%-remote%s+test%s*$") then
+                return "That is not a full test run. `dev board ship` runs the whole suite."
+            end
+        end
+    end
+    return "That is not a full test run. No later step runs the whole suite, so run plain"
+        .. " `dev --remote test` first when the card needs one."
+end
+
 ---Narrow a plain `dev --remote test` row to the suites a change covers.
 ---
 ---A project that holds a suite under `tests/native/` also gets the word `Cargo.toml` ahead of the
