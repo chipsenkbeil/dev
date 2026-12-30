@@ -1137,6 +1137,17 @@ of `fallback` when `text` has none, and nil when neither has one.
   map: the `[lint] skip` setting and `ctx.skip` are gone, and a project module
   that reads either gets nothing. `LintCtx` stays the plain root and verbose
   ctx the lint command itself gets.
+  `lint_module(root)` loads what `.dev/project/lint.luau` returns, nil when
+  the file is absent: a function, or a list of `ProjectCheck` tables, each with
+  a `word`, a `category` and a `run(lint, ctx)` function. It fails naming the
+  file, the entry or the word when the value is neither, an entry lacks a
+  field, or a word holds anything but lowercase letters, digits and hyphens.
+  `LintModule` types the two forms. `join_checks(checks, extra)` puts the
+  checks of a project after the table and raises naming the word when two
+  checks, or a check and a category, share one. `@dev/lintset/rust` reads the
+  module once when it builds the command: a list adds its checks to the table,
+  and a function becomes one check with the word `hook` in the category
+  `project`.
   `Check<S>` types one check of a table: its `word`, its `category` and its
   `run(state)` function. `check_words(checks)` lists the categories and then
   the check words of a table, each once, which are the words `--only` and
@@ -1341,9 +1352,10 @@ fails when a listed module or function goes away.
 - `@dev/host`: `Kernel`, `arch`, `kernel`.
 - `@dev/json`: `decode`, `encode`.
 - `@dev/link`: `link`, `plan`, `unlink`.
-- `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `dev_alias`,
-  `fix_comment_periods`, `fix_periods`, `fix_summaries`, `fix_summary_periods`,
-  `new`, `periods`, `project_module`, `runs`, `spacing`, `split_lua`,
+- `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `check_words`,
+  `dev_alias`, `fix_comment_periods`, `fix_periods`, `fix_summaries`,
+  `fix_summary_periods`, `join_checks`, `lint_module`, `new`, `periods`,
+  `project_module`, `runs`, `select_checks`, `spacing`, `split_lua`,
   `summaries`, `test_filters`, `unheaded`, `width`, `with_files`.
 - `@dev/lintset/rust`: `fmt`, `lint`, `test`.
 - `@dev/os`: `capture`, `capture_input`, `capture_timed`, `command`, `exec`,

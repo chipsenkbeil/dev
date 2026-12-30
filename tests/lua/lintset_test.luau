@@ -1997,3 +1997,122 @@ test("select_checks refuses a selection that leaves no check", function()
     eq(picked, nil)
     ok(why:find("The selection leaves no check to run.", 1, true), why)
 end)
+
+local function lint_file(body: string): string
+    local root = support.tempdir()
+    assert(fs.mkdir(`{root}/.dev/project`, { parents = true }))
+    assert(fs.write(`{root}/.dev/project/lint.luau`, body))
+    return root
+end
+
+test("lint_module returns the function or the list a project file returns", function()
+    -- Load a file that returns a function, then one that returns a list
+    local function_root = lint_file("return function(lint, ctx) end\n")
+    eq(type(lintset.lint_module(function_root)), "function")
+    fs.remove(function_root, { recursive = true })
+    local list_root = lint_file(table.concat({
+        "return {",
+        '    { word = "one", category = "mine", run = function(lint, ctx) end },',
+        '    { word = "two", category = "mine", run = function(lint, ctx) end },',
+        "}",
+        "",
+    }, "\n"))
+    local list = lintset.lint_module(list_root)
+    fs.remove(list_root, { recursive = true })
+    eq(words_of(list), { "one", "two" })
+    eq(list[2].category, "mine")
+    eq(type(list[2].run), "function")
+
+    -- Expect nil for an absent file and an empty list for an empty table
+    local bare = support.tempdir()
+    eq(lintset.lint_module(bare), nil)
+    fs.remove(bare, { recursive = true })
+    local empty_root = lint_file("return {}\n")
+    eq(lintset.lint_module(empty_root), {})
+    fs.remove(empty_root, { recursive = true })
+end)
+
+test("lint_module fails naming the file or the check it cannot read", function()
+    local function fails(body: string, message: string)
+        local root = lint_file(body)
+        raises(function()
+            lintset.lint_module(root)
+        end, message)
+        fs.remove(root, { recursive = true })
+    end
+
+    -- Expect each message to name the file, the entry or the word at fault
+    fails(
+        "return 3\n",
+        "^The file %.dev/project/lint%.luau must return a function or a list of checks, "
+            .. "not a number%.$"
+    )
+    fails(
+        'return { name = "x" }\n',
+        "^The file %.dev/project/lint%.luau must return a function or a list of checks, "
+            .. "not a table with other keys%.$"
+    )
+    fails(
+        "return { 5 }\n",
+        "^Check 1 of %.dev/project/lint%.luau needs a word, a category and a run function%.$"
+    )
+    fails(
+        'return { { word = "a", category = "b" } }\n',
+        "^Check 1 of %.dev/project/lint%.luau needs a word, a category and a run function%.$"
+    )
+    fails(
+        'return { { word = "Bad", category = "b", run = function() end } }\n',
+        "^The word Bad must be lowercase letters, digits and hyphens%.$"
+    )
+end)
+
+test("join_checks puts the checks of a project after the table", function()
+    local function nothing(_: any) end
+    local joined = lintset.join_checks(table_of_checks(), {
+        { word = "mine", category = "project", run = nothing },
+        { word = "yours", category = "rust", run = nothing },
+    })
+    eq(words_of(joined), { "fmt", "stylua", "derive-order", "manifests", "mine", "yours" })
+end)
+
+test(
+    "join_checks raises naming a word that two checks, or a check and a category, share",
+    function()
+        -- Build a call that joins the added checks to the table
+        local function nothing(_: any) end
+        local function join(extra)
+            return function()
+                lintset.join_checks(table_of_checks(), extra)
+            end
+        end
+
+        -- Two checks with one word, in the table and in the added list
+        raises(
+            join({ { word = "fmt", category = "mine", run = nothing } }),
+            "^The word fmt names two checks%.$"
+        )
+        raises(
+            join({
+                { word = "mine", category = "mine", run = nothing },
+            }),
+            "^The word mine names a check and a category%.$"
+        )
+        raises(
+            join({
+                { word = "twice", category = "x", run = nothing },
+                { word = "twice", category = "y", run = nothing },
+            }),
+            "^The word twice names two checks%.$"
+        )
+
+        -- A check word that a category holds, and a category that a check word holds
+        raises(
+            join({ { word = "rust", category = "mine", run = nothing } }),
+            "^The word rust names a check and a category%.$"
+        )
+        raises(
+            join({ { word = "mine", category = "fmt", run = nothing } }),
+            "^The word fmt names a check and a category%.$"
+        )
+    end
+)

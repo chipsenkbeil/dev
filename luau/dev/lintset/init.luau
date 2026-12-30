@@ -99,6 +99,19 @@ export type Check<S> = {
 ---Name the function `.dev/project/lint.luau` returns.
 export type LintProject = (lint: Lint, ctx: LintProjectCtx) -> ()
 
+---One check that `.dev/project/lint.luau` lists, which joins the table of the lint set.
+export type ProjectCheck = {
+    ---the word that names this check alone
+    word: string,
+    ---the word that names every check of one kind
+    category: string,
+    ---runs the check, and a raise from it fails the check
+    run: LintProject,
+}
+
+---Name what `.dev/project/lint.luau` returns, one function or a list of checks.
+export type LintModule = LintProject | { ProjectCheck }
+
 ---Name the function `.dev/project/fmt.luau` returns, whose number is the exit code.
 export type FmtProject = (ctx: FmtCtx) -> number?
 
@@ -974,6 +987,93 @@ function M.project_module(root: string, command_name: string): any
         )
     end
     return value
+end
+
+local LINT_MODULE_FILE = ".dev/project/lint.luau"
+
+local WORD_SHAPE = "^[%l%d][%l%d%-]*$"
+
+local function project_check(index: number, entry: unknown): ProjectCheck
+    -- Refuse an entry that lacks a word, a category or a run function
+    local fields: { [string]: unknown } = {}
+    if type(entry) == "table" then
+        fields = entry :: { [string]: unknown }
+    end
+    if
+        type(fields.word) ~= "string"
+        or type(fields.category) ~= "string"
+        or type(fields.run) ~= "function"
+    then
+        error(`Check {index} of {LINT_MODULE_FILE} needs a word, a category and a run function.`, 0)
+    end
+
+    -- Refuse a word that a flag could not carry
+    for _, given in ipairs({ fields.word, fields.category }) do
+        if not string.match(given :: string, WORD_SHAPE) then
+            error(`The word {given} must be lowercase letters, digits and hyphens.`, 0)
+        end
+    end
+    return fields :: any
+end
+
+---Load what `.dev/project/lint.luau` returns, a function or a list of checks.
+---@param root the project root
+---@return the function or the list, nil when the file is absent
+function M.lint_module(root: string): LintModule?
+    local file = fs.join(root, LINT_MODULE_FILE)
+    if not fs.is_file(file) then
+        return nil
+    end
+    local value: unknown = runtime.dofile(file)
+    if type(value) == "function" then
+        return value :: LintProject
+    end
+
+    -- Refuse a value that is no list, then each entry that is no check
+    local message = `The file {LINT_MODULE_FILE} must return a function or a list of checks`
+    if type(value) ~= "table" then
+        error(`{message}, not a {type(value)}.`, 0)
+    end
+    local count = 0
+    for _ in pairs(value :: { [unknown]: unknown }) do
+        count += 1
+    end
+    if count ~= #(value :: { unknown }) then
+        error(`{message}, not a table with other keys.`, 0)
+    end
+    local checks: { ProjectCheck } = {}
+    for index, entry in ipairs(value :: { unknown }) do
+        checks[#checks + 1] = project_check(index, entry)
+    end
+    return checks
+end
+
+---Add the checks of a project to a table, and refuse a word that the result gives twice.
+---@param base the table the checks join, in the order its checks run
+---@param extra the checks to add after the table
+---@return the joined table, which raises naming the word when one word is given twice
+function M.join_checks<S>(base: { Check<S> }, extra: { Check<S> }): { Check<S> }
+    -- Put the added checks after the table
+    local joined = table.clone(base)
+    for _, check in ipairs(extra) do
+        joined[#joined + 1] = check
+    end
+
+    -- Track what each word names, and refuse a word that names a second thing
+    local kinds: { [string]: string } = {}
+    for _, check in ipairs(joined) do
+        if kinds[check.word] == "check" then
+            error(`The word {check.word} names two checks.`, 0)
+        elseif kinds[check.word] == "category" then
+            error(`The word {check.word} names a check and a category.`, 0)
+        end
+        kinds[check.word] = "check"
+        if kinds[check.category] == "check" then
+            error(`The word {check.category} names a check and a category.`, 0)
+        end
+        kinds[check.category] = "category"
+    end
+    return joined
 end
 
 ---List the words of a table of checks, each category then each check, once each.

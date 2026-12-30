@@ -246,7 +246,11 @@ fi
             run = function()
                 prepare()
                 ci.sh(CARGO .. "cargo build --locked", { title = "build" })
-                ci.sh(CARGO .. "./target/debug/dev lint </dev/null", { title = "lint" })
+                local command = "./target/debug/dev lint"
+                for _, word in ipairs(ci.args) do
+                    command = command .. " " .. shell_quote(word)
+                end
+                ci.sh(CARGO .. command .. " </dev/null", { title = "lint" })
             end,
         },
         test = {

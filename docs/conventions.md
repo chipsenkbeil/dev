@@ -118,11 +118,12 @@ Where the Rust set lives in dev, the three scripts are few-line calls such as
 the dev that the repo's `[dev] min_version` names. A repo whose dev holds the
 module needs no template copy of them. This repo holds its own three scripts
 under `[sync] hold` in `.dev/config.toml`. Its ci runs the dev built from the
-change, so a new step reaches dev's own lint at once. Each file returns one
-function:
+change, so a new step reaches dev's own lint at once. Each file returns:
 
-- `lint.luau` returns `(lint, ctx) -> ()`. It reports with `lint:fail` and runs
-  a tool with `lint:check`, and the template then ends with `lint:finish()`.
+- `lint.luau` returns `(lint, ctx) -> ()`, or a list of checks that each hold a
+  `word`, a `category` and such a `run` function. It reports with `lint:fail`
+  and runs a tool with `lint:check`, and the template then ends with
+  `lint:finish()`. See CONTRIBUTING.md for the two forms.
 - `fmt.luau` returns `(ctx) -> number?`, an exit code where `nil` is 0.
 - `test.luau` returns `(ctx, args) -> number?`, which runs after nextest and
   also on a filtered run, where `args` holds the words after `--`.

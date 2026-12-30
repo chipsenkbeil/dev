@@ -253,7 +253,7 @@ test("the skip words are the words of the table and no second list exists", func
     contains(refused, "wasm-stamp")
 
     -- Expect the config to skip nothing and the hook to get no skip map
-    local out, code = lint_with({ "--only", "rust", "--only", "project-lint" }, extra)
+    local out, code = lint_with({ "--only", "rust", "--only", "hook" }, extra)
     eq(code, 1)
     contains(out, "src/lib.rs:1: derive list out of order")
     contains(out, "> hook ran")
@@ -268,7 +268,116 @@ test("the long help of lint lists the words of the table by category", function(
     for _, word in ipairs({ "--only", "--skip", "tools:", "fmt,", "stylua,", "luau-analyze," }) do
         contains(help, word)
     end
-    for _, word in ipairs({ "cargo-clippy", "ast-grep-scan", "sort,", "deny", "project-lint" }) do
+    for _, word in ipairs({ "cargo-clippy", "ast-grep-scan", "sort,", "deny" }) do
         contains(help, word)
+    end
+end)
+
+local LIST_MODULE = lines(
+    "--!strict",
+    "return {",
+    "    {",
+    '        word = "mine-one",',
+    '        category = "mine",',
+    "        run = function(lint: any, ctx: any)",
+    '            lint:step("mine one ran")',
+    "        end,",
+    "    },",
+    "    {",
+    '        word = "mine-two",',
+    '        category = "mine",',
+    "        run = function(lint: any, ctx: any)",
+    '            lint:step("mine two ran")',
+    '            lint:fail("mine two", "two found a problem")',
+    "        end,",
+    "    },",
+    "}",
+    ""
+)
+
+test("a project module that returns a list adds its checks to the table", function()
+    -- Give the project a module that lists two checks
+    local extra = { [".dev/project/lint.luau"] = LIST_MODULE }
+
+    -- Expect each check to run alone by its word, and both by their category
+    local one, one_code = lint_with({ "--only", "mine-one" }, extra)
+    eq(one_code, 0)
+    contains(one, "> mine one ran")
+    ok(not one:find("mine two ran", 1, true), one)
+    local two, two_code = lint_with({ "--only", "mine-two" }, extra)
+    eq(two_code, 1)
+    contains(two, "two found a problem")
+    contains(two, "These checks failed: mine two.")
+    local both, both_code = lint_with({ "--only", "mine" }, extra)
+    eq(both_code, 1)
+    contains(both, "> mine one ran")
+    contains(both, "> mine two ran")
+
+    -- Expect a skip to leave one out while the built-in category still runs
+    local mixed, mixed_code =
+        lint_with({ "--only", "rust", "--only", "mine", "--skip", "mine-two" }, extra)
+    eq(mixed_code, 1)
+    contains(mixed, "> mine one ran")
+    contains(mixed, "These checks failed: manifests, derive order.")
+    ok(not mixed:find("mine two ran", 1, true), mixed)
+
+    -- Expect the help to list the words under their category
+    local root = failing_root(extra)
+    local help, help_code = support.dev(root, { "lint", "--help" })
+    fs.remove(root, { recursive = true })
+    eq(help_code, 0)
+    contains(help, "- mine: mine-one, mine-two")
+end)
+
+test("a project module that returns a function runs as one check under one word", function()
+    -- Give the project a module that returns one function
+    local hook = lines(
+        "--!strict",
+        "return function(lint: any, ctx: any)",
+        '    lint:step("hook ran")',
+        "end",
+        ""
+    )
+    local extra = { [".dev/project/lint.luau"] = hook }
+
+    -- Expect the word hook and its category project to pick it alone
+    local named, named_code = lint_with({ "--only", "hook" }, extra)
+    eq(named_code, 0)
+    contains(named, "> hook ran")
+    local category, category_code = lint_with({ "--only", "project" }, extra)
+    eq(category_code, 0)
+    contains(category, "> hook ran")
+
+    -- Expect a skip to leave it out and the help to list it
+    local skipped, skipped_code = lint_with({ "--only", "rust", "--skip", "hook" }, extra)
+    eq(skipped_code, 1)
+    ok(not skipped:find("hook ran", 1, true), skipped)
+    local root = failing_root(extra)
+    local help, help_code = support.dev(root, { "lint", "--help" })
+    fs.remove(root, { recursive = true })
+    eq(help_code, 0)
+    contains(help, "- project: hook")
+end)
+
+test("a table that holds a word twice does not load", function()
+    local function check(word: string, category: string): string
+        return `\{ word = "{word}", category = "{category}", run = function() end },`
+    end
+    local function module(...: string): string
+        return lines("--!strict", "return {", table.concat({ ... }, "\n"), "}", "")
+    end
+
+    -- Expect each module to stop the command and its error to name the word
+    local cases = {
+        { word = "derive-order", text = module(check("derive-order", "mine")) },
+        { word = "mine-one", text = module(check("mine-one", "mine"), check("mine-one", "mine")) },
+        { word = "rust", text = module(check("rust", "mine")) },
+        { word = "fmt", text = module(check("mine-one", "fmt")) },
+    }
+    for _, case in ipairs(cases) do
+        local out, code = lint_with({}, { [".dev/project/lint.luau"] = case.text })
+        eq(code, 1)
+        contains(out, `The word {case.word} names`)
+        ok(not out:find("These checks failed", 1, true), out)
     end
 end)

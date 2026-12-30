@@ -60,6 +60,15 @@ the categories of the other two tools, so ci's `--skip deny` still works. The
 `[lint] skip` setting and `ctx.skip` are gone, so a project hook that skips on
 its own reads no word from the command line.
 
+`.dev/project/lint.luau` returns one of two things. A list of checks, each a
+table with a `word`, a `category` and a `run(lint, ctx)` function, adds its
+checks to the table after the built-in ones, so `--only` and `--skip` select
+them like any other. A function runs as one check with the word `hook` in the
+category `project`. A word that two checks share, or that a check and a
+category share, keeps `dev lint` from loading, and the error names the word.
+The `lint` job of ci passes the words of the run to `dev lint`, each quoted, so
+`dev --remote lint --skip WORD` reaches it.
+
 `.dev/project/lint.luau` adds:
 
 - shellcheck, shfmt and the comment-spacing check over the bash roots

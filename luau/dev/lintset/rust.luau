@@ -30,7 +30,13 @@ non-zero when any failed.
 
 A check that runs a tool is named for it: `fmt`, `stylua`, `luau-analyze`, `sort` and `deny`, and
 the category `tools` holds those five. The categories `clippy` and `ast-grep` hold the checks of
-those tools, and the check `project-lint` runs `.dev/project/lint.luau`.]]
+those tools.
+
+A project adds checks in `.dev/project/lint.luau`, which returns one of two things. A list of
+checks, each a table with a `word`, a `category` and a `run(lint, ctx)` function, adds its checks to
+the table after the built-in ones. A function runs as one check with the word `hook` in the
+category `project`. A word that two checks share, or that a check and a category share, keeps the
+command from loading, and the error names the word.]]
 
 local LINT_BASELINE = [[
 A check with old hits is baselined. The hook calls `lint:baseline(NAME)` before the check runs, and
@@ -1155,23 +1161,55 @@ local function check_standalone(state: State)
     state.lint:standalone()
 end
 
-local function check_project(state: State)
-    -- Run the project lint module and report a raise as one failure
+local HOOK_WORD = "hook"
+
+local HOOK_CATEGORY = "project"
+
+local HOOK_NAME = "project lint"
+
+local function run_project(state: State, name: string, run: lintset.LintProject)
+    -- Run the project check and report a raise as one failure
     local lint = state.lint
-    local ok, err = pcall(function()
-        local run_project: lintset.LintProject? = lintset.project_module(state.root, "lint")
-        if run_project then
-            local hook_ctx: lintset.LintProjectCtx = {
-                root = state.root,
-                verbose = lint.verbose,
-            }
-            run_project(lint, hook_ctx)
-        end
-    end)
+    local hook_ctx: lintset.LintProjectCtx = { root = state.root, verbose = lint.verbose }
+    local ok, err = pcall(run, lint, hook_ctx)
     if not ok then
-        lint:step("project lint")
-        lint:fail("project lint", `.dev/project/lint.luau: {tostring(err)}`)
+        lint:step(name)
+        lint:fail(name, `.dev/project/lint.luau: {tostring(err)}`)
     end
+end
+
+local function project_checks(module: lintset.LintModule?): { lintset.Check<State> }
+    -- Take no check from a project with no module
+    if module == nil then
+        return {}
+    end
+
+    -- Run a module that returns a function as one check
+    if typeof(module) == "function" then
+        local run = module :: lintset.LintProject
+        return {
+            {
+                word = HOOK_WORD,
+                category = HOOK_CATEGORY,
+                run = function(state: State)
+                    run_project(state, HOOK_NAME, run)
+                end,
+            },
+        }
+    end
+
+    -- Add each check a module lists to the table
+    local checks: { lintset.Check<State> } = {}
+    for _, entry in ipairs(module :: { lintset.ProjectCheck }) do
+        checks[#checks + 1] = {
+            word = entry.word,
+            category = entry.category,
+            run = function(state: State)
+                run_project(state, entry.word, entry.run)
+            end,
+        }
+    end
+    return checks
 end
 
 ---The checks of the Rust set in the order they run, each with its word and its category.
@@ -1207,21 +1245,20 @@ local CHECKS: { lintset.Check<State> } = {
     { word = "require-names", category = "lua", run = check_require_names },
     { word = "luau-annotations", category = "lua", run = check_luau_annotations },
     { word = "standalone-shell", category = "shell", run = check_standalone },
-    { word = "project-lint", category = "project", run = check_project },
 }
 
 local function run_lint(
+    checks: { lintset.Check<State> },
     opts: { only: { string }?, skip: { string }? },
-    _: unknown,
     ctx: command.Ctx
 ): number
     -- Pick the checks the words select, or refuse the words
-    local picked, why = lintset.select_checks(CHECKS, opts.only or {}, opts.skip or {})
+    local picked, why = lintset.select_checks(checks, opts.only or {}, opts.skip or {})
     if not picked then
         return command.usage_error(ctx, why or "The selection is empty.")
     end
-    if #picked < #CHECKS then
-        command.note(`Lint runs {#picked} of {#CHECKS} checks on request.`)
+    if #picked < #checks then
+        command.note(`Lint runs {#picked} of {#checks} checks on request.`)
     end
 
     -- Gather the Rust files, then run each picked check in order
@@ -1600,12 +1637,12 @@ end
 ---Fields of a command spec, as a script gives them to replace the template's.
 export type Overrides = { [string]: unknown }
 
-local function word_list(): string
+local function word_list(checks: { lintset.Check<State> }): string
     -- Group the check words by category, in the order the table first names each
     local LIST_COLUMNS = 90
     local order: { string } = {}
     local members: { [string]: { string } } = {}
-    for _, check in ipairs(CHECKS) do
+    for _, check in ipairs(checks) do
         if not members[check.category] then
             members[check.category] = {}
             order[#order + 1] = check.category
@@ -1647,11 +1684,14 @@ local M = {}
 ---@param overrides spec fields that replace the template's, none when nil
 ---@return the spec a `.dev/commands/lint.luau` script returns
 function M.lint(overrides: Overrides?): command.Spec
+    -- Add the checks of the project module to the table, which raises on a repeated word
+    local checks = lintset.join_checks(CHECKS, project_checks(lintset.lint_module(project.root())))
+
     -- Offer the words of the table, and list them under the long help by category
-    local words = lintset.check_words(CHECKS)
+    local words = lintset.check_words(checks)
     return build({
         summary = "Lint the Rust workspace",
-        long = `{LINT_LONG}\n\n{word_list()}\n\n{LINT_BASELINE}`,
+        long = `{LINT_LONG}\n\n{word_list(checks)}\n\n{LINT_BASELINE}`,
         group = "Check your work",
         flags = {
             {
@@ -1669,7 +1709,13 @@ function M.lint(overrides: Overrides?): command.Spec
                 help = "leave out the checks of this word, even one that --only names",
             },
         },
-        run = run_lint,
+        run = function(
+            opts: { only: { string }?, skip: { string }? },
+            _: unknown,
+            ctx: command.Ctx
+        ): number
+            return run_lint(checks, opts, ctx)
+        end,
     }, overrides)
 end
 
