@@ -530,6 +530,65 @@ test("a narrowed row names the manifest first in a project with native suites", 
     eq(rows[1], argv)
 end)
 
+test("a row reaching too many suites runs whole", function()
+    -- Stand in for the source reader, with 200 suites that all require the touched module
+    local all = sources()
+    for i = 1, 200 do
+        all[string.format("tests/lua/many_%03d_test.luau", i)] = 'local text = require("@dev/text")'
+    end
+    local original = select.sources
+    select.sources = function()
+        return all
+    end
+    local plain = { "dev", "--remote", "test" }
+    local touched = function(): { string }
+        return { LIB .. "text.luau" }
+    end
+
+    -- Narrow the row alone and as a card row, and keep the reach it reports
+    local argv, count, _, reached = select.narrow("/x", plain, touched)
+    local told, whole = {}, {}
+    local rows = select.narrow_rows("/x", { "dev --remote test" }, { plain }, touched, function()
+        told[#told + 1] = true
+    end, function(row: number, suites: number)
+        whole[#whole + 1] = { row, suites }
+    end)
+    select.sources = original
+
+    -- Expect the row as written, no narrowing note and the reach in the whole note
+    eq(argv, plain)
+    eq(count, 0)
+    ok(reached >= 200, reached)
+    eq(rows[1], plain)
+    eq(told, {})
+    eq(whole, { { 1, reached } })
+end)
+
+test("a row reaching too many suites runs whole in the land recheck", function()
+    -- Stand in for the source reader, with 200 suites that all require the touched module
+    local all = sources()
+    for i = 1, 200 do
+        all[string.format("tests/lua/many_%03d_test.luau", i)] = 'local text = require("@dev/text")'
+    end
+    local original = select.sources
+    select.sources = function()
+        return all
+    end
+    local plain = { "dev", "--remote", "test" }
+
+    -- Narrow the row by two sets that both reach every one of them
+    local argv, count = select.narrow_common("/x", plain, function()
+        return { LIB .. "text.luau" }
+    end, function()
+        return { LIB .. "text.luau" }
+    end)
+    select.sources = original
+
+    -- Expect the row as written
+    eq(argv, plain)
+    eq(count, 0)
+end)
+
 test("a native suite that requires a changed module stays out of the narrowed row", function()
     -- Stand in for the source reader, with a native suite that requires the touched module
     local all = sources()

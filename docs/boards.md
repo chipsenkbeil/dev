@@ -2245,6 +2245,11 @@ The recorded row stays the card's own plain row, so the checks fingerprint does
 not change. A row that names suites and every other row run as written, and
 `dev board ship` runs its release rows whole.
 
+A row whose picked suites would take more than half of the record's 4800-byte
+comment budget, as a change to a widely required module does, runs whole
+instead, with no suites after it. The check note says
+`Row N reaches M suites, so it runs whole.`
+
 A narrowed row is not a full run, and the check note says so. `dev board ship`
 runs the whole suite only where the `[board.release]` checks hold the plain
 `dev --remote test` row. Where they do not, the note says no later step runs
@@ -4434,6 +4439,9 @@ touches has a fourth field, as in
 project that holds a native suite the list starts with `Cargo.toml`, as in
 `ran=Cargo.toml,a_test.lua`. That word is no filter and no suite: it runs the
 Rust tests of the crate in full.
+A `ran=` list that would push the record past its comment budget ends early and
+is followed by `more=N`, the number of suites it left out. A row with `more=`
+reads back as a whole run.
 A row whose run reported a tree carries `tree=ID` after `ran=`, the git tree the
 run tested, and a row whose job took its result from another run carries
 `reused=RUN` after it, as in `1 pass 8cb600 tree=ID reused=5ea111`. Both fields

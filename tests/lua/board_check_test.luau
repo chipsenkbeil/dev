@@ -6062,6 +6062,61 @@ test("the baseline keeps every row when the card adds none", function()
     eq(baseline.skipped, 0)
 end)
 
+test("a record stays within the comment budget", function()
+    -- Name the budget and give two rows 183 suites each, with long reasons
+    local state = { commit = string.rep("a", 40), change = string.rep("k", 32) }
+    local suites = {}
+    for i = 1, 183 do
+        suites[i] = string.format("tests/lua/board_suite_%03d_test.luau", i)
+    end
+    local rows, commands = {}, {}
+    for i = 1, 2 do
+        commands[i] = "dev --remote test"
+        rows[i] = {
+            result = "pass",
+            run_id = "ac8e0" .. i,
+            run = commands[i],
+            ran = suites,
+            tree = string.rep("b", 40),
+            reason = string.rep("a long reason ", 30),
+        }
+    end
+    rows[3] = { result = "pass", run_id = "d64901", run = "dev --remote lint", ran = { "a.lua" } }
+    commands[3] = rows[3].run
+
+    -- Check the body fits and the cut rows read back as whole runs with their other fields
+    local body = check.record(state, rows, false)
+    ok(#body <= check.COMMENT_BUDGET_BYTES, #body)
+    ok(body:find(" more=", 1, true), body)
+    local record = check.parse(body)
+    eq(#record.rows, 3)
+    eq(record.sum, check.fingerprint(commands))
+    eq(record.rows[1].ran, nil)
+    eq(record.rows[1].tree, string.rep("b", 40))
+    eq(record.rows[1].run_id, "ac8e01")
+
+    -- Check a row that fits keeps its whole list and says nothing was left out
+    eq(record.rows[3].ran, { "a.lua" })
+    local short = check.record(state, { rows[3] }, false)
+    ok(not short:find("more=", 1, true), short)
+
+    -- Check a cut list names the suites it kept and how many it left out
+    local kept, left = body:match("\n1 pass ac8e01 ran=(%S+) more=(%d+)")
+    ok(kept, body)
+    local count = select(2, kept:gsub(",", ",")) + 1
+    eq(count + tonumber(left), 183)
+
+    -- Check a room too small for one suite leaves only the more field, which reads back whole
+    local crowded = {}
+    for i = 1, 150 do
+        crowded[i] = { result = "pass", run_id = "ac8e00", run = "r" .. i, ran = suites }
+    end
+    local tight = check.record(state, crowded, false)
+    ok(tight:find("\n1 pass ac8e00 more=183\n", 1, true), tight)
+    ok(not tight:find("\n1 pass ac8e00 ran=", 1, true), tight)
+    eq(check.parse(tight).rows[1].ran, nil)
+end)
+
 test("a record names its trunk proof and parse reads it back", function()
     -- Record a failed row under a trunk proof
     local state = { commit = "abc123", change = "-", proof = "8af0e001@0123456789ab" }

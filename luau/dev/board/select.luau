@@ -1,4 +1,5 @@
 --!strict
+local check = require("@dev/board/check")
 local config = require("@dev/config")
 local command = require("@dev/command")
 local fs = require("@dev/fs")
@@ -511,21 +512,35 @@ local function with_suites(argv: { string }, sources: Sources, suites: { string 
     return out
 end
 
+---Say whether a suite list would take more than half of the record's comment budget.
+---@param suites the suite paths a row would name
+---@return whether the row is better run whole
+local function too_many(suites: { string }): boolean
+    local bytes = 0
+    for _, suite in ipairs(suites) do
+        bytes += #suite + 1
+    end
+    return bytes > check.COMMENT_BUDGET_BYTES // 2
+end
+
 ---Narrow a plain `dev --remote test` row to the suites a change covers.
+---
+---A row that reaches too many suites to record runs whole.
 ---@param root the project root
 ---@param argv the row's words
 ---@param touched the paths the change touches, called for a plain test row only
 ---@return the row with `-- SUITES` after it, or the row as given when unsure
 ---@return how many suites the row names, 0 when it is unchanged
 ---@return the suites only the file name match added
+---@return how many suites the row reached when it runs whole for reaching too many, else 0
 function M.narrow(
     root: string,
     argv: { string },
     touched: () -> { string }?
-): ({ string }, number, { string })
+): ({ string }, number, { string }, number)
     local none: { string } = {}
     if not narrowable(root, argv) then
-        return argv, 0, none
+        return argv, 0, none, 0
     end
     local paths = touched()
     local sources = paths and M.sources(root)
@@ -534,9 +549,12 @@ function M.narrow(
         suites, added = M.pick(sources, paths)
     end
     if not suites or not sources then
-        return argv, 0, none
+        return argv, 0, none, 0
     end
-    return with_suites(argv, sources, suites), #suites, added
+    if too_many(suites) then
+        return argv, 0, none, #suites
+    end
+    return with_suites(argv, sources, suites), #suites, added, 0
 end
 
 ---Pick the suites a set of files reaches, an empty set reaching none.
@@ -605,6 +623,9 @@ function M.narrow_common(
     if #suites == 0 then
         return nil, 0
     end
+    if too_many(suites) then
+        return argv, 0
+    end
     return with_suites(argv, sources, suites), #suites
 end
 
@@ -614,24 +635,29 @@ end
 ---@param argvs the rows' words
 ---@param touched the paths the change touches
 ---@param note says which row was narrowed
+---@param whole says which row reached too many suites to narrow, and how many
 ---@return the rows' words after narrowing
 function M.narrow_rows(
     root: string,
     commands: { string },
     argvs: { { string } },
     touched: () -> { string }?,
-    note: (row: number, count: number, added: { string }) -> ()
+    note: (row: number, count: number, added: { string }) -> (),
+    whole: ((row: number, reached: number) -> ())?
 ): { { string } }
     local out: { { string } } = {}
     for i, argv in ipairs(argvs) do
         local count = 0
+        local reached = 0
         local added: { string } = {}
         out[i] = argv
         if not commands[i]:match("^! ") then
-            out[i], count, added = M.narrow(root, argv, touched)
+            out[i], count, added, reached = M.narrow(root, argv, touched)
         end
         if count > 0 then
             note(i, count, added)
+        elseif reached > 0 and whole then
+            whole(i, reached)
         end
     end
     return out

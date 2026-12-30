@@ -930,6 +930,10 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
             text ..= " " .. select.full_run_note(root_of(backend))
             command.note(text)
         end
+    end, function(row: number, reached: number)
+        if not named or named[row] then
+            command.note(`Row {row} reaches {reached} suites, so it runs whole.`)
+        end
     end)
     ---words narrowing added per row after the `--`, which `record` writes as ran=
     local ran: { [number]: { string } } = {}

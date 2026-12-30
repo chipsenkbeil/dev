@@ -2402,9 +2402,42 @@ function M.fingerprint(commands: { string }): string
     return string.format("%08x", hash)
 end
 
+M.COMMENT_BUDGET_BYTES = COMMENT_BUDGET_BYTES
+
+---Write the `ran=` field of a row line, cut short to fit `room` bytes.
+---
+---A list that does not fit keeps as many suites as it can and adds ` more=N`, the number it left
+---out. A room too small for one suite leaves only the `more` field.
+---@param ran the suites the row ran
+---@param room the bytes the field may take
+---@return the field with its leading space
+local function ran_field(ran: { string }, room: number): string
+    local full = " ran=" .. table.concat(ran, ",")
+    if #full <= room then
+        return full
+    end
+    local more = #(" more=" .. #ran)
+    local size = #" ran="
+    local kept: { string } = {}
+    for _, suite in ipairs(ran) do
+        local next_size = size + #suite + (#kept > 0 and 1 or 0)
+        if next_size + more > room then
+            break
+        end
+        kept[#kept + 1] = suite
+        size = next_size
+    end
+    local left = " more=" .. (#ran - #kept)
+    if #kept == 0 then
+        return left
+    end
+    return " ran=" .. table.concat(kept, ",") .. left
+end
+
 ---Write the comment that records a run.
 ---
----A reason line is left out when it would push the comment past its 4800-byte budget.
+---The comment stays within its 4800-byte budget. A `ran=` list that would pass it ends early, and
+---a reason line is left out when it would push the comment past it.
 ---@param state the commit the rows ran on
 ---@param rows the finished rows
 ---@param mode one of `Mode`, or a boolean where true means `Mode.EXPECT_FAIL`, and nil or false means `Mode.RUN`
@@ -2418,26 +2451,11 @@ function M.record(state: State, rows: { Row }, mode: (string | boolean)?): strin
         named = mode and M.Mode.EXPECT_FAIL or M.Mode.RUN
     end
 
-    -- Build each row line and add up the bytes the lines take
+    -- Build the head with the row count and the fingerprint of the commands
     local commands: { string } = {}
-    local lines: { string } = {}
-    local size = 0
     for i, row in ipairs(rows) do
         commands[i] = row.run
-        lines[i] = string.format("%d %s %s", i, row.result, row.run_id)
-        if row.ran and #row.ran > 0 then
-            lines[i] = lines[i] .. " ran=" .. table.concat(row.ran, ",")
-        end
-        if row.tree then
-            lines[i] = lines[i] .. " tree=" .. row.tree
-        end
-        if row.reused then
-            lines[i] = lines[i] .. " reused=" .. row.reused
-        end
-        size = size + #lines[i] + 1
     end
-
-    -- Build the head with the row count and the fingerprint of the commands
     local head = string.format(
         "%s commit=%s change=%s mode=%s rows=%d sum=%s",
         core.CHECK_PREFIX,
@@ -2450,7 +2468,34 @@ function M.record(state: State, rows: { Row }, mode: (string | boolean)?): strin
     if state.proof then
         head = head .. " proof=" .. state.proof
     end
-    size = size + #head
+
+    -- Build each row line, sharing what the head and the plain fields leave among the ran lists
+    local tails: { string } = {}
+    local size = #head
+    local with_ran = 0
+    for i, row in ipairs(rows) do
+        tails[i] = ""
+        if row.tree then
+            tails[i] = " tree=" .. row.tree
+        end
+        if row.reused then
+            tails[i] ..= " reused=" .. row.reused
+        end
+        size += #string.format("%d %s %s", i, row.result, row.run_id) + #tails[i] + 1
+        if row.ran and #row.ran > 0 then
+            with_ran += 1
+        end
+    end
+    local lines: { string } = {}
+    for i, row in ipairs(rows) do
+        local field = ""
+        if row.ran and #row.ran > 0 then
+            field = ran_field(row.ran, (COMMENT_BUDGET_BYTES - size) // with_ran)
+            with_ran -= 1
+            size += #field
+        end
+        lines[i] = string.format("%d %s %s", i, row.result, row.run_id) .. field .. tails[i]
+    end
 
     -- Emit each row line, and its reason line while the budget holds
     local out = { head }
@@ -2530,11 +2575,14 @@ function M.parse(body: string): Record?
                 return nil
             end
             local row: RecordRow = { result = result, run_id = run_id }
+            local cut = false
             for key, value in fields:gmatch(" (%a+)=(%S+)") do
                 if not value then
                     return nil
                 end
-                if key == "ran" and not row.ran then
+                if key == "more" and not cut and value:match("^%d+$") then
+                    cut = true
+                elseif key == "ran" and not row.ran then
                     local ran: { string } = {}
                     for suite in value:gmatch("[^,]+") do
                         ran[#ran + 1] = suite
@@ -2550,6 +2598,9 @@ function M.parse(body: string): Record?
             end
             if fields:gsub(" %a+=%S+", "") ~= "" then
                 return nil
+            end
+            if cut then
+                row.ran = nil
             end
             rows[#rows + 1] = row
         end
