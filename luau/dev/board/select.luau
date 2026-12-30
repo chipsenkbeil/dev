@@ -367,7 +367,7 @@ function M.pick(sources: Sources, touched: { string }): ({ string }?, { string }
         end
         local reached = false
         for suite, text in pairs(sources) do
-            if is_suite(suite) and suite:match("%.luau?$") then
+            if is_suite(suite) and not is_native(suite) and suite:match("%.luau?$") then
                 for dep in requires(text) do
                     for _, key in ipairs(targets(suite, dep, names)) do
                         if closure[key] then

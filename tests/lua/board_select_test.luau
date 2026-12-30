@@ -530,6 +530,26 @@ test("a narrowed row names the manifest first in a project with native suites", 
     eq(rows[1], argv)
 end)
 
+test("a native suite that requires a changed module stays out of the narrowed row", function()
+    -- Stand in for the source reader, with a native suite that requires the touched module
+    local all = sources()
+    all["tests/native/probe_test.luau"] = 'local text = require("@dev/text")'
+    local original = select.sources
+    select.sources = function()
+        return all
+    end
+
+    -- Touch the module beside the Luau suite that requires it
+    local argv, count = select.narrow("/x", { "dev", "--remote", "test" }, function(): { string }
+        return { LIB .. "text.luau" }
+    end)
+    select.sources = original
+
+    -- Expect the manifest word and the Luau suite, and no native path
+    eq(argv, { "dev", "--remote", "test", "--", "Cargo.toml", "tests/lua/text_test.luau" })
+    eq(count, 1)
+end)
+
 test("a row that pick leaves whole stays whole in a project with native suites", function()
     -- Stand in for the source reader, with a suite under tests/native
     local all = sources()
