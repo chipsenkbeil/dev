@@ -76,6 +76,10 @@ export type Holder = {
     name: string,
     ---when the holder took it, an RFC 3339 stamp
     since: string?,
+    ---the short id of the card it holds the turn for, nil when its note is missing
+    card: string?,
+    ---whether it keeps the turn across a recheck, false when its note is missing
+    hold: boolean,
 }
 
 export type Record = {
@@ -197,19 +201,6 @@ local function newest_note(comments: { core.Comment }, name: string): Record?
     return newest
 end
 
-local function taken_at(
-    backend: core.Backend,
-    card: core.Card,
-    name: string
-): (string | false | nil, string?)
-    local comments, message = backend:comments(card.id)
-    if not comments then
-        return nil, message
-    end
-    local newest = newest_note(comments, name)
-    return newest and newest.taken or false, nil
-end
-
 type OwnClaimOpts = {
     ---the turn card
     holding: core.Card,
@@ -271,11 +262,18 @@ local function holder_of(backend: core.Backend, card: core.Card?): (Holder?, str
     if not card or not card.claimant then
         return nil, nil
     end
-    local taken, message = taken_at(backend, card, card.claimant)
-    if taken == nil then
+    local comments, message = backend:comments(card.id)
+    if not comments then
         return nil, message
     end
-    return { name = card.claimant, since = taken or nil }, nil
+    local newest = newest_note(comments, card.claimant)
+    return {
+        name = card.claimant,
+        since = newest and newest.taken,
+        card = newest and newest.card,
+        hold = newest ~= nil and newest.hold,
+    },
+        nil
 end
 
 ---Read who holds the turn.
@@ -294,11 +292,16 @@ end
 ---@param holder who holds the turn
 ---@return text the holder and since when
 function M.describe(holder: Holder): string
-    return string.format(
-        "The landing turn is held by %s%s.",
-        holder.name,
-        holder.since and (" since " .. holder.since) or ""
-    )
+    local since = holder.since and (" since " .. holder.since) or ""
+    if holder.hold and holder.card then
+        return string.format(
+            "The landing turn is held by %s for card %s%s, which is rechecking.",
+            holder.name,
+            holder.card,
+            since
+        )
+    end
+    return string.format("The landing turn is held by %s%s.", holder.name, since)
 end
 
 type Asker = {

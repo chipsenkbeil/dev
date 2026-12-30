@@ -1427,6 +1427,53 @@ test("turn names the live owner as its holder", function()
     eq(assert(turn.take(backend, "beta", "bbbb2222")).holder, "beta")
 end)
 
+test("a turn held for a recheck names its holder, its card and the recheck", function()
+    -- Take a hold for a recheck
+    local backend = backend_at(board_home())
+    assert(turn.take(backend, "alpha", "aaaa1111", { hold = true, seconds = TURN_HOLD_SECONDS }))
+
+    -- Refuse a second asker with the holder, the card and the recheck
+    local refused, message = turn.take(backend, "beta", "bbbb2222")
+    eq(refused, nil)
+    ok(message:find("held by alpha for card aaaa1111 since 20", 1, true), message)
+    ok(message:find(", which is rechecking.", 1, true), message)
+
+    -- Name the card and the hold to anyone who looks
+    local holder = assert(turn.holder(backend))
+    eq(holder.card, "aaaa1111")
+    eq(holder.hold, true)
+end)
+
+test("a turn held for a recheck says so in the queue message too", function()
+    -- Hold the turn and line a second card up behind it
+    local backend = backend_at(board_home())
+    assert(turn.take(backend, "alpha", "aaaa1111", { hold = true, seconds = TURN_HOLD_SECONDS }))
+    assert(turn.ask(backend, { name = "beta", card = "bbbb2222", seconds = TURN_HOLD_SECONDS }))
+
+    -- Turn a third asker away with the holder, the recheck and who is next
+    local refused, message = turn.take(backend, "gamma", "cccc3333")
+    eq(refused, nil)
+    ok(message:find("held by alpha for card aaaa1111 since 20", 1, true), message)
+    ok(message:find(", which is rechecking. It is next for beta.", 1, true), message)
+end)
+
+test("a turn without a hold names no card and no recheck", function()
+    -- Take the turn plainly and read the refusal
+    local backend = backend_at(board_home())
+    assert(turn.take(backend, "alpha", "aaaa1111"))
+    local refused, message = turn.take(backend, "beta", "bbbb2222")
+    eq(refused, nil)
+
+    -- Expect the old sentence, with no recheck in it
+    ok(message:find("The landing turn is held by alpha since 20", 1, true), message)
+    eq(message:find("rechecking", 1, true), nil, message)
+    eq(assert(turn.holder(backend)).hold, false)
+end)
+
+test("describe leaves a holder with no note as the plain sentence", function()
+    eq(turn.describe({ name = "alpha", hold = false }), "The landing turn is held by alpha.")
+end)
+
 local function turn_card(fence)
     return support.pomb_export_task({
         id = ID_A,

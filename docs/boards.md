@@ -2288,8 +2288,9 @@ limit, whoever claimed them.
 - A card labelled `trunk-blocker` skips the limit.
 - The refusal names the cards in the group, so wait for one to reach Verify or
   land a card that is already there, then take again.
-- The landing turn covers only the rebase and the push, so run `dev board
-  check` and `dev land` without `dev board turn`. A check gives a hold back.
+- The landing turn covers the rebase and the push of a first pass, so run `dev
+  board check` and `dev land` without `dev board turn`. A check gives a hold
+  back.
 
 ## Local boards
 
@@ -4860,14 +4861,18 @@ gives each card its own record (see check above).
 In order, it:
 
 - rebases the working-copy change onto trunk and reruns the `recheck` rows on
-  the rebased commit when its patch differs from the checked one, with no turn
-  held. When trunk's base moved and no `recheck` row ran, it runs the `compile`
-  rows instead, with a plain test row narrowed to the suites that both the card
-  files and the crossed trunk files reach
+  the rebased commit when its patch differs from the checked one. The first
+  pass holds no turn. When trunk's base moved and no `recheck` row ran, it runs
+  the `compile` rows instead, with a plain test row narrowed to the suites that
+  both the card files and the crossed trunk files reach
 - takes the landing turn, and fetches trunk again. When trunk moved or the
-  working copy changed since the recheck or compile rows, it gives the turn
-  back and starts over with a new rebase and rows, up to 5 times, and pushes
-  nothing
+  working copy changed since the recheck or compile rows, that pass is lost. It
+  gives the turn back and starts over with a new rebase and rows, up to 5
+  passes, and pushes nothing. After one lost pass the next pass takes the
+  landing turn before its rebase and rows, as a hold of 3000 seconds that each
+  row renews, and keeps it through the next passes until the push or a
+  refusal. It waits for that turn for the longer of `--wait` and 600 seconds.
+  A caller that already holds the turn with `turn` takes no second hold
 - lands the change with `jj land --yes -r @`, run in the project root, or in a
   git project pushes the HEAD commit to the trunk branch of the remote of
   record through the guarded push `dev push` uses
@@ -5213,10 +5218,17 @@ The landing turn:
 - The holder writes a `dev-turn:` note on the turn card with its name, the card
   it lands and the time it took the turn.
 - The lease is 900 seconds, and `land` renews it before the `jj land`. The
-  recheck runs before `land` takes the turn, so the turn covers only the trunk
-  compare and the push. A hold from `turn` that already exists is stretched to
-  3000 seconds for a recheck, and the renewal before the `jj land` puts it back
-  to 900 seconds.
+  first pass runs its recheck before `land` takes the turn. Its turn covers
+  only the trunk compare and the push. A hold from `turn` that already exists is
+  stretched to 3000 seconds for a recheck, and each row renews it, so a row
+  longer than the stretch does not outlive it. The renewal before the `jj land`
+  puts it back to 900 seconds.
+- After a lost pass, `land` takes the turn itself for the next pass, as a hold
+  that lasts at most `MAX_HOLD_SECONDS` (3600 seconds) from the time it was
+  taken. A failing row, a refusal, a lost turn, the fifth lost pass, a hold past
+  that cap and a crash (the lease ends) each give it back. Landers keep their
+  line order, and the hold queues like any other lander, so a busy trunk can
+  make later lands wait up to 3600 seconds.
 - When a holder dies, the lease ends and the next asker takes the turn. A holder
   that comes back after that gets `The landing turn was lost.` or
   `The landing turn ran out and was lost. Ask for it again.`, writes nothing,
@@ -5224,8 +5236,9 @@ The landing turn:
 - A holder whose newest hold note names an older fence than its live claim
   still owns the claim. `land` finds it with the claim's own fence and lands
   under it, and refuses only when the claim is gone or belongs to another name.
-- `land` gives the turn back on every exit, a refusal included. A hold from
-  `turn` stays through a refusal.
+- `land` gives the turn back on every exit, a refusal included, and that
+  covers the hold it took itself after a lost pass. A hold from `turn` stays
+  through a refusal.
 - A raw `jj land` takes no turn, so the turn keeps only the landings made
   through `dev board land` to one at a time.
 
@@ -5235,7 +5248,11 @@ Asking for the turn:
   is refused before the turn is asked for.
 - `land` then asks for the turn for up to `--wait` seconds, none by default, and
   when it stays taken, refuses with
-  `The landing turn is held by NAME since STAMP.`
+  `The landing turn is held by NAME since STAMP.` When the holder holds the
+  turn for a card, which a lander does after a lost pass, the sentence names
+  the card and says it is rechecking:
+  `The landing turn is held by NAME for card ID since STAMP, which is
+  rechecking.` The queue message says the same before it names who is next.
 - Cards wait in the order they asked. A card with a wait writes a
   `dev-turn: ask` note with the time its wait ends, plus 10 seconds, before it
   asks for the turn. Only the first live ask in line may take it, except a
@@ -5564,9 +5581,10 @@ Following trunk:
 landing turn for CARD early and keeps it, so `land` lands under it and no other
 landing moves trunk meanwhile.
 
-The turn is short and holding it is optional. A landing takes it only around
-the trunk compare and the push, so a runner holds none across the reviews or
-a check, and two cards whose checks ran in parallel land one after the other.
+Holding the turn yourself is optional. A first pass takes it only around the
+trunk compare and the push, so a runner holds none across the reviews or a
+check, and two cards whose checks ran in parallel land one after the other.
+After a pass lost to a moved trunk, `land` holds the turn itself.
 
 The command:
 
@@ -5575,8 +5593,9 @@ The command:
 - It needs `DEV_AGENT` (exit 2 without it).
 - It takes the turn as `land` does, but fails fast. It asks once unless
   `--wait` gives seconds to keep asking (a whole number up to 86400), and when
-  the turn stays taken it refuses with
-  `The landing turn is held by NAME since STAMP.`
+  the turn stays taken it refuses with the sentence the `land` section gives,
+  which names the card and says it is rechecking when the holder holds the
+  turn for a card.
 - A card in Done is refused, except to give a hold back.
 
 The hold:

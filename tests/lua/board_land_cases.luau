@@ -6296,6 +6296,223 @@ if has_jj then
         eq(turn_holder(project.home), nil)
     end)
 
+    local function held_row_project(opts)
+        -- Write a row that logs each run and copies the board under the run's number
+        local runs = support.tempdir() .. "/runs"
+        local snaps = support.tempdir()
+        local script = support.tempdir() .. "/rows.sh"
+        local row = `sh {script}`
+        local project = recheck_project(if opts.twice then `{row}", "{row}` else row)
+        local lines = {
+            "#!/bin/sh",
+            `echo run >>{runs}`,
+            `n=$(wc -l <{runs} | tr -d " ")`,
+            `cp "{support.board_file(project.home, "mine")}" "{snaps}/$n"`,
+        }
+
+        -- Move trunk on the first run or on every run when asked to
+        if opts.moves then
+            lines[#lines + 1] = if opts.moves == "always"
+                then "if true; then"
+                else 'if [ "$n" = 1 ]; then'
+            lines[#lines + 1] = "d=$(mktemp -d)"
+            lines[#lines + 1] = `git clone -q --branch master {project.bare} "$d/c"`
+            lines[#lines + 1] = 'cd "$d/c" && echo "$d" >moved.txt && git add moved.txt'
+            lines[#lines + 1] = "git -c user.name=t -c user.email=t@example.com commit -q -m moved"
+            lines[#lines + 1] = "git push -q origin HEAD:refs/heads/master"
+            lines[#lines + 1] = "fi"
+        end
+
+        -- Wait a second in each run when asked to, then fail on the numbered run
+        if opts.pause then
+            lines[#lines + 1] = "sleep 1"
+        end
+        if opts.fail_on then
+            lines[#lines + 1] = `if [ "$n" = {opts.fail_on} ]; then exit 1; fi`
+        end
+        lines[#lines + 1] = "exit 0"
+        lines[#lines + 1] = ""
+        assert(fs.write(script, table.concat(lines, "\n")), "write failed")
+        return project, runs, snaps
+    end
+
+    local function claim_during(snaps, run)
+        local doc = assert(json.decode(assert(fs.read(`{snaps}/{run}`))), "decode failed")
+        for _, card in ipairs(doc.cards) do
+            if card.name == turn.NAME and type(card.claim) == "table" then
+                return card.claim
+            end
+        end
+        return nil
+    end
+
+    test("land's next pass takes the landing turn after a pass lost to a moved trunk", function()
+        -- Set up a row that moves trunk on its first run only
+        local project, runs, snaps = held_row_project({ moves = "once" })
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Land and expect two passes and the hold announced
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        eq(fs.read(runs), "run\nrun\n")
+        ok(out:find("Holding the landing turn for card", 1, true), out)
+
+        -- Check the first pass held no turn and the second held it stretched past the lease
+        eq(claim_during(snaps, 1), nil)
+        local claim = claim_during(snaps, 2)
+        ok(claim ~= nil, "the second pass held no turn")
+        ok(claim.expires_at > store.stamp(os.time() + turn.LEASE_SECONDS + 60), claim.expires_at)
+
+        -- Check the landing gave the turn back
+        eq(turn_holder(project.home), nil)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
+
+    test("land leaves no turn held after five passes lost to a moved trunk", function()
+        -- Set up a row that moves trunk on every run
+        local project, runs, snaps = held_row_project({ moves = "always" })
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Land and expect the cap refusal with nothing pushed
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 1, out)
+        ok(out:find("Trunk moved during each of 5 rechecks", 1, true), out)
+        eq(fs.read(runs), string.rep("run\n", 5))
+        eq(fs.read(project.log), nil)
+
+        -- Check only the first pass ran without the turn, and no turn is held now
+        eq(claim_during(snaps, 1), nil)
+        for run = 2, 5 do
+            ok(claim_during(snaps, run) ~= nil, `pass {run} held no turn`)
+        end
+        eq(turn_holder(project.home), nil)
+    end)
+
+    test("land leaves no turn held when a row fails on the held pass", function()
+        -- Set up a row that moves trunk on its first run and fails on its second
+        local project, runs, snaps = held_row_project({ moves = "once", fail_on = 2 })
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Land and expect the row's refusal on the held pass
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 1, out)
+        ok(out:find("recheck row failed. Nothing was pushed.", 1, true), out)
+        eq(fs.read(runs), "run\nrun\n")
+        ok(claim_during(snaps, 2) ~= nil, "the second pass held no turn")
+
+        -- Check nothing was pushed and no turn is held now
+        eq(fs.read(project.log), nil)
+        eq(turn_holder(project.home), nil)
+        eq(column_of(project.home), board.DEFAULT_NAMES.verify)
+    end)
+
+    test("land leaves no turn held when the hold outlives the cap", function()
+        -- Set up a row that moves trunk on its first run, then open the board under the card
+        local project, runs = held_row_project({ moves = "once" })
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+        local backend, restore = board_at(project.home)
+        backend.root = project.root
+
+        -- Make every hold count as kept past the cap, land as the lander and undo every override
+        local cap = turn.MAX_HOLD_SECONDS
+        turn.MAX_HOLD_SECONDS = 0
+        local previous = dev_os.getenv("DEV_AGENT") or ""
+        dev_os.setenv("DEV_AGENT", "dotfiles/lander")
+        local passed, result = pcall(cmd_board.run, "land", { id }, backend)
+        dev_os.setenv("DEV_AGENT", previous)
+        turn.MAX_HOLD_SECONDS = cap
+        restore()
+        assert(passed, result)
+
+        -- Refuse on the held pass before its rows run, and leave no turn held
+        eq(result.code, 1, result.message)
+        ok(result.message:find("the most it may be kept", 1, true), result.message)
+        eq(fs.read(runs), "run\n")
+        eq(turn_holder(project.home), nil)
+    end)
+
+    test("land renews the held turn before each row of the held pass", function()
+        -- Set up two rows that each wait a second, the first run moving trunk
+        local project, runs, snaps =
+            held_row_project({ moves = "once", twice = true, pause = true })
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Land and expect four runs, two on each pass
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        eq(fs.read(runs), string.rep("run\n", 4))
+
+        -- Check the second row of the held pass saw a later expiry than the first
+        local first, second = claim_during(snaps, 3), claim_during(snaps, 4)
+        ok(first ~= nil and second ~= nil, "a row of the held pass saw no turn")
+        ok(second.expires_at > first.expires_at, `{first.expires_at} {second.expires_at}`)
+    end)
+
+    test("land refuses and holds nothing when the turn stays taken on the held pass", function()
+        -- Set up a row that moves trunk on its first run, then open the board under the card
+        local project, runs = held_row_project({ moves = "once" })
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+        local backend, restore = board_at(project.home)
+        backend.root = project.root
+
+        -- Turn the held pass's ask away as if another lander held the turn
+        local await = wiring.await_turn
+        local asked
+        wiring.await_turn = function(await_opts: any)
+            if not await_opts.take then
+                return await(await_opts)
+            end
+            asked = await_opts
+            return nil, "The landing turn is held by dotfiles/other."
+        end
+        local previous = dev_os.getenv("DEV_AGENT") or ""
+        dev_os.setenv("DEV_AGENT", "dotfiles/lander")
+        local passed, result = pcall(cmd_board.run, "land", { id }, backend)
+        dev_os.setenv("DEV_AGENT", previous)
+        wiring.await_turn = await
+        restore()
+        assert(passed, result)
+
+        -- Expect a held ask of the recheck lease, a wait of ten minutes and the holder named
+        eq(asked.take.hold, true)
+        eq(asked.take.seconds, turn.RECHECK_LEASE_SECONDS)
+        eq(asked.wait, 600)
+        eq(result.code, 1, result.message)
+        ok(result.message:find("cannot land. The landing turn is held by dotfiles/other.", 1, true))
+        eq(fs.read(runs), "run\n")
+        eq(turn_holder(project.home), nil)
+    end)
+
+    test("land takes no second hold when the caller holds the turn already", function()
+        -- Hold the turn, then land past a row that moves trunk on its first run
+        local project, runs, snaps = held_row_project({ moves = "once" })
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+        must(dev(project, { "board", "turn", id }))
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+
+        -- Expect two passes under the one hold and no announcement of a new one
+        eq(fs.read(runs), "run\nrun\n")
+        ok(claim_during(snaps, 1) ~= nil and claim_during(snaps, 2) ~= nil, "a pass held no turn")
+        eq(out:find("Holding the landing turn", 1, true), nil, out)
+        eq(turn_holder(project.home), nil)
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
+
     test("land rechecks again when trunk moves during the recheck", function()
         -- Set up a row that moves trunk on its first run only
         local runs = support.tempdir() .. "/runs"
@@ -8692,7 +8909,8 @@ if has_jj then
             { DEV_AGENT = "dotfiles/other" }
         )
         eq(code, 1, out)
-        ok(out:find("held by dotfiles/lander since 20", 1, true), out)
+        ok(out:find(`held by dotfiles/lander for card {id:sub(1, 8)} since 20`, 1, true), out)
+        ok(out:find(", which is rechecking.", 1, true), out)
 
         -- Renew the hold as the holder
         out, code = dev(project, { "board", "turn", id, "--hold", "120" })
@@ -8720,7 +8938,7 @@ if has_jj then
 
         -- Name the other holder and leave the turn with it
         ok(out:find("cannot take the landing turn", 1, true), out)
-        ok(out:find("held by dotfiles/other since", 1, true), out)
+        ok(out:find(`held by dotfiles/other for card {id:sub(1, 8)} since`, 1, true), out)
         eq(assert(turn_holder(project.home)).name, "dotfiles/other")
     end)
 
@@ -8834,7 +9052,8 @@ if has_jj then
 
         -- Name the other holder after the wait ran out
         eq(result.code, 1, result.message)
-        ok(result.message:find("held by dotfiles/other since", 1, true), result.message)
+        ok(result.message:find("held by dotfiles/other for card", 1, true), result.message)
+        ok(result.message:find(", which is rechecking.", 1, true), result.message)
         eq(result.message:find("ran out or was taken", 1, true), nil)
         ok(naps > 0, "the wait never slept")
         eq(assert(turn_holder(project.home)).name, "dotfiles/other")

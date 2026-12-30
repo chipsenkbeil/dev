@@ -42,7 +42,6 @@ local BY_FLAG = "--by"
 local REV_FLAG = "--rev"
 local REASON_FLAG = "--reason"
 local IGNORE_CHANGE_RUN_FLAG = "--ignore-change-run"
-local MAX_LAND_ATTEMPTS = 5
 local COMMIT_CHARS = 12
 local SEAT_HELD_CODE = "seat_held"
 local OWNER_SEAT_CODE = "owner_seat"
@@ -664,6 +663,9 @@ end
 ---@param args the parsed card and the other cards that land with it
 ---@return result the output, or a message and the exit code
 function M.land(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+    local MAX_LAND_ATTEMPTS = 5
+    local HOLD_AFTER_LOST_PASSES = 1
+    local HELD_PASS_WAIT_SECONDS = 600
     local card_word = shape.text(args.card)
     if not card_word then
         return usage("Needs a card.")
@@ -800,17 +802,39 @@ function M.land(backend: core.Backend, opts: command.Opts, args: command.Args): 
     end
     local deploys = config.get(root, "board.land.deploys") == true
     local main = follow.main(root)
-    for _ = 1, MAX_LAND_ATTEMPTS do
+    local auto: turn.Turn?
+    for pass = 1, MAX_LAND_ATTEMPTS do
         local current, current_err = find_card(backend, card_word)
         if not current then
+            if auto then
+                turn.release(backend, auto)
+            end
             return current_err or failure(nil)
+        end
+        if not held_early and not auto and pass > HOLD_AFTER_LOST_PASSES then
+            local taken, taken_message = wiring.await_turn({
+                backend = backend,
+                name = name,
+                id = card.id,
+                short = short,
+                wait = math.max(land_wait, HELD_PASS_WAIT_SECONDS),
+                take = { hold = true, seconds = turn.RECHECK_LEASE_SECONDS },
+            })
+            if not taken then
+                return failure(`Card {short} cannot land. {taken_message}`)
+            end
+            auto = taken
+            command.note(
+                `Trunk moved during the first pass. Holding the landing turn for card {short} `
+                    .. "until it lands or is refused, so other lands wait."
+            )
         end
         local refused, prepared = wiring.land_prepare({
             backend = backend,
             card = current,
             companions = companions,
             name = name,
-            hold = held_early,
+            hold = held_early or auto,
             ignore_change_run = ignore,
         })
         if refused then
@@ -818,13 +842,14 @@ function M.land(backend: core.Backend, opts: command.Opts, args: command.Args): 
                 refused.message = `{refused.message}{wiring.kept_note(short)}`
                 return refused
             end
-            if held_early then
-                turn.release(backend, held_early)
+            local mine = held_early or auto
+            if mine then
+                turn.release(backend, mine)
             end
             return refused
         end
         local plan = assert(prepared, "a landing that is not refused has a plan")
-        landing_turn = held_early
+        landing_turn = held_early or auto
         if not landing_turn then
             landing_turn, turn_message = wiring.await_turn({
                 backend = backend,
@@ -839,7 +864,7 @@ function M.land(backend: core.Backend, opts: command.Opts, args: command.Args): 
         end
         local keeping = hold_refusal(backend, landing, short)
         if keeping then
-            if landing_turn.hold then
+            if landing_turn.hold and landing_turn ~= auto then
                 keeping.message = `{keeping.message}{wiring.kept_note(short)}`
             else
                 turn.release(backend, landing_turn)
@@ -848,7 +873,7 @@ function M.land(backend: core.Backend, opts: command.Opts, args: command.Args): 
         end
         local reread, reread_err = find_card(backend, card_word)
         if not reread then
-            if not landing_turn.hold then
+            if landing_turn == auto or not landing_turn.hold then
                 turn.release(backend, landing_turn)
             end
             return reread_err or failure(nil)
@@ -868,7 +893,8 @@ function M.land(backend: core.Backend, opts: command.Opts, args: command.Args): 
                     `Card {short} cannot land. The landing stopped after the recheck without pushing, and no step said why. Run \`dev board land {short}\` again.`
                 )
             end
-            if landing_turn.hold and result.code and not result.landed and not result.lost then
+            local kept = landing_turn.hold and landing_turn ~= auto
+            if kept and result.code and not result.landed and not result.lost then
                 result.message = `{result.message}{wiring.kept_note(short)}`
                 return result
             end
@@ -887,6 +913,9 @@ function M.land(backend: core.Backend, opts: command.Opts, args: command.Args): 
             turn.release(backend, landing_turn)
         end
         command.note("Trunk moved while the card was rechecked. Rebasing and rechecking again.")
+    end
+    if auto then
+        turn.release(backend, auto)
     end
     local kept_note = if held_early then wiring.kept_note(short) else ""
     return failure(

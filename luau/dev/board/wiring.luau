@@ -303,17 +303,22 @@ end
 ---@param card the card that lands
 ---@param others the other cards the same change carries
 ---@param name the caller's agent name
+---@param held the landing turn held across the rows, nil when none is
 ---@return renew the callback that the land rows call with the seconds a row or window may take
 local function land_renewer(
     backend: core.Backend,
     card: core.Card,
     others: { core.Card },
-    name: string
+    name: string,
+    held: turn.Turn?
 ): (seconds: number) -> ()
     return function(seconds: number)
         renew_claim(backend, card, name, seconds)
         for _, other in ipairs(others) do
             renew_claim(backend, other, name, seconds)
+        end
+        if held then
+            turn.stretch(backend, held, seconds)
         end
     end
 end
@@ -2381,7 +2386,7 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
     local always: { string }?
     local ran: { string } = {}
 
-    local renew_rows = land_renewer(backend, card, others, name)
+    local renew_rows = land_renewer(backend, card, others, name, held_turn)
     local landed: { land.LandedRow } = {}
     local earlier = land.earlier_rows(fresh, state.commit)
     if carried then
