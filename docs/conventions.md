@@ -116,9 +116,10 @@ merges or reports the file.
 Where the Rust set lives in dev, the three scripts are few-line calls such as
 `return require("@dev/lintset/rust").lint()`, and the shared steps run from
 the dev that the repo's `[dev] min_version` names. A repo whose dev holds the
-module needs no template copy of them. This repo holds its own three scripts
-under `[sync] hold` in `.dev/config.toml`. Its ci runs the dev built from the
-change, so a new step reaches dev's own lint at once. Each file returns:
+module needs no template copy of them. This repo's three scripts match the
+templates, so a template sync keeps them current. Its ci runs the dev built
+from the change, so a new step reaches dev's own lint at once. Each file
+returns:
 
 - `lint.luau` returns `(lint, ctx) -> ()`, or a list of checks that each hold a
   `word`, a `category` and such a `run` function. It reports with `lint:fail`

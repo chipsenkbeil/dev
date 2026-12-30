@@ -22,12 +22,12 @@ drive a pty through `tests/dev/pty.bash`.
 This repo's own `dev lint`, `dev fmt` and `dev test` are the Rust set in
 `luau/dev/lintset/rust.luau`, which `@dev/lintset/rust` exports as `lint`,
 `fmt` and `test`. `.dev/commands/lint.luau`, `fmt.luau` and `test.luau` are
-few-line calls such as `return require("@dev/lintset/rust").lint()`, and
-`.dev/config.toml` lists them under `[sync] hold`, so a `dev sync` leaves them
-alone. Another repo that calls the module needs a `[dev] min_version` that
-names the first dev release carrying it. This repo holds its own scripts.
-Its ci runs the dev built from the change, so a new step in the module reaches
-dev's own lint in the same change. What the set does not cover is in
+few-line calls such as `return require("@dev/lintset/rust").lint()`, the same
+text as the dotfiles templates, so `dev sync` keeps them current and this repo
+never edits them. Another repo that calls the module needs a `[dev] min_version`
+that names the first dev release carrying it. The ci of this repo runs the dev
+built from the change, so a new step in the module reaches dev's own lint in
+the same change. What the set does not cover is in
 `.dev/project/lint.luau`, `fmt.luau` and `test.luau`. Each command loads its
 project file with `runtime.dofile` after its own steps, and `dev sync` never
 writes, merges or reports it. The shared code is in

@@ -10,9 +10,12 @@ local support = require("./support")
 ---The synced Rust lint template, which every repo that syncs it runs as `.dev/commands/lint.luau`.
 local TEMPLATE = ".dev/sync-base/.dev/commands/lint.luau.base"
 
-test("the lint template builds the project hook context without skip", function()
+---The Rust set the template calls, which builds the context its project hook receives.
+local MODULE = "luau/dev/lintset/rust.luau"
+
+test("the Rust lint set builds the project hook context without skip", function()
     -- Expect the hook context literal to hold the fields of the type and no more
-    local text = assert(fs.read(TEMPLATE))
+    local text = assert(fs.read(MODULE))
     local literal = assert(text:match("local hook_ctx: lintset%.LintProjectCtx = (%b{})"))
     eq(literal:find("skip", 1, true), nil, literal)
 end)

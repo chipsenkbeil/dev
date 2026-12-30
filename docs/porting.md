@@ -239,8 +239,9 @@ return require("@dev/lintset/rust").lint()
 `see_also`. The repo keeps its own checks in `.dev/project/lint.luau`,
 `fmt.luau` and `test.luau`. Set `[dev] min_version` in `.dev/config.toml` to
 the first dev release that carries `@dev/lintset/rust`, to make an older dev
-refuse the repo with a clear message. The dev repo holds its own three scripts
-under `[sync] hold`. Its ci runs the dev built from the change.
+refuse the repo with a clear message. The dev repo's three scripts match the
+templates, so a template sync keeps them current. Its ci runs the dev built
+from the change.
 
 ### Type-checking dev modules
 
