@@ -1056,17 +1056,27 @@ end
 
 ---Say whether an unanswered recheck seat has nothing to recheck (the seats it covers approved the
 ---commit that would land).
+---
+---A waiver drops the code and style seats, so a waived card asks only the seat the recheck covers.
 ---@param name the seat's name
 ---@param covers the kind a per-kind recheck seat covers, nil for any other seat
 ---@param approved the names of the seats that approved the commit
----@return true for a recheck seat whose code, style and covered seats all approved
-local function recheck_unneeded(name: string?, covers: string?, approved: { [string]: boolean })
+---@param waived true when the code and style reviews are waived
+---@return true for a recheck seat whose covered and, unless waived, code and style seats approved
+local function recheck_unneeded(
+    name: string?,
+    covers: string?,
+    approved: { [string]: boolean },
+    waived: boolean?
+)
     if covers == nil and name ~= review.Kind.RECHECK then
         return false
     end
-    for _, kind in ipairs(review.REQUIRED_KINDS) do
-        if not approved[kind] then
-            return false
+    if not waived then
+        for _, kind in ipairs(review.REQUIRED_KINDS) do
+            if not approved[kind] then
+                return false
+            end
         end
     end
     return covers == nil or approved[covers] == true
@@ -1088,7 +1098,8 @@ end
 ---patch. A recheck seat with a verdict never passes that way.
 ---
 ---With `opts.waived` the code and style seats and their recheck seats are skipped, and the test
----seats stay.
+---seats stay. A held `recheck-test` seat with no verdict then passes when the test seat approved
+---the commit, the carried one or one with the same patch, whatever the skipped seats hold.
 ---@param seats the card's seats
 ---@param commit the full commit id that would land
 ---@param opts the carried commit, the card's comments and the project root
@@ -1131,7 +1142,8 @@ function M.seats_problem(seats: { core.Seat }, commit: string, opts: SeatsProble
                 reason = string.format("The %s asks for changes.", label)
             end
         elseif seat.verdict ~= review.SeatVerdict.APPROVED then
-            local unneeded = seat.verdict == nil and recheck_unneeded(seat.name, covers, approved)
+            local unneeded = seat.verdict == nil
+                and recheck_unneeded(seat.name, covers, approved, opts.waived)
             if (seat.verdict ~= nil or seat.holder ~= nil) and not unneeded then
                 reason = string.format("The %s has not answered.", label)
             end

@@ -4638,7 +4638,9 @@ the single `recheck` seat keeps that seat, and land meets it when the newest
 recheck of every kind is clean. A recheck seat that is held and has no verdict,
 as when its take succeeded and its answer did not, is met when the code and
 style seats and the seat it covers approved the landing commit or an identical
-earlier one (no recheck is due). A seat that asks for changes and has no clean
+earlier one (no recheck is due). On a card whose code and style reviews are
+waived, a held `recheck-test` seat with no verdict needs only the `test` seat to
+have approved that commit. A seat that asks for changes and has no clean
 recheck of its kind refuses. An existing board gets the per-kind seats when
 `dev board init --admin` runs.
 
@@ -5408,9 +5410,14 @@ The settings:
   wrote reads the same as a single-card one. The test review rule, the other
   checks rows and the `recheck` rows stay as they are, so a waived card that
   edits a test still needs its test review, and a recorded review that is not
-  clean still refuses. `land` reads the key as trunk holds it, then from the
-  user config, so the landing change cannot set the key that waives its own
-  reviews, and a trunk it cannot read leaves the reviews required.
+  clean still refuses. On the seats, the waiver skips the `code`, `style`,
+  `recheck`, `recheck-code` and `recheck-style` seats and keeps the `test` and
+  `recheck-test` seats. A held `recheck-test` seat with no verdict passes when
+  the `test` seat approved the landing commit, the carried one or an identical
+  earlier one, whatever the skipped seats hold. `land` reads the key as trunk
+  holds it, then from the user config, so the landing change cannot set the
+  key that waives its own reviews, and a trunk it cannot read leaves the
+  reviews required.
 - `freeze_on_red` under `[board.trunk]` is a boolean, false by default. When it
   is `true`, `land` refuses while the newest finished run at or before trunk
   of any pipeline whose `on` table sets `trunk` has failed, until a newer

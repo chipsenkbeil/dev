@@ -1088,6 +1088,111 @@ test("a waived card skips the code and style seats and keeps the test seats", fu
     eq(#land.seats_problem(seats, COMMIT, seat_opts()), 7)
 end)
 
+local function not_approved(name, revision)
+    return "The reviewer seat "
+        .. name
+        .. " approved commit "
+        .. land.short(revision)
+        .. ", not the commit "
+        .. land.short(COMMIT)
+        .. " that would land."
+end
+
+test("a held recheck-test seat passes on a waived card whose test seat approved", function()
+    local function with_test(revision)
+        return {
+            seat(review.Kind.CODE, nil, nil, "r"),
+            seat(review.Kind.STYLE, review.SeatVerdict.CHANGES_NEEDED, OTHER, "r"),
+            seat(RECHECK_CODE, nil, nil, "r"),
+            seat(review.Kind.TEST, review.SeatVerdict.APPROVED, revision),
+            seat(RECHECK_TEST, nil, nil, "r"),
+        }
+    end
+
+    -- Pass when the test seat approved the landing commit or the carried one
+    eq(land.seats_problem(with_test(COMMIT), COMMIT, { comments = {}, waived = true }), {})
+    eq(
+        land.seats_problem(
+            with_test(OTHER),
+            COMMIT,
+            { comments = {}, waived = true, carried = OTHER }
+        ),
+        {}
+    )
+end)
+
+test("a held recheck-test seat still refuses on a waived card without a test approval", function()
+    -- Waive the code and style seats and name the refusal every case expects
+    local waived = { comments = {}, waived = true }
+    local not_answered = "The reviewer seat recheck-test has not answered."
+
+    -- Refuse when the test seat is absent or open
+    eq(land.seats_problem({ seat(RECHECK_TEST, nil, nil, "r") }, COMMIT, waived), { not_answered })
+    eq(
+        land.seats_problem(
+            { seat(review.Kind.TEST), seat(RECHECK_TEST, nil, nil, "r") },
+            COMMIT,
+            waived
+        ),
+        { not_answered }
+    )
+
+    -- Refuse when the test seat holds no verdict
+    eq(
+        land.seats_problem(
+            { seat(review.Kind.TEST, nil, nil, "r"), seat(RECHECK_TEST, nil, nil, "r") },
+            COMMIT,
+            waived
+        ),
+        { "The reviewer seat test has not answered.", not_answered }
+    )
+
+    -- Refuse when the test seat asks for changes
+    local asks = seat(review.Kind.TEST, review.SeatVerdict.CHANGES_NEEDED, COMMIT, "r")
+    eq(land.seats_problem({ asks, seat(RECHECK_TEST, nil, nil, "r") }, COMMIT, waived), {
+        "The reviewer seat test asks for changes.",
+        not_answered,
+    })
+
+    -- Refuse when the test seat approved another commit
+    local other = seat(review.Kind.TEST, review.SeatVerdict.APPROVED, OTHER)
+    eq(land.seats_problem({ other, seat(RECHECK_TEST, nil, nil, "r") }, COMMIT, waived), {
+        not_approved(review.Kind.TEST, OTHER),
+        not_answered,
+    })
+end)
+
+test("a recheck-test seat that asks for changes refuses on a waived card", function()
+    local seats = {
+        seat(review.Kind.TEST, review.SeatVerdict.APPROVED, COMMIT),
+        seat(RECHECK_TEST, review.SeatVerdict.CHANGES_NEEDED, COMMIT, "r"),
+    }
+    eq(land.seats_problem(seats, COMMIT, { comments = {}, waived = true }), {
+        "The reviewer seat recheck-test asks for changes.",
+    })
+end)
+
+test("a held recheck-test seat refuses without a waiver while code or style is open", function()
+    -- Approve the test, code and style seats and hold the recheck-test seat
+    local not_answered = "The reviewer seat recheck-test has not answered."
+    local approved = seat(review.Kind.TEST, review.SeatVerdict.APPROVED, COMMIT)
+    local held = seat(RECHECK_TEST, nil, nil, "r")
+    local style = seat(review.Kind.STYLE, review.SeatVerdict.APPROVED, COMMIT)
+    local code = seat(review.Kind.CODE, review.SeatVerdict.APPROVED, COMMIT)
+
+    -- Refuse while the code seat is open
+    eq(land.seats_problem({ seat(review.Kind.CODE), style, approved, held }, COMMIT, seat_opts()), {
+        not_answered,
+    })
+
+    -- Refuse while the style seat is held with no verdict
+    local waiting = seat(review.Kind.STYLE, nil, nil, "r")
+    eq(land.seats_problem({ code, waiting, approved, held }, COMMIT, seat_opts()), {
+        "The reviewer seat style has not answered.",
+        not_answered,
+    })
+end)
+
 test("a seat that is still waiting refuses land", function()
     local problems = land.seats_problem({ seat("code", nil, nil, "r") }, COMMIT, seat_opts())
     eq(problems, { "The reviewer seat code has not answered." })
