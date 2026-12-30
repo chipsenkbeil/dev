@@ -2,6 +2,7 @@
 -- Strict typing is adopted folder by folder
 local checks = require("@lib/devrepo/checks")
 local command = require("@dev/command")
+local floor = require("@lib/devrepo/floor")
 local fs = require("@dev/fs")
 local lintset = require("@dev/lintset")
 local os = require("@dev/os")
@@ -10,6 +11,11 @@ type Lint = lintset.Lint
 type Ctx = lintset.LintProjectCtx
 
 local DOC_COLUMNS = 80
+local FLOOR = "floor types"
+
+local function trim(text: string): string
+    return (text:gsub("%s+$", ""))
+end
 
 local function outside_dev(files: { string }): { string }
     local kept = {}
@@ -129,6 +135,147 @@ local function check_lua(lint: Lint, root: string)
     end
 end
 
+---Write the files into the temporary project, each under its own relative path.
+---@param tmp the temporary project
+---@param files the file text keyed by relative path
+---@return why a write failed, nil when all were written
+local function write_floor_files(tmp: string, files: { [string]: string }): string?
+    local paths = {}
+    for path in pairs(files) do
+        paths[#paths + 1] = path
+    end
+    table.sort(paths)
+    for _, path in ipairs(paths) do
+        local target = fs.join(tmp, path)
+        local ok, why = fs.mkdir(fs.dirname(target), { parents = true })
+        if ok then
+            ok, why = fs.write(target, files[path])
+        end
+        if not ok then
+            return `{path}: {why}`
+        end
+    end
+    return nil
+end
+
+---Run luau-analyze with the old solver in the temporary project.
+---@param tmp the temporary project, which is the working directory
+---@param files the files to check, relative to it
+---@return the findings outside the declarations folder, nil when luau-analyze did not run
+---@return the output of a run that gave no finding and still failed
+local function analyze_floor(tmp: string, files: { string }): ({ any }?, string?)
+    local argv = lintset.with_files({ "luau-analyze", "--solver=old" }, files)
+    local out, code = os.capture(argv, { cwd = tmp, stderr = "stdout" })
+    if code ~= 0 and not out:find("%(%d+,%d+%): ") then
+        return nil, out
+    end
+    return floor.findings(out, tmp), nil
+end
+
+---Check the files of the temporary project against the declarations the floor dev wrote.
+---@param lint the lint run
+---@param tmp the temporary project
+---@param version what `dev --version` printed
+---@param plan the files to require, copy and analyse, as `floor.plan` gives them
+local function check_floor_files(lint: Lint, tmp: string, version: string, plan: any)
+    -- Have the dev on PATH write its declarations into a project with no repo file in it
+    local bare = { [".luaurc"] = floor.LUAURC, [".dev/.keep"] = "", ["probe.luau"] = floor.PROBE }
+    local why = write_floor_files(tmp, bare)
+    if why then
+        lint:fail(FLOOR, `The temporary project could not be written: {why}.`)
+        return
+    end
+    local out, code = os.capture({ "dev", "luautypes" }, { cwd = tmp, stderr = "stdout" })
+    if code ~= 0 then
+        lint:fail(
+            FLOOR,
+            `The declarations of {version} were not written, dev luautypes failed: {trim(out)}`
+        )
+        return
+    end
+
+    -- Prove luau-analyze accepts the old solver and the alias reaches the declarations
+    local probe, rejected = analyze_floor(tmp, { "probe.luau" })
+    if not probe then
+        lint:fail(FLOOR, `The luau-analyze tool rejects --solver=old: {trim(rejected)}`)
+        return
+    end
+    if #probe > 0 then
+        lint:fail(
+            FLOOR,
+            `The dev alias does not reach the declarations of {version}: {probe[1].message}`
+        )
+        return
+    end
+
+    -- Check each @dev require against the modules the floor holds
+    local types = fs.join(tmp, floor.TYPES)
+    local function has(name: string): boolean
+        return fs.is_file(fs.join(types, `{name}.luau`))
+            or fs.is_file(fs.join(types, name, "init.luau"))
+    end
+    for _, found in ipairs(floor.missing_modules(plan.required, has)) do
+        lint:fail(
+            FLOOR,
+            `{found.file}:{found.line}: require("@dev/{found.name}") names a module that `
+                .. `{version} does not have`
+        )
+    end
+
+    -- Type-check the copies, which read every strict file as nonstrict
+    local copied = write_floor_files(tmp, plan.copies)
+    if copied then
+        lint:fail(FLOOR, `The temporary project could not be written: {copied}.`)
+        return
+    end
+    local findings, failed = analyze_floor(tmp, plan.analyzed)
+    if not findings then
+        lint:fail(FLOOR, `The luau-analyze tool rejects --solver=old: {trim(failed)}`)
+        return
+    end
+    for _, found in ipairs(findings) do
+        lint:fail(FLOOR, `{found.file}:{found.line}: {found.message} (floor {version})`)
+    end
+end
+
+---Check the `.dev` files that run under a dev installed elsewhere against the declarations of the
+---dev on PATH, which on ci is the release the hub pins.
+---@param lint the lint run
+---@param root the project root
+local function check_floor_types(lint: Lint, root: string)
+    -- Leave a report run alone
+    if lint.report then
+        return
+    end
+    lint:step(FLOOR)
+    if not lint:have("luau-analyze", "Install luau and put it on PATH.", FLOOR) then
+        return
+    end
+    if not os.which("dev") then
+        lint:fail(FLOOR, "No dev is on PATH, so the floor of the .dev files cannot be read.")
+        return
+    end
+
+    -- Collect the files the floor step reads and read the version of the floor
+    local commands = checks.find(root, { ".dev/commands" }, { "*.luau" })
+    local helpers = checks.find(root, { ".dev/helpers" }, { "*.luau" })
+    local libs = checks.find(root, { ".dev/lib" }, { "*.luau" })
+    local plan = floor.plan(commands, helpers, libs, function(path: string): string?
+        return fs.read(fs.join(root, path))
+    end)
+    local version = trim((os.capture({ "dev", "--version" }, { stderr = "null" })))
+    command.say(`  checking {#plan.analyzed} files against {version}`)
+
+    -- Run the check in a project outside the repo
+    local tmp, why = fs.mktemp({ prefix = "dev-floor-", dir = true })
+    if not tmp then
+        lint:fail(FLOOR, `The temporary project could not be made: {why}.`)
+        return
+    end
+    check_floor_files(lint, tmp, version, plan)
+    fs.remove(tmp, { recursive = true })
+end
+
 ---Fail a dev module whose first line is not the strict mode line.
 ---@param lint the lint run
 ---@param root the project root
@@ -171,6 +318,7 @@ end
 return function(lint: Lint, ctx: Ctx)
     local root = ctx.root
     check_default_features(lint, root)
+    check_floor_types(lint, root)
     check_shell(lint, root)
     check_bats(lint, root)
     check_docs(lint, root)

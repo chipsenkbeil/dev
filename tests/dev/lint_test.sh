@@ -6,14 +6,17 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$DIR/../.." && pwd)"
 export RIPGREP_CONFIG_PATH=/dev/null
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+SHIM="$(mktemp -d)"
+trap 'rm -rf "$TMP" "$SHIM"' EXIT
 DEV="${DEV_BIN:-$REPO/target/debug/dev}"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$DEV" >"$SHIM/dev"
+chmod +x "$SHIM/dev"
 mkdir -p "$TMP/.dev/lib/devrepo" "$TMP/.dev/commands" "$TMP/.dev/project" "$TMP/scripts" "$TMP/tests" "$TMP/dotfiles/bin" "$TMP/dotfiles/jj/.config/jj/scripts" "$TMP/.ci"
 cp "$REPO/tests/dev/fixtures/project-harness/lint.luau" "$TMP/.dev/commands/"
 cp "$REPO/.dev/project/lint.luau" "$TMP/.dev/project/"
 cp "$REPO/stylua.toml" "$REPO/selene.toml" "$REPO/sgconfig.yml" "$REPO/ci.yml" "$REPO/.luaurc" "$TMP/"
 cp "$REPO/.ci/selene.toml" "$TMP/.ci/"
-cp "$REPO/.dev/lib/devrepo/checks.luau" "$TMP/.dev/lib/devrepo/"
+cp "$REPO/.dev/lib/devrepo/checks.luau" "$REPO/.dev/lib/devrepo/floor.luau" "$TMP/.dev/lib/devrepo/"
 cp -R "$REPO/.dev/ast-grep" "$TMP/.dev/"
 printf '#!/usr/bin/env bash\nset -euo pipefail\n\nif true; then\n    echo ok\nfi\n' >"$TMP/scripts/clean.sh"
 
@@ -54,7 +57,7 @@ assert_not_contains() {
 
 # lint: run dev lint on the scratch tree, capturing stdout and stderr together.
 lint() {
-    (cd "$TMP" && "$DEV" lint 2>&1)
+    (cd "$TMP" && PATH="$SHIM:$PATH" "$DEV" lint 2>&1)
 }
 
 out="$(lint)"

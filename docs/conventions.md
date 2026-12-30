@@ -145,6 +145,27 @@ When the search finds a caller, the lead tells that repo's lead before the
 change lands and before the release that carries it is installed, so the other
 repo can move first. A change with no caller says so in the note.
 
+### A new function reaches a `.dev` file only with its release
+
+The `@dev` modules are embedded in the dev binary, while a repo's `.dev` files
+load from its working tree. Every repo's `.dev` files therefore run under the
+`dev` installed where they run, and on the ci hub that is the release it pins
+first on `PATH`.
+
+A `.dev` file uses a new `@dev` function, or a new argument of one, only once
+that release carries it. Until then the change keeps the code local to the
+file. An extra argument to a Luau function is dropped with no error, and a
+missing function dies with `attempt to call a nil value`.
+
+In dev's own repo these files run under the pin: the `.dev/commands` files that
+set `remote = false`, every `.dev/helpers` file and the `.dev/lib` modules
+they reach. Every command also loads its `require("@dev/NAME")` lines under
+the installed dev. The floor types step of `.dev/project/lint.luau` checks them
+against the declarations of the `dev` on `PATH`.
+
+Dev's own lint and test jobs run the fresh build, which hides a miss in these
+files.
+
 ## Rust tests
 
 A test under `tests/*.rs` makes its temp dirs with `assert_fs::TempDir` and

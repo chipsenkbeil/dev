@@ -98,6 +98,13 @@ The `lint` job of ci passes the words of the run to `dev lint`, each quoted, so
 - the line-width check over `docs` and `.dev/help`
 - stylua and luau-analyze over the Luau files outside `.dev` and `.ci`, with
   the repo's `stylua.toml`, which sets the syntax to Luau
+- the floor types check: the `.dev` files that run under a dev not built from
+  the tree, which are the commands that set `remote = false`, the helpers and
+  the `.dev/lib` modules they reach, are type-checked with luau-analyze's old
+  solver against the declarations that `dev luautypes` of the `dev` on `PATH`
+  writes. On ci that dev is the release the hub pins, and the log prints its
+  version. Each `@dev` require of a command, helper or reached module must
+  name a module that dev holds
 - the comment checks over the Luau files: no run of three or more consecutive
   prose comment lines, and no comment wider than the limit
 - selene and ast-grep over the `.ci` Lua files, with `.ci/selene.toml` (std
