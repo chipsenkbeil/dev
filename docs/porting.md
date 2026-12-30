@@ -184,8 +184,10 @@ A Luau file loads another with the same require-by-string rule that
 - `require("@alias/x")` loads `x.luau`, or `x/init.luau`, from the folder the
   alias names, and a bare `require("@alias")` loads the folder's `init.luau`.
   dev reads the aliases of the nearest `.luaurc` that defines the alias,
-  searching from the requiring file's folder upward. It never reads the
-  `.luaurc` of the project dev started in, so a file copied into another tree
+  searching from the requiring file's folder upward. For an `init.luau` the
+  search starts at the parent of its folder, as `luau-analyze` does, so the
+  `.luaurc` in its own folder is never read. dev never reads the `.luaurc` of
+  the project dev started in, so a file copied into another tree
   loads from that tree. Alias names ignore case, and an alias value may start
   with another alias, such as `"@base/inner"`, which the same `.luaurc` or one
   above it defines. Aliases that lead back to themselves are an error.

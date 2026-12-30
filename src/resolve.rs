@@ -93,8 +93,9 @@ impl Requirer {
 ///
 /// `@dev/NAME` is built in. `./x` and `../x` are relative to the requirer's folder, or to the
 /// parent of that folder for an `init.luau`. `@self/x` is inside the requiring module. Any other
-/// `@alias/x` goes through the nearest `.luaurc` at or above the requirer's folder that defines
-/// the alias. Every path folds its `..` lexically.
+/// `@alias/x` goes through the nearest `.luaurc` that defines the alias, searching from the
+/// requirer's folder upward, or from the parent of that folder for an `init.luau`, which never
+/// reads the `.luaurc` in its own folder. Every path folds its `..` lexically.
 ///
 /// # Errors
 ///
@@ -119,7 +120,7 @@ pub fn resolve(name: &str, requirer: &Requirer) -> Result<Target> {
         let base = if alias.eq_ignore_ascii_case(SELF_ALIAS) {
             requirer.self_base()
         } else {
-            alias_folder(alias, &requirer.folder, &mut Vec::new())?
+            alias_folder(alias, requirer.relative_base(), &mut Vec::new())?
         };
         return Ok(Target::Disk(normalize(&base.join(rest))));
     }
@@ -368,6 +369,36 @@ mod tests {
         );
         let target = resolve("@lib/x", &Requirer::chunk(root.join("a/b"))).unwrap();
         assert_eq!(target, Target::Disk(root.join("a/near/x")));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn resolve_should_start_the_alias_search_of_an_init_at_its_folders_parent() {
+        let root = tree(
+            "init-alias",
+            &[
+                ("a/.luaurc", r#"{"aliases":{"lib":"far"}}"#),
+                ("a/b/.luaurc", r#"{"aliases":{"lib":"near","only":"own"}}"#),
+                ("a/b/init.luau", ""),
+                ("a/b/f.luau", ""),
+            ],
+        );
+        let init = Requirer::file(&root.join("a/b/init.luau"));
+        let plain = Requirer::file(&root.join("a/b/f.luau"));
+        assert_eq!(
+            resolve("@lib/x", &init).unwrap(),
+            Target::Disk(root.join("a/far/x"))
+        );
+        assert_eq!(
+            resolve("@lib/x", &plain).unwrap(),
+            Target::Disk(root.join("a/b/near/x"))
+        );
+        let message = resolve("@only/x", &init).unwrap_err().to_string();
+        assert!(message.contains("\"@only\""), "{message}");
+        assert_eq!(
+            resolve("@only/x", &plain).unwrap(),
+            Target::Disk(root.join("a/b/own/x"))
+        );
         let _ = fs::remove_dir_all(root);
     }
 
