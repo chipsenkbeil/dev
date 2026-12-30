@@ -1900,6 +1900,10 @@ M.CHECK_OPEN = "(check: "
 ---The prefix of the comment `check` writes, which no note may begin with.
 M.CHECK_PREFIX = "dev-check:"
 
+---The prefix of the comment `check` writes for the hits in a change description, which no note may
+---begin with.
+M.DESCRIPTION_PREFIX = "dev-description:"
+
 ---The prefix of the comment `review` writes, which no note may begin with.
 M.REVIEW_PREFIX = "dev-review:"
 
@@ -1952,6 +1956,7 @@ local RESERVED_PREFIXES = {
     M.ANSWER_PREFIX,
     M.LIFT_PREFIX,
     M.CHECK_PREFIX,
+    M.DESCRIPTION_PREFIX,
     M.REVIEW_PREFIX,
     M.TURN_PREFIX,
     M.CLAIM_PREFIX,

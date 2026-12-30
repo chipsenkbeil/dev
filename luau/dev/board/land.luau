@@ -7,6 +7,7 @@ local config = require("@dev/config")
 local command = require("@dev/command")
 local os = require("@dev/os")
 local forge = require("@dev/forge")
+local prose = require("@dev/prose")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local remote = require("@dev/remote")
@@ -267,6 +268,94 @@ function M.state(root: string): (check.State?, string?)
         return nil, "The working-copy commit has no description."
     end
     return state, nil
+end
+
+---The prose rules whose hits in a description print as advice and refuse nothing at land.
+local ADVICE_ONLY: { [string]: boolean } = {
+    [prose.Rule.GATE_WORD] = true,
+    [prose.Rule.AS_REASON] = true,
+    [prose.Rule.VAGUE_RECENCY] = true,
+}
+
+---One place where a commit description breaks a prose rule.
+export type Finding = {
+    ---the one-based line of the description
+    line: number,
+    ---the name of the rule
+    rule: string,
+    ---the text that broke the rule
+    text: string,
+    ---true when land refuses a description with this hit
+    refuses: boolean,
+}
+
+---Read the description of a commit.
+---@param root the project root
+---@param commit the commit id
+---@return the description, nil when the version control tool could not read it
+function M.description(root: string, commit: string): string?
+    if vcs.backend(root) == vcs.GIT then
+        return git_out(root, "log", "-1", "--format=%B", commit)
+    end
+    return jj_out(root, "log", "-r", commit, "--no-graph", "-T", "description")
+end
+
+---Check the description of a commit as commit text.
+---@param root the project root
+---@param commit the commit id
+---@return the hits in line order, nil when the description could not be read
+function M.description_findings(root: string, commit: string): { Finding }?
+    local text = M.description(root, commit)
+    if text == nil then
+        return nil
+    end
+    local found: { Finding } = {}
+    for _, hit in prose.check(text, "commit") do
+        found[#found + 1] = {
+            line = hit.line,
+            rule = hit.rule,
+            text = hit.text,
+            refuses = not ADVICE_ONLY[hit.rule],
+        }
+    end
+    return found
+end
+
+---Describe one hit in a description, with what land does about it.
+---@param finding the hit
+---@return the line to print
+function M.description_line(finding: Finding): string
+    local verdict = if finding.refuses then "land refuses it" else "advice only"
+    local advice = prose.advice(finding.rule)
+    return `line {finding.line}: {finding.rule} "{finding.text}", {verdict}. {advice}`
+end
+
+---Count the hits that make land refuse.
+---@param findings the hits
+---@return how many refuse
+function M.description_refusals(findings: { Finding }): number
+    local count = 0
+    for _, finding in findings do
+        if finding.refuses then
+            count += 1
+        end
+    end
+    return count
+end
+
+---Write the body of the comment that keeps the hits in a description.
+---@param commit the full commit id the description belongs to
+---@param findings the hits, at least one
+---@return the comment body
+function M.description_record(commit: string, findings: { Finding }): string
+    local refusals = M.description_refusals(findings)
+    local lines = {
+        `{core.DESCRIPTION_PREFIX} commit={commit} hits={#findings} refuses={refusals}`,
+    }
+    for _, finding in findings do
+        lines[#lines + 1] = M.description_line(finding)
+    end
+    return table.concat(lines, "\n")
 end
 
 local function of_change(record: { change: string }, state: check.State): boolean

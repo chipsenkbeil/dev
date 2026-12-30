@@ -346,7 +346,75 @@ end)
 test("an attribution trailer is a hit and a Change-Id trailer is not", function()
     local text =
         "Add it\n\nChange-Id: I0123\nCo-Authored-By: Someone <a@b.c>\nGenerated with a tool\n"
-    eq(found(text, "commit"), { at(4, Rule.ATTRIBUTION), at(5, Rule.ATTRIBUTION) })
+    eq(
+        found(text, "commit"),
+        { at(4, Rule.ATTRIBUTION), at(4, Rule.FOREIGN_TRAILER), at(5, Rule.ATTRIBUTION) }
+    )
+end)
+
+test("a hyphenated trailer other than Change-Id in the last paragraph is a hit", function()
+    local text = "Add it\n\nBody.\n\nSigned-off-by: X <a@b.c>\nChange-Id: I0123\n"
+    eq(found(text, "commit"), { at(5, Rule.FOREIGN_TRAILER) })
+    eq(found("Add it\n\nBody.\n\nChange-Id: I0123\n", "commit"), {})
+    eq(found("Add it\n\nSigned-off-by: X\n\nBody.\n", "commit"), {})
+    eq(found("build-info: add it\n", "commit"), {})
+    eq(found("Add it\n\nBody.\n\n```\nSigned-off-by: X\n```\n", "commit"), {})
+    eq(found(text, "markdown"), {})
+end)
+
+test("the wrapped body rule skips lists indents and the trailer block", function()
+    -- Build a line past 80 columns
+    local long = ("word "):rep(17)
+
+    -- Hit a paragraph of two plain lines, at the first of them
+    eq(found("Add it\n\nOne line of text\nsecond line of text\n", "commit"), {
+        at(3, Rule.WRAPPED_BODY),
+    })
+    eq(found("Add it\n\nOne\ntwo\n\nThree\nfour\n", "commit"), {
+        at(3, Rule.WRAPPED_BODY),
+        at(6, Rule.WRAPPED_BODY),
+    })
+
+    -- Skip a paragraph with a line past 80 columns
+    eq(found(`Add it\n\n{long}\nshort\n`, "commit"), {})
+
+    -- Count the line width past 80 columns, not at it
+    eq(found(`Add it\n\n{("a"):rep(80)}\nshort\n`, "commit"), { at(3, Rule.WRAPPED_BODY) })
+    eq(found(`Add it\n\n{("a"):rep(81)}\nshort\n`, "commit"), {})
+
+    -- Skip every list marker
+    eq(found("Add it\n\n1. one\n2. two\n", "commit"), {})
+    eq(found("Add it\n\n1) one\n2) two\n", "commit"), {})
+    eq(found("Add it\n\n* one\n* two\n", "commit"), {})
+    eq(found("Add it\n\n+ one\n+ two\n", "commit"), {})
+
+    -- Read a comment line inside a paragraph as absent, and stop at the scissors line
+    eq(found("Add it\n\nOne\n# note\ntwo\n", "commit"), { at(3, Rule.WRAPPED_BODY) })
+    eq(
+        found(
+            "Add it\n\nBody.\n# ------------------------ >8 ------------------------\none\ntwo\n",
+            "commit"
+        ),
+        {}
+    )
+
+    -- Skip a list under a label line and a list item with its continuation
+    eq(found("Add it\n\nChanges:\n- one\n- two\n", "commit"), {})
+    eq(found("Add it\n\n- one\n  more of one\n- two\n", "commit"), {})
+
+    -- Skip an indented block and a fenced block
+    eq(found("Add it\n\n    code a\n    code b\n", "commit"), {})
+    eq(found("Add it\n\n```\na\nb\n```\n", "commit"), {})
+
+    -- Skip the subject paragraph and the trailer block
+    eq(found("Add it\ncontinued\n", "commit"), {})
+    eq(found("Add it\n\nBody.\n\nSigned-off-by: X\nCloses: #1\n", "commit"), {
+        at(5, Rule.FOREIGN_TRAILER),
+    })
+    eq(found("Add it\n\nBody.\n\nChange-Id: I0123\nCloses: #1\n", "commit"), {})
+
+    -- Leave Markdown alone
+    eq(found("One\ntwo\n", "markdown"), {})
 end)
 
 test("attribution words in inline code are not a hit", function()
@@ -429,6 +497,7 @@ test("prose check reports a reason word, a banned phrase and an attribution line
             `{root}/doc.md:1: reason word "because": Attach the reason as a purpose infinitive in the same sentence.`,
             `{root}/doc.md:2: banned phrase "additionally": Cut it and state the fact.`,
             `{root}/COMMIT_EDITMSG:3: attribution "co-authored-by:": Remove it. A commit carries no attribution.`,
+            `{root}/COMMIT_EDITMSG:3: foreign trailer "Co-Authored-By": Remove the trailer. Only a Change-Id trailer belongs in a commit.`,
             "",
         }, "\n")
     )

@@ -10,6 +10,7 @@ local fs = require("@dev/fs")
 local json = require("@dev/json")
 local land = require("@dev/board/land")
 local pombcomment = require("@dev/board/pombcomment")
+local prose = require("@dev/prose")
 local review = require("@dev/board/review")
 local store = require("@dev/board/store")
 local support = require("./support")
@@ -5618,6 +5619,17 @@ test("a check start note that cannot be written is told and the check goes on", 
     ok(bodies[2]:find("dev-check:", 1, true), bodies[2])
 end)
 
+test("note refuses a body that begins with the dev-description prefix", function()
+    -- Refuse a note that forges the description comment
+    local root, home = setup()
+    local id = card_with(root, home, { "true" })
+    local forged = "  " .. board.DESCRIPTION_PREFIX:upper() .. " commit=x hits=1 refuses=0"
+    local out, code = dev(root, home, { "board", "note", id, forged })
+    eq(code, 1, out)
+    ok(out:find(board.DESCRIPTION_PREFIX, 1, true), out)
+    eq(#comments(home), 0)
+end)
+
 test("a check with run posts no start note", function()
     local out, code, _, _, started = group_check({ jobs = PASSED, attach = "8cb600" })
     eq(code, 0, out)
@@ -5870,6 +5882,82 @@ if has_jj then
         eq(code, 1, out)
         ok(out:find("changed while the checks ran", 1, true), out)
         eq(#comments(home), 0)
+    end)
+
+    local DESCRIPTION_PREFIX = board.DESCRIPTION_PREFIX
+
+    local function described(text)
+        -- Give a card a workspace with a described working-copy commit
+        local root, home, ws = workspace()
+        local id = card_with(root, home, { "true" })
+        jj(ws, "workspace", "rename", id)
+        jj(ws, "describe", "-m", text)
+        assert(fs.write(ws .. "/edited", "x"))
+
+        -- Check the card from that workspace
+        local out, code = dev(root, home, { "board", "check", id }, ws)
+        local want = jj(ws, "log", "-r", "@", "--no-graph", "-T", "commit_id ++ ' ' ++ change_id")
+        local commit, change = want:match("^(%x+) (%a+)")
+        return out, code, home, commit, change
+    end
+
+    local function description_bodies(home)
+        local bodies = {}
+        for _, comment in ipairs(all_comments(home)) do
+            if comment.body:sub(1, #DESCRIPTION_PREFIX) == DESCRIPTION_PREFIX then
+                bodies[#bodies + 1] = comment.body
+            end
+        end
+        return bodies
+    end
+
+    test("board check notes a description with a foreign trailer", function()
+        -- Check a commit whose description ends in an attribution trailer
+        local text = "feat: add it\n\nWrite it down.\n\nCo-Authored-By: Someone <a@b.c>\n"
+        local out, code, home, commit, change = described(text)
+        eq(code, 0, out)
+
+        -- Expect the output to name the line and say land refuses it
+        ok(out:find('line 5: foreign trailer "Co-Authored-By", land refuses it', 1, true), out)
+        ok(out:find("line 5: attribution", 1, true), out)
+
+        -- Expect one description comment that names the same lines
+        local bodies = description_bodies(home)
+        eq(#bodies, 1)
+        ok(bodies[1]:find("commit=" .. commit .. " hits=2 refuses=2", 1, true), bodies[1])
+        ok(bodies[1]:find('foreign trailer "Co-Authored-By"', 1, true), bodies[1])
+
+        -- Expect the record of the run to keep its one row and its sum
+        local head = expected_head(commit, change, "run", { "true" }) .. "\n1 pass -"
+        local records = {}
+        for _, comment in ipairs(all_comments(home)) do
+            if comment.body:sub(1, #board.CHECK_PREFIX) == board.CHECK_PREFIX then
+                records[#records + 1] = comment.body
+            end
+        end
+        eq(records, { head })
+    end)
+
+    test("board check reads the description as commit text", function()
+        -- Check a commit whose subject ends in a period and opens with a past tense verb
+        local text = "added the thing.\n\nSkip it because it broke\n"
+        local out, code, home = described(text)
+        eq(code, 0, out)
+
+        -- Expect the note to name the subject rules and the reason word
+        local bodies = description_bodies(home)
+        eq(#bodies, 1)
+        local Rule = prose.Rule
+        for _, want in ipairs({ Rule.SUBJECT_PERIOD, Rule.SUBJECT_TENSE, Rule.REASON_WORD }) do
+            ok(bodies[1]:find(want, 1, true), bodies[1])
+            ok(out:find(want, 1, true), out)
+        end
+
+        -- Expect a description that follows the rules to leave no comment and no line
+        local clean_out, clean_code, clean_home = described("feat: add the thing\n\nWrite it.\n")
+        eq(clean_code, 0, clean_out)
+        eq(description_bodies(clean_home), {})
+        eq(clean_out:find("description", 1, true), nil, clean_out)
     end)
 end
 

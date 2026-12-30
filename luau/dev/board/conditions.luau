@@ -13,6 +13,7 @@ M.KIND = {
     CLAIMANT = "claimant",
     OUTCOMES = "outcomes",
     COMMIT = "commit",
+    DESCRIPTION = "description",
     STANDALONE = "standalone",
     TEMPLATE = "template",
     TRIGGER = "trigger",

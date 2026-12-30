@@ -1288,12 +1288,13 @@ of `fallback` when `text` has none, and nil when neither has one.
   or `"commit"`. `kind_of(path)` names the kind from a file name:
   `COMMIT_EDITMSG` and a name ending in `.commit` or `.jjdescription` are
   commit text, and any other file is Markdown. `Rule` maps a constant such as
-  `SEMICOLON` to the rule's name, as `semicolon`.
-  - The 14 rules are `em dash`, `semicolon`, `banned phrase`, `gate word`,
+  `SEMICOLON` to the rule's name, as `semicolon`. `advice(rule)` returns the
+  sentence that says what to write in place of a hit.
+  - The 16 rules are `em dash`, `semicolon`, `banned phrase`, `gate word`,
     `reason word`, `as reason`, `vague recency`, `contrast frame`,
     `bold header`, `fence gloss`, `attribution`, `subject period`,
-    `subject tense` and `subject case`. The last four apply to commit text
-    only, and `fence gloss` to Markdown only.
+    `subject tense`, `subject case`, `foreign trailer` and `wrapped body`. The
+    last six apply to commit text only, and `fence gloss` to Markdown only.
   - A fenced code block, an inline code span, a double-quoted span, a URL and
     a block quote are never checked. In commit text the `#` comment lines
     and everything after a scissors line are skipped too.

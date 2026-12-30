@@ -2634,8 +2634,8 @@ catches a reviewer posting on the claimant's token, matches the token alone
 
 A comment does not count when its body begins with a prefix a dev command writes
 (`dev-check:`, `dev-review:`, `dev-turn:`, `dev-claim:`, `dev-tick:`,
-`dev-hold:`, `dev-answer:`). A comment whose kind is decision does not count
-either.
+`dev-hold:`, `dev-answer:`, `dev-description:`). A comment whose kind is
+decision does not count either.
 
 A client that posts through the claim's token, such as a dispatcher, satisfies
 the check with any text. A card with no claim record for its claimant is not
@@ -4541,6 +4541,32 @@ Which rows an `--expect-fail` baseline runs:
   standard rows it left out. The record lists only the rows that ran, with
   `rows` and `sum` counting those.
 
+The description note:
+
+- After it records the run, `check` reads the description of the commit it ran
+  at (`jj log -r REV --no-graph -T description`, or `git log -1 --format=%B
+  REV` in a git project) and runs the prose checker over it as commit text, the
+  same rules `dev prose check` applies to a `COMMIT_EDITMSG` file.
+- For each hit it prints `line N: RULE "TEXT"`, whether land refuses it or it is
+  advice only, and the advice for the rule. A line above them gives the commit,
+  the number of hits and the number land refuses.
+- It also posts one status comment that starts with `dev-description:` and holds
+  the same lines, as `dev-description: commit=<full commit id> hits=N
+  refuses=M`. The comment is advice. It is no row of the `dev-check:` record, so
+  the record's `rows` and `sum` stay as they are, and a description with no hit
+  writes no comment and prints no line. `note` refuses a text that begins with
+  `dev-description:`, as it does `dev-check:`.
+- Besides the rules `dev prose check` already holds, two rules read the whole
+  body. A hyphenated trailer in the last paragraph, other than `Change-Id`, is a
+  foreign trailer. A Gerrit repo gets its `Change-Id` after the check, and
+  that trailer is exempt. A body paragraph of two or more consecutive lines
+  that are not list items is a wrapped body, unless the paragraph holds a line
+  past 80 columns, or sits in a fence, an indented block or the trailer block.
+  A list under a label line is no wrapped body. The first paragraph is the
+  subject and is never one.
+- A line that starts with `#` is a comment line of commit text, so the checker
+  skips it and a Markdown heading in a body goes unchecked.
+
 When the comment cannot be written:
 
 - If Pomb is unreachable, a timeout occurs or a fence is refused, the command
@@ -4792,7 +4818,8 @@ while trunk has moved: land rebases and reruns rows first. It takes one card.
 Each record names a `kind`, whether it is `met`, whether it `blocks` the land,
 the full `commit` it was judged at, a `text` and its `evidence`. The kinds, in
 the order land judges them, are `column`, `claimant`, `outcomes` (each outcome
-with its tick and who ticked it), `commit`, `standalone`, `template`, `trigger`,
+with its tick and who ticked it), `commit`, `description` (the number of prose
+hits in the commit text), `standalone`, `template`, `trigger`,
 `freeze`, `reviews` (the newest review and recheck of each kind with its
 verdict and commit), `test_review`, `credential`, `seats` (each seat with its
 holder, verdict and revision), `rechecks`, `check` (each row with its result
@@ -5061,6 +5088,16 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   `pass` for every checks row, in the card's row order. A `mode=expect-fail`
   record never counts, even when it does not parse, and neither does a
   `mode=partial` one.
+- The description of the landing commit, read again after the rebase whatever
+  the `dev-description:` comment said, passes the prose check as commit text.
+  A reword carries the check, so this read is what decides. Land refuses on
+  every hit of the semicolon, em dash, contrast frame, bold header, attribution,
+  subject period, subject tense, subject case, reason word, banned phrase,
+  foreign trailer and wrapped body rules. It names each as `The description
+  fails the prose check at line N: RULE "TEXT"` with the advice. Hits of the
+  `gate word`, `as reason` and `vague recency` rules are advice only: `check`
+  prints them and land refuses nothing for them. A body line that starts with
+  `#` goes unchecked.
 - The commit's parent is the current trunk, compared after
   `jj git fetch --remote <remote of record>`, with the remote taken from the
   forge settings (see `forge`). A failed fetch refuses. The git reads

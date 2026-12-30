@@ -622,6 +622,43 @@ local function write_record(
     return nil, message
 end
 
+---Read the description of a commit as commit text, write each hit in a comment and name them.
+---
+---The comment is advice that sits beside the record of the run and no row of it, so the rows and
+---the sum of the record stay as they are. A description with no hit writes nothing.
+---@param backend the board backend
+---@param card the card the check ran for
+---@param commit the full commit id the check ran at
+---@return lines the hits to print, with the line that says a comment was not written
+local function description_notes(backend: core.Backend, card: core.Card, commit: string): { string }
+    local found = land.description_findings(root_of(backend), commit)
+    if found == nil or #found == 0 then
+        return {}
+    end
+    local lines = {
+        string.format(
+            "The description of commit %s has %s, and land refuses %d.",
+            land.short(commit),
+            text.count(#found, "hit"),
+            land.description_refusals(found)
+        ),
+    }
+    for _, finding in ipairs(found) do
+        lines[#lines + 1] = "  " .. land.description_line(finding)
+    end
+    local held = claims.read(card.id)
+    local ok, message =
+        write_record(backend, card.id, land.description_record(commit, found), held and held.fence)
+    if not ok then
+        lines[#lines + 1] = string.format(
+            "The description comment was NOT written on card %s. %s",
+            card.id:sub(1, core.MIN_PREFIX),
+            text.sentence(message or "")
+        )
+    end
+    return lines
+end
+
 ---Name the commands that adopt each passed ci run of a card, for a record that was not written.
 ---
 ---A row kept from an earlier record is left out, as the card holds it already.
@@ -1392,6 +1429,11 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
         end
         shorts[#shorts + 1] = member_short
     end
+
+    -- Post the hits of the description as advice, which no row of the record holds
+    for _, line in ipairs(description_notes(backend, card, before.commit)) do
+        lines[#lines + 1] = line
+    end
     local summary = check.summarize(rows, flags.expect_fail)
     local verdict = string.format(
         "recorded on %s at commit %s: %d of %s passed",
@@ -1758,8 +1800,27 @@ local function land_conditions(backend: core.Backend, card: core.Card, who: Land
         return { ledger = ledger }
     end
     state = land.resolved(who.comments, state, root_of(backend))
-    local added = land.added(root_of(backend), state.commit)
     local tool = vcs.LABEL[vcs.backend(root_of(backend)) or vcs.JJ]
+    local described = land.description_findings(root_of(backend), state.commit)
+    local description_lines: { string } = {}
+    if described == nil then
+        description_lines[1] = `The description of the commit could not be read with {tool}.`
+    else
+        for _, finding in ipairs(described) do
+            if finding.refuses then
+                description_lines[#description_lines + 1] = "The description fails the prose check at "
+                    .. land.description_line(finding)
+            end
+        end
+    end
+    conditions.add(
+        ledger,
+        conditions.KIND.DESCRIPTION,
+        description_lines,
+        "The description of the commit passes the prose check.",
+        { hits = if described then #described else nil }
+    )
+    local added = land.added(root_of(backend), state.commit)
     local standalone_problem = tool .. " could not list the files the commit adds."
     if added then
         standalone_problem = standalone.land_problem(added, card.labels)

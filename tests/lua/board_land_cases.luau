@@ -13,6 +13,7 @@ local fs = require("@dev/fs")
 local json = require("@dev/json")
 local land = require("@dev/board/land")
 local localboard = require("@dev/board/localboard")
+local prose = require("@dev/prose")
 local review = require("@dev/board/review")
 local store = require("@dev/board/store")
 local support = require("./support")
@@ -4079,6 +4080,72 @@ if has_jj then
         jj(project.root, "describe", "-m", "feat: work")
         jj(project.root, "new", "-m", "next")
         refused(project, id, { "is empty" })
+    end)
+
+    test("land refuses a description that fails the prose check", function()
+        -- Verify a card whose check ran at a clean description
+        local project = jj_project()
+        local id = verified_card(project)
+
+        -- Reword it to hold a semicolon and a foreign trailer, which keeps the check
+        jj(
+            project.root,
+            "describe",
+            "-m",
+            "feat: work again\n\nRun it; stop.\n\nSigned-off-by: X <a@b.c>\n"
+        )
+
+        -- Refuse it and name each hit with the advice
+        local out = refused(project, id, {
+            "The description fails the prose check at line 3: semicolon",
+            "The description fails the prose check at line 5: foreign trailer",
+            "land refuses it",
+            "End the sentence",
+        })
+        eq(out:find("No run of `dev board check`", 1, true), nil, out)
+
+        -- Land it once the description follows the rules
+        jj(project.root, "describe", "-m", "feat: work again\n\nRun it and stop.\n")
+        local landed, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, landed)
+    end)
+
+    test("land refuses a commit whose description cannot be read", function()
+        -- Verify a card and make the description read fail
+        local project = jj_project()
+        local id = verified_card(project)
+
+        -- Refuse it and name the unreadable description
+        refused(project, id, { "The description of the commit could not be read" }, {
+            LOG_FAIL_AT = "description",
+        })
+    end)
+
+    test("land does not refuse on the advice only rules", function()
+        -- Verify a card and reword it to hold a gate word, an as reason and a vague recency
+        local project = jj_project()
+        local id = verified_card(project)
+        jj(
+            project.root,
+            "describe",
+            "-m",
+            "feat: work again\n\nThe gate runs first, as it was recently slow.\n"
+        )
+
+        -- Check it and see each hit print as advice
+        local checked_out, checked_code = dev(project, { "board", "check", id })
+        eq(checked_code, 0, checked_out)
+        local Rule = prose.Rule
+        for _, rule in ipairs({ Rule.GATE_WORD, Rule.AS_REASON, Rule.VAGUE_RECENCY }) do
+            ok(checked_out:find(rule, 1, true), checked_out)
+        end
+        ok(checked_out:find("and land refuses 0", 1, true), checked_out)
+        eq(checked_out:find("land refuses it", 1, true), nil, checked_out)
+
+        -- Land it
+        local out, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(code, 0, out)
+        eq(column_of(project.home, id), support.COLUMN_NAME.DONE)
     end)
 
     test("a check run at an older commit or with a failing row does not count", function()
@@ -9733,6 +9800,22 @@ test("land.git.lands rebases a card onto fetched trunk and pushes it", function(
     eq(note.kind, board.NoteKind.DONE)
     ok(note.body:find("Landed commit " .. landed:sub(1, 12), 1, true), note.body)
     eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+end)
+
+test("land.git.refuses a description that fails the prose check", function()
+    -- Approve a card, then reword its commit to hold a semicolon
+    local project = git_project()
+    local id = project.id
+    git_approve(project)
+    support.git(project.root, "commit", "-q", "--amend", "-m", "feat: work\n\nRun it; stop.")
+
+    -- Refuse it, name the hit and leave trunk alone
+    local trunk = git_remote_master(project)
+    local out, code = git_dev(project, { "board", "land", id })
+    eq(code, 1, out)
+    ok(out:find("The description fails the prose check at line 3: semicolon", 1, true), out)
+    eq(git_remote_master(project), trunk)
+    ok(column_of(project.home, id) ~= board.DEFAULT_NAMES.done, column_of(project.home, id))
 end)
 
 test("land.git.recheck reruns trunk's rows when the change empties its own", function()

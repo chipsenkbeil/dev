@@ -191,6 +191,40 @@ test("land dry run lists every condition with its state and the commit judged", 
     eq(report.lands, false)
 end)
 
+test(
+    "land dry run lists a description that breaks the prose rules as an unmet condition",
+    function()
+        -- Judge a card whose commit text holds an attribution trailer
+        local root, state, bin = project()
+        local clean = judge(bin, root, card_in(COLUMN.VERIFY), approved(state))
+        eq(find(clean.ledger, KIND.DESCRIPTION).met, true)
+        git(
+            root,
+            "commit",
+            "-q",
+            "--amend",
+            "-m",
+            "feat: x",
+            "-m",
+            "Co-Authored-By: A <a@example.com>"
+        )
+        local found = judge(bin, root, card_in(COLUMN.VERIFY), approved(state))
+
+        -- Check the condition blocks, names the rule and keeps the verdict from landing
+        local description = find(found.ledger, KIND.DESCRIPTION)
+        eq(description.met, false)
+        eq(description.blocks, true)
+        ok(
+            description.text:find("The description fails the prose check at line 3", 1, true),
+            description.text
+        )
+        ok(description.text:find("attribution", 1, true), description.text)
+        ok(description.evidence.hits >= 2, "hits")
+        local report = conditions.report(CARD_ID, found.ledger, state.commit, trunk_at(state, true))
+        eq(report.lands, false)
+    end
+)
+
 test("a dry run of a card with every condition met lands, and trunk decides provisional", function()
     -- Judge a verified card with a passing check, clean reviews and an unanswered comment
     local root, state, bin = project()

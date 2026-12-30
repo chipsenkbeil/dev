@@ -27,6 +27,8 @@ export type RuleName =
     | "subject period"
     | "subject tense"
     | "subject case"
+    | "foreign trailer"
+    | "wrapped body"
 
 ---One place where a text breaks a mechanical prose rule.
 export type Hit = {
@@ -61,8 +63,41 @@ local RULE_NAMES: { [string]: RuleName } = {
     SUBJECT_PERIOD = "subject period",
     SUBJECT_TENSE = "subject tense",
     SUBJECT_CASE = "subject case",
+    FOREIGN_TRAILER = "foreign trailer",
+    WRAPPED_BODY = "wrapped body",
 }
 M.Rule = RULE_NAMES
+
+---What to write in place of the text each rule matched.
+local ADVICE: { [string]: string } = {
+    [RULE_NAMES.EM_DASH] = "Put the aside in parentheses, "
+        .. "or use a double hyphen for an attribution.",
+    [RULE_NAMES.SEMICOLON] = "End the sentence, or chain the clauses with and, or or otherwise.",
+    [RULE_NAMES.BANNED_PHRASE] = "Cut it and state the fact.",
+    [RULE_NAMES.GATE_WORD] = "Write behind, requires, guards or blocks, or name the condition.",
+    [RULE_NAMES.REASON_WORD] = "Attach the reason as a purpose infinitive in the same sentence.",
+    [RULE_NAMES.AS_REASON] = "Drop the reason, or use a purpose infinitive, "
+        .. "or write plain so for a consequence.",
+    [RULE_NAMES.VAGUE_RECENCY] = "Name the version, date or number.",
+    [RULE_NAMES.CONTRAST_FRAME] = "Assert the second half on its own.",
+    [RULE_NAMES.BOLD_HEADER] = "Write a plain bullet with no bolded lead-in.",
+    [RULE_NAMES.FENCE_GLOSS] = "Delete the line or move it into the intro above the fence.",
+    [RULE_NAMES.ATTRIBUTION] = "Remove it. A commit carries no attribution.",
+    [RULE_NAMES.SUBJECT_PERIOD] = "End the subject on its last word.",
+    [RULE_NAMES.SUBJECT_TENSE] = "Start with the bare imperative, as in add or fix.",
+    [RULE_NAMES.SUBJECT_CASE] = "Start the text after the type(scope) prefix "
+        .. "with a lowercase letter.",
+    [RULE_NAMES.FOREIGN_TRAILER] = "Remove the trailer. "
+        .. "Only a Change-Id trailer belongs in a commit.",
+    [RULE_NAMES.WRAPPED_BODY] = "Write each paragraph as one line and let the viewer wrap it.",
+}
+
+---Say what to write in place of the text a rule matched.
+---@param rule the name of the rule that matched
+---@return the advice, one sentence or two
+function M.advice(rule: string): string
+    return ADVICE[rule] or ""
+end
 
 local EM_DASH = "\u{2014}"
 local EN_DASH = "\u{2013}"
@@ -179,6 +214,10 @@ local COMMIT_FILES = { COMMIT_EDITMSG = true }
 local COMMIT_EXTENSIONS = { ".commit", ".jjdescription" }
 ---Pattern for the scissors line that ends commit text.
 local SCISSORS = "^# %-+ >8"
+---Longest line of a commit body that counts as wrapped.
+local WRAP_COLUMNS = 80
+---Name of the trailer that Gerrit adds after the checks.
+local CHANGE_ID = "Change-Id"
 
 ---Name the kind of text a file holds from its path.
 function M.kind_of(path: string): Kind
@@ -462,6 +501,113 @@ local function subject_hits(subject: string, add: (rule: RuleName, found: string
     end
 end
 
+local function trailer_name(line: string): string?
+    return line:match("^(%a%w*%-[%w%-]*):%s")
+end
+
+local function is_list_item(line: string): boolean
+    return line:find("^[-*+]%s") ~= nil or line:find("^%d+[.)]%s") ~= nil
+end
+
+local function paragraphs_of(lines: { string }, in_code: { boolean }): { { number } }
+    local found: { { number } } = {}
+    local current: { number }? = nil
+    for index, line in lines do
+        if line:find(SCISSORS) then
+            break
+        end
+        local fenced = in_code[index]
+        if not fenced and line:sub(1, 1) == "#" then
+            continue
+        end
+        if not fenced and line:find("%S") == nil then
+            current = nil
+            continue
+        end
+        if current == nil then
+            current = {}
+            found[#found + 1] = current
+        end
+        table.insert(current :: { number }, index)
+    end
+    return found
+end
+
+local function wrapped_runs(
+    paragraph: { number },
+    lines: { string },
+    in_code: { boolean }
+): { number }
+    for _, index in paragraph do
+        if not in_code[index] and #lines[index] > WRAP_COLUMNS then
+            return {}
+        end
+    end
+    local starts: { number } = {}
+    local first: number? = nil
+    local length = 0
+    for _, index in paragraph do
+        local line = lines[index]
+        local plain = not in_code[index]
+            and line:find("^%s") == nil
+            and not is_list_item(line)
+            and is_prose(line)
+        if not plain then
+            length = 0
+            continue
+        end
+        length += 1
+        if length == 1 then
+            first = index
+        elseif length == 2 and first ~= nil then
+            starts[#starts + 1] = first
+        end
+    end
+    return starts
+end
+
+---Name the lines of a commit body that break a rule only whole paragraphs decide.
+---
+---The first paragraph is the subject. A last paragraph that holds a hyphenated trailer line is the
+---trailer block, where every such line but Change-Id is foreign. Every other paragraph that holds
+---no line past the wrap column is wrapped where two plain lines follow each other.
+local function body_findings(
+    lines: { string },
+    in_code: { boolean }
+): ({ [number]: string }, { [number]: boolean })
+    local trailers: { [number]: string } = {}
+    local wrapped: { [number]: boolean } = {}
+    local paragraphs = paragraphs_of(lines, in_code)
+    for position, paragraph in paragraphs do
+        if position == 1 then
+            continue
+        end
+        local names: { [number]: string } = {}
+        local is_trailer_block = false
+        if position == #paragraphs then
+            for _, index in paragraph do
+                local name = if in_code[index] then nil else trailer_name(lines[index])
+                if name ~= nil then
+                    names[index] = name
+                    is_trailer_block = true
+                end
+            end
+        end
+        if is_trailer_block then
+            for index, name in names do
+                if name ~= CHANGE_ID then
+                    trailers[index] = name
+                end
+            end
+            continue
+        end
+        for _, index in wrapped_runs(paragraph, lines, in_code) do
+            wrapped[index] = true
+        end
+    end
+    return trailers, wrapped
+end
+
 ---Find every place where a text breaks a mechanical prose rule, in line order.
 ---
 ---A fenced code block, an inline code span, a double-quoted span, a URL and a Markdown block
@@ -478,6 +624,13 @@ function M.check(text: string, kind: Kind): { Hit }
         for _, line in fence_glosses(lines, in_code, closers) do
             gloss_lines[line] = true
         end
+    end
+
+    -- Find the trailer lines and the wrapped paragraphs of a commit body
+    local trailers: { [number]: string } = {}
+    local wrapped: { [number]: boolean } = {}
+    if kind == "commit" then
+        trailers, wrapped = body_findings(lines, in_code)
     end
 
     -- Check every line that is neither code nor quoted
@@ -520,6 +673,12 @@ function M.check(text: string, kind: Kind): { Hit }
             end
             if is_subject then
                 subject_hits(line, add)
+            end
+            if trailers[index] ~= nil then
+                add(RULE_NAMES.FOREIGN_TRAILER, trailers[index])
+            end
+            if wrapped[index] then
+                add(RULE_NAMES.WRAPPED_BODY, line:match("^%s*(.-)%s*$") or line)
             end
         end
     end
