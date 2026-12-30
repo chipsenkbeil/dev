@@ -4337,7 +4337,10 @@ Rows that share one ci run:
   leads, and the ci run holds the full log. A word that no test name holds
   stays an `error`. A row whose words no result line of that log names, as a
   bats log that names test cases and never files, runs on its own and records
-  that run's result. An empty log reads the same way.
+  that run's result. An empty log reads the same way. A failed job that
+  another row of the run names, such as lint, leaves the row to its test log.
+  A failed job that no row of the run names fails the row, with a reason that
+  names the job.
 - `--timeout` bounds the one run. A run that outlasts it records each of its
   rows as `timeout` with the state reason.
 - A refused run counts as a refusal of its first row.

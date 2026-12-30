@@ -829,6 +829,8 @@ type SettleGuestsOpts = {
     kept: { [number]: check.RecordRow },
     ---variables set for each row
     env: { [string]: string | number },
+    ---the jobs the rows of the host's run name, nil when the host ran alone
+    named: { [string]: boolean }?,
 }
 
 ---@param settle the rows and where they ran
@@ -886,7 +888,7 @@ local function settle_guests(settle: SettleGuestsOpts): number?
             )
         )
         local unread: { number } = {}
-        local read, bare = check.folded(host, asked, flags.expect_fail)
+        local read, bare = check.folded(host, asked, flags.expect_fail, settle.named)
         for k, row in ipairs(read) do
             rows[open[k]] = row
             if row.unread then
@@ -1320,6 +1322,15 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
         end
     end
     if fold then
+        local named: { [string]: boolean }? = nil
+        if plan and shared[fold.host] then
+            named = {}
+            for _, entry in ipairs(plan.rows) do
+                if entry.job then
+                    named[entry.job] = true
+                end
+            end
+        end
         local refused = settle_guests({
             check = opts,
             fold = fold,
@@ -1328,6 +1339,7 @@ local function check_rows(opts: CheckRowsOpts): clock.Result
             rows = rows,
             kept = kept,
             env = env,
+            named = named,
         })
         if refused then
             return failure(

@@ -1779,9 +1779,15 @@ export type Guest = {
 ---@param host the plain test row, which holds the ci run id
 ---@param guests the rows to record, each with a non-empty word list
 ---@param expect_fail whether the run is meant to show the guests failing
+---@param named the jobs the rows of the host's run name, which `test` joins, nil for `test` alone
 ---@return one row for each guest, in the order given, with `unread` set on a guest no log line names
 ---@return bare true when the log was read and holds no result line, so no guest is unread
-function M.folded(host: Row, guests: { Guest }, expect_fail: boolean?): ({ Row }, boolean)
+function M.folded(
+    host: Row,
+    guests: { Guest },
+    expect_fail: boolean?,
+    named: { [string]: boolean }?
+): ({ Row }, boolean)
     local timed_out = host.result == M.Result.TIMEOUT
     local log = ""
     local broken: string?
@@ -1792,7 +1798,11 @@ function M.folded(host: Row, guests: { Guest }, expect_fail: boolean?): ({ Row }
         if test_job and test_job.reused then
             log_run = test_job.reused
         end
-        local stray = results and unclaimed_failures(results, { [STANDARD_TEST] = true }) or {}
+        local claimed: { [string]: boolean } = { [STANDARD_TEST] = true }
+        for job in pairs(named or {}) do
+            claimed[job] = true
+        end
+        local stray = results and unclaimed_failures(results, claimed) or {}
         if #stray > 0 then
             broken = `The ci run {host.run_id} failed on job {table.concat(stray, ", ")}.`
         elseif status == PASSED_STATE and host.result == M.Result.ERROR then

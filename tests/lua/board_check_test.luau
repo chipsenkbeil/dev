@@ -3891,6 +3891,51 @@ test("a folded host and its guests read fail when a job outside test failed", fu
     ok(not log:find("logs 8cb600", 1, true), log)
 end)
 
+local LINT_FAILED =
+    '{"name":"lint","state":"failed","exit_code":1},{"name":"test","state":"passed","exit_code":0}'
+local LINT_AND_TEST_FAILED =
+    '{"name":"lint","state":"failed","exit_code":1},{"name":"test","state":"failed","exit_code":3}'
+
+test(
+    "a folded guest reads its test log when the job that failed is one another row names",
+    function()
+        local out, code, body, log = group_check({
+            jobs = LINT_FAILED,
+            status = "failed",
+            run = group_run(0),
+            rows = FOLD_ROWS,
+            logs = FOLD_PASSED,
+        })
+        eq(code, 1, out)
+        local rows = check.parse(body).rows
+        eq(rows[1].result, "fail", body)
+        eq(rows[2].result, "pass", body)
+        eq(rows[3].result, "pass", body)
+        eq(rows[4].result, "pass", body)
+        ok(log:find("logs 8cb600 --job test", 1, true), log)
+    end
+)
+
+test("a folded guest reads fail from the log when lint and the test job both failed", function()
+    local out, code, body, log = group_check({
+        jobs = LINT_AND_TEST_FAILED,
+        status = "failed",
+        run = group_run(0),
+        rows = FOLD_ROWS,
+        logs = FOLD_ONE_FAILED,
+    })
+    eq(code, 1, out)
+    local rows = check.parse(body).rows
+    eq(rows[1].result, "fail", body)
+    eq(rows[2].result, "fail", body)
+    eq(rows[3].result, "pass", body)
+    eq(rows[4].result, "fail", body)
+    ok(rows[4].reason:find("tests/y_test.lua", 1, true), body)
+    ok(not rows[4].reason:find("lint", 1, true), body)
+    eq(select(2, log:gsub("mine/check/", "")), 1, log)
+    ok(not log:find("-- tests/y_test.lua", 1, true), log)
+end)
+
 test("a folded host and its guests read fail when the run reads failed", function()
     local out, code, body, log = group_check({
         jobs = PASSED,
