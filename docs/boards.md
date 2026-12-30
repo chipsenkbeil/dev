@@ -4392,11 +4392,16 @@ command.
 
 - The run id is the one from the `run <id>` line of `ci run --follow`, so
   `ci logs <id>` reads the row's log. It is `-` when the row printed none.
+- A check row prints exactly one ci run line. The same line printed twice is
+  one run. A row whose output names two or more different run ids ends as an
+  `error` with `-` for its run id, and its note names every id it saw. Its
+  pass or fail is read from none of the runs.
 - dev prints `row N run <id>` to standard error the moment the row's `run <id>`
   line is complete, before the row finishes, so a runner told to stop its own
-  runs finds the ids in its log. It prints one line per row, for the first
-  `run` line the row prints. A shared run prints one `rows N, M run <id>` line
-  for all its rows. `land`'s recheck and `ship` print none.
+  runs finds the ids in its log. It prints one line for each different run id
+  the row prints, so a row that prints two ids shows both before it ends as an
+  `error`. A shared run prints one `rows N, M run <id>` line for all its rows.
+  `land`'s recheck and `ship` print none.
 - A row for a file the `mac_only` setting lists is recorded as `not-run` with
   `-` for its run id and starts no run. It does not make the check fail, and
   `land` accepts it as it does a `pass`.

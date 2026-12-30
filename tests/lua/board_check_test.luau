@@ -1512,7 +1512,7 @@ test("check.run hands each ci run id to on_run_id before the row ends", function
             argv = {
                 "sh",
                 "-c",
-                "echo run 8cb600; echo run ffffff; while [ ! -e seen ]; do sleep 0.1; done",
+                "echo run 8cb600; echo run 8cb600; while [ ! -e seen ]; do sleep 0.1; done",
             },
             seconds = 30,
             on_run_id = function(run_id: string)
@@ -1522,10 +1522,84 @@ test("check.run hands each ci run id to on_run_id before the row ends", function
         })
     end)
 
-    -- Check the row passed with only the first run id seen
+    -- Check the row passed with the repeated run id handed over once
     eq(row.result, "pass")
     eq(seen, { "8cb600" })
     eq(row.run_id, "8cb600")
+end)
+
+test("check refuses a row that prints two ci runs", function()
+    -- Run a row whose second run line names another run after the first was handed over
+    local dir = support.tempdir()
+    local seen = {}
+    local row
+    with_passing_ci(function()
+        row = check.run({
+            root = dir,
+            run = "row",
+            argv = {
+                "sh",
+                "-c",
+                "echo run 8cb600; while [ ! -e seen ]; do sleep 0.1; done; "
+                    .. "echo run ffffff; echo run 1f2e3d; echo run ffffff; echo run 2a3b4c",
+            },
+            seconds = 30,
+            on_run_id = function(run_id: string)
+                seen[#seen + 1] = run_id
+                assert(fs.write(dir .. "/seen", "x"))
+            end,
+        })
+    end)
+
+    -- Check the row is an error naming every id and reads no run
+    eq(row.result, "error")
+    eq(row.run_id, "-")
+    local listed = "4 different ci runs (8cb600, ffffff, 1f2e3d, 2a3b4c)"
+    ok(row.reason:find(listed, 1, true), row.reason)
+    eq(seen, { "8cb600", "ffffff", "1f2e3d", "2a3b4c" })
+end)
+
+test("check refuses a row that prints two ci runs and then times out", function()
+    -- Run a row that prints two run lines and then outlives its seconds
+    local row = check.run({
+        root = support.tempdir(),
+        run = "row",
+        argv = { "sh", "-c", "echo run 8cb600; echo run ffffff; sleep 30" },
+        seconds = 2,
+    })
+
+    -- Check it is an error naming both ids, not a timeout of either run
+    eq(row.result, "error")
+    eq(row.run_id, "-")
+    ok(row.reason:find("2 different ci runs (8cb600, ffffff)", 1, true), row.reason)
+end)
+
+test("check refuses a negated row that prints two ci runs", function()
+    -- Run a negated row that prints two run lines and exits 1
+    local row = check.run({
+        root = support.tempdir(),
+        run = "! row",
+        argv = { "sh", "-c", "echo run 8cb600; echo run ffffff; exit 1" },
+        seconds = 30,
+    })
+
+    -- Check it is an error, not the pass a negated exit 1 would be
+    eq(row.result, "error")
+    eq(row.run_id, "-")
+end)
+
+test("check reads no run from a failing row that prints two ci runs", function()
+    -- Run a failing row that prints two run lines
+    local row = check.run({
+        root = support.tempdir(),
+        run = "row",
+        argv = { "sh", "-c", "echo run 8cb600; echo run ffffff; exit 1" },
+        seconds = 30,
+    })
+
+    -- Check it is an error, not a fail read from either run
+    eq(row.result, "error")
+    eq(row.run_id, "-")
 end)
 
 test("check reads the failing case names", function()

@@ -1120,25 +1120,26 @@ local function wait_out_queue(
     end
 end
 
----Make the `on_text` callback that hands the first `run <id>` line to `on_run_id`.
----@param on_run_id called once with the id, nil to watch nothing
+---Make the `on_text` callback that hands each different `run <id>` line to `on_run_id`.
+---@param on_run_id called once for each different id, nil to watch nothing
 ---@return watch the callback, nil when nothing is watched
 local function run_id_watcher(on_run_id: ((run_id: string) -> ())?): ((text: string) -> ())?
     if not on_run_id then
         return nil
     end
-    local pending, announced = "", false
+    local pending = ""
+    local announced: { [string]: boolean } = {}
     return function(text: string)
         pending = pending .. text
-        while not announced do
+        while true do
             local line, rest = pending:match("^([^\n]*)\n(.*)$")
             if not line or not rest then
                 return
             end
             pending = rest
             local id = line:match(RUN_LINE)
-            if id then
-                announced = true
+            if id and not announced[id] then
+                announced[id] = true
                 on_run_id(id)
             end
         end
@@ -1157,8 +1158,10 @@ function M.run(opts: RunOpts): Row
         on_text = run_id_watcher(opts.on_run_id),
     })
     local negated = opts.run:match(NEGATED) ~= nil
+    local ids = M.run_ids(output)
+    local clash = #ids > 1
     local queue_reason: string?
-    local started = code == TIMEOUT_EXIT and not negated and M.run_id(output)
+    local started = code == TIMEOUT_EXIT and not negated and not clash and ids[1]
     if started then
         local ended: Waited?
         ended, queue_reason = wait_out_queue(opts.root, started, opts.seconds, opts.on_wait)
@@ -1176,10 +1179,10 @@ function M.run(opts: RunOpts): Row
             note = string.format("The command failed with exit %d, which is an error.", code)
         end
     end
-    local run_id = M.run_id(output)
+    local run_id = not clash and M.run_id(output) or nil
     local reason: string?
     local refused: string?
-    if not run_id and code ~= 0 then
+    if not run_id and code ~= 0 and not clash then
         refused = hub_refusal(output, code)
     end
     local result = passed and not refused and M.Result.PASS or M.Result.FAIL
@@ -1221,6 +1224,13 @@ function M.run(opts: RunOpts): Row
             reason = last_line(output)
         end
     end
+    if clash then
+        result = M.Result.ERROR
+        local seen = table.concat(ids, ", ")
+        reason = `The row printed {#ids} different ci runs ({seen}).`
+            .. " A row must print one run line."
+        note = reason
+    end
     local files = failed_files(output)
     return {
         run = opts.run,
@@ -1235,17 +1245,27 @@ function M.run(opts: RunOpts): Row
     }
 end
 
----Find the ci run id a row printed, from the `run <id>` line of `ci run --follow`.
+---Find every different ci run id a row printed, in the order first seen.
 ---@param output the row's output, with standard error in it
----@return run_id the id, nil when no line names one
-function M.run_id(output: string): string?
+---@return ids the ids from the `run <id>` lines, each once
+function M.run_ids(output: string): { string }
+    local ids: { string } = {}
+    local seen: { [string]: boolean } = {}
     for line in output:gmatch("[^\n]+") do
         local id = line:match(RUN_LINE)
-        if id then
-            return id
+        if id and not seen[id] then
+            seen[id] = true
+            ids[#ids + 1] = id
         end
     end
-    return nil
+    return ids
+end
+
+---Find the ci run id a row printed, from the `run <id>` line of `ci run --follow`.
+---@param output the row's output, with standard error in it
+---@return run_id the first id, nil when no line names one
+function M.run_id(output: string): string?
+    return M.run_ids(output)[1]
 end
 
 ---Say whether a row is a plain `dev --remote JOB` row that can start on its own.
