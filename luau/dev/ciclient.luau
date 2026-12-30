@@ -19,6 +19,12 @@ M.NEW_FORMS_PROTOCOL = 134
 ---From it on, `ci run ls` runs a pipeline named `ls`, and `--all` and `-o` need `--list`.
 M.RUN_LIST_PROTOCOL = 145
 
+---The first ci protocol that has `ci project update`.
+---
+---It refreshes the Luau types of the ci table under `.ci/types` and merges the aliases into
+---`.ci/.luaurc`. A client below it refuses the command.
+M.PROJECT_UPDATE_PROTOCOL = 146
+
 local SECONDS_PER_HOUR = 3600
 ---Seconds in each duration unit.
 local UNIT_SECONDS: { [string]: number } = { s = 1, m = 60, h = SECONDS_PER_HOUR, d = 86400 }
@@ -88,6 +94,16 @@ function M.run_list(): string
         return "ls"
     end
     return "--list"
+end
+
+---Say whether the ci client has `ci project update`.
+---
+---The read follows the rule of `new_forms`: one read per process, and a failed read ends the run.
+---@return whether the client's protocol is `PROJECT_UPDATE_PROTOCOL` or above
+function M.project_update(): boolean
+    local known: number = protocol or read_protocol()
+    protocol = known
+    return known >= M.PROJECT_UPDATE_PROTOCOL
 end
 
 ---Pick the flag that names the project a run belongs to in `ci ps`.

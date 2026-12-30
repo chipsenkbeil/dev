@@ -590,3 +590,168 @@ test("a project list keeps the weight, tools and caller mark of each check", fun
     eq(lintset.is_heavy(checks[2]), true)
     eq(lintset.is_here(checks[2]), false)
 end)
+
+local PIPELINE = lines("--!strict", 'local ci = require("@ci")', "return ci", "")
+local TYPE_ERROR = ".ci/a.luau(2,7): (W000) TypeError: Type mismatch"
+
+type CiRun = {
+    ---the files of the project besides the lint command
+    files: { [string]: string },
+    ---the protocol of the fake ci, none for a PATH with no ci
+    protocol: string?,
+    ---what the stub luau-analyze prints, which also makes it exit 1
+    reported: string?,
+}
+
+-- Lint the .ci pipelines with a stub luau-analyze, and read back what each tool logged
+local function ci_lint(run: CiRun): (string, number?, string, boolean)
+    -- Lay out the project, with a log both stubs append to
+    local files = run.files
+    files["update.json"] = ""
+    local root = failing_root(files)
+    local report = run.reported or ""
+    local body = lines(
+        "#!/bin/sh",
+        `echo "analyze $*" >> {root}/log`,
+        'case "$*" in *.ci/*) [ -z "'
+            .. report
+            .. '" ] || { echo "'
+            .. report
+            .. '"; exit 1; } ;; esac',
+        "exit 0",
+        ""
+    )
+    assert(fs.write(`{root}/bin/luau-analyze`, body))
+    assert(os.run({ "chmod", "755", `{root}/bin/luau-analyze` }) == 0, "chmod failed")
+
+    -- Put the fake ci on the path, or only rg and the stub when there is no ci
+    local env = { CI = "", CI_PROTOCOL = run.protocol }
+    if run.protocol then
+        support.fake_ci(root)
+    else
+        assert(fs.symlink(assert(os.which("rg")), `{root}/bin/rg`))
+        env.PATH = `{root}/bin`
+    end
+    local out, code = support.dev(root, { "lint", "--only", "luau-analyze" }, { env = env })
+    local log = fs.read(`{root}/log`) or ""
+    local asked = fs.read(`{root}/log.version`) ~= nil
+    fs.remove(root, { recursive = true })
+    return out, code, log, asked
+end
+
+test("a ci pipeline with a type error fails lint after ci writes the types", function()
+    local out, code, log = ci_lint({
+        files = { [".ci/a.luau"] = PIPELINE },
+        protocol = "146",
+        reported = TYPE_ERROR,
+    })
+
+    -- Expect the step to name its writes, then the analyzer to run after the command
+    eq(code, 1)
+    contains(out, "> ci project update (rewrites .ci/types/ci.luau and .ci/types/.gitignore, ")
+    contains(out, "merges .ci/.luaurc)")
+    contains(out, "TypeError: Type mismatch")
+    ok(log:find("^project update\nanalyze .-%.ci/a%.luau"), log)
+end)
+
+test("a ci pipeline that type checks passes lint after ci writes the types", function()
+    local out, code, log = ci_lint({ files = { [".ci/a.luau"] = PIPELINE }, protocol = "146" })
+
+    eq(code, 0)
+    ok(not out:find("These checks failed", 1, true), out)
+    ok(log:find("^project update\nanalyze "), log)
+end)
+
+test("a ci luau file with no ci on path prints one missing tool line", function()
+    local out, code, log = ci_lint({
+        files = { [".ci/a.luau"] = PIPELINE, [".ci/b.luau"] = PIPELINE },
+        reported = TYPE_ERROR,
+    })
+
+    -- Expect one line, no failure, and no pipeline handed to the analyzer
+    eq(code, 0)
+    local line = "Tool ci not found. The ci project update check is skipped."
+    local first, last = out:find(line, 1, true)
+    ok(first, out)
+    ok(not out:find(line, last, true), out)
+    ok(not log:find(".ci/", 1, true), log)
+end)
+
+test("a repo with no luau under ci never runs the types command", function()
+    local out, code, log, asked = ci_lint({
+        files = { [".ci/jobs.lua"] = "return {}\n" },
+        protocol = "146",
+    })
+
+    -- Expect no ci call at all, not even the protocol read
+    eq(code, 0)
+    ok(not log:find("project", 1, true), log)
+    eq(asked, false)
+    ok(not out:find("ci project update", 1, true), out)
+end)
+
+test("a ci client below protocol 146 gets one line naming the protocol it needs", function()
+    for _, protocol in ipairs({ "140", "145" }) do
+        local out, code, log = ci_lint({
+            files = { [".ci/a.luau"] = PIPELINE, [".ci/b.luau"] = PIPELINE },
+            protocol = protocol,
+            reported = TYPE_ERROR,
+        })
+
+        -- Expect the one line, no call of the command and no pipeline analyzed
+        eq(code, 0)
+        local line = "The ci client must reach protocol 146 for Luau pipelines."
+        local first, last = out:find(line, 1, true)
+        ok(first, `protocol {protocol}: {out}`)
+        ok(not out:find(line, last, true), `protocol {protocol}: {out}`)
+        ok(not log:find("project", 1, true), `protocol {protocol}: {log}`)
+        ok(not log:find(".ci/", 1, true), `protocol {protocol}: {log}`)
+    end
+end)
+
+test("the generated ci types alone never start the types command", function()
+    local _, code, log, asked = ci_lint({
+        files = { [".ci/types/ci.luau"] = "return {}\n" },
+        protocol = "146",
+    })
+
+    -- Expect no ci call at all, since a types file is no pipeline
+    eq(code, 0)
+    ok(not log:find("project", 1, true), log)
+    eq(asked, false)
+end)
+
+test("ci project update exiting non-zero fails lint and leaves the pipelines unanalyzed", function()
+    local out, code, log = ci_lint({
+        files = { [".ci/a.luau"] = PIPELINE, ["rc"] = "3" },
+        protocol = "146",
+        reported = TYPE_ERROR,
+    })
+
+    -- Expect the exit code in the failure, and no pipeline handed to the analyzer
+    eq(code, 1)
+    contains(out, "The command `ci project update` exited 3.")
+    contains(out, "These checks failed: ci project update.")
+    ok(not log:find(".ci/", 1, true), log)
+end)
+
+test(
+    "a ci whose protocol read gives no number fails lint and leaves the pipelines alone",
+    function()
+        local out, code, log = ci_lint({
+            files = { [".ci/a.luau"] = PIPELINE },
+            protocol = '"x"',
+            reported = TYPE_ERROR,
+        })
+
+        -- Expect the failure naming the protocol read, and no call of the command
+        eq(code, 1)
+        contains(out, "The command `ci --json --version` gave no protocol.")
+        ok(not log:find("project", 1, true), log)
+        ok(not log:find(".ci/", 1, true), log)
+    end
+)
+
+test("the first ci protocol with project update is 146", function()
+    eq(require("@dev/ciclient").PROJECT_UPDATE_PROTOCOL, 146)
+end)

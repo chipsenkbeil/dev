@@ -1211,10 +1211,16 @@ of `fallback` when `text` has none, and nil when neither has one.
   and `--skip`, each with a word and repeatable, and the words of the table are
   their choices (`dev lint --help` lists them by category). It also fails a
   Luau doc summary with no closing period (the `luau-summaries` check), and the
-  shared `fmt` appends the missing periods. A repo needs a dev that holds the
-  module, so its `[dev] min_version` names the first release that does. A
-  check added to the module reaches every repo that calls it when its dev
-  upgrades.
+  shared `fmt` appends the missing periods. When `.ci` holds a `.luau` file, the
+  `luau-analyze` check first runs `ci project update` in the project root, which
+  rewrites `.ci/types/ci.luau` and `.ci/types/.gitignore` and merges
+  `.ci/.luaurc`, to make `require("@ci")` resolve. The command has no dry
+  run. With no ci on the PATH, or a ci client below protocol 146, the check
+  prints one line and leaves the `.ci` pipelines out of the analysis, and a
+  repo with no `.luau` file under `.ci` never runs the command. A repo needs a
+  dev that holds the module, so its `[dev] min_version` names the first release
+  that does. A check added to the module reaches every repo that calls it when
+  its dev upgrades.
 - `@dev/version`: `current` reads `dev.runtime.version`, and `compare` orders
   two semantic versions through `@dev/semver`. `dev.cli` refuses a project
   whose `[dev] min_version` is newer (`dev help flags`).
@@ -1223,7 +1229,10 @@ of `fallback` when `text` has none, and nil when neither has one.
   process and says whether it is `NEW_FORMS_PROTOCOL` (134) or above, and a
   failed read ends the run with an error. `run_list` and `project_flag` pick
   the word or flag, and `run_list` answers `ls` only from 134 up to
-  `RUN_LIST_PROTOCOL` (145). `duration` and `ttl` give a time flag the unit
+  `RUN_LIST_PROTOCOL` (145). `project_update` says whether the client has
+  `ci project update`, from `PROJECT_UPDATE_PROTOCOL` (146) up, and
+  `reachable` says whether the protocol can be read without ending the run.
+  `duration` and `ttl` give a time flag the unit
   ci needs (`dev help boxes`).
 - `@dev/host`: `kernel` and `arch`, the one place that reads the host's
   kernel and machine, and `Kernel`, the names `kernel` answers with

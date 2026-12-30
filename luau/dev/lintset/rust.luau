@@ -1,4 +1,5 @@
 --!strict
+local ciclient = require("@dev/ciclient")
 local command = require("@dev/command")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
@@ -33,6 +34,12 @@ non-zero when any failed.
 A check that runs a tool is named for it: `fmt`, `stylua`, `luau-analyze`, `sort` and `deny`, and
 the category `tools` holds those five. The categories `clippy` and `ast-grep` hold the checks of
 those tools.
+
+When `.ci` holds a `.luau` pipeline, the `luau-analyze` check first runs `ci project update` in the
+project root, to make `require("@ci")` resolve. The command rewrites `.ci/types/ci.luau` and
+`.ci/types/.gitignore` and merges `.ci/.luaurc`, and it has no dry run. With no ci on the PATH, or a
+ci client below protocol 146, the check prints one line and leaves the pipelines out of the
+analysis. A repo whose `.ci` holds no `.luau` file never runs it.
 
 The check `prose`, in the category `docs`, runs the mechanical prose rules over `README.md`, the
 Markdown under `docs` and the pages of `.dev/help`. It is baselined, so a file fails only when its
@@ -1005,8 +1012,61 @@ local function check_stylua(state: State)
     end
 end
 
+local CI_TYPES = "ci project update"
+
+local function is_ci_pipeline(file: string): boolean
+    return file:find("^%.ci/.+%.luau$") ~= nil and file:find("^%.ci/types/") == nil
+end
+
+---Write ci's Luau types, which the `.ci` pipelines read through `require("@ci")`.
+---
+---The command rewrites `.ci/types/ci.luau` and `.ci/types/.gitignore` and merges `.ci/.luaurc`, and
+---it has no dry run, so the progress line names those writes.
+---@return whether the types are in place and the pipelines can be analyzed
+local function write_ci_types(state: State): boolean
+    -- Stop at one line when ci is missing or too old, which would fail every require of @ci
+    local lint = state.lint
+    if not lint:have("ci", "Install ci and put it on PATH.", CI_TYPES) then
+        return false
+    end
+    if not ciclient.reachable() then
+        lint:fail(CI_TYPES, "The command `ci --json --version` gave no protocol.")
+        return false
+    end
+    if not ciclient.project_update() then
+        local need =
+            `The ci client must reach protocol {ciclient.PROJECT_UPDATE_PROTOCOL} for Luau pipelines`
+        command.note(`{need}. The .ci pipelines are not analyzed.`)
+        return false
+    end
+
+    -- Run the command in the project root
+    lint:step(
+        `{CI_TYPES} (rewrites .ci/types/ci.luau and .ci/types/.gitignore, merges .ci/.luaurc)`
+    )
+    local code = os.run({ "ci", "project", "update" }, { cwd = state.root })
+    if code ~= 0 then
+        lint:fail(CI_TYPES, "The command `ci project update` exited " .. code .. ".")
+        return false
+    end
+    return true
+end
+
 local function check_luau_analyze(state: State)
-    state.lint:luau_analyze(state.lint:dev_lua())
+    local lint = state.lint
+    local all = lint:dev_lua()
+    local others: { string } = {}
+    for _, file in ipairs(all) do
+        if not is_ci_pipeline(file) then
+            others[#others + 1] = file
+        end
+    end
+
+    -- Leave the pipelines out of the analysis when their types could not be written
+    if #others < #all and not write_ci_types(state) then
+        all = others
+    end
+    lint:luau_analyze(all)
 end
 
 local function check_clippy(state: State)
