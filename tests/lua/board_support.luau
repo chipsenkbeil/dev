@@ -849,10 +849,15 @@ end
 ---@param root the project root
 ---@param home the home directory
 ---@param args the command line after `dev`
+---@param extra variables to add to the environment
 ---@return the output
 ---@return the exit code
-local function pomb_dev(root, home, args)
-    return dev(root, home, args, { ROOT = root })
+local function pomb_dev(root, home, args, extra)
+    local env = { ROOT = root }
+    for name, value in pairs(extra or {}) do
+        env[name] = value
+    end
+    return dev(root, home, args, env)
 end
 
 ---Name the offline queue file of the board `dotfiles`.

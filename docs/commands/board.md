@@ -40,13 +40,17 @@ dev board add [flags] [name]
 
 ## dev board allow
 
-Replace a card's allow field with the guard rails it lifts
+Replace a card's allow field with the guard rails it lifts, as a lead
 
 **Usage**
 
 ```
-dev board allow [card] [words...]
+dev board allow [flags] [card] [words...]
 ```
+
+**Flags**
+
+- `--reason <string>`: Why the allow field changes
 
 **Arguments**
 

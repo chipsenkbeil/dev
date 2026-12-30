@@ -13,6 +13,8 @@ local ID_B = board_support.ID_B
 local ID_C = board_support.ID_C
 local ID_D = board_support.ID_D
 local V2 = board_support.V2
+local as_agent = board_support.as_agent
+local LEAD = board_support.LEAD
 local fake = board_support.fake
 local sample = board_support.sample
 local UNKNOWN_COLUMN = "?"
@@ -139,48 +141,73 @@ test(
 )
 
 test("allow replaces the field with the words once each, and none sends null", function()
-    local backend = fake(sample())
-    local result =
-        board.run("allow", { "11111111-a", "ci-edits", "test-edits", "ci-edits" }, backend)
-    eq(result.output, "set allow 11111111, ci-edits test-edits")
-    eq(backend.calls[1], { "set_field", ID_A, "allow", { "ci-edits", "test-edits" }, nil })
-    result = board.run("allow", { "11111111-a", "none" }, backend)
-    eq(result.output, "cleared allow 11111111")
-    eq(backend.calls[2], { "set_field", ID_A, "allow", json.null, nil })
+    as_agent(LEAD, function()
+        local backend = fake(sample())
+        local result = board.run(
+            "allow",
+            { "11111111-a", "ci-edits", "test-edits", "ci-edits", "--reason", "why" },
+            backend
+        )
+        eq(result.output, "set allow 11111111, ci-edits test-edits")
+        eq(backend.calls[1], { "set_field", ID_A, "allow", { "ci-edits", "test-edits" }, nil })
+        result = board.run("allow", { "11111111-a", "none", "--reason", "spent" }, backend)
+        eq(result.output, "cleared allow 11111111")
+        eq(backend.calls[3], { "set_field", ID_A, "allow", json.null, nil })
+        eq(backend.calls[4], {
+            "note",
+            ID_A,
+            "dotfiles/lead/1 clears this card's allow field, reason: spent",
+            { kind = "decision" },
+        })
+    end)
 end)
 
 test(
     "allow refuses no word, another word, none beside a word, an unknown card and a board without the field",
     function()
-        -- Refuse no word, another word, none beside a word and an unknown card
-        local backend = fake(sample())
-        eq(board.run("allow", { "11111111-a" }, backend).code, 2)
-        eq(board.run("allow", {}, backend).code, 2)
-        eq(board.run("allow", { "11111111-a", "everything" }, backend).code, 2)
-        eq(board.run("allow", { "11111111-a", "test-edits", "none" }, backend).code, 2)
-        eq(board.run("allow", { "deadbeef", "none" }, backend).code, 1)
+        as_agent(LEAD, function()
+            -- Refuse no word, another word, none beside a word and an unknown card
+            local backend = fake(sample())
+            eq(board.run("allow", { "11111111-a", "--reason", "why" }, backend).code, 2)
+            eq(board.run("allow", { "--reason", "why" }, backend).code, 2)
+            eq(
+                board.run("allow", { "11111111-a", "everything", "--reason", "why" }, backend).code,
+                2
+            )
+            eq(
+                board.run(
+                    "allow",
+                    { "11111111-a", "test-edits", "none", "--reason", "why" },
+                    backend
+                ).code,
+                2
+            )
+            eq(board.run("allow", { "deadbeef", "none", "--reason", "why" }, backend).code, 1)
 
-        -- Name the prefixed field on a board without it
-        backend.nofield = true
-        local prefixed = table.concat({
-            "[board.pomb]",
-            'field_prefix = "runner"',
-            "",
-        }, "\n")
-        support.with_user_config(prefixed, function()
-            local result = board.run("allow", { "11111111-a", "test-edits" }, backend)
-            eq(result.code, 1)
-            ok(result.message:find("no runner.allow field", 1, true), result.message)
+            -- Name the prefixed field on a board without it
+            backend.nofield = true
+            local prefixed = table.concat({
+                "[board.pomb]",
+                'field_prefix = "runner"',
+                "",
+            }, "\n")
+            support.with_user_config(prefixed, function()
+                local result =
+                    board.run("allow", { "11111111-a", "test-edits", "--reason", "why" }, backend)
+                eq(result.code, 1)
+                ok(result.message:find("no runner.allow field", 1, true), result.message)
+            end)
+
+            -- Name the default field when no prefix is configured
+            support.with_user_config("", function()
+                local result =
+                    board.run("allow", { "11111111-a", "test-edits", "--reason", "why" }, backend)
+                ok(result.message:find("no dev.allow field", 1, true), result.message)
+            end)
+
+            -- Write nothing
+            eq(#backend.calls, 0)
         end)
-
-        -- Name the default field when no prefix is configured
-        support.with_user_config("", function()
-            local result = board.run("allow", { "11111111-a", "test-edits" }, backend)
-            ok(result.message:find("no dev.allow field", 1, true), result.message)
-        end)
-
-        -- Write nothing
-        eq(#backend.calls, 0)
     end
 )
 

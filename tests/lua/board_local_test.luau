@@ -4088,8 +4088,14 @@ test("a local board stores a card's allow, tests and paths and shows them", func
         "1",
     })))
 
-    -- Store its allow list, tests and files
-    local out, code = dev(root, home, { "board", "allow", a, "ci-edits", "test-edits" })
+    -- Store its allow list as the lead, tests and files
+    local lead = { DEV_AGENT = "dotfiles/lead/1" }
+    local out, code = dev(
+        root,
+        home,
+        { "board", "allow", a, "ci-edits", "test-edits", "--reason", "tests only" },
+        lead
+    )
     eq(code, 0, out)
     eq(out, "set allow " .. a .. ", ci-edits test-edits\n")
     eq(document(file_of(home)).cards[1].allow, { "ci-edits", "test-edits" })
@@ -4112,13 +4118,80 @@ test("a local board stores a card's allow, tests and paths and shows them", func
     )
 
     -- Clear the allow list and refuse a bad value
-    out, code = dev(root, home, { "board", "allow", a, "none" })
+    out, code = dev(root, home, { "board", "allow", a, "none", "--reason", "spent" }, lead)
     eq(code, 0, out)
     eq(out, "cleared allow " .. a .. "\n")
     eq(document(file_of(home)).cards[1].allow, nil)
-    out, code = dev(root, home, { "board", "allow", a, "everything" })
+    out, code = dev(root, home, { "board", "allow", a, "everything", "--reason", "why" }, lead)
     eq(code, 2)
     eq(document(file_of(home)).cards[1].allow, nil)
+end)
+
+test("a lead sets allow with a reason note", function()
+    -- Add a card and set its allow field as the lead
+    local root, home = local_board()
+    local a = prefix_of((dev(root, home, {
+        "board",
+        "add",
+        "Bare",
+        "--column",
+        Column.ICEBOX,
+        "--problem",
+        "x",
+        "--size",
+        "1",
+    })))
+    local out, code = dev(
+        root,
+        home,
+        { "board", "allow", a, "test-edits", "--reason", "the card edits tests" },
+        { DEV_AGENT = "dotfiles/lead/1" }
+    )
+    eq(code, 0, out)
+
+    -- Show the decision note that names the lead and the reason
+    out = dev(root, home, { "board", "show", a })
+    ok(
+        out:find(
+            "dotfiles/lead/1 sets this card's allow field to test-edits, "
+                .. "reason: the card edits tests",
+            1,
+            true
+        ),
+        out
+    )
+    ok(out:find("decision", 1, true), out)
+end)
+
+test("allow without a reason is a usage error", function()
+    -- Set the allow field once as the lead
+    local root, home = local_board()
+    local a = prefix_of((dev(root, home, {
+        "board",
+        "add",
+        "Bare",
+        "--column",
+        Column.ICEBOX,
+        "--problem",
+        "x",
+        "--size",
+        "1",
+    })))
+    local lead = { DEV_AGENT = "dotfiles/lead/1" }
+    local out, code =
+        dev(root, home, { "board", "allow", a, "test-edits", "--reason", "first" }, lead)
+    eq(code, 0, out)
+
+    -- Leave the reason out for a set and for none
+    out, code = dev(root, home, { "board", "allow", a, "ci-edits" }, lead)
+    eq(code, 2, out)
+    ok(out:find("--reason", 1, true), out)
+    out, code = dev(root, home, { "board", "allow", a, "none" }, lead)
+    eq(code, 2, out)
+    ok(out:find("--reason", 1, true), out)
+
+    -- Keep the field as it was
+    eq(document(file_of(home)).cards[1].allow, { "test-edits" })
 end)
 
 test("queued allow, tests and paths replace the fields when Pomb answers again", function()
@@ -4128,26 +4201,36 @@ test("queued allow, tests and paths replace the fields when Pomb answers again",
 
     -- Queue an allow, a tests and a files write
     local id = ID_A:sub(1, 8)
-    local out, code = pomb_dev(root, home, { "board", "allow", id, "test-edits" })
+    local lead = { DEV_AGENT = "dotfiles/lead/1" }
+    local out, code =
+        pomb_dev(root, home, { "board", "allow", id, "test-edits", "--reason", "why" }, lead)
     eq(out, QUEUED)
     eq(code, 0)
-    out = pomb_dev(root, home, { "board", "tests", id, "one" })
+    out = pomb_dev(root, home, { "board", "tests", id, "one" }, lead)
     eq(out, QUEUED)
-    out = pomb_dev(root, home, { "board", "paths", id, "src/a.rs" })
+    out = pomb_dev(root, home, { "board", "paths", id, "src/a.rs" }, lead)
     eq(out, QUEUED)
 
     -- Read back the queue
     local entries = document(queue_path(home))
     eq(#entries, 3)
     eq(entries[1].sub, "allow")
-    eq(entries[1].args, { id, "test-edits" })
+    eq(entries[1].args, { id, "test-edits", "--reason", "why" })
 
-    -- Bring Pomb back and replay the fields
+    -- Bring Pomb back and replay the fields as the lead
     assert(fs.remove(root .. "/down"))
-    out = pomb_dev(root, home, { "board", "sync" })
+    out = pomb_dev(root, home, { "board", "sync" }, lead)
     eq(out, "synced allow aaaaaaaa\nsynced tests aaaaaaaa\nsynced paths aaaaaaaa\nsynced\n")
     local bodies = sent_bodies(root)
     ok(bodies:find('"runner.allow":["test-edits"]', 1, true), bodies)
+    ok(
+        bodies:find(
+            "dotfiles/lead/1 sets this card's allow field to test-edits, reason: why",
+            1,
+            true
+        ),
+        bodies
+    )
     ok(bodies:find('"runner.tests":"one"', 1, true), bodies)
     ok(bodies:find('"runner.files":"src/a.rs"', 1, true), bodies)
 end)

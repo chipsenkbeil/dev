@@ -32,8 +32,8 @@ dev board check 8af0e001 --expect-fail --timeout 2400
 dev board review 8af0e001 --kind code --by reviewer --rev @
 dev board lift 8af0e001 --reason "one LOW docs finding is left"
 dev land --card 8af0e001
-dev board allow 8af0e001 test-edits ci-edits
-dev board allow 8af0e001 none
+dev board allow 8af0e001 test-edits ci-edits --reason "tests only"
+dev board allow 8af0e001 none --reason "it is spent"
 dev board tests 8af0e001 one_should_be_one tests::two
 dev board paths 8af0e001 src/a.rs src/b.rs
 dev board outcome 8af0e001 "Two-line cards print in full."
@@ -1568,10 +1568,11 @@ field. The message reads
 ``The board has no runner.allow field. Run `dev board init` to add it.``
 `dev board init` defines all three.
 
-- `allow CARD WORD...`: sets `runner.allow`, a multiselect, to the JSON array
-  of `test-edits` and `ci-edits` given (duplicates dropped). `allow CARD none`
-  sends null to clear it. Any other word, or `none` with another word, is a
-  usage error (exit 2).
+- `allow CARD WORD... --reason TEXT`: sets `runner.allow`, a multiselect, to
+  the JSON array of `test-edits` and `ci-edits` given (duplicates dropped).
+  `allow CARD none --reason TEXT` sends null to clear it. Only a lead sets it,
+  and the reason is posted as a decision note. Any other word, or `none` with
+  another word, is a usage error (exit 2).
 - `tests CARD NAME...`: sets `runner.tests`, a multiline text field, to the
   names joined one per line. A blank name or one holding a line break is exit 2.
 - `paths CARD PATH...`: sets `runner.files`, a multiline text field, the same
@@ -5506,23 +5507,38 @@ Landing under a hold:
 
 ### allow
 
-`dev board allow CARD WORD...` replaces the card's `runner.allow` field with
-the JSON array of the words and prints `set allow <id prefix>, <words>`.
+`dev board allow CARD WORD... --reason TEXT` replaces the card's
+`runner.allow` field with the JSON array of the words and prints
+`set allow <id prefix>, <words>`.
 
+- Only a lead sets the field, whatever the card's claim and history: a name
+  whose role is `lead`, or a call with no agent name at a terminal (the owner).
+  Any other name, a claimant and a planner included, is refused with
+  `Only the lead sets a card's allow field. DEV_AGENT <name> is refused. Ask the
+  lead, with the card, the words and the reason.` (exit 1). A planner proposes
+  an allowance in a note.
+- `--reason TEXT` is required, for a set and for `none`. A missing or blank
+  reason is exit 2 and changes nothing. The checks run in this order: the lead,
+  the reason, the words, the card, the write.
 - Each word is `test-edits` or `ci-edits`, with duplicates dropped. They are the
   guard rails the card lifts.
 - It sends `PATCH /api/tasks/{id}` with
   `{"fields":{"runner.allow":["test-edits","ci-edits"]}}`, with the claim's
-  fence when this machine holds one.
+  fence when this machine holds one. It then posts a decision note,
+  `<DEV_AGENT> sets this card's allow field to <words>, reason: <reason>`,
+  where an unnamed terminal call reads `the owner` in place of the name.
 - `allow CARD none` sends `null` to clear the field and prints
-  `cleared allow <id prefix>`.
+  `cleared allow <id prefix>`. Its note reads
+  `<DEV_AGENT> clears this card's allow field, reason: <reason>`.
+- When the note fails, the old field is written back and the command fails with
+  the note's error.
 - No word, any other word, or `none` beside another word is exit 2. An unknown
   card is exit 1.
 - A Pomb board without the field is refused before any write with
   ``The board has no runner.allow field. Run `dev board init` to add it.``
   (exit 1).
-- Sending the same value twice changes nothing more, so it is queued while Pomb
-  is unreachable like `checks`.
+- It is queued while Pomb is unreachable like `checks`, and the replay writes
+  the field and then posts the note, so the replaying name must be a lead too.
 - A local board keeps the words in the card's `allow`.
 
 ### tests

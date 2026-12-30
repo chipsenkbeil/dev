@@ -177,9 +177,8 @@ Rules that follow from the contract:
     key.
 14. The tests guard is a check, with the board's test-edits allowance as its
     waiver. Only a lead may set or clear that allowance, with a reason posted
-    as a decision note. Until that lands, `dev board allow` passes on an
-    unclaimed card for a name that has not worked it and for a call with no
-    agent name, so an agent could waive the check and then take the card.
+    as a decision note. `dev board allow` refuses every other name, so an agent
+    cannot waive the check and then take the card.
 15. The board keeps what needs card state. The map from touched files to
     suites leaves the board code for `dev test --rev`. What belongs to the
     board stays there, and moves to the `pomb` command line when that exists.

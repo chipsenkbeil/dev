@@ -185,7 +185,7 @@ test("allow, tests and paths patch the task's fields whole, with the claim's fen
     local out, code = dev(
         root,
         home,
-        { "board", "allow", "11111111-a", "test-edits", "ci-edits" },
+        { "board", "allow", "11111111-a", "test-edits", "ci-edits", "--reason", "tests only" },
         { agent = LEAD }
     )
     eq(code, 0, out)
@@ -206,7 +206,12 @@ test("allow, tests and paths patch the task's fields whole, with the claim's fen
     eq(code, 0, out)
 
     -- Clear the allow list
-    out, code = dev(root, home, { "board", "allow", "11111111-a", "none" }, { agent = LEAD })
+    out, code = dev(
+        root,
+        home,
+        { "board", "allow", "11111111-a", "none", "--reason", "spent" },
+        { agent = LEAD }
+    )
     eq(code, 0, out)
     eq(out, "cleared allow 11111111\n")
 
@@ -220,6 +225,18 @@ test("allow, tests and paths patch the task's fields whole, with the claim's fen
     }) do
         ok(calls:find(body, 1, true), calls)
     end
+
+    -- Check each change posted its decision note
+    ok(
+        calls:find(
+            "dotfiles/lead/1 sets this card's allow field to test-edits, ci-edits, "
+                .. "reason: tests only",
+            1,
+            true
+        ),
+        calls
+    )
+    ok(calls:find("dotfiles/lead/1 clears this card's allow field, reason: spent", 1, true), calls)
 
     -- Check the patches carried the claim's fence
     local patched = block(calls, "PATCH /")
@@ -237,11 +254,12 @@ test(
 
         -- Set each field and check the refusal names it
         for _, case in ipairs({
-            { "allow", "test-edits", "runner.allow" },
+            { "allow", "test-edits", "runner.allow", "--reason", "why" },
             { "tests", "one", "runner.tests" },
             { "paths", "src/a.rs", "runner.files" },
         }) do
-            local out, code = dev(root, home, { "board", case[1], "11111111-a", case[2] })
+            local words = { "board", case[1], "11111111-a", case[2], table.unpack(case, 4) }
+            local out, code = dev(root, home, words, { agent = LEAD })
             eq(code, 1)
             ok(out:find("no " .. case[3] .. " field", 1, true), out)
         end

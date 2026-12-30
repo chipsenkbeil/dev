@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
+local json = require("@dev/json")
 local support = require("./support")
 local board_support = require("./board_support")
 local ID_C = board_support.ID_C
@@ -483,14 +484,13 @@ test("planner checks on a claimed card is refused", function()
     end)
 end)
 
----The allow, tests and files edits, each a subcommand with its card and one argument.
+---The tests and files edits, each a subcommand with its card and one argument.
 local GUARD_EDITS = {
-    { "allow", { "cccccccc", "ci-edits" } },
     { "tests", { "cccccccc", "one_test" } },
     { "paths", { "cccccccc", "src/a.rs" } },
 }
 
-test("a claimed card refuses allow, tests and paths from its claimant", function()
+test("a claimed card refuses tests and paths from its claimant", function()
     for _, edit in ipairs(GUARD_EDITS) do
         local backend = fake({ claimed_card() })
         as_agent("dotfiles/implementer/a", function()
@@ -610,7 +610,7 @@ test("paths --add names the added paths when the note fails after the write", fu
     end)
 end)
 
-test("a claimed card refuses allow, tests and paths from a non-lead name", function()
+test("a claimed card refuses tests and paths from a non-lead name", function()
     for _, edit in ipairs(GUARD_EDITS) do
         local backend = fake({ claimed_card() })
         as_agent(PLANNER, function()
@@ -622,7 +622,7 @@ test("a claimed card refuses allow, tests and paths from a non-lead name", funct
     end
 end)
 
-test("an unclaimed card still takes allow, tests and paths edits", function()
+test("an unclaimed card still takes tests and paths edits", function()
     for _, edit in ipairs(GUARD_EDITS) do
         local backend = fake({ colored("green") })
         as_agent(PLANNER, function()
@@ -631,6 +631,181 @@ test("an unclaimed card still takes allow, tests and paths edits", function()
             eq(backend.calls[#backend.calls][1], "set_field")
         end)
     end
+end)
+
+test("allow is refused to an unclaimed runner", function()
+    -- Name a runner that never worked the card
+    local backend = fake({ colored("green") })
+    as_agent("dotfiles/implementer/z", function()
+        local result =
+            cmd_board.run("allow", { "cccccccc", "test-edits", "--reason", "why" }, backend)
+
+        -- Refuse it with the lead-only reason and touch nothing
+        eq(result.code, 1)
+        ok(result.message:find("Only the lead sets a card's allow field.", 1, true), result.message)
+        ok(
+            result.message:find("DEV_AGENT dotfiles/implementer/z is refused", 1, true),
+            result.message
+        )
+        eq(#backend.calls, 0)
+    end)
+end)
+
+test("allow is refused to the claimant and a planner", function()
+    for _, name in ipairs({ "dotfiles/implementer/a", PLANNER }) do
+        -- Try to set the allow field of a claimed card
+        local backend = fake({ claimed_card() })
+        as_agent(name, function()
+            local result =
+                cmd_board.run("allow", { "cccccccc", "test-edits", "--reason", "why" }, backend)
+
+            -- Refuse it with the lead-only reason and touch nothing
+            eq(result.code, 1)
+            ok(
+                result.message:find("Only the lead sets a card's allow field.", 1, true),
+                result.message
+            )
+            ok(result.message:find("DEV_AGENT " .. name .. " is refused", 1, true), result.message)
+            eq(#backend.calls, 0)
+        end)
+    end
+end)
+
+test("allow is refused with no agent name", function()
+    -- Send no agent name and no terminal
+    local backend = fake({ colored("green") })
+    as_agent("", function()
+        local result =
+            cmd_board.run("allow", { "cccccccc", "test-edits", "--reason", "why" }, backend)
+
+        -- Refuse it and touch nothing
+        eq(result.code, 1)
+        ok(result.message:find("Only the lead sets a card's allow field.", 1, true), result.message)
+        eq(#backend.calls, 0)
+    end)
+end)
+
+test("a lead sets allow on a claimed card with a reason note", function()
+    -- Set the field as the lead
+    local backend = fake({ claimed_card() })
+    as_agent(LEAD, function()
+        local result = cmd_board.run(
+            "allow",
+            { "cccccccc", "ci-edits", "test-edits", "--reason", "a test-only card" },
+            backend
+        )
+        eq(result.code, nil, result.message)
+
+        -- Write the field and then the note that names the lead and the reason
+        eq(backend.calls[#backend.calls - 1], {
+            "set_field",
+            ID_C,
+            "allow",
+            { "ci-edits", "test-edits" },
+            nil,
+        })
+        eq(backend.calls[#backend.calls], {
+            "note",
+            ID_C,
+            "dotfiles/lead/1 sets this card's allow field to ci-edits, test-edits, "
+                .. "reason: a test-only card",
+            { kind = "decision" },
+        })
+    end)
+end)
+
+test("allow says so when the note fails and the old field cannot be put back", function()
+    -- Fail the note and then the write that restores the field
+    local card = claimed_card()
+    card.allow = { "ci-edits" }
+    local backend = fake({ card })
+    function backend:note()
+        return false, "Note refused."
+    end
+    local writes = 0
+    function backend:set_field()
+        writes = writes + 1
+        return writes == 1, "Write refused."
+    end
+
+    -- Name both failures and keep the result out of the queue
+    as_agent(LEAD, function()
+        local result = cmd_board.run("allow", { "cccccccc", "none", "--reason", "spent" }, backend)
+        eq(result.code, 1)
+        ok(result.message:find("Note refused.", 1, true), result.message)
+        ok(result.message:find("could not be put back. Write refused.", 1, true), result.message)
+        eq(result.unqueued, true)
+    end)
+end)
+
+test("allow clears the field again when the note fails on a card with no allow words", function()
+    -- Fail the note on a card whose allow field was empty
+    local card = claimed_card()
+    card.allow = {}
+    local backend = fake({ card })
+    function backend:note()
+        return false, "Board unavailable."
+    end
+
+    -- Write null back as the old field
+    as_agent(LEAD, function()
+        local result =
+            cmd_board.run("allow", { "cccccccc", "test-edits", "--reason", "why" }, backend)
+        eq(result.code, 1)
+        eq(backend.calls[#backend.calls], { "set_field", ID_C, "allow", json.null, nil })
+    end)
+end)
+
+test("allow refuses a non-lead before it reads the reason", function()
+    -- Leave the reason out as a runner
+    local backend = fake({ colored("green") })
+    as_agent("dotfiles/implementer/z", function()
+        local result = cmd_board.run("allow", { "cccccccc", "test-edits" }, backend)
+
+        -- Refuse it as a non-lead, not as a usage error
+        eq(result.code, 1)
+        ok(result.message:find("Only the lead sets a card's allow field.", 1, true), result.message)
+    end)
+end)
+
+test("allow puts the old field back when the note fails", function()
+    -- Make the note fail after the field is written
+    local card = claimed_card()
+    card.allow = { "ci-edits" }
+    local backend = fake({ card })
+    function backend:note()
+        return false, "Board unavailable."
+    end
+
+    -- Fail with the note's error and write the old words back
+    as_agent(LEAD, function()
+        local result = cmd_board.run("allow", { "cccccccc", "none", "--reason", "spent" }, backend)
+        eq(result.code, 1)
+        eq(result.message, "Board unavailable.")
+        eq(result.unqueued, true)
+        eq(backend.calls[#backend.calls - 1], { "set_field", ID_C, "allow", json.null, nil })
+        eq(backend.calls[#backend.calls], { "set_field", ID_C, "allow", { "ci-edits" }, nil })
+    end)
+end)
+
+test("allow without a reason is a usage error", function()
+    -- Leave the reason out, then blank it, for a set and for none
+    local backend = fake({ colored("green") })
+    as_agent(LEAD, function()
+        for _, words in ipairs({
+            { "cccccccc", "test-edits" },
+            { "cccccccc", "none" },
+            { "cccccccc", "test-edits", "--reason", " " },
+            { "cccccccc", "none", "--reason", " " },
+        }) do
+            local result = cmd_board.run("allow", words, backend)
+            eq(result.code, 2)
+            ok(result.message:find("--reason", 1, true), result.message)
+        end
+
+        -- Write nothing
+        eq(#backend.calls, 0)
+    end)
 end)
 
 test("lead edits a claimed card", function()

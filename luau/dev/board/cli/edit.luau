@@ -5,6 +5,7 @@ local clock = require("@dev/board/clock")
 local command = require("@dev/command")
 local common = require("@dev/board/cli/common")
 local core = require("@dev/board/core")
+local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local guards = require("@dev/board/guards")
 local json = require("@dev/json")
@@ -271,36 +272,84 @@ local function claim_refused(backend: core.Backend, ref: string, what: string): 
     return guards.claimant_refused(backend, found, { what = what })
 end
 
----Set the allow words of a card, or clear them.
+---Set the allow words of a card, or clear them, and post the reason as a decision note.
 ---@param backend the board
----@param _opts the flags, which `allow` has none of
+---@param opts the flags, `reason`
 ---@param args the named arguments, `card` and the `words`
 ---@return result the confirmation
-function M.allow(backend: core.Backend, _opts: command.Opts, args: command.Args): Result
+function M.allow(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+    -- Refuse a caller that is not a lead, then a missing reason
+    if guards.delete_refusal() == guards.Refusal.NOT_LEAD then
+        return failure(
+            common.not_lead_message(
+                "sets a card's allow field",
+                ", with the card, the words and the reason"
+            )
+        )
+    end
+    local reason = shape.text(opts.reason)
+    if reason == nil or reason:find("^%s*$") then
+        return usage("Needs --reason TEXT, why the allow field changes.")
+    end
     local word = shape.text(args.card)
     local choice, bad = allow_words(if word then listed(args.words) else nil)
     if not choice or not word then
         return bad or failure(nil)
     end
-    local refused = claim_refused(backend, word, "change its allow field")
-    if refused then
-        return refused
+
+    -- Find the card and word the note
+    local card, err = find_card(backend, word)
+    if not card then
+        return err or failure(nil)
     end
+    local agent = dev_os.getenv("DEV_AGENT") or ""
+    local who = if agent:find("/", 1, true) then agent else "the owner"
+    local note_text = if choice.none
+        then `{who} clears this card's allow field, reason: {reason}`
+        else `{who} sets this card's allow field to {table.concat(choice.words, ", ")}, `
+            .. `reason: {reason}`
+    if core.reserved(note_text) then
+        return failure(common.RESERVED_NOTE)
+    end
+
+    -- Set the field
+    local held = claims.read(card.id)
+    local fence = held and held.fence
     local short, failed = write_field(
         backend,
         word,
         core.ALLOW_FIELD,
-        function(id: string, fence: number?)
+        function(id: string, held_fence: number?)
             return backend:set_field(
                 id,
                 core.ALLOW_FIELD,
                 if choice.none then json.null else choice.words,
-                fence
+                held_fence
             )
         end
     )
     if not short then
         return failed or failure(nil)
+    end
+
+    -- Post the reason, and put the old field back when the note fails
+    local ok, message = backend:note(card.id, note_text, fence, { kind = core.NoteKind.DECISION })
+    if not ok then
+        local restored, why = backend:set_field(
+            card.id,
+            core.ALLOW_FIELD,
+            if #card.allow == 0 then json.null else card.allow,
+            fence
+        )
+        if not restored then
+            return guards.unqueued(
+                failure(
+                    `{message} The allow field of {short} was changed `
+                        .. `and could not be put back. {why}`
+                )
+            )
+        end
+        return guards.unqueued(failure(message))
     end
     if choice.none then
         return { output = "cleared allow " .. short }
